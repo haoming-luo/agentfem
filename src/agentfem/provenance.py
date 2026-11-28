@@ -584,7 +584,10 @@ def runtime_manifest() -> dict[str, object]:
 
     from .platforms import runtime_report
 
-    report = runtime_report().summary()
+    # This may execute only on the publishing rank. Initializing PETSc here
+    # can enter MPI collectives while other ranks await the publication result.
+    # Solved cases already have PETSc loaded; data-only cases must not start it.
+    report = runtime_report(initialize_numerics=False).summary()
     execution = dict(report["execution"])
     source = execution.get("source")
     distribution = execution.get("distribution")

@@ -5,6 +5,19 @@
   "evidence_guide": "docs/reference/high_temperature_evidence.md",
   "sources": [
     {
+      "id": "LIFE-01",
+      "title": "MathWorks rainflow, R2026b; Algorithms worked counting table",
+      "url": "https://www.mathworks.com/help/signal/ref/rainflow.html",
+      "accessed": "2026-11-29",
+      "local_page_cache": "outputs/high-temperature-source-cache-20261129/mathworks-rainflow-r2026b.html (workspace-local, outside repository)",
+      "page_sha256": "da1b5d3b282513c0dbde031954f65ae591068f7f95c9c16583647e4c3df687da",
+      "repository_raw_files": false,
+      "redistribution_permission": "not_established; cached page not redistributed",
+      "tests": ["tests/test_rainflow_references.py"],
+      "assessment": "evidence/creep/2026-11-29-installed-life-consumers.xml",
+      "reference_kind": "published count/range/mean table; no MATLAB execution or full ASTM conformance claim"
+    },
+    {
       "id": "P92-01",
       "title": "Datasets for Service-Like Creep-Fatigue Experiments on Grade P92 Steel",
       "authors": ["Nadja Sonntag", "Maria Jürgens", "Patrick Uhlemann", "Birgit Skrotzki", "Jürgen Olbricht"],

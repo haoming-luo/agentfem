@@ -200,6 +200,13 @@ the tensor arrays and their common time grid without a new result file format.
 
 ## Acceptance
 
+`tests/test_transient_heat_to_creep.py` checks solved heating, accepted stress/
+temperature histories, independent time-fraction integration and complete
+history recovery. `tests/test_creep_fatigue_references.py` uses raw accepted
+point E11 in an isothermal perfect-plastic cycle, compares its loop and
+strain-life result with analytical answers, and round-trips the history
+through the existing NPZ archive. Neither test supplies a calibrated life law.
+
 `tests/test_material_point_histories.py` covers nonuniform physical-time
 temperature, two distinct material locations, regional pure creep, homogeneous
 joint plasticity, tensor association, pause/resume, old serial thermal-checkpoint

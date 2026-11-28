@@ -145,6 +145,46 @@ def test_global_creep_step_consumes_complete_regional_material_map():
     assert np.isfinite(result.quantity("maximum_equivalent_creep_strain"))
 
 
+def test_creep_elastic_trial_invalid_history_fails_collectively():
+    domain = dolfinx_mesh.create_unit_cube(MPI.COMM_WORLD, 2, 1, 1)
+    state = constitutive.CreepQuadratureState.create(domain, degree=2)
+    law = constitutive.isotropic_power_law(
+        young=1000., poisson=.3, density=1., coefficient=1.e-6,
+        stress_exponent=2., reference_stress=1.)
+    if MPI.COMM_WORLD.rank == 0:
+        state.creep_strain.function.x.array[0] = np.nan
+    before_stress = state.stress.values.copy()
+    before_trial = state.trial_creep_strain.values.copy()
+    with pytest.raises(RuntimeError, match="Rank 0:.*Committed creep strain must be finite"):
+        state.update(None, law, time_start=0., time_end=.1,
+                     elastic_trial_values=np.zeros_like(state.stress.values))
+    np.testing.assert_array_equal(state.stress.values, before_stress)
+    np.testing.assert_array_equal(state.trial_creep_strain.values, before_trial)
+
+
+def test_creep_elastic_trial_matches_total_strain_with_committed_history():
+    domain = dolfinx_mesh.create_unit_cube(MPI.COMM_WORLD, 2, 1, 1)
+    total = constitutive.CreepQuadratureState.create(domain, degree=2)
+    incremental = constitutive.CreepQuadratureState.create(domain, degree=2)
+    law = constitutive.isotropic_power_law(
+        young=1000., poisson=.3, density=1., coefficient=1.e-6,
+        stress_exponent=2., reference_stress=1.)
+    shape = total.stress.values.shape
+    old = np.broadcast_to(np.diag([.1, -.05, -.05]), shape).copy()
+    elastic = np.broadcast_to(np.diag([.001, -.0005, -.0005]), shape).copy()
+    for state in (total, incremental):
+        state.creep_strain.assign(old)
+        state.equivalent_creep_strain.assign(
+            np.full_like(state.equivalent_creep_strain.values, .1))
+    total.update(old + elastic, law, time_start=0., time_end=.1)
+    incremental.update(None, law, time_start=0., time_end=.1,
+                       elastic_trial_values=elastic)
+    for name in ("stress", "tangent", "trial_creep_strain", "trial_equivalent_creep_strain"):
+        np.testing.assert_allclose(getattr(incremental, name).values,
+                                   getattr(total, name).values, rtol=1.e-10, atol=1.e-11)
+    np.testing.assert_array_equal(incremental.creep_strain.values, old)
+
+
 def test_distributed_j2_global_newton_balances_partition_interface():
     if MPI.COMM_WORLD.size != 2:
         pytest.skip("distributed J2 equilibrium acceptance requires two ranks")

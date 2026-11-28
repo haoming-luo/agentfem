@@ -237,6 +237,17 @@ def test_coupled_global_hold_reverse_restart_and_energy(tmp_path, chaboche, port
     assert resumed.energy_history[-1].internal_energy == pytest.approx(full.energy_history[-1].internal_energy, rel=1.e-8)
 
 
+@pytest.mark.parametrize("time_unit", [None, "s"])
+def test_coupled_result_preserves_plastic_field_and_clock_units(time_unit):
+    result = _structure(time_unit=time_unit).solve_result()
+    for name in ("PE", "PE_CELL", "PEEQ", "PEEQ_CELL"):
+        assert result.fields[name].unit == "1"
+    assert result.fields["ALPHA"].unit == (None if time_unit is None else "tonne/(mm*s^2)")
+    assert result.quantities["analysis_time"].unit == time_unit
+    assert result.quantities["maximum_equivalent_creep_strain"].unit == "1"
+    assert result.quantities["creeping_integration_points"].unit == "1"
+
+
 def test_coupled_global_cycle_matches_independent_uniaxial_return_equations():
     from scipy.optimize import brentq
 

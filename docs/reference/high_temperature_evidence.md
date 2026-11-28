@@ -33,6 +33,7 @@ recorded URLs and verify their fingerprints before using them.
 | HT-06 | [COMSOL elastoplastic creep](https://www.comsol.com/model/download/1559961/models.nsm.elastoplastic_creep.pdf) | Combined plastic loading, holding and unloading | Candidate; separate material-point state from recovered plot values |
 | HT-07 | [COMSOL thermally induced creep](https://doc.comsol.com/6.4/doc/com.comsol.help.models.nsm.thermally_induced_creep/thermally_induced_creep.html) | NAFEMS hollow-sphere prescribed-temperature benchmark | Five endpoints, radial/angular/time refinement and final-code confirmation passed; [protocol and scope](../internal/thermal_creep_protocol_20261129.md) |
 | INDEX | [ANSYS verification manual](https://ansyshelp.ansys.com/public/Views/Secured/corp/v252/en/ans_vm/Hlp_V_VMTOC.html) | Locate CR1 constant load, CR2 constant displacement, CR3 variable load, CR4 cylinder, CR6 thermal creep | Index only; not an executed ANSYS comparison |
+| LIFE-01 | [MathWorks rainflow, R2026b](https://www.mathworks.com/help/signal/ref/rainflow.html) | Published nine-row count/range/mean table for nested reversals | Rechecked 2026-11-29; installed test passed; page cached and hashed outside repository |
 | P92-01 | [BAM dataset, version 1.0](https://zenodo.org/records/7198219) | 620 C RF/SLR/SLC experimental histories; preserve control switches and material identity | Existing research; do not restart fitting as a release gate |
 | P92-02 | [NIMS Data Sheet 48B announcement](https://www.nims.go.jp/eng/press/2018/04/201804050.html) | T92/P92 creep reference; separate heats and product conditions | Source identified; data acquisition/terms audit pending |
 
@@ -78,7 +79,7 @@ derivation used by the implementation when checking tight numerical tolerances.
   rechecked against the existing 2026-11-14 audit; all three match. The source
   record declares CC BY 4.0. Preserve author attribution and state any changes.
 - NAFEMS/Abaqus: the official CAX8R input was downloaded to the workspace-local
-  source cache on2026-11-29; its870-byte original and SHA-256 are recorded in
+  source cache on 2026-11-29; its 870-byte original and SHA-256 are recorded in
   `evidence/creep/sources-051.json`. It is not redistributed in the repository;
   redistribution permission remains unestablished. Analytical checks are
   repository-owned implementations, distinct from the commercial input.

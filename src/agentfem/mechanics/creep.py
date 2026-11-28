@@ -1771,12 +1771,15 @@ class ImplicitCreepStep:
             )
         for key, source in getattr(self.state, "plastic_fields", {}).items():
             name = source.function.name
-            result.add_field(name, source.function, location="quadrature_points",
+            unit = ("1" if key in {"plastic_strain", "equivalent_plastic_strain"}
+                    else self.unit_system.stress
+                    if key == "backstresses" and self.unit_system is not None else None)
+            result.add_field(name, source.function, unit=unit, location="quadrature_points",
                              description=f"Committed {key} in joint creep/plasticity state.",
                              processing={"committed": True, "postprocessed": False}, sampling=source)
             if key != "backstresses":
-                recovered = recover_integration_point_field(source, name=name + "_CELL")
-                result.add_field(recovered.name, recovered.field, location=recovered.location,
+                recovered = recover_integration_point_field(source, name=name + "_CELL", unit=unit)
+                result.add_field(recovered.name, recovered.field, unit=recovered.unit, location=recovered.location,
                                  description=recovered.description, processing=recovered.processing)
         reaction = self.reaction_field()
         result.add_field(
@@ -1795,6 +1798,11 @@ class ImplicitCreepStep:
                 "creeping_integration_points": (
                     self.state.equivalent_creep_strain.global_count_nonzero()
                 ),
+            },
+            units={
+                "analysis_time": self.time_unit,
+                "maximum_equivalent_creep_strain": "1",
+                "creeping_integration_points": "1",
             },
             kind="diagnostic",
         )

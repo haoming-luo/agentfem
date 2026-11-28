@@ -25,9 +25,13 @@ Current evidence: constant-load/restart, relaxation, full-integration cylinder
 stress and transient refinement, and prescribed-temperature sphere reference
 gates have passed, including radial, angular and temporal sphere refinement.
 Installed regression and steady/transient heat-to-creep analytical/recovery
-checks have passed. Final field output carries accepted physical time and
-has been read and warped through VTK. Next: review this batch, then connect
-accepted point histories to the existing life workflow. Broader thermal
+checks have passed. Restrained thermal-expansion stress also matches an
+independent creep ODE through complete-history temporal refinement.
+Final field output carries accepted physical time and
+has been read and warped through VTK. Solved thermal/creep point histories
+also pass independent time-fraction integration and full-history recovery.
+Next: review this batch, then verify independently referenced fatigue and
+interaction workflows using the existing life consumers. Broader thermal
 coupling remains separately scoped; no P92 fitting is needed.
 
 ## Authoritative entries

@@ -13,7 +13,10 @@ are retained as evidence, not current release instructions.
 | Prescribed-temperature sphere | Published endpoints, radial/angular/temporal refinement and final-code confirmation passed |
 | Solved steady heat to creep | Five analytical/recovery tests passed; standalone installed project completed |
 | Solved transient heat to creep | Independent time integral and first-order refinement passed at 256 increments; restart/trial checks passed in installed environment |
-| Packaging | Reviewed candidate passed 138 installed regressions; output-time correction passed 21 installed regressions and three field-output project reruns |
+| Restrained thermal expansion and creep | Full stress-history comparison with an independent ODE passed; 128-step error 0.1854% against 1%; installed confirmation passed |
+| Accepted point histories to life | Synthetic independent time-fraction integral and measured-point strain-life check passed; raw history archive round-trip passed |
+| Packaging | Closure candidate passed 231 installed checks; subsequent passive-publication fix passed 88 installed checks, two-rank archive acceptance and a fresh thermal project run |
+| Distributed failure and publication | Invalid creep history fails collectively without trial-state changes; data-only publication no longer initializes solver libraries on one rank |
 
 No P92 parameter identification, merge or release is part of these decisions.
 
@@ -139,7 +142,7 @@ differences0.859%/0.511%; they mix integration and interpolation errors.
 The next protocol uses49 shared logarithmic stations from0.001 to1000 hours,
 ending actual solver increments at each station. Four integration tolerances
 5e-4,2.5e-4,1.25e-4,6.25e-5 are compared. Before this run, freeze the gate:
-the last two must agree within0.5% of the finest trajectory's peak for both
+the last two must agree within 0.5% of the finest trajectory's peak for both
 elastic energy and creep dissipation; every final stress gate still applies.
 This tests temporal self-convergence, not an unpublished Abaqus time history.
 
@@ -310,8 +313,135 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=src python \
   --quadrature-degree 4 --creep-tolerance 1e-5 --report sphere.json
 ```
 
-Use the12-by16 run for radial refinement and a16-by16 run with5e-6 tolerance
+Use the 12-by-16 run for radial refinement and a 16-by-16 run with 5e-6 tolerance
 for temporal refinement. `tools/assess_thermal_creep_sphere.py` consumes
 `--coarse`, `--fine`, `--tight` and `--report`; it checks the fixed gates and
 records hashes of each raw JSON/NPZ pair. Diagnostic drivers remain in the
 repository; installed projects need neither source access nor an AI service.
+
+## Final output and life-consumer review
+
+The installed thermal cyclic-creep example exposed missing plastic-field unit
+labels. PE/PEEQ and their recovered cell fields now carry `1`; ALPHA carries
+the declared stress unit; analysis time carries the Step clock. No values,
+material law or time integration were changed. Undeclared dimensional units
+remain unknown. One new test initially expected the alias MPa instead of the
+existing consistent-system label `tonne/(mm*s^2)`; the assertion was corrected
+to the actual declared contract, not the output relabelled. The initial
+44-pass/1-fail XML is retained as `2026-11-29-coupled-result-units.xml`.
+
+The subsequent installed coupled/thermal/history check passed 48 tests in
+122.17 s. The ordinary `thermal_cyclic_creep` project completed 16 increments,
+published a verified result, and VTK read time 4 s with U, RF, Temperature,
+stress, creep and plastic cell fields. Warp by 2U preserved the cell count and
+arrays. Seal: `5ad4bdc3cdaeb1b76ed52df548089840ba21110908ddcb3e65b29e2cebba8633`.
+
+Existing creep damage, rainflow, interaction and strain-life consumers passed
+131 installed tests. The published MathWorks R2026b nine-row rainflow table
+was checked again and the page cached/hashed (LIFE-01). This is comparison
+with published numerical output, not an executed MATLAB run or full-standard
+certification.
+
+The existing analytical perfect-plastic cycle now consumes the accepted raw
+integration-point E11 history. It agrees with prescribed homogeneous strain,
+and same-point S11 agrees with the structural reaction. The unchanged loop
+work gate is 1e-8 relative and the independently inverted strain-life damage
+gate is 1e-12 relative. All three structural reference tests passed in 5.58 s;
+NPZ history round-trip is exact. An initial archive call omitted the required
+`include_histories=True`; its diagnostic is retained, and the test now uses
+the documented API without changing storage defaults.
+
+A final review moved the elastic-trial committed-state finite check inside
+the existing collective failure envelope. A bad state on one MPI rank now
+fails coherently before any trial assignment. Two-rank checks also compare
+the incremental and total-strain updates with nonzero committed creep:
+stress, tangent and trial histories agree, while committed history is unchanged.
+This does not open an additional distributed solver capability.
+
+### Data-only MPI publication defect found during closure
+
+The serial history suite skipped its two-rank test. Running that test separately
+reproduced SIGABRT before publication: rank zero's runtime record eagerly
+imported PETSc/FEniCSx while another rank was already awaiting a broadcast.
+Minimal MPI broadcast passed. Temporarily removing runtime capture isolated
+the fault, but was not accepted as a fix. Suppressing only the scalar probe
+was also insufficient, because dependency-readiness probes still imported the
+solver. Both unsuccessful checks are retained in the evidence record.
+
+Provenance now captures loaded numeric modules without initializing them.
+Explicit runtime health checks keep their existing probing behavior. The
+installed regression passed 88 tests; the one MPI-only skip then passed on
+each of two ranks. Pure-data subprocess publication and verification leave
+MPI, PETSc and FEniCSx unloaded. Already solved cases keep their scalar evidence.
+See `evidence/creep/2026-11-29-passive-publication-acceptance.json` for the
+wheel/source identities, failure classification and per-rank records.
+
+The final candidate's installed `doctor` observed process exit 0 and
+`solver_ready=true`, with three native accelerators loadable. A fresh ordinary
+thermal cyclic-creep run completed all 16 increments, passed seal verification,
+and retained float64 PETSc evidence. Every accepted S/E/CE/CEEQ/PE/PEEQ/ALPHA/TEMP
+value was exactly unchanged from the prior candidate. Thus passive data
+publication did not remove scalar evidence from actual solved results.
+
+The broad serial run was intentionally interrupted at 1,345 passed and
+13 skipped to apply this separately reproduced fix. It is not reported as a
+full-suite pass; a new frozen-code run follows.
+
+### Broad regression and legacy Golden identity
+
+The complete frozen-source serial run exited 1 after 1,350.79 s: 7,689 passed,
+263 skipped, one failed. The failure was the existing multi-void J2 Golden's
+exact solver identity: its old record predates `mpc_assembly="native"`, added
+in e000b70f. Inspection of that change confirmed native assembly remained the
+default; algebraic assembly was an additional opt-in route.
+
+The test now expands that one historical default in a copy before comparing
+identities. The original benchmark card, its fingerprint, numerical values
+and tolerances are unchanged. Separate tests ensure a nondefault assembly
+route or changed tolerance still differs. With
+`AGENTFEM_REQUIRE_MULTI_VOID_RVE_GOLDEN=1`, all 11 applicable module tests
+passed (three separate opt-in certificates skipped), including the original
+Golden numerical gates. No runtime code changed after the complete serial run.
+
+Records: `2026-11-29-complete-serial-before-golden-compatibility.xml` and
+`2026-11-29-golden-compatibility.xml` in `evidence/creep/`. Report these as a
+complete run plus a targeted correction, not as a second clean full-suite run.
+Skipped checks include multi-rank cases, source-checkout native extensions,
+opt-in refinement/external-source obligations and offscreen rendering.
+Affected installed and two-rank checks are recorded separately above.
+
+### Restrained-heating extension
+
+The temperature-ramp fixture also verifies axial restraint with thermal
+expansion 1e-5/K and free lateral contraction. An independent DOP853 scalar
+ODE predicts the stress generated by heating and relieved by signed Norton
+creep; it does not call the FE constitutive implementation. Complete accepted
+stress-history errors at 32/64/128 increments are 0.731888%, 0.369170% and
+0.185411%, normalized by the 100 MPa elastic thermal-stress scale. The frozen
+first-order and 1% gates pass, as do creep strain, stress sign and lateral
+equilibrium checks. Independent final stress is -79.5802973 MPa.
+
+Four tests passed in 44.92 s against the final installed wheel, including
+the original ramp, full-history restart and life-consumer tests. The core
+solver required no changes. See the
+[protocol](transient_heat_creep_protocol_20261129.md#restrained-thermal-expansion-additional-frozen-protocol)
+and `2026-11-29-restrained-heating-installed.xml`.
+
+### Expanded final-wheel check
+
+The final installed wheel ran 29 copied test modules: 592 passed, 10 skipped
+and six failed in 359.66 s. All six failures were missing example files in
+the manually assembled test directory, before simulation execution. The
+two public projects (`history_material`, `small_strain_relaxation`) were then
+copied into an isolated tests/examples layout, together with their shared
+test material. A first collection attempt missed that shared test module;
+its error is retained too. With the complete fixtures, both affected modules
+passed: 56 passed, one MPI-only skip, exit 0 in 6.41 s. No package change or
+assertion relaxation was needed. These overlapping counts are not added.
+
+`evidence/creep/2026-11-29-final-regression-review.json` indexes the complete
+serial run, targeted Golden correction, installed fixture corrections and
+restrained-heating extension. API generation, 58 knowledge-card imports,
+Ruff and documentation checks passed. The knowledge import check needed
+normal local MPI permission; an initial restricted-process MPI initialization
+failure was environmental, not a passing check.

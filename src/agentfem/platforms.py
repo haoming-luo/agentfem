@@ -270,8 +270,12 @@ def current_support() -> PlatformSupport:
     )
 
 
-def runtime_report() -> RuntimeReport:
-    """Return versions and optional integrations useful in issue reports."""
+def runtime_report(*, initialize_numerics: bool = True) -> RuntimeReport:
+    """Return versions and optional integrations useful in issue reports.
+
+    Data publication can inspect already loaded modules without starting
+    MPI, PETSc or FEniCSx. Explicit readiness checks retain the initializing default.
+    """
 
     # Report the code that is actually executing.  Development checkouts can
     # legitimately shadow an older installed distribution, in which case
@@ -304,8 +308,8 @@ def runtime_report() -> RuntimeReport:
             "agentfem": runtime_version,
             **{name: _version(name) for name in core_packages},
         },
-        mpi=_mpi_runtime(),
-        numerics=_numeric_runtime(),
+        mpi=_mpi_runtime(initialize=initialize_numerics),
+        numerics=_numeric_runtime(initialize=initialize_numerics),
         toolchain=_compiler_runtime(),
         optional=(
             dependencies.status(
@@ -341,11 +345,11 @@ def runtime_report() -> RuntimeReport:
         ),
         execution=_execution_identity(runtime_version=runtime_version),
         workspace=workspace_report().summary(),
-        required=_required_runtime(),
+        required=_required_runtime(initialize=initialize_numerics),
     )
 
 
-def _required_runtime() -> dict[str, dict[str, object]]:
+def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]]:
     """Probe actual imports, not just distribution metadata or an installed wheel."""
 
     modules = {
@@ -362,6 +366,14 @@ def _required_runtime() -> dict[str, dict[str, object]]:
     }
     records = {}
     for package, imports in modules.items():
+        if not initialize:
+            loaded = all(sys.modules.get(module) is not None for module in imports)
+            records[package] = {
+                "available": True if loaded else None,
+                "code": "AFM-RUNTIME-DEPENDENCY-READY" if loaded else "AFM-RUNTIME-DEPENDENCY-NOT-CHECKED",
+                "error": None,
+            }
+            continue
         try:
             for module in imports:
                 import_module(module)
@@ -460,13 +472,19 @@ def _native_accelerators() -> dict[str, object]:
     return records
 
 
-def _mpi_runtime() -> dict[str, object]:
+def _mpi_runtime(*, initialize: bool = True) -> dict[str, object]:
     """Describe and verify the launcher used by the active mpi4py runtime."""
 
+    if not initialize:
+        mpi = sys.modules.get("mpi4py.MPI")
+        return audit_mpi_runtime(
+            vendor=("unavailable", ()) if mpi is None else mpi.get_vendor(),
+            rank_count=1 if mpi is None else int(mpi.COMM_WORLD.size),
+        ).summary()
     return audit_mpi_runtime().summary()
 
 
-def _numeric_runtime() -> dict[str, object]:
+def _numeric_runtime(*, initialize: bool = True) -> dict[str, object]:
     """Return the scalar and floating-point contract used by this process."""
 
     try:
@@ -483,10 +501,13 @@ def _numeric_runtime() -> dict[str, object]:
     petsc_scalar = "unavailable"
     petsc_real = "unavailable"
     try:
-        from petsc4py import PETSc
+        PETSc = sys.modules.get("petsc4py.PETSc")
+        if PETSc is None and initialize:
+            from petsc4py import PETSc
 
-        petsc_scalar = np.dtype(PETSc.ScalarType).name
-        petsc_real = np.dtype(PETSc.RealType).name
+        if PETSc is not None:
+            petsc_scalar = np.dtype(PETSc.ScalarType).name
+            petsc_real = np.dtype(PETSc.RealType).name
     except Exception:
         pass
     return {

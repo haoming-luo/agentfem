@@ -30,6 +30,15 @@ See the [MPICH discussion](https://lists.mpich.org/pipermail/discuss/2021-Novemb
 for why finalize hangs may involve either incomplete communication or the
 underlying provider; it does not establish the cause on every host.
 
+Runtime evidence collection must not initialize numerical libraries on the
+publishing rank alone. In the 2026-11-29 data-only MPI archive check, importing
+PETSc during rank-zero provenance capture conflicted with the other rank's
+publication broadcast. Provenance now inspects loaded modules; explicit
+`doctor` checks still probe readiness. Keep both a fresh-process data-only
+test and a two-rank publication test: a serial test process that already
+imported PETSc can hide this lifecycle defect. See the
+[acceptance report](internal/high_temperature_batch1_20261129.md#data-only-mpi-publication-defect-found-during-closure).
+
 ### Two-way thermoelastic prototype (2026-10-08)
 
 The bounded experiment and its zero-field fixes passed 174 related serial

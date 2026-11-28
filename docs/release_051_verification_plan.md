@@ -78,7 +78,14 @@ Installed examples and refinement remain separate completion requirements.
   time integral, 32/64/128/256-step first-order convergence, final error
   0.2547% against 0.5%, and checkpoint continuation. Six installed ramp/trial
   checks passed. [Protocol](internal/transient_heat_creep_protocol_20261129.md).
-- [ ] Connect accepted material-point histories to the existing life workflow.
+- [x] Connect solved thermal/creep accepted material-point histories to the
+  existing time-fraction life workflow: independent quadrature convergence,
+  source identity, coverage rejection and full-history recovery passed.
+- [x] Verify restrained thermal expansion with temperature-dependent creep:
+  independent scalar ODE and complete stress-history refinement passed;
+  final normalized error 0.1854% against the frozen 1% gate.
+- [ ] Extend life verification to independently referenced fatigue/interaction
+  workflows; synthetic rupture integration is not a calibrated lifetime.
   The completed one-way thermal checks do not cover two-way heat feedback
   or arbitrary spatially varying thermal-stress histories.
 

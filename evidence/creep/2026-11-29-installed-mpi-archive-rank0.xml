@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="0.069" timestamp="2026-11-29T03:46:36.894265+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="test_history_archive" name="test_collective_archive_rejects_rank_local_values" time="0.032" /></testsuite></testsuites>

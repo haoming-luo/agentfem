@@ -12,7 +12,8 @@ from agentfem import (
 )
 
 
-def _uniaxial_step(material, *, displacement, duration, count, amplitude=None):
+def _uniaxial_step(material, *, displacement, duration, count, amplitude=None,
+                  material_points=()):
     from dolfinx import mesh as dmesh
     from mpi4py import MPI
 
@@ -26,6 +27,7 @@ def _uniaxial_step(material, *, displacement, duration, count, amplitude=None):
     model.fix(u, on=mesh.face(domain, axis="x", value=1., tag=4),
               component=0, value=displacement)
     return model.step(target=u, duration=duration, amplitude=amplitude,
+                      material_points=material_points,
                       incrementation=steps.fixed(count), progress=False,
                       solver_options=solvers.newton(relative_tolerance=1.e-10,
                                                     absolute_tolerance=1.e-9))
@@ -94,7 +96,7 @@ def test_global_norton_relaxation_and_dwell_damage_refine_to_closed_form(exponen
     record_property("continuous_time_fraction", float(exact_damage))
 
 
-def test_global_perfect_plastic_cycle_area_and_strain_life_independent_reference(record_property):
+def test_global_perfect_plastic_cycle_area_and_strain_life_independent_reference(record_property, tmp_path):
     # Classical uniaxial rectangular elastic/perfect-plastic loop:
     # closed-loop work = 4*sigma_y*(eps_a - sigma_y/E).
     young, yield_stress, amplitude = 200_000., 200., .003
@@ -105,12 +107,21 @@ def test_global_perfect_plastic_cycle_area_and_strain_life_independent_reference
             young=young, poisson=.3, yield_stress=yield_stress, hardening_modulus=0.),
     )
     step = _uniaxial_step(law, displacement=amplitude, duration=3., count=72,
+                          material_points=(results.material_point("gauge", cell=0, point=0),),
                           amplitude=amplitudes.tabular([0., 1., 2., 3.], [0., 1., -1., 1.]))
-    step.solve()
+    result = step.solve_result()
     strain = amplitude * np.interp(np.linspace(0., 3., 73), [0., 1., 2., 3.], [0., 1., -1., 1.])
     stress = np.array([0.] + [f.generalized_reaction / amplitude for f in step.energy_history])
     # First ramp initializes the loop; the interval [1,3] is exactly one cycle.
     loop_strain, loop_stress = strain[24:], stress[24:]
+    # Consume accepted raw point values, not prescribed boundary values or
+    # projected visualization fields. Here alpha=0, so total E is mechanical E.
+    point = result.histories["gauge.E"]
+    keep = point.abscissa >= 1. - 1.e-12
+    measured_strain = point.values[keep, 0, 0]
+    np.testing.assert_allclose(measured_strain, loop_strain, atol=1.e-12, rtol=0.)
+    np.testing.assert_allclose(result.histories["gauge.S"].values[keep, 0, 0],
+                               loop_stress, atol=1.e-6, rtol=0.)
     work = np.sum(.5 * (loop_stress[1:] + loop_stress[:-1]) * np.diff(loop_strain))
     assert work == pytest.approx(4. * yield_stress * (amplitude - yield_stress / young), rel=1.e-8)
     np.testing.assert_allclose(stress[[24, 48, 72]], [200., -200., 200.], atol=1.e-6)
@@ -121,11 +132,19 @@ def test_global_perfect_plastic_cycle_area_and_strain_life_independent_reference
         fatigue_ductility_coefficient=.5, fatigue_ductility_exponent=-.5,
         calibrated_cycles=(1., 1.e8), stress_unit="MPa", source="synthetic verification")
     life = constitutive.assess_strain_history(
-        loop_strain, curve, strain_measure="mechanical_total",
-        source="prescribed uniform axial mechanical strain", mean_stress_correction="none")
+        measured_strain, curve, strain_measure="mechanical_total",
+        source="accepted gauge.E[0,0], cell 0 point 0; zero thermal expansion",
+        mean_stress_correction="none")
     expected_cycles = .5 * (amplitude / (1000. / young + .5)) ** -2
     assert sum(c.count for c in life.cycles) == pytest.approx(1.)
     assert life.damage == pytest.approx(1. / expected_cycles, rel=1.e-12)
+    result.metadata["strain_life_assessment"] = life.as_dict()
+    archive = result.write_manifest(tmp_path / "result.json", include_histories=True,
+                                    history_storage="npz")
+    restored = {item.name: item for item in results.read_histories(archive)}
+    np.testing.assert_array_equal(restored["gauge.E"].values, point.values)
+    np.testing.assert_array_equal(restored["gauge.E"].abscissa, point.abscissa)
+    assert restored["gauge.E"].unit == "1"
     record_property("closed_cycle_work_MPa", float(work))
     record_property("strain_life_damage", float(life.damage))
     record_property("reference_cycles_to_failure", float(expected_cycles))

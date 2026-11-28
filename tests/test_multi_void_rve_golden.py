@@ -73,6 +73,32 @@ def _fixed_stack_mismatches(card) -> tuple[str, ...]:
     return tuple(mismatches)
 
 
+def _with_legacy_solver_defaults(scientific_input):
+    """Interpret the old native-only solver record without rewriting its seal.
+
+    e000b70f added an optional algebraic MPC route and serialized the existing
+    native default. All recorded numerical options and nondefault routes remain
+    part of the exact comparison; no Golden values or tolerances are migrated.
+    """
+    current = copy.deepcopy(scientific_input)
+    current["solver"]["linear_solver"].setdefault("mpc_assembly", "native")
+    return current
+
+
+def test_legacy_golden_identity_preserves_nondefault_solver_and_original():
+    original = _benchmark_card()["regression_identity"]["scientific_input"]
+    before = copy.deepcopy(original)
+    native = _with_legacy_solver_defaults(original)
+    assert native["solver"]["linear_solver"]["mpc_assembly"] == "native"
+    assert original == before
+    changed = copy.deepcopy(native)
+    changed["solver"]["linear_solver"]["mpc_assembly"] = "algebraic"
+    assert _with_legacy_solver_defaults(changed) != native
+    changed = copy.deepcopy(native)
+    changed["solver"]["relative_tolerance"] *= 2.
+    assert _with_legacy_solver_defaults(changed) != native
+
+
 def _synthetic_level(*, mesh_size, cells, macro, mean, p95, p99, maximum, geometry):
     return {
         "schema": SCHEMA,
@@ -195,12 +221,11 @@ def test_multi_void_fixed_stack_matches_versioned_golden():
         "scientific_input"
     ]["realization"]
     assert evidence["identities"]["portable_mesh"] == regression["mesh_identity"]
-    assert evidence["identities"]["scientific_input"] == regression[
-        "scientific_input"
-    ]
-    assert evidence["identities"]["scientific_input_fingerprint"] == regression[
-        "scientific_input_fingerprint"
-    ]
+    expected_input = _with_legacy_solver_defaults(regression["scientific_input"])
+    assert evidence["identities"]["scientific_input"] == expected_input
+    assert evidence["identities"]["scientific_input_fingerprint"] == (
+        provenance.content_fingerprint(expected_input)
+    )
 
     actual = {
         "homogenized_first_piola_stress": np.asarray(

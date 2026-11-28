@@ -1971,8 +1971,6 @@ class CreepQuadratureState:
         ).reshape((-1, 3, 3))
         committed_ce = self.creep_strain.values
         committed_ceeq = self.equivalent_creep_strain.values.reshape(-1)
-        if elastic_trial_values is not None and np.any(~np.isfinite(committed_ce)):
-            raise ValueError("Committed creep strain must be finite.")
         if len(strains) != len(committed_ce):
             raise ValueError(
                 "Strain evaluation and creep quadrature layouts do not match."
@@ -2010,6 +2008,8 @@ class CreepQuadratureState:
             and not material.requires_temperature
         ):
             try:
+                if elastic_trial_values is not None and np.any(~np.isfinite(committed_ce)):
+                    raise ValueError("Committed creep strain must be finite.")
                 batch = material.update_many(
                     strains,
                     time_start=time_start,
