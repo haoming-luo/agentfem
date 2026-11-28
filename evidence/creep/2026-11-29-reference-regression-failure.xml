@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="44" time="8.872" timestamp="2026-11-29T02:34:58.084236+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_external_inelastic_benchmark" name="test_nafems_creep_cylinder_reference_stresses_match_published_table" file="tests/test_external_inelastic_benchmark.py" line="11" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_nafems_creep_benchmark_rejects_nonpositive_increment_count" file="tests/test_external_inelastic_benchmark.py" line="32" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_nafems_creep_benchmark_rejects_nonpositive_time_tolerance" file="tests/test_external_inelastic_benchmark.py" line="40" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_creep_cylinder_rejects_invalid_observation_times[times0]" file="tests/test_external_inelastic_benchmark.py" line="55" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_creep_cylinder_rejects_invalid_observation_times[times1]" file="tests/test_external_inelastic_benchmark.py" line="55" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_creep_cylinder_rejects_invalid_observation_times[times2]" file="tests/test_external_inelastic_benchmark.py" line="55" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_creep_cylinder_rejects_invalid_observation_times[times3]" file="tests/test_external_inelastic_benchmark.py" line="55" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_creep_cylinder_rejects_invalid_observation_times[times4]" file="tests/test_external_inelastic_benchmark.py" line="55" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_creep_cylinder_rejects_invalid_minimum_interval[0.0]" file="tests/test_external_inelastic_benchmark.py" line="61" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_creep_cylinder_rejects_invalid_minimum_interval[-1.0]" file="tests/test_external_inelastic_benchmark.py" line="61" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_creep_cylinder_rejects_invalid_minimum_interval[nan]" file="tests/test_external_inelastic_benchmark.py" line="61" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_creep_cylinder_rejects_invalid_minimum_interval[inf]" file="tests/test_external_inelastic_benchmark.py" line="61" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_creep_cylinder_rejects_invalid_minimum_interval[1001.0]" file="tests/test_external_inelastic_benchmark.py" line="61" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_thick_cylinder_sector_supports_structured_hexahedra" file="tests/test_external_inelastic_benchmark.py" line="67" time="0.001" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_thick_cylinder_sector_rejects_unknown_cell_type" file="tests/test_external_inelastic_benchmark.py" line="82" time="0.000" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_axisymmetric_j2_thick_cylinder_brackets_first_yield" file="tests/test_external_inelastic_benchmark.py" line="95" time="0.197" /><testcase classname="tests.test_external_inelastic_benchmark" name="test_axisymmetric_nafems_creep_reaches_subpercent_stress_error" file="tests/test_external_inelastic_benchmark.py" line="109" time="5.197"><failure message="RuntimeError: Implicit creep reached max_increments before the step end.">def test_axisymmetric_nafems_creep_reaches_subpercent_stress_error():
+&gt;       assessment = benchmarks.creep_thick_cylinder_benchmark(
+            comm=MPI.COMM_SELF,
+            radial_cells=4,
+            axial_cells=1,
+            increments=300,
+            progress=False,
+            formulation="axisymmetric",
+        )
+
+tests/test_external_inelastic_benchmark.py:111: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/benchmarks/inelastic.py:576: in creep_thick_cylinder_benchmark
+    result = step.solve_result()
+             ^^^^^^^^^^^^^^^^^^^
+src/agentfem/mechanics/creep.py:1693: in solve_result
+    solution = self.solve() if self.accepted_time &lt; self.duration else self.solution
+               ^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, qu...rd_euler_dissipation=0.0, initial_elastic_strain_energy=119784.3132526505)], next_increment_size=0.0025599999999998957)
+until = None
+
+    def solve(self, *, until: float | None = None):
+        """Advance to a physical time, or to the full step duration."""
+    
+        self._validate_point_history()
+        selected_until = self.duration if until is None else float(until)
+        if not self.accepted_time &lt; selected_until &lt;= self.duration:
+            raise ValueError(
+                "until must be greater than accepted_time and no larger than duration."
+            )
+        until_factor = selected_until / self.duration
+        reporter = self._reporter()
+        accepted: list[CreepIncrementInfo] = []
+        attempts: list[CreepIncrementInfo] = []
+        accepted_factor = self.accepted_factor
+        proposed_size = (
+            (
+                self.incrementation.initial
+                if self.next_increment_size is None
+                else self.next_increment_size
+            )
+            if isinstance(self.incrementation, step_controls.AutomaticIncrementation)
+            else self.incrementation.load_factors[0]
+        )
+        consecutive_cutbacks = 0
+        self._emit(
+            reporter,
+            SolveEvent(
+                "step_started",
+                self.name,
+                step_number=self.step_number,
+                incrementation="implicit creep / "
+                + self.incrementation.summary()["kind"],
+                time=self.accepted_time,
+            ),
+        )
+        self._apply_loading(self.accepted_time)
+        self.state.refresh_response(
+            self.state.evaluate_strain(self._strain_evaluator),
+            self.material,
+            temperature_values=self._temperature_values(),
+        )
+        if not self.energy_history:
+            self._initial_elastic_energy = (
+                self._elastic_strain_energy() if self.accepted_time == 0.0 else None
+            )
+        while accepted_factor &lt; until_factor - 1.0e-12:
+            increment = len(self.accepted_increments) + len(accepted) + 1
+            if isinstance(self.incrementation, step_controls.AutomaticIncrementation):
+                if len(self.accepted_increments) + len(accepted) &gt;= self.incrementation.max_increments:
+&gt;                   raise RuntimeError(
+                        "Implicit creep reached max_increments before the step end."
+                    )
+E                   RuntimeError: Implicit creep reached max_increments before the step end.
+
+src/agentfem/mechanics/creep.py:483: RuntimeError</failure></testcase><testcase classname="tests.test_external_inelastic_benchmark" name="test_public_thick_cylinder_brackets_first_yield_in_serial_and_mpi" file="tests/test_external_inelastic_benchmark.py" line="135" time="3.014" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[0.0-0.001]" file="tests/test_creep_return_bracket.py" line="8" time="0.001" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[0.0-0.1]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[0.0-1.0]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[0.0-10.0]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[0.0-1000.0]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[-0.5-0.001]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[-0.5-0.1]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[-0.5-1.0]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[-0.5-10.0]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[-0.5-1000.0]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[0.5-0.001]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[0.5-0.1]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[0.5-1.0]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[0.5-10.0]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_creep_return_bracket" name="test_power_law_inverse_rate_bracket[0.5-1000.0]" file="tests/test_creep_return_bracket.py" line="8" time="0.000" /><testcase classname="tests.test_thermal_creep_sphere_reference" name="test_absolute_arrhenius_rate_matches_reference_normalized_api[1.0-200.0]" file="tests/test_thermal_creep_sphere_reference.py" line="8" time="0.000" /><testcase classname="tests.test_thermal_creep_sphere_reference" name="test_absolute_arrhenius_rate_matches_reference_normalized_api[1.0-350.0]" file="tests/test_thermal_creep_sphere_reference.py" line="8" time="0.000" /><testcase classname="tests.test_thermal_creep_sphere_reference" name="test_absolute_arrhenius_rate_matches_reference_normalized_api[1.0-500.0]" file="tests/test_thermal_creep_sphere_reference.py" line="8" time="0.000" /><testcase classname="tests.test_thermal_creep_sphere_reference" name="test_absolute_arrhenius_rate_matches_reference_normalized_api[11.5-200.0]" file="tests/test_thermal_creep_sphere_reference.py" line="8" time="0.000" /><testcase classname="tests.test_thermal_creep_sphere_reference" name="test_absolute_arrhenius_rate_matches_reference_normalized_api[11.5-350.0]" file="tests/test_thermal_creep_sphere_reference.py" line="8" time="0.000" /><testcase classname="tests.test_thermal_creep_sphere_reference" name="test_absolute_arrhenius_rate_matches_reference_normalized_api[11.5-500.0]" file="tests/test_thermal_creep_sphere_reference.py" line="8" time="0.000" /><testcase classname="tests.test_thermal_creep_sphere_reference" name="test_absolute_arrhenius_rate_matches_reference_normalized_api[21.1-200.0]" file="tests/test_thermal_creep_sphere_reference.py" line="8" time="0.000" /><testcase classname="tests.test_thermal_creep_sphere_reference" name="test_absolute_arrhenius_rate_matches_reference_normalized_api[21.1-350.0]" file="tests/test_thermal_creep_sphere_reference.py" line="8" time="0.000" /><testcase classname="tests.test_thermal_creep_sphere_reference" name="test_absolute_arrhenius_rate_matches_reference_normalized_api[21.1-500.0]" file="tests/test_thermal_creep_sphere_reference.py" line="8" time="0.000" /><testcase classname="tests.test_thermal_creep_sphere_reference" name="test_sphere_probe_recovery_preserves_a_linear_radial_field" file="tests/test_thermal_creep_sphere_reference.py" line="20" time="0.001" /><testcase classname="tests.test_thermal_creep_sphere_reference" name="test_sphere_probe_does_not_extrapolate_missing_surface_samples" file="tests/test_thermal_creep_sphere_reference.py" line="31" time="0.000" /></testsuite></testsuites>

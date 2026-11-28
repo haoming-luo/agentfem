@@ -1,4 +1,8 @@
-# 0.5.0 release candidate
+# 0.5.0 release preparation record
+
+Historical preparation sequence. The local changelog records 0.5.0 dated
+2026-11-25; candidate instructions below preserve their original context.
+For current work use the [product roadmap](product_roadmap.md).
 
 Status: PR #199 and exit-lifecycle fix #201 merged. Version promotion to `0.5.0`
 is prepared; publication requires the exact-artifact release workflow below.

@@ -1,0 +1,142 @@
+{
+  "acceptable": true,
+  "comparison_kind": "published_commercial_reference_and_self_refinement",
+  "inputs": [
+    {
+      "name": "2026-11-29-thermal-sphere-q4-12x16.json",
+      "json_sha256": "d4439929b591152549077c07e0e571e141a4346bd81de9f87ae245d91c8643bc",
+      "quadrature_sha256": "c6a7b969269f45cd6c06a1c034b6b61020fc3c05255c622591a55ebf000f9574"
+    },
+    {
+      "name": "2026-11-29-thermal-sphere-q4-16x16.json",
+      "json_sha256": "ab0f6beb84da5e755e5a5667ab9deae3da80364bd518ecdb61c54321fef875b8",
+      "quadrature_sha256": "53f725709697cd7d9899fb99ad85bcf66ac6950aef25a4601571f18cdb029379"
+    },
+    {
+      "name": "2026-11-29-thermal-sphere-q4-16x16-tight.json",
+      "json_sha256": "f38cc578407384b60bb98082b04e85b1c618834b5fc5bdfb6205ad8109b47bfc",
+      "quadrature_sha256": "baa0fe68101b4811857fdf1eaa4b5a5c124cc936e7739cfd918908d987d5c732"
+    },
+    {
+      "name": "2026-11-29-thermal-sphere-q4-16x24.json",
+      "json_sha256": "05eb2ee0ed62f2ed01b12f21644bd9c35f599dfe13ecb1217bec7ce64cac26f9",
+      "quadrature_sha256": "38750002e8e1f3c293d7106743e84a6c4affdf99da1a94689ac29f109e940d39"
+    },
+    {
+      "name": "2026-11-29-thermal-sphere-final-code.json",
+      "json_sha256": "84e17ad0eb19a72f543e7e386a8db06896dabfb851cc9c7dc0db372409e75412",
+      "quadrature_sha256": "5b9b1acecb52d8bfd33429a6006159c585a58e694520fa49849c9c4d507e3109"
+    }
+  ],
+  "source": "https://doc.comsol.com/6.4/doc/com.comsol.help.models.nsm.thermally_induced_creep/thermally_induced_creep.html",
+  "source_column": "NAFEMS reference, as reproduced in the COMSOL tables",
+  "reference": {
+    "inner_displacement_mm": 26.1,
+    "outer_displacement_mm": 4.22,
+    "mises_205.0_MPa": 11.5,
+    "mises_350.0_MPa": 17.6,
+    "mises_495.0_MPa": 21.1
+  },
+  "coarse": {
+    "inner_displacement_mm": 26.108619700485146,
+    "outer_displacement_mm": 4.220065006234566,
+    "mises_205.0_MPa": 11.458862526084514,
+    "mises_350.0_MPa": 17.60322946602462,
+    "mises_495.0_MPa": 21.08647406964062
+  },
+  "fine": {
+    "inner_displacement_mm": 26.149208698490877,
+    "outer_displacement_mm": 4.226563502343218,
+    "mises_205.0_MPa": 11.467889881430297,
+    "mises_350.0_MPa": 17.614832976538626,
+    "mises_495.0_MPa": 21.100964798321375
+  },
+  "tight": {
+    "inner_displacement_mm": 26.150735562537307,
+    "outer_displacement_mm": 4.226807785179703,
+    "mises_205.0_MPa": 11.467889713524665,
+    "mises_350.0_MPa": 17.614832699889938,
+    "mises_495.0_MPa": 21.100964346863805
+  },
+  "relative_reference_error": {
+    "inner_displacement_mm": 0.0019438912849542205,
+    "outer_displacement_mm": 0.0016132192368964026,
+    "mises_205.0_MPa": 0.0027921988239422014,
+    "mises_350.0_MPa": 0.0008427670392009321,
+    "mises_495.0_MPa": 4.57036428342749e-05
+  },
+  "relative_spatial_change": {
+    "inner_displacement_mm": 0.001552207505540062,
+    "outer_displacement_mm": 0.001537536607470753,
+    "mises_205.0_MPa": 0.0007871853879936966,
+    "mises_350.0_MPa": 0.0006587351994459404,
+    "mises_495.0_MPa": 0.0006867329915600803
+  },
+  "relative_temporal_change": {
+    "inner_displacement_mm": 5.8387040118922936e-05,
+    "outer_displacement_mm": 5.779369417764538e-05,
+    "mises_205.0_MPa": 1.4641371403386594e-08,
+    "mises_350.0_MPa": 1.5705439425472794e-08,
+    "mises_495.0_MPa": 2.139511552994104e-08
+  },
+  "additional_checks": {
+    "angular": {
+      "observables": {
+        "inner_displacement_mm": 26.095506247435814,
+        "outer_displacement_mm": 4.22171880101977,
+        "mises_205.0_MPa": 11.46462906527507,
+        "mises_350.0_MPa": 17.61029126484148,
+        "mises_495.0_MPa": 21.0967377515341
+      },
+      "relative_change_from_fine": {
+        "inner_displacement_mm": 0.00205369316044207,
+        "outer_displacement_mm": 0.0011462506882394129,
+        "mises_205.0_MPa": 0.0002843431694010294,
+        "mises_350.0_MPa": 0.00025783450250117465,
+        "mises_495.0_MPa": 0.00020032481110110055
+      },
+      "relative_reference_error": {
+        "inner_displacement_mm": 0.00017217442774663017,
+        "outer_displacement_mm": 0.00040729881985070035,
+        "mises_205.0_MPa": 0.003075733454341799,
+        "mises_350.0_MPa": 0.000584730956902116,
+        "mises_495.0_MPa": 0.00015460893203324679
+      }
+    },
+    "confirmation": {
+      "observables": {
+        "inner_displacement_mm": 26.149208698589096,
+        "outer_displacement_mm": 4.22656350235898,
+        "mises_205.0_MPa": 11.46788988135924,
+        "mises_350.0_MPa": 17.614832976301354,
+        "mises_495.0_MPa": 21.100964798316813
+      },
+      "relative_change_from_fine": {
+        "inner_displacement_mm": 3.7560724493275785e-12,
+        "outer_displacement_mm": 3.729179563316661e-12,
+        "mises_205.0_MPa": 6.196242466955599e-12,
+        "mises_350.0_MPa": 1.346998498756103e-11,
+        "mises_495.0_MPa": 2.1618368672615078e-13
+      },
+      "relative_reference_error": {
+        "inner_displacement_mm": 0.0018853907505400102,
+        "outer_displacement_mm": 0.0015553323125545183,
+        "mises_205.0_MPa": 0.002792184229631359,
+        "mises_350.0_MPa": 0.000842782744395047,
+        "mises_495.0_MPa": 4.572503871144599e-05
+      }
+    }
+  },
+  "angular_refinement_checked": true,
+  "transient_history_normalized_difference": {
+    "elastic_energy_N_mm": 0.0007014470957082629,
+    "creep_dissipation_N_mm": 0.00010806513445909742
+  },
+  "transient_method": "Linear interpolation on shared accepted times; includes interpolation error, not an independent commercial history.",
+  "gates": {
+    "reference": 0.02,
+    "spatial": 0.01,
+    "temporal": 0.01
+  },
+  "stress_recovery": "Spherical angular mean and bracketed linear radial interpolation; raw quadrature samples retained."
+}

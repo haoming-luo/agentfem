@@ -1,0 +1,31 @@
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+  [INC 1 | ATT 1] CUTBACK | residual=1.155832e-06 | next d=5e-06 | reason=creep strain-rate integration estimate 0.00495153 exceeds 0.0005
+  [INC 1 | ATT 2] CUTBACK | residual=1.133419e-06 | next d=2.5e-06 | reason=creep strain-rate integration estimate 0.00219153 exceeds 0.0005
+  [INC 1 | ATT 3] CUTBACK | residual=2.188157e-04 | next d=1.25e-06 | reason=creep strain-rate integration estimate 0.000913278 exceeds 0.0005
+  [INC 148 | ATT 1] CUTBACK | residual=7.767304e-03 | next d=0.00256 | reason=line search could not reduce the residual
+  [INC 148 | ATT 2] CUTBACK | residual=7.922021e-03 | next d=0.00128 | reason=line search could not reduce the residual
+  [INC 148 | ATT 3] CUTBACK | residual=9.919040e-03 | next d=0.00064 | reason=line search could not reduce the residual
+  [INC 148 | ATT 4] CUTBACK | residual=1.028470e-02 | next d=0.00032 | reason=line search could not reduce the residual
+  [INC 148 | ATT 5] CUTBACK | residual=6.677959e-03 | next d=0.00016 | reason=line search could not reduce the residual
+  [INC 148 | ATT 6] CUTBACK | residual=7.231734e-03 | next d=8e-05 | reason=line search could not reduce the residual
+  [INC 148 | ATT 7] CUTBACK | residual=7.408178e-03 | next d=4e-05 | reason=line search could not reduce the residual
+  [INC 148 | ATT 8] CUTBACK | residual=7.392876e-03 | next d=2e-05 | reason=line search could not reduce the residual
+  [INC 148 | ATT 9] CUTBACK | residual=1.171331e-02 | next d=1e-05 | reason=line search could not reduce the residual
+  [INC 148 | ATT 10] CUTBACK | residual=8.828778e-03 | next d=5e-06 | reason=line search could not reduce the residual
+  [INC 148 | ATT 11] CUTBACK | residual=9.721246e-03 | next d=2.5e-06 | reason=line search could not reduce the residual
+  [INC 148 | ATT 12] CUTBACK | residual=9.442661e-03 | next d=1.25e-06 | reason=line search could not reduce the residual
+  [INC 148 | ATT 13] CUTBACK | residual=1.007041e-02 | next d=6.25e-07 | reason=line search could not reduce the residual
+[STEP 1] FAILED | automatic creep incrementation exhausted its cutback allowance
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/benchmarks/inelastic.py", line 572, in creep_thick_cylinder_benchmark
+    result = step.solve_result()
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/mechanics/creep.py", line 1660, in solve_result
+    solution = self.solve() if self.accepted_time < self.duration else self.solution
+               ^^^^^^^^^^^^
+  File "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/mechanics/creep.py", line 636, in solve
+    self._fail(
+  File "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/mechanics/creep.py", line 1997, in _fail
+    raise RuntimeError(f"{self.name}: {message}.")
+RuntimeError: implicit_creep: automatic creep incrementation exhausted its cutback allowance.

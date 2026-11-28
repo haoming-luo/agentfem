@@ -581,7 +581,7 @@ def creep(
     constraints=None,
     incrementation=None,
     solver_options=None,
-    quadrature_degree: int = 2,
+    quadrature_degree: int | None = None,
     creep_strain_error_tolerance: float | None = None,
     progress=True,
     status_file=None,

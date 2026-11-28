@@ -1,0 +1,74 @@
+{
+  "recorded_on": "2026-11-28",
+  "purpose": "0.5.1 external-source inventory; not a solver acceptance report",
+  "source_register": "docs/reference/high_temperature_evidence.md",
+  "evidence_guide": "docs/reference/high_temperature_evidence.md",
+  "sources": [
+    {
+      "id": "P92-01",
+      "title": "Datasets for Service-Like Creep-Fatigue Experiments on Grade P92 Steel",
+      "authors": ["Nadja Sonntag", "Maria Jürgens", "Patrick Uhlemann", "Birgit Skrotzki", "Jürgen Olbricht"],
+      "publisher": "Zenodo; BAM",
+      "published": "2022-10-14",
+      "version": "1.0",
+      "url": "https://zenodo.org/records/7198219",
+      "doi": "10.5281/zenodo.7198219",
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "status": "existing_local_originals_rehashed",
+      "repository_raw_files": false,
+      "audit": "evidence/creep/2026-11-14-bam-source-and-relaxation.json",
+      "transformations": "None applied to cached originals in this documentation batch",
+      "files": [
+        {"name": "Data_RF.lis", "url": "https://zenodo.org/records/7198219/files/Data_RF.lis?download=1", "sha256": "128e6de1854f4633e26eced6c4ea221687cde2f232db275487ef0d1201767e0a"},
+        {"name": "Data_SLR.lis", "url": "https://zenodo.org/records/7198219/files/Data_SLR.lis?download=1", "sha256": "34e26cae1816ec4b712a4cec5811e0a0c66bad34848c10d962528085171fcabb"},
+        {"name": "Data_SLC.lis", "url": "https://zenodo.org/records/7198219/files/Data_SLC.lis?download=1", "sha256": "ab2953c0cfa6335619c8b699728aa73233f8d2209af39b709916ab3fd392683e"}
+      ]
+    },
+    {
+      "id": "HT-03",
+      "title": "NAFEMS R0027 Test 7; Abaqus 2025 reproduction",
+      "url": "https://docs.software.vt.edu/abaqusv2025/English/SIMACAEBMKRefMap/simabmk-c-creeptest7.htm",
+      "input_url": "https://docs.software.vt.edu/abaqusv2025/English/SIMAINPRefResources/ncr7xr8x.inp",
+      "status": "official_input_downloaded_and_hashed_2026-11-29",
+      "local_original": "outputs/high-temperature-source-cache-20261129/ncr7xr8x.inp (workspace-local, outside repository)",
+      "sha256": "f80ca2b13c71a691df440c0799914c2ce34517911264ff5931ae79a921167118",
+      "size_bytes": 870,
+      "repository_raw_files": false,
+      "redistribution_permission": "not_established",
+      "commercial_execution": "not_performed_in_this_batch",
+      "tests": ["tests/test_external_inelastic_benchmark.py"],
+      "runner": "tools/run_nafems_creep_benchmark.py",
+      "transient_assessment": "evidence/creep/2026-11-29-cylinder-transient-full-integration.json",
+      "transient_reference_kind": "self_refinement_not_commercial_history"
+    },
+    {
+      "id": "HT-07",
+      "title": "COMSOL 6.4 Thermally Induced Creep; NAFEMS hollow sphere",
+      "reference_column": "NAFEMS reference reproduced in COMSOL tables, not the adjacent COMSOL numerical-result column",
+      "url": "https://doc.comsol.com/6.4/doc/com.comsol.help.models.nsm.thermally_induced_creep/thermally_induced_creep.html",
+      "status": "published_endpoint_and_refinement_gates_passed_2026-11-29",
+      "commercial_execution": "not_performed_in_this_batch",
+      "repository_raw_files": false,
+      "redistribution_permission": "commercial_model_archive_not_acquired",
+      "local_page_cache": "outputs/high-temperature-source-cache-20261129/thermally_induced_creep_comsol64.html (workspace-local, outside repository)",
+      "page_acquired": "2026-11-29",
+      "page_sha256": "44e172635d1611fcbb6b26073f0a57dc26fe74c222cda3bd8a1ad7569ead7635",
+      "protocol": "docs/internal/thermal_creep_protocol_20261129.md",
+      "assessment": "evidence/creep/2026-11-29-thermal-sphere-final-assessment.json",
+      "runner": "tools/thermal_creep_sphere_check.py",
+      "assessor": "tools/assess_thermal_creep_sphere.py",
+      "tests": ["tests/test_thermal_creep_sphere_reference.py", "tests/test_thermal_creep_assessment_protocol.py"],
+      "scope": "Prescribed temperature, small-strain creep; not solved heat conduction or P92 lifetime. Raw AgentFEM quadrature arrays and hashes are retained alongside the assessment."
+    },
+    {
+      "id": "P92-RUPTURE-EXISTING",
+      "url": "https://strathprints.strath.ac.uk/62915/1/Khayatzadeh_etal_MSEA_2017_Influence_of_thermal_ageing_on_the_creep_behaviour.pdf",
+      "derived_table": "evidence/creep/p92-rupture-table.json",
+      "source_location": "Table 2, page 4; material preparation page 3",
+      "status": "existing_derived_table_indexed; original_not_reverified_this_batch",
+      "redistribution_permission": "not_reviewed_this_batch",
+      "note": "Keep aged and unaged conditions separate; source hash is recorded in the derived table."
+    }
+  ]
+}

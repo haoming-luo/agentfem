@@ -1956,12 +1956,23 @@ class CreepQuadratureState:
         time_start: float,
         time_end: float,
         temperature_values=None,
+        elastic_trial_values=None,
     ) -> dict[str, float | int]:
         """Update trial creep state, stress, and tangent from committed state."""
 
-        strains = np.asarray(strain_values, dtype=float).reshape((-1, 3, 3))
+        if elastic_trial_values is not None and (
+            not isinstance(material, IsotropicCreepMaterial)
+            or material.requires_temperature or temperature_values is not None
+        ):
+            raise ValueError("Elastic-trial updates require a homogeneous isothermal creep material.")
+        strains = np.asarray(
+            strain_values if elastic_trial_values is None else elastic_trial_values,
+            dtype=float,
+        ).reshape((-1, 3, 3))
         committed_ce = self.creep_strain.values
         committed_ceeq = self.equivalent_creep_strain.values.reshape(-1)
+        if elastic_trial_values is not None and np.any(~np.isfinite(committed_ce)):
+            raise ValueError("Committed creep strain must be finite.")
         if len(strains) != len(committed_ce):
             raise ValueError(
                 "Strain evaluation and creep quadrature layouts do not match."
@@ -2003,7 +2014,8 @@ class CreepQuadratureState:
                     strains,
                     time_start=time_start,
                     time_end=time_end,
-                    creep_strain=committed_ce,
+                    creep_strain=(committed_ce if elastic_trial_values is None
+                                  else np.zeros_like(committed_ce)),
                     equivalent_creep_strain=committed_ceeq,
                 )
             except Exception as exc:
@@ -2020,7 +2032,10 @@ class CreepQuadratureState:
                 raise RuntimeError(f"Rank {rank}: {problems[rank]}")
             self.stress.assign(batch.stress)
             self.tangent.assign(batch.algorithmic_tangent)
-            self.trial_creep_strain.assign(batch.creep_strain)
+            self.trial_creep_strain.assign(
+                batch.creep_strain if elastic_trial_values is None
+                else committed_ce + batch.creep_strain
+            )
             self.trial_equivalent_creep_strain.assign(
                 batch.equivalent_creep_strain
             )

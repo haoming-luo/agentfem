@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="11.550" timestamp="2026-11-29T03:14:18.597839+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_transient_heat_to_creep" name="test_solved_ramp_to_creep_converges_to_independent_integral" time="11.102"><failure message="assert 0.005096581141739538 &lt; 0.005">record_property = &lt;function record_property.&lt;locals&gt;.append_property at 0x1103702c0&gt;
+
+    def test_solved_ramp_to_creep_converges_to_independent_integral(record_property):
+        expected, quadrature_error = quad(
+            lambda t: 1.e-4*np.exp(40000./8.31446261815324*(1./400.-1./(400.+25.*t))),
+            0., 2., epsabs=1.e-13, epsrel=1.e-12)
+        assert quadrature_error &lt; 1.e-13
+        errors = []
+        for count in (32, 64, 128):
+            step = heated_step(count)
+            result = step.solve_result()
+            strain = step.state.creep_strain.values[:, 0, 0]
+            errors.append(float(np.max(abs(strain-expected))/expected))
+            np.testing.assert_allclose(step.state.stress.values[:, 0, 0], 100., atol=1.e-7, rtol=0.)
+            assert result.histories["minimum_creep_temperature"].latest == pytest.approx(450., abs=1.e-9)
+            assert result.histories["minimum_creep_temperature"].abscissa_unit == "s"
+        assert 1.8 &lt; errors[0]/errors[1] &lt; 2.2
+        assert 1.8 &lt; errors[1]/errors[2] &lt; 2.2
+&gt;       assert errors[-1] &lt; .005
+E       assert 0.005096581141739538 &lt; 0.005
+
+tests/test_transient_heat_to_creep.py:61: AssertionError</failure></testcase></testsuite></testsuites>

@@ -1,0 +1,43 @@
+{
+  "date": "2026-11-28",
+  "commit": "408e24d056bbfbd59a6e684621284573765313b0",
+  "scope": "source checkout targeted tests; not installed candidate or complete Batch 1",
+  "exit_code": 0,
+  "passed": 72,
+  "warnings": 3,
+  "duration_seconds": 20.78,
+  "source_sha256": {
+    "tests/test_creep_increment_precision.py": "518ea70d9cf846b1980e654576eab176e4f27dc12780033f815c0254f66c251c",
+    "tests/test_sinh_creep.py": "7c4cd5c05fffa7f9c04b65dd774b283b0adacf086e8333e8c9725c568066de4a",
+    "tests/test_creep_fatigue_references.py": "930a7a687474da60acd0abe04268178559d6df867b65a46cfb878ec761e0af19",
+    "tests/test_external_inelastic_benchmark.py": "9910d9450c78f332df006b5625cb504a82d024ce2f918aadfc4b0a23cc40c788",
+    "src/agentfem/benchmarks/inelastic.py": "4ac28aca63cf3aec357c49bbea2c48733ebd771c79d71a111ad191ee0f5f6e8f"
+  },
+  "properties": {
+    "test_global_norton_relaxation_and_dwell_damage_refine_to_closed_form[1.0]": {
+      "stress_max_abs_errors_MPa_16_32_64": "[np.float64(0.660977493161937), np.float64(0.33280534971547127), np.float64(0.16698893190789477)]",
+      "time_fraction_errors_16_32_64": "[np.float64(2.4272445983269724e-05), np.float64(1.2180861708098846e-05), np.float64(6.101683243076375e-06)]",
+      "integrated_time_fraction_errors_16_32_64": "[np.float64(3.8740043271103496e-06), np.float64(1.930363982605805e-06), np.float64(9.634799726886394e-07)]",
+      "continuous_final_stress_MPa": "134.06400920712787",
+      "continuous_time_fraction": "0.0016483997698218034"
+    },
+    "test_global_norton_relaxation_and_dwell_damage_refine_to_closed_form[3.0]": {
+      "stress_max_abs_errors_MPa_16_32_64": "[np.float64(3.3608154551895097), np.float64(1.7547480213143842), np.float64(0.8975896483113672)]",
+      "time_fraction_errors_16_32_64": "[9.434336637800691e-05, 4.730174963251397e-05, 2.368191573454538e-05]",
+      "integrated_time_fraction_errors_16_32_64": "[3.965479131524301e-05, 1.9820842206899852e-05, 9.906961289993417e-06]",
+      "continuous_final_stress_MPa": "97.59000729485332",
+      "continuous_time_fraction": "0.0006400624544071668"
+    },
+    "test_global_perfect_plastic_cycle_area_and_strain_life_independent_reference": {
+      "closed_cycle_work_MPa": "1.6",
+      "strain_life_damage": "7.05813155572983e-05",
+      "reference_cycles_to_failure": "14168.055555555555"
+    }
+  },
+  "command": "PYTHONPATH=src python -m pytest -q tests/test_creep_increment_precision.py tests/test_sinh_creep.py tests/test_creep_fatigue_references.py tests/test_external_inelastic_benchmark.py --junitxml=/tmp/agentfem-051-batch1.xml",
+  "notes": [
+    "Initial restricted launch terminated with code 143 before output; retry in normal local environment passed.",
+    "JUnit xunit2 record_property warnings; use xunit1 for future evidence runs.",
+    "No P92 fitting or solver implementation changes in this batch."
+  ]
+}

@@ -1,1 +1,3 @@
 site/** linguist-generated=true -whitespace
+# Preserve raw pytest traceback formatting in numerical verification evidence.
+evidence/creep/*.xml linguist-generated=true -whitespace

@@ -172,6 +172,7 @@ nav:
           - Strain-Life Assessment: strain_life_assessment.md
           - Specimen Life and Censoring: life_observations.md
           - Creep-Fatigue Verification: creep_fatigue_verification.md
+          - High-Temperature Evidence: reference/high_temperature_evidence.md
           - Cohesive Fracture: dynamic_cohesive_fracture_architecture.md
           - Cyclic Cohesive Fatigue: cyclic_cohesive_fatigue_architecture.md
           - Nonlinear Architecture: nonlinear_solid_architecture.md

@@ -676,7 +676,23 @@ def _initial_creep_increment(law, q_trial, shear, dt, time):
     q_trial = np.asarray(q_trial, dtype=float)
     upper = q_trial / (3.0 * shear)
     if isinstance(law, PowerLawCreep):
-        return np.minimum(dt * _flow_rate_slope(law, q_trial, time)[0], upper)
+        if law.coefficient == 0.:
+            return np.zeros_like(q_trial)
+        # The accepted rate cannot exceed upper / dt. Invert that bound
+        # before Newton iteration, rather than starting at zero stress when
+        # a long interval saturates the explicit predictor. Logarithms avoid
+        # overflowing the trial power; the backward-Euler equation is unchanged.
+        log_bound = (
+            np.log(upper) - np.log(dt) - np.log(law.coefficient)
+            - law.time_exponent * (np.log(time) - np.log(law.reference_time))
+        ) / law.stress_exponent + np.log(law.reference_stress)
+        q_bound = np.exp(np.minimum(np.log(q_trial), log_bound))
+        bounded = np.maximum(0., (q_trial - q_bound) / (3.0 * shear))
+        with np.errstate(over="ignore"):
+            explicit = dt * _flow_rate_slope(law, q_trial, time)[0]
+        # Preserve tiny positive increments: subtracting nearly equal stresses
+        # would erase them, and the absolute local tolerance could accept zero.
+        return np.where(explicit <= 0.5 * upper, explicit, bounded)
     if law.coefficient == 0.:
         return np.zeros_like(q_trial)
     # Invert the rate at the maximum possible creep increment. This provides

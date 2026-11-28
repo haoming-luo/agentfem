@@ -1,0 +1,25 @@
+{
+  "candidate": "0.5.1 development work; package version remains 0.5.0",
+  "source_base": "408e24d0 plus local verification changes",
+  "wheel_sha256": "95f90b1c2c0174967a95ebcfee701af500804e8f9f88381206490664e4853840",
+  "platform": "macOS arm64, Python 3.11, existing fenicsx-env dependencies",
+  "installation": "Isolated venv, shared scientific dependencies; PYTHONPATH unset; copied tests and projects outside the source checkout",
+  "clean_dependency_provisioning": false,
+  "regression": {"record": "2026-11-29-reviewed-installed.xml", "passed": 138, "seconds": 294.92, "exit_code": 0},
+  "source_sha256": {
+    "src/agentfem/mechanics/creep.py": "bf9959db430ba7673feb6a77098c9f0beca2d3cbf92e085950c2423403ffe9bf",
+    "src/agentfem/constitutive/creep.py": "d995bc96dc9ab31325764b0bd6b907d88d70095bf13bd5999dc1e9b83b3a4993",
+    "src/agentfem/constitutive/quadrature.py": "3b155ac4911f34d86f12fc5c1e7d0189eede98c908b003dffe28daf4bc2cda77",
+    "src/agentfem/benchmarks/inelastic.py": "3bb0f34b8bf83d2fc3c697aef50ab4325b8499c1f08deccfdcda57945365247b",
+    "src/agentfem/_step_builders_inelastic.py": "ea85e63f956b3e413272fdb748e21fa9ba030cc9a8e6d6dce8f04b85f18a91ca"
+  },
+  "projects": [
+    {"source": "examples/norton_constant_load", "run": "005-reviewed-candidate", "completed": true, "provenance_verified": true, "seal": "sha256:d372da85f66a0674afdc061c8b0c425452e87c53dfa8d3aeef1f4d283e5398f5"},
+    {"source": "examples/norton_relaxation", "run": "004-reviewed-candidate", "completed": true, "provenance_verified": true, "seal": "sha256:54d219274dfed824cc3780f5db83ad2fe8a3824848b30c583f322238a53f0bfc"},
+    {"source": "examples/nafems_creep_cylinder", "run": "003-reviewed-candidate", "completed": true, "provenance_verified": true, "seal": "sha256:c6fb1f57d4bdea17da0dd136f56db419976ab674dca92d8d87a055662d502b91"},
+    {"source": "examples/thermal_creep_hold", "run": "001-acceptance", "completed": true, "provenance_verified": true, "seal": "sha256:a46aeb95728dbd653618b295e10fe111f2c5f9e7b94d4e60072a49d9927188a1"}
+  ],
+  "cylinder_transient": "2026-11-29-cylinder-reviewed-transient.json",
+  "prior_candidate_evidence": "2026-11-29-installed-acceptance.json",
+  "scope": "Analytical verification and installed execution, not experimental validation, clean platform provisioning, commercial solver execution or a release."
+}

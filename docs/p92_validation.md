@@ -1,5 +1,11 @@
 # P92: response, calibration and life evidence
 
+For the 0.5.1 development batch, P92 parameter fitting is paused. Generic
+creep/relaxation/structural verification takes priority; the research results
+below remain evidence, not a release blocker. See the
+[source and evidence guide](reference/high_temperature_evidence.md) for the
+rechecked original-data inventory and the [plan](release_051_verification_plan.md).
+
 AgentFEM now has a reproducible P92 research baseline and reusable history/life
 assessment infrastructure. The remaining engineering task is to establish
 prediction on compatible independent material data and define the intended

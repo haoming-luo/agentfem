@@ -1,0 +1,35 @@
+{
+  "candidate": "0.5.1 development; package version remains 0.5.0",
+  "wheel_sha256": "a246738944a7979374de35aae54db61a8436447246b4f40b025e743e59e189b7",
+  "mechanics_creep_sha256": "a29a88b389aa5287d3f4458107f95da467c317e57d87e6c9006c34befa28fbf2",
+  "change_from_reviewed_candidate": "Pass accepted physical time to the existing final-field output lifecycle. Numerical solver unchanged.",
+  "prior_regression": "2026-11-29-reviewed-acceptance.json",
+  "installed_regression": {"record": "2026-11-29-installed-field-time.xml", "passed": 21, "seconds": 6.55, "exit_code": 0},
+  "installation": "Isolated macOS arm64 venv sharing scientific dependencies; PYTHONPATH unset; tests and projects outside checkout",
+  "environment": {
+    "platform": "macOS 26.6.2 arm64", "python": "3.11.15",
+    "agentfem_package_label": "0.5.0", "fenics-dolfinx": "0.11.0",
+    "fenics-basix": "0.11.0", "fenics-ufl": "2026.1.0", "fenics-ffcx": "0.11.0",
+    "numpy": "2.4.6", "scipy": "1.17.1", "petsc4py": "3.25.2",
+    "mpi4py": "4.1.2", "pyvista": "0.48.4", "vtk": "9.6.2", "h5py": "3.16.0"
+  },
+  "additional_installed_regression": {
+    "record": "2026-11-29-installed-transient-heat.xml", "passed": 6,
+    "seconds": 27.33, "exit_code": 0,
+    "scope": "Solved transient thermal history, creep refinement/restart and prescribed-trial rollback"
+  },
+  "projects": [
+    {"source": "examples/norton_constant_load", "run": "008-verified-time", "seal": "sha256:d3abdf184ad67a368a8507e3b8f8e330c0fb3041441cc4a44b3dddf869effc56"},
+    {"source": "examples/norton_relaxation", "run": "007-verified-time", "seal": "sha256:a152726617f59d158cd71387130007018b915993e252690de36c3c048c4f07b1"},
+    {"source": "examples/thermal_creep_hold", "run": "004-verified-time", "seal": "sha256:e653bbe4fb4ef557edf509add76cf1b7d2fe6c285f88fe19c9d5a24d7399f527"}
+  ],
+  "all_projects_completed_and_seal_verified": true,
+  "xdmf_reader": "PyVista XdmfReader backed by VTK",
+  "all_final_frame_times": [2.0],
+  "time_unit_from_model": "s",
+  "point_arrays": ["U", "UMAG", "RF"],
+  "cell_arrays": ["S_CELL", "CE_CELL", "CEEQ_CELL", "MISES_CELL"],
+  "warp_test": "Original coordinates unchanged; warped coordinates equal X+2U; cell count and stress/creep arrays unchanged",
+  "thermal_sphere": "2026-11-29-thermal-sphere-final-assessment.json",
+  "scope": "Installed numerical and output acceptance, not clean dependency provisioning or a release"
+}

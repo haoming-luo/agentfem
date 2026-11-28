@@ -59,6 +59,11 @@ with stage.field_transaction(displacement=u):
     result = solid_model.step(target=u, configuration=stage).solve_result()
 ```
 
+If mechanical loads already registered on the model must remain active, create
+the stage with `inherit_model_loads=True`; a stage otherwise starts with no
+model loads. This is especially important for a heated constant-load creep
+hold. The same handoff applies to a creep Step with `temperature=T_solid`.
+
 The models, material, boundary conditions and `u` must be defined normally;
 this fragment is a handoff, not another solver. `copy` (the default) requires
 the identical function-space object. `interpolate` explicitly permits different

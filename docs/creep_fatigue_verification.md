@@ -1,6 +1,20 @@
 # Creep, fatigue and interaction verification
 
+For the current source inventory, existing-test map and report checklist, use
+the [high-temperature evidence guide](reference/high_temperature_evidence.md).
+The [0.5.1 plan](release_051_verification_plan.md) records the development order;
+historical numerical results below keep their original scope.
+
 ## Evidence levels
+
+For creep on tensor-product displacement elements, omitted quadrature degree
+selects full integration (`2*p` for degree `p`). Explicit reduced integration
+remains an expert choice with a warning: this path has no hourglass control.
+Full integration also needs a locking check for near-incompressible creep.
+The historical cylinder fixture explicitly retains its separately verified
+reduced rule; do not generalize that choice to an unconstrained curved model.
+See the [current numerical audit](internal/high_temperature_batch1_20261129.md)
+for both successful comparisons and failed alternatives.
 
 The older hot-wall demonstration now uses standard three-dimensional Mises
 output, including plane-strain out-of-plane stress. Its former hand-written
