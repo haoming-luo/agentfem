@@ -6,6 +6,7 @@
 from .registry import BenchmarkSpec, benchmark, list_benchmarks
 from .evidence import CapabilityEvidence, audit_capability_evidence, capability_evidence
 from .golden import GoldenBenchmark, GoldenQuantity, golden_benchmark
+from .thermal_cylinder import thermal_cylinder_benchmark
 from .cyclic_plasticity import (
     AxisymmetricRatchetingCrosscheck,
     CyclicPlasticityBenchmark,
@@ -145,6 +146,7 @@ from .contact_sliding import (
 )
 
 __all__ = [
+    "thermal_cylinder_benchmark",
     "BenchmarkSpec",
     "CapabilityEvidence",
     "GoldenBenchmark",

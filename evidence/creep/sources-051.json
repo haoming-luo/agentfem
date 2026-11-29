@@ -5,6 +5,43 @@
   "evidence_guide": "docs/reference/high_temperature_evidence.md",
   "sources": [
     {
+      "id": "HT-09",
+      "title": "COMSOL 6.4 Creep and Viscoplasticity: Energy Dissipation",
+      "url": "https://doc.comsol.com/6.4/doc/com.comsol.help.sme/sme_ug_theory.06.039.html",
+      "accessed": "2026-11-29",
+      "status": "read through web tool; direct HTML acquisition failed with connection reset; not locally cached",
+      "repository_raw_files": false,
+      "redistribution_permission": "not established; link and independently derived equations only",
+      "reference_kind": "constitutive dissipation definition; no executed COMSOL comparison",
+      "protocol": "docs/internal/creep_heat_feedback_protocol_20261129.md",
+      "tests": ["tests/test_creep_dissipation_reference.py"]
+    },
+    {
+      "id": "HT-10",
+      "title": "Abaqus Fully Coupled Thermal-Stress Analysis: Inelastic Energy Dissipation as a Heat Source",
+      "url": "https://docs.software.vt.edu/abaqusv2025/English/SIMACAEANLRefMap/simaanl-c-couptempdisp.htm",
+      "accessed": "2026-11-29",
+      "status": "official source read through web tool; not locally cached",
+      "repository_raw_files": false,
+      "redistribution_permission": "not established; link and design notes only",
+      "reference_kind": "heat-conversion and hardening distinction; not a validation dataset",
+      "protocol": "docs/internal/creep_heat_feedback_protocol_20261129.md"
+    },
+    {
+      "id": "HT-08",
+      "title": "solids4foam thermally loaded cylinder: hotCylinder",
+      "authors": ["Philip Cardiff", "Ivan Batistić"],
+      "url": "https://www.solids4foam.com/tutorials/more-tutorials/solid-mechanics/thermoelasticity/hotCylinder.html",
+      "accessed": "2026-11-29",
+      "local_page_cache": "outputs/high-temperature-source-cache-20261129/solids4foam-hotCylinder.html (workspace-local, outside repository)",
+      "page_sha256": "0b104f9a8698f94891f3b60fcacbf89b6f235d73bd516ac407483b66a1705d77",
+      "repository_raw_files": false,
+      "redistribution_permission": "raw page not redistributed; software site links MIT license",
+      "reference_kind": "published continuous radial/hoop stress and temperature formulas; no executed cross-code comparison",
+      "protocol": "docs/internal/thermal_cylinder_protocol_20261129.md",
+      "tests": ["tests/test_thermal_cylinder_reference.py"]
+    },
+    {
       "id": "LIFE-02",
       "title": "COMSOL 6.4 Cycle Counting in Fatigue Analysis — Benchmark",
       "url": "https://doc.comsol.com/6.4/doc/com.comsol.help.models.fatigue.cycle_counting_benchmark/cycle_counting_benchmark.html",

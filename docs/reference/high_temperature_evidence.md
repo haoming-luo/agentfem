@@ -117,6 +117,12 @@ cross-check additionally needs the other solver's version, input and output.
 
 ## Updating this collection
 
+The [spatial thermal/life follow-up](../internal/spatial_thermal_life_20261129.md)
+adds a solved nonuniform-temperature creep/life fixture and the public
+solids4foam hot-cylinder analytical reference (source HT-08). It retains the
+coarse-grid failure, independent radial refinement, installed-project evidence
+and resulting output-diagnostic corrections.
+
 Add a source once, then link it from tests and reports. Preserve immutable raw
 files; put converted tables alongside their extraction provenance. Reuse the
 existing `evidence/creep/` collection, not another runtime framework. Do not

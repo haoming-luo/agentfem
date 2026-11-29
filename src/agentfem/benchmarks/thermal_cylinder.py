@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Solved hot-cylinder temperature and thermal stress against closed forms."""
+from math import pi
+import numpy as np
+from mpi4py import MPI
+import ufl
+
+from .. import constitutive, eigenstrains, fields, mesh, models, results, studies, units
+from ..constitutive import elasticity
+from .elasticity_3d import Elasticity3DBenchmark
+
+REFERENCE = 'https://www.solids4foam.com/tutorials/more-tutorials/solid-mechanics/thermoelasticity/hotCylinder.html'
+
+
+def thermal_cylinder_benchmark(*, radial_cells=16, angular_cells=64,
+                               metric_degree=6, output=None, comm=MPI.COMM_WORLD):
+    """Return analytical evidence and a standard Result from sequential Steps.
+
+    Temperature and stress are solved, not prescribed from the reference.
+    Quadratic hexahedral geometry and fields use the existing mapped-grid API.
+    """
+    for name, value, minimum in (('radial_cells', radial_cells, 1),
+                                  ('angular_cells', angular_cells, 2),
+                                  ('metric_degree', metric_degree, 4)):
+        if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)) or value < minimum:
+            raise ValueError(f'{name} must be an integer >= {minimum}.')
+    ri, ro, young, nu, alpha = .5, .7, 200.e9, .3, 1.e-5
+
+    def mapping(p):
+        radius, angle, z = p
+        return np.asarray((radius*np.cos(angle), radius*np.sin(angle), z))
+
+    domain = mesh.mapped_grid(
+        axes=(np.linspace(ri, ro, 2*radial_cells+1),
+              np.linspace(0., pi/2., 2*angular_cells+1), np.linspace(0., 1., 3)),
+        mapping=mapping, cell_type='hexahedron', geometry_degree=2, comm=comm)
+    inner = mesh.boundary(domain, lambda x: np.isclose(np.hypot(x[0], x[1]), ri), name='inner', tag=1)
+    outer = mesh.boundary(domain, lambda x: np.isclose(np.hypot(x[0], x[1]), ro), name='outer', tag=2)
+    material = constitutive.thermoelastic(young=young, poisson=nu, density=1.,
+        thermal_expansion=alpha, conductivity=1., specific_heat=1., reference_temperature=300.)
+    heat = models.create(study=studies.steady_heat_transfer(dimension=3), mesh=domain, units=units.si())
+    temperature = heat.field(fields.temperature(domain, degree=2, value=300.))
+    heat.material(material)
+    heat.prescribed_temperature(temperature, on=inner, value=400.)
+    heat.prescribed_temperature(temperature, on=outer, value=300.)
+    heat.step(target=temperature).solve_result()
+
+    study = studies.static_solid(dimension=3)
+    solid = models.create(study=study, mesh=domain, units=units.si())
+    u = solid.field(fields.displacement(domain, degree=2))
+    target_temperature = solid.field(fields.temperature(domain, degree=2, value=300.))
+    solid.material(material)
+    solid.fix(u, on=mesh.face(domain, axis='x', value=0., tag=3), component=0)
+    solid.fix(u, on=mesh.face(domain, axis='y', value=0., tag=4), component=1)
+    solid.fix(u, on=lambda x: np.ones(x.shape[1], dtype=bool), component=2)
+    solid.eigenstrain(eigenstrains.thermal(target_temperature))
+    stage = solid.stage('steady-heat-to-solid')
+    stage.predefine(target_temperature, temperature, method='interpolate')
+    with stage.field_transaction(displacement=u):
+        step = solid.step(target=u, configuration=stage)
+        result = step.solve_result(
+            field_variables=('S', 'E_TOTAL', 'E_EIGEN', 'E_MECH', 'MISES', 'SENER'))
+        result.add_field('TEMP', target_temperature.value, unit='K',
+                         description='Solved temperature consumed by the solid step.')
+        if output is not None:
+            results.complete_result(step, result, output=output, strict_output=True)
+
+    x = ufl.SpatialCoordinate(domain)
+    r = ufl.sqrt(x[0]**2+x[1]**2)
+    er = ufl.as_vector((x[0]/r, x[1]/r, 0.))
+    et = ufl.as_vector((-x[1]/r, x[0]/r, 0.))
+    sigma = (elasticity.stress(u, material, study=study)
+             - elasticity.thermal_expansion_stress(target_temperature, material, study=study))
+    logarithm = np.log(ro/ri)
+    factor = alpha*young*100./(2.*(1.-nu)*logarithm)
+    common = ri**2/(ro**2-ri**2)*logarithm
+    radial = factor*(-ufl.ln(ro/r)-common*(1.-ro**2/r**2))
+    hoop = factor*(1.-ufl.ln(ro/r)-common*(1.+ro**2/r**2))
+    exact_temperature = 300.+100.*ufl.ln(ro/r)/logarithm
+    dx = ufl.Measure('dx', domain=domain, metadata={'quadrature_degree': metric_degree})
+    def norm(value):
+        return results.l2_norm(value, measure=dx, comm=comm)
+    quantities = {
+        'temperature_relative_l2': norm(target_temperature.value-exact_temperature)/norm(ufl.as_ufl(100.)),
+        'radial_stress_relative_l2': norm(ufl.dot(er, sigma*er)-radial)/norm(radial),
+        'hoop_stress_relative_l2': norm(ufl.dot(et, sigma*et)-hoop)/norm(hoop),
+    }
+    evidence = Elasticity3DBenchmark('thermal_cylinder', REFERENCE, comm.size, quantities,
+        {name: .01 for name in quantities},
+        dict(kind='unsmoothed volume L2', radial_cells=radial_cells, angular_cells=angular_cells,
+             geometry_degree=2, field_degree=2, metric_degree=metric_degree,
+             temperature_reference='300+100*log(ro/r)/log(ro/ri) K', axial_condition='plane strain'))
+    result.metadata['thermal_cylinder_reference'] = evidence.as_dict()
+    return evidence, result

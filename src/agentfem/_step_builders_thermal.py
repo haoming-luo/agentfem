@@ -191,6 +191,8 @@ def linear_static(
         name=name,
     )
     if not getattr(model.study, "is_heat_transfer", False):
+        if result_sources:
+            step.result_work_basis = "equivalent_eigenstrain"
         step.constraint_assets = (
             *constraint_api.constraint_assets(selected_constraints),
             *foundation_models,

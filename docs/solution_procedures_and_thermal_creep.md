@@ -5,6 +5,24 @@ description: "Choose a numerical procedure for an AgentFEM study, transfer tempe
 
 # Solution Procedures, Thermal Stress, and the Creep Route
 
+## Reading thermal-stress results
+
+`S` is physical stress after subtracting eigenstrain, and `SENER` is elastic
+stored-energy density. Plane-strain thermal output includes the constrained
+out-of-plane stress contribution in Mises and stored energy.
+
+For a linear Step with eigenstrain, `quadratic_system_energy` and
+`equivalent_load_work` describe the assembled algebraic identity, not physical
+stored energy or mechanical external work. Its residual is named
+`algebraic_work_balance_error`. Request `SENER` when physical stored-energy
+density is needed. The independent solved-temperature example is
+`examples/thermal_cylinder` in the source tree.
+
+Global force balance retains the absolute residual and records its normalization
+force. The scale uses nodal force magnitudes before cancellation, so opposing
+thermal loads do not create a misleading near-100% relative error. Global
+balance and local solver convergence remain separate checks.
+
 ## Problem type is not a solver algorithm
 
 `Study` answers what is being modeled: solid mechanics or heat transfer,

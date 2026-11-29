@@ -118,6 +118,8 @@ class StaticForceBalance:
     relative_error: float
     provider_reaction: object = 0.0
     reaction_scope: str = "strong Dirichlet constraints"
+    normalization_force: float = 0.0
+    resultant_normalization_force: float = 0.0
 
     def as_dict(self) -> dict[str, object]:
         def value(item):
@@ -133,6 +135,13 @@ class StaticForceBalance:
             "relative_error": float(self.relative_error),
             "definition": "reaction + assembled external force",
             "reaction_scope": self.reaction_scope,
+            "normalization_force": float(self.normalization_force),
+            "normalization": "max(load dof L1, strong-reaction dof L1, sum of provider resultant norms)",
+            "resultant_normalization_force": float(self.resultant_normalization_force),
+            "resultant_relative_error": (
+                float(self.absolute_error / self.resultant_normalization_force)
+                if self.resultant_normalization_force else 0.0
+            ),
         }
 
 
@@ -593,6 +602,11 @@ def external_force_resultant(problem):
     It is algebraic evidence, not inferred load provenance.
     """
 
+    return _external_force_evidence(problem)[0]
+
+
+def _external_force_evidence(problem):
+    """Assemble once and retain a force scale before opposite loads cancel."""
     if hasattr(problem, "system") and hasattr(problem.system, "rhs_form"):
         expression = problem.system.rhs_form()
     else:
@@ -608,7 +622,7 @@ def external_force_resultant(problem):
         raise TypeError("external_force_resultant requires a solved field.")
     shape = tuple(getattr(solution, "ufl_shape", ()))
     if expression is None and getattr(problem, "external_force_is_zero", False):
-        return 0.0 if not shape else np.zeros(shape, dtype=float)
+        return (0.0 if not shape else np.zeros(shape, dtype=float)), 0.0
     if expression is None:
         raise TypeError(
             "external_force_resultant requires a system rhs_form() or an "
@@ -629,8 +643,9 @@ def external_force_resultant(problem):
         )
         values = np.asarray(vector.array_r[:owned])
         comm = space.mesh.comm
+        magnitude = float(comm.allreduce(float(np.sum(np.abs(values))), op=MPI.SUM))
         if not shape:
-            return float(comm.allreduce(float(np.sum(values)), op=MPI.SUM))
+            return float(comm.allreduce(float(np.sum(values)), op=MPI.SUM)), magnitude
         if len(shape) != 1:
             raise NotImplementedError(
                 "External resultants currently require scalar or vector fields."
@@ -643,7 +658,7 @@ def external_force_resultant(problem):
         local = np.sum(values.reshape((-1, components)), axis=0)
         global_values = np.empty_like(local)
         comm.Allreduce(local, global_values, op=MPI.SUM)
-        return global_values.reshape(shape)
+        return global_values.reshape(shape), magnitude
     finally:
         vector.destroy()
 
@@ -675,9 +690,14 @@ def static_force_balance(
             f"{contract['force_balance_gaps']!r}."
         )
 
-    external = external_force_resultant(problem)
+    external, load_magnitude = _external_force_evidence(problem)
     strong_reaction = np.asarray(reaction_resultant(problem))
+    reaction_field = problem.reaction_field()
+    reaction_magnitude = float(reaction_field.function_space.mesh.comm.allreduce(
+        float(np.sum(np.abs(dofs.owned_array(reaction_field)))), op=MPI.SUM,
+    ))
     provider_reaction = np.zeros_like(strong_reaction, dtype=float)
+    provider_magnitude = 0.0
     for item in provider_duals:
         selected = np.asarray(item.resultant, dtype=float)
         if selected.size != provider_reaction.size:
@@ -688,15 +708,17 @@ def static_force_balance(
         provider_reaction = provider_reaction + selected.reshape(
             provider_reaction.shape
         )
+        provider_magnitude += float(np.linalg.norm(selected.reshape(-1)))
     reaction = strong_reaction + provider_reaction
     residual = np.asarray(external) + np.asarray(reaction)
     absolute = float(np.linalg.norm(np.atleast_1d(residual)))
-    scale = max(
+    resultant_scale = max(
         float(np.linalg.norm(np.atleast_1d(external))),
         float(np.linalg.norm(np.atleast_1d(reaction))),
         float(np.linalg.norm(np.atleast_1d(strong_reaction))),
         float(np.linalg.norm(np.atleast_1d(provider_reaction))),
     )
+    scale = max(load_magnitude, reaction_magnitude, provider_magnitude, resultant_scale)
     relative = 0.0 if scale == 0.0 else absolute / scale
     if residual.ndim == 0:
         residual = float(residual)
@@ -712,6 +734,8 @@ def static_force_balance(
             else provider_reaction
         ),
         reaction_scope=str(contract["reaction_scope"]),
+        normalization_force=scale,
+        resultant_normalization_force=resultant_scale,
     )
 
 

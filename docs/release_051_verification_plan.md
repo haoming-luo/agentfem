@@ -127,8 +127,26 @@ installed candidate passed all 41 selected tests (51.38 s), including the
 existing complete transient-ramp refinement. See the
 [closure report](internal/thermal_life_closure_20261129.md).
 
-Remaining numerical expansion: nonuniform thermal-stress/life spatial
-refinement; creep/plastic heat-generation feedback with an independent energy
-reference. Neither is silently included in the completed one-way gate.
+Spatial follow-up: nonuniform solved-temperature shear-creep/life refinement,
+restart and archive checks now pass against independent references. The public
+thermal-cylinder comparison also passes after documented radial refinement;
+an isolated installed package passes eight checks and its ordinary project
+runs with readable temperature and stress output. See the
+[spatial report](internal/spatial_thermal_life_20261129.md). These are bounded
+spatial fixtures, not arbitrary component-history qualification.
+
+The ordinary thermal run exposed cancellation in global force normalization;
+the generic correction passes 86 source regressions plus four normalization
+checks. Reviewed installed revalidation passes 88 tests; thermal work is now
+explicitly labelled as an algebraic identity, and physical plane-strain
+thermal stored-energy density includes its out-of-plane contribution. No
+stress error norm or threshold changed. A broader batch passes 416 checks;
+its one serial-only skip was separately passed on two ranks.
+
+Remaining numerical expansion: creep/plastic heat-generation feedback with an
+independent energy reference. This is not included in the completed one-way gate.
+The [heat-feedback admission protocol](internal/creep_heat_feedback_protocol_20261129.md)
+now has three passing foundation tests for physical creep dissipation versus
+backward-Euler integration defects; coupled execution remains the next gate.
 Remaining release engineering: review the aggregate 0.5.1 change set and its
 impact-selected CI, then request release authorization. No PR/release yet.

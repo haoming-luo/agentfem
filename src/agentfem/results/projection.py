@@ -595,6 +595,13 @@ def _small_strain_expressions(
         "E_MECH": mechanical_strain,
         "SENER": 0.5 * ufl.inner(stress, mechanical_strain),
     }
+    if ("SENER" in variables and tuple(stress.ufl_shape) == (2, 2)
+            and getattr(study, "assumption", None) == "plane_strain" and sources):
+        stress_zz, strain_zz = _plane_strain_normal_response(
+            mechanical_strain, properties, eigenstrains=sources,
+            temperature=temperature,
+        )
+        expressions["SENER"] += 0.5 * stress_zz * strain_zz
     if "S_MATERIAL" in variables or "E_MATERIAL" in variables:
         orientation = getattr(properties, "orientation", None)
         if orientation is None:
@@ -676,30 +683,10 @@ def _von_mises(
         raise ValueError("von Mises output requires a 2D or 3D stress tensor.")
     assumption = getattr(study, "assumption", None)
     if assumption == "plane_strain":
-        material = getattr(properties, "material", properties)
-        if not hasattr(material, "young") or not hasattr(material, "poisson"):
-            raise NotImplementedError(
-                "Plane-strain von Mises output requires an isotropic material "
-                "with an out-of-plane stress relation."
-            )
-        eigen_zz = _sum_scalars(
-            tuple(
-                source.strain(material, dimension=3, study=None)[2, 2]
-                for source in eigenstrains
-            )
-        )
-        full_mechanical = ufl.as_tensor(
-            (
-                (mechanical_strain[0, 0], mechanical_strain[0, 1], 0.0),
-                (mechanical_strain[1, 0], mechanical_strain[1, 1], 0.0),
-                (0.0, 0.0, -eigen_zz),
-            )
-        )
-        stress_zz = elasticity.stress_from_strain(
-            full_mechanical,
-            material,
+        stress_zz, _ = _plane_strain_normal_response(
+            mechanical_strain, properties, eigenstrains=eigenstrains,
             temperature=temperature,
-        )[2, 2]
+        )
     else:
         stress_zz = 0.0
     xx = stress[0, 0]
@@ -709,6 +696,26 @@ def _von_mises(
         0.5 * ((xx - yy) ** 2 + (yy - stress_zz) ** 2 + (stress_zz - xx) ** 2)
         + 3.0 * xy**2
     )
+
+
+def _plane_strain_normal_response(mechanical_strain, properties, *, eigenstrains, temperature):
+    """Recover the constrained normal strain/stress for isotropic 2D output."""
+    material = getattr(properties, "material", properties)
+    if not hasattr(material, "young") or not hasattr(material, "poisson"):
+        raise NotImplementedError(
+            "Plane-strain invariant output requires an isotropic material "
+            "with an out-of-plane stress relation."
+        )
+    strain_zz = -_sum_scalars(tuple(
+        source.strain(material, dimension=3, study=None)[2, 2]
+        for source in eigenstrains
+    ))
+    full = ufl.as_tensor((
+        (mechanical_strain[0, 0], mechanical_strain[0, 1], 0.),
+        (mechanical_strain[1, 0], mechanical_strain[1, 1], 0.),
+        (0., 0., strain_zz),
+    ))
+    return elasticity.stress_from_strain(full, material, temperature=temperature)[2, 2], strain_zz
 
 
 def _sum_tensors(values, reference):
