@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="0.811" timestamp="2026-11-30T00:42:24.229333+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_thermoelastic_procedure" name="test_energy_commit_failure_restores_joint_accepted_boundary[RuntimeError]" time="0.213"><failure message="assert 2 == 1&#10; +  where 2 = &lt;agentfem.time.thermoelastic._ThermoelasticStep object at 0x12b3f0d90&gt;.completed_steps">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x12a8f7290&gt;
+failure_type = &lt;class 'RuntimeError'&gt;
+
+    @pytest.mark.parametrize("failure_type", [RuntimeError, KeyboardInterrupt])
+    def test_energy_commit_failure_restores_joint_accepted_boundary(monkeypatch, failure_type):
+        with make_step() as step, make_step() as reference:
+            step.advance()
+            reference.run()
+            functions = (step.u.value, step.theta.value, step.u_old, step.theta_old,
+                         step.energy.old_reaction, step.energy.old_external)
+            snapshots = [value.x.array.copy() for value in functions]
+            history = json.dumps(step.history, sort_keys=True)
+            original = step.energy.commit
+    
+            def fail_after_assignment(reaction, external):
+                original(reaction, external)
+                raise failure_type("injected energy commit failure")
+    
+            with monkeypatch.context() as patch:
+                patch.setattr(step.energy, "commit", fail_after_assignment)
+                with pytest.raises(failure_type, match="injected energy commit failure"):
+                    step.advance()
+&gt;           assert step.completed_steps == 1
+E           assert 2 == 1
+E            +  where 2 = &lt;agentfem.time.thermoelastic._ThermoelasticStep object at 0x12b3f0d90&gt;.completed_steps
+
+tests/test_thermoelastic_procedure.py:167: AssertionError</failure></testcase><testcase classname="tests.test_thermoelastic_procedure" name="test_energy_commit_failure_restores_joint_accepted_boundary[KeyboardInterrupt]" time="0.221"><failure message="assert 2 == 1&#10; +  where 2 = &lt;agentfem.time.thermoelastic._ThermoelasticStep object at 0x12bc41b90&gt;.completed_steps">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x12bb833d0&gt;
+failure_type = &lt;class 'KeyboardInterrupt'&gt;
+
+    @pytest.mark.parametrize("failure_type", [RuntimeError, KeyboardInterrupt])
+    def test_energy_commit_failure_restores_joint_accepted_boundary(monkeypatch, failure_type):
+        with make_step() as step, make_step() as reference:
+            step.advance()
+            reference.run()
+            functions = (step.u.value, step.theta.value, step.u_old, step.theta_old,
+                         step.energy.old_reaction, step.energy.old_external)
+            snapshots = [value.x.array.copy() for value in functions]
+            history = json.dumps(step.history, sort_keys=True)
+            original = step.energy.commit
+    
+            def fail_after_assignment(reaction, external):
+                original(reaction, external)
+                raise failure_type("injected energy commit failure")
+    
+            with monkeypatch.context() as patch:
+                patch.setattr(step.energy, "commit", fail_after_assignment)
+                with pytest.raises(failure_type, match="injected energy commit failure"):
+                    step.advance()
+&gt;           assert step.completed_steps == 1
+E           assert 2 == 1
+E            +  where 2 = &lt;agentfem.time.thermoelastic._ThermoelasticStep object at 0x12bc41b90&gt;.completed_steps
+
+tests/test_thermoelastic_procedure.py:167: AssertionError</failure></testcase></testsuite></testsuites>

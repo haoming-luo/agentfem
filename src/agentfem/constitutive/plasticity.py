@@ -24,7 +24,11 @@ def _symmetric_tensor(value, *, label: str) -> np.ndarray:
         raise ValueError(f"{label} must be a 3x3 tensor.")
     if not np.all(np.isfinite(tensor)):
         raise ValueError(f"{label} must contain finite values.")
-    if not np.allclose(tensor, tensor.T, rtol=0.0, atol=1.0e-12):
+    # Shape and finiteness are already established. With zero relative
+    # tolerance, the three mirrored pairs are the entire symmetry contract.
+    if (abs(float(tensor[0, 1]) - float(tensor[1, 0])) > 1.0e-12
+            or abs(float(tensor[0, 2]) - float(tensor[2, 0])) > 1.0e-12
+            or abs(float(tensor[1, 2]) - float(tensor[2, 1])) > 1.0e-12):
         raise ValueError(f"{label} must be symmetric.")
     return tensor.copy()
 

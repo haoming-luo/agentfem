@@ -145,6 +145,43 @@ def test_returned_record_is_not_live_accepted_history():
         assert step.history[0]["outer_iterations"] == 1
 
 
+@pytest.mark.parametrize("failure_type", [RuntimeError, KeyboardInterrupt])
+@pytest.mark.parametrize("rank_local", [False, True])
+def test_energy_commit_failure_restores_joint_accepted_boundary(monkeypatch, failure_type,
+                                                               rank_local):
+    with make_step() as step, make_step() as reference:
+        step.advance()
+        reference.run()
+        functions = (step.u.value, step.theta.value, step.u_old, step.theta_old,
+                     step.energy.old_reaction, step.energy.old_external)
+        snapshots = [value.x.array.copy() for value in functions]
+        history = json.dumps(step.history, sort_keys=True)
+        original = step.energy.commit
+
+        def fail_after_assignment(reaction, external):
+            original(reaction, external)
+            if not rank_local or step.comm.rank == 0:
+                raise failure_type("injected energy commit failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(step.energy, "commit", fail_after_assignment)
+            expected = (RuntimeError if rank_local and step.comm.rank != 0
+                        else failure_type)
+            with pytest.raises(expected, match="injected energy commit failure"):
+                step.advance()
+        assert step.completed_steps == 1
+        assert json.dumps(step.history, sort_keys=True) == history
+        assert not step._active
+        for function, snapshot in zip(functions, snapshots):
+            np.testing.assert_array_equal(function.x.array, snapshot)
+        step.run()
+        np.testing.assert_allclose(step.u.value.x.array, reference.u.value.x.array,
+                                   atol=1.e-12, rtol=1.e-10)
+        np.testing.assert_allclose(step.theta.value.x.array, reference.theta.value.x.array,
+                                   atol=1.e-12, rtol=1.e-10)
+        assert step.history == reference.history
+
+
 def test_closed_procedure_cannot_reuse_destroyed_petsc_resources():
     step = make_step()
     step.close()

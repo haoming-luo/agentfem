@@ -614,6 +614,7 @@ class ImplicitCreepStep:
             self.attempted_increments.append(info)
             if info.converged:
                 energy_count = len(self.energy_history)
+                publication_failure = None
                 try:
                     self.state.commit()
                     self.accepted_time = end_time
@@ -625,15 +626,30 @@ class ImplicitCreepStep:
                         start_reaction_values=start_reaction_values,
                     )
                 except BaseException as exc:
+                    publication_failure = exc
+                # All ranks have finished the energy phase before publishing
+                # accepted counters. A rank-local failure after assembly must
+                # reject the same window everywhere, including its new ledger.
+                comm = self.state.domain.comm
+                if comm.size > 1:
+                    errors = comm.allgather(
+                        None if publication_failure is None
+                        else f"{type(publication_failure).__name__}: {publication_failure}"
+                    )
+                    if publication_failure is None and any(error is not None for error in errors):
+                        publication_failure = RuntimeError(
+                            f"Accepted creep energy publication failed on another rank: {errors}"
+                        )
+                if publication_failure is not None:
                     # State, physical time and its accepted evidence form one
                     # transaction. A recording failure must not leave a newer
                     # constitutive state paired with older restart histories.
                     restore_trial()
                     del self.energy_history[energy_count:]
                     self.attempted_increments[-1] = replace(info, converged=False,
-                        rejection_reason=f"accepted energy recording failed: {type(exc).__name__}")
+                        rejection_reason=f"accepted energy recording failed: {type(publication_failure).__name__}")
                     self._update_solve_info()
-                    raise
+                    raise publication_failure
                 self.accepted_increments.append(info)
                 accepted_size = target_factor - accepted_factor
                 accepted_factor = target_factor

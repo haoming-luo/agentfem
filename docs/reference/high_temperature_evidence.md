@@ -29,8 +29,8 @@ recorded URLs and verify their fingerprints before using them.
 | HT-01/02 | [Abaqus creep integration/relaxation verification](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEBMKRefMap/simabmk-c-creep.htm) | Constant-stress creep and fixed-strain relaxation; analytical and single-element checks | Source identified; audit existing coverage and archive permitted inputs |
 | HT-03 | [NAFEMS R0027 Test 7, Abaqus reproduction](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEBMKRefMap/simabmk-c-creeptest7.htm) | Pressurized thick cylinder; radial stress profiles and steady solution | Installed project, full-integration spatial and transient refinement passed |
 | HT-04 | [COMSOL primary creep under nonconstant load](https://doc.comsol.com/6.3/doc/com.comsol.help.models.nsm.variable_load_creep/variable_load_creep.html) | Physical clock under stepped uniaxial/biaxial stress | Eight material-point time-hardening checks pass; strain-hardening and structural reproduction remain separate |
-| HT-05 | [COMSOL Lemaitre–Chaboche, application 41971](https://www.comsol.com/model/lemaitrechaboche-viscoplastic-model-41971) | Fixed-parameter cyclic constitutive verification | Candidate; verify exact model and parameter conventions |
-| HT-06 | [COMSOL elastoplastic creep](https://www.comsol.com/model/download/1559961/models.nsm.elastoplastic_creep.pdf) | Combined plastic loading, holding and unloading | Candidate; separate material-point state from recovered plot values |
+| HT-05 | [COMSOL Lemaitre–Chaboche, application 41971](https://www.comsol.com/model/lemaitrechaboche-viscoplastic-model-41971) | Fixed-parameter cyclic constitutive verification | Original 6.3 page cached/hashed; unified-rate/softening/recovery differences audited, not executed |
+| HT-06 | [COMSOL elastoplastic creep](https://www.comsol.com/model/download/1559961/models.nsm.elastoplastic_creep.pdf) | Combined plastic loading, holding and unloading | Original 6.3 page cached/hashed; tabulated-J2/activation and target-table gaps recorded, not executed |
 | HT-07 | [COMSOL thermally induced creep](https://doc.comsol.com/6.4/doc/com.comsol.help.models.nsm.thermally_induced_creep/thermally_induced_creep.html) | NAFEMS hollow-sphere prescribed-temperature benchmark | Five endpoints, radial/angular/time refinement and final-code confirmation passed; [protocol and scope](../internal/thermal_creep_protocol_20261129.md) |
 | INDEX | [ANSYS verification manual](https://ansyshelp.ansys.com/public/Views/Secured/corp/v252/en/ans_vm/Hlp_V_VMTOC.html) | Locate CR1 constant load, CR2 constant displacement, CR3 variable load, CR4 cylinder, CR6 thermal creep | Index only; not an executed ANSYS comparison |
 | LIFE-01 | [MathWorks rainflow, R2026b](https://www.mathworks.com/help/signal/ref/rainflow.html) | Published nine-row count/range/mean table for nested reversals | Rechecked 2026-11-29; installed test passed; page cached and hashed outside repository |
@@ -45,13 +45,22 @@ HT-07 published reference checkpoints at 1e10 hours: radial displacements
 not P92. Check the complete geometry, temperature field, constitutive law and
 kinematics before using these numbers as acceptance targets.
 
-Standards register: ASTM E139 (creep/rupture), E606/E606M (strain-controlled
-fatigue), E2714 (creep-fatigue), E2368 (thermomechanical fatigue), E1049
-(cycle counting). Use the [official catalog](https://store.astm.org/products-services/standards-and-publications/standards/fatigue-standards-and-fracture-standards.html)
-and [E2714 scope](https://store.astm.org/standards/e2714). Exact applicable
-editions and clauses must be recorded before claiming conformance. Public
-scope review is not full-standard verification; these test standards do not
-prescribe a universal finite-element error tolerance.
+Standards catalog metadata checked 2026-11-30:
+
+| Standard | Catalog edition | Use in the evidence plan |
+| --- | --- | --- |
+| [E139](https://store.astm.org/standards/e139) | E139-24 | Creep/rupture test records |
+| [E606/E606M](https://store.astm.org/e0606_e0606m-21.html) | E606/E606M-21 | Strain-controlled fatigue |
+| [E2714](https://store.astm.org/e2714-26.html) | E2714-26 | Creep-fatigue |
+| [E2368](https://store.astm.org/products-services/standards-and-publications/standards/fatigue-standards-and-fracture-standards.html) | E2368-25 | Thermomechanical fatigue; catalog confirmed, individual page timed out |
+| [E1049](https://store.astm.org/standards/e1049) | E1049-85(2023) | Cycle counting |
+
+These are public catalog identifiers, not acquired standard texts or an
+edition-by-edition conformance audit. No restricted standard was downloaded.
+Record the actually applicable edition and authorized clause review before
+claiming compliance; do not transfer old edition clauses automatically.
+Finite-element error gates remain the independently stated numerical protocols,
+not a universal tolerance attributed to these test standards.
 
 ## First-batch implementation map
 
@@ -97,6 +106,11 @@ derivation used by the implementation when checking tight numerical tolerances.
 Do not overwrite the previous P92 research records. Their failed transfers and
 source caveats remain part of the evidence, while new generic verification
 proceeds independently of further parameter fitting.
+
+The [commercial material-reference audit](../internal/commercial_material_reference_audit_20261130.md)
+records why HT-05/06 must not be approximated by retuning a different existing
+law. Both official pages are retained with hashes; their target datasets and
+commercial model execution remain separate acquisition/verification steps.
 
 ## Reproducible report checklist
 

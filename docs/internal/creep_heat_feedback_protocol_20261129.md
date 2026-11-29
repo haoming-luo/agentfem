@@ -65,3 +65,47 @@ The independent continuous value is 0.07619047619047618 per unit volume in
 the declared stress units. The discrete integration-defect identity and the
 constant-stress value pass. No heat-feedback functionality is inferred from
 these foundation checks. The next implementation starts at Gate B.
+
+## Implementation review, 2026-11-30 (not yet admitted)
+
+The existing `StaggeredFieldIteration` already provides field-wise fixed-point
+convergence and relaxation. It deliberately does not own accepted state.
+The thermoelastic Procedure supplies the joint transaction pattern, and
+`ImplicitCreepStep` supplies constitutive trials and accepted energy records.
+Reuse those responsibilities; do not run and commit an ordinary creep solve
+inside each outer thermal iteration.
+
+Two details must be addressed before adding a coupled provider:
+
+1. Prescribed temperature/history is currently part of the creep input identity.
+   A solved temperature is instead evolving state. The coupled identity must
+   freeze material, heat fraction, capacity, boundary histories and layout;
+   its checkpoint must jointly store displacement, absolute temperature,
+   material state and accepted time. Do not weaken ordinary prescribed-field
+   identity checks or use a mutable field hash as a fixed input identity.
+2. The source is the current trial's physical `beta * sigma:DeltaCE / dt` for
+   the admitted pure-creep material. Assemble it on the existing quadrature
+   layout. Never use a smoothed visualization field, cumulative dissipation
+   divided by one increment, or the backward-Euler mechanical energy defect.
+
+The first public route should remain Model/Step based with explicit SI units
+and absolute Kelvin temperature. Use the existing heat operator and prepared
+linear solver. Each outer iteration reuses the same committed material state;
+accept only after both mechanical and thermal residuals meet their declared
+tolerances. Commit the source ledger once. Rejection, cancellation and restart
+must restore both participants, not merely their visible fields.
+
+For the first independent adiabatic fixture, freeze E=2e11 Pa, nu=0.3,
+sigma=1e8 Pa, A(400 K)=1e-3/s, sigma_ref=1e8 Pa, n=3,
+rho*c=4e4 J/(m3 K), beta=0.9, duration=2 s and alpha=0. For Q=0,
+the exact rise is 4.5 K. For Q=40000 J/mol, use the independent implicit
+integral `integral(1/A(T), T0..T)=beta*sigma*t/(rho*c)` plus
+`epsilon_c=(rho*c)*(T-T0)/(beta*sigma)`. These are synthetic verification
+parameters, not a P92 material card. Before implementation, add tolerances,
+time refinement and the conduction fixture to Gate B; no pass is claimed yet.
+
+The [COMSOL adiabatic-heating documentation](https://doc.comsol.com/6.4/doc/com.comsol.help.sme/sme_ug_solid.07.103.html)
+explicitly separates heat capacity, conversion fraction and dissipative source
+selection. This supports an explicit source contract rather than assuming
+every inelastic work channel is heat. Its local adiabatic equation alone is
+not verification of our spatially conducting coupled solver.

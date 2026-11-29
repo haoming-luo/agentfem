@@ -1,0 +1,9 @@
+{
+  "test": "tests/test_parallel_inelastic.py::test_distributed_creep_late_energy_failure_is_jointly_rejected[RuntimeError]",
+  "ranks": 2,
+  "injection": "rank zero raises after the original energy recording returns",
+  "pre_correction_observation": "rank one did not raise RuntimeError and failed the assertion; the other rank did not exit coherently",
+  "bounded_probe_timeout_seconds": 20,
+  "cleanup": "terminated only the newly launched test process group",
+  "scope": "late publication boundary, not a failure inside an unfinished MPI backend collective"
+}
