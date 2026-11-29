@@ -5,6 +5,16 @@
   "evidence_guide": "docs/reference/high_temperature_evidence.md",
   "sources": [
     {
+      "id": "HT-12",
+      "title": "MOOSE PowerLawCreepStressUpdate source: clock-origin convention",
+      "url": "https://mooseframework.inl.gov/docs/doxygen/modules/PowerLawCreepStressUpdate_8C_source.html",
+      "accessed": "2026-11-30",
+      "status": "official page read through web tool; direct archival retrieval returned HTTP 403",
+      "repository_raw_files": false,
+      "reference_kind": "clock-origin versus activation semantics; not an executed MOOSE comparison",
+      "protocol": "docs/internal/creep_activation_protocol_20261130.md"
+    },
+    {
       "id": "HT-05",
       "title": "COMSOL 6.3 Lemaitre-Chaboche Viscoplastic Model",
       "url": "https://doc.comsol.com/6.3/doc/com.comsol.help.models.nsm.lemaitre_chaboche_viscoplastic_model/lemaitre_chaboche_viscoplastic_model.html",

@@ -155,6 +155,13 @@ compares every packaged runtime file with the candidate source, and then runs
 the flagship workflows and installed project templates. A release therefore
 needs both source evidence and installed-artifact evidence.
 
+Repository identity/promotion tests can intentionally reject an installed
+wheel because their subject is the current checkout. Do not remove those
+guards to make an installed run green. Record the installed invocation's
+actual outcome, identify the context-bound tests, and run them separately in
+the source context they require. Conversely, a source-only pass cannot replace
+an installed package's import, native-extension and first-solve evidence.
+
 Build a release candidate from a clean packaging workspace. Setuptools may
 reuse files under an old local `build/` directory even after those files have
 left the source tree. CI starts from a fresh checkout; a local maintainer should

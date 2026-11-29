@@ -58,3 +58,42 @@ uninterrupted reference. A serial impact gate passes 136 tests.
 This protects a completed assembly/publication phase. It cannot rescue a
 process failure inside an unfinished backend collective. The distributed creep
 route retains its existing experimental capability boundary.
+
+## Final native installation, b6803195 runtime
+
+Wheel SHA-256:
+`00a2109189462a5e57bc6c626281db1760f46103d7572d2195d6f2d1bc275ce5`.
+The isolated macOS/arm64 installation contains the native body-pipeline, Hex8
+and Q1 modules. It does not replace the user's daily environment.
+
+The full installed invocation reports 7,856 passed, 246 skipped and 11 failed
+in 1,195.91 s. All eleven failures are source-checkout identity guards: ten in
+`test_promotion_gate.py` and one in the Zhang benchmark driver. Those tests
+require a runtime under this checkout's `src/agentfem`, whereas this invocation
+deliberately imports the installed wheel. Their protection was not changed.
+The two modules were then executed in the required source context: 47 passed,
+one scientific-promotion skip. Keep both original reports, not an invented
+all-green combined count.
+
+Evidence: `2026-11-30-native-installed-regression.xml` and
+`2026-11-30-checkout-bound-regression.xml` under `evidence/creep/`.
+The latter was collected after the next activation increment began; its
+checkout-identity checks are not a second full regression of that increment.
+
+The same native installation separately passes 37 real offscreen rendering
+checks and 14 coupled/creep MPI checks per rank on two ranks. Distributed-only,
+extended and external-reference skips in the full serial invocation remain
+visible. This is Mac acceptance, not Windows/Linux qualification or a release.
+Subprocess-based repository harnesses may deliberately inspect/build source;
+the isolated import assertion applies to the main installed test runtime.
+
+## Final source closure after activation
+
+`2026-11-30-final-source-regression.xml` records 8,160 collected tests:
+7,895 passed, 265 skipped, zero failures/errors, 1,244.48 s. The warning is
+the deliberately tested reduced-integration/no-hourglass choice. This closes
+the full source gate on the final runtime, including the activation change.
+The subsequently added regional-activation test is separately covered by the
+installed two-rank gate (eight selected checks per rank); it is not included
+in the 8,160 count. Real rendering and native-extension acceptance remain the
+separate installed checks above, not implied by source-only skips.

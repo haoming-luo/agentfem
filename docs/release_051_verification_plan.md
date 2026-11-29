@@ -34,6 +34,7 @@ Historical batch evidence remains in the
 | Same-point life workflow | Accepted stress/temperature histories, fatigue counting, time-fraction integration, interaction arithmetic, restart/archive equivalence | [Life protocol](internal/life_workflow_protocol_20261129.md), [closure](internal/thermal_life_closure_20261129.md) |
 | Heating–cooling cycles | Two solved cycles, reversing restrained stress, independent ODE and damage integrals; mid-cooling restart | [Cycle protocol](internal/thermal_cycle_protocol_20261129.md) |
 | Variable-load primary creep | Published uniaxial/biaxial time-hardening material-point equations, subdivisions and time-unit conversion | [Protocol](internal/variable_load_creep_protocol_20261129.md) |
+| Delayed creep activation | Physical-clock-preserving activation, scalar/batch/joint updates, adaptive accuracy and restart; ordinary installed gate | [Activation protocol](internal/creep_activation_protocol_20261130.md) |
 | Generic visualization | Installed scalar/vector/tensor/arbitrary-history reading; real aerogel and composite results | [Installed recheck](internal/installed_viewer_recheck_20261129.md) |
 | Accepted state and recovery | Failed trials, cancellation, checkpoint reads and late energy publication; joint thermoelastic and distributed-creep acceptance | [Creep transaction](internal/creep_acceptance_transaction_20261129.md), [joint review](internal/thermal_commit_review_20261130.md) |
 
@@ -71,11 +72,16 @@ calculation workflow, not a calibrated component lifetime.
   fixture with matching state/energy fingerprints. See the
   [performance admission](internal/symmetric_tensor_screen_20261130.md);
   no new composite full-run speedup is claimed.
-- Completed: source local suite, with the one missing-attribution-header failure
-  corrected and rechecked; later edits have separate installed and MPI gates.
-  See the [regression review](internal/thermal_commit_review_20261130.md).
-- In progress: complete regression of the final isolated native installation.
-  This includes native modules absent from the earlier source-only gate.
+- Completed: final source regression after activation, 7,895 passed and 265
+  conditionally skipped, zero failures (8,160 collected). Earlier failures
+  remain in the [regression review](internal/thermal_commit_review_20261130.md).
+- Completed: broad native installed regression, 7,856 passes and 246 skips;
+  eleven checkout-bound checks rejected the installed context and were verified
+  separately in their required source context (47 passes, one scientific skip).
+  Original failures remain in the [review](internal/thermal_commit_review_20261130.md).
+- Completed: activation's installed impact gate (217 tests) and two-rank
+  regional activation/recovery gate (eight tests per rank). Keep the separate
+  native candidate identities recorded in their protocols.
 - Remaining before release: aggregate review, impact-selected remote CI when
   authorized, then explicit release authorization. No PR/release yet.
 
@@ -88,7 +94,8 @@ calculation workflow, not a calibrated component lifetime.
    [Admission protocol](internal/creep_heat_feedback_protocol_20261129.md).
 2. **Exact commercial-model compatibility.** HT-05 needs the published unified
    viscoplastic/softening/recovery equations; HT-06 needs tabulated J2,
-   delayed activation and its original numerical target file.
+   its original numerical target file. Delayed activation is now independently
+   verified; it does not supply the missing plasticity law or target data.
    [Capability audit](internal/commercial_material_reference_audit_20261130.md).
    Do not approximate either benchmark by retuning a different existing law.
 3. **Engineering material qualification.** Obtain matched-condition rupture

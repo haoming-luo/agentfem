@@ -28,6 +28,27 @@ python tools/plot_high_temperature_acceptance.py --study thermal-cycles --output
 
 ## Evidence levels
 
+### Delayed creep activation
+
+The small-strain creep factories accept `activation_time=...` in the model's
+physical time unit. The default is zero. Elasticity, plasticity and thermal
+expansion remain active before that time; only new creep accumulation is held
+at zero. Existing creep history is retained.
+
+For example, `constitutive.isotropic_power_law(..., activation_time=2.0)`
+begins accumulating creep after physical time 2.0. A time-hardening rate still
+uses absolute physical time, not time since activation. The same option is
+available for Arrhenius power-law and sinh materials and their joint plasticity
+composition. Activation is part of the checkpoint material identity.
+
+A backward-Euler increment crossing activation uses its active duration with
+endpoint stress and temperature. Put an increment boundary at activation for
+load-switch comparisons; continue to check time refinement. This option does
+not automatically reproduce a commercial model's other constitutive choices.
+See the [activation checks](internal/creep_activation_protocol_20261130.md).
+
+### Integration and output
+
 For creep on tensor-product displacement elements, omitted quadrature degree
 selects full integration (`2*p` for degree `p`). Explicit reduced integration
 remains an expert choice with a warning: this path has no hourglass control.

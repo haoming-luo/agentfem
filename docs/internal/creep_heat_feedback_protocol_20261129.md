@@ -109,3 +109,49 @@ explicitly separates heat capacity, conversion fraction and dissipative source
 selection. This supports an explicit source contract rather than assuming
 every inelastic work channel is heat. Its local adiabatic equation alone is
 not verification of our spatially conducting coupled solver.
+
+## Frozen Gate B comparison details
+
+These targets are set before implementing the coupled provider. Use 64/128/256
+equal physical windows for the adiabatic case above. For nonzero activation
+energy, independently solve the stated scalar integral by adaptive quadrature
+and root finding, and cross-check with an ODE integrator. Require final
+temperature-rise and accumulated-creep relative errors below 1%, decreasing
+temporal error, and generated heat versus capacity storage within relative
+1e-8 in the insulated domain. For Q=0 the constant-stress source is constant;
+temperature rise should match 4.5 K within absolute 1e-8 K. Zero conversion
+must keep temperature at 400 K and match the existing isothermal creep path.
+Initialize the mechanical field in constant-stress elastic equilibrium at
+400 K before advancing the physical clock. An unintended first-step load ramp
+would be a different reference history, not a coupled-solver error.
+
+For spatial conduction, use Q=0, the same constant axial stress/rate, alpha=0,
+and a 0.01 m long prism. Set both axial end temperatures to 400 K, insulate
+the sides, and use conductivity 10 W/(m K), rho*c=4e4 J/(m3 K). The uniform
+source is 9e4 W/m3. The independent transient solution for theta=T-400 is
+
+`theta(x,t) = sum over odd n of 4*q*L^2/(k*pi^3*n^3)
+             * (1-exp(-k*n^2*pi^2*t/(rho*c*L^2))) * sin(n*pi*x/L)`.
+
+Its stationary midpoint rise is 0.1125 K. Compare at fixed stations
+x/L={0.25,0.5,0.75} and t={0.05,0.1,0.5,2} s. Verify reference-series
+truncation separately, then use 8/16/32 axial cells and 128/256/512 windows;
+hold the other resolution fixed while refining. Require temperature maximum
+absolute error normalized by 0.1125 K below 1% at the final resolution, and
+generated heat = storage + boundary outflow to relative 1e-8. Use assembled
+Dirichlet reactions for the discrete heat ledger rather than differentiating
+a recovered nodal temperature and calling it exact energy balance.
+If the declared refinement ladder misses the frozen accuracy gate, retain that
+failure and extend resolution; do not remove the early-time stations or loosen
+the gate after inspecting the result.
+
+Fault injection must cover each outer solve, source publication and final
+joint commit, followed by retry and restart against the uninterrupted path
+(relative 1e-10, absolute 1e-12 for the declared fields/history). This is a
+pending admission plan; no result is claimed from the reference equations.
+
+MOOSE's [heat-source kernel](https://mooseframework.inl.gov/docs/doxygen/modules/classPlasticHeatEnergy.html)
+also separates the scalar heat-conversion coefficient from the supplied
+inelastic-power field. This supports reusing our existing source/Step contracts,
+not introducing a second project-level solver. Its plastic-work convention
+does not automatically qualify a hardening material's physical dissipation.

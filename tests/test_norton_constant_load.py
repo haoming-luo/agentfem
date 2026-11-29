@@ -9,7 +9,7 @@ import pytest
 from agentfem import constitutive, fields, mesh, models, solvers, steps, studies, units
 
 
-def make_step(count, coefficient=1.e-4, model_units=None, prescribed=False):
+def make_step(count, coefficient=1.e-4, model_units=None, prescribed=False, activation_time=0.):
     from dolfinx import mesh as dmesh
     from mpi4py import MPI
 
@@ -18,7 +18,7 @@ def make_step(count, coefficient=1.e-4, model_units=None, prescribed=False):
     u = model.field(fields.displacement(domain))
     material = model.material(constitutive.isotropic_power_law(
         young=200000., poisson=.3, density=1., coefficient=coefficient,
-        reference_stress=100., stress_exponent=3.))
+        reference_stress=100., stress_exponent=3., activation_time=activation_time))
     for component, axis in enumerate(("x", "y", "z")):
         model.fix(u, on=mesh.face(domain, axis=axis, value=0., tag=component+1),
                   component=component, value=0.)

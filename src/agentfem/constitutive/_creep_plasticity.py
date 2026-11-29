@@ -134,7 +134,8 @@ class CreepPlasticityMaterial:
                 raise ValueError("Plastic state does not match Chaboche branch.")
         elif not isinstance(old.plastic, J2PlasticState):
             raise ValueError("Plastic state does not match J2 branch.")
-        dt = end - start
+        dt = (max(0.0, end - max(start, self.creep.activation_time))
+              if self.creep.activation_time else end - start)
         # Also performs common temperature/rate validation. This predictor does
         # not commit either branch and uses the old plastic strain only.
         predictor = self.creep.update(
@@ -149,7 +150,8 @@ class CreepPlasticityMaterial:
         def response(candidate, *, linearize=True):
             s = _DEV @ candidate
             q = np.sqrt(1.5 * np.dot(s, s))
-            rate, slope = _flow_rate_slope(law, q, end)
+            # Inactive creep must not evaluate an irrelevant overflowing rate.
+            rate, slope = (0.0, 0.0) if dt == 0.0 else _flow_rate_slope(law, q, end)
             if q > 0.:
                 direction = 1.5 * s / q
                 flow = rate * direction

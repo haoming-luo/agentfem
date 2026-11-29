@@ -36,6 +36,14 @@ without resetting the physical clock. Acquire the target table and its terms
 before freezing numerical comparison gates. Do not digitize a plot and present
 its values as the original table.
 
+The subsequent [activation increment](creep_activation_protocol_20261130.md)
+now supplies the generic physical-time gate, including joint plasticity,
+adaptive accuracy and restart tests. The tabulated-J2 and target-table gaps
+remain; this does not promote the full commercial cylinder comparison.
+The source also uses a 1 ms regularization offset in the time-hardening law.
+That offset is not activation, and is not silently supplied by the new option.
+Match the published time-factor definition before attempting its exact curves.
+
 ## Product decision
 
 Keep the independently verified Norton, relaxation, thermal-cycle and life

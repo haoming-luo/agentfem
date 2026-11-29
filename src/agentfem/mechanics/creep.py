@@ -792,6 +792,13 @@ class ImplicitCreepStep:
                 if isinstance(self.material, QuadratureMaterialMap)
                 else self.material
             )
+            creep_material = (selected_material.creep
+                              if isinstance(selected_material, CreepPlasticityMaterial)
+                              else selected_material)
+            active_duration = creep_material.active_duration(time_start, time_end)
+            if active_duration == 0.0:
+                continue
+            rate_start_time = max(time_start, creep_material.activation_time)
             start_temperature = (
                 None
                 if start_temperatures is None
@@ -805,7 +812,7 @@ class ImplicitCreepStep:
             rate_start = self._equivalent_creep_rate(
                 selected_material,
                 von_mises(old[index]),
-                time_start,
+                rate_start_time,
                 start_temperature,
             )
             rate_end = self._equivalent_creep_rate(
@@ -816,7 +823,7 @@ class ImplicitCreepStep:
             )
             local_maximum = max(
                 local_maximum,
-                abs(rate_end - rate_start) * (time_end - time_start),
+                abs(rate_end - rate_start) * active_duration,
             )
         return float(
             self.state.domain.comm.allreduce(local_maximum, op=MPI.MAX)
