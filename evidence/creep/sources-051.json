@@ -5,6 +5,21 @@
   "evidence_guide": "docs/reference/high_temperature_evidence.md",
   "sources": [
     {
+      "id": "HT-04",
+      "title": "COMSOL 6.3 Primary Creep Under Nonconstant Load",
+      "url": "https://doc.comsol.com/6.3/doc/com.comsol.help.models.nsm.variable_load_creep/variable_load_creep.html",
+      "accessed": "2026-11-29",
+      "status": "official equations read; original HTML cached locally on 2026-11-30; raw page not redistributed",
+      "local_page_cache": "outputs/high-temperature-source-cache-20261129/comsol63-variable-load-creep.html (workspace-local, outside repository)",
+      "page_sha256": "9b72c3bea3de957f000c2d2495d0ba1dca7427793247506d9762910305e80ab0",
+      "repository_raw_files": false,
+      "reference_kind": "time-hardening material-point comparison; not an executed COMSOL or full NAFEMS structural comparison",
+      "redistribution_permission": "not established; source link and independently derived tests only",
+      "protocol": "docs/internal/variable_load_creep_protocol_20261129.md",
+      "tests": ["tests/test_variable_load_creep_reference.py"],
+      "assessment": "evidence/creep/2026-11-29-variable-load-creep.xml"
+    },
+    {
       "id": "HT-09",
       "title": "COMSOL 6.4 Creep and Viscoplasticity: Energy Dissipation",
       "url": "https://doc.comsol.com/6.4/doc/com.comsol.help.sme/sme_ug_theory.06.039.html",

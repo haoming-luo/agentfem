@@ -1,0 +1,199 @@
+{
+  "scope": "one Hex8, 8 accepted increments, joint Norton/J2; warmed JIT; solve() only; model construction excluded",
+  "baseline_wheel_sha256": "b24e34c6c352643f9a1b8a92efc27bb0500bf040bed99aeada2a9260b8f3a95b",
+  "order": [
+    "baseline",
+    "candidate",
+    "candidate",
+    "baseline"
+  ],
+  "runs": [
+    {
+      "source": "/tmp/agentfem-051-acceptance-transaction-installed/agentfem/__init__.py",
+      "solve_seconds": [
+        0.39269666699692607,
+        0.385749000008218,
+        0.3829996249405667,
+        0.37533158296719193,
+        0.3714144170517102
+      ]
+    },
+    {
+      "source": "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/__init__.py",
+      "solve_seconds": [
+        0.15815716609358788,
+        0.15703066589776427,
+        0.15646974998526275,
+        0.15911770903039724,
+        0.15844037500210106
+      ]
+    },
+    {
+      "source": "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/__init__.py",
+      "solve_seconds": [
+        0.159620292019099,
+        0.16824237501714379,
+        0.15797308296896517,
+        0.15779145795386285,
+        0.16035470797214657
+      ]
+    },
+    {
+      "source": "/tmp/agentfem-051-acceptance-transaction-installed/agentfem/__init__.py",
+      "solve_seconds": [
+        0.4187195000704378,
+        0.3853632078971714,
+        0.38780037499964237,
+        0.3734897500835359,
+        0.373091125045903
+      ]
+    }
+  ],
+  "energy_and_displacement_identical": true,
+  "reference_energy": [
+    {
+      "time": 0.25,
+      "load_amplitude": 0.5,
+      "elastic_strain_energy": 0.025248106412285316,
+      "creep_dissipation_increment": 0.00025498675089218975,
+      "creep_dissipation": 0.00025498675089218975,
+      "internal_energy": 0.07524688134437829,
+      "generalized_reaction": 0.20098997554146916,
+      "natural_load_work": null,
+      "prescribed_motion_work": 0.050247493885367284,
+      "external_work": 0.050247493885367284,
+      "mechanical_energy_residual": -0.024999387459011008,
+      "plastic_work": 0.04974378818120079,
+      "plastic_stored_energy": 0.0001225064378373479,
+      "plastic_dissipation": 0.049498775305526085,
+      "plastic_backward_euler_dissipation": 0.0001225064378373479,
+      "initial_elastic_strain_energy": 0
+    },
+    {
+      "time": 0.5,
+      "load_amplitude": 1,
+      "elastic_strain_energy": 0.025749237199086443,
+      "creep_dissipation_increment": 0.0002652092864470081,
+      "creep_dissipation": 0.0005201960373391978,
+      "internal_energy": 0.1767318314850721,
+      "generalized_reaction": 0.20297482487509255,
+      "natural_load_work": null,
+      "prescribed_motion_work": 0.1512386939895077,
+      "external_work": 0.1512386939895077,
+      "mechanical_energy_residual": -0.025493137495564394,
+      "plastic_work": 0.15046239824864646,
+      "plastic_stored_energy": 0.0011061978332281529,
+      "plastic_dissipation": 0.14874124063138328,
+      "plastic_backward_euler_dissipation": 0.0006149597840350463,
+      "initial_elastic_strain_energy": 0
+    },
+    {
+      "time": 0.75,
+      "load_amplitude": 1,
+      "elastic_strain_energy": 0.025488705187082423,
+      "creep_dissipation_increment": 0.00025986963684560097,
+      "creep_dissipation": 0.0007800656741847988,
+      "internal_energy": 0.17673116910991368,
+      "generalized_reaction": 0.2019453596875449,
+      "natural_load_work": null,
+      "prescribed_motion_work": 0.1512386939895077,
+      "external_work": 0.1512386939895077,
+      "mechanical_energy_residual": -0.025492475120405977,
+      "plastic_work": 0.15046239824864646,
+      "plastic_stored_energy": 0.0011061978332281529,
+      "plastic_dissipation": 0.14874124063138328,
+      "plastic_backward_euler_dissipation": 0.0006149597840350463,
+      "initial_elastic_strain_energy": 0
+    },
+    {
+      "time": 1,
+      "load_amplitude": 1,
+      "elastic_strain_energy": 0.025233373269565054,
+      "creep_dissipation_increment": 0.00025468925062448005,
+      "creep_dissipation": 0.0010347549248092788,
+      "internal_energy": 0.17673052644302079,
+      "generalized_reaction": 0.20093132466418495,
+      "natural_load_work": null,
+      "prescribed_motion_work": 0.1512386939895077,
+      "external_work": 0.1512386939895077,
+      "mechanical_energy_residual": -0.02549183245351308,
+      "plastic_work": 0.15046239824864646,
+      "plastic_stored_energy": 0.0011061978332281529,
+      "plastic_dissipation": 0.14874124063138328,
+      "plastic_backward_euler_dissipation": 0.0006149597840350463,
+      "initial_elastic_strain_energy": 0
+    },
+    {
+      "time": 1.25,
+      "load_amplitude": 0,
+      "elastic_strain_energy": 0.02625027481299374,
+      "creep_dissipation_increment": 0.00027563077082631555,
+      "creep_dissipation": 0.0013103856956355943,
+      "internal_energy": 0.27871336219039416,
+      "generalized_reaction": -0.2049400881641478,
+      "natural_load_work": null,
+      "prescribed_motion_work": 0.15324307573948912,
+      "external_work": 0.15324307573948912,
+      "mechanical_energy_residual": -0.12547028645090505,
+      "plastic_work": 0.25115270168176484,
+      "plastic_stored_energy": 0.003050558699885175,
+      "plastic_dissipation": 0.2470044007658639,
+      "plastic_backward_euler_dissipation": 0.0010977422160157757,
+      "initial_elastic_strain_energy": 0
+    },
+    {
+      "time": 1.5,
+      "load_amplitude": -1,
+      "elastic_strain_energy": 0.02727829716693421,
+      "creep_dissipation_increment": 0.00029764219801310513,
+      "creep_dissipation": 0.0016080278936486995,
+      "internal_energy": 0.48761800667357796,
+      "generalized_reaction": -0.20891451726496815,
+      "natural_load_work": null,
+      "prescribed_motion_work": 0.3601703784540471,
+      "external_work": 0.3601703784540471,
+      "mechanical_energy_residual": -0.12744762821953087,
+      "plastic_work": 0.45873168161299505,
+      "plastic_stored_energy": 0.009933576752068799,
+      "plastic_dissipation": 0.445725851888104,
+      "plastic_backward_euler_dissipation": 0.0030722529728222166,
+      "initial_elastic_strain_energy": 0
+    },
+    {
+      "time": 1.75,
+      "load_amplitude": -1,
+      "elastic_strain_energy": 0.02698620886520006,
+      "creep_dissipation_increment": 0.0002913021875664808,
+      "creep_dissipation": 0.0018993300812151803,
+      "internal_energy": 0.48761722055941026,
+      "generalized_reaction": -0.2077930080255833,
+      "natural_load_work": null,
+      "prescribed_motion_work": 0.3601703784540471,
+      "external_work": 0.3601703784540471,
+      "mechanical_energy_residual": -0.12744684210536317,
+      "plastic_work": 0.45873168161299505,
+      "plastic_stored_energy": 0.009933576752068799,
+      "plastic_dissipation": 0.445725851888104,
+      "plastic_backward_euler_dissipation": 0.0030722529728222166,
+      "initial_elastic_strain_energy": 0
+    },
+    {
+      "time": 2,
+      "load_amplitude": -1,
+      "elastic_strain_energy": 0.02670028537854821,
+      "creep_dissipation_increment": 0.00028516209571836606,
+      "creep_dissipation": 0.0021844921769335465,
+      "internal_energy": 0.4876164591684768,
+      "generalized_reaction": -0.20668927549748944,
+      "natural_load_work": null,
+      "prescribed_motion_work": 0.3601703784540471,
+      "external_work": 0.3601703784540471,
+      "mechanical_energy_residual": -0.1274460807144297,
+      "plastic_work": 0.45873168161299505,
+      "plastic_stored_energy": 0.009933576752068799,
+      "plastic_dissipation": 0.445725851888104,
+      "plastic_backward_euler_dissipation": 0.0030722529728222166,
+      "initial_elastic_strain_energy": 0
+    }
+  ]
+}

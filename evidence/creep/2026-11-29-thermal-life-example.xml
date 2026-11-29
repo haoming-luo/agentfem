@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="12.869" timestamp="2026-11-29T23:05:05.029226+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_thermal_creep_life_example" name="test_example_publishes_verified_same_point_life_and_fields" time="12.772"><failure message="assert [0.0] == [2.0]&#10;  &#10;  At index 0 diff: 0.0 != 2.0&#10;  Use -v to get more diff">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x102e5bf50&gt;
+tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-596/test_example_publishes_verifie0')
+
+    def test_example_publishes_verified_same_point_life_and_fields(monkeypatch, tmp_path):
+        published = []
+        run = SimpleNamespace(artifact=lambda name: tmp_path / name, publish=published.append)
+        monkeypatch.setattr(project, "current_run", lambda: run)
+        module = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                                   "examples/thermal_creep_life/case.py"))
+        result = module["main"]()
+        assert published == [result]
+        evidence = result.metadata["life_verification"]
+        assert set(evidence["points"]) == {"point_0", "point_15"}
+        for name, record in evidence["points"].items():
+            assert max(record["relative_errors"].values()) &lt; .05
+            stress = result.histories[f"{name}.S"]
+            temperature = result.histories[f"{name}.TEMP"]
+            strain = result.histories[f"{name}.CE"]
+            np.testing.assert_array_equal(stress.abscissa, temperature.abscissa)
+            np.testing.assert_array_equal(stress.abscissa, strain.abscissa)
+            assert len(stress.abscissa) == 128
+            assert stress.abscissa_unit == "s"
+            assert temperature.unit == "K"
+&gt;       assert result.metadata["field_output"]["frame_times"] == [2.]
+E       assert [0.0] == [2.0]
+E         
+E         At index 0 diff: 0.0 != 2.0
+E         Use -v to get more diff
+
+tests/test_thermal_creep_life_example.py:35: AssertionError</failure></testcase></testsuite></testsuites>

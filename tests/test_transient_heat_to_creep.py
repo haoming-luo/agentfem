@@ -8,7 +8,7 @@ import pytest
 from mpi4py import MPI
 from scipy.integrate import quad, solve_ivp
 
-from agentfem import assessments, constitutive, fields, mesh, models, results, solvers, steps, studies, units
+from agentfem import amplitudes, assessments, constitutive, fields, mesh, models, results, solvers, steps, studies, units
 from agentfem.constitutive.fatigue import BasquinCurve, assess_history
 
 
@@ -40,7 +40,7 @@ def reload_histories(result, destination):
     return restored
 
 
-def heated_step(increments, *, material_points=(), restrained=False):
+def heated_step(increments, *, material_points=(), restrained=False, cyclic=False):
     domain = mesh.cuboid((0., 0., 0.), (1., 1., 1.), (2, 1, 1),
                          cell_type="hexahedron", comm=MPI.COMM_SELF)
     heat = models.create(study=studies.transient_heat_transfer(dimension=3), mesh=domain,
@@ -49,15 +49,18 @@ def heated_step(increments, *, material_points=(), restrained=False):
     heat.material(constitutive.thermoelastic(
         young=200000., poisson=.3, density=1., thermal_expansion=0.,
         conductivity=1., specific_heat=1., reference_temperature=400.))
-    heat.heat_source(25., target=temperature)
-    thermal = heat.step(target=temperature, dt=.25, steps=8, progress=False,
+    heat.heat_source(25.*np.pi if cyclic else 25., target=temperature,
+                     amplitude=amplitudes.sine(frequency=.5) if cyclic else None)
+    thermal = heat.step(target=temperature, dt=4./increments if cyclic else .25,
+                       steps=increments if cyclic else 8, progress=False,
                        solver_options=solvers.LinearSolverOptions(ksp_type="preonly", pc_type="lu"))
     path = thermal.capture_history(name="temperature", unit="K")
     heat_result = thermal.solve_result(history=(results.probe_history(
         "temperature", at=(.5, .5, .5), unit="K"),))
     measured = heat_result.histories["temperature"]
-    np.testing.assert_allclose(measured.values, 400.+25.*np.asarray(measured.abscissa),
-                               atol=1.e-9, rtol=0.)
+    if not cyclic:
+        np.testing.assert_allclose(measured.values, 400.+25.*np.asarray(measured.abscissa),
+                                   atol=1.e-9, rtol=0.)
     assert path.coordinate_unit == "s"
 
     solid = models.create(study=studies.creep_solid(), mesh=domain, units=units.n_mm_mpa())
@@ -79,7 +82,7 @@ def heated_step(increments, *, material_points=(), restrained=False):
         solid.fix(u, on=right, component=0, value=0.)
     else:
         solid.traction((100., 0., 0.), on=right)
-    return solid.step(target=u, temperature=path, duration=2.,
+    return solid.step(target=u, temperature=path, duration=4. if cyclic else 2.,
                       material_points=material_points,
                       incrementation=steps.fixed(increments), progress=False,
                       solver_options=solvers.newton(relative_tolerance=1.e-10, absolute_tolerance=1.e-9))

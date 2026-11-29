@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 import numpy as np
 import pytest
@@ -39,6 +40,10 @@ def test_thermal_cylinder_standard_output_opens_with_all_fields(tmp_path):
     for values in (*grid.cell_data.values(), *grid.point_data.values()):
         assert np.isfinite(values).all()
     assert result.fields['TEMP'].unit == 'K'
+    from agentfem import units
+    assert result.quantities['quadratic_system_energy'].unit == units.si().energy
+    assert result.quantities['force_balance_residual'].unit == units.si().force
+    assert result.quantities['relative_force_balance_error'].unit == '1'
     assert result.metadata['field_output']['frame_count'] == 1
     assert 'fields_xdmf' in result.artifacts
     balance = result.metadata['static_equilibrium']

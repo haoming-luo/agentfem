@@ -150,3 +150,34 @@ now has three passing foundation tests for physical creep dissipation versus
 backward-Euler integration defects; coupled execution remains the next gate.
 Remaining release engineering: review the aggregate 0.5.1 change set and its
 impact-selected CI, then request release authorization. No PR/release yet.
+
+Accepted-state follow-up: energy-publication and point-history failures now
+restore the coherent creep state and plastic-work scratch arrays. Earlier
+accepted increments survive a reporting exception and can be checkpointed.
+Installed and fault-injection evidence is in the
+[transaction report](internal/creep_acceptance_transaction_20261129.md).
+Energy-assembly preparation reuse has passed installed acceptance; its bounded
+timing evidence does not imply a new composite full-run speedup.
+
+The runnable `examples/thermal_creep_life` now covers the complete one-way
+workflow with independent damage references and same-point history provenance.
+Source and isolated installed acceptance verify active cancellation, diagnostic
+physical-time axes, and shared final-field completion at the accepted time.
+The final installed candidate passes 39 checks; its ordinary CLI example
+completed and its result seal verified. Two-rank creep tests pass separately.
+
+The public variable-load primary-creep reference now passes eight constitutive
+checks for uniaxial/biaxial stress, subdivisions and hour/second representations.
+The [frozen protocol](internal/variable_load_creep_protocol_20261129.md)
+distinguishes rate and accumulated-strain exponents and excludes unsupported
+strain-hardening claims. No new material model or fitted parameter was added.
+
+Heating–cooling follow-up: two solved thermal cycles, reversing restrained
+stress and same-point damage now pass an independent ODE/integral reference.
+The unchanged 1% temperature/stress gates require 512 time windows;
+final errors are 0.6161%/0.6837%, with 0.1769% damage error (5% gate).
+Mid-cooling restart passes. See the
+[cycle protocol and retained coarse failure](internal/thermal_cycle_protocol_20261129.md).
+Installed impact regression: 755 passed; all 15 single-rank skips passed in
+a separate two-rank run. A later checkpoint-cancellation correction passes
+77 focused source tests; full local regression is in progress.

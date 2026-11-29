@@ -5,6 +5,27 @@ the [high-temperature evidence guide](reference/high_temperature_evidence.md).
 The [0.5.1 plan](release_051_verification_plan.md) records the development order;
 historical numerical results below keep their original scope.
 
+## Current thermal-history verification
+
+The ordinary `examples/thermal_creep_life` project now connects solved heat,
+global creep and same-point fatigue/creep assessment to readable standard
+results. Separate heating–cooling tests verify two temperature cycles,
+reversing thermal stress, time refinement and checkpoint continuation against
+an independent ODE and damage integral.
+
+![Thermal-cycle convergence from retained test evidence](assets/thermal_cycle_verification.png)
+
+At 512 time windows, maximum temperature/stress errors are 0.6161%/0.6837%
+(1% gates); synthetic creep-damage error is 0.1769% (5% gate).
+The [frozen protocol](internal/thermal_cycle_protocol_20261129.md) retains the
+coarser failed gate and exact comparison definitions. This is one-way thermal
+coupling and numerical life verification, not P92 fitting or heat-generation
+feedback. The figure is generated directly from the retained passing JUnit:
+
+```sh
+python tools/plot_high_temperature_acceptance.py --study thermal-cycles --output docs/assets/thermal_cycle_verification.png
+```
+
 ## Evidence levels
 
 For creep on tensor-product displacement elements, omitted quadrature degree

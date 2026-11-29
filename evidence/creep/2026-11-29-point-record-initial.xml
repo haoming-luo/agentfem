@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="0.756" timestamp="2026-11-29T22:44:11.291192+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_creep_prescribed_trial" name="test_point_record_failure_restores_plastic_energy_increments" time="0.482"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 8 / 8 (100%)&#10;First 5 mismatches are at indices:&#10; [0]: 0.10069030343311838 (ACTUAL), 0.0 (DESIRED)&#10; [1]: 0.10069030343311838 (ACTUAL), 0.0 (DESIRED)&#10; [2]: 0.10069030343311838 (ACTUAL), 0.0 (DESIRED)&#10; [3]: 0.10069030343311837 (ACTUAL), 0.0 (DESIRED)&#10; [4]: 0.10069030343311837 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 0.1006903&#10;Max relative difference among violations: inf&#10; ACTUAL: array([0.10069, 0.10069, 0.10069, 0.10069, 0.10069, 0.10069, 0.10069,&#10;       0.10069])&#10; DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0.])">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x103aeefd0&gt;
+
+    def test_point_record_failure_restores_plastic_energy_increments(monkeypatch):
+        from agentfem import results
+        step = make_step('joint', material_points=(results.material_point('gauge', cell=0, point=0),))
+        step.solve(until=1.)
+        before = {key: value.copy() for key, value in step.state.plastic_energy_increments.items()}
+        old_records = list(step.energy_history)
+        original = step._prepare_point_frame
+    
+        def fail(*args, **kwargs):
+            raise RuntimeError('point recording unavailable')
+    
+        monkeypatch.setattr(step, '_prepare_point_frame', fail)
+        with pytest.raises(RuntimeError, match='point recording unavailable'):
+            step.solve()
+        assert step.accepted_time == 1.
+        assert step.energy_history == old_records
+        for key, value in before.items():
+&gt;           np.testing.assert_array_equal(step.state.plastic_energy_increments[key], value)
+E           AssertionError: 
+E           Arrays are not equal
+E           
+E           Mismatched elements: 8 / 8 (100%)
+E           First 5 mismatches are at indices:
+E            [0]: 0.10069030343311838 (ACTUAL), 0.0 (DESIRED)
+E            [1]: 0.10069030343311838 (ACTUAL), 0.0 (DESIRED)
+E            [2]: 0.10069030343311838 (ACTUAL), 0.0 (DESIRED)
+E            [3]: 0.10069030343311837 (ACTUAL), 0.0 (DESIRED)
+E            [4]: 0.10069030343311837 (ACTUAL), 0.0 (DESIRED)
+E           Max absolute difference among violations: 0.1006903
+E           Max relative difference among violations: inf
+E            ACTUAL: array([0.10069, 0.10069, 0.10069, 0.10069, 0.10069, 0.10069, 0.10069,
+E                  0.10069])
+E            DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0.])
+
+tests/test_creep_prescribed_trial.py:227: AssertionError</failure></testcase></testsuite></testsuites>

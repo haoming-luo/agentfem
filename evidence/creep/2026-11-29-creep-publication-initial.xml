@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="3" skipped="0" tests="3" time="1.106" timestamp="2026-11-29T22:14:34.553061+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_creep_prescribed_trial" name="test_energy_record_failure_keeps_last_accepted_state[power]" file="tests/test_creep_prescribed_trial.py" line="112" time="0.437"><failure message="AssertionError: assert 1.25 == 1.0&#10; +  where 1.25 = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...dissipation=0.0, plastic_backward_euler_dissipation=0.0, initial_elastic_strain_energy=0.0)], next_increment_size=None).accepted_time">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x11537b110&gt;
+family = 'power'
+
+    @pytest.mark.parametrize('family', ['power', 'sinh', 'joint'])
+    def test_energy_record_failure_keeps_last_accepted_state(monkeypatch, family):
+        from agentfem import results
+        points = (results.material_point('gauge', cell=0, point=0),)
+        step = make_step(family, material_points=points)
+        step.solve(until=1.)
+        old_u = step.solution.x.array.copy()
+        old_state = step.state.snapshot()
+        old_energy = list(step.energy_history)
+        old_points = list(step._point_history.frames)
+        old_accepted = list(step.accepted_increments)
+        original = step._record_energy
+    
+        def fail_after_record(*args, **kwargs):
+            original(*args, **kwargs)
+            raise RuntimeError('injected accepted energy publication failure')
+    
+        monkeypatch.setattr(step, '_record_energy', fail_after_record)
+        with pytest.raises(RuntimeError, match='energy publication failure'):
+            step.solve()
+&gt;       assert step.accepted_time == 1.
+E       AssertionError: assert 1.25 == 1.0
+E        +  where 1.25 = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...dissipation=0.0, plastic_backward_euler_dissipation=0.0, initial_elastic_strain_energy=0.0)], next_increment_size=None).accepted_time
+
+tests/test_creep_prescribed_trial.py:133: AssertionError</failure></testcase><testcase classname="tests.test_creep_prescribed_trial" name="test_energy_record_failure_keeps_last_accepted_state[sinh]" file="tests/test_creep_prescribed_trial.py" line="112" time="0.101"><failure message="AssertionError: assert 1.25 == 1.0&#10; +  where 1.25 = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...dissipation=0.0, plastic_backward_euler_dissipation=0.0, initial_elastic_strain_energy=0.0)], next_increment_size=None).accepted_time">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118c1c150&gt;
+family = 'sinh'
+
+    @pytest.mark.parametrize('family', ['power', 'sinh', 'joint'])
+    def test_energy_record_failure_keeps_last_accepted_state(monkeypatch, family):
+        from agentfem import results
+        points = (results.material_point('gauge', cell=0, point=0),)
+        step = make_step(family, material_points=points)
+        step.solve(until=1.)
+        old_u = step.solution.x.array.copy()
+        old_state = step.state.snapshot()
+        old_energy = list(step.energy_history)
+        old_points = list(step._point_history.frames)
+        old_accepted = list(step.accepted_increments)
+        original = step._record_energy
+    
+        def fail_after_record(*args, **kwargs):
+            original(*args, **kwargs)
+            raise RuntimeError('injected accepted energy publication failure')
+    
+        monkeypatch.setattr(step, '_record_energy', fail_after_record)
+        with pytest.raises(RuntimeError, match='energy publication failure'):
+            step.solve()
+&gt;       assert step.accepted_time == 1.
+E       AssertionError: assert 1.25 == 1.0
+E        +  where 1.25 = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...dissipation=0.0, plastic_backward_euler_dissipation=0.0, initial_elastic_strain_energy=0.0)], next_increment_size=None).accepted_time
+
+tests/test_creep_prescribed_trial.py:133: AssertionError</failure></testcase><testcase classname="tests.test_creep_prescribed_trial" name="test_energy_record_failure_keeps_last_accepted_state[joint]" file="tests/test_creep_prescribed_trial.py" line="112" time="0.292"><failure message="AssertionError: assert 1.25 == 1.0&#10; +  where 1.25 = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...lastic_backward_euler_dissipation=0.0010977422160157757, initial_elastic_strain_energy=0.0)], next_increment_size=None).accepted_time">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118b9a110&gt;
+family = 'joint'
+
+    @pytest.mark.parametrize('family', ['power', 'sinh', 'joint'])
+    def test_energy_record_failure_keeps_last_accepted_state(monkeypatch, family):
+        from agentfem import results
+        points = (results.material_point('gauge', cell=0, point=0),)
+        step = make_step(family, material_points=points)
+        step.solve(until=1.)
+        old_u = step.solution.x.array.copy()
+        old_state = step.state.snapshot()
+        old_energy = list(step.energy_history)
+        old_points = list(step._point_history.frames)
+        old_accepted = list(step.accepted_increments)
+        original = step._record_energy
+    
+        def fail_after_record(*args, **kwargs):
+            original(*args, **kwargs)
+            raise RuntimeError('injected accepted energy publication failure')
+    
+        monkeypatch.setattr(step, '_record_energy', fail_after_record)
+        with pytest.raises(RuntimeError, match='energy publication failure'):
+            step.solve()
+&gt;       assert step.accepted_time == 1.
+E       AssertionError: assert 1.25 == 1.0
+E        +  where 1.25 = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...lastic_backward_euler_dissipation=0.0010977422160157757, initial_elastic_strain_energy=0.0)], next_increment_size=None).accepted_time
+
+tests/test_creep_prescribed_trial.py:133: AssertionError</failure></testcase></testsuite></testsuites>

@@ -7,9 +7,9 @@
   "purpose": "Verify that prescribed and physical-time temperature fields are evaluated at the shared creep quadrature identity and consumed by the same backward-Euler update, temperature-resolved elastic response, thermal strain, analytical tangent, Newton path, rollback, output, and checkpoint identity as the global power-law creep state.",
   "physics": "three-dimensional small-strain Mises power-law creep with prescribed or time-varying Arrhenius temperature fields",
   "execution": {
-    "command": "python -m pytest -q tests/test_p1_platform.py -k 'global_arrhenius_creep_consumes'",
-    "example": "examples/implicit_creep_relaxation_3d.py",
-    "evidence": "A unit-cube relaxation patch carries prescribed or synthetic temperature fields, and a separate three-dimensional component test solves transient heat first and passes its accepted physical-time history directly to global creep. The accepted integration-point temperature range and nonuniform equivalent creep strain are retained in the structured result."
+    "command": "python -m pytest -q tests/test_transient_heat_to_creep.py tests/test_nonuniform_thermal_life.py tests/test_thermal_creep_cycles.py",
+    "example": "examples/thermal_creep_life/case.py",
+    "evidence": "Solved steady nonuniform heat, transient heating and heating-cooling cycles feed accepted physical-time histories into global creep. Independent scalar integrals and ODEs verify stress, strain and same-point synthetic damage; refinement and restart are required. Frozen protocols and measurements are linked from docs/release_051_verification_plan.md. The original 800–900 K component contract remains in tests/test_p1_platform.py."
   },
   "observables": [
     "TEMP is present as the finite-element field supplied to the constitutive step.",
@@ -23,11 +23,13 @@
     "All consumed temperatures are finite and positive kelvin values.",
     "Quadrature extrema lie strictly inside the 800--900 K nodal range and preserve its symmetric mean.",
     "The global step converges and the CEEQ field is nonuniform.",
-    "Temperature extrema are available both as quantities and accepted-increment histories."
+    "Temperature extrema are available both as quantities and accepted-increment histories.",
+    "Restrained heating-cooling cycles approach independent temperature and stress histories within 1% at the accepted refinement; synthetic damage error is below 5%.",
+    "One-way heat-to-creep-to-life projects run through the ordinary project CLI, retain same-point histories and publish readable final fields at accepted physical time."
   ],
   "limitations": [
-    "The internal component contract is not an external power-component validation case.",
-    "Temperature-dependent E, nu and alpha are supported when a shared thermoelastic property object is supplied; this benchmark uses a bounded internal component path rather than an external component validation.",
-    "This is a regression and integration benchmark, not external component validation."
+    "These synthetic numerical references do not calibrate P92 or certify component life.",
+    "Temperature-dependent E, nu and alpha are supported when a shared thermoelastic property object is supplied; the independent cycle reference uses constant elastic properties.",
+    "One-way thermal transfer does not include inelastic heat-generation feedback."
   ]
 }

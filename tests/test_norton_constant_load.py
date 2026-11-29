@@ -85,6 +85,15 @@ def test_creep_result_preserves_declared_field_units(declared):
         assert result.fields[name].unit == "1"
     assert result.fields["RF"].unit == (unit_system.force if declared else None)
     assert result.histories["load_amplitude"].unit == "1"
+    for name in ("newton_iterations", "increment_size", "maximum_creep_increment",
+                 "creep_strain_error_estimate", "maximum_local_iterations"):
+        assert result.histories[name].unit == "1"
+        assert result.histories[name].abscissa_name == "time"
+        assert result.histories[name].abscissa_unit == ("s" if declared else None)
+    residual = result.histories["newton_residual"]
+    assert residual.unit == (unit_system.force if declared else None)
+    assert residual.abscissa_name == "time"
+    np.testing.assert_allclose(residual.abscissa, [.5, 1., 1.5, 2.])
     for name in ("elastic_strain_energy", "creep_dissipation", "external_work"):
         assert result.histories[name].unit == (unit_system.energy if declared else None)
 
@@ -129,6 +138,17 @@ def test_final_fields_warp_with_cell_stress_and_creep(tmp_path):
     np.testing.assert_allclose(warped.points, original + 2. * grid.point_data["U"])
     for name in expected:
         np.testing.assert_array_equal(warped.cell_data[name], grid.cell_data[name])
+
+
+def test_shared_completion_defaults_to_explicit_accepted_time(tmp_path):
+    from agentfem import results
+    step = make_step(4)
+    result = step.solve_result()
+    results.complete_result(step, result, output=tmp_path / "again.xdmf", strict_output=True)
+    assert result.metadata["field_output"]["frame_times"] == [2.]
+    results.complete_result(step, result, output=tmp_path / "explicit.xdmf",
+                            time=.75, strict_output=True)
+    assert result.metadata["field_output"]["frame_times"] == [.75]
 
 
 @pytest.mark.parametrize("degree,quadrature", [(1, 2), (2, 4)])

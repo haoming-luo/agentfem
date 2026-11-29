@@ -164,6 +164,7 @@ def _add_static_balance_evidence(step, result) -> None:
                 "relative_force_balance_error": equilibrium.relative_error,
             },
             kind="diagnostic",
+            units=step.result_units,
             descriptions={
                 "external_force_resultant": (
                     "Resultant of the assembled linear-system right-hand side."
@@ -196,7 +197,7 @@ def _add_static_balance_evidence(step, result) -> None:
                     "prescribed_motion_work": work.prescribed_motion_work,
                     "provider_constraint_work": work.provider_constraint_work,
                     "algebraic_work_balance_error": work.balance_error,
-                }, kind="diagnostic",
+                }, kind="diagnostic", units=step.result_units,
             )
             result.metadata["static_work"] = {
                 "definition": "linear system quadratic identity with eigenstrain equivalent load",
@@ -217,6 +218,7 @@ def _add_static_balance_evidence(step, result) -> None:
                 "energy_balance_error": work.balance_error,
             },
             kind="diagnostic",
+            units=step.result_units,
         )
         result.metadata["static_work"] = work.as_dict()
 

@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 """Explicit tuple/matrix dimensions for portable XDMF field arrays."""
 from pathlib import Path

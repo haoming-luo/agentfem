@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="1.013" timestamp="2026-11-29T22:52:47.112282+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_creep_prescribed_trial" name="test_interruption_preserves_last_accepted_state[trial]" time="0.493"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 12 / 24 (50%)&#10;First 5 mismatches are at indices:&#10; [3]: 0.0 (ACTUAL), 0.002 (DESIRED)&#10; [7]: -0.00010247004422119974 (ACTUAL), -0.0008995343376679074 (DESIRED)&#10; [9]: 0.0 (ACTUAL), 0.002 (DESIRED)&#10; [10]: -0.00010247004422119996 (ACTUAL), -0.0008995343376679079 (DESIRED)&#10; [14]: -0.00010247004422119974 (ACTUAL), -0.0008995343376679075 (DESIRED)&#10;Max absolute difference among violations: 0.002&#10;Max relative difference among violations: 1.&#10; ACTUAL: array([ 0.      ,  0.      ,  0.      ,  0.      ,  0.      ,  0.      ,&#10;        0.      , -0.000102,  0.      ,  0.      , -0.000102,  0.      ,&#10;        0.      ,  0.      , -0.000102,  0.      ,  0.      , -0.000102,&#10;        0.      , -0.000102, -0.000102,  0.      , -0.000102, -0.000102])&#10; DESIRED: array([ 0.    ,  0.    ,  0.    ,  0.002 ,  0.    ,  0.    ,  0.    ,&#10;       -0.0009,  0.    ,  0.002 , -0.0009,  0.    ,  0.    ,  0.    ,&#10;       -0.0009,  0.002 ,  0.    , -0.0009,  0.    , -0.0009, -0.0009,&#10;        0.002 , -0.0009, -0.0009])">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x142c64bd0&gt;
+phase = 'trial'
+
+    @pytest.mark.parametrize('phase', ['trial', 'energy'])
+    def test_interruption_preserves_last_accepted_state(monkeypatch, phase):
+        step = make_step('joint')
+        step.solve(until=1.)
+        before_u = step.solution.x.array.copy()
+        before_state = step.state.snapshot()
+        before_energy = list(step.energy_history)
+        name = '_solve_increment' if phase == 'trial' else '_record_energy'
+        original = getattr(step, name)
+    
+        def interrupt(*args, **kwargs):
+            original(*args, **kwargs)
+            raise KeyboardInterrupt('user interruption')
+    
+        monkeypatch.setattr(step, name, interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            step.solve()
+        assert step.accepted_time == 1.
+        assert step.energy_history == before_energy
+&gt;       np.testing.assert_array_equal(step.solution.x.array, before_u)
+E       AssertionError: 
+E       Arrays are not equal
+E       
+E       Mismatched elements: 12 / 24 (50%)
+E       First 5 mismatches are at indices:
+E        [3]: 0.0 (ACTUAL), 0.002 (DESIRED)
+E        [7]: -0.00010247004422119974 (ACTUAL), -0.0008995343376679074 (DESIRED)
+E        [9]: 0.0 (ACTUAL), 0.002 (DESIRED)
+E        [10]: -0.00010247004422119996 (ACTUAL), -0.0008995343376679079 (DESIRED)
+E        [14]: -0.00010247004422119974 (ACTUAL), -0.0008995343376679075 (DESIRED)
+E       Max absolute difference among violations: 0.002
+E       Max relative difference among violations: 1.
+E        ACTUAL: array([ 0.      ,  0.      ,  0.      ,  0.      ,  0.      ,  0.      ,
+E               0.      , -0.000102,  0.      ,  0.      , -0.000102,  0.      ,
+E               0.      ,  0.      , -0.000102,  0.      ,  0.      , -0.000102,
+E               0.      , -0.000102, -0.000102,  0.      , -0.000102, -0.000102])
+E        DESIRED: array([ 0.    ,  0.    ,  0.    ,  0.002 ,  0.    ,  0.    ,  0.    ,
+E              -0.0009,  0.    ,  0.002 , -0.0009,  0.    ,  0.    ,  0.    ,
+E              -0.0009,  0.002 ,  0.    , -0.0009,  0.    , -0.0009, -0.0009,
+E               0.002 , -0.0009, -0.0009])
+
+tests/test_creep_prescribed_trial.py:254: AssertionError</failure></testcase><testcase classname="tests.test_creep_prescribed_trial" name="test_interruption_preserves_last_accepted_state[energy]" time="0.168"><failure message="AssertionError: assert 1.25 == 1.0&#10; +  where 1.25 = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...lastic_backward_euler_dissipation=0.0010977422160157757, initial_elastic_strain_energy=0.0)], next_increment_size=None).accepted_time">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x144b4a750&gt;
+phase = 'energy'
+
+    @pytest.mark.parametrize('phase', ['trial', 'energy'])
+    def test_interruption_preserves_last_accepted_state(monkeypatch, phase):
+        step = make_step('joint')
+        step.solve(until=1.)
+        before_u = step.solution.x.array.copy()
+        before_state = step.state.snapshot()
+        before_energy = list(step.energy_history)
+        name = '_solve_increment' if phase == 'trial' else '_record_energy'
+        original = getattr(step, name)
+    
+        def interrupt(*args, **kwargs):
+            original(*args, **kwargs)
+            raise KeyboardInterrupt('user interruption')
+    
+        monkeypatch.setattr(step, name, interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            step.solve()
+&gt;       assert step.accepted_time == 1.
+E       AssertionError: assert 1.25 == 1.0
+E        +  where 1.25 = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...lastic_backward_euler_dissipation=0.0010977422160157757, initial_elastic_strain_energy=0.0)], next_increment_size=None).accepted_time
+
+tests/test_creep_prescribed_trial.py:252: AssertionError</failure></testcase></testsuite></testsuites>

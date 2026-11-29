@@ -12,11 +12,50 @@ from matplotlib.ticker import NullLocator
 import numpy as np
 
 
+def plot_cycles(evidence, output):
+    """Render measured refinement; do not synthesize a response trajectory."""
+    record = ET.parse(evidence / "2026-11-30-thermal-cycles-refined.xml")
+    if any(True for _ in record.iter("failure")) or any(True for _ in record.iter("error")):
+        raise ValueError("Thermal-cycle evidence must pass before plotting acceptance.")
+    properties = {item.attrib["name"]: item.attrib["value"] for item in record.iter("property")}
+    errors = np.asarray(json.loads(properties["temperature_stress_damage_errors_64_128_256_512"]))
+    if errors.shape != (4, 3) or not np.isfinite(errors).all() or np.any(errors <= 0.):
+        raise ValueError("Expected four measured positive refinement errors for three quantities.")
+    if np.any(errors[-1] >= [.01, .01, .05]):
+        raise ValueError("Frozen cycle gates are not satisfied.")
+    with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 10,
+                         "axes.spines.top": False, "axes.spines.right": False,
+                         "text.color": "#263746", "axes.labelcolor": "#263746",
+                         "axes.grid": True, "grid.alpha": .17}):
+        fig, axes = plt.subplots(1, 2, figsize=(10., 4.3), layout="constrained")
+        counts = [64, 128, 256, 512]
+        axes[0].loglog(counts, 100.*errors[:, 0], "o-", color="#285A83", label="Temperature / 50 K")
+        axes[0].loglog(counts, 100.*errors[:, 1], "s-", color="#B24C70", label="Stress / 100 MPa")
+        axes[0].axhline(1., color="#77818A", ls="--", label="1% gate")
+        axes[0].set(title="A   Heating–cooling · field histories", ylabel="Maximum normalized error (%)")
+        axes[1].loglog(counts, 100.*errors[:, 2], "o-", color="#397E74", label="Same-point creep damage")
+        axes[1].axhline(5., color="#77818A", ls="--", label="5% gate")
+        axes[1].set(title="B   Accepted history · life integration", ylabel="Relative damage error (%)")
+        for axis in axes:
+            axis.set(xticks=counts, xticklabels=[str(n) for n in counts], xlabel="Heat and creep time windows")
+            axis.xaxis.set_minor_locator(NullLocator())
+            axis.legend(frameon=False, fontsize=9)
+        fig.suptitle("AgentFEM · thermal-cycle verification", fontsize=16, weight="semibold")
+        fig.supxlabel("Two solved heating–cooling cycles · independent ODE and damage integral · synthetic material", fontsize=9)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(output, dpi=220, facecolor="white")
+        plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence", type=Path, default=Path("evidence/creep"))
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--study", choices=("first-batch", "thermal-cycles"), default="first-batch")
     args = parser.parse_args()
+    if args.study == "thermal-cycles":
+        plot_cycles(args.evidence, args.output)
+        return
     sphere = json.loads((args.evidence / "2026-11-29-thermal-sphere-final-assessment.json").read_text())
     cylinder = json.loads((args.evidence / "2026-11-29-cylinder-reviewed-transient.json").read_text())
     if not sphere["acceptable"] or not cylinder["acceptable"]:

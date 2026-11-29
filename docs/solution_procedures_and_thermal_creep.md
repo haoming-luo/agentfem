@@ -7,6 +7,13 @@ description: "Choose a numerical procedure for an AgentFEM study, transfer tempe
 
 ## Reading thermal-stress results
 
+For a complete runnable workflow, use `examples/thermal_creep_life`: solved
+temperature, creep relaxation, co-located material-point histories, fatigue
+and creep damage, and standard field output. It includes independent checks
+with synthetic material curves; no external data or custom solver is required.
+Use the unit labels carried by the recorded histories when assessing them;
+for example, the N–mm system records stress as `tonne/(mm*s^2)`, numerically MPa.
+
 `S` is physical stress after subtracting eigenstrain, and `SENER` is elastic
 stored-energy density. Plane-strain thermal output includes the constrained
 out-of-plane stress contribution in Mises and stored energy.
