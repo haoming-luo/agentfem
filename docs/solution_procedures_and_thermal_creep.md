@@ -124,6 +124,12 @@ coupled analysis is needed when stress and temperature mutually influence
 each other; sequential analysis is appropriate when the coupling is
 effectively one way. The current route does not claim monolithic coupling.
 
+The separate experimental `studies.coupled_thermoelastic()` route includes
+two-way linear thermoelastic feedback through staggered iterations, with
+joint acceptance and restart. It is not a coupled creep/plastic heat-generation
+model. Its heat/work/recovery checks and the one-way creep-to-life checks
+have distinct gates in the [0.5.1 verification plan](release_051_verification_plan.md).
+
 ## The first global creep state consumer
 
 ### Hyperbolic-sine branch
@@ -235,8 +241,8 @@ from displacement and committed `CE` without advancing a fictitious time
 increment. The route follows the same consistent-linearization principle that
 underpins robust Newton convergence in inelastic finite elements.
 
-Arrhenius power-law creep is therefore a global consumer, while Sinh and
-Kachanov--Rabotnov remain material-point capabilities. The accepted transient
+Arrhenius power-law creep and the bounded experimental Sinh branch are global
+consumers; Kachanov--Rabotnov remains a material-point capability. The accepted transient
 temperature history is now an explicit transfer object; it does not silently
 promote damage, mesh regularization, or structural rupture prediction.
 
@@ -315,6 +321,33 @@ Nonisothermal integration is mathematically supported when the supplied
 relation covers every evaluated state, but this does not validate a material's
 nonisothermal rupture or creep-fatigue behavior. The existing block interface
 and stress-life convenience entrypoint remain unchanged.
+
+### Closing the solved-history workflow
+
+Use one accepted material point for both stress and temperature. For tensor
+stress, specify `stress_component=(0, 0)` (or another explicitly selected
+component); do not use a spatial maximum from a different location. Pass
+the history's declared unit to the damage integrator. For `units.n_mm_mpa()`
+the stress label is `tonne/(mm*s^2)`, numerically MPa; the reader does not
+silently replace or convert that label. Match the rupture-law coefficients
+to those numbers before evaluation.
+
+Keep fatigue counting and time-fraction integration as separate operations,
+then call `assessments.creep_fatigue(...)`. A monotone thermal transient
+contains a residual half-cycle, not a demonstrated repeatable service cycle.
+The first recorded accepted time defines available coverage: a missing t=0
+equilibrium state must not be invented for life integration.
+
+Save complete histories with `write_manifest(..., include_histories=True,
+history_storage="npz")`. `results.read_histories(...)` reloads their arrays
+and units; preserve the manifest's `material_point_history` metadata as well
+when constructing a result for further assessment. Arrays alone cannot
+prove that two histories came from the same material point.
+
+The solved restrained-heating check now covers independent stress-ODE and
+damage references, increment refinement, full-history restart, and NPZ
+reload. Its [acceptance record](internal/thermal_life_closure_20261129.md)
+states the numerical scope and remaining engineering gates.
 
 ## Current boundary and next gates
 
@@ -419,7 +452,9 @@ Next gates:
    a declared mesh-regularization policy;
 7. add a distributed archive backend only when field histories outgrow the
    current compact root-gathered format;
-8. monolithic coupling only after a real case demonstrates two-way feedback.
+8. extend beyond the existing experimental two-way linear thermoelastic
+   route only when a real case requires additional feedback; creep/plastic
+   heat generation needs its own energy and temporal-convergence benchmarks.
 
 References:
 

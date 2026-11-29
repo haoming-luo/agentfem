@@ -96,3 +96,39 @@ Executed numerical evidence is recorded in
 [the 2026-11-29 acceptance report](internal/high_temperature_batch1_20261129.md).
 Existing BAM hashes were reverified; other source acquisitions remain pending.
 Derive report figures/tables from comparison outputs, not reconstructed values.
+
+## Thermal/life closure gates (2026-11-29)
+
+1. Solved restrained heating to combined life: use the existing independent
+   stress ODE, not fitted material data. On the common recorded interval
+   [0.25, 2] s, refine 32/64/128 increments. Fatigue half-cycle damage and
+   time-fraction creep damage must each approach their independent references,
+   with final relative errors below 1% and combined margin absolute error
+   below 1e-4. Use the same point and explicit signed-stress convention;
+   no invented time-zero sample or cyclic repetition prediction.
+2. Reuse the accepted heat/creep restart fixture to compare combined damage
+   before/after restart and NPZ history reload (relative 1e-10, absolute
+   1e-12), including material-point identity and physical units.
+3. Rerun bounded two-way thermoelastic procedure tests for heat balance,
+   motion work, rejection and joint restart. This does not admit creep/plastic
+   dissipation as a heat source. Keep this experimental scope separate from
+   the one-way thermal-creep release evidence.
+4. Repeat affected checks against an installed wheel and preserve commands,
+   source versions, initial failures and successful comparisons.
+
+Engineering material-life qualification remains separate: matched-condition
+rupture/fatigue data, temperature coverage and uncertainty. Acquisition of all
+candidate external models is not required to close an already independently
+verified numerical workflow. P92 fitting stays paused.
+
+Execution: gates 1–4 above passed in this bounded scope. Final fatigue/creep
+errors are 0.55089%/0.52181%; archive/restart checks pass. The independent
+installed candidate passed all 41 selected tests (51.38 s), including the
+existing complete transient-ramp refinement. See the
+[closure report](internal/thermal_life_closure_20261129.md).
+
+Remaining numerical expansion: nonuniform thermal-stress/life spatial
+refinement; creep/plastic heat-generation feedback with an independent energy
+reference. Neither is silently included in the completed one-way gate.
+Remaining release engineering: review the aggregate 0.5.1 change set and its
+impact-selected CI, then request release authorization. No PR/release yet.

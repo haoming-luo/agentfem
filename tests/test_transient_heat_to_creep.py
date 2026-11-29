@@ -3,11 +3,41 @@
 
 """A solved uniform temperature ramp, independent creep integral and restart."""
 import numpy as np
+import json
 import pytest
 from mpi4py import MPI
 from scipy.integrate import quad, solve_ivp
 
 from agentfem import assessments, constitutive, fields, mesh, models, results, solvers, steps, studies, units
+from agentfem.constitutive.fatigue import BasquinCurve, assess_history
+
+
+def combined_recorded_life(result):
+    """Synthetic check, explicit magnitude rupture law and no mean correction."""
+    history = result.histories["a.S"]
+    assert history.unit == units.n_mm_mpa().stress
+    mask = np.asarray(history.abscissa) >= .25
+    fatigue = assess_history(history.values[mask, 0, 0], BasquinCurve(1000., -.5),
+                             source="a.S[0,0], MPa, recorded interval [0.25,2] s")
+    creep = assessments.creep_damage_from_result(
+        result, stress_history="a.S", temperature_history="a.TEMP",
+        stress_component=(0, 0), dwells=(assessments.DwellInterval(.25, 2.),),
+        rupture_time=lambda s, t: float("inf") if s == 0. else 1.e9/abs(s)**3,
+        rupture_source="synthetic magnitude law: tR=1e9/abs(sigma_MPa)^3 seconds",
+        stress_unit=history.unit, time_unit="s", stress_measure="signed Cauchy 11",
+        quadrature_subdivisions=4, maximum_source_interval=.0625)
+    return assessments.creep_fatigue(fatigue=fatigue, creep=creep)
+
+
+def reload_histories(result, destination):
+    path = result.write_manifest(destination, include_histories=True, history_storage="npz")
+    record = json.loads(path.read_text())
+    restored = results.SimulationResult(result.name)
+    restored.metadata.update(record["metadata"])
+    for h in results.read_histories(path):
+        restored.add_history(h.name, h.abscissa, h.values, unit=h.unit,
+                             abscissa_name=h.abscissa_name, abscissa_unit=h.abscissa_unit)
+    return restored
 
 
 def heated_step(increments, *, material_points=(), restrained=False):
@@ -105,6 +135,38 @@ def test_restrained_heating_stress_and_creep_match_independent_ode(record_proper
     assert creep_error < .01
 
 
+def test_restrained_heating_to_combined_life_refines(tmp_path, record_property):
+    def rhs(t, stress):
+        rate = 1.e-4*np.exp(40000./8.31446261815324*(1./400.-1./(400.+25.*t)))
+        return -200000.*(1.e-5*25.+rate*(stress/100.)**3)
+
+    reference = solve_ivp(rhs, (0., 2.), [0.], method="DOP853", dense_output=True,
+                          rtol=1.e-11, atol=1.e-12)
+    assert reference.success
+    amplitude = abs(reference.sol(2.)[0]-reference.sol(.25)[0])/2.
+    exact_fatigue = (amplitude/1000.)**2  # one half-cycle, N=.5*(a/1000)^-2
+    exact_creep, error = quad(lambda t: abs(reference.sol(t)[0])**3/1.e9,
+                              .25, 2., epsabs=1.e-13, epsrel=1.e-11)
+    assert error < 1.e-12
+    errors = []
+    for count in (32, 64, 128):
+        step = heated_step(count, restrained=True,
+                           material_points=(results.material_point("a", cell=0),))
+        result = step.solve_result()
+        combined = combined_recorded_life(result)
+        errors.append([abs(combined.fatigue.damage/exact_fatigue-1.),
+                       abs(combined.creep.damage/exact_creep-1.)])
+        restored = reload_histories(result, tmp_path/f"life-{count}.json")
+        recovered = combined_recorded_life(restored)
+        assert recovered.as_dict() == combined.as_dict()
+    assert np.all(np.diff(np.asarray(errors), axis=0) < 0.)
+    assert max(errors[-1]) < .01
+    assert abs(combined.margin-(1.-exact_fatigue-exact_creep)) < 1.e-4
+    record_property("fatigue_creep_relative_errors_32_64_128", errors)
+    record_property("independent_fatigue_damage", float(exact_fatigue))
+    record_property("independent_creep_damage", float(exact_creep))
+
+
 def test_solved_temperature_history_creep_restart(tmp_path):
     points = (results.material_point("a", cell=0),)
     full = heated_step(64, material_points=points)
@@ -124,6 +186,13 @@ def test_solved_temperature_history_creep_restart(tmp_path):
         np.testing.assert_array_equal(actual.abscissa, expected.abscissa)
         np.testing.assert_allclose(actual.values, expected.values, atol=1.e-9, rtol=1.e-11)
         assert actual.unit == expected.unit
+    full_life = combined_recorded_life(full_result)
+    restarted_life = combined_recorded_life(resumed_result)
+    restored_life = combined_recorded_life(reload_histories(resumed_result, tmp_path/"life.json"))
+    for assessment in (restarted_life, restored_life):
+        assert assessment.creep.damage == pytest.approx(full_life.creep.damage, rel=1.e-10, abs=1.e-12)
+        assert assessment.fatigue.damage == pytest.approx(full_life.fatigue.damage, rel=1.e-10, abs=1.e-12)
+        assert assessment.creep.as_dict()["material_point_source"] == full_life.creep.as_dict()["material_point_source"]
 
 
 def test_solved_ramp_accepted_point_history_to_life(record_property):
