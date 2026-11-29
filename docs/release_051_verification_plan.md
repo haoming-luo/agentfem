@@ -84,8 +84,11 @@ Installed examples and refinement remain separate completion requirements.
 - [x] Verify restrained thermal expansion with temperature-dependent creep:
   independent scalar ODE and complete stress-history refinement passed;
   final normalized error 0.1854% against the frozen 1% gate.
-- [ ] Extend life verification to independently referenced fatigue/interaction
-  workflows; synthetic rupture integration is not a calibrated lifetime.
+- [x] Extend life verification to independently referenced fatigue/interaction
+  workflows: published COMSOL counting/usage, historical interaction-diagram
+  branches, and analytical relaxing-stress damage pass. See the
+  [protocol and evidence](internal/life_workflow_protocol_20261129.md).
+  Synthetic rupture integration is not a calibrated lifetime.
   The completed one-way thermal checks do not cover two-way heat feedback
   or arbitrary spatially varying thermal-stress histories.
 

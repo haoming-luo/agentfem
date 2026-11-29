@@ -5,6 +5,31 @@
   "evidence_guide": "docs/reference/high_temperature_evidence.md",
   "sources": [
     {
+      "id": "LIFE-02",
+      "title": "COMSOL 6.4 Cycle Counting in Fatigue Analysis — Benchmark",
+      "url": "https://doc.comsol.com/6.4/doc/com.comsol.help.models.fatigue.cycle_counting_benchmark/cycle_counting_benchmark.html",
+      "accessed": "2026-11-29",
+      "local_page_cache": "outputs/high-temperature-source-cache-20261129/comsol-64-cycle-counting.html (workspace-local, outside repository)",
+      "page_sha256": "23a178ae30a513bceb8f9b56b2801f5cfba75bea436168916d6853dc4e8cdc23",
+      "repository_raw_files": false,
+      "redistribution_permission": "not_established; cached page not redistributed",
+      "discrepancies": ["Table 1 endpoint +2 differs from Modeling Instructions endpoint -2; use executable instructions", "Table 2 last amplitude 1 differs from Table 3 amplitude 20 MPa; use Table 3"],
+      "tests": ["tests/test_life_workflow_external_references.py"],
+      "reference_kind": "published counting and binned usage; no executed COMSOL comparison"
+    },
+    {
+      "id": "LIFE-03",
+      "title": "High-Temperature Creep-Fatigue Behavior of Alloy 617",
+      "citation": "Dewa, R.T.; Park, J.H.; Kim, S.J.; Lee, S.Y. Metals 2018, 8(2), 103",
+      "url": "https://www.mdpi.com/2075-4701/8/2/103",
+      "doi": "10.3390/met8020103",
+      "accessed": "2026-11-29",
+      "license": "CC-BY-4.0",
+      "status": "section 4.2 read through web tool; direct HTML download returned HTTP 403; original not cached",
+      "reference_kind": "historical diagram arithmetic, not current code approval or experimental lifetime prediction",
+      "tests": ["tests/test_life_workflow_external_references.py"]
+    },
+    {
       "id": "LIFE-01",
       "title": "MathWorks rainflow, R2026b; Algorithms worked counting table",
       "url": "https://www.mathworks.com/help/signal/ref/rainflow.html",
