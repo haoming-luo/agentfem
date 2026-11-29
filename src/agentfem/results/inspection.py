@@ -37,6 +37,14 @@ def _read(path, frame):
             from .xdmf_layout import consolidate_xdmf_fields
             with tempfile.TemporaryDirectory(prefix="agentfem-view-index-") as folder:
                 normalized = consolidate_xdmf_fields(path, Path(folder) / "fields.xdmf")
+                return _read(normalized, frame)
+        if any(a.get('AttributeType', '').lower() == 'matrix'
+               and len(a.find('DataItem').get('Dimensions', '').split()) == 2
+               for a in root.iter('Attribute') if a.find('DataItem') is not None):
+            import tempfile
+            from ._xdmf_arrays import normalize_legacy_matrices
+            with tempfile.TemporaryDirectory(prefix='agentfem-view-matrix-') as folder:
+                normalized = normalize_legacy_matrices(path, Path(folder) / 'fields.xdmf')
                 return _read_dataset(normalized, frame)
     return _read_dataset(path, frame)
 
@@ -63,6 +71,11 @@ def _read_dataset(path, frame):
         raise ValueError("The selected frame contains no usable mesh.")
     if not np.isfinite(grid.points).all():
         raise ValueError("The selected frame contains nonfinite coordinates.")
+    for association, data, expected in (("Cell", grid.cell_data, grid.n_cells),
+                                        ("Node", grid.point_data, grid.n_points)):
+        for name in data:
+            if len(data[name]) != expected:
+                raise ValueError(f"{association} field {name!r} has {len(data[name])} tuples; expected {expected}.")
     if Path(path).suffix.lower() in {'.xdmf', '.xmf'}:
         from ._components import attach_xdmf_components
         attach_xdmf_components(grid, ET.parse(path).getroot())

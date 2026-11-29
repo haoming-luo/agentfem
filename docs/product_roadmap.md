@@ -17,6 +17,7 @@ verification; projects define physical models.
 | 2 | Prescribed-temperature creep, then sequential heat/mechanics | Units, physical-time transfer, reference response and restart |
 | 3 | Accepted point histories to life assessment | Independent counting/integration, source identity and uncertainty scope |
 | Alongside | Reviewed viewer Fit and lifecycle maintenance | Installed launch/close and representative viewer regression |
+| Alongside | Portable material-state output and legacy reading | Arbitrary component counts; XML/HDF shape agreement; real reader/render checks without editing old results |
 
 P92 parameter fitting is paused. Preserve research evidence without making
 further fitting a release dependency. No new solver framework is needed.

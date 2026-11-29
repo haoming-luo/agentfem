@@ -720,6 +720,8 @@ class UnifiedXDMFTimeSeries:
             field_shape = tuple(getattr(field, "ufl_shape", ()))
             if len(field_shape) == 1:
                 component_metadata[name] = (int(field_shape[0]), int(np.asarray(shaped).shape[-1]))
+            from ._xdmf_arrays import visualization_values
+            shaped = visualization_values(shaped, field_shape)
             attributes.append((name, center, shaped))
 
         contract = tuple(
@@ -1267,7 +1269,7 @@ def _visualization_vector_values(values, field, *, components: int = 3) -> np.nd
         return array
     physical_components = int(shape[0])
     selected_components = int(components)
-    if physical_components >= selected_components:
+    if physical_components != 2 or physical_components >= selected_components:
         return array
     padded = np.zeros((array.shape[0], selected_components), dtype=array.dtype)
     padded[:, :physical_components] = array
@@ -1478,7 +1480,9 @@ def _data_item(
 def _attribute(grid, name: str, center: str, values, hdf_reference: str):
     array = np.asarray(values)
     component_count = 1 if array.ndim == 1 else int(array.shape[-1])
-    if component_count == 1:
+    if array.ndim >= 3:
+        attribute_type = "Matrix"
+    elif component_count == 1:
         attribute_type = "Scalar"
     elif component_count in {2, 3}:
         attribute_type = "Vector"
