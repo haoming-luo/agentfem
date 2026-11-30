@@ -23,7 +23,7 @@ from ..constitutive.creep import IsotropicCreepMaterial, PowerLawCreep
 from ..constitutive.quadrature import QuadratureField
 from ..materials.properties import ThermoElasticIsotropicProperties
 from ..operators.identity import _coupled_input_identity
-from ..time._staggered import StaggeredFieldIteration
+from ..time._staggered import StaggeredFieldIteration, solve_linear_participant
 
 
 def heat_scope_rejection(material, domain, units, temperature, coupling_options=None):
@@ -268,7 +268,7 @@ class CreepHeatCoupling:
         return latest
 
     def _solve_heat(self):
-        self._solver.solve()
+        solve_linear_participant(self._solver)
         self.temperature.x.array[:] = self.old.x.array + self.increment.x.array
         self.temperature.x.scatter_forward()
 

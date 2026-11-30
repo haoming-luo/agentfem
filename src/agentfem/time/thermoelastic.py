@@ -20,7 +20,7 @@ from .. import checkpointing, results, solvers, state
 from ..constraints import TimeDependentDirichlet
 from ..operators.thermoelastic import _thermoelastic_blocks
 from ..provenance import collective_call, collective_canonical_record
-from ._staggered import StaggeredFieldIteration
+from ._staggered import StaggeredFieldIteration, solve_linear_participant
 from ._thermoelastic_energy import ThermoelasticEnergyEvidence
 
 
@@ -296,7 +296,8 @@ class _ThermoelasticStep:
                 ),
             ):
                 residuals = self._iteration.run(
-                    (self.thermal.solve, self.mechanical.solve),
+                    (lambda: solve_linear_participant(self.thermal),
+                     lambda: solve_linear_participant(self.mechanical)),
                     absolute_tolerances={
                         "displacement": displacement_atol,
                         "temperature": temperature_atol,

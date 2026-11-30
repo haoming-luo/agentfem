@@ -15,6 +15,39 @@ import ufl
 from dolfinx import fem
 from mpi4py import MPI
 
+from ..provenance import collective_call
+
+
+def solve_linear_participant(problem):
+    """Require a converged subproblem before the outer iteration may continue."""
+    result, error = None, None
+    try:
+        result = problem.solve()
+    except BaseException as exc:
+        error = exc
+
+    def require_success():
+        if error is not None:
+            raise error
+        info = problem.last_solve_info
+        if info is None or not info.converged:
+            reason = None if info is None else info.converged_reason
+            raise RuntimeError(f"Coupled linear solve did not converge: KSP reason {reason}.")
+
+    try:
+        # Check after all ranks return from the collective linear solve.
+        collective_call(require_success, comm=problem.solution.function_space.mesh.comm,
+                        label="accept coupled linear participant")
+    except BaseException as original:
+        # Clear failed factors while preserving the owner's forms and policy.
+        try:
+            problem.ksp.reset()
+            problem.ksp.setOperators(problem.matrix)
+        except Exception as cleanup:
+            raise original from cleanup
+        raise
+    return result
+
 
 class StaggeredFieldIteration:
     def __init__(self, fields):

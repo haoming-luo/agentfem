@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="0.930" timestamp="2026-12-01T01:18:28.961258+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tools.test_coupled_linear_status" name="test_creep_heat_rejects_failed_linear_status" time="0.875"><failure message="Failed: DID NOT RAISE RuntimeError">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x105181fd0&gt;
+
+    def test_creep_heat_rejects_failed_linear_status(monkeypatch):
+        from agentfem import solvers
+        make_step = runpy.run_path(str(Path(__file__).with_name("profile_thermal_creep.py")))["make_step"]
+        step = make_step(1, 2)
+        step.solver_options = replace(step.solver_options,
+            linear_solver=replace(step.solver_options.linear_solver, error_if_not_converged=False))
+        initial = step.temperature.value.x.array.copy()
+        original = solvers.PreparedLinearProblem.solve
+    
+        def failed(problem):
+            result = original(problem)
+            problem.last_solve_info = replace(problem.last_solve_info, converged_reason=-11)
+            return result
+    
+        with monkeypatch.context() as patch:
+            patch.setattr(solvers.PreparedLinearProblem, "solve", failed)
+&gt;           with pytest.raises(RuntimeError, match="linear|KSP|converg"):
+E           Failed: DID NOT RAISE RuntimeError
+
+tools/test_coupled_linear_status.py:26: Failed</failure></testcase></testsuite></testsuites>
