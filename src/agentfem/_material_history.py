@@ -14,7 +14,7 @@ import numpy as np
 from .constitutive.plasticity import (
     ChabocheCombinedHardening,
     ChabocheState,
-    J2LinearIsotropicHardening,
+    _J2IsotropicHardening,
     J2PlasticState,
     _isotropic_hardening_storage,
     _linearization,
@@ -332,7 +332,7 @@ class PlasticMaterialHistoryResponse:
     discrete_dissipation: np.ndarray
     plastic_energy_balance_residual: np.ndarray
     final_state: J2PlasticState | ChabocheState
-    material: J2LinearIsotropicHardening | ChabocheCombinedHardening
+    material: _J2IsotropicHardening | ChabocheCombinedHardening
     linearization: str
     name: str
 
@@ -468,7 +468,7 @@ class PlasticMaterialHistoryResponse:
 class PlasticMaterialHistoryStep:
     """Atomic strain, stress, or mixed-control history for J2 materials."""
 
-    material: J2LinearIsotropicHardening | ChabocheCombinedHardening
+    material: _J2IsotropicHardening | ChabocheCombinedHardening
     path: MaterialLoadingPath
     initial_state: J2PlasticState | ChabocheState | None = None
     linearization: str = "none"

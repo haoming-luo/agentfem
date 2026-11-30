@@ -1,0 +1,39 @@
+{
+  "recorded_on": "2026-11-30",
+  "scope": "local 0.5.1 development candidate; not released",
+  "base_commit": "9b9cf355",
+  "src_diff_sha256": "b5ebed38fa92b1ef35a3c9602151d07c0ef0a72e679dded04179bd832d2491ed",
+  "first_wheel_sha256": "cc0761bbe42741d8686ab442a9821b8ecae9aaa2838e61209172431ca092f660",
+  "first_wheel_gate": {"passed": 131, "failed": 0, "evidence": "2026-11-30-tabulated-j2-installed.xml"},
+  "units_wheel_sha256": "8c2c272a1eeec7a6c129696c576e90cad53d6cbf4f74df407aabc36dc320ba91",
+  "units_wheel_gate": {"passed": 4, "failed": 0, "evidence": "2026-11-30-j2-units-heat-life-installed.xml"},
+  "wheel_kind": "pure Python candidate, native extensions not rebuilt in this local check",
+  "installed_source": "/private/tmp/agentfem-051-table-stICqI/installed-units/agentfem/__init__.py",
+  "normal_workflow": {
+    "project": "examples/tabulated_j2 copied outside checkout",
+    "check": "passed",
+    "run": "completed",
+    "verify": true,
+    "result_seal": "sha256:0c934001220cc1ecd8ff5c7438ac57c68634171d8929d6d19172301332ca926e",
+    "reference_stress_pa": 263720930.23255816,
+    "reference_equivalent_plastic_strain": 0.006744186046511628,
+    "stress_relative_error": 7.910492979449989e-16,
+    "stress_error_gate": 1e-8,
+    "xdmf_read": "passed; one cell; U, RF, S_CELL, PE_CELL, PEEQ_CELL, MISES_CELL",
+    "warp_retains_stress_and_cell_count": true,
+    "declared_units": "SI units propagate to displacement, stress, strain, reactions and energy"
+  },
+  "full_source_regression": {
+    "passed": 8050,
+    "skipped": 267,
+    "failed": 0,
+    "warnings": 1,
+    "seconds": 1843.51,
+    "evidence": "2026-11-30-051-material-units-full.xml",
+    "skip_scope": "optional native modules, multi-rank checks, offscreen rendering and explicitly gated scientific obligations; skips are not passes",
+    "separate_later_collected_tests": ["test_heat_feedback_life.py", "test_tabulated_j2_axisym.py"]
+  },
+  "daily_environment_modified": false,
+  "pr_opened": false,
+  "released": false
+}

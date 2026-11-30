@@ -733,6 +733,7 @@ One fixed-old-state simultaneous creep/J2 or creep/Chaboche update, lowered thro
 - `agentfem.constitutive.isotropic_arrhenius_power_law`
 - `agentfem.constitutive.isotropic_sinh`
 - `agentfem.constitutive.J2LinearIsotropicHardening`
+- `agentfem.constitutive.J2TabulatedIsotropicHardening`
 - `agentfem.constitutive.ChabocheCombinedHardening`
 - `agentfem.studies.creep_solid`
 - `agentfem.models.Model.step`
@@ -761,7 +762,7 @@ Cp is the plastic algorithmic tangent and L is the creep flow derivative at the 
 
 | Name | Type | Unit role | Meaning |
 | --- | --- | --- | --- |
-| shared elasticity and separate rate/plastic branches | IsotropicCreepMaterial plus J2LinearIsotropicHardening or ChabocheCombinedHardening | one consistent stress and physical-time system | Both branches must share constant E and nu. Optional thermal expansion and Arrhenius power-law dependence come through the creep material, not a second incompatible elastic asset. |
+| shared elasticity and separate rate/plastic branches | IsotropicCreepMaterial plus linear/tabulated isotropic J2 or ChabocheCombinedHardening | one consistent stress and physical-time system | Both branches must share constant E and nu. Optional thermal expansion and Arrhenius power-law dependence come through the creep material, not a second incompatible elastic asset. |
 | physical-time loading and temperature | amplitude, positive duration and optional scalar/field/accepted FieldHistory | physical time and positive kelvin temperature | Temperature is sampled at attempted physical time and restored on rejected increments. The Sinh rate does not infer Arrhenius dependence. |
 
 #### Outputs
@@ -808,6 +809,7 @@ Register constitutive.CreepPlasticityMaterial(creep=creep_law, plastic=plastic_l
 **Tests**
 
 - `tests/test_coupled_creep_plasticity.py`
+- `tests/test_tabulated_j2.py`
 - `tests/test_creep_plasticity_rotating_reference.py`
 - `tests/test_creep_manufactured_field.py`
 - `tests/test_creep_fatigue_references.py`
@@ -1896,6 +1898,8 @@ Three-dimensional and two-dimensional axisymmetric Mises plasticity with linear 
 ### Public API
 
 - `agentfem.constitutive.J2LinearIsotropicHardening`
+- `agentfem.constitutive.J2TabulatedIsotropicHardening`
+- `agentfem.constitutive.TabulatedIsotropicHardening`
 - `agentfem.constitutive.J2QuadratureState`
 - `agentfem.constitutive.QuadratureTransaction`
 - `agentfem.models.Model.step`
@@ -1948,7 +1952,7 @@ Newton iterations use trial state based on the last committed increment.
 #### Assumptions
 
 - Small strain, either three spatial dimensions or a two-dimensional axisymmetric meridian.
-- Rate independence, associative Mises flow, and linear isotropic hardening.
+- Rate independence and associative Mises flow. Linear hardening is the established route; monotone piecewise-linear tabulated hardening shares its radial return and state lifecycle.
 - Natural loads and nonzero engineering Dirichlet targets share one named amplitude; the step coordinate remains monotone while amplitude values may reverse.
 
 #### Conventions
@@ -1969,6 +1973,7 @@ Newton iterations use trial state based on the last committed increment.
 - There is no plane-stress local constraint, finite-strain plasticity, or kinematic hardening.
 - External-work histories are currently available for nonzero strong prescribed displacements; natural, weak, and affine-MPC work require separate verified definitions.
 - The public thick-cylinder route verifies first yield; cyclic hardening still requires an external structure-level benchmark.
+- Tabulated hardening has independent local, homogeneous 3D structure and creep-composition checks; it is not a completed commercial cylinder comparison. Its tangent selects the right branch at table knots.
 
 ### Minimal example
 
@@ -1981,6 +1986,7 @@ Register J2LinearIsotropicHardening in a 3D nonlinear_static Model, add supports
 **Tests**
 
 - `tests/test_constitutive_models.py`
+- `tests/test_tabulated_j2.py`
 - `tests/test_p1_platform.py`
 
 **Benchmarks**

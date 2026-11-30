@@ -35,6 +35,7 @@ Historical batch evidence remains in the
 | Heating–cooling cycles | Two solved cycles, reversing restrained stress, independent ODE and damage integrals; mid-cooling restart | [Cycle protocol](internal/thermal_cycle_protocol_20261129.md) |
 | Variable-load primary creep | Published uniaxial/biaxial time-hardening material-point equations, subdivisions and time-unit conversion | [Protocol](internal/variable_load_creep_protocol_20261129.md) |
 | Delayed creep activation | Physical-clock-preserving activation, scalar/batch/joint updates, adaptive accuracy and restart; ordinary installed gate | [Activation protocol](internal/creep_activation_protocol_20261130.md) |
+| Creep dissipation heat feedback | Serial homogeneous small-strain 3D, constant thermal properties, zero expansion; independent insulated/conducting/relaxation references and joint recovery | [Heat-feedback acceptance](internal/creep_heat_feedback_protocol_20261129.md) |
 | Generic visualization | Installed scalar/vector/tensor/arbitrary-history reading; real aerogel and composite results | [Installed recheck](internal/installed_viewer_recheck_20261129.md) |
 | Accepted state and recovery | Failed trials, cancellation, checkpoint reads and late energy publication; joint thermoelastic and distributed-creep acceptance | [Creep transaction](internal/creep_acceptance_transaction_20261129.md), [joint review](internal/thermal_commit_review_20261130.md) |
 
@@ -72,10 +73,12 @@ calculation workflow, not a calibrated component lifetime.
   fixture with matching state/energy fingerprints. See the
   [performance admission](internal/symmetric_tensor_screen_20261130.md);
   no new composite full-run speedup is claimed.
-- Completed: final source regression after activation, 7,895 passed and 265
+- Baseline complete (before heat feedback and tabulated J2): source regression
+  after activation, 7,895 passed and 265
   conditionally skipped, zero failures (8,160 collected). Earlier failures
   remain in the [regression review](internal/thermal_commit_review_20261130.md).
-- Completed: broad native installed regression, 7,856 passes and 246 skips;
+- Baseline complete (before heat feedback and tabulated J2): broad native
+  installed regression, 7,856 passes and 246 skips;
   eleven checkout-bound checks rejected the installed context and were verified
   separately in their required source context (47 passes, one scientific skip).
   Original failures remain in the [review](internal/thermal_commit_review_20261130.md).
@@ -99,9 +102,11 @@ calculation workflow, not a calibrated component lifetime.
    materials or MPI feedback.
    [Admission protocol](internal/creep_heat_feedback_protocol_20261129.md).
 2. **Exact commercial-model compatibility.** HT-05 needs the published unified
-   viscoplastic/softening/recovery equations; HT-06 needs tabulated J2,
-   its original numerical target file. Delayed activation is now independently
-   verified; it does not supply the missing plasticity law or target data.
+   viscoplastic/softening/recovery equations; HT-06 still needs its original
+   numerical target file and exact model comparison. Tabulated J2 now has
+   independent local, structural and joint-creep checks; final batch acceptance
+   remains in progress. Delayed activation and this material extension do not
+   substitute for the missing reference data.
    [Capability audit](internal/commercial_material_reference_audit_20261130.md).
    Do not approximate either benchmark by retuning a different existing law.
 3. **Engineering material qualification.** Obtain matched-condition rupture
@@ -112,3 +117,56 @@ calculation workflow, not a calibrated component lifetime.
 The [source register](reference/high_temperature_evidence.md) owns acquisition
 status. Raw-source gaps and failed P92 transfers remain visible; no scientific
 claim is promoted merely because it appears in this plan.
+
+## Active closure sprint: 2026-11-30
+
+User allocation: approximately 10–13 hours. Start from `9b9cf355`; retain the
+no-PR/no-release boundary and the existing daily installation. The objective is
+a usable, traceable high-temperature workflow, not another P92 fitting study
+or a wholesale solver rewrite. Record completed changes and rejected candidates
+here; detailed evidence belongs to the corresponding protocol.
+
+| Priority | Work | Acceptance before admission |
+| --- | --- | --- |
+| P0 | Audit current capabilities, source records and unresolved combinations | One current status per capability; historical successes do not imply a newer candidate passed |
+| P0 | Generic tabulated isotropic plastic hardening and its existing creep composition | Independent scalar roots; consistent tangent away from knots and one-sided checks at knots; scalar/batch parity; monotone state, unloading/reloading, rollback and joint restart; ordinary structural example |
+| P0 | Connect solved thermal/creep state to the existing life workflow | Same-point accepted stress/temperature/strain histories, physical units, independent damage integral and recovery equality; no material-life certification from synthetic curves |
+| P1 | Audit output and installed human/agent workflow | Ordinary check/run/inspect/verify, readable multi-field output and failed-run recovery; no case-owned writer or solver glue |
+| P1 | Profile and reduce repeated work in the numerical architecture | Isolate assembly, factorization, local updates, copying and publication; compare whole accepted paths and failures; use fresh alternating timing confirmation, preserve cold-start cost and source identity |
+| P0 | Freeze and verify one candidate | Targeted tests, full source regression, isolated installed examples, relevant two-rank checks, strict docs and capability agreement; report every failure/skip and collect process exit |
+
+Plan allocation: audit/research first, then material and workflow development,
+then measured execution changes, with the final block reserved for full
+verification. Start long regression only after the numerical candidate freezes.
+Do not rerun the entire CI on each edit. A performance hypothesis can be rejected
+without blocking correctness fixes; publish no guessed speedup percentage.
+
+Architectural invariants: keep Study/Model/Step/State/Result; reuse DOLFINx/PETSc
+and existing material tables, transactions, output and diagnostics. Do not
+introduce a second agent-specific execution path. Matrix sparsity reuse and
+numeric preconditioner reuse are different decisions ([PETSc matrix guide](https://petsc.org/release/manual/mat/));
+changed coefficients require an explicit refresh policy and convergence evidence.
+
+### Current sprint evidence
+
+- Tabulated J2: 90 targeted source tests, 130 shared-platform tests and 131
+  isolated-installed tests passed. A normal installed project also completed
+  with independent uniaxial reference checking. The installed run exposed
+  missing J2 output unit labels; these are now fixed at the shared Step level,
+  with unit-aware checkpoint checks. The refreshed isolated wheel passes both
+  unit/checkpoint modes and the two heat-feedback-to-life gates; its ordinary
+  project passes check/run/verify and multi-field visualization reading. The
+  exact identities are in `evidence/creep/2026-11-30-tabulated-j2-candidate.json`.
+- Heat-feedback-to-life: independent damage quadrature, 64/128/256-window
+  convergence, interrupted recovery and archive round-trip pass in source and
+  installed contexts. Finest damage error is 0.002312%, below the frozen 1%
+  gate; this is a synthetic workflow reference, not material qualification.
+  [Protocol](internal/heat_feedback_life_protocol_20261130.md).
+- Full source regression for the frozen material/unit candidate completed:
+  8,050 passed, 267 conditionally skipped, zero failures in 1,843.51 seconds.
+  The later-collected heat/life and axisymmetric table tests are separate gates,
+  not added to that count. Optional native, MPI and rendering skips retain their
+  own verification obligations; this is not a release authorization.
+- A whole-solve profile rejected matrix/KSP allocation as the first priority
+  for the selected material-dominated fixture. The next performance experiment
+  is scoped in the [execution screen](internal/material_execution_screen_20261130.md).

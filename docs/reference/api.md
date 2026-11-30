@@ -353,13 +353,14 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `ChabocheCombinedHardening` | Small-strain J2 plasticity with nonlinear combined hardening. |
 | class | `ChabocheState` | History for small-strain combined isotropic/kinematic hardening. |
 | class | `J2LinearIsotropicHardening` | Rate-independent von Mises plasticity with linear isotropic hardening. |
+| class | `J2TabulatedIsotropicHardening` | Small-strain J2 with an explicit monotone yield-stress/plastic-strain table. |
 | class | `J2PlasticState` | History variables for small-strain isotropic J2 plasticity. |
 | class | `J2Update` | Result of one radial-return material-point update. |
 | class | `PlasticEnergyIncrement` | One accepted plastic substep written as an explicit energy ledger. |
 | class | `TabulatedIsotropicHardening` | Piecewise-linear yield radius as a function of equivalent plastic strain. |
 | class | `UniaxialPlasticState` | History variables for the exact one-dimensional counterpart. |
 | function | `chaboche(*, young: float, poisson: float, yield_stress: float, backstresses: Iterable[tuple[float, float]], isotropic_saturation: float = 0.0, isotropic_rate: float = 0.0, isotropic_hardening: TabulatedIsotropicHardening \| None = None, name: str = 'Chaboche combined hardening') -> ChabocheCombinedHardening` | Create a combined-hardening material from ``(C, gamma)`` pairs. |
-| function | `update_uniaxial(total_strain: float, material: J2LinearIsotropicHardening, state: UniaxialPlasticState \| None = None) -> tuple[float, UniaxialPlasticState]` | Return stress and state for a one-dimensional bilinear material test. |
+| function | `update_uniaxial(total_strain: float, material: _J2IsotropicHardening, state: UniaxialPlasticState \| None = None) -> tuple[float, UniaxialPlasticState]` | Return stress and state for a one-dimensional isotropic material test. |
 | function | `von_mises(stress) -> float` | Return ``sqrt(3/2 s:s)`` for a symmetric Cauchy stress. |
 | class | `ChabocheQuadratureState` | Committed/trial integration-point state for combined-hardening J2. |
 | class | `CreepQuadratureState` | Committed/trial integration-point state for implicit 3D creep. |
@@ -1268,7 +1269,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `J2IncrementInfo` | Public AgentFEM object. |
 | class | `J2LoadPathInfo` | Public AgentFEM object. |
 | class | `J2PlasticityStep` | Incremental global equilibrium for 3D small-strain J2 plasticity. |
-| function | `j2_plasticity_step(*, displacement, material, external_force, constraints = (), study = None, incrementation = None, solver_options = None, quadrature_degree: int = 2, progress = True, status_file = None, amplitude = None, name: str = 'j2_plasticity', _experimental_distributed: bool = False) -> J2PlasticityStep` | Build a global 3D or axisymmetric J2 step. |
+| function | `j2_plasticity_step(*, displacement, material, external_force, constraints = (), study = None, unit_system = None, incrementation = None, solver_options = None, quadrature_degree: int = 2, progress = True, status_file = None, amplitude = None, name: str = 'j2_plasticity', _experimental_distributed: bool = False) -> J2PlasticityStep` | Build a global 3D or axisymmetric J2 step. |
 | class | `SmallStrainMaterialIncrementInfo` | Evidence for one attempted equilibrium increment. |
 | class | `SmallStrainMaterialPathInfo` | Public AgentFEM object. |
 | class | `SmallStrainMaterialStep` | Implicit Newton Step driven by an ordinary small-strain material. |

@@ -628,6 +628,62 @@ def test_global_j2_checkpoint_restart_matches_uninterrupted_path(tmp_path):
         incompatible_material.load_checkpoint(checkpoint)
 
 
+def test_tabulated_j2_cyclic_restart_and_material_identity(tmp_path):
+    law = constitutive.J2TabulatedIsotropicHardening(200.e3, .3,
+        constitutive.TabulatedIsotropicHardening((0., .002, .01), (200., 240., 280.)))
+    path = amplitudes.tabular((0., .25, .5, .75, 1.), (0., 1., .4, -1., .6))
+    def make(material=law):
+        return _j2_uniaxial_patch(material_law=material, amplitude=path,
+                                 incrementation=steps.fixed(16))[0]
+    reference = make()
+    reference.solve()
+    partial = make()
+    partial.solve(until=.5)
+    checkpoint = partial.save_checkpoint(tmp_path / "table.npz")
+    restored = make()
+    restored.load_checkpoint(checkpoint)
+    restored.solve()
+    np.testing.assert_allclose(restored.solution.x.array, reference.solution.x.array,
+                               rtol=1.e-10, atol=1.e-12)
+    for name, expected in reference.state.snapshot().items():
+        np.testing.assert_allclose(restored.state.snapshot()[name], expected,
+                                   rtol=1.e-10, atol=1.e-12)
+    changed = constitutive.J2TabulatedIsotropicHardening(200.e3, .3,
+        constitutive.TabulatedIsotropicHardening((0., .002, .01), (200., 241., 280.)))
+    incompatible = make(changed)
+    old = incompatible.state.snapshot()
+    with pytest.raises(ValueError, match="material, procedure, increment control"):
+        incompatible.load_checkpoint(checkpoint)
+    for name, expected in old.items():
+        np.testing.assert_array_equal(incompatible.state.snapshot()[name], expected)
+
+
+@pytest.mark.parametrize("portable", [False, True])
+def test_j2_declared_units_reach_fields_energy_and_checkpoint(tmp_path, portable):
+    from agentfem import units
+    selected_units = units.si()
+    step, _ = _j2_uniaxial_patch(unit_system=selected_units)
+    result = step.solve_result()
+    stress_unit = selected_units.stress
+    for name, unit in {"Displacement": selected_units.length, "S": stress_unit, "S_CELL": stress_unit,
+                       "MISES": stress_unit, "MISES_CELL": stress_unit, "PE": "1",
+                       "PE_CELL": "1", "PEEQ": "1", "PEEQ_CELL": "1",
+                       "RF": selected_units.force}.items():
+        assert result.fields[name].unit == unit
+    for name in ("elastic_strain_energy", "isotropic_hardening_energy", "internal_energy",
+                 "external_work", "generalized_reaction", "energy_balance_error"):
+        assert result.histories[name].unit == selected_units.energy
+    assert result.histories["load_amplitude"].unit == "1"
+    partial, _ = _j2_uniaxial_patch(unit_system=selected_units)
+    partial.solve(until=.5)
+    checkpoint = partial.save_checkpoint(tmp_path / "units.npz", portable=portable)
+    restored, _ = _j2_uniaxial_patch(unit_system=selected_units)
+    restored.load_checkpoint(checkpoint)
+    wrong, _ = _j2_uniaxial_patch(unit_system=units.consistent(length="mm", mass="tonne", time="s"))
+    with pytest.raises(ValueError):
+        wrong.load_checkpoint(checkpoint)
+
+
 def test_global_j2_uniaxial_path_matches_versioned_analytical_golden():
     step, _ = _j2_uniaxial_patch()
     simulation = step.solve_result()
@@ -1755,7 +1811,8 @@ def _j2_displacement_patch():
 
 
 def _j2_uniaxial_patch(
-    *, amplitude=None, incrementation=None, cells=(1, 1, 1), material_law=None
+    *, amplitude=None, incrementation=None, cells=(1, 1, 1), material_law=None,
+    unit_system=None
 ):
     """Homogeneous bar with free Poisson contraction and removed rigid modes."""
 
@@ -1764,7 +1821,7 @@ def _j2_uniaxial_patch(
         physics="solid_mechanics",
         dimension=3,
     )
-    model = models.create(study=study, mesh=domain, name="j2_uniaxial_golden")
+    model = models.create(study=study, mesh=domain, name="j2_uniaxial_golden", units=unit_system)
     displacement = model.field(fields.displacement(domain))
     material = model.material(
         constitutive.J2LinearIsotropicHardening(

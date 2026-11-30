@@ -286,7 +286,7 @@ def _accept_mixed_neo_hookean(model, request: StepRequest) -> bool:
 def _j2_preconditions(model, request: StepRequest) -> bool:
     from .constitutive.plasticity import (
         ChabocheCombinedHardening,
-        J2LinearIsotropicHardening,
+        _J2IsotropicHardening,
     )
 
     study = getattr(model, "study", None)
@@ -305,7 +305,7 @@ def _j2_preconditions(model, request: StepRequest) -> bool:
             request,
             lambda item: isinstance(
                 item,
-                (J2LinearIsotropicHardening, ChabocheCombinedHardening),
+                (_J2IsotropicHardening, ChabocheCombinedHardening),
             ),
         )
     )

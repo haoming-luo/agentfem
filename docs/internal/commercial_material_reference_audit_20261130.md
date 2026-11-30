@@ -38,8 +38,10 @@ its values as the original table.
 
 The subsequent [activation increment](creep_activation_protocol_20261130.md)
 now supplies the generic physical-time gate, including joint plasticity,
-adaptive accuracy and restart tests. The tabulated-J2 and target-table gaps
-remain; this does not promote the full commercial cylinder comparison.
+adaptive accuracy and restart tests. The target-table gap remains. The later
+[tabulated-J2 increment](tabulated_j2_protocol_20261130.md) now verifies the
+generic return map, structural equilibrium and coupled restart; it does not
+promote the full commercial cylinder comparison.
 The source also uses a 1 ms regularization offset in the time-hardening law.
 That offset is not activation, and is not silently supplied by the new option.
 Match the published time-factor definition before attempting its exact curves.

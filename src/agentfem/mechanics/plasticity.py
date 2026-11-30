@@ -23,7 +23,7 @@ from .. import steps as step_controls
 from ..constitutive import elasticity
 from ..constitutive.plasticity import (
     ChabocheCombinedHardening,
-    J2LinearIsotropicHardening,
+    _J2IsotropicHardening,
 )
 from ..constitutive.quadrature import (
     ChabocheQuadratureState,
@@ -200,7 +200,7 @@ class J2PlasticityStep:
 
     name: str
     solution: object
-    material: J2LinearIsotropicHardening | ChabocheCombinedHardening | QuadratureMaterialMap
+    material: _J2IsotropicHardening | ChabocheCombinedHardening | QuadratureMaterialMap
     state: J2QuadratureState | ChabocheQuadratureState
     residual_form: object
     tangent_form: object
@@ -211,6 +211,7 @@ class J2PlasticityStep:
     incrementation: object
     solver_options: NewtonSolverOptions
     study: object | None = None
+    unit_system: object | None = None
     progress: object = True
     status_file: object | None = None
     step_number: int = 1
@@ -794,6 +795,7 @@ class J2PlasticityStep:
         from ..checkpointing import function_portable_identity
 
         return {
+            **({"units": self.unit_system.summary()} if self.unit_system is not None else {}),
             "step_name": self.name,
             "procedure": self.procedure.summary(),
             "material": self.material.as_dict(),
@@ -809,6 +811,7 @@ class J2PlasticityStep:
         from ..checkpointing import function_partition_identity
 
         return {
+            **({"units": self.unit_system.summary()} if self.unit_system is not None else {}),
             "step_name": self.name,
             "procedure": self.procedure.summary(),
             "material": self.material.as_dict(),
@@ -826,6 +829,7 @@ class J2PlasticityStep:
         from ..checkpointing import function_partition_identity
 
         return {
+            **({"units": self.unit_system.summary()} if self.unit_system is not None else {}),
             "step_name": self.name,
             "procedure": self.procedure.summary(),
             "material": self.material.as_dict(),
@@ -874,6 +878,7 @@ class J2PlasticityStep:
         result = from_solution(
             solution,
             name=self.name,
+            unit=getattr(self.unit_system, "length", None),
             metadata={
                 "step": self.summary(),
                 "solve": self.last_solve_info.as_dict(),
@@ -884,6 +889,7 @@ class J2PlasticityStep:
         result.add_field(
             "S",
             self.state.stress.function,
+            unit=getattr(self.unit_system, "stress", None),
             location="quadrature_points",
             description="Cauchy stress at constitutive integration points.",
             processing={
@@ -898,6 +904,7 @@ class J2PlasticityStep:
         result.add_field(
             "PE",
             self.state.plastic_strain.function,
+            unit="1",
             location="quadrature_points",
             description="Plastic strain at constitutive integration points.",
             processing={
@@ -912,6 +919,7 @@ class J2PlasticityStep:
         result.add_field(
             "PEEQ",
             self.state.equivalent_plastic_strain.function,
+            unit="1",
             location="quadrature_points",
             description="Equivalent plastic strain at integration points.",
             processing={
@@ -929,6 +937,7 @@ class J2PlasticityStep:
             result.add_field(
                 "ALPHA",
                 total_backstress.function,
+                unit=getattr(self.unit_system, "stress", None),
                 location="quadrature_points",
                 description="Total Chaboche backstress at integration points.",
                 processing={
@@ -945,6 +954,7 @@ class J2PlasticityStep:
         result.add_field(
             "MISES",
             equivalent_stress.function,
+            unit=getattr(self.unit_system, "stress", None),
             location="quadrature_points",
             description="Pointwise von Mises invariant of quadrature stress.",
             processing={
@@ -971,6 +981,8 @@ class J2PlasticityStep:
             recovered = recover_integration_point_field(
                 source,
                 name=recovered_name,
+                unit=("1" if recovered_name in {"PE_CELL", "PEEQ_CELL"}
+                      else getattr(self.unit_system, "stress", None)),
             )
             result.add_field(
                 recovered.name,
@@ -984,6 +996,7 @@ class J2PlasticityStep:
         result.add_field(
             "RF",
             reaction,
+            unit=getattr(self.unit_system, "force", None),
             description="Full nodal residual for reaction extraction.",
             processing={
                 "method": "assembled_equilibrium_residual",
@@ -1001,6 +1014,7 @@ class J2PlasticityStep:
                 reaction.x.array[:reaction_owned],
             ).real
         )
+        energies = self.internal_energy()
         result.add_quantities(
             {
                 "maximum_equivalent_plastic_strain": (
@@ -1018,7 +1032,14 @@ class J2PlasticityStep:
                         )
                     )
                 ),
-                **self.internal_energy(),
+                **energies,
+            },
+            units={
+                "maximum_equivalent_plastic_strain": "1",
+                "plastic_integration_points": "1",
+                "reaction_l2_norm": getattr(self.unit_system, "force", None),
+                **{key: getattr(self.unit_system, "energy", None)
+                   for key in energies},
             },
             kind="diagnostic",
         )
@@ -1052,6 +1073,7 @@ class J2PlasticityStep:
                 "load_amplitude",
                 coordinates,
                 np.asarray([self.amplitude(value) for value in coordinates]),
+                unit="1",
                 abscissa_name="step_coordinate",
                 abscissa_unit=None,
                 description=(
@@ -1111,6 +1133,7 @@ class J2PlasticityStep:
             result.add_histories(
                 coordinates,
                 energy_histories,
+                units={key: getattr(self.unit_system, "energy", None) for key in energy_histories},
                 abscissa_name="step_coordinate",
                 abscissa_unit=None,
                 descriptions={
@@ -1140,6 +1163,8 @@ class J2PlasticityStep:
                             for item in self.energy_history
                         ],
                     },
+                    units={key: getattr(self.unit_system, "energy", None)
+                           for key in ("external_work", "generalized_reaction")},
                     abscissa_name="step_coordinate",
                     abscissa_unit=None,
                 )
@@ -1151,6 +1176,7 @@ class J2PlasticityStep:
                     "energy_balance_error",
                     coordinates,
                     [item.energy_balance_error for item in self.energy_history],
+                    unit=getattr(self.unit_system, "energy", None),
                     abscissa_name="step_coordinate",
                     abscissa_unit=None,
                 )
@@ -1347,22 +1373,22 @@ class J2PlasticityStep:
                             strict=True,
                         )
                     )
-        elif isinstance(self.material, J2LinearIsotropicHardening):
+        elif isinstance(self.material, _J2IsotropicHardening):
             yield_values.fill(self.material.yield_stress)
             isotropic_values[:] = (
-                0.5 * self.material.hardening_modulus * peeq_values**2
+                self.material._hardening_storage(peeq_values)
             )
         else:
             for index, (equivalent, material) in enumerate(
                 zip(peeq_values, point_materials, strict=True)
             ):
-                if not isinstance(material, J2LinearIsotropicHardening):
+                if not isinstance(material, _J2IsotropicHardening):
                     raise TypeError(
-                        "Isotropic J2 state requires one linear-hardening J2 family."
+                        "Isotropic J2 state requires an isotropic-hardening J2 material."
                     )
                 yield_values[index] = material.yield_stress
                 isotropic_values[index] = (
-                    0.5 * material.hardening_modulus * equivalent**2
+                    material._hardening_storage(equivalent)
                 )
         self._energy_density_fields["isotropic_hardening_energy"].assign(
             isotropic_values
@@ -1420,6 +1446,7 @@ class J2PlasticityStep:
         return {
             "kind": "j2_plasticity_step",
             "name": self.name,
+            "units": None if self.unit_system is None else self.unit_system.summary(),
             "study": (
                 None
                 if self.study is None
@@ -1754,6 +1781,7 @@ def j2_plasticity_step(
     external_force,
     constraints=(),
     study=None,
+    unit_system=None,
     incrementation=None,
     solver_options=None,
     quadrature_degree: int = 2,
@@ -1767,7 +1795,7 @@ def j2_plasticity_step(
 
     if not isinstance(
         material,
-        (J2LinearIsotropicHardening, ChabocheCombinedHardening, QuadratureMaterialMap),
+        (_J2IsotropicHardening, ChabocheCombinedHardening, QuadratureMaterialMap),
     ):
         raise TypeError(
             "j2_plasticity_step requires a supported J2 material or a "
@@ -1852,6 +1880,7 @@ def j2_plasticity_step(
         incrementation=step_controls.normalize(incrementation),
         solver_options=newton() if solver_options is None else solver_options,
         study=study,
+        unit_system=unit_system,
         progress=progress,
         status_file=status_file,
     )

@@ -11,7 +11,7 @@ from .small_strain_user_material import (
     small_strain_tangent_convention,
 )
 from .user_material import MaterialStateSchema, MaterialStateVariable
-from .plasticity import J2LinearIsotropicHardening, J2PlasticState
+from .plasticity import _J2IsotropicHardening, J2PlasticState
 
 
 @dataclass(frozen=True)
@@ -107,9 +107,7 @@ class _J2Provider:
         elastic = point.strain_new - r.state.plastic_strain
         stored = (
             0.5 * np.sum(elastic * r.stress)
-            + 0.5
-            * self.material.hardening_modulus
-            * r.state.equivalent_plastic_strain**2
+            + self.material._hardening_storage(r.state.equivalent_plastic_strain)
         )
         return SmallStrainMaterialPointOutput(
             r.stress,
@@ -124,8 +122,8 @@ class _J2Provider:
 
 def explicit_small_strain_j2(material, *, density):
     """Adapt the existing radial-return J2 model without duplicating its law."""
-    if not isinstance(material, J2LinearIsotropicHardening):
-        raise TypeError("Expected J2LinearIsotropicHardening.")
+    if not isinstance(material, _J2IsotropicHardening):
+        raise TypeError("Expected an isotropic-hardening J2 material.")
     pairs = ((0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (0, 2))
     T = material.elastic_tangent()
     C = np.array([[T[i, j, k, l] for k, l in pairs] for i, j in pairs])

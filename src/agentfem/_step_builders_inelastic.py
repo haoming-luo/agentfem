@@ -156,7 +156,7 @@ def j2_plasticity(
     from . import mechanics
     from .constitutive.plasticity import (
         ChabocheCombinedHardening,
-        J2LinearIsotropicHardening,
+        _J2IsotropicHardening,
     )
     from .constitutive.quadrature import QuadratureMaterialMap
 
@@ -168,12 +168,12 @@ def j2_plasticity(
         model,
         target,
         material,
-        material_type=(J2LinearIsotropicHardening, ChabocheCombinedHardening),
+        material_type=(_J2IsotropicHardening, ChabocheCombinedHardening),
         label="model.step with J2 plasticity",
     )
     if not isinstance(
         material,
-        (J2LinearIsotropicHardening, ChabocheCombinedHardening, QuadratureMaterialMap),
+        (_J2IsotropicHardening, ChabocheCombinedHardening, QuadratureMaterialMap),
     ):
         raise TypeError("model.step requires a supported small-strain J2 material.")
 
@@ -199,6 +199,7 @@ def j2_plasticity(
     )
     step = mechanics.j2_plasticity_step(
         displacement=target,
+        unit_system=model.unit_system,
         material=material,
         external_force=(
             model.external_force(target, loads=selected_loads)

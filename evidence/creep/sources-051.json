@@ -5,6 +5,40 @@
   "evidence_guide": "docs/reference/high_temperature_evidence.md",
   "sources": [
     {
+      "id": "HT-14",
+      "title": "MOOSE isotropic plasticity radial return and Abaqus isotropic table convention",
+      "url": "https://mooseframework.inl.gov/moose/source/materials/IsotropicPlasticityStressUpdate.html",
+      "related_url": "https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpmechanicalplasticplasticisotropic.htm",
+      "accessed": "2026-11-30",
+      "status": "official public pages read; local independent scalar roots, directional derivatives and structural equilibrium tested; direct MOOSE archive request returned HTTP 403",
+      "repository_raw_files": false,
+      "reference_kind": "algorithm and input convention; no executed MOOSE or Abaqus comparison",
+      "protocol": "docs/internal/tabulated_j2_protocol_20261130.md"
+    },
+    {
+      "id": "METHOD-COAXIAL-CREEP",
+      "title": "MOOSE coupled effective creep/plasticity increments",
+      "url": "https://mooseframework.inl.gov/moose/source/materials/ComputeCreepPlasticityStress.html",
+      "accessed": "2026-11-30",
+      "status": "official page read through web tool; direct archival request returned HTTP 403",
+      "repository_raw_files": false,
+      "reference_kind": "related algorithm only; different kinematic convention; no executed MOOSE comparison",
+      "protocol": "docs/internal/material_execution_screen_20261130.md"
+    },
+    {
+      "id": "METHOD-THERMAL-CAPACITY",
+      "title": "COMET-FEniCSx fully coupled linearized thermoelastic evolution",
+      "url": "https://bleyerj.github.io/comet-fenicsx/tours/multiphysics/thermoelasticity_full/thermoelasticity_full.html",
+      "accessed": "2026-11-30",
+      "status": "official author tutorial read and cached locally",
+      "repository_raw_files": false,
+      "local_page_cache": "outputs/high-temperature-source-cache-20261130/comet-thermoelasticity.html (workspace-local, outside repository)",
+      "page_sha256": "062f0606f35bb31067de8590e473cc565437fb53ccddd6c7c6cc384bb1e93f6c",
+      "size_bytes": 83569,
+      "reference_kind": "constant-strain capacity and reversible heat convention; not a new commercial benchmark",
+      "protocol": "docs/coupling_design.md"
+    },
+    {
       "id": "HT-13",
       "title": "MOOSE PlasticHeatEnergy source contract",
       "url": "https://mooseframework.inl.gov/docs/doxygen/modules/classPlasticHeatEnergy.html",

@@ -13,7 +13,7 @@ import numpy as np
 
 from .creep import IsotropicCreepMaterial, ImplicitCreepState, PowerLawCreep, _flow_rate_slope
 from .plasticity import (
-    ChabocheCombinedHardening, ChabocheState, J2LinearIsotropicHardening,
+    ChabocheCombinedHardening, ChabocheState, _J2IsotropicHardening,
     J2PlasticState, PlasticEnergyIncrement, _symmetric_tensor,
 )
 from ..materials.properties import TemperatureDependentThermoElasticProperties
@@ -70,7 +70,7 @@ class CreepPlasticityMaterial:
     """
 
     creep: IsotropicCreepMaterial
-    plastic: J2LinearIsotropicHardening | ChabocheCombinedHardening
+    plastic: _J2IsotropicHardening | ChabocheCombinedHardening
     name: str = "simultaneous creep and plasticity"
     stateful_constitutive = True
 
@@ -101,7 +101,7 @@ class CreepPlasticityMaterial:
     def __post_init__(self):
         if not isinstance(self.creep, IsotropicCreepMaterial):
             raise TypeError("creep must be an IsotropicCreepMaterial.")
-        if not isinstance(self.plastic, (J2LinearIsotropicHardening, ChabocheCombinedHardening)):
+        if not isinstance(self.plastic, (_J2IsotropicHardening, ChabocheCombinedHardening)):
             raise TypeError("plastic must be an isotropic J2 or Chaboche material.")
         if isinstance(self.creep.elastic, TemperatureDependentThermoElasticProperties):
             raise ValueError("Coupled integration currently requires constant elastic moduli.")

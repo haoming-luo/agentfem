@@ -113,6 +113,16 @@ theta(t) = Q*t / (rho*c_epsilon + 9*K*alpha^2*T0)
 u(x,t) = alpha*theta(t)*x
 ```
 
+Capacity convention matters: this strain-rate formulation uses constant-strain
+capacity, not an unlabelled constant-stress value. For isotropic constant
+coefficients, the latter volumetric capacity is larger by
+`9*K*alpha^2*T0`. The existing dissipation-only creep feedback admits zero
+expansion, where this distinction vanishes; adding expansion requires both
+reversible heat and an explicit capacity convention, not just removing its
+input guard. The [COMET-FEniCSx derivation](https://bleyerj.github.io/comet-fenicsx/tours/multiphysics/thermoelasticity_full/thermoelasticity_full.html)
+uses the same constant-strain convention. Its local source hash is retained
+in `evidence/creep/sources-051.json` (reviewed 2026-11-30).
+
 A nonuniform source additionally activates conduction. The comparison tests
 two mesh/time resolutions, fixed relaxation, zero coupling, strong-coupling
 nonconvergence, single-rank acceptance rejection and retry. They test agreement

@@ -21,7 +21,7 @@ from mpi4py import MPI
 from .plasticity import (
     ChabocheCombinedHardening,
     ChabocheState,
-    J2LinearIsotropicHardening,
+    _J2IsotropicHardening,
     J2PlasticState,
 )
 from .creep import ImplicitCreepState, IsotropicCreepMaterial
@@ -1323,7 +1323,7 @@ class J2QuadratureState:
     def update(
         self,
         strain_values,
-        material: J2LinearIsotropicHardening | QuadratureMaterialMap,
+        material: _J2IsotropicHardening | QuadratureMaterialMap,
     ) -> dict[str, float | int]:
         """Update trial stress/state from the last committed state."""
 
@@ -1813,7 +1813,7 @@ def j2_quadrature_state(domain, material, *, degree: int = 2, scheme: str = "def
         if isinstance(material, QuadratureMaterialMap)
         else (material,)
     )
-    if all(isinstance(item, J2LinearIsotropicHardening) for item in materials):
+    if all(isinstance(item, _J2IsotropicHardening) for item in materials):
         return J2QuadratureState.create(domain, degree=degree, scheme=scheme)
     if all(isinstance(item, ChabocheCombinedHardening) for item in materials):
         counts = {item.backstress_count for item in materials}

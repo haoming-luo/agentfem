@@ -10,7 +10,13 @@ from agentfem.elements.composite_tet import composite_tet10, composite_tet11, _E
 from agentfem.elements._composite_material import CompositeMaterialBatch
 
 
-def material(yield_stress=0.1):
+def material(yield_stress=0.1, tabulated=False):
+    if tabulated:
+        return constitutive.explicit_small_strain_j2(
+            constitutive.J2TabulatedIsotropicHardening(100., .25,
+                constitutive.TabulatedIsotropicHardening(
+                    (0., .005, .02), (yield_stress, yield_stress+.02, yield_stress+.03))),
+            density=1.)
     return constitutive.explicit_small_strain_j2(
         constitutive.J2LinearIsotropicHardening(
             young=100, poisson=0.25, yield_stress=yield_stress, hardening_modulus=2
@@ -50,9 +56,10 @@ def test_independent_center_rigid_modes_and_tying():
     assert np.count_nonzero(vals < vals[-1] * 1e-10) == 9
 
 
-def test_j2_force_and_trial_commit_restart():
+@pytest.mark.parametrize("tabulated", [False, True])
+def test_j2_force_and_trial_commit_restart(tabulated):
     e = local_element()
-    m = material()
+    m = material(tabulated=tabulated)
     b = CompositeMaterialBatch([e], m)
     strain = np.diag([0.02, -0.003, 0.001])
     u = (e.coordinates @ strain.T).reshape(1, 30)

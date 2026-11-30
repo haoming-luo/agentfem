@@ -9,7 +9,7 @@ from agentfem.constitutive._creep_plasticity import CreepPlasticityMaterial
 from agentfem.constitutive.plasticity import deviatoric, von_mises
 
 
-def _material(chaboche=False, coefficient=1.e-5, yield_stress=200., sinh=False):
+def _material(chaboche=False, coefficient=1.e-5, yield_stress=200., sinh=False, tabulated=False):
     plastic = (constitutive.ChabocheCombinedHardening(
         young=200_000., poisson=0.3, yield_stress=yield_stress,
         backstress_moduli=(12_000., 3_000.), dynamic_recovery=(100., 8.),
@@ -17,6 +17,10 @@ def _material(chaboche=False, coefficient=1.e-5, yield_stress=200., sinh=False):
     ) if chaboche else constitutive.J2LinearIsotropicHardening(
         young=200_000., poisson=0.3, yield_stress=yield_stress, hardening_modulus=2_000.,
     ))
+    if tabulated:
+        plastic = constitutive.J2TabulatedIsotropicHardening(
+            200_000., .3, constitutive.TabulatedIsotropicHardening(
+                (0., .001, .005), (yield_stress, yield_stress+20., yield_stress+40.)))
     creep = (constitutive.isotropic_sinh(
         young=200_000., poisson=0.3, density=1., coefficient=coefficient,
         stress_scale=100., exponent=2.,
@@ -172,7 +176,7 @@ def test_combined_isotropic_solution_matches_independent_scalar_equations():
 
 
 def _structure(*, chaboche=True, incrementation=None, thermal=False,
-               temperature_time_unit=None, time_unit=None, pure_creep=False):
+               temperature_time_unit=None, time_unit=None, pure_creep=False, tabulated=False):
     from dolfinx import mesh as dmesh
     from mpi4py import MPI
     from agentfem import amplitudes, fields, histories, mesh, models, solvers, steps, studies, units
@@ -181,7 +185,7 @@ def _structure(*, chaboche=True, incrementation=None, thermal=False,
     model_units = None if time_unit is None else units.consistent(length="mm", mass="tonne", time=time_unit)
     model = models.create(study=studies.creep_solid(), mesh=domain, name="coupled_hold", units=model_units)
     u = model.field(fields.displacement(domain))
-    law = _material(chaboche=chaboche, coefficient=1.e-6)
+    law = _material(chaboche=chaboche, coefficient=1.e-6, tabulated=tabulated)
     temperature = None
     if thermal:
         properties = constitutive.thermoelastic(
@@ -210,10 +214,10 @@ def _structure(*, chaboche=True, incrementation=None, thermal=False,
                           maximum_iterations=25, line_search="backtracking"))
 
 
-@pytest.mark.parametrize("chaboche", [False, True])
+@pytest.mark.parametrize("chaboche,tabulated", [(False, False), (True, False), (False, True)])
 @pytest.mark.parametrize("portable", [False, True])
-def test_coupled_global_hold_reverse_restart_and_energy(tmp_path, chaboche, portable):
-    full = _structure(chaboche=chaboche)
+def test_coupled_global_hold_reverse_restart_and_energy(tmp_path, chaboche, tabulated, portable):
+    full = _structure(chaboche=chaboche, tabulated=tabulated)
     result = full.solve_result()
     assert result.fields["PE"].location == "quadrature_points"
     assert result.fields["CE"].location == "quadrature_points"
@@ -225,14 +229,16 @@ def test_coupled_global_hold_reverse_restart_and_energy(tmp_path, chaboche, port
             frame.plastic_stored_energy + frame.plastic_dissipation + frame.plastic_backward_euler_dissipation,
             rel=1.e-8, abs=1.e-10)
         assert frame.plastic_dissipation >= 0.
-    paused = _structure(chaboche=chaboche)
+    paused = _structure(chaboche=chaboche, tabulated=tabulated)
     paused.solve(until=2.)
     checkpoint = paused.save_checkpoint(tmp_path / "joint.npz", portable=portable)
-    resumed = _structure(chaboche=chaboche)
+    resumed = _structure(chaboche=chaboche, tabulated=tabulated)
     resumed.load_checkpoint(checkpoint)
     resumed.solve_result()
     for key, expected in full.state.snapshot().items():
-        np.testing.assert_allclose(resumed.state.snapshot()[key], expected, atol=1.e-9, rtol=1.e-8)
+        np.testing.assert_allclose(resumed.state.snapshot()[key], expected,
+                                   atol=1.e-12 if tabulated else 1.e-9,
+                                   rtol=1.e-10 if tabulated else 1.e-8)
     np.testing.assert_allclose(resumed.solution.x.array, full.solution.x.array, atol=1.e-10)
     assert resumed.energy_history[-1].internal_energy == pytest.approx(full.energy_history[-1].internal_energy, rel=1.e-8)
 

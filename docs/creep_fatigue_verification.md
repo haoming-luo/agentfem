@@ -47,6 +47,38 @@ load-switch comparisons; continue to check time refinement. This option does
 not automatically reproduce a commercial model's other constitutive choices.
 See the [activation checks](internal/creep_activation_protocol_20261130.md).
 
+### Tabulated isotropic plastic hardening
+
+Use yield stress versus equivalent **plastic** strain; do not pass a total
+stress–strain curve as the table. The first strain is zero and yield stress
+must be nondecreasing. For example, in an MPa-based consistent unit system:
+
+```python
+table = constitutive.TabulatedIsotropicHardening(
+    (0.0, 0.002, 0.01), (200.0, 240.0, 280.0),
+)
+plastic = constitutive.J2TabulatedIsotropicHardening(
+    young=210_000.0, poisson=0.3, isotropic_hardening=table,
+)
+```
+
+Pass this material to the existing `model.material(...)` / `model.step(...)`
+workflow, or as `plastic=plastic` in `CreepPlasticityMaterial`. The table owns
+its extrapolation rule; its default is a constant tail. The small-strain J2
+state, solver, recovery and energy ledger are shared with linear hardening.
+`examples/tabulated_j2` is a complete SI project with an independent uniaxial
+reference. See the [frozen checks](internal/tabulated_j2_protocol_20261130.md).
+
+### Dissipation heating to life histories
+
+The bounded creep heat-feedback route also feeds the existing same-point life
+assessment: accepted stress and solved temperature remain co-located across
+restart and history archive/read-back. An insulated-cube reference checks the
+damage integral independently at three time resolutions, reaching 0.002312%
+error against a 1% gate. See the [workflow protocol](internal/heat_feedback_life_protocol_20261130.md)
+and [heat-feedback scope](internal/creep_heat_feedback_protocol_20261129.md).
+This synthetic rupture curve verifies integration, not alloy service life.
+
 ### Integration and output
 
 For creep on tensor-product displacement elements, omitted quadrature degree
