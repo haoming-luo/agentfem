@@ -58,7 +58,7 @@ numerical stack. Do not infer the route from an IP address or VPN. This one-shot
 command uses TUNA and leaves the user's global conda configuration unchanged:
 
 ```bash
-env -u CONDARC -u MAMBARC mamba create -n agentfem-env --no-rc --override-channels \
+env -u CONDARC -u MAMBARC -u MAMBA_JSON mamba create -n agentfem-env --no-rc --override-channels \
   -c https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge \
   python=3.11 fenics-dolfinx=0.11 c-compiler cxx-compiler \
   scipy matplotlib-base gmsh python-gmsh agentfem
@@ -82,14 +82,15 @@ On Windows, run either command inside Ubuntu on WSL2.
 With an existing `micromamba`, use the same package/channel arguments, preferably
 with an explicit environment path. Its root prefix is separate from the target
 environment. `--no-rc` conflicts with explicitly supplied `CONDARC`/`MAMBARC` on
-some versions; remove them for this command only, keeping proxy/TLS settings:
+some versions; `MAMBA_JSON` can add manager output after the child JSON.
+Remove these for this command only, keeping proxy/TLS settings:
 
 ```bash
-env -u CONDARC -u MAMBARC micromamba create -p "$HOME/agentfem-env" --no-rc --override-channels \
+env -u CONDARC -u MAMBARC -u MAMBA_JSON micromamba create -p "$HOME/agentfem-env" --no-rc --override-channels \
   -c https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge \
   python=3.11 fenics-dolfinx=0.11 c-compiler cxx-compiler \
   scipy matplotlib-base gmsh python-gmsh agentfem
-env -u CONDARC -u MAMBARC micromamba --no-rc run -p "$HOME/agentfem-env" agentfem doctor --json
+env -u CONDARC -u MAMBARC -u MAMBA_JSON micromamba --no-rc run -p "$HOME/agentfem-env" agentfem doctor --json
 ```
 
 Use the installed manager's absolute path when it is not on PATH. `run --prefix`

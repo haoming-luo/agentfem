@@ -114,9 +114,11 @@ def clean_environment(*, manager=None):
         env.pop(key, None)
     env["PYTHONNOUSERSITE"] = "1"
     # --no-rc rejects these explicit config-file variables in micromamba.
+    # MAMBA_JSON also appends manager JSON after child stdout (and corrupts
+    # the activation hook). Child evidence must remain one JSON document.
     # Only change this subprocess; preserve proxy/TLS and manager root settings.
     if manager and Path(manager).name in ("mamba", "micromamba"):
-        for key in ("CONDARC", "MAMBARC"):
+        for key in ("CONDARC", "MAMBARC", "MAMBA_JSON"):
             env.pop(key, None)
     return env
 
@@ -228,7 +230,7 @@ class SetupRun:
         self.env["XDG_CACHE_HOME"] = str(root / "cache")
         ignored = ["PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE"]
         if Path(plan["request"]["manager"]).name in ("mamba", "micromamba"):
-            ignored.extend(("CONDARC", "MAMBARC"))
+            ignored.extend(("CONDARC", "MAMBARC", "MAMBA_JSON"))
         self.report["ignored_environment_variables"] = [key for key in ignored if key in os.environ]
         # A clean check alone is insufficient if the next agent tool call
         # imports the shared package again. Retain a reusable, value-free

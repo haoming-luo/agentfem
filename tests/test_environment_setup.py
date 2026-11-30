@@ -343,6 +343,7 @@ def test_micromamba_is_supported_without_config_environment_conflicts(environmen
     monkeypatch.setattr(setup, 'manager_path', lambda _: base / 'bin/micromamba')
     monkeypatch.setenv('CONDARC', '/shared/condarc')
     monkeypatch.setenv('MAMBARC', '/shared/mambarc')
+    monkeypatch.setenv('MAMBA_JSON', 'true')
     monkeypatch.setenv('PYTHONUSERBASE', '/shared/python')
     monkeypatch.setenv('HTTPS_PROXY', 'http://proxy.example:8080')
     before = dict(setup.os.environ)
@@ -351,13 +352,15 @@ def test_micromamba_is_supported_without_config_environment_conflicts(environmen
     cmd = setup.SetupRun(plan,base,json_output=True).command('python','--version')
     assert cmd.index('--no-rc') < cmd.index('run')
     env = setup.clean_environment(manager=plan['request']['manager'])
-    assert not {'CONDARC','MAMBARC','PYTHONUSERBASE'} & env.keys()
+    assert not {'CONDARC','MAMBARC','MAMBA_JSON','PYTHONUSERBASE'} & env.keys()
     assert env['PYTHONNOUSERSITE'] == '1' and env['HTTPS_PROXY'] == before['HTTPS_PROXY']
     assert dict(setup.os.environ) == before
     run = setup.SetupRun(plan,base,json_output=True)
     assert run.report['execution_prefix'][-len(run.command()):] == run.command()
     assert 'PYTHONPATH' in run.report['execution_prefix']
     assert 'CONDARC' in run.report['execution_prefix']
+    assert 'MAMBA_JSON' in run.report['execution_prefix']
+    assert 'MAMBA_JSON' in run.report['ignored_environment_variables']
     assert '/shared/condarc' not in json.dumps(run.report)
     # Conda has no --no-rc conflict; retain its explicitly selected config.
     assert setup.clean_environment(manager=base/'bin/conda')['CONDARC'] == before['CONDARC']

@@ -369,7 +369,7 @@ jobs:
           # Deliberately broken inherited configs must not leak into the setup.
           bad = root / 'bad-condarc'; bad.write_text('broken: [')
           env = dict(os.environ, MAMBA_ROOT_PREFIX=str(root / 'manager-root'),
-                     CONDARC=str(bad), MAMBARC=str(bad))
+                     CONDARC=str(bad), MAMBARC=str(bad), MAMBA_JSON='true')
           try:
               subprocess.run([sys.executable, 'packaging/runtime/setup_environment.py',
                   '--manager', str(binary), '--prefix', os.environ['CONDA_PREFIX'],
