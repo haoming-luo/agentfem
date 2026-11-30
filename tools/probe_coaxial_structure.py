@@ -17,6 +17,8 @@ from agentfem.constitutive._creep_plasticity import CreepPlasticityMaterial
 
 
 def main():
+    if hasattr(CreepPlasticityMaterial, "_update_coaxial"):
+        raise RuntimeError("Historical prototype: run against the pre-optimization installed candidate (35ca9ef4); current comparisons retain _update_tensor in tests.")
     root = Path(__file__).resolve().parents[1]
     make = runpy.run_path(str(root / "tests/test_creep_prescribed_trial.py"))["make_step"]
     candidate = runpy.run_path(str(root / "tools/probe_coaxial_creep.py"))["scalar_update"]

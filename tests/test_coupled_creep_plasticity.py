@@ -151,7 +151,7 @@ def test_coupled_backtracking_does_not_request_unused_plastic_tangents(monkeypat
     result = law.update(np.diag([.004, -.002, -.002]), time_start=0., time_end=2.)
     assert result.local_iterations > 1
     assert "none" in requests
-    assert requests.count("consistent") == result.local_iterations
+    assert requests.count("consistent") == (result.local_iterations if chaboche else 1)
     assert np.isfinite(result.algorithmic_tangent).all()
 
 

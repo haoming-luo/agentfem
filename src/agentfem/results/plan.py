@@ -64,8 +64,9 @@ class SolverHistoryRequest:
                     item.load_factor - item.start_load_factor for item in increments
                 ],
             },
+            units={"newton_iterations": "1", "increment_size": "1"},
             abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             descriptions={
                 "newton_residual": "Reduced equilibrium residual at convergence.",
                 "newton_iterations": "Newton iterations in the accepted increment.",

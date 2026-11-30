@@ -9,6 +9,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
+import json
 import warnings
 import xml.etree.ElementTree as ET
 
@@ -425,6 +426,7 @@ class UnifiedXDMFTimeSeries:
         compression: int = 4,
         primary_name: str | None = None,
         primary_semantic_name: str | None = None,
+        component_names=None,
     ) -> None:
         self.path = Path(path)
         self.h5_path = self.path.with_suffix(".h5")
@@ -437,6 +439,8 @@ class UnifiedXDMFTimeSeries:
         self.compression = int(compression)
         self.primary_name = primary_name
         self.primary_semantic_name = primary_semantic_name
+        from ._components import component_declarations
+        self._component_names = component_declarations(component_names)
         self._h5 = None
         self._root = None
         self._temporal = None
@@ -575,6 +579,8 @@ class UnifiedXDMFTimeSeries:
         self._h5 = h5py.File(self.h5_path, "w")
         self._h5.attrs["agentfem_schema"] = "agentfem.unified-xdmf"
         self._h5.attrs["schema_version"] = "0.1.0"
+        if self._component_names:
+            self._h5.attrs["agentfem_component_names"] = json.dumps(self._component_names, ensure_ascii=False)
         self._h5.attrs["deformation_scale"] = self._effective_scale
         self._h5.attrs["vtk_cell_type"] = self._vtk_cell_type
         self._h5.attrs["xdmf_topology_type"] = self._topology_type
@@ -737,6 +743,12 @@ class UnifiedXDMFTimeSeries:
                 raise ValueError(f"Invalid output field name {name!r}.")
             if np.iscomplexobj(values) or not np.isfinite(values).all():
                 raise ValueError(f"Output field {name!r} must contain finite real values.")
+            if name in self._component_names:
+                count = int(np.prod(np.asarray(values).shape[1:]))
+                if len(self._component_names[name]) != count:
+                    raise ValueError(f"Component-name count does not match output field {name!r}.")
+        if set(self._component_names) - {name for name, _, _ in attributes}:
+            raise ValueError("Component names refer to a field absent from this output frame.")
         if not np.isfinite(geometry).all():
             raise ValueError("Output coordinates must be finite.")
 
@@ -810,6 +822,7 @@ def write_unified_xdmf_series(
     compression: int = 4,
     primary_name: str | None = None,
     primary_semantic_name: str | None = None,
+    component_names=None,
 ) -> Path:
     """Write one temporal XDMF and one compressed HDF5 heavy-data file.
 
@@ -834,6 +847,7 @@ def write_unified_xdmf_series(
         compression=compression,
         primary_name=primary_name,
         primary_semantic_name=primary_semantic_name,
+        component_names=component_names,
     ) as writer:
         for snapshot, fields in zip(selected, fields_by_frame):
             writer.write_fields(
@@ -962,6 +976,7 @@ def write_result_fields(
             writer.write_fields(float(time), solution, *auxiliary)
         layout, backend, paraview = "exact_piecewise_linear_subtets", "agentfem_composite_xdmf", None
     elif domain.comm.size == 1:
+        from ._components import result_component_declarations
         write_unified_xdmf_series(
             selected_path,
             (SimpleNamespace(solution=solution, load_factor=float(time)),),
@@ -969,6 +984,8 @@ def write_result_fields(
             deformation_scale=float(deformation_scale),
             primary_name=storage_name,
             primary_semantic_name=warp_semantic,
+            component_names=result_component_declarations(
+                result, writable, primary, storage_name, geometry_dimension),
         )
         layout = "single_uniform_grid"
         backend = "agentfem_unified_xdmf"

@@ -355,6 +355,14 @@ selector and exported legend; no invariants or unit conversions are inferred.
 The native array writer declares standard vector/tensor layouts; the viewer
 derives their component names without adding reader-incompatible XML children.
 
+For custom fields, set `FieldResult.processing["component_names"]` to the
+ordered physical component names. Standard serial output preserves them in
+HDF5 metadata, alongside unchanged numeric arrays. The unified time-series
+writer also accepts a `component_names` mapping keyed by stored field name.
+Axisymmetric results use R/Z vectors and row-major R/θ/Z tensors; an added
+display-vector component is labelled Padding. Explicit material-basis names
+take precedence. No project-owned XML editing is needed.
+
 Export defaults to Current zoom and level Turntable motion. Fit whole model
 remains available when the whole moving model must stay visible. Next, Generate
 and Download occupy one fixed action position. Removing a saved view selects

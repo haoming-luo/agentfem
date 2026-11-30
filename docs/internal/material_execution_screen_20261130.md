@@ -109,3 +109,61 @@ before returning a candidate. Do not silently retry with a different material
 law, loosen a tolerance, or commit an intermediate point state on failure.
 If retaining common validation removes the measured benefit, reject the fast
 path or optimize shared validation separately with its own tests.
+
+## First production-path comparison
+
+The first 167-test gate had 166 passes and one energy comparison failure after
+20 primary-creep/reversal increments with linear hardening. The candidate/old
+default plastic-work difference was 3.65e-10. A three-way diagnostic compared
+both with the retained tensor method at tighter local tolerance 1e-12: candidate
+energy differed by 2.19e-13 at that point, while the old default differed by
+3.65e-10. Original tensor residuals were respectively 1.12e-12 (candidate),
+1.91e-8 (old default) and 2.45e-13 (tight reference). The old default met its
+own stress-scaled tolerance, but was insufficient as the reference for the
+stricter accumulated-energy comparison.
+
+The history comparison now uses the tighter **reference** solve. Candidate
+defaults and all stress/state/energy acceptance tolerances are unchanged.
+This is not an excuse to erase the first failure: it remains in
+`2026-11-30-coaxial-first.xml`. Across the diagnostic path, maximum candidate
+energy difference from the tighter reference was 1.89e-12. Whole-solve timing
+and physical/reference checks remain required before admission.
+
+## Whole-solve measurement gate (before timing)
+
+Use `tools/benchmark_creep_coaxial.py` in separate sequential processes with
+one BLAS/OpenMP thread, order tensor/coaxial/coaxial/tensor. Each process has
+one warm-up and three fresh 64-Hex8 solves of the fixed eight-increment
+load/hold/reverse/hold path. Record warm-up separately. Require at least a 10%
+reduction of the combined warm-solve median, with the same accepted increments
+and no numerical gate failure. Archive the actual state arrays and every
+energy channel, not only wall time or hashes. Compare displacement and state
+at relative 1e-9 / absolute 1e-12; stress at 1e-9 / 2e-8; tangent at 1e-8 /
+1e-6; energy at 1e-9 / 1e-10. Report hardware/thread settings and do not
+extrapolate to composite contact, MPI or different materials.
+
+## Measured candidate
+
+The corrected evidence run (A/B/B/A, three warm samples per process) passes:
+combined tensor median 10.327046 s; coaxial median 7.196715 s, a 30.31197%
+reduction. Maximum absolute differences across the retained arrays are state
+7.31e-15, stress 7.93e-12, tangent 4.08e-10 and energy 1.24e-11. All frozen
+numerical gates pass; each solve accepts eight increments to physical time 2.
+Hardware: macOS arm64, Python 3.11.15, one BLAS/OpenMP thread.
+
+`evidence/creep/2026-11-30-coaxial-performance.json` records times, hashes,
+scope and gates. Raw arrays are retained outside the repository under
+`outputs/creep-coaxial-performance-20261130`. The first measurement collector
+encoded an absent natural-load-work channel as an object array; the assessor
+correctly refused pickle loading. The collector now stores a separate Boolean
+availability channel and numeric values, and the full alternating sequence was
+rerun. No numerical implementation or timing gate changed for that correction.
+
+The refreshed targeted gate has 187 passes; the final local contract gate has
+41 passes including rotation covariance and extension dispatch. The broader
+impact gate has 151 passes, including rotating-load independent references,
+manufactured fields, elastic follow-up and activation. Installed checks remain
+before this batch closes. Historical prototype
+tools now reject current-source use so they cannot accidentally compare the
+new algorithm against itself; their original pre-optimization wheel remains
+the appropriate environment. Current tests explicitly retain the tensor path.

@@ -2,6 +2,60 @@
 # SPDX-License-Identifier: Apache-2.0
 """Component labels from declared field layout, never from field names."""
 import json
+from collections.abc import Mapping
+from pathlib import Path
+
+
+def component_declarations(mapping):
+    """Validate explicit labels without interpreting their physical meaning."""
+    if mapping is None:
+        return {}
+    if not isinstance(mapping, Mapping):
+        raise TypeError("component_names must map field names to component names.")
+    result = {}
+    for field, names in mapping.items():
+        if not isinstance(field, str) or not field.strip() or isinstance(names, str):
+            raise ValueError("Component declarations require a field name and a sequence of labels.")
+        names = tuple(names)
+        if (not names or any(not isinstance(s, str) or not s.strip() or len(s) > 80 for s in names)
+                or len(set(names)) != len(names)):
+            raise ValueError("Component names must be nonempty, distinct strings of at most 80 characters.")
+        result[field] = names
+    return result
+
+
+def result_component_declarations(result, writable, primary, primary_name, storage_components):
+    """Use explicit field labels or the declared axisymmetric Study basis."""
+    step = result.metadata.get("step") or {}
+    step = step if isinstance(step, Mapping) else {}
+    study = step.get("study") or result.metadata.get("study") or {}
+    study = study if isinstance(study, Mapping) else {}
+    axisymmetric = study.get("assumption") == "axisymmetric"
+    declarations = {}
+    for item in writable:
+        function = getattr(item.field, "value", item.field)
+        shape = tuple(getattr(function, "ufl_shape", ()))
+        names = item.processing.get("component_names")
+        if names is None and axisymmetric:
+            if shape == (2,):
+                names = ("R", "Z")
+            elif shape == (3, 3):
+                names = tuple(a+b for a in ("R", "θ", "Z") for b in ("R", "θ", "Z"))
+            if names is not None:
+                item.processing["component_names"] = list(names)
+        if names is None:
+            continue
+        name = primary_name if item is primary else str(getattr(function, "name", item.name))
+        names = component_declarations({name: names})[name]
+        count = 1
+        for size in shape:
+            count *= int(size)
+        if len(names) != count:
+            raise ValueError(f"Component-name count does not match field {item.name!r}.")
+        if shape == (2,) and storage_components == 3:
+            names = (*names, "Padding")
+        declarations[name] = names
+    return component_declarations(declarations)
 
 
 def declared_components(kind, count):
@@ -13,8 +67,9 @@ def declared_components(kind, count):
     return ()  # Tensor6 / arbitrary state arrays require explicit ordering.
 
 
-def attach_xdmf_components(grid, root):
+def attach_xdmf_components(grid, root, *, source=None):
     declarations = {}
+    file_declarations = {}
     for attr in root.findall('.//Attribute'):
         association = attr.get('Center', 'Node')
         name = attr.get('Name')
@@ -24,17 +79,34 @@ def attach_xdmf_components(grid, root):
         array = data.GetArray(name)
         count = array.GetNumberOfComponents()
         names = declared_components(attr.get('AttributeType', ''), count)
+        explicit = None
+        item = attr.find('DataItem')
+        if source is not None and item is not None and item.get('Format', '').upper() == 'HDF':
+            import h5py
+            filename, _ = (item.text or '').strip().rsplit(':', 1)
+            path = (Path(source).parent / filename).resolve()
+            if path not in file_declarations:
+                with h5py.File(path, 'r') as handle:
+                    payload = handle.attrs.get('agentfem_component_names')
+                    file_declarations[path] = component_declarations(json.loads(payload)) if payload is not None else {}
+            explicit = file_declarations[path].get(name)
+            if explicit is not None:
+                if len(explicit) != count:
+                    raise ValueError(f"Stored component names disagree with field {name!r}.")
+                names = explicit
         for info in attr.findall('Information'):
             if info.get('Name') == 'component_names':
                 try:
                     parsed = json.loads(info.get('Value', ''))
                     if isinstance(parsed, list) and len(parsed) == count and all(isinstance(s, str) and 0 < len(s) <= 80 for s in parsed):
+                        if explicit is not None and tuple(parsed) != explicit:
+                            raise ValueError(f"Conflicting component names for field {name!r}.")
                         names = tuple(parsed)
-                except ValueError:
+                except json.JSONDecodeError:
                     pass
         key = (association, name)
         if key in declarations and declarations[key] != names:
-            declarations[key] = ()  # Conflicting time-series declarations: do not guess.
+            raise ValueError(f"Conflicting time-series component names for field {name!r}.")
         else:
             declarations[key] = names
     for (association, name), names in declarations.items():

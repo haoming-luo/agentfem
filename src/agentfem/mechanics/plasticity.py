@@ -23,6 +23,8 @@ from .. import steps as step_controls
 from ..constitutive import elasticity
 from ..constitutive.plasticity import (
     ChabocheCombinedHardening,
+    J2LinearIsotropicHardening,
+    J2TabulatedIsotropicHardening,
     _J2IsotropicHardening,
 )
 from ..constitutive.quadrature import (
@@ -200,7 +202,7 @@ class J2PlasticityStep:
 
     name: str
     solution: object
-    material: _J2IsotropicHardening | ChabocheCombinedHardening | QuadratureMaterialMap
+    material: J2LinearIsotropicHardening | J2TabulatedIsotropicHardening | ChabocheCombinedHardening | QuadratureMaterialMap
     state: J2QuadratureState | ChabocheQuadratureState
     residual_form: object
     tangent_form: object
@@ -211,7 +213,7 @@ class J2PlasticityStep:
     incrementation: object
     solver_options: NewtonSolverOptions
     study: object | None = None
-    unit_system: object | None = None
+    unit_system: object | None = field(default=None, kw_only=True)
     progress: object = True
     status_file: object | None = None
     step_number: int = 1
@@ -1075,7 +1077,7 @@ class J2PlasticityStep:
                 np.asarray([self.amplitude(value) for value in coordinates]),
                 unit="1",
                 abscissa_name="step_coordinate",
-                abscissa_unit=None,
+                abscissa_unit="1",
                 description=(
                     "Applied load/Dirichlet scale, which may be non-monotone "
                     "for cyclic paths."
@@ -1135,7 +1137,7 @@ class J2PlasticityStep:
                 energy_histories,
                 units={key: getattr(self.unit_system, "energy", None) for key in energy_histories},
                 abscissa_name="step_coordinate",
-                abscissa_unit=None,
+                abscissa_unit="1",
                 descriptions={
                     "reference_yield_dissipation": (
                         "Reference-yield contribution only; Chaboche dynamic "
@@ -1166,7 +1168,7 @@ class J2PlasticityStep:
                     units={key: getattr(self.unit_system, "energy", None)
                            for key in ("external_work", "generalized_reaction")},
                     abscissa_name="step_coordinate",
-                    abscissa_unit=None,
+                    abscissa_unit="1",
                 )
             if all(
                 item.energy_balance_error is not None
@@ -1178,7 +1180,7 @@ class J2PlasticityStep:
                     [item.energy_balance_error for item in self.energy_history],
                     unit=getattr(self.unit_system, "energy", None),
                     abscissa_name="step_coordinate",
-                    abscissa_unit=None,
+                    abscissa_unit="1",
                 )
         for checkpoint in self.checkpoints:
             result.add_checkpoint(checkpoint)

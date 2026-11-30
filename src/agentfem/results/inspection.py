@@ -78,7 +78,7 @@ def _read_dataset(path, frame):
                 raise ValueError(f"{association} field {name!r} has {len(data[name])} tuples; expected {expected}.")
     if Path(path).suffix.lower() in {'.xdmf', '.xmf'}:
         from ._components import attach_xdmf_components
-        attach_xdmf_components(grid, ET.parse(path).getroot())
+        attach_xdmf_components(grid, ET.parse(path).getroot(), source=path)
     return grid.copy(deep=True), times, index
 
 

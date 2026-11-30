@@ -77,6 +77,8 @@ def scalar_update(law, strain, *, time_start, time_end, state=None, temperature=
 
 
 def main():
+    if hasattr(constitutive.CreepPlasticityMaterial, "_update_coaxial"):
+        raise RuntimeError("Historical prototype: run against the pre-optimization installed candidate (35ca9ef4); use test_coaxial_creep.py for current-source comparisons.")
     rng = np.random.default_rng(20261130)
     maxima = dict(stress=0., tangent=0., creep=0., plastic=0., energy=0.)
     derivative_error = 0.

@@ -168,5 +168,14 @@ changed coefficients require an explicit refresh policy and convergence evidence
   not added to that count. Optional native, MPI and rendering skips retain their
   own verification obligations; this is not a release authorization.
 - A whole-solve profile rejected matrix/KSP allocation as the first priority
-  for the selected material-dominated fixture. The next performance experiment
-  is scoped in the [execution screen](internal/material_execution_screen_20261130.md).
+  for the selected material-dominated fixture. The bounded isotropic J2/creep
+  scalar reduction now passes the alternating whole-solve timing gate:
+  10.327046 to 7.196715 seconds, a 30.31% median reduction, with unchanged
+  stress/state/tangent/energy gates. It has 187 targeted and 151 broader impact
+  passes; installed acceptance is underway. Chaboche retains the full tensor
+  path. This is not a new composite-contact speed claim. See the
+  [execution screen](internal/material_execution_screen_20261130.md).
+- Standard serial output now carries explicit arbitrary-history and
+  axisymmetric component names into visualization without modifying arrays.
+  The shared source gate has 71 passes; installed checks remain underway.
+  [Component protocol](internal/field_component_contract_20261130.md).

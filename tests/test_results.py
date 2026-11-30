@@ -719,6 +719,30 @@ def test_execution_trace_preserves_hidden_and_failed_evidence_in_manifest(tmp_pa
     assert saved["metadata"]["execution"]["events"][1]["display"] is False
     assert saved["metadata"]["execution"]["events"][2]["residual_norm"] is None
     assert saved["history_records"][0]["sample_count"] == 1
+    assert simulation.histories["accepted_increment"].unit == "1"
+    assert simulation.histories["accepted_increment"].abscissa_unit == "s"
+
+
+@pytest.mark.parametrize("route", ["events", "output_plan"])
+def test_solver_counts_and_load_coordinates_are_dimensionless(route):
+    from types import SimpleNamespace
+    from agentfem.results.plan import SolverHistoryRequest
+    simulation = results.SimulationResult("unit-labelled")
+    if route == "events":
+        results.add_execution_trace(simulation, [SolveEvent(
+            "increment_converged", "loading", increment=1, iteration=3,
+            start_factor=0., target_factor=.5, residual_norm=1.e-8)])
+    else:
+        increment = SimpleNamespace(load_factor=.5, start_load_factor=0.,
+                                    iterations=3, residual_norm=1.e-8)
+        SolverHistoryRequest().apply(SimpleNamespace(result=simulation,
+            step=SimpleNamespace(last_solve_info=SimpleNamespace(increments=[increment]))))
+    for name in ("newton_iterations", "increment_size"):
+        assert simulation.histories[name].unit == "1"
+        assert simulation.histories[name].abscissa_unit == "1"
+    # A mixed-physics residual cannot acquire guessed force or energy units.
+    assert simulation.histories["newton_residual"].unit is None
+    assert simulation.histories["newton_residual"].abscissa_unit == "1"
 
 
 def test_checkpoint_is_a_typed_result_asset_with_portability_boundary(tmp_path):

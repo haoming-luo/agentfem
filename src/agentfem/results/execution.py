@@ -53,6 +53,7 @@ def add_execution_trace(result, events: Iterable[object], *, time_unit="s") -> t
             "accepted_increment",
             times,
             np.asarray([item["increment"] for item in transient], dtype=float),
+            unit="1",
             abscissa_name="time",
             abscissa_unit=time_unit,
             description="All accepted time-integration increments.",
@@ -80,8 +81,9 @@ def add_execution_trace(result, events: Iterable[object], *, time_unit="s") -> t
                     for item in accepted
                 ],
             },
+            units={"newton_iterations": "1", "increment_size": "1"},
             abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             descriptions={
                 "newton_residual": "Equilibrium residual at accepted convergence.",
                 "newton_iterations": "Iterations in each accepted increment.",
