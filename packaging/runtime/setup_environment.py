@@ -24,6 +24,7 @@ import signal
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -218,6 +219,34 @@ def make_plan(args):
                     "If conda uses the classic solver, prefer an existing mamba/micromamba or the documented Miniforge bootstrap."])
 
 
+def check_environment_storage(prefix):
+    """Probe the target filesystem before solving/downloading a new environment.
+
+    Object-storage workspaces may accept ordinary files but reject symbolic
+    links required by conda packages. Probe the nearest existing ancestor;
+    remove only our own temporary directory and never relocate user paths.
+    """
+    parent = Path(prefix).parent
+    while not parent.exists() and parent != parent.parent:
+        parent = parent.parent
+    try:
+        with tempfile.TemporaryDirectory(prefix=".agentfem-storage-", dir=parent) as probe:
+            probe = Path(probe)
+            source = probe / "target"
+            source.write_text("AgentFEM storage probe", encoding="utf-8")
+            link = probe / "link"
+            link.symlink_to(source.name)
+            if not link.is_symlink() or link.read_text(encoding="utf-8") != source.read_text(encoding="utf-8"):
+                raise OSError("Symbolic-link round trip failed")
+    except OSError as exc:
+        raise SetupError("AFM-SETUP-FILESYSTEM",
+            f"Environment storage at {parent} is not writable or does not support symbolic links: {exc}. "
+            "Select a writable local filesystem for the environment and package cache; "
+            "an object-storage workspace can still retain exported project data. "
+            "No package transaction was started and no existing environment was removed.") from exc
+    return {"status": "passed", "checked_directory": str(parent), "symbolic_links": True}
+
+
 class SetupRun:
     def __init__(self, plan, root, *, json_output=False, runner=None):
         self.plan = plan
@@ -319,6 +348,9 @@ class SetupRun:
         try:
             self.save()
             if self.plan["package_command"]:
+                self.report["current_stage"] = "environment_storage"
+                self.report["environment_storage"] = check_environment_storage(self.plan["request"]["prefix"])
+                self.save()
                 # Exact requested package solve first; unavailable mirror versions
                 # fail here rather than silently downgrading or mixing channels.
                 self.stage("package_plan", self.plan["package_command"] + ["--dry-run", "--json"], timeout=1800)
@@ -362,7 +394,9 @@ class SetupRun:
         except BaseException as exc:
             self.report.update(status="interrupted" if isinstance(exc, KeyboardInterrupt) else "failed",
                                error_code=getattr(exc, "code", "AFM-SETUP-FAILED"), message=str(exc),
-                               next_action="inspect_stage_log_then_rerun_same_setup")
+                               next_action=("choose_writable_symlink_capable_environment_storage"
+                                            if getattr(exc, "code", None) == "AFM-SETUP-FILESYSTEM"
+                                            else "inspect_stage_log_then_rerun_same_setup"))
             raise
         finally:
             self.report["finished_at"] = datetime.now(timezone.utc).isoformat()

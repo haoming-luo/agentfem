@@ -22,6 +22,32 @@ stage and correct its cause before retrying. Hand over only an actual permission
 restart or private-account step. A changed, justified plan is allowed; repeated
 unchanged commands and guessed download URLs are not a recovery strategy.
 
+If GitHub or raw.githubusercontent.com is unavailable, use the official
+[getting-started page](https://haoming-luo.github.io/agentfem/get_started/) and
+[machine manifest](https://haoming-luo.github.io/agentfem/agentfem.json).
+These are alternative documentation entrypoints, not alternative package sources;
+do not guess an `/install/` URL or infer the runtime route from PyPI availability.
+
+### Cloud workspaces and environment storage
+
+Keep Miniforge, the numerical environment, package cache and JIT cache on a
+writable filesystem that supports symbolic links. A cloud workspace backed by
+object storage (for example ossfs2) may allow normal files yet reject links with
+`Operation not supported`; do not place the environment there. Inspect the actual
+mount and test its capabilities rather than rejecting every FUSE/network mount.
+Keep exported project data in the workspace as needed. Use a persistent local
+directory if the cloud service provides one; `/tmp` may be temporary or cleared.
+The source setup helper checks the target filesystem before a new package
+transaction; a plan-only invocation does not write a probe.
+
+On bare Ubuntu, `externally-managed-environment` or missing `ensurepip` is a
+reason to take the recommended isolated conda route, not to force a user/system
+pip install with `--break-system-packages`. If an earlier attempt changed a
+shared environment, record the actual changes and inspect its dependency state;
+uninstalling a conflicting NumPy version does not prove that the original
+applications have been restored. Do not bulk-uninstall scientific packages
+without establishing which installation owns them.
+
 ## Recommended Environment
 
 Use an existing conda/mamba environment manager, or install

@@ -520,6 +520,12 @@ def render_agent_manifest() -> str:
                 "explicit-or-canonical-unreachable; single-source; "
                 "no-location-inference"
             ),
+            "documentation_fallbacks": [
+                "https://haoming-luo.github.io/agentfem/get_started/",
+                "https://haoming-luo.github.io/agentfem/agentfem.json",
+            ],
+            "storage_policy": "Keep manager, environment, package and JIT caches on writable symlink-capable filesystems; object-storage workspaces may retain exported data. Probe capabilities, do not infer them from mount type alone.",
+            "shared_environment_policy": "Do not bypass system-Python protections or bulk-uninstall shared scientific packages. Removing a conflicting package alone does not prove restoration of existing applications.",
             "health_check": "agentfem doctor --json",
             "environment_managers": ["mamba", "micromamba", "conda"],
             "package_identity": "Check the environment Python, actual imported AgentFEM path and distribution metadata; matching version labels alone are insufficient.",

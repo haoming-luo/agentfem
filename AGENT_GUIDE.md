@@ -38,6 +38,15 @@ Matplotlib and Gmsh; reuse a working environment instead of rebuilding it.
 Use the user's chosen channel, or the documented mirror if the canonical
 source is unreachable. Keep the compiled numerical stack on one channel.
 
+When GitHub is unreachable, use the official documentation site at
+https://haoming-luo.github.io/agentfem/get_started/ and its agentfem.json manifest.
+Do not guess documentation paths. In cloud workspaces, check that the chosen
+manager/environment/cache filesystem is writable and supports symbolic links;
+object storage may be appropriate for exported data but not the runtime.
+Do not bypass a protected system Python to avoid installing a numerical
+environment. Preserve pre-existing applications and verify their dependencies
+before claiming that an accidental pip change has been fully undone.
+
 For a failed command, retain the actual exit code and inspect its cause. Correct
 permitted local issues autonomously and retry the changed plan; user intervention
 is for real permission, restart or private-account requirements. Keep an unknown

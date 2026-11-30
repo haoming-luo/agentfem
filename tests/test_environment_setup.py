@@ -406,3 +406,28 @@ def test_matching_version_cannot_hide_external_package_origin(environment, tmp_p
     assert error.value.code == 'AFM-SETUP-IDENTITY'
     assert run.report['status'] == 'failed'
     assert run.report['stages'][-1]['name'] == 'installed_identity'
+
+
+@pytest.mark.parametrize("error_number", [95, 30, 13])
+def test_unsupported_environment_storage_stops_before_package_transaction(environment, tmp_path, monkeypatch, error_number):
+    run, fake = make_run(environment, tmp_path)
+    def unsupported(*args, **kwargs):
+        raise OSError(error_number, "injected storage limitation")
+    monkeypatch.setattr(setup.Path, "symlink_to", unsupported)
+    with pytest.raises(setup.SetupError) as error:
+        run.execute()
+    assert error.value.code == "AFM-SETUP-FILESYSTEM"
+    assert not fake.commands
+    assert not run.report["environment_changed"]
+    assert run.report["current_stage"] == "environment_storage"
+    assert run.report["next_action"] == "choose_writable_symlink_capable_environment_storage"
+    assert not list(tmp_path.glob(".agentfem-storage-*"))
+
+
+def test_environment_storage_probe_preserves_requested_path_and_cleans_only_its_files(tmp_path):
+    marker = tmp_path / "important.txt"; marker.write_text("keep")
+    target = tmp_path / "not-created" / "envs" / "agentfem"
+    result = setup.check_environment_storage(target)
+    assert result == {"status": "passed", "checked_directory": str(tmp_path), "symbolic_links": True}
+    assert marker.read_text() == "keep"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["important.txt"]
