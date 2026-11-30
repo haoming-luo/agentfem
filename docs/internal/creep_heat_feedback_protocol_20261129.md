@@ -378,6 +378,7 @@ Use two ranks only for the explicit MPI rejection/unchanged distributed paths.
 Render the retained evidence with
 `python tools/plot_high_temperature_acceptance.py --study creep-heat --output docs/assets/creep_heat_feedback_051.png`.
 
-Next extensions require distinct physical gates: nonzero expansion and
-reversible thermoelastic power; temperature-dependent thermal properties;
-regional or MPI feedback. None is silently enabled by passing this gate.
+Nonzero expansion and reversible thermal work have a separate
+[verification protocol](thermo_creep_reversible_protocol_20261130.md).
+Temperature-dependent thermal properties and regional/MPI feedback remain
+separate extensions. None is silently enabled by passing this zero-expansion gate.

@@ -706,7 +706,9 @@ class ImplicitCreepStep:
 
             restore_trial()
             if not isinstance(self.incrementation, step_controls.AutomaticIncrementation):
-                self._fail(reporter, info, "fixed creep increment did not converge")
+                reason = info.rejection_reason or "global Newton did not converge"
+                self._fail(reporter, info,
+                           f"fixed creep increment did not converge; last rejection: {reason}")
                 return self.solution
             consecutive_cutbacks += 1
             proposed_size = self.incrementation.after_failure(

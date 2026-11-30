@@ -20,11 +20,13 @@ is 404.83211976983273 K. The case requires temperature-rise error below 1%.
 The development tests cross-check the integral with an independent ODE solver
 and refine time. Parameters demonstrate the numerical route, not a P92 fit.
 
-The current route is experimental, serial, small-strain 3D with one pure-creep
-material, constant thermal properties and zero thermal expansion. Add thermal
+This fixture uses zero thermal expansion. The route is experimental, serial,
+small-strain 3D with one pure-creep material and constant thermal properties. Add thermal
 supports through ordinary `model.fix(temperature, ...)`, or explicit
-`thermal_constraints` on the Step. Reversible thermoelastic heating and plastic
-hardening energy are separate contributions and are not silently included.
+`thermal_constraints` on the Step. For explicitly declared constant-stress heat
+capacity and nonzero expansion, see `examples/reversible_creep_heat`; that case
+keeps reversible thermal work separate from creep heating. Plastic hardening
+energy is not included.
 
 The same accepted increment owns both fields, material state and heat history.
 Use `step.save_checkpoint(...)` / `step.load_checkpoint(...)` for a serial

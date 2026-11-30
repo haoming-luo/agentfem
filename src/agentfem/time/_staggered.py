@@ -59,8 +59,13 @@ class StaggeredFieldIteration:
         relaxation,
         max_iterations,
         decoupled=False,
+        acceptance=None,
     ):
-        """Return unrelaxed residual history; never advance accepted time."""
+        """Return converged trial history; optional physics checks may require more iterations.
+
+        The caller still owns accepted state. ``acceptance`` is evaluated only
+        after field convergence and must return a Boolean on every rank.
+        """
         solves = tuple(solves)
         tolerances = dict(absolute_tolerances)
         declaration = (
@@ -70,6 +75,7 @@ class StaggeredFieldIteration:
             max_iterations,
             bool(decoupled),
             len(solves),
+            "absent" if acceptance is None else "callable" if callable(acceptance) else "invalid",
         )
         if any(item != declaration for item in self.comm.allgather(declaration)):
             raise ValueError("AFM-COUPLING-003: iteration policy differs across ranks.")
@@ -81,6 +87,7 @@ class StaggeredFieldIteration:
             or not all(isfinite(v) and v > 0 for v in (*tolerances.values(), rtol))
             or not isfinite(relaxation)
             or not 0 < relaxation <= 1
+            or (acceptance is not None and not callable(acceptance))
         ):
             raise ValueError(
                 "Finite positive field tolerances, integer iteration limit and 0 < relaxation <= 1 required."
@@ -102,7 +109,11 @@ class StaggeredFieldIteration:
                 converged = converged and absolute <= tolerances[name] + rtol * scale
             residuals.append(record)
             if decoupled or converged:
-                return residuals
+                if acceptance is None:
+                    return residuals
+                record["physical_accepted"] = self._acceptance(acceptance)
+                if record["physical_accepted"]:
+                    return residuals
             if iteration == max_iterations:
                 raise RuntimeError(
                     "AFM-COUPLING-001: outer iteration exhausted; window rejected."
@@ -112,3 +123,23 @@ class StaggeredFieldIteration:
                 field.x.array[:] = previous + relaxation * (field.x.array - previous)
                 field.x.scatter_forward()
         raise AssertionError("Validated positive iteration limit must return or fail.")
+
+    def _acceptance(self, callback):
+        """Coordinate a final physical check without one rank leaving alone."""
+        error = None
+        accepted = False
+        try:
+            accepted = callback()
+            if not isinstance(accepted, (bool, np.bool_)):
+                raise TypeError("Coupled acceptance must return a Boolean.")
+        except BaseException as exc:
+            error = exc
+        if self.comm.size == 1:
+            if error is not None:
+                raise error
+            return bool(accepted)
+        errors = self.comm.allgather(None if error is None else f"{type(error).__name__}: {error}")
+        if any(message is not None for message in errors):
+            message = next(message for message in errors if message is not None)
+            raise RuntimeError(f"AFM-COUPLING-004: physical acceptance failed on a rank: {message}") from error
+        return bool(self.comm.allreduce(bool(accepted), op=MPI.LAND))

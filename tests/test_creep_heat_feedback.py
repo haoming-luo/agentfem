@@ -16,7 +16,7 @@ def make_step(count=8, activation_energy=0., fraction=.9, nx=1, conduction=False
               model_units=None, alpha=0., temperature_value=400., plain_norton=False,
               registered_thermal=False,
               restrained=False, sign=1., comm=None, time_exponent=0., temperature_degree=1,
-              cell_type="hexahedron",
+              cell_type="hexahedron", heat_capacity=4.e4, creep_coefficient=1.e-3,
               **options):
     from dolfinx import mesh as dmesh
     from mpi4py import MPI
@@ -32,10 +32,10 @@ def make_step(count=8, activation_energy=0., fraction=.9, nx=1, conduction=False
     else:
         temperature.value.x.array[:] = temperature_value
     elastic = constitutive.thermoelastic(young=2.e11, poisson=.3, density=4000.,
-        thermal_expansion=alpha, conductivity=10., specific_heat=10., reference_temperature=400.)
+        thermal_expansion=alpha, conductivity=10., specific_heat=heat_capacity/4000., reference_temperature=400.)
     factory = constitutive.isotropic_power_law if plain_norton else constitutive.isotropic_arrhenius_power_law
     extra = {} if plain_norton else {"reference_temperature": 400., "activation_energy": activation_energy}
-    material = model.material(factory(elastic=elastic, coefficient=1.e-3,
+    material = model.material(factory(elastic=elastic, coefficient=creep_coefficient,
         reference_stress=1.e8, stress_exponent=3., time_exponent=time_exponent, **extra))
     for i, axis in enumerate(("x", "y", "z")):
         model.fix(u, on=mesh.face(domain, axis=axis, value=0., tag=i+1), component=i, value=0.)

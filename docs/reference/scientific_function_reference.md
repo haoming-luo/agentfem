@@ -1800,7 +1800,7 @@ A declared creep_strain_error_tolerance may reject an otherwise converged increm
 | elastic and creep parameters | E, nu, density, A, n, optional time exponent and reference scales | one declared consistent stress-time system | Use isotropic_power_law with constants or elastic=... to share E(T), nu(T), alpha(T), density and the creep flow in one material record. |
 | physical duration and increment controls | positive duration plus fixed or automatic incrementation | time | Normalized increment sizes map to physical time; amplitudes are evaluated in physical time. A procedure-specific endpoint creep-rate tolerance may control integration accuracy. |
 | temperature | positive scalar, scalar finite-element field, or physical-time FieldHistory | absolute temperature in kelvin | Required for an Arrhenius material, sampled at attempted physical time, and evaluated at the same quadrature identity as creep state. With explicit heat_fraction, a scalar temperature UnknownField is solved by the bounded experimental feedback route. |
-| heat_fraction | optional finite scalar in [0,1] | dimensionless | Explicitly converts endpoint creep work into heat. Experimental serial homogeneous Cartesian 3D only, units.si(), constant thermoelastic properties and zero expansion. Ordinary temperature supports, optional thermal_constraints and coupling_options use the same accepted increment and joint serial restart. |
+| heat_fraction | optional finite scalar in [0,1] | dimensionless | Converts endpoint creep work into heat. Experimental serial homogeneous Cartesian 3D, units.si() and constant thermoelastic properties. Nonzero expansion requires coupling_options={'heat_capacity_basis': 'constant_stress'}; its signed reversible heat is separate and is not multiplied by heat_fraction. Temperature supports and joint serial restart use the same accepted increment. |
 
 #### Outputs
 
@@ -1842,7 +1842,7 @@ A declared creep_strain_error_tolerance may reject an otherwise converged increm
 - External component or code-standard validation remains required before application-specific qualification.
 - The separate isotropic_sinh consumer has serial implicit-update, held-stress and restart checks; its rate parameters are temperature independent. This power-law card does not establish MPI or regional Sinh composition.
 - CreepPlasticityMaterial has a separate experimental serial homogeneous-material 3D contract. Do not infer its MPI, regional, contact or temperature-dependent plastic capability from this power-law card.
-- Solved creep heating is experimental: serial homogeneous Cartesian 3D, pure power-law creep, SI units, constant thermoelastic properties, zero thermal expansion and constant thermal boundaries. It excludes reversible heating and plastic hardening energy; portable/MPI checkpoints are not supported for this combination.
+- Solved creep heating is experimental: serial homogeneous Cartesian 3D, pure power-law creep, SI units, constant thermoelastic properties and constant thermal boundaries. Nonzero expansion explicitly selects constant-stress heat capacity and requires positive converted constant-strain capacity. Plastic hardening energy, regional/MPI feedback and portable checkpoints are not supported for this combination.
 
 ### Minimal example
 

@@ -1,5 +1,5 @@
 {
-  "status": "targeted_installed_passed_broad_regression_pending",
+  "status": "installed_checks_complete_checkout_test_failures_resolved_separately",
   "release": false,
   "packaging_version": "0.5.0",
   "scope": "unreleased 0.5.1 source candidate, macOS arm64 Python 3.11",
@@ -26,6 +26,18 @@
   },
   "subsequent_source_changes_not_in_wheel": ["dimensionless solver-history and J2 coordinate labels"],
   "first_broad_collection": "49 test-tool import errors; retained separately; repo root added for tools/examples, not src/agentfem",
-  "source_only_modules_deferred": ["tests/test_promotion_gate.py", "tests/test_zhang_2021_periodic_composite.py"],
+  "broad_regression": {
+    "passed": 8073, "failed": 3, "skipped": 247, "seconds": 1895.40,
+    "record": "evidence/creep/2026-11-30-coaxial-native-broad.xml",
+    "failures": "CI scope test paths assumed repository cwd; numerical tests did not fail",
+    "resolution": "source-root-relative paths; all 64 module tests passed outside checkout",
+    "resolution_record": "evidence/creep/2026-11-30-ci-scope-location.xml"
+  },
+  "source_only_modules": {
+    "modules": ["tests/test_promotion_gate.py", "tests/test_zhang_2021_periodic_composite.py"],
+    "passed": 47, "skipped": 1,
+    "skip": "Zhang Table 5 promotion still lacks complete formulation/convergence evidence",
+    "record": "evidence/creep/2026-11-30-source-context-gates.xml"
+  },
   "performance_record": "evidence/creep/2026-11-30-coaxial-performance.json"
 }

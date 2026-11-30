@@ -41,3 +41,9 @@ currently covers the serial unified XDMF writer. Distributed DOLFINx and
 composite-tetrahedral writers are separate routes; this evidence does not claim
 that they publish these new declarations. Explicit labels take precedence over
 the Study basis, and legacy unlabeled arrays retain their previous behavior.
+
+The same field-label checks pass in the isolated native installed candidate's
+102-test selection. The ordinary tabulated-J2 project also passes installed
+check/run/verify without a project-owned writer. Candidate identity is in
+`evidence/creep/2026-11-30-coaxial-native-candidate.json`; later source edits
+are not covered by that frozen candidate.

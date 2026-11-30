@@ -162,8 +162,13 @@ rerun. No numerical implementation or timing gate changed for that correction.
 The refreshed targeted gate has 187 passes; the final local contract gate has
 41 passes including rotation covariance and extension dispatch. The broader
 impact gate has 151 passes, including rotating-load independent references,
-manufactured fields, elastic follow-up and activation. Installed checks remain
-before this batch closes. Historical prototype
+manufactured fields, elastic follow-up and activation. The frozen native
+installed target gate passes 102 tests. Its broad run records 8,073 passes,
+247 conditional skips and three source-checkout path assumptions in the CI
+scope tests; the corrected 64-test module passes separately outside the
+checkout. Preserve the original broad result rather than relabelling it as
+all-green. Candidate hashes and import paths are recorded in
+`evidence/creep/2026-11-30-coaxial-native-candidate.json`. Historical prototype
 tools now reject current-source use so they cannot accidentally compare the
 new algorithm against itself; their original pre-optimization wheel remains
 the appropriate environment. Current tests explicitly retain the tensor path.

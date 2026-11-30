@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="2" time="8.249" timestamp="2026-11-30T20:57:06.307143+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_creep_heat_reversible_diffusion" name="test_independent_diffusion_reference_refines_and_cross_checks" file="tests/test_creep_heat_reversible_diffusion.py" line="53" time="0.098"><properties><property name="reference_spatial_changes_100_200_400" value="[2.2063211514478098e-05, 5.515711370662757e-06]" /></properties></testcase><testcase classname="tests.test_creep_heat_reversible_diffusion" name="test_spatial_thermoelastic_first_screen" file="tests/test_creep_heat_reversible_diffusion.py" line="109" time="7.855"><failure message="RuntimeError: implicit_creep: fixed creep increment did not converge.">tests/test_creep_heat_reversible_diffusion.py:111: in test_spatial_thermoelastic_first_screen
+    measured, step = sample_fem(8,128)
+                     ^^^^^^^^^^^^^^^^^
+tests/test_creep_heat_reversible_diffusion.py:102: in sample_fem
+    step.solve(until=float(time))
+src/agentfem/mechanics/creep.py:460: in solve
+    return self._solve_path(until=until)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/agentfem/mechanics/creep.py:709: in _solve_path
+    self._fail(reporter, info, "fixed creep increment did not converge")
+src/agentfem/mechanics/creep.py:2164: in _fail
+    raise RuntimeError(f"{self.name}: {message}.")
+E   RuntimeError: implicit_creep: fixed creep increment did not converge.</failure></testcase></testsuite></testsuites>

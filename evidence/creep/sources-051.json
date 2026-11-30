@@ -5,6 +5,22 @@
   "evidence_guide": "docs/reference/high_temperature_evidence.md",
   "sources": [
     {
+      "id": "METHOD-REVERSIBLE-CREEP-HEAT",
+      "title": "COMSOL 6.3 heat transfer in solids: constant-stress capacity and reversible stress-rate source",
+      "url": "https://doc.comsol.com/6.3/doc/com.comsol.help.heat/heat_ug_theory.07.007.html",
+      "related_url": "https://doc.comsol.com/6.4/doc/com.comsol.help.mems/mems_ug_sme.08.7.html",
+      "accessed": "2026-11-30",
+      "status": "official equations read; heat-theory HTML cached locally; independent ODE reference checks passed, no solver-extension acceptance yet",
+      "local_page_cache": "outputs/high-temperature-source-cache-20261130/comsol-constant-stress-capacity.html (workspace-local, outside repository)",
+      "page_sha256": "a2b8be3525ec41d57acf4c040e66966206504d8c52a5f3d4a693951da1711624",
+      "size_bytes": 8906,
+      "repository_raw_files": false,
+      "redistribution_permission": "not established; cached original not redistributed",
+      "reference_kind": "formulation reference, not executed COMSOL comparison",
+      "protocol": "docs/internal/thermo_creep_reversible_protocol_20261130.md",
+      "tests": ["tests/test_creep_heat_reversible_reference.py"]
+    },
+    {
       "id": "HT-14",
       "title": "MOOSE isotropic plasticity radial return and Abaqus isotropic table convention",
       "url": "https://mooseframework.inl.gov/moose/source/materials/IsotropicPlasticityStressUpdate.html",

@@ -430,6 +430,25 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_p1_platform.py",
         "tests/test_creep_prescribed_trial.py",
         "tests/test_p92_sinh_screen.py",
+        "tests/test_creep_heat_feedback.py",
+        "tests/test_creep_heat_reversible_recovery.py",
+    ),
+    "src/agentfem/mechanics/_creep_heat.py": (
+        "tests/test_creep_heat_feedback.py",
+        "tests/test_creep_heat_example.py",
+        "tests/test_creep_heat_reversible.py",
+        "tests/test_creep_heat_reversible_reference.py",
+        "tests/test_creep_heat_reversible_arrhenius.py",
+        "tests/test_creep_heat_reversible_recovery.py",
+        "tests/test_creep_heat_reversible_spatial.py",
+        "tests/test_creep_heat_reversible_diffusion.py",
+    ),
+    "src/agentfem/time/_staggered.py": (
+        "tests/test_staggered_field_iteration.py",
+        "tests/test_thermoelastic_procedure.py",
+        "tests/test_creep_heat_feedback.py",
+        "tests/test_creep_heat_reversible_recovery.py",
+        "tests/test_creep_heat_reversible_diffusion.py",
     ),
     "src/agentfem/mechanics/viscoelasticity.py": (
         "tests/test_rate_material_checkpoint_clock.py",
@@ -545,6 +564,10 @@ _CORE_SOURCE_TEST_MAP = {
     "src/agentfem/_architecture_contract.py": ("tests/test_architecture_contract.py",),
 }
 _CORE_SOURCE_MPI_TEST_MAP = {
+    "src/agentfem/time/_staggered.py": (
+        "tests/test_staggered_field_iteration.py",
+        "tests/test_thermoelastic_procedure.py",
+    ),
     "src/agentfem/_prescribed_fields.py": ("tests/test_prescribed_material_fields.py",),
     "src/agentfem/results/material_observations.py": ("tests/test_prescribed_material_fields.py",),
     "src/agentfem/results/postprocessing.py": ("tests/test_engineering_postprocessing.py",),

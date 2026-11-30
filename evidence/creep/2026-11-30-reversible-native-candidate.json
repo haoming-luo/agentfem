@@ -1,0 +1,49 @@
+{
+  "status": "targeted_installed_and_ordinary_project_passed",
+  "release": false,
+  "packaging_version": "0.5.0",
+  "scope": "unreleased 0.5.1 source candidate, macOS arm64 Python 3.11",
+  "base_commit": "07b139e3",
+  "wheel_sha256": "0b2b4e2a1be0557729eddefab33474613a30ec70e4e8cd81c2844124681a9029",
+  "local_installation": "/private/tmp/agentfem-051-reversible-4t9Epf/installed",
+  "daily_environment_changed": false,
+  "native_imports_verified": ["_hex_native", "_body_pipeline", "_q1_native"],
+  "matching_source_and_installed_sha256": {
+    "mechanics/_creep_heat.py": "7e7a3b57abdafb8a6488c42f23c8373024e6bb6c86a311ff66b3f5154f66d0c9",
+    "mechanics/creep.py": "2b9d486c68d7f79ed8e3fff50b09acb813ab38de361d527b26dd93d4e2881228",
+    "time/_staggered.py": "791ad8f867f973ab9ab84c2f3f733037cae61d97bc6ff2f94db7bd00be087f08"
+  },
+  "source_impact": {
+    "passed": 85, "skipped": 1,
+    "record": "evidence/creep/2026-11-30-physical-acceptance-recovery.xml",
+    "scope": "prior heat feedback, reversible rollback, thermoelastic Procedure and shared iteration"
+  },
+  "source_two_rank_checks": {
+    "shared_iteration_and_thermoelastic_procedure": "29 passed per rank",
+    "unsupported_creep_heat_mpi_rejection": "1 passed per rank",
+    "distributed_creep_heat_admitted": false
+  },
+  "source_identity_and_physical_rejection": {
+    "passed": 3,
+    "record": "evidence/creep/2026-11-30-reversible-identity-acceptance-fixed.xml",
+    "first_failure_retained": "evidence/creep/2026-11-30-reversible-identity-acceptance.xml"
+  },
+  "installed_impact": {
+    "passed": 32, "seconds": 179.59,
+    "record": "evidence/creep/2026-11-30-reversible-installed.xml"
+  },
+  "installed_examples_and_visualization": {
+    "passed": 2, "seconds": 32.65,
+    "record": "evidence/creep/2026-11-30-heat-examples-installed.xml"
+  },
+  "ordinary_project": {
+    "template": "examples/reversible_creep_heat",
+    "check": "passed", "run": "completed_exit_0", "verify": "verified",
+    "local_result": "/private/tmp/agentfem-051-reversible-4t9Epf/project/outputs/001-installed/result.json",
+    "seal": "sha256:92b578f2c2696b24df4e66c017a6418408614d4a3abc6dedeb9c846286723050"
+  },
+  "subsequent_changes_not_in_wheel": [
+    "scientific-reference card documentation for nonzero thermal expansion"
+  ],
+  "full_source_regression": "pending"
+}

@@ -36,6 +36,7 @@ Historical batch evidence remains in the
 | Variable-load primary creep | Published uniaxial/biaxial time-hardening material-point equations, subdivisions and time-unit conversion | [Protocol](internal/variable_load_creep_protocol_20261129.md) |
 | Delayed creep activation | Physical-clock-preserving activation, scalar/batch/joint updates, adaptive accuracy and restart; ordinary installed gate | [Activation protocol](internal/creep_activation_protocol_20261130.md) |
 | Creep dissipation heat feedback | Serial homogeneous small-strain 3D, constant thermal properties, zero expansion; independent insulated/conducting/relaxation references and joint recovery | [Heat-feedback acceptance](internal/creep_heat_feedback_protocol_20261129.md) |
+| Reversible thermal work with creep | Bounded nonzero expansion: entropy cycle, relaxation, Arrhenius feedback and nonlinear diffusion; installed example, output and recovery checks | [Reversible-heat protocol](internal/thermo_creep_reversible_protocol_20261130.md) |
 | Generic visualization | Installed scalar/vector/tensor/arbitrary-history reading; real aerogel and composite results | [Installed recheck](internal/installed_viewer_recheck_20261129.md) |
 | Accepted state and recovery | Failed trials, cancellation, checkpoint reads and late energy publication; joint thermoelastic and distributed-creep acceptance | [Creep transaction](internal/creep_acceptance_transaction_20261129.md), [joint review](internal/thermal_commit_review_20261130.md) |
 
@@ -98,8 +99,10 @@ calculation workflow, not a calibrated component lifetime.
    installed example also passes. The final installed gate has 73 passes and
    one MPI-conditional skip; separate two-rank checks pass. The bounded Gate B
    is closed, with independent references, actual cutback and joint restart.
-   This does not admit plastic hardening, nonzero thermal expansion, regional
-   materials or MPI feedback.
+   Its original gate does not admit plastic hardening, regional materials or
+   MPI feedback. Nonzero expansion now has a distinct constant-stress-capacity
+   gate with independent entropy, nonlinear diffusion and Arrhenius checks;
+   installed closure is tracked separately below.
    [Admission protocol](internal/creep_heat_feedback_protocol_20261129.md).
 2. **Exact commercial-model compatibility.** HT-05 needs the published unified
    viscoplastic/softening/recovery equations; HT-06 still needs its original
@@ -172,10 +175,27 @@ changed coefficients require an explicit refresh policy and convergence evidence
   scalar reduction now passes the alternating whole-solve timing gate:
   10.327046 to 7.196715 seconds, a 30.31% median reduction, with unchanged
   stress/state/tangent/energy gates. It has 187 targeted and 151 broader impact
-  passes; installed acceptance is underway. Chaboche retains the full tensor
+  passes; the native installed targeted gate adds 102 passes, including this
+  path, tabulated J2, heat-to-life and field labels. Chaboche retains the full tensor
   path. This is not a new composite-contact speed claim. See the
   [execution screen](internal/material_execution_screen_20261130.md).
 - Standard serial output now carries explicit arbitrary-history and
   axisymmetric component names into visualization without modifying arrays.
-  The shared source gate has 71 passes; installed checks remain underway.
+  The shared source gate has 71 passes and its installed selection passes.
   [Component protocol](internal/field_component_contract_20261130.md).
+- The frozen native candidate's broad installed run has 8,073 passes, 247
+  conditional skips and three checkout-path test failures. The three tests
+  assumed the current directory was the repository; they now locate their
+  source explicitly, and the complete 64-test module passes outside the
+  checkout. The original broad failure report is retained. This candidate
+  predates the subsequent dimensionless-history and reversible-heat edits.
+- Reversible thermal work passes uniform entropy/ODE, Arrhenius, failure
+  recovery and independent spatial/time refinement gates. Finest spatial
+  temperature error is 0.00251%, cell-average stress error 0.0711%; both are
+  below 1%. An ordinary isolated installed project passes check/run/verify;
+  the installed impact gate passes 32 tests plus two example/output checks.
+  Broad source regression remains the engineering closure gate. The shared staggered
+  iterator now continues until physical residual acceptance, within its
+  unchanged iteration budget. Two-rank checks cover coordinated rejection,
+  not distributed creep-heat admission.
+  [Frozen reversible-heat protocol](internal/thermo_creep_reversible_protocol_20261130.md).

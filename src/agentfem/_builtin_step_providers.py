@@ -1261,7 +1261,8 @@ def _implicit_creep_boundary_rejection(model, request: StepRequest) -> str | Non
         )):
             return "Creep heat currently requires one homogeneous material."
         rejection = heat_scope_rejection(materials[0], request.target.space.mesh,
-                                         model.unit_system, request.options.get("temperature"))
+                                         model.unit_system, request.options.get("temperature"),
+                                         request.options.get("coupling_options"))
         if rejection:
             return rejection
     if any(isinstance(item, CreepPlasticityMaterial) for item in materials):
