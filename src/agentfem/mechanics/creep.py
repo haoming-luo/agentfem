@@ -993,6 +993,9 @@ class ImplicitCreepStep:
                     raise_on_failure=False,
                 )
                 if not linear_info.converged:
+                    # A failed factorization cannot serve the next cutback.
+                    self._mechanical_ksp.destroy()
+                    self._mechanical_ksp = None
                     return NewtonCorrection(
                         False,
                         step_length=0.0,
