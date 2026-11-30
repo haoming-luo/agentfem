@@ -300,9 +300,11 @@ class SetupRun:
 
     def command(self, *arguments):
         request = self.plan["request"]
-        options = ["--no-rc"] if Path(request["manager"]).name in ("mamba", "micromamba") else []
+        options = ["--no-rc", "--json=false"] if Path(request["manager"]).name in ("mamba", "micromamba") else []
         # Global flags precede run: otherwise micromamba can pass them through
         # as the executable instead of interpreting them as manager options.
+        # Mamba 2.x also scans child --json flags; explicit manager JSON=false
+        # preserves the child flag without appending manager log_history JSON.
         return [request["manager"], *options, "run", "--prefix", request["prefix"], *arguments]
 
     def require_evidence(self, condition, code, message):

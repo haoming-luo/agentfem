@@ -137,7 +137,7 @@ def test_create_to_first_solve_records_each_stage_and_does_not_need_activation(e
     assert report["status"] == "completed" and report["first_solve_verified"]
     assert report["environment_changed"]
     assert "--dry-run" in fake.commands[0] and "--yes" in fake.commands[1]
-    assert all([arg for arg in cmd if arg != '--no-rc'][1:4] ==
+    assert all([arg for arg in cmd if arg not in ('--no-rc', '--json=false')][1:4] ==
                ["run", "--prefix", run.plan["request"]["prefix"]] for cmd in fake.commands[2:])
     names = [r["name"] for r in report["stages"]]
     assert names[-4:] == ["project_create", "project_check", "first_solve", "result_verify"]
@@ -349,8 +349,10 @@ def test_micromamba_is_supported_without_config_environment_conflicts(environmen
     before = dict(setup.os.environ)
     plan = setup.make_plan(args)
     assert '--no-rc' in plan['package_command']
-    cmd = setup.SetupRun(plan,base,json_output=True).command('python','--version')
+    cmd = setup.SetupRun(plan,base,json_output=True).command('agentfem','doctor','--json')
     assert cmd.index('--no-rc') < cmd.index('run')
+    assert cmd.index('--json=false') < cmd.index('run')
+    assert cmd[-1] == '--json'  # The child still receives its own JSON flag.
     env = setup.clean_environment(manager=plan['request']['manager'])
     assert not {'CONDARC','MAMBARC','MAMBA_JSON','PYTHONUSERBASE'} & env.keys()
     assert env['PYTHONNOUSERSITE'] == '1' and env['HTTPS_PROXY'] == before['HTTPS_PROXY']

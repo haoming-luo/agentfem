@@ -90,11 +90,13 @@ env -u CONDARC -u MAMBARC -u MAMBA_JSON micromamba create -p "$HOME/agentfem-env
   -c https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge \
   python=3.11 fenics-dolfinx=0.11 c-compiler cxx-compiler \
   scipy matplotlib-base gmsh python-gmsh agentfem
-env -u CONDARC -u MAMBARC -u MAMBA_JSON micromamba --no-rc run -p "$HOME/agentfem-env" agentfem doctor --json
+env -u CONDARC -u MAMBARC -u MAMBA_JSON micromamba --no-rc --json=false run -p "$HOME/agentfem-env" agentfem doctor --json
 ```
 
 Use the installed manager's absolute path when it is not on PATH. `run --prefix`
 does not need shell activation and works across separate agent tool calls.
+The manager-level `--json=false` leaves the child's `--json` intact and prevents
+Mamba 2.x from appending its own log record to the health-check result.
 For an old Conda classic solver, prefer a working fast manager or the official
 Miniforge bootstrap rather than adding a second solver into the user's base.
 Linux cloud accounts may already be root; install only into a separate prefix.
