@@ -370,10 +370,16 @@ jobs:
           bad = root / 'bad-condarc'; bad.write_text('broken: [')
           env = dict(os.environ, MAMBA_ROOT_PREFIX=str(root / 'manager-root'),
                      CONDARC=str(bad), MAMBARC=str(bad))
-          subprocess.run([sys.executable, 'packaging/runtime/setup_environment.py',
-              '--manager', str(binary), '--prefix', os.environ['CONDA_PREFIX'],
-              '--apply', '--no-protect-workspace', '--json', '--state-root', str(root / 'state')],
-              env=env, check=True, timeout=180)
+          try:
+              subprocess.run([sys.executable, 'packaging/runtime/setup_environment.py',
+                  '--manager', str(binary), '--prefix', os.environ['CONDA_PREFIX'],
+                  '--apply', '--no-protect-workspace', '--json', '--state-root', str(root / 'state')],
+                  env=env, check=True, timeout=180)
+          finally:
+              for log in sorted((root / 'state').rglob('*.log*')):
+                  print(f'::group::{log.name}', flush=True)
+                  print(log.read_text(errors='replace'), flush=True)
+                  print('::endgroup::', flush=True)
           PY
 
       - name: Check collective CLI templates before the long regression
