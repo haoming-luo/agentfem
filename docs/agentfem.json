@@ -17,7 +17,7 @@
     "tested_python": "3.11",
     "tested_dolfinx": "0.11",
     "recommended": "mamba create -n agentfem-env --override-channels -c conda-forge python=3.11 fenics-dolfinx=0.11 c-compiler cxx-compiler scipy matplotlib-base gmsh python-gmsh agentfem",
-    "mainland_china": "env -u CONDARC -u MAMBARC mamba create -n agentfem-env --no-rc --override-channels -c https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge python=3.11 fenics-dolfinx=0.11 c-compiler cxx-compiler scipy matplotlib-base gmsh python-gmsh agentfem",
+    "mainland_china": "env -u CONDARC -u MAMBARC -u MAMBA_JSON mamba create -n agentfem-env --no-rc --override-channels -c https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge python=3.11 fenics-dolfinx=0.11 c-compiler cxx-compiler scipy matplotlib-base gmsh python-gmsh agentfem",
     "mirror_triggers": [
       "Use the mirror channel",
       "\u8d70\u955c\u50cf\u901a\u9053"
@@ -35,6 +35,8 @@
       "micromamba",
       "conda"
     ],
+    "manager_compatibility": "Mamba 2.x and Micromamba use native flags; Mamba 1.x uses the Conda-style CLI without --no-rc/--json=false. The source helper probes the installed version without upgrading it.",
+    "noninteractive_execution": "Use the helper's execution_prefix or the selected manager run --prefix; activation in a previous tool shell is not persistent. Native Mamba/Micromamba run needs manager --json=false before run to preserve child --json output.",
     "package_identity": "Check the environment Python, actual imported AgentFEM path and distribution metadata; matching version labels alone are insufficient.",
     "pypi_bridge": "Only in a verified compatible FEniCSx environment: install AgentFEM with --no-deps; do not replace compiled numerical dependencies or force past shared-site shadowing.",
     "version_selection": "Query the selected channel; distinguish publication from mirror synchronization, preserve explicit version requests and never silently add another compiled channel.",
@@ -125,6 +127,7 @@
           "doctor",
           "workspace_protection_on_wsl"
         ],
+        "identity": "The doctor process must report the selected interpreter and imported package/distribution, matching runtime version and compatible MPI launcher; solver_ready alone is insufficient.",
         "summary": [
           "installed_version",
           "environment",

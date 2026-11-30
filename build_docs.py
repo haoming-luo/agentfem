@@ -39,7 +39,7 @@ CONDAFORGE_INSTALL = (
     "scipy matplotlib-base gmsh python-gmsh agentfem"
 )
 TUNA_INSTALL = (
-    "env -u CONDARC -u MAMBARC mamba create -n agentfem-env --no-rc --override-channels "
+    "env -u CONDARC -u MAMBARC -u MAMBA_JSON mamba create -n agentfem-env --no-rc --override-channels "
     "-c https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge "
     f"python={TESTED_PYTHON} fenics-dolfinx={TESTED_DOLFINX} c-compiler cxx-compiler "
     "scipy matplotlib-base gmsh python-gmsh agentfem"
@@ -96,6 +96,7 @@ def onboarding_contract() -> dict[str, object]:
         "never_record": ["passwords", "tokens"],
         "completion": {
             "checks": ["installed_identity", "doctor", "workspace_protection_on_wsl"],
+            "identity": "The doctor process must report the selected interpreter and imported package/distribution, matching runtime version and compatible MPI launcher; solver_ready alone is insufficient.",
             "summary": ["installed_version", "environment", "readiness"],
             "not_sufficient": ["download_finished", "platform_ready", "import_success"],
             "stop_after_readiness": True,
@@ -528,6 +529,8 @@ def render_agent_manifest() -> str:
             "shared_environment_policy": "Do not bypass system-Python protections or bulk-uninstall shared scientific packages. Removing a conflicting package alone does not prove restoration of existing applications.",
             "health_check": "agentfem doctor --json",
             "environment_managers": ["mamba", "micromamba", "conda"],
+            "manager_compatibility": "Mamba 2.x and Micromamba use native flags; Mamba 1.x uses the Conda-style CLI without --no-rc/--json=false. The source helper probes the installed version without upgrading it.",
+            "noninteractive_execution": "Use the helper's execution_prefix or the selected manager run --prefix; activation in a previous tool shell is not persistent. Native Mamba/Micromamba run needs manager --json=false before run to preserve child --json output.",
             "package_identity": "Check the environment Python, actual imported AgentFEM path and distribution metadata; matching version labels alone are insufficient.",
             "pypi_bridge": "Only in a verified compatible FEniCSx environment: install AgentFEM with --no-deps; do not replace compiled numerical dependencies or force past shared-site shadowing.",
             "version_selection": "Query the selected channel; distinguish publication from mirror synchronization, preserve explicit version requests and never silently add another compiled channel.",

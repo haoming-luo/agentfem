@@ -36,13 +36,20 @@ not infer the route from IP or VPN location. The command below is temporary: it
 does not rewrite `.condarc` or affect other environments.
 
 ```bash
-mamba create -n agentfem-env --no-rc --override-channels \
+env -u CONDARC -u MAMBARC -u MAMBA_JSON mamba create -n agentfem-env --no-rc --override-channels \
   -c https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge \
   python=3.11 fenics-dolfinx=0.11 c-compiler cxx-compiler \
   scipy matplotlib-base gmsh python-gmsh agentfem
 mamba activate agentfem-env
 agentfem doctor
 ```
+
+The `--no-rc` commands target Mamba 2.x/Micromamba. With Mamba 1.x, use
+the Conda equivalent in the installation guide; a working base need not be
+upgraded. For separate agent tool calls, use the selected manager's
+`run --prefix` command instead of relying on activation from an earlier shell.
+For native Mamba/Micromamba JSON commands, see the isolated execution prefix in
+[INSTALL.md](https://github.com/haoming-luo/agentfem/blob/main/INSTALL.md).
 
 The full [`INSTALL.md`](https://github.com/haoming-luo/agentfem/blob/main/INSTALL.md)
 also covers package search, release-cache refresh, PyPI fallback, and Windows.

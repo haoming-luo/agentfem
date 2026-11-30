@@ -45,6 +45,10 @@ def test_documentation_machine_entrypoints_are_current():
     assert installation["mirror_triggers"] == ["Use the mirror channel", "走镜像通道"]
     assert "no-location-inference" in installation["mirror_policy"]
     assert installation["health_check"] == "agentfem doctor --json"
+    assert "MAMBA_JSON" in installation["mainland_china"]
+    assert "Mamba 1.x" in installation["manager_compatibility"]
+    assert "--json=false" in installation["noninteractive_execution"]
+    assert "interpreter" in installation["onboarding"]["completion"]["identity"]
 
 
 def test_installation_onboarding_has_platform_routes_and_bounded_handoffs():

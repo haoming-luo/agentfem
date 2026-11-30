@@ -73,8 +73,11 @@ def capability_record(record: Mapping[str, object], topic: str | None = None) ->
         return dict(record)
     result = {key: record[key] for key in ("schema", "schema_version", "agentfem_version")}
     result["scope"] = {"topic": selected, "complete": False}
-    if record.get("unavailable_sections"):
-        result["unavailable_sections"] = record["unavailable_sections"]
+    sections = _CAPABILITY_SECTIONS.get(selected, _CAPABILITY_SECTIONS["materials"])
+    unavailable = {key: value for key, value in record.get("unavailable_sections", {}).items()
+                   if key in sections}
+    if unavailable:
+        result["unavailable_sections"] = unavailable
     if selected in _CAPABILITY_SECTIONS:
         result.update({key: record[key] for key in _CAPABILITY_SECTIONS[selected]})
     else:
@@ -114,6 +117,13 @@ def format_capabilities(record: Mapping[str, object], topic: str | None = None) 
     """Return a progressive human view of the full capability record."""
 
     selected = _capability_topic(record, topic)
+    unavailable = record.get("unavailable_sections", {})
+    if selected is not None:
+        sections = _CAPABILITY_SECTIONS.get(selected, _CAPABILITY_SECTIONS["materials"])
+        if any(name in unavailable for name in sections):
+            return (f"{_CAPABILITY_TOPICS.get(selected, selected)}\n"
+                    "  Not checked: the numerical runtime could not be loaded.\n"
+                    "  Prepare the environment using INSTALL.md, then run agentfem doctor.")
     materials = tuple(record.get("constitutive", ()))
     providers = tuple(record.get("step_providers", ()))
     mesh_cells = tuple(record.get("mesh_cells", ()))
@@ -131,15 +141,18 @@ def format_capabilities(record: Mapping[str, object], topic: str | None = None) 
         packages = runtime.get("packages", {}) if isinstance(runtime, Mapping) else {}
         extensions = record.get("extensions", {})
         installed = extensions.get("installed", ()) if isinstance(extensions, Mapping) else ()
-        return "\n".join(
+        summary = "\n".join(
             (
                 f"AgentFEM {record.get('agentfem_version', '')} capabilities",
                 f"  workflow    {len(record.get('templates', ()))} project templates · "
                 f"{len(record.get('commands', ()))} CLI commands",
-                f"  materials   {len(materials)} declared capabilities · {stable} beyond experimental maturity",
-                f"  meshes      {sum(bool(item.get('solver_ready')) for item in mesh_cells)} verified · "
-                f"{sum(item.get('import_maturity') == 'conditional' for item in mesh_cells)} conditional cell routes",
-                f"  procedures  {len(providers)} finite-element step providers",
+                ("  materials   not checked (runtime unavailable)" if "constitutive" in unavailable else
+                 f"  materials   {len(materials)} declared capabilities · {stable} beyond experimental maturity"),
+                ("  meshes      not checked (runtime unavailable)" if "mesh_cells" in unavailable else
+                 f"  meshes      {sum(bool(item.get('solver_ready')) for item in mesh_cells)} verified · "
+                 f"{sum(item.get('import_maturity') == 'conditional' for item in mesh_cells)} conditional cell routes"),
+                ("  procedures  not checked (runtime unavailable)" if "step_providers" in unavailable else
+                 f"  procedures  {len(providers)} finite-element step providers"),
                 f"  runtime     DOLFINx {packages.get('fenics-dolfinx') or 'not found'} · "
                 f"PETSc {packages.get('petsc4py') or 'not found'}",
                 f"  extensions  {len(installed)} installed",
@@ -150,6 +163,11 @@ def format_capabilities(record: Mapping[str, object], topic: str | None = None) 
                 "Full machine record: agentfem capabilities --json",
             )
         )
+
+        if unavailable:
+            summary += ("\n  Numerical sections not checked: " + ", ".join(unavailable) +
+                        ". Prepare the runtime using INSTALL.md, then run doctor.")
+        return summary
 
     if selected in _CAPABILITY_TOPICS:
         if selected == "materials":

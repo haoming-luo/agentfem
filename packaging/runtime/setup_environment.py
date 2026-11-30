@@ -124,9 +124,34 @@ def clean_environment(*, manager=None):
     return env
 
 
-def probe_json(command):
+def manager_run_options(manager):
+    """Select the existing CLI dialect without upgrading or replacing it.
+
+    Mamba 1.x delegates run/info to Conda's argparse interface. Mamba 2.x
+    shares Micromamba's native CLI and needs explicit manager JSON isolation.
+    """
+    name = Path(manager).name
+    if name == "conda":
+        return []
+    if name == "mamba":
+        try:
+            result = subprocess.run([str(manager), "--version"], capture_output=True,
+                text=True, env=clean_environment(manager=manager), timeout=30, check=True)
+            match = re.search(r"(?im)^\s*(?:mamba\s+(?:version\s+)?)?(\d+)\.\d+", result.stdout)
+            if match is None:
+                raise ValueError("Unrecognised Mamba version output")
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            raise SetupError("AFM-SETUP-MANAGER-VERSION",
+                "Could not identify the selected Mamba CLI version; no environment was changed. "
+                "Inspect --version or explicitly select another existing manager.") from exc
+        if int(match[1]) < 2:
+            return []
+    return ["--no-rc", "--json=false"]
+
+
+def probe_json(command, *, manager_options=()):
     try:
-        if Path(command[0]).name in ("mamba", "micromamba") and "--no-rc" not in command:
+        if "--no-rc" in manager_options and "--no-rc" not in command:
             command = [command[0], "--no-rc", *command[1:]]
         response = subprocess.run(command, capture_output=True, text=True,
                                   env=clean_environment(manager=command[0]), timeout=30, check=True)
@@ -167,19 +192,23 @@ def run_logged(command, *, timeout, **kwargs):
         raise
 
 
+def is_wsl():
+    return "microsoft" in platform.release().lower() or bool(os.environ.get("WSL_INTEROP"))
+
+
 def make_plan(args):
     if platform.system() != "Linux":
         raise SetupError("AFM-SETUP-HOST", "Run this environment step inside Linux/Ubuntu on WSL2, not in Windows Python or macOS.")
-    wsl = "microsoft" in platform.release().lower() or bool(os.environ.get("WSL_INTEROP"))
-    if os.geteuid() == 0 and wsl:
+    if os.geteuid() == 0 and is_wsl():
         raise SetupError("AFM-SETUP-ACCOUNT", "Use your ordinary Linux account. Finish Ubuntu's first account setup locally; never send passwords to an AI assistant.")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.environment):
         raise SetupError("AFM-SETUP-NAME", "Use a simple environment name, not a path or package expression.")
     if args.version and not re.fullmatch(r"\d+\.\d+\.\d+(?:(?:a|b|rc)\d+|\.dev\d+)?", args.version):
         raise SetupError("AFM-SETUP-VERSION", "--version needs one exact published version, not a range or shell expression.")
     manager = manager_path(args.manager)
-    info = probe_json([str(manager), "info", "--json"])
-    inventory = probe_json([str(manager), "env", "list", "--json"])
+    options = manager_run_options(manager)
+    info = probe_json([str(manager), "info", "--json"], manager_options=options)
+    inventory = probe_json([str(manager), "env", "list", "--json"], manager_options=options)
     base = info.get("root_prefix") or info.get("base environment")
     if not isinstance(base, str) or not Path(base).is_absolute():
         raise SetupError("AFM-SETUP-PROBE", "The package manager did not identify its absolute base environment.")
@@ -198,7 +227,7 @@ def make_plan(args):
     if existing and not (prefix / "conda-meta" / "history").is_file():
         raise SetupError("AFM-SETUP-INCOMPLETE", f"{prefix} exists but is not a complete conda environment. Preserve it for inspection or choose a new environment name; no files were removed.")
     command = [str(manager), "create", "--prefix", str(prefix)]
-    if manager.name in ("mamba", "micromamba"):
+    if "--no-rc" in options:
         command.append("--no-rc")
     command += ["--override-channels", "--channel", CHANNELS[args.channel],
                 "python=3.11", "fenics-dolfinx=0.11", "c-compiler", "cxx-compiler",
@@ -209,6 +238,7 @@ def make_plan(args):
                    first_solve=args.first_solve)
     return dict(schema=SCHEMA, schema_version=SCHEMA_VERSION, status="planned", request=request,
                 action="verify_existing" if existing else "create_then_verify",
+                manager_run_options=options,
                 package_command=None if existing else command,
                 environment_changed=False, runtime_verified=False,
                 first_solve_verified=False, notes=[
@@ -329,7 +359,7 @@ class SetupRun:
 
     def command(self, *arguments):
         request = self.plan["request"]
-        options = ["--no-rc", "--json=false"] if Path(request["manager"]).name in ("mamba", "micromamba") else []
+        options = self.plan["manager_run_options"]
         # Global flags precede run: otherwise micromamba can pass them through
         # as the executable instead of interpreting them as manager options.
         # Mamba 2.x also scans child --json flags; explicit manager JSON=false
@@ -361,7 +391,7 @@ class SetupRun:
                 "import json,sys,importlib.metadata as m,agentfem; "
                 "print(json.dumps({'version':m.version('agentfem'),'prefix':sys.prefix,"
                 "'python_executable':sys.executable,'runtime_version':agentfem.__version__,'imported_package':agentfem.__file__,"
-                "'distribution_package':str(m.distribution('agentfem').locate_file('agentfem'))}))"), json_result=True)
+                "'distribution_package':str(m.distribution('agentfem').locate_file('agentfem'))}))"), json_result=True, timeout=60)
             requested = self.plan["request"]
             self.require_evidence(
                 isinstance(identity.get("prefix"), str) and
@@ -374,16 +404,38 @@ class SetupRun:
                 (not requested["requested_version"] or identity["version"] == requested["requested_version"]),
                 "AFM-SETUP-IDENTITY", "The installed environment/version or imported package origin differs from the request. Inspect PYTHONPATH, user-site, .pth and sitecustomize entries; no forced reinstall or package replacement was attempted.")
             self.report["installed"] = identity
-            doctor = self.stage("doctor", self.command("agentfem", "doctor", "--json"), json_result=True)
+            doctor = self.stage("doctor", self.command("agentfem", "doctor", "--json"), json_result=True, timeout=90)
             self.require_evidence(doctor.get("solver_ready") is True,
                 "AFM-SETUP-DOCTOR", "The health report did not confirm solver readiness. Inspect its log; no repair was attempted.")
+            execution = doctor.get("execution", {})
+            self.require_evidence(
+                isinstance(execution, dict) and
+                all(isinstance(execution.get(key), str) and
+                    Path(execution[key]).resolve() == Path(expected).resolve()
+                    for key, expected in (
+                        ("python_executable", identity["python_executable"]),
+                        ("imported_package", str(Path(identity["imported_package"]).parent)),
+                        ("installed_distribution", identity["distribution_package"]))) and
+                execution.get("runtime_version") == identity["runtime_version"] and
+                execution.get("environment_consistent", True) is True and
+                ("environment_prefix" not in execution or
+                 isinstance(execution["environment_prefix"], str) and
+                 Path(execution["environment_prefix"]).resolve() == Path(requested["prefix"])) and
+                doctor.get("process_exit_observed", True) is True and
+                doctor.get("process_return_code", 0) == 0,
+                "AFM-SETUP-DOCTOR-IDENTITY",
+                "The health check did not confirm the selected interpreter/package identity and normal exit. "
+                "Inspect stale command entry points, shebangs, PATH and activation hooks; no environment was repaired.")
+            self.require_evidence(isinstance(doctor.get("mpi"), dict) and doctor["mpi"].get("compatible") is True,
+                "AFM-SETUP-MPI", "The health check did not confirm a compatible MPI launcher. "
+                "Inspect the selected environment's MPI runtime/launcher; no transport or package settings were changed.")
             self.report["runtime_verified"] = True
             workspace_args = ["agentfem", "workspace", "--json"]
             if requested["protect_workspace"]:
                 workspace_args.append("--protect")
-            workspace = self.stage("workspace", self.command(*workspace_args), json_result=True)
+            workspace = self.stage("workspace", self.command(*workspace_args), json_result=True, timeout=60)
             self.require_evidence(
-                "microsoft" not in platform.release().lower() or workspace.get("protected_from_distribution_removal") is True,
+                not is_wsl() or workspace.get("protected_from_distribution_removal") is True,
                 "AFM-SETUP-WORKSPACE", "The WSL workspace is not protected from distribution removal. Inspect the workspace report before continuing.")
             self.report["workspace"] = workspace
             if not requested["first_solve"]:

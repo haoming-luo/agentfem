@@ -23,8 +23,9 @@ def environment(tmp_path, monkeypatch):
     monkeypatch.setattr(setup.platform, "system", lambda: "Linux")
     monkeypatch.setattr(setup.os, "geteuid", lambda: 1000)
     monkeypatch.setattr(setup, "manager_path", lambda requested: base / "bin/mamba")
+    monkeypatch.setattr(setup, "manager_run_options", lambda manager: [] if Path(manager).name == "conda" else ["--no-rc", "--json=false"])
     inventory = {"envs": []}
-    monkeypatch.setattr(setup, "probe_json", lambda cmd: inventory if "list" in cmd else {"base environment": str(base)})
+    monkeypatch.setattr(setup, "probe_json", lambda cmd, **kwargs: inventory if "list" in cmd else {"base environment": str(base)})
     args = setup.parser().parse_args(["--channel", "tuna", "--state-root", str(tmp_path / "state")])
     return args, base, inventory
 
@@ -110,7 +111,11 @@ class FakeRuntime:
         if "workspace" in cmd:
             data = {"protected_from_distribution_removal": True}
         if "doctor" in cmd:
-            data = {"solver_ready": True}
+            data = {"solver_ready": True, "mpi": {"compatible": True},
+                    "execution": {"python_executable": str(self.prefix / 'bin/python'),
+                                  "imported_package": str(self.prefix / 'lib/python/site-packages/agentfem'),
+                                  "installed_distribution": str(self.prefix / 'lib/python/site-packages/agentfem'),
+                                  "runtime_version": self.version}}
         if "agentfem" in cmd and cmd[cmd.index("agentfem") + 1] == "run":
             data = {"status": "completed"}
         if "verify" in cmd:
@@ -431,3 +436,98 @@ def test_environment_storage_probe_preserves_requested_path_and_cleans_only_its_
     assert result == {"status": "passed", "checked_directory": str(tmp_path), "symbolic_links": True}
     assert marker.read_text() == "keep"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["important.txt"]
+
+
+@pytest.mark.parametrize("field,value,code", [
+    ("execution.python_executable", "/foreign/bin/python", "AFM-SETUP-DOCTOR-IDENTITY"),
+    ("execution.imported_package", "/foreign/lib/agentfem", "AFM-SETUP-DOCTOR-IDENTITY"),
+    ("execution.installed_distribution", "/foreign/lib/agentfem", "AFM-SETUP-DOCTOR-IDENTITY"),
+    ("execution.runtime_version", "0.0.0", "AFM-SETUP-DOCTOR-IDENTITY"),
+    ("execution.environment_prefix", None, "AFM-SETUP-DOCTOR-IDENTITY"),
+    ("execution.environment_consistent", False, "AFM-SETUP-DOCTOR-IDENTITY"),
+    ("execution", [], "AFM-SETUP-DOCTOR-IDENTITY"),
+    ("process_exit_observed", False, "AFM-SETUP-DOCTOR-IDENTITY"),
+    ("process_return_code", 2, "AFM-SETUP-DOCTOR-IDENTITY"),
+    ("mpi.compatible", False, "AFM-SETUP-MPI"),
+    ("mpi", None, "AFM-SETUP-MPI"),
+])
+def test_ready_from_a_foreign_or_inconsistent_doctor_is_not_installation_acceptance(
+    environment, tmp_path, field, value, code,
+):
+    import io
+    _, base, _ = environment
+    prefix = base / "envs/agentfem-env"
+    (prefix / "conda-meta").mkdir(parents=True)
+    (prefix / "conda-meta/history").touch()
+    marker = prefix / "keep.txt"; marker.write_text("unchanged")
+    run, fake = make_run(environment, tmp_path)
+    def inconsistent(cmd, **kwargs):
+        if "doctor" not in cmd:
+            return fake(cmd, **kwargs)
+        output = kwargs["stdout"]
+        kwargs["stdout"] = io.StringIO()
+        result = fake(cmd, **kwargs)
+        data = json.loads(kwargs["stdout"].getvalue())
+        parts = field.split(".")
+        container = data if len(parts) == 1 else data[parts[0]]
+        container[parts[-1]] = value
+        output.write(json.dumps(data))
+        return result
+    run.runner = inconsistent
+    with pytest.raises(setup.SetupError) as failure:
+        run.execute()
+    assert failure.value.code == code
+    assert run.report["status"] == "failed" and not run.report["runtime_verified"]
+    assert not run.report["environment_changed"]
+    assert run.report["stages"][-1]["name"] == "doctor"
+    assert marker.read_text() == "unchanged"
+
+
+@pytest.mark.parametrize("version,native", [
+    ("mamba 1.5.8\nconda 24.3.0\n", False),
+    ("mamba 0.27.0\n", False),
+    ("2.5.0\n", True),
+    ("mamba 2.10.0\n", True),
+])
+def test_mamba_cli_dialect_follows_the_actual_version(tmp_path, monkeypatch, version, native):
+    manager = tmp_path / "mamba"
+    monkeypatch.setenv("MAMBA_JSON", "true")
+    def probe(command, **kwargs):
+        assert command == [str(manager), "--version"]
+        assert "MAMBA_JSON" not in kwargs["env"]
+        return subprocess.CompletedProcess(command, 0, stdout=version)
+    monkeypatch.setattr(setup.subprocess, "run", probe)
+    assert setup.manager_run_options(manager) == (["--no-rc", "--json=false"] if native else [])
+    assert setup.os.environ["MAMBA_JSON"] == "true"
+
+
+def test_unknown_manager_version_stops_without_guessing_a_native_cli(tmp_path, monkeypatch):
+    monkeypatch.setattr(setup.subprocess, "run", lambda *a, **k:
+        subprocess.CompletedProcess(a[0], 0, stdout="unrecognised wrapper output"))
+    with pytest.raises(setup.SetupError) as failure:
+        setup.manager_run_options(tmp_path / "mamba")
+    assert failure.value.code == "AFM-SETUP-MANAGER-VERSION"
+
+
+def test_legacy_mamba_plan_and_handoff_do_not_use_native_only_flags(environment, tmp_path, monkeypatch):
+    monkeypatch.setattr(setup, "manager_run_options", lambda manager: [])
+    run, _ = make_run(environment, tmp_path)
+    assert "--no-rc" not in run.plan["package_command"]
+    run.execute()
+    assert run.command("agentfem", "doctor", "--json")[-1] == "--json"
+    assert not {"--no-rc", "--json=false"} & set(run.report["execution_prefix"])
+    assert run.report["runtime_verified"]
+
+
+def test_wsl_interop_signal_requires_the_same_workspace_protection_as_the_kernel(environment, tmp_path, monkeypatch):
+    monkeypatch.setattr(setup.platform, "release", lambda: "6.8.0-cloud")
+    monkeypatch.setenv("WSL_INTEROP", "/run/WSL/interop")
+    run, _ = make_run(environment, tmp_path)
+    original = run.stage
+    def unprotected(name, *args, **kwargs):
+        result = original(name, *args, **kwargs)
+        return {"protected_from_distribution_removal": False} if name == "workspace" else result
+    run.stage = unprotected
+    with pytest.raises(setup.SetupError) as failure:
+        run.execute()
+    assert failure.value.code == "AFM-SETUP-WORKSPACE"

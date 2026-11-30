@@ -10,25 +10,34 @@ from .presentation import capability_sections
 _RUNTIME_MODULES = {"dolfinx", "ufl", "basix", "ffcx", "numpy", "mpi4py", "petsc4py", "h5py", "scipy"}
 
 
-def _numerical_sections(record, names, collect):
-    """Retain workflow discovery when the numerical runtime is incomplete.
+def _runtime_error_source(error):
+    # A missing root package is unambiguous. A missing internal submodule,
+    # bad AgentFEM import or unrelated local OSError must remain a real error.
+    if isinstance(error, ModuleNotFoundError) and error.name in _RUNTIME_MODULES:
+        return error.name
+    trace = error.__traceback__
+    while trace is not None:
+        module = str(trace.tb_frame.f_globals.get("__name__", "")).split(".")[0]
+        if module in _RUNTIME_MODULES:
+            return module
+        trace = trace.tb_next
+    return None
 
-    Missing runtime modules are not unsupported physics. Unrelated import or
-    programming errors still propagate to the ordinary CLI error boundary.
+
+def _numerical_sections(record, names, collect):
+    """Retain discovery when imports fail inside a numerical dependency.
+
+    Missing libraries, broken MPI loaders and unavailable runtime modules are
+    not unsupported physics. Errors outside that boundary still propagate.
     """
-    required = record.get("runtime", {}).get("required", {})
-    missing = {name: item for name, item in required.items() if not item.get("available", False)}
     try:
         record.update(collect())
         return
-    except ModuleNotFoundError as exc:
-        if not exc.name or exc.name.split('.')[0] not in _RUNTIME_MODULES:
+    except (ImportError, OSError, RuntimeError) as exc:
+        dependency = _runtime_error_source(exc)
+        if dependency is None:
             raise
-        error = {"dependency": exc.name, "message": str(exc)}
-    except (ImportError, OSError) as exc:
-        if not missing:
-            raise
-        error = {"required": missing, "message": str(exc)}
+        error = {"dependency": dependency, "message": str(exc)}
     for name in names:
         record[name] = ()
         record.setdefault("unavailable_sections", {})[name] = {

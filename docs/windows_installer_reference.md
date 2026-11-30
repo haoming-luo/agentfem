@@ -25,7 +25,9 @@ or download Miniforge. Use direct installed commands when no checkout exists.
 Python path/user-site injection and conflicting manager config variables are
 removed only in the helper's subprocesses. Executable, imported package and
 distribution metadata must belong to the selected prefix for installation
-acceptance. An intentional source-development environment is a separate route.
+acceptance. Doctor must confirm that same identity and a compatible MPI launcher.
+The helper detects Mamba 1.x versus the native Mamba 2.x/Micromamba CLI instead
+of forcing an upgrade of base. An intentional source-development environment is a separate route.
 
 ## Agent procedure
 

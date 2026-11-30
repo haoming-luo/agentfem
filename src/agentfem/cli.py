@@ -1402,10 +1402,7 @@ def _dispatch(argv: list[str] | None = None, *, parsed=None) -> int:
             _emit(
                 presentation.capability_record(record, args.topic) if args.json else record,
                 as_json=args.json,
-                human=None if args.json else presentation.format_capabilities(record, args.topic) + (
-                    "\n  Numerical sections not checked: " + ", ".join(record["unavailable_sections"]) +
-                    ". Prepare the runtime using INSTALL.md, then run doctor."
-                    if record.get("unavailable_sections") else ""),
+                human=None if args.json else presentation.format_capabilities(record, args.topic),
             )
             return 2 if record.get("unavailable_sections") else 0
     except (OSError, FileExistsError, ValueError, RuntimeError, ImportError) as exc:

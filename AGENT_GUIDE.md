@@ -56,6 +56,9 @@ from a single-process solve or apply one MPI vendor's settings to another.
 The source-usable setup helper accepts existing micromamba as well as mamba and
 conda. It removes Python path injection and conflicting config-file environment
 variables only in its subprocesses and verifies imported package ownership.
+The health-check process must confirm the same interpreter/package identity
+and a compatible MPI launcher; a ready flag from a different environment is not
+installation acceptance.
 Outside that helper, perform the same checks; matching version labels alone do
 not establish that the intended environment is being used. A cloud Linux root
 account can use a separate prefix; WSL should use its ordinary account.
@@ -82,9 +85,12 @@ only the current short command block in the correct shell, then a checked
 success message before the next step. Preserve checksum checks behind this
 simple presentation.
 
-For separate agent tool calls, use `mamba run -n agentfem-env ...`; activation
-in a previous shell may not persist. Use the installed manager's path if
-needed. On installation completion, promptly report the installed version,
+For separate agent tool calls, reuse the recorded clean execution prefix;
+activation in a previous shell may not persist. Without the helper, use the
+selected manager's `run --prefix` command as documented in INSTALL.md. Native
+Mamba/Micromamba needs its own `--json=false` before `run` so a child's `--json`
+does not append a second manager record. Mamba 1.x and Conda do not take those
+native-only flags; inspect the installed version rather than upgrading base. On installation completion, promptly report the installed version,
 environment location and readiness. Then ask: “Would you like to try a small
 example, or work on your own model?” Installation is complete without either.
 Create or run a project only when requested. If the user already asked to install

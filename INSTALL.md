@@ -92,9 +92,13 @@ mamba activate agentfem-env
 agentfem doctor
 ```
 
-If `mamba` is unavailable, use conda's equivalent command (conda does not
-accept mamba's `--no-rc` option and dependency resolution will usually be
-slower):
+The commands with `--no-rc` target Mamba 2.x and Micromamba. Mamba 1.x uses
+Conda's older CLI; the source helper detects its version and omits native-only
+options. For a direct legacy/no-Mamba route, use the Conda equivalent below
+without upgrading the base. Recent Conda uses its libmamba solver; older classic
+solvers can be slower. See the [official CLI changes](https://mamba.readthedocs.io/en/latest/developer_zone/changes-2.0.html).
+
+Conda does not accept Mamba's `--no-rc` option:
 
 ```bash
 conda create -n agentfem-env --override-channels \
