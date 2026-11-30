@@ -91,3 +91,21 @@ def test_standalone_workflow_discovery_does_not_import_solver(tmp_path):
         "assert 'dolfinx' not in sys.modules; assert 'mpi4py.MPI' not in sys.modules",
     ], capture_output=True, text=True, timeout=20)
     assert completed.returncode == 0, completed.stderr
+
+
+
+def test_scoped_view_does_not_inherit_an_unrelated_unavailable_section(record):
+    record["unavailable_sections"] = {"constitutive": {"status": "not_checked"}}
+    before = deepcopy(record)
+    workflow = presentation.capability_record(record, "workflow")
+    assert "unavailable_sections" not in workflow
+    assert presentation.capability_record(record, "materials")["unavailable_sections"] == record["unavailable_sections"]
+    assert record == before
+
+
+def test_full_human_view_does_not_count_unreadable_providers_as_zero_capabilities(record):
+    record["step_providers"] = ()
+    record["unavailable_sections"] = {"step_providers": {"status": "not_checked"}}
+    text = presentation.format_capabilities(record)
+    assert "procedures  not checked" in text
+    assert "0 finite-element step providers" not in text

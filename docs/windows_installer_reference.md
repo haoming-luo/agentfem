@@ -18,10 +18,16 @@ The optional Linux helper `python3 packaging/runtime/setup_environment.py
 --channel tuna` plans an environment; `--apply --json` creates a missing one or
 verifies an existing one and stops after readiness checks. Add `--first-solve`
 only when the user requested an example (or for explicit developer acceptance).
-It requires trusted Linux
-Miniforge, never silently upgrades an existing environment, and keeps stage
+It accepts an existing Linux mamba, micromamba or conda manager, never silently
+upgrades an existing environment, and keeps stage
 logs in `~/.local/state/agentfem/setup/`. This helper does not prepare Windows
 or download Miniforge. Use direct installed commands when no checkout exists.
+Python path/user-site injection and conflicting manager config variables are
+removed only in the helper's subprocesses. Executable, imported package and
+distribution metadata must belong to the selected prefix for installation
+acceptance. Doctor must confirm that same identity and a compatible MPI launcher.
+The helper detects Mamba 1.x versus the native Mamba 2.x/Micromamba CLI instead
+of forcing an upgrade of base. An intentional source-development environment is a separate route.
 
 ## Agent procedure
 
