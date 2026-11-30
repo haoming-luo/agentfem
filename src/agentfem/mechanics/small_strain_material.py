@@ -506,9 +506,7 @@ class SmallStrainMaterialStep:
             displacement = self.solution.x.array.copy()
             state = self.response.snapshot()
             old_strain = self._accepted_strain.copy()
-            old_response = (
-                self._response_snapshot() if self.duration is not None else None
-            )
+            old_response = self._response_snapshot()
             try:
                 self._apply_loading(target)
                 info = self._solve_increment(
@@ -681,26 +679,26 @@ class SmallStrainMaterialStep:
 
         def correct(evaluation, _iteration):
             tangent = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
-            tangent.assemble()
-            correction = evaluation.residual.duplicate()
-            correction.set(0.0)
-            linear = solve_matrix_system(
-                tangent,
-                evaluation.residual,
-                correction,
-                self.solver_options.linear_solver,
-                raise_on_failure=False,
-            )
-            tangent.destroy()
+            correction = None
+            try:
+                tangent.assemble()
+                correction = evaluation.residual.duplicate()
+                correction.set(0.0)
+                linear = solve_matrix_system(
+                    tangent, evaluation.residual, correction,
+                    self.solver_options.linear_solver, raise_on_failure=False,
+                )
+                direction = correction.array_r.copy() if linear.converged else None
+            finally:
+                if correction is not None:
+                    correction.destroy()
+                tangent.destroy()
             if not linear.converged:
-                correction.destroy()
                 return NewtonCorrection(
                     False,
                     rejection_reason="linear correction solve did not converge",
                 )
             base = self.solution.x.array.copy()
-            direction = correction.array_r.copy()
-            correction.destroy()
             alpha, accepted_trial = self._line_search(
                 base,
                 direction,
@@ -786,17 +784,21 @@ class SmallStrainMaterialStep:
 
     def _correction_rhs(self):
         residual = fem_petsc.assemble_vector(self.residual_form)
-        fem_petsc.apply_lifting(
-            residual,
-            [self.tangent_form],
-            [self.bcs],
-            x0=[self.solution.x.petsc_vec],
-            alpha=-1.0,
-        )
-        residual.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-        residual.scale(-1.0)
-        fem_petsc.set_bc(residual, self.bcs, x0=self.solution.x.petsc_vec, alpha=1.0)
-        return residual, float(residual.norm())
+        try:
+            fem_petsc.apply_lifting(
+                residual,
+                [self.tangent_form],
+                [self.bcs],
+                x0=[self.solution.x.petsc_vec],
+                alpha=-1.0,
+            )
+            residual.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+            residual.scale(-1.0)
+            fem_petsc.set_bc(residual, self.bcs, x0=self.solution.x.petsc_vec, alpha=1.0)
+            return residual, float(residual.norm())
+        except BaseException:
+            residual.destroy()
+            raise
 
     def _reporter(self):
         recorder = SolveEventRecorder(self.execution_events)

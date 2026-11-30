@@ -194,7 +194,8 @@ changed coefficients require an explicit refresh policy and convergence evidence
   temperature error is 0.00251%, cell-average stress error 0.0711%; both are
   below 1%. An ordinary isolated installed project passes check/run/verify;
   the installed impact gate passes 32 tests plus two example/output checks.
-  Broad source regression remains the engineering closure gate. The shared staggered
+  This scope is covered by the later frozen thermal-batch source and installed
+  regressions recorded below. The shared staggered
   iterator now continues until physical residual acceptance, within its
   unchanged iteration budget. Two-rank checks cover coordinated rejection,
   not distributed creep-heat admission.
@@ -211,11 +212,28 @@ changed coefficients require an explicit refresh policy and convergence evidence
   median 6.387400 to 0.266728 seconds for 64 Hex8 cells/eight coupled windows.
   This 95.8242% reduction is limited to the measured material-dominated fixture;
   no composite-contact acceleration claim. Source promotion and 36 installed
-  checks pass, alongside ordinary installed check/run/verify; broad final
-  regression remains. See the
+  checks pass, alongside ordinary installed check/run/verify. Frozen commit
+  `44c415ef` passes 8,178 source tests (267 conditional skips) and 8,150
+  installed tests (247 skips). Two checkout-identity modules are covered by
+  the source run rather than the installed run. See the
   [execution evidence](internal/thermal_creep_execution_20261130.md).
 - A nonuniform Arrhenius creep/conduction/reversible-work combination has an
   independent finite-difference continuum reference with BDF/Radau agreement.
   Source and isolated installation pass stress/creep spatial gates at
   0.2135%/0.3810%. See the
   [combination protocol](internal/nonuniform_reversible_creep_protocol_20261130.md).
+- Accepted-trial Newton reuse and solve-local matrix/KSP preparation are now
+  promoted into the work branch after independent path/resource and timing
+  checks. Line-search reuse reduces a 64-cell fixture's median solve time by
+  19.95%; subsequent linear preparation reuse reduces the 512-cell fixture by
+  12.98% and the 64-cell fixture by 9.71%. These separate measurements are not
+  added or extrapolated to composite runs. See the
+  [Newton protocol](internal/creep_newton_reuse_protocol_20261130.md) and
+  [linear preparation protocol](internal/creep_linear_preparation_protocol_20261130.md).
+- Generic resource and acceptance fixes cover creep, J2, small-strain user
+  materials, finite-strain user materials and viscoelasticity. Combined source
+  impact tests pass 358 checks with one MPI-conditional skip; combined
+  two-rank event-boundary rollback/recovery passes 32 checks per rank with one
+  serial-only skip. These modifications postdate `44c415ef`; final installed
+  verification remains separate. No new public lifecycle abstraction is added.
+  [Lifecycle review](internal/mechanics_resource_review_20261130.md).

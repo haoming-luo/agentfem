@@ -1,0 +1,648 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="21" skipped="0" tests="24" time="2.021" timestamp="2026-11-30T22:57:21.771629+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-RuntimeError-plasticity]" file="tools/test_mechanics_resource_probe.py" line="29" time="1.102"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 4 / 36 (11.1%)&#10;Mismatch at indices:&#10; [3]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [6]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [9]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [12]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 0.001&#10;Max relative difference among violations: inf&#10; ACTUAL: array([0.   , 0.   , 0.   , 0.001, 0.   , 0.   , 0.001, 0.   , 0.   ,&#10;       0.001, 0.   , 0.   , 0.001, 0.   , 0.   , 0.   , 0.   , 0.   ,&#10;       0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ,&#10;       0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ])&#10; DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,&#10;       0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,&#10;       0., 0.])">kind = 'plasticity', failure = &lt;class 'RuntimeError'&gt;, phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x10588a150&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+&gt;       np.testing.assert_array_equal(step.solution.x.array, before)
+E       AssertionError: 
+E       Arrays are not equal
+E       
+E       Mismatched elements: 4 / 36 (11.1%)
+E       Mismatch at indices:
+E        [3]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [6]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [9]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [12]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E       Max absolute difference among violations: 0.001
+E       Max relative difference among violations: inf
+E        ACTUAL: array([0.   , 0.   , 0.   , 0.001, 0.   , 0.   , 0.001, 0.   , 0.   ,
+E              0.001, 0.   , 0.   , 0.001, 0.   , 0.   , 0.   , 0.   , 0.   ,
+E              0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ,
+E              0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ])
+E        DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+E              0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+E              0., 0.])
+
+tools/test_mechanics_resource_probe.py:48: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-RuntimeError-small_strain_material]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.022"><failure message="AssertionError: Regex pattern did not match.&#10;  Expected regex: 'owned-resource interruption'&#10;  Actual message: 'small_strain_material: fixed increment did not converge.'">kind = 'small_strain_material', failure = &lt;class 'RuntimeError'&gt;
+phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x1046b6f50&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+&gt;           with pytest.raises(failure, match="owned-resource interruption"):
+E           AssertionError: Regex pattern did not match.
+E             Expected regex: 'owned-resource interruption'
+E             Actual message: 'small_strain_material: fixed increment did not converge.'
+
+tools/test_mechanics_resource_probe.py:46: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-RuntimeError-viscoelasticity]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.200"><failure message="assert ([&lt;petsc4py.PETSc.Mat object at 0x118b8dc60&gt;, &lt;petsc4py.PETSc.Vec object at 0x118b8f060&gt;] and False)&#10; +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x118a17440&gt;)">kind = 'viscoelasticity', failure = &lt;class 'RuntimeError'&gt;
+phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x105821810&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+        np.testing.assert_array_equal(step.solution.x.array, before)
+        try:
+&gt;           assert captured and all(item.handle == 0 for item in captured)
+E           assert ([&lt;petsc4py.PETSc.Mat object at 0x118b8dc60&gt;, &lt;petsc4py.PETSc.Vec object at 0x118b8f060&gt;] and False)
+E            +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x118a17440&gt;)
+
+tools/test_mechanics_resource_probe.py:50: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-RuntimeError-finite_strain_material]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.045"><failure message="Failed: DID NOT RAISE RuntimeError">kind = 'finite_strain_material', failure = &lt;class 'RuntimeError'&gt;
+phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x1058bdd90&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+&gt;           with pytest.raises(failure, match="owned-resource interruption"):
+E           Failed: DID NOT RAISE RuntimeError
+
+tools/test_mechanics_resource_probe.py:46: Failed</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-KeyboardInterrupt-plasticity]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.021"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 4 / 36 (11.1%)&#10;Mismatch at indices:&#10; [3]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [6]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [9]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [12]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 0.001&#10;Max relative difference among violations: inf&#10; ACTUAL: array([0.   , 0.   , 0.   , 0.001, 0.   , 0.   , 0.001, 0.   , 0.   ,&#10;       0.001, 0.   , 0.   , 0.001, 0.   , 0.   , 0.   , 0.   , 0.   ,&#10;       0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ,&#10;       0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ])&#10; DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,&#10;       0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,&#10;       0., 0.])">kind = 'plasticity', failure = &lt;class 'KeyboardInterrupt'&gt;
+phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118c0da50&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+&gt;       np.testing.assert_array_equal(step.solution.x.array, before)
+E       AssertionError: 
+E       Arrays are not equal
+E       
+E       Mismatched elements: 4 / 36 (11.1%)
+E       Mismatch at indices:
+E        [3]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [6]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [9]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [12]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E       Max absolute difference among violations: 0.001
+E       Max relative difference among violations: inf
+E        ACTUAL: array([0.   , 0.   , 0.   , 0.001, 0.   , 0.   , 0.001, 0.   , 0.   ,
+E              0.001, 0.   , 0.   , 0.001, 0.   , 0.   , 0.   , 0.   , 0.   ,
+E              0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ,
+E              0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ])
+E        DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+E              0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+E              0., 0.])
+
+tools/test_mechanics_resource_probe.py:48: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-KeyboardInterrupt-small_strain_material]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.020"><failure message="assert ([&lt;petsc4py.PETSc.Mat object at 0x118bf6700&gt;, &lt;petsc4py.PETSc.Vec object at 0x118bf6250&gt;] and False)&#10; +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x118c42dc0&gt;)">kind = 'small_strain_material', failure = &lt;class 'KeyboardInterrupt'&gt;
+phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x10ef6e350&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+        np.testing.assert_array_equal(step.solution.x.array, before)
+        try:
+&gt;           assert captured and all(item.handle == 0 for item in captured)
+E           assert ([&lt;petsc4py.PETSc.Mat object at 0x118bf6700&gt;, &lt;petsc4py.PETSc.Vec object at 0x118bf6250&gt;] and False)
+E            +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x118c42dc0&gt;)
+
+tools/test_mechanics_resource_probe.py:50: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-KeyboardInterrupt-viscoelasticity]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.026"><failure message="assert ([&lt;petsc4py.PETSc.Mat object at 0x118c34e50&gt;, &lt;petsc4py.PETSc.Vec object at 0x118bd36f0&gt;] and False)&#10; +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x118bc8040&gt;)">kind = 'viscoelasticity', failure = &lt;class 'KeyboardInterrupt'&gt;
+phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118ca5f90&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+        np.testing.assert_array_equal(step.solution.x.array, before)
+        try:
+&gt;           assert captured and all(item.handle == 0 for item in captured)
+E           assert ([&lt;petsc4py.PETSc.Mat object at 0x118c34e50&gt;, &lt;petsc4py.PETSc.Vec object at 0x118bd36f0&gt;] and False)
+E            +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x118bc8040&gt;)
+
+tools/test_mechanics_resource_probe.py:50: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-KeyboardInterrupt-finite_strain_material]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.050"><failure message="Failed: DID NOT RAISE KeyboardInterrupt">kind = 'finite_strain_material', failure = &lt;class 'KeyboardInterrupt'&gt;
+phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118c123d0&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+&gt;           with pytest.raises(failure, match="owned-resource interruption"):
+E           Failed: DID NOT RAISE KeyboardInterrupt
+
+tools/test_mechanics_resource_probe.py:46: Failed</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-SystemExit-plasticity]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.021"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 4 / 36 (11.1%)&#10;Mismatch at indices:&#10; [3]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [6]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [9]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [12]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 0.001&#10;Max relative difference among violations: inf&#10; ACTUAL: array([0.   , 0.   , 0.   , 0.001, 0.   , 0.   , 0.001, 0.   , 0.   ,&#10;       0.001, 0.   , 0.   , 0.001, 0.   , 0.   , 0.   , 0.   , 0.   ,&#10;       0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ,&#10;       0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ])&#10; DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,&#10;       0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,&#10;       0., 0.])">kind = 'plasticity', failure = &lt;class 'SystemExit'&gt;, phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118c70350&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+&gt;       np.testing.assert_array_equal(step.solution.x.array, before)
+E       AssertionError: 
+E       Arrays are not equal
+E       
+E       Mismatched elements: 4 / 36 (11.1%)
+E       Mismatch at indices:
+E        [3]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [6]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [9]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [12]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E       Max absolute difference among violations: 0.001
+E       Max relative difference among violations: inf
+E        ACTUAL: array([0.   , 0.   , 0.   , 0.001, 0.   , 0.   , 0.001, 0.   , 0.   ,
+E              0.001, 0.   , 0.   , 0.001, 0.   , 0.   , 0.   , 0.   , 0.   ,
+E              0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ,
+E              0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ])
+E        DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+E              0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+E              0., 0.])
+
+tools/test_mechanics_resource_probe.py:48: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-SystemExit-small_strain_material]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.019"><failure message="assert ([&lt;petsc4py.PETSc.Mat object at 0x118bba930&gt;, &lt;petsc4py.PETSc.Vec object at 0x118bba1b0&gt;] and False)&#10; +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x118a17850&gt;)">kind = 'small_strain_material', failure = &lt;class 'SystemExit'&gt;
+phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118bec750&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+        np.testing.assert_array_equal(step.solution.x.array, before)
+        try:
+&gt;           assert captured and all(item.handle == 0 for item in captured)
+E           assert ([&lt;petsc4py.PETSc.Mat object at 0x118bba930&gt;, &lt;petsc4py.PETSc.Vec object at 0x118bba1b0&gt;] and False)
+E            +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x118a17850&gt;)
+
+tools/test_mechanics_resource_probe.py:50: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-SystemExit-viscoelasticity]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.030"><failure message="assert ([&lt;petsc4py.PETSc.Mat object at 0x118bf6660&gt;, &lt;petsc4py.PETSc.Vec object at 0x118c5b0b0&gt;] and False)&#10; +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x118a16810&gt;)">kind = 'viscoelasticity', failure = &lt;class 'SystemExit'&gt;, phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118bed650&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+        np.testing.assert_array_equal(step.solution.x.array, before)
+        try:
+&gt;           assert captured and all(item.handle == 0 for item in captured)
+E           assert ([&lt;petsc4py.PETSc.Mat object at 0x118bf6660&gt;, &lt;petsc4py.PETSc.Vec object at 0x118c5b0b0&gt;] and False)
+E            +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x118a16810&gt;)
+
+tools/test_mechanics_resource_probe.py:50: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-SystemExit-finite_strain_material]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.036"><failure message="Failed: DID NOT RAISE SystemExit">kind = 'finite_strain_material', failure = &lt;class 'SystemExit'&gt;
+phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118b350d0&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+&gt;           with pytest.raises(failure, match="owned-resource interruption"):
+E           Failed: DID NOT RAISE SystemExit
+
+tools/test_mechanics_resource_probe.py:46: Failed</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-RuntimeError-plasticity]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.020"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 4 / 36 (11.1%)&#10;Mismatch at indices:&#10; [3]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [6]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [9]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [12]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 0.001&#10;Max relative difference among violations: inf&#10; ACTUAL: array([0.   , 0.   , 0.   , 0.001, 0.   , 0.   , 0.001, 0.   , 0.   ,&#10;       0.001, 0.   , 0.   , 0.001, 0.   , 0.   , 0.   , 0.   , 0.   ,&#10;       0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ,&#10;       0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ])&#10; DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,&#10;       0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,&#10;       0., 0.])">kind = 'plasticity', failure = &lt;class 'RuntimeError'&gt;
+phase = 'residual_lifting'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118b353d0&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+&gt;       np.testing.assert_array_equal(step.solution.x.array, before)
+E       AssertionError: 
+E       Arrays are not equal
+E       
+E       Mismatched elements: 4 / 36 (11.1%)
+E       Mismatch at indices:
+E        [3]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [6]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [9]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [12]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E       Max absolute difference among violations: 0.001
+E       Max relative difference among violations: inf
+E        ACTUAL: array([0.   , 0.   , 0.   , 0.001, 0.   , 0.   , 0.001, 0.   , 0.   ,
+E              0.001, 0.   , 0.   , 0.001, 0.   , 0.   , 0.   , 0.   , 0.   ,
+E              0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ,
+E              0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ])
+E        DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+E              0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+E              0., 0.])
+
+tools/test_mechanics_resource_probe.py:48: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-RuntimeError-small_strain_material]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.020"><failure message="AssertionError: Regex pattern did not match.&#10;  Expected regex: 'owned-resource interruption'&#10;  Actual message: 'small_strain_material: fixed increment did not converge.'">kind = 'small_strain_material', failure = &lt;class 'RuntimeError'&gt;
+phase = 'residual_lifting'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118b9f750&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+&gt;           with pytest.raises(failure, match="owned-resource interruption"):
+E           AssertionError: Regex pattern did not match.
+E             Expected regex: 'owned-resource interruption'
+E             Actual message: 'small_strain_material: fixed increment did not converge.'
+
+tools/test_mechanics_resource_probe.py:46: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-RuntimeError-viscoelasticity]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.025"><failure message="assert ([&lt;petsc4py.PETSc.Vec object at 0x118c88f90&gt;] and False)&#10; +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x118bc8e10&gt;)">kind = 'viscoelasticity', failure = &lt;class 'RuntimeError'&gt;
+phase = 'residual_lifting'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118b9d910&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+        np.testing.assert_array_equal(step.solution.x.array, before)
+        try:
+&gt;           assert captured and all(item.handle == 0 for item in captured)
+E           assert ([&lt;petsc4py.PETSc.Vec object at 0x118c88f90&gt;] and False)
+E            +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x118bc8e10&gt;)
+
+tools/test_mechanics_resource_probe.py:50: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-RuntimeError-finite_strain_material]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.037" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-KeyboardInterrupt-plasticity]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.034"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 4 / 36 (11.1%)&#10;Mismatch at indices:&#10; [3]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [6]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [9]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [12]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 0.001&#10;Max relative difference among violations: inf&#10; ACTUAL: array([0.   , 0.   , 0.   , 0.001, 0.   , 0.   , 0.001, 0.   , 0.   ,&#10;       0.001, 0.   , 0.   , 0.001, 0.   , 0.   , 0.   , 0.   , 0.   ,&#10;       0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ,&#10;       0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ])&#10; DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,&#10;       0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,&#10;       0., 0.])">kind = 'plasticity', failure = &lt;class 'KeyboardInterrupt'&gt;
+phase = 'residual_lifting'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118d19c50&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+&gt;       np.testing.assert_array_equal(step.solution.x.array, before)
+E       AssertionError: 
+E       Arrays are not equal
+E       
+E       Mismatched elements: 4 / 36 (11.1%)
+E       Mismatch at indices:
+E        [3]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [6]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [9]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [12]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E       Max absolute difference among violations: 0.001
+E       Max relative difference among violations: inf
+E        ACTUAL: array([0.   , 0.   , 0.   , 0.001, 0.   , 0.   , 0.001, 0.   , 0.   ,
+E              0.001, 0.   , 0.   , 0.001, 0.   , 0.   , 0.   , 0.   , 0.   ,
+E              0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ,
+E              0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ])
+E        DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+E              0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+E              0., 0.])
+
+tools/test_mechanics_resource_probe.py:48: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-KeyboardInterrupt-small_strain_material]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.019"><failure message="assert ([&lt;petsc4py.PETSc.Vec object at 0x114f81da0&gt;] and False)&#10; +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x1188c8380&gt;)">kind = 'small_strain_material', failure = &lt;class 'KeyboardInterrupt'&gt;
+phase = 'residual_lifting'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118d359d0&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+        np.testing.assert_array_equal(step.solution.x.array, before)
+        try:
+&gt;           assert captured and all(item.handle == 0 for item in captured)
+E           assert ([&lt;petsc4py.PETSc.Vec object at 0x114f81da0&gt;] and False)
+E            +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x1188c8380&gt;)
+
+tools/test_mechanics_resource_probe.py:50: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-KeyboardInterrupt-viscoelasticity]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.025"><failure message="assert ([&lt;petsc4py.PETSc.Vec object at 0x118ac33d0&gt;] and False)&#10; +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x105887370&gt;)">kind = 'viscoelasticity', failure = &lt;class 'KeyboardInterrupt'&gt;
+phase = 'residual_lifting'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x116d32e50&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+        np.testing.assert_array_equal(step.solution.x.array, before)
+        try:
+&gt;           assert captured and all(item.handle == 0 for item in captured)
+E           assert ([&lt;petsc4py.PETSc.Vec object at 0x118ac33d0&gt;] and False)
+E            +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x105887370&gt;)
+
+tools/test_mechanics_resource_probe.py:50: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-KeyboardInterrupt-finite_strain_material]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.037" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-SystemExit-plasticity]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.027"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 4 / 36 (11.1%)&#10;Mismatch at indices:&#10; [3]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [6]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [9]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10; [12]: 0.001 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 0.001&#10;Max relative difference among violations: inf&#10; ACTUAL: array([0.   , 0.   , 0.   , 0.001, 0.   , 0.   , 0.001, 0.   , 0.   ,&#10;       0.001, 0.   , 0.   , 0.001, 0.   , 0.   , 0.   , 0.   , 0.   ,&#10;       0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ,&#10;       0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ])&#10; DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,&#10;       0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,&#10;       0., 0.])">kind = 'plasticity', failure = &lt;class 'SystemExit'&gt;, phase = 'residual_lifting'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118d0e190&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+&gt;       np.testing.assert_array_equal(step.solution.x.array, before)
+E       AssertionError: 
+E       Arrays are not equal
+E       
+E       Mismatched elements: 4 / 36 (11.1%)
+E       Mismatch at indices:
+E        [3]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [6]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [9]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E        [12]: 0.001 (ACTUAL), 0.0 (DESIRED)
+E       Max absolute difference among violations: 0.001
+E       Max relative difference among violations: inf
+E        ACTUAL: array([0.   , 0.   , 0.   , 0.001, 0.   , 0.   , 0.001, 0.   , 0.   ,
+E              0.001, 0.   , 0.   , 0.001, 0.   , 0.   , 0.   , 0.   , 0.   ,
+E              0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ,
+E              0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   , 0.   ])
+E        DESIRED: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+E              0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+E              0., 0.])
+
+tools/test_mechanics_resource_probe.py:48: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-SystemExit-small_strain_material]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.024"><failure message="assert ([&lt;petsc4py.PETSc.Vec object at 0x118c5b2e0&gt;] and False)&#10; +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x1189d7370&gt;)">kind = 'small_strain_material', failure = &lt;class 'SystemExit'&gt;
+phase = 'residual_lifting'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x118bb5690&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+        np.testing.assert_array_equal(step.solution.x.array, before)
+        try:
+&gt;           assert captured and all(item.handle == 0 for item in captured)
+E           assert ([&lt;petsc4py.PETSc.Vec object at 0x118c5b2e0&gt;] and False)
+E            +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x1189d7370&gt;)
+
+tools/test_mechanics_resource_probe.py:50: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-SystemExit-viscoelasticity]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.025"><failure message="assert ([&lt;petsc4py.PETSc.Vec object at 0x118bd2660&gt;] and False)&#10; +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x1189d7100&gt;)">kind = 'viscoelasticity', failure = &lt;class 'SystemExit'&gt;
+phase = 'residual_lifting'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x116d96950&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, name, interrupt)
+            with pytest.raises(failure, match="owned-resource interruption"):
+                step.solve()
+        np.testing.assert_array_equal(step.solution.x.array, before)
+        try:
+&gt;           assert captured and all(item.handle == 0 for item in captured)
+E           assert ([&lt;petsc4py.PETSc.Vec object at 0x118bd2660&gt;] and False)
+E            +  where False = all(&lt;generator object test_owned_backend_objects_are_released.&lt;locals&gt;.&lt;genexpr&gt; at 0x1189d7100&gt;)
+
+tools/test_mechanics_resource_probe.py:50: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-SystemExit-finite_strain_material]" file="tools/test_mechanics_resource_probe.py" line="29" time="0.037" /></testsuite></testsuites>

@@ -803,8 +803,9 @@ class FiniteStrainMaterialStep:
     def _attempt(self, start, target):
         def correct(evaluation, iteration):
             matrix = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
-            correction = evaluation.residual.duplicate()
+            correction = None
             try:
+                correction = evaluation.residual.duplicate()
                 matrix.assemble()
                 correction.set(0)
                 info = solve_matrix_system(
@@ -820,7 +821,8 @@ class FiniteStrainMaterialStep:
                     )
                 direction = correction.array_r.copy()
             finally:
-                correction.destroy()
+                if correction is not None:
+                    correction.destroy()
                 matrix.destroy()
             base = self.solution.x.array.copy()
             alpha = 1.0

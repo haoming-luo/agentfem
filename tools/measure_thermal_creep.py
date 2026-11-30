@@ -18,21 +18,33 @@ from profile_thermal_creep import make_step
 
 def identity():
     from agentfem.constitutive import creep, quadrature
+    from agentfem.mechanics import creep as mechanics_creep, _incremental_runtime
     return {name: hashlib.sha256(Path(inspect.getfile(module)).read_bytes()).hexdigest()
-            for name, module in (("creep", creep), ("quadrature", quadrature))}
+            for name, module in (("creep", creep), ("quadrature", quadrature),
+                ("mechanics_creep", mechanics_creep), ("incremental_runtime", _incremental_runtime))}
 
 
-def accepted_path(cells, increments, output):
+def accepted_path(cells, increments, output, *, continuous=False):
     step = make_step(cells, increments)
     evidence = {}
-    for index, station in enumerate(np.linspace(0., 2., increments+1)[1:]):
-        step.solve(until=float(station))
+    def record(index):
         evidence[f"u_{index}"] = step.solution.x.array.copy()
         evidence[f"temperature_{index}"] = step.temperature.value.x.array.copy()
         evidence[f"stress_{index}"] = step.state.stress.values.copy()
         evidence[f"tangent_{index}"] = step.state.tangent.values.copy()
         evidence[f"creep_{index}"] = step.state.creep_strain.values.copy()
         evidence[f"ceeq_{index}"] = step.state.equivalent_creep_strain.values.copy()
+    if continuous:
+        original = step._heat_coupling.commit
+        def observed_commit(time):
+            original(time)
+            record(len(step._heat_coupling.history)-1)
+        step._heat_coupling.commit = observed_commit
+        step.solve()
+    else:
+        for index, station in enumerate(np.linspace(0., 2., increments+1)[1:]):
+            step.solve(until=float(station))
+            record(index)
     np.savez_compressed(output.with_suffix(".npz"), **evidence)
     return {
         "accepted_increments": [row.as_dict() for row in step.accepted_increments],
@@ -48,6 +60,8 @@ def main():
     parser.add_argument("--increments", type=int, default=8)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--path-only", action="store_true")
+    parser.add_argument("--continuous-path", action="store_true",
+                        help="Capture accepted frames inside one public solve call.")
     args = parser.parse_args()
     report = {"kernel_sha256": identity(), "cells": args.cells**3,
               "increments": args.increments, "timing_scope": "fresh-state full solve, no profiler",
@@ -58,7 +72,9 @@ def main():
                               ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "FI_PROVIDER")},
                   "clock_resolution_seconds": time.get_clock_info("perf_counter").resolution}}
     if args.path_only:
-        report.update(accepted_path(args.cells, args.increments, args.output))
+        report["continuous_path"] = args.continuous_path
+        report.update(accepted_path(args.cells, args.increments, args.output,
+                                   continuous=args.continuous_path))
     else:
         records = []
         for repeat in range(args.repeats+1):

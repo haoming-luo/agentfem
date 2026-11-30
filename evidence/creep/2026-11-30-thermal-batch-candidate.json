@@ -1,5 +1,5 @@
 {
-  "status": "impact_and_installed_workflow_passed_full_regression_pending",
+  "status": "full_source_and_installed_workflow_passed",
   "release": false,
   "packaging_version": "0.5.0",
   "scope": "unreleased 0.5.1 candidate; macOS arm64 Python 3.11",
@@ -32,6 +32,13 @@
     "seal": "sha256:3976cc799485cab3c6e113ceddd07ee237af80151797074c9f73e907af960b80"
   },
   "performance": "evidence/creep/2026-11-30-thermal-batch-timing.json",
-  "full_source_regression": "pending",
-  "full_installed_regression": "pending"
+  "full_source_regression": {"passed": 8178, "skipped": 267, "failures": 0,
+    "seconds": 1350.36, "source_commit": "44c415ef",
+    "record": "evidence/creep/2026-11-30-thermal-batch-full-source.xml"},
+  "full_installed_regression": {
+    "passed": 8150, "skipped": 247, "failures": 0, "seconds": 1325.57,
+    "excluded_source_identity_modules": ["tests/test_promotion_gate.py", "tests/test_zhang_2021_periodic_composite.py"],
+    "exclusions_covered_by": "full_source_regression",
+    "record": "evidence/creep/2026-11-30-thermal-batch-full-installed.xml"
+  }
 }

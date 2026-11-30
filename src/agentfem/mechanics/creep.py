@@ -19,6 +19,7 @@ from mpi4py import MPI
 from petsc4py import PETSc
 
 from .. import _axisymmetric
+from .._mpi_collectives import object_allgather
 from .. import amplitudes
 from .. import checkpointing
 from .. import procedures
@@ -39,7 +40,7 @@ from ..diagnostics import (
     compose_reporters,
 )
 from ..events import SolveEvent
-from ..solvers import NewtonSolverOptions, newton, solve_matrix_system
+from ..solvers import NewtonSolverOptions, newton, solve_matrix_system, create_ksp
 from ._incremental_runtime import (
     NewtonCorrection,
     NewtonEvaluation,
@@ -456,11 +457,26 @@ class ImplicitCreepStep:
 
     def solve(self, *, until: float | None = None):
         """Advance to a physical time, or to the full step duration."""
+        if getattr(self, "_mechanical_solve_active", False):
+            raise RuntimeError("A creep step cannot be solved recursively from its callback.")
+        self._mechanical_solve_active = True
+        self._mechanical_ksp = None
+        self._mechanical_solver_options = None
+        self._mechanical_matrix = None
         try:
             return self._solve_path(until=until)
         finally:
-            if self._heat_coupling is not None:
-                self._heat_coupling.close()
+            if self._mechanical_ksp is not None:
+                self._mechanical_ksp.destroy()
+                self._mechanical_ksp = None
+            if self._mechanical_matrix is not None:
+                self._mechanical_matrix.destroy()
+                self._mechanical_matrix = None
+            try:
+                if self._heat_coupling is not None:
+                    self._heat_coupling.close()
+            finally:
+                self._mechanical_solve_active = False
 
     def _solve_path(self, *, until: float | None = None):
 
@@ -656,7 +672,7 @@ class ImplicitCreepStep:
                 # reject the same window everywhere, including its new ledger.
                 comm = self.state.domain.comm
                 if comm.size > 1:
-                    errors = comm.allgather(
+                    errors = object_allgather(comm,
                         None if publication_failure is None
                         else f"{type(publication_failure).__name__}: {publication_failure}"
                     )
@@ -948,33 +964,50 @@ class ImplicitCreepStep:
             return NewtonEvaluation(latest_update, rhs, norm)
 
         def correct(evaluation, _iteration):
-            tangent = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
-            tangent.assemble()
-            correction = evaluation.residual.duplicate()
-            correction.set(0.0)
-            linear_info = solve_matrix_system(
-                tangent,
-                evaluation.residual,
-                correction,
-                self.solver_options.linear_solver,
-                raise_on_failure=False,
-            )
-            tangent.destroy()
-            if not linear_info.converged:
-                correction.destroy()
-                return NewtonCorrection(
-                    False,
-                    step_length=0.0,
-                    rejection_reason=(
-                        "linear correction failed: KSP reason "
-                        f"{linear_info.converged_reason}"
-                    ),
+            nonlocal latest_update
+            latest_update = evaluation.payload
+            if self._mechanical_matrix is None:
+                self._mechanical_matrix = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
+            else:
+                self._mechanical_matrix.zeroEntries()
+                fem_petsc.assemble_matrix(self._mechanical_matrix, self.tangent_form, bcs=self.bcs)
+            tangent = self._mechanical_matrix
+            correction = None
+            try:
+                tangent.assemble()
+                correction = evaluation.residual.duplicate()
+                correction.set(0.0)
+                if (self._mechanical_ksp is not None
+                        and self._mechanical_solver_options != self.solver_options.linear_solver):
+                    self._mechanical_ksp.destroy()
+                    self._mechanical_ksp = None
+                if self._mechanical_ksp is None:
+                    self._mechanical_ksp = create_ksp(tangent.comm, self.solver_options.linear_solver)
+                    self._mechanical_solver_options = self.solver_options.linear_solver
+                linear_info = solve_matrix_system(
+                    tangent,
+                    evaluation.residual,
+                    correction,
+                    self.solver_options.linear_solver,
+                    ksp=self._mechanical_ksp,
+                    raise_on_failure=False,
                 )
+                if not linear_info.converged:
+                    return NewtonCorrection(
+                        False,
+                        step_length=0.0,
+                        rejection_reason=(
+                            "linear correction failed: KSP reason "
+                            f"{linear_info.converged_reason}"
+                        ),
+                    )
+                direction = correction.array_r.copy()
+            finally:
+                if correction is not None:
+                    correction.destroy()
             iterate = self.solution if self._increment_field is None else self._increment_field
             base = iterate.x.array.copy()
-            direction = correction.array_r.copy()
-            correction.destroy()
-            alpha = self._line_search(
+            alpha, accepted_trial = self._line_search(
                 base,
                 direction,
                 evaluation.residual_norm,
@@ -984,6 +1017,7 @@ class ImplicitCreepStep:
             return NewtonCorrection(
                 alpha > 0.0,
                 step_length=alpha,
+                next_evaluation=accepted_trial,
                 rejection_reason=(
                     None
                     if alpha > 0.0
@@ -1049,27 +1083,27 @@ class ImplicitCreepStep:
         *,
         assign_trial,
         update_response,
-    ) -> float:
+    ) -> tuple[float, NewtonEvaluation | None]:
         options = self.solver_options
         alpha = 1.0
         if options.line_search in {None, "basic"}:
             assign_trial(base, direction, alpha)
-            return alpha
+            return alpha, None
         while alpha + 1.0e-15 >= options.minimum_step_length:
             assign_trial(base, direction, alpha)
             try:
-                update_response()
+                update_info = update_response()
             except RuntimeError:
                 alpha *= options.line_search_reduction
                 continue
             rhs, trial_norm = self._correction_rhs()
-            rhs.destroy()
             if np.isfinite(trial_norm) and trial_norm < base_norm:
-                return alpha
+                return alpha, NewtonEvaluation(update_info, rhs, trial_norm)
+            rhs.destroy()
             alpha *= options.line_search_reduction
         assign_trial(base, direction, 0.0)
         self.state.rollback()
-        return 0.0
+        return 0.0, None
 
     def _assign_trial(self, base, direction, alpha: float) -> None:
         self.solution.x.array[:] = base
@@ -1078,25 +1112,29 @@ class ImplicitCreepStep:
 
     def _correction_rhs(self):
         residual = fem_petsc.assemble_vector(self.residual_form)
-        fem_petsc.apply_lifting(
-            residual,
-            [self.tangent_form],
-            [self.bcs],
-            x0=[self.solution.x.petsc_vec],
-            alpha=-1.0,
-        )
-        residual.ghostUpdate(
-            addv=PETSc.InsertMode.ADD,
-            mode=PETSc.ScatterMode.REVERSE,
-        )
-        residual.scale(-1.0)
-        fem_petsc.set_bc(
-            residual,
-            self.bcs,
-            x0=self.solution.x.petsc_vec,
-            alpha=1.0,
-        )
-        return residual, float(residual.norm())
+        try:
+            fem_petsc.apply_lifting(
+                residual,
+                [self.tangent_form],
+                [self.bcs],
+                x0=[self.solution.x.petsc_vec],
+                alpha=-1.0,
+            )
+            residual.ghostUpdate(
+                addv=PETSc.InsertMode.ADD,
+                mode=PETSc.ScatterMode.REVERSE,
+            )
+            residual.scale(-1.0)
+            fem_petsc.set_bc(
+                residual,
+                self.bcs,
+                x0=self.solution.x.petsc_vec,
+                alpha=1.0,
+            )
+            return residual, float(residual.norm())
+        except BaseException:
+            residual.destroy()
+            raise
 
     def _apply_loading(self, physical_time: float) -> None:
         validate_temperature_time_unit(self.temperature, self.time_unit)
@@ -2137,12 +2175,23 @@ class ImplicitCreepStep:
         )
 
     def _emit(self, reporter, event) -> None:
+        failure = None
         if reporter is not None:
             try:
                 reporter.emit(event) if hasattr(reporter, "emit") else reporter(event)
-            except BaseException:
-                self._update_solve_info()
-                raise
+            except BaseException as exc:
+                failure = exc
+        # Every rank reaches this boundary before the next collective assembly.
+        # Keep the original exception on its rank and reject on peers as well.
+        comm = self.state.domain.comm
+        if comm.size > 1:
+            errors = object_allgather(comm, None if failure is None
+                else f"{type(failure).__name__}: {failure}")
+            if failure is None and any(error is not None for error in errors):
+                failure = RuntimeError(f"Creep progress callback failed on another rank: {errors}")
+        if failure is not None:
+            self._update_solve_info()
+            raise failure
 
     def _fail(self, reporter, info: CreepIncrementInfo, message: str) -> None:
         self._emit(

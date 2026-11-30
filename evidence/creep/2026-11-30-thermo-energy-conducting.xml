@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="5.784" timestamp="2026-11-30T23:32:54.519191+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tools.test_thermo_energy_conducting" name="test_conducting_total_energy_and_flux_refinement" file="tools/test_thermo_energy_conducting.py" line="12" time="5.605"><properties><property name="conducting_total_energy" value="[{&quot;cells&quot;: 8, &quot;balance&quot;: 7.481652349136572e-09, &quot;work&quot;: 2.3989018377560403e-10, &quot;weak_outflow_J&quot;: 0.037036104441246595, &quot;gradient_outflow_J&quot;: 0.036405326716379166, &quot;flux_difference&quot;: 0.01703142742423365}, {&quot;cells&quot;: 16, &quot;balance&quot;: 1.3481570603343818e-08, &quot;work&quot;: 3.1978133444654887e-10, &quot;weak_outflow_J&quot;: 0.03727496162536757, &quot;gradient_outflow_J&quot;: 0.037282518169324916, &quot;flux_difference&quot;: 0.000202724392671156}, {&quot;cells&quot;: 32, &quot;balance&quot;: 1.375533148924964e-08, &quot;work&quot;: 4.381594744510104e-10, &quot;weak_outflow_J&quot;: 0.03733369153080379, &quot;gradient_outflow_J&quot;: 0.03742116618690677, &quot;flux_difference&quot;: 0.002343048665059008}]" /></properties><failure message="assert np.False_&#10; +  where np.False_ = &lt;function all at 0x106cfdc70&gt;(array([-0.0168287 ,  0.00214032]) &lt; 0.0)&#10; +    where &lt;function all at 0x106cfdc70&gt; = np.all&#10; +    and   array([-0.0168287 ,  0.00214032]) = &lt;function diff at 0x106e1d730&gt;([0.01703142742423365, 0.000202724392671156, 0.002343048665059008])&#10; +      where &lt;function diff at 0x106e1d730&gt; = np.diff">record_property = &lt;function record_property.&lt;locals&gt;.append_property at 0x127fb2700&gt;
+
+    def test_conducting_total_energy_and_flux_refinement(record_property):
+        helpers = runpy.run_path(str(Path(__file__).resolve().parents[1]/
+                                     "tests/test_creep_heat_nonuniform_reference.py"))
+        alpha, capacity, beta, young, nu, conductivity = (helpers[key] for key in
+            ("ALPHA", "CAPACITY", "BETA", "YOUNG", "NU", "CONDUCTIVITY"))
+        evidence = []
+        for nx in (8, 16, 32):
+            step = helpers["make_step"](nx, 64)
+            domain, measure = step.state.domain, step.state.measure
+            scalar = QuadratureField.create(domain, name="INDEPENDENT_ENERGY",
+                degree=step.state.degree, scheme=step.state.scheme, value_shape=())
+            integral = fem.form(scalar.function*measure)
+            def integrate(values):
+                scalar.assign(np.asarray(values))
+                return float(fem.assemble_scalar(integral))
+            def compliance(stress):
+                return ((1.+nu)*stress-nu*np.trace(stress,axis1=1,axis2=2)[:,None,None]*np.eye(3))/young
+            step.state.refresh_response(step.state.evaluate_strain(step._strain_evaluator),
+                step.material, temperature_values=step._temperature_values())
+            def capture():
+                return (step.state.stress.values.copy(),
+                        step.state.evaluate_strain(step._strain_evaluator).copy(),
+                        step.state.creep_strain.values.copy(),step._temperature_values().copy())
+            def contract(a,b):
+                return np.einsum("nij,nij-&gt;n",a,b)
+            old = capture()
+            old_temperature = step.temperature.value.copy()
+            # Work on the right face only, selected geometrically rather than by
+            # the solver's stored reaction or energy diagnostics.
+            facets = dmesh.locate_entities_boundary(domain, 2,
+                lambda x: np.isclose(x[0], helpers["LENGTH"], rtol=0., atol=1e-12))
+            tags = dmesh.meshtags(domain, 2, facets, np.ones(len(facets),dtype=np.int32))
+            right = ufl.Measure("ds", domain=domain, subdomain_data=tags)
+            boundary_u = fem.form(step.solution[0]*right(1))
+            face_before = float(fem.assemble_scalar(boundary_u))
+            flux_form = fem.form(-conductivity*ufl.dot(ufl.grad(step.temperature.value),
+                                  ufl.FacetNormal(domain))*ufl.ds(domain=domain))
+            test = ufl.TestFunction(step.temperature.space)
+            # scalar stores physical mechanical heat, not an existing heat ledger.
+            dt = 2./64
+            residual_form = fem.form((capacity*(step.temperature.value-old_temperature)/dt*test
+                +conductivity*ufl.inner(ufl.grad(step.temperature.value),ufl.grad(test))
+                -scalar.function*test)*measure)
+            boundary = np.unique(np.concatenate([bc.dof_indices()[0] for bc in step._heat_coupling.bcs]))
+            balances, works, reaction_sum, flux_sum = [], [], 0., 0.
+            for time in np.linspace(0.,2.,65)[1:]:
+                step.solve(until=float(time))
+                stress,strain,creep,temperature = capture()
+                s0,e0,c0,t0 = old
+                ds,dt_values = stress-s0,temperature-t0
+                tr = np.trace(ds,axis1=1,axis2=2)
+                dissipation_density = contract(stress,creep-c0)
+                change = integrate(.5*contract(stress+s0,compliance(ds))+
+                    alpha*(temperature*tr+np.trace(s0,axis1=1,axis2=2)*dt_values)+capacity*dt_values)
+                defect = integrate(.5*contract(ds,compliance(ds))+alpha*dt_values*tr)
+                dissipation = integrate(dissipation_density)
+                work = integrate(contract(stress,strain-e0))
+                scalar.assign((beta*dissipation_density-alpha*temperature*tr)/dt)
+                residual = fem_petsc.assemble_vector(residual_form)
+                try:
+                    outward = -dt*float(np.sum(residual.array_r[boundary]))
+                finally:
+                    residual.destroy()
+                face = float(fem.assemble_scalar(boundary_u))
+                independent_work = helpers["STRESS"]*(face-face_before)
+                scale = max(abs(change),abs(outward),abs(dissipation),abs(work),1e-8)
+                balances.append(abs(change+outward+(1.-beta)*dissipation+defect-work)/scale)
+                works.append(abs(independent_work-work)/max(abs(work),1e-8))
+                reaction_sum += outward
+                flux_sum += dt*float(fem.assemble_scalar(flux_form))
+                old = (stress,strain,creep,temperature)
+                old_temperature.x.array[:] = step.temperature.value.x.array
+                face_before = face
+            evidence.append({"cells":nx,"balance":max(balances),"work":max(works),
+                "weak_outflow_J":reaction_sum,"gradient_outflow_J":flux_sum,
+                "flux_difference":abs(flux_sum-reaction_sum)/abs(reaction_sum)})
+        record_property("conducting_total_energy",json.dumps(evidence))
+        assert max(row["balance"] for row in evidence) &lt; 1e-7
+        assert max(row["work"] for row in evidence) &lt; 1e-8
+&gt;       assert np.all(np.diff([row["flux_difference"] for row in evidence]) &lt; 0.)
+E       assert np.False_
+E        +  where np.False_ = &lt;function all at 0x106cfdc70&gt;(array([-0.0168287 ,  0.00214032]) &lt; 0.0)
+E        +    where &lt;function all at 0x106cfdc70&gt; = np.all
+E        +    and   array([-0.0168287 ,  0.00214032]) = &lt;function diff at 0x106e1d730&gt;([0.01703142742423365, 0.000202724392671156, 0.002343048665059008])
+E        +      where &lt;function diff at 0x106e1d730&gt; = np.diff
+
+tools/test_thermo_energy_conducting.py:92: AssertionError</failure></testcase></testsuite></testsuites>

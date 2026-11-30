@@ -19,6 +19,7 @@ from .. import _axisymmetric
 from .. import checkpointing
 from .. import procedures
 from .. import amplitudes
+from .._mpi_collectives import object_allgather
 from .. import steps as step_controls
 from ..constitutive import elasticity
 from ..constitutive.plasticity import (
@@ -276,6 +277,15 @@ class J2PlasticityStep:
 
     def solve(self, *, until: float = 1.0):
         """Advance the load path, optionally stopping at a checkpoint factor."""
+        try:
+            return self._solve_path(until=until)
+        finally:
+            self.last_solve_info = J2LoadPathInfo(
+                tuple(self.accepted_increments), tuple(self.attempted_increments),
+                self.incrementation,
+            )
+
+    def _solve_path(self, *, until: float):
 
         selected_until = float(until)
         if not self.accepted_load_factor < selected_until <= 1.0:
@@ -283,8 +293,8 @@ class J2PlasticityStep:
                 "until must be greater than the accepted factor and at most 1."
             )
         reporter = self._reporter()
-        accepted: list[J2IncrementInfo] = []
-        attempts: list[J2IncrementInfo] = []
+        accepted = self.accepted_increments
+        attempts = self.attempted_increments
         accepted_factor = self.accepted_load_factor
         proposed_size = (
             (
@@ -307,10 +317,10 @@ class J2PlasticityStep:
         )
         self._apply_loading(accepted_factor)
         while accepted_factor < selected_until - 1.0e-12:
-            increment = len(self.accepted_increments) + len(accepted) + 1
+            increment = len(accepted) + 1
             if isinstance(self.incrementation, step_controls.AutomaticIncrementation):
                 if (
-                    len(self.accepted_increments) + len(accepted)
+                    len(accepted)
                     >= self.incrementation.max_increments
                 ):
                     raise RuntimeError(
@@ -343,14 +353,31 @@ class J2PlasticityStep:
             )
             displacement_snapshot = self.solution.x.array.copy()
             state_snapshot = self.state.snapshot()
-            self._apply_loading(target)
-            info = self._solve_increment(
-                increment=increment,
-                attempt=attempt,
-                start_factor=accepted_factor,
-                target_factor=target,
-                reporter=reporter,
-            )
+            response_snapshot = (self.state.stress.values.copy(), self.state.tangent.values.copy())
+
+            def restore_trial(displacement_snapshot=displacement_snapshot,
+                              state_snapshot=state_snapshot,
+                              response_snapshot=response_snapshot,
+                              accepted_factor=accepted_factor):
+                self.solution.x.array[:] = displacement_snapshot
+                self.solution.x.scatter_forward()
+                self.state.restore(state_snapshot)
+                self.state.stress.assign(response_snapshot[0])
+                self.state.tangent.assign(response_snapshot[1])
+                self._apply_loading(accepted_factor)
+
+            try:
+                self._apply_loading(target)
+                info = self._solve_increment(
+                    increment=increment,
+                    attempt=attempt,
+                    start_factor=accepted_factor,
+                    target_factor=target,
+                    reporter=reporter,
+                )
+            except BaseException:
+                restore_trial()
+                raise
             if (
                 info.converged
                 and isinstance(
@@ -372,12 +399,29 @@ class J2PlasticityStep:
                 )
             attempts.append(info)
             if info.converged:
-                self.state.commit()
+                energy_count = len(self.energy_history)
+                publication_failure = None
+                try:
+                    self.state.commit()
+                    self._record_energy(target)
+                except BaseException as exc:
+                    publication_failure = exc
+                comm = self.state.domain.comm
+                if comm.size > 1:
+                    errors = object_allgather(comm, None if publication_failure is None
+                        else f"{type(publication_failure).__name__}: {publication_failure}")
+                    if publication_failure is None and any(error is not None for error in errors):
+                        publication_failure = RuntimeError(f"J2 energy publication failed on another rank: {errors}")
+                if publication_failure is not None:
+                    restore_trial()
+                    del self.energy_history[energy_count:]
+                    attempts[-1] = replace(info, converged=False,
+                        rejection_reason=f"accepted energy recording failed: {type(publication_failure).__name__}")
+                    raise publication_failure
                 accepted.append(info)
                 accepted_size = target - accepted_factor
                 accepted_factor = target
                 self.accepted_load_factor = target
-                self._record_energy(target)
                 consecutive_cutbacks = 0
                 if isinstance(
                     self.incrementation,
@@ -416,8 +460,6 @@ class J2PlasticityStep:
                 self.incrementation,
                 step_controls.AutomaticIncrementation,
             ):
-                self.accepted_increments.extend(accepted)
-                self.attempted_increments.extend(attempts)
                 self._fail(reporter, info, "fixed increment did not converge")
                 return self.solution
             consecutive_cutbacks += 1
@@ -429,8 +471,6 @@ class J2PlasticityStep:
                 consecutive_cutbacks > self.incrementation.max_cutbacks
                 or proposed_size < self.incrementation.minimum
             ):
-                self.accepted_increments.extend(accepted)
-                self.attempted_increments.extend(attempts)
                 self._fail(
                     reporter,
                     info,
@@ -454,8 +494,6 @@ class J2PlasticityStep:
                 ),
             )
 
-        self.accepted_increments.extend(accepted)
-        self.attempted_increments.extend(attempts)
         self.last_solve_info = J2LoadPathInfo(
             tuple(self.accepted_increments),
             tuple(self.attempted_increments),
@@ -1503,19 +1541,21 @@ class J2PlasticityStep:
 
         def correct(evaluation, _iteration):
             tangent = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
-            tangent.assemble()
-            correction = evaluation.residual.duplicate()
-            correction.set(0.0)
-            linear_info = solve_matrix_system(
-                tangent,
-                evaluation.residual,
-                correction,
-                self.solver_options.linear_solver,
-                raise_on_failure=False,
-            )
-            tangent.destroy()
+            correction = None
+            try:
+                tangent.assemble()
+                correction = evaluation.residual.duplicate()
+                correction.set(0.0)
+                linear_info = solve_matrix_system(
+                    tangent, evaluation.residual, correction,
+                    self.solver_options.linear_solver, raise_on_failure=False,
+                )
+                direction = correction.array_r.copy() if linear_info.converged else None
+            finally:
+                if correction is not None:
+                    correction.destroy()
+                tangent.destroy()
             if not linear_info.converged:
-                correction.destroy()
                 message = (
                     "linear correction failed: "
                     f"KSP reason {linear_info.converged_reason}"
@@ -1527,8 +1567,6 @@ class J2PlasticityStep:
                     rejection_reason=message,
                 )
             base = self.solution.x.array.copy()
-            direction = correction.array_r.copy()
-            correction.destroy()
             alpha, accepted_trial = self._line_search(
                 base,
                 direction,
@@ -1626,25 +1664,29 @@ class J2PlasticityStep:
 
     def _correction_rhs(self):
         residual = fem_petsc.assemble_vector(self.residual_form)
-        fem_petsc.apply_lifting(
-            residual,
-            [self.tangent_form],
-            [self.bcs],
-            x0=[self.solution.x.petsc_vec],
-            alpha=-1.0,
-        )
-        residual.ghostUpdate(
-            addv=PETSc.InsertMode.ADD,
-            mode=PETSc.ScatterMode.REVERSE,
-        )
-        residual.scale(-1.0)
-        fem_petsc.set_bc(
-            residual,
-            self.bcs,
-            x0=self.solution.x.petsc_vec,
-            alpha=1.0,
-        )
-        return residual, float(residual.norm())
+        try:
+            fem_petsc.apply_lifting(
+                residual,
+                [self.tangent_form],
+                [self.bcs],
+                x0=[self.solution.x.petsc_vec],
+                alpha=-1.0,
+            )
+            residual.ghostUpdate(
+                addv=PETSc.InsertMode.ADD,
+                mode=PETSc.ScatterMode.REVERSE,
+            )
+            residual.scale(-1.0)
+            fem_petsc.set_bc(
+                residual,
+                self.bcs,
+                x0=self.solution.x.petsc_vec,
+                alpha=1.0,
+            )
+            return residual, float(residual.norm())
+        except BaseException:
+            residual.destroy()
+            raise
 
     def _reporter(self):
         recorder = SolveEventRecorder(self.execution_events)
@@ -1745,11 +1787,21 @@ class J2PlasticityStep:
             generalized += float(np.sum(reaction[selected])) * scale
         return float(self.state.domain.comm.allreduce(generalized))
 
-    @staticmethod
-    def _emit(reporter, event) -> None:
-        if reporter is None:
-            return
-        reporter.emit(event) if hasattr(reporter, "emit") else reporter(event)
+    def _emit(self, reporter, event) -> None:
+        failure = None
+        if reporter is not None:
+            try:
+                reporter.emit(event) if hasattr(reporter, "emit") else reporter(event)
+            except BaseException as exc:
+                failure = exc
+        comm = self.state.domain.comm
+        if comm.size > 1:
+            errors = object_allgather(comm, None if failure is None
+                else f"{type(failure).__name__}: {failure}")
+            if failure is None and any(error is not None for error in errors):
+                failure = RuntimeError(f"J2 progress callback failed on another rank: {errors}")
+        if failure is not None:
+            raise failure
 
     def _fail(self, reporter, info: J2IncrementInfo, message: str) -> None:
         self._emit(

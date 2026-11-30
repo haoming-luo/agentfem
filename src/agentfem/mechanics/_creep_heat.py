@@ -149,6 +149,7 @@ class CreepHeatCoupling:
         self._iteration = StaggeredFieldIteration({"displacement": step.solution, "temperature": self.temperature})
         self._solver = None
         self._prepared_dt = None
+        self._prepared_options = None
         self.history = []
         self._pending = None
 
@@ -186,6 +187,7 @@ class CreepHeatCoupling:
             self._solver.close()
             self._solver = None
         self._prepared_dt = None
+        self._prepared_options = None
 
     def solve_increment(self, **kwargs):
         step = self.step
@@ -201,12 +203,14 @@ class CreepHeatCoupling:
                     raise ValueError("Creep heat requires unchanged thermal boundary values.")
         self.old.x.array[:] = self.temperature.x.array
         self.old.x.scatter_forward()
-        if self._prepared_dt != dt:
+        if (self._prepared_dt != dt
+                or self._prepared_options != step.solver_options.linear_solver):
             self.close()
             self.dt.value = dt
             self._solver = solvers.prepare_linear_problem(self.matrix_form, self.rhs_form,
                 self.increment, bcs=self.increment_bcs, options=step.solver_options.linear_solver)
             self._prepared_dt = dt
+            self._prepared_options = step.solver_options.linear_solver
         latest = None
         old_stress = step.state.stress.values.copy() if self.alpha else None
         record = None

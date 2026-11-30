@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="0.796" timestamp="2026-11-30T23:29:08.401726+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_creep_linear_reuse" name="test_iterative_operator_refresh_matches_direct" time="0.341"><failure message="RuntimeError: implicit_creep: fixed creep increment did not converge; last rejection: line search could not reduce the residual.">def test_iterative_operator_refresh_matches_direct():
+        from agentfem.solvers import LinearSolverOptions
+        reference, iterative = make_step(2, 4), make_step(2, 4)
+        iterative.solver_options = replace(iterative.solver_options,
+            linear_solver=LinearSolverOptions(ksp_type="gmres", pc_type="ilu",
+                                             rtol=1e-12, atol=1e-12, max_it=200))
+        reference.solve()
+&gt;       iterative.solve()
+
+tests/test_creep_linear_reuse.py:81: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/private/tmp/agentfem-051-thermal-batch-EO8bWH/installed/agentfem/mechanics/creep.py:460: in solve
+    return self._solve_path(until=until)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/private/tmp/agentfem-051-thermal-batch-EO8bWH/installed/agentfem/mechanics/creep.py:710: in _solve_path
+    self._fail(reporter, info,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he..., coordinate_value=None, coordinate_unit=None, metrics={}, display=True)], energy_history=[], next_increment_size=None)
+reporter = SolveEventRecorder(events=[SolveEvent(kind='step_started', step_name='implicit_creep', step_number=1, increment=0, att..._name=None, coordinate_value=None, coordinate_unit=None, metrics={}, display=True)], max_events=4096, dropped_events=0)
+info = CreepIncrementInfo(increment=1, attempt=1, start_factor=0.0, end_factor=0.25, start_time=0.0, end_time=0.5, converged=...erature=400.0000000000001, rejection_reason='line search could not reduce the residual', maximum_plastic_increment=0.0)
+message = 'fixed creep increment did not converge; last rejection: line search could not reduce the residual'
+
+    def _fail(self, reporter, info: CreepIncrementInfo, message: str) -&gt; None:
+        self._emit(
+            reporter,
+            SolveEvent(
+                "step_failed",
+                self.name,
+                step_number=self.step_number,
+                increment=info.increment,
+                attempt=info.attempt,
+                start_factor=info.start_factor,
+                target_factor=info.end_factor,
+                iteration=info.iterations,
+                residual_norm=info.residual_norm,
+                message=message,
+                time=info.end_time,
+            ),
+        )
+        self._update_solve_info()
+        if self.solver_options.error_if_not_converged:
+&gt;           raise RuntimeError(f"{self.name}: {message}.")
+E           RuntimeError: implicit_creep: fixed creep increment did not converge; last rejection: line search could not reduce the residual.
+
+/private/tmp/agentfem-051-thermal-batch-EO8bWH/installed/agentfem/mechanics/creep.py:2166: RuntimeError</failure></testcase></testsuite></testsuites>

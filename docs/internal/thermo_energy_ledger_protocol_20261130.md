@@ -78,3 +78,46 @@ formed by subtracting large thermal energies. Its failure is retained in
 as required above, passes the unchanged 1e-11 gate in
 `2026-11-30-thermo-energy-increment-derivation.xml`. This is a derivation check,
 not yet a structural energy-output acceptance.
+
+The next isolated structural gate uses homogeneous unit-volume insulated
+fixtures: constant traction, restrained relaxation and a reversible signed
+traction cycle. Integrate endpoint traction work directly on the loaded face,
+independently of the stress/strain contraction. Require each normalized
+first-law residual <1e-7 and boundary-versus-volume work error <1e-8, using
+the largest energetic term or 1 J as denominator. Use 16/32/64 windows (per
+leg for the cycle); the nontrivial signed-defect absolute accumulation must
+decrease. These gates precede the new structural probe and do not alter the
+existing heat-balance 1e-8 gate. No additional public history is admitted yet.
+
+All three structural screens pass on the installed candidate. Maximum
+normalized first-law residuals are 1.10e-10 (traction), 6.48e-9 (relaxation)
+and 2.83e-8 (reversible cycle). Boundary-versus-volume work discrepancies are
+below 6.13e-12. Absolute discrete-defect accumulation decreases from 1244.8
+to 685.8 to 362.3 J for relaxation, and 6225 to 3112.5 to 1556.25 J for the
+cycle. The steady-traction defect is roundoff-sized and is not required to
+decrease monotonically. Evidence: `2026-11-30-thermo-energy-structure-first.xml`.
+This verifies insulated structural identities; a conducting total-energy
+ledger and its public/restart schema remain separate pending work.
+
+For the conducting check, use the existing nonuniform Arrhenius rod geometry
+but independently integrate energy from original quadrature stress, strain,
+creep strain and temperature. Compute loaded-face work separately. Recover
+outward heat from the independently assembled weak heat-equation boundary
+reaction; this is the discrete boundary exchange, not a pointwise Fourier
+flux claim. Require normalized first-law residual <1e-7 and independent work
+agreement <1e-8, with 1e-8 J as a small-specimen normalization floor. Compare
+the integrated boundary exchange with direct endpoint-gradient Fourier flux
+under 8/16/32-cell refinement; require decreasing error and <10% on the
+finest mesh. Keep the two heat estimates distinct rather than forcing the
+nonconforming endpoint gradient to satisfy the discrete identity exactly.
+
+The conducting probe passes its discrete first-law and work gates: maximum
+normalized residual 1.38e-8, work discrepancy 4.39e-10. Its separate raw-gradient
+flux-convergence gate fails: integrated differences for 8/16/32 cells are
+1.703%, 0.0203%, 0.2343%. A diagnostic time-L1 norm gives 1.703%, 0.2187%,
+0.2343%, so summation cancellation alone does not resolve the nonmonotonicity.
+Do not label the whole conducting admission passed or loosen the frozen gate.
+The first fixture also selected a strip of side faces when forming endpoint
+work; explicit facet tagging fixes that test defect. All original reports
+remain. Further gradient recovery is a separate bounded investigation, not a
+reason to hold up the already verified discrete solver/resource improvements.
