@@ -39,7 +39,7 @@ CONDAFORGE_INSTALL = (
     "scipy matplotlib-base gmsh python-gmsh agentfem"
 )
 TUNA_INSTALL = (
-    "mamba create -n agentfem-env --no-rc --override-channels "
+    "env -u CONDARC -u MAMBARC mamba create -n agentfem-env --no-rc --override-channels "
     "-c https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge "
     f"python={TESTED_PYTHON} fenics-dolfinx={TESTED_DOLFINX} c-compiler cxx-compiler "
     "scipy matplotlib-base gmsh python-gmsh agentfem"
@@ -71,8 +71,9 @@ def onboarding_contract() -> dict[str, object]:
         },
         "failure_policy": {
             "automatic_attempts_per_stage": 1,
-            "on_failure": "Stop this stage, retain its exact error, show one manual action; continue after readiness is verified.",
-            "retry_requires": "Changed readiness, source or explicit user direction; never repeat a blocked command unchanged.",
+            "attempt_scope": "One attempt per unchanged command/environment plan; a diagnosed correction can produce a new plan.",
+            "on_failure": "Retain the exact error and exit code; diagnose and correct permitted local causes autonomously. Request user action only for a real permission, restart or private-account step.",
+            "retry_requires": "A justified changed plan or readiness; never repeat a blocked command unchanged or bypass security policy.",
             "no_policy_bypass": True,
             "no_global_security_or_proxy_changes": True,
         },
@@ -80,7 +81,7 @@ def onboarding_contract() -> dict[str, object]:
             "permission": "Approve this specific operation in your agent, or run the displayed command in your own terminal.",
             "elevation": "Open Terminal (Administrator), run the displayed platform command, and restart only if requested.",
             "restart": "Save your work and restart. Continue from the installed state; do not reinstall.",
-            "download": "Show the failing source and the verified manual download/import route; do not repeat the same download.",
+            "download": "Diagnose the source and use a verified permitted alternative when available. If a user download is actually required, show one verified download/import step; do not repeat the failed download unchanged.",
             "account": "Agent prepares an ordinary account for an authorised new import; reuse existing users, no shared password. Enter Store/bundle credentials privately if prompted.",
             "kernel": "Distinguish legacy missing kernel from modern WSL update. If automatic download fails, give one verified architecture-matched Microsoft link, filename and double-click action; check readiness afterward.",
         },
@@ -520,6 +521,10 @@ def render_agent_manifest() -> str:
                 "no-location-inference"
             ),
             "health_check": "agentfem doctor --json",
+            "environment_managers": ["mamba", "micromamba", "conda"],
+            "package_identity": "Check the environment Python, actual imported AgentFEM path and distribution metadata; matching version labels alone are insufficient.",
+            "pypi_bridge": "Only in a verified compatible FEniCSx environment: install AgentFEM with --no-deps; do not replace compiled numerical dependencies or force past shared-site shadowing.",
+            "version_selection": "Query the selected channel; distinguish publication from mirror synchronization, preserve explicit version requests and never silently add another compiled channel.",
             "onboarding": onboarding_contract(),
         },
         "human_entrypoints": {

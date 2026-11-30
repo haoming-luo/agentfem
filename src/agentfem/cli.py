@@ -589,7 +589,7 @@ def _command_run(args) -> int:
             displayed_manifest = context.manifest_path.relative_to(project.root)
         except ValueError:
             displayed_manifest = context.manifest_path
-        human = presentation.format_result(result_record, displayed_manifest)
+        human = presentation.format_result(result_record, context.manifest_path, display_path=displayed_manifest)
     _emit(
         record,
         as_json=args.json,
@@ -1402,10 +1402,13 @@ def _dispatch(argv: list[str] | None = None, *, parsed=None) -> int:
             _emit(
                 presentation.capability_record(record, args.topic) if args.json else record,
                 as_json=args.json,
-                human=None if args.json else presentation.format_capabilities(record, args.topic),
+                human=None if args.json else presentation.format_capabilities(record, args.topic) + (
+                    "\n  Numerical sections not checked: " + ", ".join(record["unavailable_sections"]) +
+                    ". Prepare the runtime using INSTALL.md, then run doctor."
+                    if record.get("unavailable_sections") else ""),
             )
-            return 0
-    except (OSError, FileExistsError, ValueError, RuntimeError) as exc:
+            return 2 if record.get("unavailable_sections") else 0
+    except (OSError, FileExistsError, ValueError, RuntimeError, ImportError) as exc:
         error = {"type": type(exc).__name__, "message": str(exc)}
         details = getattr(exc, "details", None)
         if callable(details):

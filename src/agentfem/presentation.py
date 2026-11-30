@@ -51,6 +51,8 @@ def _capability_topic(record, topic):
     materials = tuple(record.get("constitutive", ()))
     names = {str(item.get("name", "")).lower().replace("-", "_") for item in materials}
     if selected is not None and selected not in _CAPABILITY_TOPICS and selected not in names:
+        if 'constitutive' in record.get('unavailable_sections', {}):
+            return selected  # Cannot validate a material name without its runtime catalog.
         available = ", ".join(sorted(str(item.get("name")) for item in materials))
         raise ValueError(
             f"Unknown capability topic {topic!r}. Use one of "
@@ -71,6 +73,8 @@ def capability_record(record: Mapping[str, object], topic: str | None = None) ->
         return dict(record)
     result = {key: record[key] for key in ("schema", "schema_version", "agentfem_version")}
     result["scope"] = {"topic": selected, "complete": False}
+    if record.get("unavailable_sections"):
+        result["unavailable_sections"] = record["unavailable_sections"]
     if selected in _CAPABILITY_SECTIONS:
         result.update({key: record[key] for key in _CAPABILITY_SECTIONS[selected]})
     else:
@@ -268,7 +272,7 @@ def format_record(record: Mapping[str, object], path: Path) -> str:
     return "\n".join(lines)
 
 
-def format_result(record: Mapping[str, object], path: Path, *, maximum_quantities: int = 6) -> str:
+def format_result(record: Mapping[str, object], path: Path, *, maximum_quantities: int = 6, display_path: Path | None = None) -> str:
     """Return the small result view most users need after a run."""
 
     verification = record.get("verification")
@@ -333,7 +337,7 @@ def format_result(record: Mapping[str, object], path: Path, *, maximum_quantitie
         lines.append("  files: " + ", ".join(paths[:6]))
         if len(paths) > 6:
             lines.append(f"  + {len(paths) - 6} more files; use agentfem show <record-or-run> --files")
-    lines.append(f"  record: {path}")
+    lines.append(f"  record: {path if display_path is None else display_path}")
     from ._result_menu import result_menu, format_menu
     lines.extend(format_menu(result_menu(record, path)))
     return "\n".join(lines)

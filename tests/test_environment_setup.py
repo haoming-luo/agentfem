@@ -92,7 +92,7 @@ def test_conda_route_does_not_receive_mamba_only_option(environment, monkeypatch
 
 class FakeRuntime:
     def __init__(self, prefix, fail=None, version="0.4.3"):
-        self.prefix, self.fail, self.version = prefix, fail, version
+        self.prefix, self.fail, self.version = Path(prefix), fail, version
         self.commands = []
 
     def __call__(self, cmd, **kwargs):
@@ -103,7 +103,10 @@ class FakeRuntime:
             return subprocess.CompletedProcess(cmd, 1)
         data = {"status": "passed"}
         if "-c" in cmd:
-            data = {"prefix": str(self.prefix), "version": self.version}
+            data = {"prefix": str(self.prefix), "version": self.version, "runtime_version": self.version,
+                    "python_executable": str(self.prefix / 'bin/python'),
+                    "imported_package": str(self.prefix / 'lib/python/site-packages/agentfem/__init__.py'),
+                    "distribution_package": str(self.prefix / 'lib/python/site-packages/agentfem')}
         if "workspace" in cmd:
             data = {"protected_from_distribution_removal": True}
         if "doctor" in cmd:
@@ -134,7 +137,8 @@ def test_create_to_first_solve_records_each_stage_and_does_not_need_activation(e
     assert report["status"] == "completed" and report["first_solve_verified"]
     assert report["environment_changed"]
     assert "--dry-run" in fake.commands[0] and "--yes" in fake.commands[1]
-    assert all(cmd[1:4] == ["run", "--prefix", run.plan["request"]["prefix"]] for cmd in fake.commands[2:])
+    assert all([arg for arg in cmd if arg != '--no-rc'][1:4] ==
+               ["run", "--prefix", run.plan["request"]["prefix"]] for cmd in fake.commands[2:])
     names = [r["name"] for r in report["stages"]]
     assert names[-4:] == ["project_create", "project_check", "first_solve", "result_verify"]
     assert all(Path(r["log"]).is_file() for r in report["stages"])
@@ -170,7 +174,7 @@ def test_existing_environment_has_no_package_transactions(environment, tmp_path)
     (prefix / "conda-meta/history").touch()
     run, fake = make_run(environment, tmp_path)
     run.execute()
-    assert all(cmd[1] == "run" for cmd in fake.commands)
+    assert all('run' in cmd and 'create' not in cmd for cmd in fake.commands)
     assert not run.report["environment_changed"]
 
 
@@ -187,7 +191,7 @@ def test_installation_stops_after_readiness_without_project_or_simulation(enviro
     assert not (run.root / "first-solve").exists()
     assert [s["name"] for s in report["stages"]] == [
         "package_plan", "environment_create", "installed_identity", "doctor", "workspace"]
-    agent_commands = [c[c.index("agentfem") + 1] for c in fake.commands if "agentfem" in c and c[1] == "run"]
+    agent_commands = [c[c.index("agentfem") + 1] for c in fake.commands if "agentfem" in c and 'run' in c]
     assert agent_commands == ["doctor", "workspace"]
 
 
@@ -332,3 +336,68 @@ def test_error_record_storage_failure_does_not_hide_original_error(environment, 
     with pytest.raises(setup.SetupError, match="doctor failed"):
         run.execute()
     assert "STATE-WRITE" in run.report["recording_error"]
+
+
+def test_micromamba_is_supported_without_config_environment_conflicts(environment, monkeypatch):
+    args, base, _ = environment
+    monkeypatch.setattr(setup, 'manager_path', lambda _: base / 'bin/micromamba')
+    monkeypatch.setenv('CONDARC', '/shared/condarc')
+    monkeypatch.setenv('MAMBARC', '/shared/mambarc')
+    monkeypatch.setenv('PYTHONUSERBASE', '/shared/python')
+    monkeypatch.setenv('HTTPS_PROXY', 'http://proxy.example:8080')
+    before = dict(setup.os.environ)
+    plan = setup.make_plan(args)
+    assert '--no-rc' in plan['package_command']
+    cmd = setup.SetupRun(plan,base,json_output=True).command('python','--version')
+    assert cmd.index('--no-rc') < cmd.index('run')
+    env = setup.clean_environment(manager=plan['request']['manager'])
+    assert not {'CONDARC','MAMBARC','PYTHONUSERBASE'} & env.keys()
+    assert env['PYTHONNOUSERSITE'] == '1' and env['HTTPS_PROXY'] == before['HTTPS_PROXY']
+    assert dict(setup.os.environ) == before
+    run = setup.SetupRun(plan,base,json_output=True)
+    assert run.report['execution_prefix'][-len(run.command()):] == run.command()
+    assert 'PYTHONPATH' in run.report['execution_prefix']
+    assert 'CONDARC' in run.report['execution_prefix']
+    assert '/shared/condarc' not in json.dumps(run.report)
+    # Conda has no --no-rc conflict; retain its explicitly selected config.
+    assert setup.clean_environment(manager=base/'bin/conda')['CONDARC'] == before['CONDARC']
+
+
+def test_existing_micromamba_precedes_classic_conda(tmp_path, monkeypatch):
+    manager = tmp_path/'micromamba'; manager.touch(); manager.chmod(0o755)
+    monkeypatch.setattr(setup.shutil, 'which', lambda name: str(manager) if name=='micromamba' else None)
+    assert setup.manager_path(None) == manager
+
+
+def test_root_cloud_environment_is_supported_but_wsl_uses_ordinary_account(environment, monkeypatch):
+    args, _, _ = environment
+    monkeypatch.setattr(setup.os, 'geteuid', lambda: 0)
+    monkeypatch.delenv('WSL_INTEROP', raising=False)
+    monkeypatch.setattr(setup.platform, 'release', lambda: '6.8.0-cloud')
+    assert setup.make_plan(args)['action'] == 'create_then_verify'
+    monkeypatch.setattr(setup.platform, 'release', lambda: '6.6.0-microsoft-standard-WSL2')
+    with pytest.raises(setup.SetupError) as error:
+        setup.make_plan(args)
+    assert error.value.code == 'AFM-SETUP-ACCOUNT'
+
+
+@pytest.mark.parametrize('key', ['imported_package','distribution_package','python_executable','runtime_version'])
+def test_matching_version_cannot_hide_external_package_origin(environment, tmp_path, key):
+    import io
+    run, fake = make_run(environment, tmp_path)
+    def shadowed(cmd, **kwargs):
+        if '-c' not in cmd:
+            return fake(cmd, **kwargs)
+        output = kwargs['stdout']
+        kwargs['stdout'] = io.StringIO()
+        result = fake(cmd, **kwargs)
+        data = json.loads(kwargs['stdout'].getvalue())
+        data[key] = 'wrong-version' if key=='runtime_version' else str(tmp_path/'shared/agentfem')
+        output.write(json.dumps(data))
+        return result
+    run.runner = shadowed
+    with pytest.raises(setup.SetupError) as error:
+        run.execute()
+    assert error.value.code == 'AFM-SETUP-IDENTITY'
+    assert run.report['status'] == 'failed'
+    assert run.report['stages'][-1]['name'] == 'installed_identity'

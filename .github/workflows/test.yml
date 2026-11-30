@@ -344,10 +344,37 @@ jobs:
         run: >-
           python -m pytest -q -o pythonpath=
           tests/test_task_guidance.py tests/test_product_result_recipes.py
+          tests/test_install_discovery.py
           tests/test_model_review_workflow.py tests/test_model_settings.py tests/test_resource_budget.py
           tests/test_mesh_identity_batch.py
           tests/test_product_diagnostics.py tests/test_series_observation.py
           tests/test_mpi_collectives.py
+
+      - name: Verify real Micromamba against the installed numerical environment
+        if: env.VALIDATION_LEVEL == 'release'
+        run: |
+          python - <<'PY'
+          import hashlib, io, os, pathlib, subprocess, sys, tarfile, urllib.request
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'micromamba-contract'
+          root.mkdir()
+          url = 'https://conda.anaconda.org/conda-forge/linux-64/micromamba-2.10.0-0.tar.bz2'
+          data = urllib.request.urlopen(url, timeout=60).read()
+          assert hashlib.sha256(data).hexdigest() == '9a97976244929bbae28fb1fae504e74a3e7e6d1932870e3a03321f01b7fbd07b'
+          with tarfile.open(fileobj=io.BytesIO(data), mode='r:bz2') as archive:
+              member = archive.getmember('bin/micromamba')
+              assert member.isfile()
+              binary = root / 'micromamba'
+              binary.write_bytes(archive.extractfile(member).read())
+              binary.chmod(0o755)
+          # Deliberately broken inherited configs must not leak into the setup.
+          bad = root / 'bad-condarc'; bad.write_text('broken: [')
+          env = dict(os.environ, MAMBA_ROOT_PREFIX=str(root / 'manager-root'),
+                     CONDARC=str(bad), MAMBARC=str(bad))
+          subprocess.run([sys.executable, 'packaging/runtime/setup_environment.py',
+              '--manager', str(binary), '--prefix', os.environ['CONDA_PREFIX'],
+              '--apply', '--no-protect-workspace', '--json', '--state-root', str(root / 'state')],
+              env=env, check=True, timeout=180)
+          PY
 
       - name: Check collective CLI templates before the long regression
         if: env.VALIDATION_LEVEL == 'release'

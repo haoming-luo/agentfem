@@ -84,6 +84,24 @@ def test_result_recipe_from_project(tmp_path, capsys, template):
     assert provenance.verify_manifest(moved_manifest).verified
 
 
+def test_human_run_from_outside_project_resolves_real_artifact_paths(tmp_path, capsys, monkeypatch):
+    if MPI.COMM_WORLD.size != 1:
+        pytest.skip('serial CLI rendering; collective execution covered separately')
+    root = tmp_path/'工程 with spaces'
+    assert cli.main(['init', str(root), '--template', 'static-solid', '--json']) == 0
+    capsys.readouterr()
+    outside = tmp_path/'agent-session'; outside.mkdir()
+    monkeypatch.chdir(outside)
+    assert cli.main(['run', '--project', str(root)]) == 0
+    output = capsys.readouterr().out
+    manifest = next(root.glob('outputs/**/result.json'))
+    menu = __import__('agentfem._result_menu', fromlist=['result_menu']).result_menu(
+        json.loads(manifest.read_text()), manifest)
+    assert not menu['missing_files'] and menu['files']
+    assert 'MISSING files:' not in output
+    assert f"record: {manifest.relative_to(root)}" in output
+
+
 def test_installed_settings_compare_tracks_one_material_edit(tmp_path, capsys):
     if MPI.COMM_WORLD.size != 1:
         pytest.skip('serial installed project interaction')

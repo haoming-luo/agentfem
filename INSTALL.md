@@ -13,6 +13,15 @@ use the [optional example](#smoke-test) or run your existing project.
 Offline runtime bundles are an alternative when a release lists a matching
 artifact; see [Offline Runtime Installers](docs/runtime_installers.md).
 
+For agents: start here, before installing the PyPI package into a bare Python.
+Identify the working interpreter, existing environment manager and requested
+channel; use one numerical environment. Reuse an existing Mamba or Micromamba;
+Conda with the libmamba solver is also suitable. If none exists, use the verified
+Miniforge installer linked below. Do permitted setup directly; diagnose a failed
+stage and correct its cause before retrying. Hand over only an actual permission,
+restart or private-account step. A changed, justified plan is allowed; repeated
+unchanged commands and guessed download URLs are not a recovery strategy.
+
 ## Recommended Environment
 
 Use an existing conda/mamba environment manager, or install
@@ -49,7 +58,7 @@ numerical stack. Do not infer the route from an IP address or VPN. This one-shot
 command uses TUNA and leaves the user's global conda configuration unchanged:
 
 ```bash
-mamba create -n agentfem-env --no-rc --override-channels \
+env -u CONDARC -u MAMBARC mamba create -n agentfem-env --no-rc --override-channels \
   -c https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge \
   python=3.11 fenics-dolfinx=0.11 c-compiler cxx-compiler \
   scipy matplotlib-base gmsh python-gmsh agentfem
@@ -70,6 +79,27 @@ conda create -n agentfem-env --override-channels \
 
 On Windows, run either command inside Ubuntu on WSL2.
 
+With an existing `micromamba`, use the same package/channel arguments, preferably
+with an explicit environment path. Its root prefix is separate from the target
+environment. `--no-rc` conflicts with explicitly supplied `CONDARC`/`MAMBARC` on
+some versions; remove them for this command only, keeping proxy/TLS settings:
+
+```bash
+env -u CONDARC -u MAMBARC micromamba create -p "$HOME/agentfem-env" --no-rc --override-channels \
+  -c https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge \
+  python=3.11 fenics-dolfinx=0.11 c-compiler cxx-compiler \
+  scipy matplotlib-base gmsh python-gmsh agentfem
+env -u CONDARC -u MAMBARC micromamba --no-rc run -p "$HOME/agentfem-env" agentfem doctor --json
+```
+
+Use the installed manager's absolute path when it is not on PATH. `run --prefix`
+does not need shell activation and works across separate agent tool calls.
+For an old Conda classic solver, prefer a working fast manager or the official
+Miniforge bootstrap rather than adding a second solver into the user's base.
+Linux cloud accounts may already be root; install only into a separate prefix.
+WSL should use its ordinary Linux account. Capture the package command's real
+exit status, not a later `echo`, before reporting completion.
+
 Before installing, the synchronized package can be checked without creating
 an environment:
 
@@ -86,18 +116,36 @@ simulation evidence. When a newly published version is not yet visible, run
 several conda mirrors or combine `defaults` and `conda-forge` packages in this
 environment; PETSc, MPI, HDF5, and DOLFINx should be resolved as one stack.
 
+Distinguish the conda-forge publication from mirror synchronization by checking
+the selected channel, not a truncated PyPI index page. If the user requested a
+specific version that is unavailable, report the actual versions. Wait/recheck
+or use the existing-runtime PyPI route below with that choice made explicit;
+do not silently install an older version or add `pkgs/main` to fill the gap.
+
 The TUNA PyPI mirror is appropriate only when a compatible FEniCSx/PETSc
 environment already exists:
 
 ```bash
-python -m pip install \
+python -m pip install --no-deps \
   --index-url https://pypi.tuna.tsinghua.edu.cn/simple \
-  agentfem "scipy>=1.11" matplotlib "gmsh>=4.11"
+  agentfem
 agentfem doctor
 ```
 
 PyPI does not provision DOLFINx or PETSc for AgentFEM. A bare pip install is
 therefore not the recommended first installation on any platform.
+For this route first satisfy the package's declared runtime dependencies with
+the selected conda-forge channel. `--no-deps` then installs AgentFEM itself
+without replacing NumPy, MPI or HDF5 binaries. If pip says it is already installed
+but imports come from a shared directory, inspect `PYTHONPATH`, user-site,
+`.pth` and `sitecustomize` first; do not make `--ignore-installed` a default.
+Use the environment's Python and confirm both its executable and the imported
+AgentFEM directory. Source-development installs can intentionally be external;
+they are distinct from accepting a new independent environment.
+For an explicitly requested newer release, replace `agentfem` in that pip
+command with `agentfem==VERSION` using the published version, or use `--upgrade`
+when latest was requested. A plain pip install can retain an existing release;
+check the actual imported version afterward.
 
 ### Persistent project storage on WSL
 
@@ -125,7 +173,7 @@ mamba activate agentfem-env
 ```
 
 ```bash
-python -m pip install agentfem "scipy>=1.11" matplotlib "gmsh>=4.11"
+python -m pip install --no-deps agentfem
 ```
 
 For source development, install from the repository root:

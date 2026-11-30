@@ -92,9 +92,9 @@ def manager_path(requested):
     if requested:
         candidate = shutil.which(requested) or str(Path(requested).expanduser())
     else:
-        candidate = shutil.which("mamba") or shutil.which("conda")
+        candidate = shutil.which("mamba") or shutil.which("micromamba") or shutil.which("conda")
         if not candidate:
-            for name in ("mamba", "conda"):
+            for name in ("mamba", "micromamba", "conda"):
                 local = Path.home() / "miniforge3" / "bin" / name
                 if local.is_file():
                     candidate = str(local)
@@ -102,23 +102,31 @@ def manager_path(requested):
     if not candidate or not Path(candidate).is_file():
         raise SetupError("AFM-SETUP-MANAGER-MISSING", "Use an existing Linux Miniforge installation, or install its verified official installer first; then rerun with --manager /absolute/path/to/mamba. Do not use a Windows .exe in WSL.")
     candidate = Path(candidate).absolute()
-    if candidate.name not in ("mamba", "conda") or not os.access(candidate, os.X_OK):
-        raise SetupError("AFM-SETUP-MANAGER", "--manager must name an executable Linux mamba or conda, not a shell command or Windows executable.")
+    if candidate.name not in ("mamba", "micromamba", "conda") or not os.access(candidate, os.X_OK):
+        raise SetupError("AFM-SETUP-MANAGER", "--manager must name an executable Linux mamba, micromamba or conda, not a shell command or Windows executable.")
     return candidate
 
 
-def clean_environment():
+def clean_environment(*, manager=None):
     env = os.environ.copy()
     # Verify the installed package, never a checkout injected by an agent tool.
-    for key in ("PYTHONPATH", "PYTHONHOME"):
+    for key in ("PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE"):
         env.pop(key, None)
+    env["PYTHONNOUSERSITE"] = "1"
+    # --no-rc rejects these explicit config-file variables in micromamba.
+    # Only change this subprocess; preserve proxy/TLS and manager root settings.
+    if manager and Path(manager).name in ("mamba", "micromamba"):
+        for key in ("CONDARC", "MAMBARC"):
+            env.pop(key, None)
     return env
 
 
 def probe_json(command):
     try:
+        if Path(command[0]).name in ("mamba", "micromamba") and "--no-rc" not in command:
+            command = [command[0], "--no-rc", *command[1:]]
         response = subprocess.run(command, capture_output=True, text=True,
-                                  env=clean_environment(), timeout=30, check=True)
+                                  env=clean_environment(manager=command[0]), timeout=30, check=True)
         value = json.loads(response.stdout)
         if not isinstance(value, dict):
             raise ValueError("Expected a JSON object")
@@ -159,7 +167,8 @@ def run_logged(command, *, timeout, **kwargs):
 def make_plan(args):
     if platform.system() != "Linux":
         raise SetupError("AFM-SETUP-HOST", "Run this environment step inside Linux/Ubuntu on WSL2, not in Windows Python or macOS.")
-    if os.geteuid() == 0:
+    wsl = "microsoft" in platform.release().lower() or bool(os.environ.get("WSL_INTEROP"))
+    if os.geteuid() == 0 and wsl:
         raise SetupError("AFM-SETUP-ACCOUNT", "Use your ordinary Linux account. Finish Ubuntu's first account setup locally; never send passwords to an AI assistant.")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.environment):
         raise SetupError("AFM-SETUP-NAME", "Use a simple environment name, not a path or package expression.")
@@ -186,7 +195,7 @@ def make_plan(args):
     if existing and not (prefix / "conda-meta" / "history").is_file():
         raise SetupError("AFM-SETUP-INCOMPLETE", f"{prefix} exists but is not a complete conda environment. Preserve it for inspection or choose a new environment name; no files were removed.")
     command = [str(manager), "create", "--prefix", str(prefix)]
-    if manager.name == "mamba":
+    if manager.name in ("mamba", "micromamba"):
         command.append("--no-rc")
     command += ["--override-channels", "--channel", CHANNELS[args.channel],
                 "python=3.11", "fenics-dolfinx=0.11", "c-compiler", "cxx-compiler",
@@ -202,7 +211,9 @@ def make_plan(args):
                 first_solve_verified=False, notes=[
                     "Existing environments are verified, never upgraded or repaired automatically.",
                     "One channel only; no global conda configuration or shell startup files are changed.",
-                    "WSL consent, restart and private account setup remain separate platform steps."])
+                    "WSL consent, restart and private account setup remain separate platform steps.",
+                    "Linux cloud root accounts may use a separate environment; base/system Python remains untouched.",
+                    "If conda uses the classic solver, prefer an existing mamba/micromamba or the documented Miniforge bootstrap."])
 
 
 class SetupRun:
@@ -213,8 +224,17 @@ class SetupRun:
         self.runner = runner or run_logged
         self.report = dict(plan, status="running", stages=[],
                            started_at=datetime.now(timezone.utc).isoformat())
-        self.env = clean_environment()
+        self.env = clean_environment(manager=plan["request"]["manager"])
         self.env["XDG_CACHE_HOME"] = str(root / "cache")
+        ignored = ["PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE"]
+        if Path(plan["request"]["manager"]).name in ("mamba", "micromamba"):
+            ignored.extend(("CONDARC", "MAMBARC"))
+        self.report["ignored_environment_variables"] = [key for key in ignored if key in os.environ]
+        # A clean check alone is insufficient if the next agent tool call
+        # imports the shared package again. Retain a reusable, value-free
+        # cleanup prefix rather than changing the parent shell or hiding it.
+        self.report["execution_prefix"] = ["env", *(part for key in ignored for part in ("-u", key)),
+            "PYTHONNOUSERSITE=1", *self.command()]
 
     def save(self):
         atomic_json(self.root / "status.json", self.report)
@@ -278,7 +298,10 @@ class SetupRun:
 
     def command(self, *arguments):
         request = self.plan["request"]
-        return [request["manager"], "run", "--prefix", request["prefix"], *arguments]
+        options = ["--no-rc"] if Path(request["manager"]).name in ("mamba", "micromamba") else []
+        # Global flags precede run: otherwise micromamba can pass them through
+        # as the executable instead of interpreting them as manager options.
+        return [request["manager"], *options, "run", "--prefix", request["prefix"], *arguments]
 
     def require_evidence(self, condition, code, message):
         """A zero process exit is not acceptance of its scientific/tool contract."""
@@ -299,14 +322,21 @@ class SetupRun:
                 self.stage("environment_create", self.plan["package_command"] + ["--yes"], timeout=7200)
                 self.report["environment_changed"] = True
             identity = self.stage("installed_identity", self.command("python", "-c",
-                "import json,sys,importlib.metadata as m; print(json.dumps({'version':m.version('agentfem'),'prefix':sys.prefix}))"), json_result=True)
+                "import json,sys,importlib.metadata as m,agentfem; "
+                "print(json.dumps({'version':m.version('agentfem'),'prefix':sys.prefix,"
+                "'python_executable':sys.executable,'runtime_version':agentfem.__version__,'imported_package':agentfem.__file__,"
+                "'distribution_package':str(m.distribution('agentfem').locate_file('agentfem'))}))"), json_result=True)
             requested = self.plan["request"]
             self.require_evidence(
                 isinstance(identity.get("prefix"), str) and
                 Path(identity["prefix"]).resolve() == Path(requested["prefix"]) and
                 isinstance(identity.get("version"), str) and bool(identity["version"]) and
+                identity.get("runtime_version") == identity["version"] and
+                all(isinstance(identity.get(key), str) and
+                    Path(identity[key]).resolve().is_relative_to(Path(requested["prefix"]).resolve())
+                    for key in ("python_executable", "imported_package", "distribution_package")) and
                 (not requested["requested_version"] or identity["version"] == requested["requested_version"]),
-                "AFM-SETUP-IDENTITY", "The installed environment/version differs from the request. It was not upgraded, downgraded or replaced.")
+                "AFM-SETUP-IDENTITY", "The installed environment/version or imported package origin differs from the request. Inspect PYTHONPATH, user-site, .pth and sitecustomize entries; no forced reinstall or package replacement was attempted.")
             self.report["installed"] = identity
             doctor = self.stage("doctor", self.command("agentfem", "doctor", "--json"), json_result=True)
             self.require_evidence(doctor.get("solver_ready") is True,
@@ -352,7 +382,7 @@ class SetupRun:
 
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
-    result.add_argument("--manager", help="Existing Linux mamba/conda executable; never downloaded implicitly")
+    result.add_argument("--manager", help="Existing Linux mamba/micromamba/conda executable; never downloaded implicitly")
     result.add_argument("--environment", default="agentfem-env")
     result.add_argument("--prefix", help="Explicit existing or new environment directory")
     result.add_argument("--channel", choices=CHANNELS, default="conda-forge")
@@ -397,7 +427,7 @@ def main(argv=None):
     elif report["status"] == "planned":
         print(f"AgentFEM setup | plan only\nEnvironment: {report['request']['prefix']}\nAction: {report['action']}\nChannel: {report['request']['channel']}\nNo packages changed. Review these settings, then rerun with --apply.")
     elif report["status"] == "completed":
-        print(f"AgentFEM {report['installed']['version']} | installation complete\nEnvironment: {report['request']['prefix']}\nHealth check: ready\nRecord: {report['record']}\nUse this environment through mamba/conda run --prefix; no AI is required.")
+        print(f"AgentFEM {report['installed']['version']} | installation complete\nEnvironment: {report['request']['prefix']}\nHealth check: ready\nRecord: {report['record']}\nReuse the clean execution_prefix recorded there for later tool calls; no AI is required.")
         if report["first_solve_verified"]:
             print(f"Requested example: verified\nOpen project: {report['first_project']}")
         else:

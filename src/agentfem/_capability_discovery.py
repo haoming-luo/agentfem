@@ -7,6 +7,50 @@ from . import __version__, public_api
 from ._api_contract import CAPABILITIES_SCHEMA_VERSION, CLI_COMMANDS, model_methods, model_method_contract
 from .presentation import capability_sections
 
+_RUNTIME_MODULES = {"dolfinx", "ufl", "basix", "ffcx", "numpy", "mpi4py", "petsc4py", "h5py", "scipy"}
+
+
+def _numerical_sections(record, names, collect):
+    """Retain workflow discovery when the numerical runtime is incomplete.
+
+    Missing runtime modules are not unsupported physics. Unrelated import or
+    programming errors still propagate to the ordinary CLI error boundary.
+    """
+    required = record.get("runtime", {}).get("required", {})
+    missing = {name: item for name, item in required.items() if not item.get("available", False)}
+    try:
+        record.update(collect())
+        return
+    except ModuleNotFoundError as exc:
+        if not exc.name or exc.name.split('.')[0] not in _RUNTIME_MODULES:
+            raise
+        error = {"dependency": exc.name, "message": str(exc)}
+    except (ImportError, OSError) as exc:
+        if not missing:
+            raise
+        error = {"required": missing, "message": str(exc)}
+    for name in names:
+        record[name] = ()
+        record.setdefault("unavailable_sections", {})[name] = {
+            "code": "AFM-CAPABILITY-RUNTIME-UNAVAILABLE", "status": "not_checked",
+            "reason": error, "hint": "Use INSTALL.md to prepare one compatible FEniCSx environment, then run doctor. Workflow/task discovery remains available; no packages were changed."}
+
+
+def _materials():
+    from . import benchmarks, constitutive
+    return {"constitutive": tuple(item.as_dict() for item in constitutive.capabilities()),
+            "constitutive_evidence": tuple(item.as_dict() for item in benchmarks.audit_capability_evidence())}
+
+
+def _meshes():
+    from . import mesh
+    return {"mesh_cells": tuple(item.summary() for item in mesh.compatibility_matrix())}
+
+
+def _procedures():
+    from . import step_providers
+    return {"step_providers": tuple(item.summary() for item in step_providers.step_providers())}
+
 
 def build_capability_record(topic=None, *, templates):
     sections = set(capability_sections(topic))
@@ -33,18 +77,11 @@ def build_capability_record(topic=None, *, templates):
 
         record["runtime"] = platforms.runtime_report().summary()
     if "constitutive" in sections:
-        from . import benchmarks, constitutive
-
-        record["constitutive"] = tuple(item.as_dict() for item in constitutive.capabilities())
-        record["constitutive_evidence"] = tuple(item.as_dict() for item in benchmarks.audit_capability_evidence())
+        _numerical_sections(record, ("constitutive", "constitutive_evidence"), _materials)
     if "mesh_cells" in sections:
-        from . import mesh
-
-        record["mesh_cells"] = tuple(item.summary() for item in mesh.compatibility_matrix())
+        _numerical_sections(record, ("mesh_cells",), _meshes)
     if "step_providers" in sections:
-        from . import step_providers
-
-        record["step_providers"] = tuple(item.summary() for item in step_providers.step_providers())
+        _numerical_sections(record, ("step_providers",), _procedures)
     if "extensions" in sections:
         from . import extensions
 

@@ -23,6 +23,13 @@ Read only the references needed for the current physics or failure.
 
 ## Installation and environment changes
 
+Start with this repository's INSTALL.md before choosing a package route; there
+is no need to guess the package name through general web search. First inspect
+the active interpreter and existing mamba/micromamba/conda manager. A bare PyPI
+install cannot supply DOLFINx/PETSc. Preserve a working base, proxy settings and
+global configuration. Use one numerical environment; when using the documented
+PyPI bridge, verify that environment first and install AgentFEM with --no-deps.
+
 Follow [INSTALL.md](INSTALL.md); on Windows use
 [WSL → Ubuntu → AgentFEM](docs/windows_agent_installation.md).
 Do not require a GitHub clone. Retain the selected mirror and environment
@@ -30,6 +37,22 @@ path in the local handoff note. Standard installation includes SciPy,
 Matplotlib and Gmsh; reuse a working environment instead of rebuilding it.
 Use the user's chosen channel, or the documented mirror if the canonical
 source is unreachable. Keep the compiled numerical stack on one channel.
+
+For a failed command, retain the actual exit code and inspect its cause. Correct
+permitted local issues autonomously and retry the changed plan; user intervention
+is for real permission, restart or private-account requirements. Keep an unknown
+runtime capability unknown until checked. Do not declare parallel readiness
+from a single-process solve or apply one MPI vendor's settings to another.
+
+The source-usable setup helper accepts existing micromamba as well as mamba and
+conda. It removes Python path injection and conflicting config-file environment
+variables only in its subprocesses and verifies imported package ownership.
+Outside that helper, perform the same checks; matching version labels alone do
+not establish that the intended environment is being used. A cloud Linux root
+account can use a separate prefix; WSL should use its ordinary account.
+Retain the helper's `execution_prefix` for subsequent tool calls so shared Python
+paths do not reappear after a clean health check. It is an ordinary env/manager
+command prefix, not a new launcher; it records no proxy or credential values.
 
 Do permitted work directly. If approval, restart or a private password entry
 is needed, present one specific next action and resume from the completed
