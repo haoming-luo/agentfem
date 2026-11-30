@@ -5,6 +5,41 @@ description: "Review bounded runtime measurements, execution conditions and nume
 
 # Performance evidence
 
+## High-temperature execution architecture (0.5.1 work branch)
+
+The public model stays unchanged. Built-in material updates process integration
+points in batches; temperature expressions are prepared once; Newton consumes
+an already accepted line-search residual; one public creep solve owns its
+matrix allocation and KSP. Current coefficients are still assembled for each
+correction, and failed factors are discarded before retry. Custom material
+overrides keep their existing dispatch.
+
+| Measured fixture and change | Baseline → candidate median solve | Evidence |
+| --- | --- | --- |
+| Isotropic joint J2/creep, equivalent scalar consistency solve | 10.3270 → 7.1967 s (30.31% less) | [Material execution](internal/material_execution_screen_20261130.md) |
+| 64 Hex8, eight coupled thermal windows, material batching/expression reuse | 6.3874 → 0.2667 s (95.82% less) | [Thermal execution](internal/thermal_creep_execution_20261130.md) |
+| 512 Hex8, sixteen coupled windows, solve-local execution reuse after thermal batching | 5.0322 → 4.0371 s (19.78% less) | [Scale confirmation](internal/creep_scale_confirmation_20261130.md) |
+| 8,000 Hex8, same sixteen-window comparison | 591.6672 → 557.3824 s (5.79% less) | [Scale confirmation](internal/creep_scale_confirmation_20261130.md) |
+
+These are separate alternating baseline/candidate experiments with retained
+warm-up, source identities and accepted-state comparisons. They are not
+additive percentages or complete composite-contact timings. Both mesh sizes
+pass full accepted-state and energy/heat-history comparisons. The separate
+explicit linear-backend comparison is tracked in the scale protocol.
+Two smaller energy/heat-preparation experiments were
+not promoted because their confirmation gains were below their declared
+usefulness target.
+
+The same architecture comparison also passes with explicit MUMPS: 16.61%
+less solve time at 512 cells and 10.14% at 8,000 cells. Separately, alternating
+backends on the same final 512-cell candidate gives 4.0287 → 2.9356 s (27.13%
+less). The 8,000-cell final candidate records 557.382 s with the default and
+102.432 s with MUMPS in **separate batches**, not an alternating backend ratio.
+Both sizes pass full cross-backend state and heat/energy-history checks.
+This is an existing configuration option, not a changed library default or
+an explicit-composite speed claim. Commands, individual observations and
+candidate identities are in the [scale protocol](internal/creep_scale_confirmation_20261130.md).
+
 ## Equivalent finite-J2 return-map execution (2026-10-25)
 
 The batched finite-J2 update reuses its existing elastic trial SVD to recover

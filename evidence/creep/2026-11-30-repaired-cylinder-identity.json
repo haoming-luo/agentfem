@@ -1,0 +1,14 @@
+{
+  "source_commit": "8383f430",
+  "installation": "isolated ordinary wheel installation, no PYTHONPATH injection",
+  "wheel_sha256": "b2478887bec8e85dc561f3a312c1e5ba29a6c53b5a5c4a480a08e57e0aa2d7cc",
+  "runner": "tools/compare_creep_cylinder_histories.py",
+  "arguments": ["--radial-cells", "8"],
+  "report": "evidence/creep/2026-11-30-repaired-cylinder-transient.json",
+  "reference_kind": "transient self-convergence plus independent analytical steady profile; not an executed commercial comparison",
+  "energy_history_gate": 0.005,
+  "observed_final_pair_elastic_energy_error": 0.0019899665583818843,
+  "observed_final_pair_creep_dissipation_error": 2.1728276197542163e-7,
+  "passed": true,
+  "daily_environment_changed": false
+}

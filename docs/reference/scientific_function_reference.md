@@ -1806,11 +1806,11 @@ A declared creep_strain_error_tolerance may reject an otherwise converged increm
 
 | Name | Type | Unit role | Meaning |
 | --- | --- | --- | --- |
-| selected co-located material-point histories | accepted tensor/state/temperature HistoryResult channels | declared model stress/time units, tensor strain, kelvin | Opt-in material_points selects original cell IDs and reference quadrature indices in the serial Cartesian 3D Step. Stress, total strain, internal variables and supplied temperature share one identity and restart ledger; no initial equilibrium sample is fabricated. |
+| selected co-located material-point histories | accepted tensor/state/temperature HistoryResult channels | declared model stress/time units, tensor strain, kelvin | Opt-in material_points selects original cell IDs and reference quadrature indices in the serial Cartesian 3D Step. Stress, total strain, internal variables and accepted temperature share one identity and restart ledger; no initial equilibrium sample is fabricated. |
 | S and MISES | quadrature tensor and scalar fields | stress | Accepted constitutive stress and its von Mises invariant. |
 | CE and CEEQ | committed quadrature state | strain | Creep strain tensor and accumulated equivalent creep strain. |
 | time, Newton, local-update, integration-error, work and energy histories | structured histories and execution events | time, iterations, strain, and energy | Accepted times, maximum creep increment, endpoint creep-rate error estimate, local/global iterations, elastic energy, creep dissipation, natural-load work, prescribed-motion work, internal energy and mechanical residual. |
-| TEMP and temperature evidence | input field plus accepted-increment extrema | kelvin | Records the prescribed temperature field and the integration-point range actually consumed by Arrhenius updates. |
+| TEMP and temperature evidence | prescribed or solved field plus accepted-increment extrema | kelvin | Records the accepted prescribed temperature, or the solved temperature in the bounded heat-feedback route, and the integration-point range consumed by Arrhenius updates. |
 
 #### Assumptions
 

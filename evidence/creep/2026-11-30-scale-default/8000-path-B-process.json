@@ -1,0 +1,8 @@
+{
+  "label": "8000-path-B",
+  "returncode": 0,
+  "elapsed_seconds": 566.0871756670531,
+  "peak_sampled_rss_bytes": 2313273344,
+  "stop": null,
+  "package": "/private/tmp/agentfem-051-lifecycle-a4j0vZ/final-env/lib/python3.11/site-packages"
+}

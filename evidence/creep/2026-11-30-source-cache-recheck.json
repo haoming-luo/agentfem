@@ -1,0 +1,147 @@
+{
+  "manifest_sha256": "80620e8b274a59f9410ba70ca82e8eaa959ab03bbda280e4a0aec9b6bd3cf95f",
+  "scope": "Declared local_original/local_page_cache/related_page_cache paths only; no download or license assessment.",
+  "records": [
+    {
+      "source_id": "METHOD-KSP-BACKEND",
+      "path": "outputs/high-temperature-source-cache-20261130/petsc-factor-solver-selection.html",
+      "status": "matched",
+      "expected_sha256": "10584e28f39ba996d0834f28417537bc0a56d1fd9faf65dd18f61bd601c4debf",
+      "actual_sha256": "10584e28f39ba996d0834f28417537bc0a56d1fd9faf65dd18f61bd601c4debf"
+    },
+    {
+      "source_id": "METHOD-WEAK-REACTIONS",
+      "path": "outputs/high-temperature-source-cache-20261130/comet-consistent-reactions.html",
+      "status": "matched",
+      "expected_sha256": "0a97d2cd1892785c5ae7cb9f957b4d7a654181f7340850b8f84a484766f5b257",
+      "actual_sha256": "0a97d2cd1892785c5ae7cb9f957b4d7a654181f7340850b8f84a484766f5b257"
+    },
+    {
+      "source_id": "METHOD-KSP-RECOVERY",
+      "path": "outputs/high-temperature-source-cache-20261130/petsc-ksp-reset.html",
+      "status": "matched",
+      "expected_sha256": "d4468805054038e977fb5aa9a48607a0395921cbf380749332ca84aef62b5850",
+      "actual_sha256": "d4468805054038e977fb5aa9a48607a0395921cbf380749332ca84aef62b5850"
+    },
+    {
+      "source_id": "METHOD-KSP-RECOVERY",
+      "path": "outputs/high-temperature-source-cache-20261130/petsc-mumps.html",
+      "status": "matched",
+      "expected_sha256": "86ef49c9d70d58c5e5cdaa21cb89f909f6277572ff408251dff6a5336ffffe0b",
+      "actual_sha256": "86ef49c9d70d58c5e5cdaa21cb89f909f6277572ff408251dff6a5336ffffe0b"
+    },
+    {
+      "source_id": "METHOD-THERMO-ENERGY",
+      "path": "outputs/high-temperature-source-cache-20261130/comsol-linear-elastic-entropy.html",
+      "status": "matched",
+      "expected_sha256": "ede5d842ad3e000767e1c5ab52e83d8e274aa815ad7de1b4a161b2e273e2cd02",
+      "actual_sha256": "ede5d842ad3e000767e1c5ab52e83d8e274aa815ad7de1b4a161b2e273e2cd02"
+    },
+    {
+      "source_id": "METHOD-REVERSIBLE-CREEP-HEAT",
+      "path": "outputs/high-temperature-source-cache-20261130/comsol-constant-stress-capacity.html",
+      "status": "matched",
+      "expected_sha256": "a2b8be3525ec41d57acf4c040e66966206504d8c52a5f3d4a693951da1711624",
+      "actual_sha256": "a2b8be3525ec41d57acf4c040e66966206504d8c52a5f3d4a693951da1711624"
+    },
+    {
+      "source_id": "METHOD-THERMAL-CAPACITY",
+      "path": "outputs/high-temperature-source-cache-20261130/comet-thermoelasticity.html",
+      "status": "matched",
+      "expected_sha256": "062f0606f35bb31067de8590e473cc565437fb53ccddd6c7c6cc384bb1e93f6c",
+      "actual_sha256": "062f0606f35bb31067de8590e473cc565437fb53ccddd6c7c6cc384bb1e93f6c"
+    },
+    {
+      "source_id": "HT-05",
+      "path": "outputs/high-temperature-source-cache-20261129/comsol63-lemaitre-chaboche.html",
+      "status": "matched",
+      "expected_sha256": "86d5187eb8d75b8e36857a5b4643ae5caad4ef976382756e9ec75d9a85abadc2",
+      "actual_sha256": "86d5187eb8d75b8e36857a5b4643ae5caad4ef976382756e9ec75d9a85abadc2"
+    },
+    {
+      "source_id": "HT-06",
+      "path": "outputs/high-temperature-source-cache-20261129/comsol63-elastoplastic-creep.html",
+      "status": "matched",
+      "expected_sha256": "6f4a7b0ac334b2f82bb25b3a849918b4c2618d5c0db7dbc60c8e192119216bfd",
+      "actual_sha256": "6f4a7b0ac334b2f82bb25b3a849918b4c2618d5c0db7dbc60c8e192119216bfd"
+    },
+    {
+      "source_id": "HT-11",
+      "path": "outputs/high-temperature-source-cache-20261129/comsol64-adiabatic-heating.html",
+      "status": "matched",
+      "expected_sha256": "4330113d0b17ae96a92488bac7babc6f331dbaeec809118738c66424edb88d32",
+      "actual_sha256": "4330113d0b17ae96a92488bac7babc6f331dbaeec809118738c66424edb88d32"
+    },
+    {
+      "source_id": "HT-04",
+      "path": "outputs/high-temperature-source-cache-20261129/comsol63-variable-load-creep.html",
+      "status": "matched",
+      "expected_sha256": "9b72c3bea3de957f000c2d2495d0ba1dca7427793247506d9762910305e80ab0",
+      "actual_sha256": "9b72c3bea3de957f000c2d2495d0ba1dca7427793247506d9762910305e80ab0"
+    },
+    {
+      "source_id": "HT-09",
+      "path": "outputs/high-temperature-source-cache-20261129/comsol64-creep-dissipation.html",
+      "status": "matched",
+      "expected_sha256": "7a8c374e3af518bf72117b713717be288aa933a1d30eab89948a8456b3193531",
+      "actual_sha256": "7a8c374e3af518bf72117b713717be288aa933a1d30eab89948a8456b3193531"
+    },
+    {
+      "source_id": "HT-10",
+      "path": "outputs/high-temperature-source-cache-20261129/abaqus2025-coupled-thermal-stress.html",
+      "status": "matched",
+      "expected_sha256": "261e1e5d4f33efe5c8049601c3e4163afc44ea9faf43e2a894b222021b620bf1",
+      "actual_sha256": "261e1e5d4f33efe5c8049601c3e4163afc44ea9faf43e2a894b222021b620bf1"
+    },
+    {
+      "source_id": "HT-08",
+      "path": "outputs/high-temperature-source-cache-20261129/solids4foam-hotCylinder.html",
+      "status": "matched",
+      "expected_sha256": "0b104f9a8698f94891f3b60fcacbf89b6f235d73bd516ac407483b66a1705d77",
+      "actual_sha256": "0b104f9a8698f94891f3b60fcacbf89b6f235d73bd516ac407483b66a1705d77"
+    },
+    {
+      "source_id": "LIFE-02",
+      "path": "outputs/high-temperature-source-cache-20261129/comsol-64-cycle-counting.html",
+      "status": "matched",
+      "expected_sha256": "23a178ae30a513bceb8f9b56b2801f5cfba75bea436168916d6853dc4e8cdc23",
+      "actual_sha256": "23a178ae30a513bceb8f9b56b2801f5cfba75bea436168916d6853dc4e8cdc23"
+    },
+    {
+      "source_id": "LIFE-01",
+      "path": "outputs/high-temperature-source-cache-20261129/mathworks-rainflow-r2026b.html",
+      "status": "matched",
+      "expected_sha256": "da1b5d3b282513c0dbde031954f65ae591068f7f95c9c16583647e4c3df687da",
+      "actual_sha256": "da1b5d3b282513c0dbde031954f65ae591068f7f95c9c16583647e4c3df687da"
+    },
+    {
+      "source_id": "HT-03",
+      "path": "outputs/high-temperature-source-cache-20261129/ncr7xr8x.inp",
+      "status": "matched",
+      "expected_sha256": "f80ca2b13c71a691df440c0799914c2ce34517911264ff5931ae79a921167118",
+      "actual_sha256": "f80ca2b13c71a691df440c0799914c2ce34517911264ff5931ae79a921167118"
+    },
+    {
+      "source_id": "HT-07",
+      "path": "outputs/high-temperature-source-cache-20261129/thermally_induced_creep_comsol64.html",
+      "status": "matched",
+      "expected_sha256": "44e172635d1611fcbb6b26073f0a57dc26fe74c222cda3bd8a1ad7569ead7635",
+      "actual_sha256": "44e172635d1611fcbb6b26073f0a57dc26fe74c222cda3bd8a1ad7569ead7635"
+    }
+  ],
+  "dataset_files_without_local_path": [
+    {
+      "source_id": "P92-01",
+      "name": "Data_RF.lis"
+    },
+    {
+      "source_id": "P92-01",
+      "name": "Data_SLR.lis"
+    },
+    {
+      "source_id": "P92-01",
+      "name": "Data_SLC.lis"
+    }
+  ],
+  "passed": true
+}

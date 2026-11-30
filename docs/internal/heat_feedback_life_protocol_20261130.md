@@ -40,8 +40,10 @@ The first run passed the numerical reference but the new archive test supplied
 a directory where `write_manifest` requires a file. The test now supplies
 `histories.json`; no implementation or scientific tolerance changed.
 The original failure remains in `2026-11-30-heat-feedback-life-first.xml`.
-These tests were added after the current full-regression collection and are
-an explicitly separate source gate, not included in that run's test count.
+These tests were added after the first tabulated-J2 full-regression collection
+and are an explicitly separate source gate, not included in that historical
+run's test count. Later whole-source coverage is recorded in the active
+[version plan](../release_051_verification_plan.md).
 
 ## Installed candidate
 

@@ -107,8 +107,8 @@ calculation workflow, not a calibrated component lifetime.
 2. **Exact commercial-model compatibility.** HT-05 needs the published unified
    viscoplastic/softening/recovery equations; HT-06 still needs its original
    numerical target file and exact model comparison. Tabulated J2 now has
-   independent local, structural and joint-creep checks; final batch acceptance
-   remains in progress. Delayed activation and this material extension do not
+   independent local, structural and joint-creep checks, with installed
+   verification. Delayed activation and this material extension do not
    substitute for the missing reference data.
    [Capability audit](internal/commercial_material_reference_audit_20261130.md).
    Do not approximate either benchmark by retuning a different existing law.
@@ -237,3 +237,62 @@ changed coefficients require an explicit refresh policy and convergence evidence
   serial-only skip. These modifications postdate `44c415ef`; final installed
   verification remains separate. No new public lifecycle abstraction is added.
   [Lifecycle review](internal/mechanics_resource_review_20261130.md).
+- The `f0f00eda` source lifecycle freeze completed with 8,247 passes, 285
+  conditional skips and one failed NAFEMS cylinder test. A failed MUMPS
+  factorization survived the cutback in a reused KSP. Commit `8383f430`
+  invalidates that failed context; the original cylinder and two injected
+  failure modes pass in the 28-test repair gate. The corrected full source
+  gate passes 8,250 tests (285 conditional skips); the native installed gate
+  passes 8,222 tests (265 skips). Do not describe `f0f00eda` as passed.
+  [Failure and repair evidence](internal/creep_factor_recovery_20261130.md).
+- Ordinary installed lifecycle projects complete check/run/inspect/verify.
+  The separate user-material workflow passes continuous, interrupted and
+  resumed execution, sparse output and real VTK field/warp checks. These
+  reports retain the pre-repair package identity rather than being relabelled
+  as corrected-candidate evidence.
+- Rejected performance experiment: existing heat-owner matrix refresh reduced
+  a 64-cell/eleven-window whole solve by only 0.25%, below the frozen 3% gate.
+  Keep the simpler current lifecycle. [Decision](internal/thermal_preparation_refresh_protocol_20261130.md).
+- Independent total-energy derivation and insulated structural checks pass;
+  the conducting raw-gradient flux refinement check does not. No new public
+  total-energy channel is admitted. [Separate research gate](internal/thermo_energy_ledger_protocol_20261130.md).
+- The conducting discrepancy is now explained by the endpoint-basis volume
+  storage/source contribution (identity error below 5.4e-13); finer meshes
+  reduce the raw-gradient difference. The original coarse-grid failure is
+  retained, not converted into a pass.
+- Final numerical candidate `2c86c3c4` adds coordinated coupled-participant
+  linear acceptance. Source and installed impact gates each pass 120 checks
+  with two MPI skips; the installed two-rank selection passes 40 checks per
+  rank, with one serial-only skip and one serial creep/heat deselection.
+  Four ordinary installed projects pass check/run/inspect/verify. Installed
+  viscoelastic/damage history workflows retain identical continuous/resumed
+  state, all 16 frames, four-frame sparse output and VTK warp fields.
+  Final source closure passes 8,259 tests with 285 conditional skips, zero
+  failures and normal process exit (1,210.90 seconds). The two serial impact
+  skips also pass their separate two-rank installed boundary checks. Native
+  full-installed baseline coverage remains bound to `8383f430`; the final
+  installed selection is bound to the `2c86c3c4` wheel. Larger-mesh timing
+  has subsequently passed its separate gate below.
+- A further accepted-energy batching prototype is not promoted: independent
+  confirmation gives only 2.68% whole-solve improvement, below its frozen
+  3% target. [Decision and raw evidence](internal/creep_energy_batch_screen_20261130.md).
+- Eighteen explicitly located external originals or cached reference pages
+  match their recorded SHA-256 values. The reusable standard-library audit
+  reports missing and changed files separately, without downloading anything.
+  URL-only dataset entries are listed outside that checked scope. Unacquired
+  data and redistribution permissions are not inferred from cache integrity.
+- Larger-mesh closure passes complete accepted-state and heat/energy paths at
+  512 and 8,000 cells, under both default and explicit MUMPS policies. The
+  architecture changes reduce median whole-solve time by 19.78%/5.79% with the
+  default backend and 16.61%/10.14% with MUMPS. Cross-backend states also meet
+  unchanged gates at both sizes; same-code 512-cell alternating backend timing
+  gives a separate 27.13% reduction. These percentages are not added and do
+  not describe the explicit composite case. See the
+  [scale protocol](internal/creep_scale_confirmation_20261130.md).
+- Final supporting-tool checks pass 21 tests in both source and installed
+  environments; all 58 knowledge cards, strict documentation, and retained
+  source-cache checks pass. Four installed projects still verify after moving
+  to the durable archive. Compact records are retained under
+  `evidence/creep/2026-11-30-final-review.json` and
+  `evidence/creep/2026-11-30-relocated-projects.json`.
+  This closes the local batch, not remote CI or release authorization.

@@ -1,0 +1,47 @@
+{
+  "candidate_numerical_commit": "2c86c3c4",
+  "cells": 512,
+  "physical_windows": 16,
+  "sequence": [
+    "default1",
+    "mumps1",
+    "mumps2",
+    "default2"
+  ],
+  "warmups_per_process": 1,
+  "measured_repeats_per_process": 3,
+  "samples_seconds": {
+    "default": [
+      3.9876434589968994,
+      4.00371074990835,
+      4.037614917033352,
+      4.029775916947983,
+      4.02769045799505,
+      4.046587791992351
+    ],
+    "mumps": [
+      2.921177624957636,
+      2.9305203330004588,
+      2.9366641249507666,
+      2.9345929579576477,
+      2.9378525000065565,
+      2.9629412499489263
+    ]
+  },
+  "default_median_seconds": 4.028733187471516,
+  "mumps_median_seconds": 2.935628541454207,
+  "median_solve_time_reduction_percent": 27.132713812287868,
+  "kernel_sha256": {
+    "creep": "3a636e2163531645c80ec295519ee214e411a66ab7572ceef6f511916d474870",
+    "quadrature": "ef1cc099e5da309a8f36d5d4b0a6b1f0df50be65a665c8ef50b06c354899cbe4",
+    "mechanics_creep": "d6ff3ec57287a5ab3ff82369ad7dcd839b10edca525d7a02c4c52c2a57f527d4",
+    "incremental_runtime": "71bf383ed443075e9b0ef49a68b7698da54c1f3950aa89d8fc256139e622670a",
+    "creep_heat": "ae01532729f84eaddb0ea36ef1318e93eac66ddccaa2faaccc7916cb961d0e2b",
+    "staggered": "50350043e23743488e0a905154e5208a130abf979ba38bc47829283a298d1d2f"
+  },
+  "cross_backend_state_and_history_passed": [
+    512,
+    8000
+  ],
+  "scope": "One fixed implicit thermal-creep fixture on this host; no default change or explicit-composite claim."
+}

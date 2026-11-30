@@ -1,0 +1,237 @@
+{
+  "candidate_numerical_commit": "2c86c3c4",
+  "scope": "Final diagnostic-tool, documentation and solver-policy impact checks; not a new full regression.",
+  "checks": [
+    {
+      "name": "source",
+      "command": [
+        "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+        "-m",
+        "pytest",
+        "tests/test_creep_backend_policy.py",
+        "tests/test_reversible_evidence_plot.py",
+        "tests/test_external_source_cache_tool.py",
+        "tests/test_scale_confirmation_runner.py",
+        "tests/test_thermal_creep_evidence_compare.py",
+        "-q",
+        "--junitxml=evidence/creep/2026-11-30-final-tool-policy-source.xml"
+      ],
+      "returncode": 0,
+      "seconds": 20.418789999908768,
+      "log": "source.log",
+      "log_sha256": "3e62a95951e48aec0bd2eafb097a9382a657c742b641c6b500abc7f154ed5ae0"
+    },
+    {
+      "name": "installed",
+      "command": [
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/final-env/bin/python",
+        "-m",
+        "pytest",
+        "-o",
+        "pythonpath=",
+        "tests/test_creep_backend_policy.py",
+        "tests/test_reversible_evidence_plot.py",
+        "tests/test_external_source_cache_tool.py",
+        "tests/test_scale_confirmation_runner.py",
+        "tests/test_thermal_creep_evidence_compare.py",
+        "-q",
+        "--junitxml=evidence/creep/2026-11-30-final-tool-policy-installed.xml"
+      ],
+      "returncode": 0,
+      "seconds": 3.309864583075978,
+      "log": "installed.log",
+      "log_sha256": "2391cd68842d3c04e556e0f174683187b4cdaa82d48d725fe47fd5c5659f0fdb"
+    },
+    {
+      "name": "knowledge",
+      "command": [
+        "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+        "build_knowledge.py",
+        "--check",
+        "--check-imports"
+      ],
+      "returncode": 0,
+      "seconds": 0.5654101250693202,
+      "log": "knowledge.log",
+      "log_sha256": "7a075e1dd31e7d3a5f2530119ef3f0e3cca72f3f934a59d30166d3c101982133"
+    },
+    {
+      "name": "lint",
+      "command": [
+        "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/ruff",
+        "check",
+        "tools/check_external_source_cache.py",
+        "tools/confirm_thermal_creep_scale.py",
+        "tools/compare_thermal_creep_paths.py",
+        "tools/measure_thermal_creep.py",
+        "tools/plot_high_temperature_acceptance.py",
+        "tools/profile_thermal_creep.py",
+        "tools/test_thermo_energy_conducting.py",
+        "tests/test_creep_backend_policy.py",
+        "tests/test_reversible_evidence_plot.py",
+        "tests/test_external_source_cache_tool.py",
+        "tests/test_scale_confirmation_runner.py",
+        "tests/test_thermal_creep_evidence_compare.py"
+      ],
+      "returncode": 0,
+      "seconds": 0.008782624965533614,
+      "log": "lint.log",
+      "log_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18"
+    },
+    {
+      "name": "figure",
+      "command": [
+        "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+        "tools/plot_high_temperature_acceptance.py",
+        "--study",
+        "reversible-heat",
+        "--output",
+        "docs/assets/reversible_creep_heat_verification.png"
+      ],
+      "returncode": 0,
+      "seconds": 0.3890435420908034,
+      "log": "figure.log",
+      "log_sha256": "2d619f8c29bbf72fbcec1e6cc5bd1b687eda60b82a0ecacc4d56d58aeb52f5ad"
+    },
+    {
+      "name": "docs",
+      "command": [
+        "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+        "-m",
+        "mkdocs",
+        "build",
+        "--strict",
+        "--site-dir",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/docs-final-review"
+      ],
+      "returncode": 0,
+      "seconds": 2.32762279198505,
+      "log": "docs.log",
+      "log_sha256": "b49af184c8efc9e5a9e63e4253137391beb7b2f496cc2e1312516a89a4b2a35b"
+    },
+    {
+      "name": "diff",
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "returncode": 0,
+      "seconds": 0.019152416032738984,
+      "log": "diff.log",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "source-cache",
+      "command": [
+        "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+        "tools/check_external_source_cache.py",
+        "--workspace",
+        "/Users/luo/Documents/Codex/2026-07-29/zh",
+        "--output",
+        "evidence/creep/2026-11-30-source-cache-recheck.json"
+      ],
+      "returncode": 0,
+      "seconds": 0.022315792040899396,
+      "log": "source-cache.log",
+      "log_sha256": "98a8959f1f6cacde971753eae342224ebca09511112796de62495fdb96a52f83"
+    },
+    {
+      "name": "scale-final-512-reviewed",
+      "command": [
+        "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+        "tools/compare_thermal_creep_paths.py",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-final/512-path-A.json",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-final/512-path-B.json",
+        "--output",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-final/512-comparison-reviewed.json",
+        "--strict-state"
+      ],
+      "returncode": 0,
+      "seconds": 0.257239916943945,
+      "log": "scale-final-512-reviewed.log",
+      "log_sha256": "a57effdb4a01fa896f2a692a067245d769bbe277a92bbcce847b64d323734b94"
+    },
+    {
+      "name": "scale-final-8000-reviewed",
+      "command": [
+        "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+        "tools/compare_thermal_creep_paths.py",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-final/8000-path-A.json",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-final/8000-path-B.json",
+        "--output",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-final/8000-comparison-reviewed.json",
+        "--strict-state"
+      ],
+      "returncode": 0,
+      "seconds": 2.777314291917719,
+      "log": "scale-final-8000-reviewed.log",
+      "log_sha256": "a57effdb4a01fa896f2a692a067245d769bbe277a92bbcce847b64d323734b94"
+    },
+    {
+      "name": "scale-mumps-512-reviewed",
+      "command": [
+        "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+        "tools/compare_thermal_creep_paths.py",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/512-path-A.json",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/512-path-B.json",
+        "--output",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/512-comparison-reviewed.json",
+        "--strict-state"
+      ],
+      "returncode": 0,
+      "seconds": 0.2366474170703441,
+      "log": "scale-mumps-512-reviewed.log",
+      "log_sha256": "a57effdb4a01fa896f2a692a067245d769bbe277a92bbcce847b64d323734b94"
+    },
+    {
+      "name": "scale-mumps-8000-reviewed",
+      "command": [
+        "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+        "tools/compare_thermal_creep_paths.py",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/8000-path-A.json",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/8000-path-B.json",
+        "--output",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/8000-comparison-reviewed.json",
+        "--strict-state"
+      ],
+      "returncode": 0,
+      "seconds": 2.7598634170135483,
+      "log": "scale-mumps-8000-reviewed.log",
+      "log_sha256": "a57effdb4a01fa896f2a692a067245d769bbe277a92bbcce847b64d323734b94"
+    },
+    {
+      "name": "backend-512-reviewed",
+      "command": [
+        "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+        "tools/compare_thermal_creep_paths.py",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-final/512-path-B.json",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/512-path-B.json",
+        "--output",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/512-cross-backend-reviewed.json",
+        "--strict-state"
+      ],
+      "returncode": 0,
+      "seconds": 0.23735333303920925,
+      "log": "backend-512-reviewed.log",
+      "log_sha256": "02b9bff030e987a844c6fc8aa736e842a241a71183f51f209eecbe537eebcde2"
+    },
+    {
+      "name": "backend-8000-reviewed",
+      "command": [
+        "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+        "tools/compare_thermal_creep_paths.py",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-final/8000-path-B.json",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/8000-path-B.json",
+        "--output",
+        "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/8000-cross-backend-reviewed.json",
+        "--strict-state"
+      ],
+      "returncode": 0,
+      "seconds": 2.765218707965687,
+      "log": "backend-8000-reviewed.log",
+      "log_sha256": "9a1ad1fdf470cd8dd5897337ea6b180c498fb1659d79e7f0a4c40e1bf0fa8004"
+    }
+  ],
+  "complete": true
+}

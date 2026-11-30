@@ -49,7 +49,7 @@ because that was the first implemented algorithm. It also keeps
 `incrementation`, Newton settings, time integration, and output cadence as
 separate decisions.
 
-The implicit structural route currently assumes linear operators and
+The implicit dynamics route currently assumes linear operators and
 time-invariant prescribed displacement supports. Newmark uses average
 acceleration by default. Generalized-\(\alpha\) derives
 \(\alpha_m,\alpha_f,\beta,\gamma\) from the spectral radius at infinite
@@ -154,6 +154,27 @@ two-way linear thermoelastic feedback through staggered iterations, with
 joint acceptance and restart. It is not a coupled creep/plastic heat-generation
 model. Its heat/work/recovery checks and the one-way creep-to-life checks
 have distinct gates in the [0.5.1 verification plan](release_051_verification_plan.md).
+
+For creep dissipation feeding temperature, use the existing `creep_solid`
+Study with a solved scalar temperature field and one standard Step:
+
+```python
+step = model.step(
+    target=displacement,
+    temperature=temperature,
+    duration=duration,
+    heat_fraction=0.9,
+    coupling_options={"heat_capacity_basis": "constant_stress"},
+)
+```
+
+Here `temperature` is an UnknownField, not a prescribed temperature history.
+The bounded route supports homogeneous small-strain power-law creep in serial
+3D with constant thermoelastic properties and SI units. Nonzero expansion adds
+reversible thermal work separately from dissipative heating. The runnable
+`examples/reversible_creep_heat` project and its independent references are
+described in [creep verification](creep_fatigue_verification.md#two-way-temperature-and-reversible-thermal-work).
+No project-level coupling loop is needed.
 
 ## The first global creep state consumer
 

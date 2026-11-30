@@ -1,6 +1,6 @@
 # AgentFEM product roadmap
 
-Updated 2026-11-29. This page owns current priorities, not historical run logs.
+Updated 2026-11-30. This page owns current priorities, not historical run logs.
 
 AgentFEM keeps one public workflow:
 
@@ -14,7 +14,7 @@ verification; projects define physical models.
 | Order | Deliverable | Gate |
 | --- | --- | --- |
 | 1 | Constant-stress creep, relaxation, thick cylinder | Existing strict tests, independent references, refinement and observed process exit |
-| 2 | Prescribed-temperature creep, then sequential heat/mechanics | Units, physical-time transfer, reference response and restart |
+| 2 | Prescribed/solved temperature and bounded two-way creep heat | Physical time, independent response, dissipation/reversible heat and joint restart |
 | 3 | Accepted point histories to life assessment | Independent counting/integration, source identity and uncertainty scope |
 | Alongside | Reviewed viewer Fit and lifecycle maintenance | Installed launch/close and representative viewer regression |
 | Alongside | Portable material-state output and legacy reading | Arbitrary component counts; XML/HDF shape agreement; real reader/render checks without editing old results |
@@ -31,9 +31,15 @@ independent creep ODE through complete-history temporal refinement.
 Final field output carries accepted physical time and
 has been read and warped through VTK. Solved thermal/creep point histories
 also pass independent time-fraction integration and full-history recovery.
-Next: review this batch, then verify independently referenced fatigue and
-interaction workflows using the existing life consumers. Broader thermal
-coupling remains separately scoped; no P92 fitting is needed.
+Fatigue counting and interaction arithmetic now have independent workflow
+checks. The current sprint adds tabulated J2 hardening, creep-heat feedback,
+reversible thermal work, accepted-state recovery and measured execution reuse.
+The active version plan records their exact admitted scope and candidate
+identity. Corrected-candidate source regression and installed workflow/recovery
+checks now pass. The 512/8,000-cell architecture and backend confirmations also
+pass complete accepted-state comparisons. Next is authorized remote acceptance
+and candidate review, not more P92 fitting. Distributed two-way feedback, regional materials and a public total
+thermomechanical energy ledger remain separate gates.
 
 ## Authoritative entries
 

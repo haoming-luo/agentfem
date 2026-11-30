@@ -10,13 +10,13 @@ from dolfinx.fem import petsc as fem_petsc
 from agentfem.constitutive.quadrature import QuadratureField
 
 
-def test_conducting_total_energy_and_flux_refinement(record_property):
+def conducting_evidence(cell_counts=(8, 16, 32)):
     helpers = runpy.run_path(str(Path(__file__).resolve().parents[1]/
                                  "tests/test_creep_heat_nonuniform_reference.py"))
     alpha, capacity, beta, young, nu, conductivity = (helpers[key] for key in
         ("ALPHA", "CAPACITY", "BETA", "YOUNG", "NU", "CONDUCTIVITY"))
     evidence = []
-    for nx in (8, 16, 32):
+    for nx in cell_counts:
         step = helpers["make_step"](nx, 64)
         domain, measure = step.state.domain, step.state.measure
         scalar = QuadratureField.create(domain, name="INDEPENDENT_ENERGY",
@@ -53,9 +53,12 @@ def test_conducting_total_energy_and_flux_refinement(record_property):
         residual_form = fem.form((capacity*(step.temperature.value-old_temperature)/dt*test
             +conductivity*ufl.inner(ufl.grad(step.temperature.value),ufl.grad(test))
             -scalar.function*test)*measure)
+        boundary_volume_form = fem.form((capacity*(step.temperature.value-old_temperature)/dt
+                                        -scalar.function)*test*measure)
         boundary = np.unique(np.concatenate([bc.dof_indices()[0] for bc in step._heat_coupling.bcs]))
         balances, works, reaction_sum, flux_sum = [], [], 0., 0.
         flux_errors, reaction_magnitudes = [], []
+        discrepancies, boundary_volume_sum = [], 0.
         for time in np.linspace(0.,2.,65)[1:]:
             step.solve(until=float(time))
             stress,strain,creep,temperature = capture()
@@ -81,6 +84,13 @@ def test_conducting_total_energy_and_flux_refinement(record_property):
             works.append(abs(independent_work-work)/max(abs(work),1e-8))
             reaction_sum += outward
             flux = dt*float(fem.assemble_scalar(flux_form))
+            boundary_volume = fem_petsc.assemble_vector(boundary_volume_form)
+            try:
+                predicted_difference = dt*float(np.sum(boundary_volume.array_r[boundary]))
+            finally:
+                boundary_volume.destroy()
+            discrepancies.append(abs(flux-outward-predicted_difference)/max(abs(outward),1e-8))
+            boundary_volume_sum += predicted_difference
             flux_sum += flux
             flux_errors.append(abs(flux-outward))
             reaction_magnitudes.append(abs(outward))
@@ -90,9 +100,27 @@ def test_conducting_total_energy_and_flux_refinement(record_property):
         evidence.append({"cells":nx,"balance":max(balances),"work":max(works),
             "weak_outflow_J":reaction_sum,"gradient_outflow_J":flux_sum,
             "flux_difference":abs(flux_sum-reaction_sum)/abs(reaction_sum),
-            "flux_history_l1":sum(flux_errors)/sum(reaction_magnitudes)})
+            "flux_history_l1":sum(flux_errors)/sum(reaction_magnitudes),
+            "boundary_volume_J":boundary_volume_sum,"identity_max_error":max(discrepancies)})
+    return evidence
+
+
+def test_conducting_total_energy_and_flux_refinement(record_property):
+    evidence = conducting_evidence()
     record_property("conducting_total_energy",json.dumps(evidence))
     assert max(row["balance"] for row in evidence) < 1e-7
     assert max(row["work"] for row in evidence) < 1e-8
     assert np.all(np.diff([row["flux_difference"] for row in evidence]) < 0.)
     assert evidence[-1]["flux_difference"] < .1
+
+
+def test_boundary_volume_explains_raw_flux_discrepancy(record_property):
+    """Separate diagnostic; does not replace the original coarse-grid gate."""
+    evidence = conducting_evidence((8, 16, 32, 64, 128))
+    record_property("boundary_flux_diagnostic",json.dumps(evidence))
+    assert max(row["identity_max_error"] for row in evidence) < 1e-7
+    assert max(row["balance"] for row in evidence) < 1e-7
+    assert max(row["work"] for row in evidence) < 1e-8
+    # Confirm the asymptotic direction only after identifying the actual term;
+    # the original 8/16/32 monotonicity requirement remains visibly failed.
+    assert np.all(np.diff([row["flux_difference"] for row in evidence[-3:]]) < 0.)

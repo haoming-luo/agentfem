@@ -110,12 +110,88 @@ def plot_creep_heat(evidence, output):
         plt.close(fig)
 
 
+def reversible_evidence(evidence):
+    """Keep both loading signs and the independent nonuniform reference."""
+    records = {}
+    for name in ("reversible-arrhenius", "nonuniform-coupled-gate"):
+        record = ET.parse(evidence / f"2026-11-30-{name}.xml")
+        if any(list(record.iter(tag)) for tag in ("failure", "error", "skipped")):
+            raise ValueError("Reversible-heat evidence contains a failed or skipped check.")
+        records[name] = list(record.iter("testcase"))
+    paths = {}
+    for case in records["reversible-arrhenius"]:
+        properties = {p.get("name"): p.get("value") for p in case.iter("property")}
+        name = case.get("name", "")
+        if name.endswith("[-1.0]"):
+            sign = "Compression"
+        elif name.endswith("[1.0]"):
+            sign = "Tension"
+        else:
+            raise ValueError("Reference evidence does not identify tension/compression.")
+        values = recorded_array(properties["stress_temperature_errors_64_128_256"])
+        if values.shape != (3, 2) or not np.isfinite(values).all() or np.any(values <= 0.):
+            raise ValueError("Expected measured positive stress/temperature refinement errors.")
+        if np.any(np.diff(values, axis=0) >= 0.) or np.any(values[-1] >= .01):
+            raise ValueError("Frozen Arrhenius refinement/1% gates are not met.")
+        if sign in paths:
+            raise ValueError("Duplicate loading sign in reference evidence.")
+        paths[sign] = values
+    if set(paths) != {"Compression", "Tension"}:
+        raise ValueError("Both loading signs are required.")
+    properties = {p.get("name"): p.get("value")
+                  for case in records["nonuniform-coupled-gate"] for p in case.iter("property")}
+    spatial = json.loads(properties["finest_cell_average_relative_l2"])
+    errors = np.asarray([float(properties["temperature_error_32_512"]),
+                         spatial["stress"], spatial["creep"]])
+    if not np.isfinite(errors).all() or np.any(errors <= 0.) or np.any(errors >= [.01, .01, .02]):
+        raise ValueError("Frozen nonuniform temperature/stress/creep gates are not met.")
+    return paths, errors
+
+
+def plot_reversible_heat(evidence, output):
+    paths, errors = reversible_evidence(evidence)
+    blue, rose, lagoon = "#285A83", "#B24C70", "#397E74"
+    with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 10,
+                         "axes.spines.top": False, "axes.spines.right": False,
+                         "text.color": "#263746", "axes.labelcolor": "#263746",
+                         "axes.grid": True, "grid.alpha": .16}):
+        fig, axes = plt.subplots(1, 3, figsize=(12., 4.7), layout="constrained")
+        for component, (axis, title, ylabel) in enumerate(zip(axes[:2],
+                ("A   Stress relaxation", "B   Temperature feedback"),
+                ("Error / initial stress (%)", "Error / reference |ΔT| (%)"), strict=True)):
+            for sign, color, marker in (("Tension", blue, "o"), ("Compression", rose, "s")):
+                axis.loglog([64, 128, 256], 100.*paths[sign][:, component],
+                            marker+"-", color=color, label=sign)
+            axis.axhline(1., color="#77818A", ls="--", lw=1., label="1% gate")
+            axis.set(title=title, xlabel="Physical time windows", ylabel=ylabel,
+                     xticks=[64, 128, 256], xticklabels=["64", "128", "256"])
+            axis.xaxis.set_minor_locator(NullLocator())
+            axis.legend(frameon=False, fontsize=9)
+        axis = axes[2]
+        axis.bar([0, 1, 2], 100.*errors, color=[blue, rose, lagoon], width=.55)
+        axis.scatter([0, 1, 2], [1., 1., 2.], marker="_", s=260, color="#77818A", label="Frozen gate")
+        for index, value in enumerate(100.*errors):
+            axis.text(index, value+.035, f"{value:.3f}%", ha="center", fontsize=10)
+        axis.set(title="C   Nonuniform heat + creep", ylabel="Declared reference error (%)",
+                 xticks=[0, 1, 2], xticklabels=["Temperature\nmax / 10 K", "Stress\nrelative L2", "Creep strain\nrelative L2"],
+                 ylim=(0., 2.25))
+        axis.legend(frameon=False, fontsize=9, loc="upper left")
+        fig.suptitle("AgentFEM · reversible heat and creep verification", fontsize=16, weight="semibold")
+        fig.supxlabel("Independent ODE and finite-difference references · synthetic SI fixtures · recorded numerical evidence", fontsize=9)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(output, dpi=220, facecolor="white")
+        plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence", type=Path, default=Path("evidence/creep"))
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--study", choices=("first-batch", "thermal-cycles", "creep-heat"), default="first-batch")
+    parser.add_argument("--study", choices=("first-batch", "thermal-cycles", "creep-heat", "reversible-heat"), default="first-batch")
     args = parser.parse_args()
+    if args.study == "reversible-heat":
+        plot_reversible_heat(args.evidence, args.output)
+        return
     if args.study == "thermal-cycles":
         plot_cycles(args.evidence, args.output)
         return

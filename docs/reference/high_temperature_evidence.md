@@ -17,16 +17,27 @@ duplicating the scientific reports. Inventory updated: 2026-11-30.
 | P92 experimental prediction and remaining gaps | [P92 evidence map](../p92_validation.md) |
 | External-source inventory and raw-data fingerprints | `evidence/creep/sources-051.json` in the source repository |
 
-The source manifest uses repository-relative paths. Large original datasets
-remain in a separately documented local cache, not in the installed package.
+The source manifest uses repository-relative paths for implementation evidence
+and explicitly marked workspace-relative paths for external originals. Large
+original datasets remain in that local cache, not in the installed package.
 Its absence on another computer is expected: obtain the named files from the
 recorded URLs and verify their fingerprints before using them.
+
+After obtaining the permitted originals, check their recorded local paths with:
+
+```bash
+python tools/check_external_source_cache.py --workspace /path/to/research-workspace
+```
+
+The tool needs only Python. It reports missing or changed files, identifies
+dataset entries without a recorded local path, and makes no downloads. Its
+exit code is nonzero if a declared local original is missing or mismatched.
 
 ## External source register
 
 | ID | Source | Intended use | Current status |
 | --- | --- | --- | --- |
-| HT-01/02 | [Abaqus creep integration/relaxation verification](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEBMKRefMap/simabmk-c-creep.htm) | Constant-stress creep and fixed-strain relaxation; analytical and single-element checks | Source identified; audit existing coverage and archive permitted inputs |
+| HT-01/02 | [Abaqus creep integration/relaxation verification](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEBMKRefMap/simabmk-c-creep.htm) | Constant-stress creep and fixed-strain relaxation; analytical and single-element checks | Independent Norton/sinh material-point, structural and installed examples pass; not an executed Abaqus comparison |
 | HT-03 | [NAFEMS R0027 Test 7, Abaqus reproduction](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEBMKRefMap/simabmk-c-creeptest7.htm) | Pressurized thick cylinder; radial stress profiles and steady solution | Installed project, full-integration spatial and transient refinement passed |
 | HT-04 | [COMSOL primary creep under nonconstant load](https://doc.comsol.com/6.3/doc/com.comsol.help.models.nsm.variable_load_creep/variable_load_creep.html) | Physical clock under stepped uniaxial/biaxial stress | Eight material-point time-hardening checks pass; strain-hardening and structural reproduction remain separate |
 | HT-05 | [COMSOL Lemaitre–Chaboche, application 41971](https://www.comsol.com/model/lemaitrechaboche-viscoplastic-model-41971) | Fixed-parameter cyclic constitutive verification | Original 6.3 page cached/hashed; unified-rate/softening/recovery differences audited, not executed |

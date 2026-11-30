@@ -36,8 +36,8 @@ message from the injected backend. Retain the original report unchanged.
 - Run existing material, output, checkpoint and parallel consumer gates before
   promotion. Resource correctness has no performance-benefit prerequisite.
 
-The first isolated ownership correction passes all 24 targeted checks. The
-extended accepted-boundary and state-history audit is still in progress.
+The first isolated ownership correction passed all 24 targeted checks. The
+subsequent accepted-boundary and state-history audit is recorded below.
 
 The extended probes found additional real boundary gaps: J2 late energy
 publication left advanced state/counters, and fixed/adaptive viscoelastic
@@ -72,4 +72,10 @@ snapshot fix. Combined two-rank creep/J2/viscoelastic event-boundary checks pass
 `tests/test_mechanics_resource_lifecycle.py`,
 `tests/test_mechanics_collective_lifecycle.py`,
 `tests/test_creep_reporter_collective.py` and `tests/test_creep_newton_reuse.py`.
-Final installed acceptance of the combined revision is still required.
+The repaired lifecycle candidate `8383f430` subsequently passes its complete
+source and installed gates; see the
+[factor-recovery record](creep_factor_recovery_20261130.md). The later
+`2c86c3c4` candidate also passes the combined installed two-rank selection:
+40 checks per rank, one serial-only skip and one serial creep/heat
+deselection. Its separate coupled-linear acceptance repair is documented in
+the [participant protocol](coupled_linear_status_protocol_20261130.md).

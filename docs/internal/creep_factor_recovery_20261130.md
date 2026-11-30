@@ -31,3 +31,14 @@ the public solve's cleanup and state restoration.
 
 These are targeted repair evidence, not a substitute for the corrected frozen
 candidate's source, installed-package and MPI acceptance.
+
+Frozen `8383f430` subsequently passes the complete source gate (8,250 passed,
+285 conditional skips, 1,209.86 s) and ordinary installed native-wheel gate
+(8,222 passed, 265 conditional skips, 1,182.08 s). Two checkout-identity
+modules are intentionally covered by the source gate, not the installed run.
+The wheel SHA-256 is
+`b2478887bec8e85dc561f3a312c1e5ba29a6c53b5a5c4a480a08e57e0aa2d7cc`.
+The installed full-integration cylinder's final transient refinement pair has
+0.1990% stored-energy change (gate 0.5%) and 2.17e-7 relative creep-work
+change. These are self-refinement results, not an executed commercial run.
+The later coupled-participant acceptance change retains its own gate.

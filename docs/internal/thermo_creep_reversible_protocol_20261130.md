@@ -196,7 +196,8 @@ The ordinary `examples/reversible_creep_heat` project passes source-routed
 history errors are 0.283672% for stress and 0.449568% for temperature excursion,
 both below the frozen 1% gate. The result contains both signed reversible and
 nonnegative dissipative heat fields; no project-specific solver/writer is used.
-This is not yet an installed-candidate result.
+This first run used the source candidate; later installed evidence is recorded
+below rather than attributed to that source-only run.
 
 The additional rejection test exposed a diagnostic omission: the fixed-step
 failure wrapper discarded the coupling rejection reason, although state was

@@ -1,0 +1,18 @@
+{
+  "cells": 8000,
+  "windows": 16,
+  "construction_seconds": 0.7491401250008494,
+  "solve_seconds": 557.9976030830294,
+  "peak_rss_bytes": 1381990400,
+  "rss_platform": "darwin",
+  "identity": {
+    "creep": "3a636e2163531645c80ec295519ee214e411a66ab7572ceef6f511916d474870",
+    "quadrature": "ef1cc099e5da309a8f36d5d4b0a6b1f0df50be65a665c8ef50b06c354899cbe4",
+    "mechanics_creep": "d6ff3ec57287a5ab3ff82369ad7dcd839b10edca525d7a02c4c52c2a57f527d4",
+    "incremental_runtime": "71bf383ed443075e9b0ef49a68b7698da54c1f3950aa89d8fc256139e622670a",
+    "creep_heat": "ae01532729f84eaddb0ea36ef1318e93eac66ddccaa2faaccc7916cb961d0e2b",
+    "staggered": "50350043e23743488e0a905154e5208a130abf979ba38bc47829283a298d1d2f"
+  },
+  "accepted": 16,
+  "attempted": 16
+}

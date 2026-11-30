@@ -1,0 +1,48 @@
+{
+  "kernel_sha256": {
+    "creep": "3a636e2163531645c80ec295519ee214e411a66ab7572ceef6f511916d474870",
+    "quadrature": "ef1cc099e5da309a8f36d5d4b0a6b1f0df50be65a665c8ef50b06c354899cbe4",
+    "mechanics_creep": "d6ff3ec57287a5ab3ff82369ad7dcd839b10edca525d7a02c4c52c2a57f527d4",
+    "incremental_runtime": "71bf383ed443075e9b0ef49a68b7698da54c1f3950aa89d8fc256139e622670a",
+    "creep_heat": "ae01532729f84eaddb0ea36ef1318e93eac66ddccaa2faaccc7916cb961d0e2b",
+    "staggered": "50350043e23743488e0a905154e5208a130abf979ba38bc47829283a298d1d2f"
+  },
+  "cells": 8000,
+  "fixture_sha256": "d9ceb9ec82147a21e47624a1761cfadf31f6be2ba9ead8a4b18677e47cb96cdb",
+  "requested_factor_solver": "mumps",
+  "increments": 16,
+  "timing_scope": "fresh-state full solve, no profiler",
+  "environment": {
+    "python": "3.11.15",
+    "system": "Darwin",
+    "release": "25.6.0",
+    "machine": "arm64",
+    "numpy": "2.4.6",
+    "dolfinx": "0.11.0",
+    "petsc": [
+      3,
+      25,
+      3
+    ],
+    "mpi_library": "MPICH Version:      5.0.1\nMPICH Release date: Fri Apr 10 09:45:31 AM CDT 2026\nMPICH ABI:          18:1:6\nMPICH Device:       ch4:ofi\nMPICH configure:    --prefix=/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env --disable-doc --disable-dependency-tracking --enable-cxx --enable-fortran --enable-f08 --enable-mpi-abi --with-wrapper-dl-type=none --disable-static --with-device=ch4:ofi --with-libfabric=/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env --with-hwloc=/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env --with-yaksa=embedded --with-pm=hydra:gforker\nMPICH CC:           arm64-apple-darwin20.0.0-clang -I/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/include -ftree-vectorize -fPIC -fstack-protector-strong -O2 -pipe -isystem /opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/include -fdebug-prefix-map=/Users/runner/miniforge3/conda-bld/bld/rattler-build_mpich_1775872292/work=/usr/local/src/conda/mpich-5.0.1 -fdebug-prefix-map=/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env=/usr/local/src/conda-prefix -fno-common    -O2\nMPICH CXX:          arm64-apple-darwin20.0.0-clang++ -I/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/include -ftree-vectorize -fPIC -fstack-protector-strong -O2 -pipe -stdlib=libc++ -fvisibility-inlines-hidden -fmessage-length=0 -isystem /opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/include -fdebug-prefix-map=/Users/runner/miniforge3/conda-bld/bld/rattler-build_mpich_1775872292/work=/usr/local/src/conda/mpich-5.0.1 -fdebug-prefix-map=/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env=/usr/local/src/conda-prefix -O2\nMPICH F77:          arm64-apple-darwin20.0.0-gfortran -I/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/include -march=armv8.3-a -ftree-vectorize -fPIC -fno-stack-protector -O2 -pipe -isystem /opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/include -fdebug-prefix-map=/Users/runner/miniforge3/conda-bld/bld/rattler-build_mpich_1775872292/work=/usr/local/src/conda/mpich-5.0.1 -fdebug-prefix-map=/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env=/usr/local/src/conda-prefix -O2\nMPICH FC:           arm64-apple-darwin20.0.0-gfortran -I/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/include -march=armv8.3-a -ftree-vectorize -fPIC -fno-stack-protector -O2 -pipe -isystem /opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/include -fdebug-prefix-map=/Users/runner/miniforge3/conda-bld/bld/rattler-build_mpich_1775872292/work=/usr/local/src/conda/mpich-5.0.1 -fdebug-prefix-map=/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env=/usr/local/src/conda-prefix -O2\nMPICH features:     threadcomm",
+    "threads": {
+      "OPENBLAS_NUM_THREADS": "1",
+      "OMP_NUM_THREADS": "1",
+      "FI_PROVIDER": "tcp"
+    },
+    "clock_resolution_seconds": 4.166666666666667e-08
+  },
+  "records": [
+    {
+      "warmup": true,
+      "construction_seconds": 0.6946673330385238,
+      "solve_seconds": 101.97743324993644,
+      "accepted": 16,
+      "attempted": 16,
+      "outer_iterations": 64,
+      "maximum_temperature": 400.06993908923124
+    }
+  ],
+  "complete": true,
+  "median_solve_seconds": null
+}

@@ -15,7 +15,7 @@ import numpy as np
 from agentfem import constitutive, fields, mesh, models, solvers, steps, studies, units
 
 
-def make_step(cells=4, increments=8):
+def make_step(cells=4, increments=8, *, factor_solver=None):
     domain = mesh.cuboid((0.,0.,0.), (1.,1.,1.), (cells,cells,cells), cell_type="hexahedron")
     model = models.create(study=studies.creep_solid(), mesh=domain, units=units.si())
     u = model.field(fields.displacement(domain))
@@ -32,7 +32,8 @@ def make_step(cells=4, increments=8):
     return model.step(target=u, temperature=temperature, duration=2., heat_fraction=.9,
         coupling_options={"heat_capacity_basis":"constant_stress"},
         incrementation=steps.fixed(increments), progress=False,
-        solver_options=solvers.newton(relative_tolerance=1.e-12, absolute_tolerance=1.e-6))
+        solver_options=solvers.newton(relative_tolerance=1.e-12, absolute_tolerance=1.e-6,
+            linear_solver=solvers.direct_solver(package=factor_solver)))
 
 
 def main():
@@ -40,9 +41,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cells", type=int, default=4)
     parser.add_argument("--increments", type=int, default=8)
+    parser.add_argument("--factor-solver", help="Explicit direct backend; omitted preserves PETSc selection.")
     args = parser.parse_args()
     started = time.perf_counter()
-    step = make_step(args.cells, args.increments)
+    step = make_step(args.cells, args.increments, factor_solver=args.factor_solver)
     construction = time.perf_counter()-started
     profile = cProfile.Profile()
     started = time.perf_counter()
@@ -58,6 +60,7 @@ def main():
         "accepted_time":step.accepted_time, "construction_seconds":construction,
         "instrumented_solve_seconds":elapsed,
         "material_kernel_sha256":hashlib.sha256(kernel.read_bytes()).hexdigest(),
+        "requested_factor_solver":args.factor_solver,
         "maximum_temperature":float(np.max(step.temperature.value.x.array)),
         "total_outer_iterations":sum(row["outer_iterations"] for row in step._heat_coupling.history),
         "heat_balance_max":max(row["heat_balance_relative"] for row in step._heat_coupling.history),

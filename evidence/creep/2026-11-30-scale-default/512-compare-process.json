@@ -1,0 +1,8 @@
+{
+  "label": "512-compare",
+  "returncode": 0,
+  "elapsed_seconds": 1.014330458943732,
+  "peak_sampled_rss_bytes": 3751936,
+  "stop": null,
+  "package": "/private/tmp/agentfem-051-lifecycle-a4j0vZ/final-env/lib/python3.11/site-packages"
+}

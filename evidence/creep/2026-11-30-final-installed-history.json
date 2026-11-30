@@ -1,0 +1,28 @@
+{
+  "status": "passed",
+  "installed": {
+    "version": "0.5.0",
+    "module": "/private/tmp/agentfem-051-lifecycle-a4j0vZ/final-env/lib/python3.11/site-packages/agentfem/__init__.py"
+  },
+  "workflows": [
+    {
+      "law": "viscoelastic",
+      "frames": 16,
+      "sparse_frames": 4,
+      "restart_and_cadence_state_identical": true,
+      "all_common_fields_identical": true,
+      "vtk_warp_passed": true
+    },
+    {
+      "law": "damage",
+      "frames": 16,
+      "sparse_frames": 4,
+      "restart_and_cadence_state_identical": true,
+      "all_common_fields_identical": true,
+      "vtk_warp_passed": true
+    }
+  ],
+  "scope": "same-host serial educational plane stress; not MPI or calibrated materials",
+  "source_commit": "2c86c3c4",
+  "wheel_sha256": "052dcd7ffed13d57adea150b2b6c46b4957f4cda10637c3bcc4a65786ee3330f"
+}

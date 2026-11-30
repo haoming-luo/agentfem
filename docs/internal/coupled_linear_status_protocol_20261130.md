@@ -48,3 +48,20 @@ skips. Its two-rank recovery selection passes eight checks per rank, with the
 serial creep/heat check excluded. Both `error_if_not_converged` policies now
 exercise a real MUMPS factorization failure and successful retry. No solver
 failure is turned into an accepted coupled window.
+
+## Final installed and whole-source closure
+
+The `2c86c3c4` candidate wheel has SHA-256
+`052dcd7ffed13d57adea150b2b6c46b4957f4cda10637c3bcc4a65786ee3330f`.
+All packaged Python sources match the frozen checkout. The isolated installed
+impact gate passes 120 checks; its two serial skips pass separately on each
+of two ranks. Distributed participant/lifecycle checks pass 40 per rank,
+with one serial-only skip and one serial creep/heat deselection. These tests
+check coordinated rejection, not distributed creep-heat support.
+
+Whole-source closure reports 8,259 passed, 285 conditionally skipped and zero
+failures in 1,210.90 seconds, with a normal process exit. The native installed
+full-regression baseline remains the earlier `8383f430` candidate; the final
+wheel's own impact, ordinary-project and history/recovery reports retain their
+separate identity. Evidence names start with `2026-11-30-final-` and
+`2026-11-30-coupled-participant-installed` in `evidence/creep/`.

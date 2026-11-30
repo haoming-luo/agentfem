@@ -73,8 +73,9 @@ branches retain scalar comparisons. The full history screen then passes,
 including changing temperatures, delayed activation, rotated strains and
 n={0.7,1,3}. Maximum stress difference is 5.82e-7 Pa and creep-strain
 difference 1.52e-18; maximum tangent difference across nonzero components is
-6.11e-5 Pa and satisfies the relative gate. Extreme-rate arithmetic, field
-replacement, whole-path state/energy parity and sequential timing remain open.
+6.11e-5 Pa and satisfies the relative gate. At that checkpoint, extreme-rate
+arithmetic, field replacement, whole-path parity and sequential timing were
+still open; the following sections record their closure.
 
 The initial prototype represented the Arrhenius multiplier as a temporary
 pointwise integration weight (`dt*factor`, with physical endpoint time kept
@@ -160,4 +161,6 @@ nonproportional periodic histories. Two-rank thermal batch/activation passes
 checks, including all three nonuniform reference gates, reversible failure
 recovery, public output examples and heat-to-life history. Its ordinary project
 completes `check`, `run` and sealed `verify`; no daily environment is changed.
-These are impact gates, not a claim that the new full regression is finished.
+Those were impact gates, not a full-regression claim. The subsequent frozen
+`44c415ef` full source/installed runs and later lifecycle candidates are recorded
+separately in the [current version plan](../release_051_verification_plan.md).

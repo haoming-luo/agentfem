@@ -1,8 +1,8 @@
 # Thermomechanical energy ledger: independent design gate
 
 Status: research/design, not an admitted result channel. The reversible-heat
-solver and its existing heat ledger remain unchanged while their full
-regression completes. Do not rename the mechanical residual as a total-energy
+solver and its existing heat ledger remain unchanged by this research. Their
+separate full regression has completed. Do not rename the mechanical residual as a total-energy
 residual.
 
 ## Basis and sources
@@ -121,3 +121,25 @@ The first fixture also selected a strip of side faces when forming endpoint
 work; explicit facet tagging fixes that test defect. All original reports
 remain. Further gradient recovery is a separate bounded investigation, not a
 reason to hold up the already verified discrete solver/resource improvements.
+
+## Bounded explanation of the conducting discrepancy
+
+A separate diagnostic identifies the complete difference on this straight
+Q1 rod, without changing the solver, the original gate or either heat value.
+For the endpoint temperature test functions, assemble the volume contribution
+`capacity * temperature_rate - physical_heat_source`. Its boundary-DOF sum,
+times dt, equals `raw_gradient_outflow - weak_reaction_outflow` to a maximum
+normalized 5.37e-13 over the 8/16/32/64/128-cell screens. The contribution
+changes sign between 8 and 16 cells, explaining the misleading small error
+on 16 cells. Subsequent raw-gradient differences decrease from 0.2343% to
+0.1738% to 0.1011% on 32/64/128 cells. The discrete first-law and independent
+work gates remain satisfied. The original coarse monotonicity gate is still
+recorded as failed, not retroactively redefined.
+
+This agrees with the distinction between direct gradient/stress integration
+and variationally consistent reactions described by
+[COMET-FEniCSx](https://bleyerj.github.io/comet-fenicsx/tips/computing_reactions/computing_reactions.html)
+and [COMSOL's reaction operator](https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_definitions.21.039.html).
+The algebra and measurements here are independently implemented. They do not
+establish a local flux reconstruction for arbitrary meshes or admit a new
+public total-energy channel. Keep both heat observables named distinctly.

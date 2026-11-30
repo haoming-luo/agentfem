@@ -68,8 +68,8 @@ linked from the [reversible protocol](thermo_creep_reversible_protocol_20261130.
 
 ## Isolated prototype evidence
 
-The independent reference and all spatial/time gates pass against the isolated
-thermal-batch prototype (not yet promoted to the source candidate). Three
+The independent reference and all spatial/time gates first passed against the
+isolated thermal-batch prototype, before its subsequent source promotion. Three
 checks completed in 68.14 s; exact properties are in
 `evidence/creep/2026-11-30-nonuniform-coupled-gate.xml`.
 

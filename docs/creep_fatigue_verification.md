@@ -79,6 +79,40 @@ error against a 1% gate. See the [workflow protocol](internal/heat_feedback_life
 and [heat-feedback scope](internal/creep_heat_feedback_protocol_20261129.md).
 This synthetic rupture curve verifies integration, not alloy service life.
 
+### Two-way temperature and reversible thermal work
+
+`examples/reversible_creep_heat` is an ordinary project: temperature changes
+the creep response, while creep dissipation and reversible thermal work feed
+the heat equation. Run it with `agentfem check` and `agentfem run`; no project
+solver or custom output adapter is needed.
+
+The current route uses homogeneous small-strain power-law creep in serial 3D,
+constant thermal properties and SI/kelvin units. For nonzero thermal expansion,
+declare `coupling_options={"heat_capacity_basis": "constant_stress"}` and set
+the physical `heat_fraction`. Dissipative heat is scaled by that fraction;
+reversible thermal work is not. Stress, temperature and same-point histories
+are published together after acceptance and restored together on failure.
+
+Independent entropy, relaxation, Arrhenius and nonuniform conduction checks
+are recorded in the [reversible-work protocol](internal/thermo_creep_reversible_protocol_20261130.md).
+The ordinary installed example also checks its stress and temperature response
+against an independent ODE. Mechanical work, heat balance and numerical time
+integration defects remain separately named channels.
+
+![Independent reversible-heat refinement and nonuniform creep checks](assets/reversible_creep_heat_verification.png)
+
+The tensile and compressive relaxation errors decrease under time refinement;
+both stress and temperature reach their 1% gates. The nonuniform reference
+errors are 0.134% for temperature (normalized by 10 K), 0.214% for stress and
+0.381% for creep strain (relative L2). Their distinct error definitions and
+limits remain in the [combination protocol](internal/nonuniform_reversible_creep_protocol_20261130.md).
+Reproduce this figure from retained acceptance records, without rerunning or
+fitting the material:
+
+```sh
+python tools/plot_high_temperature_acceptance.py --study reversible-heat --output docs/assets/reversible_creep_heat_verification.png
+```
+
 ### Integration and output
 
 For creep on tensor-product displacement elements, omitted quadrature degree

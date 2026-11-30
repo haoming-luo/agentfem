@@ -77,7 +77,7 @@
         "name": "selected co-located material-point histories",
         "type": "accepted tensor/state/temperature HistoryResult channels",
         "unit_role": "declared model stress/time units, tensor strain, kelvin",
-        "description": "Opt-in material_points selects original cell IDs and reference quadrature indices in the serial Cartesian 3D Step. Stress, total strain, internal variables and supplied temperature share one identity and restart ledger; no initial equilibrium sample is fabricated."
+        "description": "Opt-in material_points selects original cell IDs and reference quadrature indices in the serial Cartesian 3D Step. Stress, total strain, internal variables and accepted temperature share one identity and restart ledger; no initial equilibrium sample is fabricated."
       },
       {
         "name": "S and MISES",
@@ -99,9 +99,9 @@
       },
       {
         "name": "TEMP and temperature evidence",
-        "type": "input field plus accepted-increment extrema",
+        "type": "prescribed or solved field plus accepted-increment extrema",
         "unit_role": "kelvin",
-        "description": "Records the prescribed temperature field and the integration-point range actually consumed by Arrhenius updates."
+        "description": "Records the accepted prescribed temperature, or the solved temperature in the bounded heat-feedback route, and the integration-point range consumed by Arrhenius updates."
       }
     ],
     "assumptions": [

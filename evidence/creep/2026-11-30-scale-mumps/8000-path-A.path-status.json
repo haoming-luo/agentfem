@@ -1,0 +1,7 @@
+{
+  "scope": "accepted-path observation, not an unprofiled timing replicate",
+  "phase": "arrays_written",
+  "solve_and_snapshot_seconds": 113.3138792499667,
+  "accepted": 16,
+  "array_write_seconds": 7.101769999950193
+}

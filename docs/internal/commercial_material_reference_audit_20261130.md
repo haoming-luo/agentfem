@@ -27,14 +27,14 @@ activation and pressure reversal. Its target file is named
 plastic-strain values can decrease even though accumulated point history does
 not. Compare point history and recovered nodal values separately.
 
-Our table object exists, but the combined creep route's plain J2 branch is
-linear-hardening. The Chaboche branch requires a positive backstress modulus;
-a tiny artificial modulus would change the model. Before a faithful cylinder
-comparison, provide a reusable tabulated-J2 return or equivalent zero-kinematic
-branch, verify its tangent at/away from table knots, and declare activation
-without resetting the physical clock. Acquire the target table and its terms
-before freezing numerical comparison gates. Do not digitize a plot and present
-its values as the original table.
+At the initial audit, the table object existed but the combined creep route's
+plain J2 branch supported only linear hardening. The Chaboche branch requires
+a positive backstress modulus; a tiny artificial modulus would change the
+model. The resulting development tasks were a reusable tabulated-J2 return,
+tangent checks at/away from table knots, and activation without resetting the
+physical clock. Those generic capabilities are now verified below. The original
+target table and its terms are still needed before freezing the full cylinder
+comparison gates. Do not substitute digitized plot values for that table.
 
 The subsequent [activation increment](creep_activation_protocol_20261130.md)
 now supplies the generic physical-time gate, including joint plasticity,
@@ -52,3 +52,12 @@ Keep the independently verified Norton, relaxation, thermal-cycle and life
 workflows available now. Queue these two references by their actual missing
 capabilities; do not delay current fixes for another material-fitting exercise.
 The source cache is evidence, not an installed runtime dependency.
+
+Bounded follow-up during closure rechecked the official application 12397
+page and exact target filename. Public search still exposes the documentation,
+not the target table. Two direct requests for the download index terminated
+with a connection reset; the browser-indexed page did not expose a downloadable
+target link. This is an acquisition gap, not a failed numerical comparison.
+No account was created, no login bypass attempted and no plotted coordinates
+were substituted for the original data. Keep this outside the current release
+gate while the independent generic material/structure checks remain available.

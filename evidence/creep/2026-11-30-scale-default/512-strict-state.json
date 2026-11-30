@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "relative_tolerance": 1e-10,
+  "absolute_tolerance": 1e-12,
+  "fields": [
+    "displacement",
+    "temperature",
+    "creep_strain",
+    "equivalent_creep_strain"
+  ],
+  "stress_and_tangent": "separate comparison additionally requires normalized error < 1e-12"
+}
