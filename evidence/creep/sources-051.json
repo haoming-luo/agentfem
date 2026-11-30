@@ -5,12 +5,26 @@
   "evidence_guide": "docs/reference/high_temperature_evidence.md",
   "sources": [
     {
+      "id": "METHOD-THERMO-ENERGY",
+      "title": "COMSOL 6.4 linear elastic material: Helmholtz potential and elastic entropy",
+      "url": "https://doc.comsol.com/6.4/doc/com.comsol.help.sme/sme_ug_theory.06.026.html",
+      "accessed": "2026-11-30",
+      "status": "official page cached; independent potential and discrete-increment derivation tested; no new runtime energy channel admitted",
+      "local_page_cache": "outputs/high-temperature-source-cache-20261130/comsol-linear-elastic-entropy.html (workspace-local, outside repository)",
+      "page_sha256": "ede5d842ad3e000767e1c5ab52e83d8e274aa815ad7de1b4a161b2e273e2cd02",
+      "size_bytes": 75984,
+      "repository_raw_files": false,
+      "redistribution_permission": "not established; cached original not redistributed",
+      "reference_kind": "thermodynamic convention; not executed COMSOL comparison",
+      "protocol": "docs/internal/thermo_energy_ledger_protocol_20261130.md"
+    },
+    {
       "id": "METHOD-REVERSIBLE-CREEP-HEAT",
       "title": "COMSOL 6.3 heat transfer in solids: constant-stress capacity and reversible stress-rate source",
       "url": "https://doc.comsol.com/6.3/doc/com.comsol.help.heat/heat_ug_theory.07.007.html",
       "related_url": "https://doc.comsol.com/6.4/doc/com.comsol.help.mems/mems_ug_sme.08.7.html",
       "accessed": "2026-11-30",
-      "status": "official equations read; heat-theory HTML cached locally; independent ODE reference checks passed, no solver-extension acceptance yet",
+      "status": "official equations read and cached; bounded solver passes independent ODE, entropy, diffusion and installed gates; broad regression tracked in protocol",
       "local_page_cache": "outputs/high-temperature-source-cache-20261130/comsol-constant-stress-capacity.html (workspace-local, outside repository)",
       "page_sha256": "a2b8be3525ec41d57acf4c040e66966206504d8c52a5f3d4a693951da1711624",
       "size_bytes": 8906,

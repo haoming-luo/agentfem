@@ -457,20 +457,20 @@ class IsotropicCreepMaterial:
         equivalent_creep_strain,
         tolerance: float = 1.0e-12,
         maximum_iterations: int = 30,
+        temperature_values=None,
     ) -> ImplicitCreepBatchUpdate:
-        """Integrate many isothermal points with the scalar algorithm exactly.
+        """Integrate homogeneous points with the shared scalar equations.
 
         This is a performance path, not a second constitutive model. It uses
         the same safeguarded backward-Euler equations and consistent tangent
         as :meth:`update`, while evaluating a homogeneous quadrature region in
-        NumPy batches. Temperature-dependent and heterogeneous regions retain
-        the scalar dispatch where each point may select a different law.
+        NumPy batches, including pointwise thermal strain and Arrhenius rates.
+        Temperature-dependent elasticity and custom regions retain scalar dispatch.
         """
 
-        if self.requires_temperature:
+        if isinstance(self.elastic, TemperatureDependentThermoElasticProperties):
             raise ValueError(
-                "update_many is the homogeneous isothermal path; "
-                "temperature-dependent updates require point temperatures."
+                "Batched creep requires constant elastic properties."
             )
         strain = np.asarray(total_strain, dtype=float)
         old_creep = np.asarray(creep_strain, dtype=float)
@@ -479,6 +479,16 @@ class IsotropicCreepMaterial:
             raise ValueError("total_strain must have shape (points, 3, 3).")
         if old_creep.shape != strain.shape or old_equivalent.shape != (len(strain),):
             raise ValueError("Batch creep state and strain layouts do not match.")
+        temperatures = None
+        if self.requires_temperature:
+            if temperature_values is None:
+                raise ValueError("Batched thermal creep requires point temperatures.")
+            temperatures = np.asarray(temperature_values, dtype=float).reshape(-1)
+            if (temperatures.shape != (len(strain),) or not np.all(np.isfinite(temperatures))
+                    or np.any(temperatures <= 0.)):
+                raise ValueError("Point temperatures must match the batch and be positive kelvin.")
+        elif temperature_values is not None:
+            raise ValueError("Temperature was supplied to an isothermal creep material.")
         if (
             np.any(~np.isfinite(strain))
             or np.any(~np.isfinite(old_creep))
@@ -497,6 +507,20 @@ class IsotropicCreepMaterial:
         strain = 0.5 * (strain + np.swapaxes(strain, 1, 2))
         identity = np.eye(3)
         elastic_trial = strain - old_creep
+        if temperatures is not None and isinstance(self.elastic, ThermoElasticIsotropicProperties):
+            thermal = self.elastic.thermal_expansion*(temperatures-self.elastic.reference_temperature)
+            elastic_trial = elastic_trial-thermal[:,None,None]*identity
+        law = self.creep
+        coefficients = None
+        if self.temperature_dependence is not None:
+            dependency = self.temperature_dependence
+            law = dependency.at_temperature(dependency.reference_temperature)
+            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+                factors = np.exp(-dependency.activation_energy/dependency.gas_constant*
+                    (1./temperatures-1./dependency.reference_temperature))
+                coefficients = law.coefficient*factors
+            if not np.all(np.isfinite(factors)) or not np.all(np.isfinite(coefficients)):
+                raise ValueError("Arrhenius temperature coefficient must be finite.")
         trace = np.trace(elastic_trial, axis1=1, axis2=2)
         deviatoric_strain = elastic_trial - trace[:, None, None] * identity / 3.0
         trial_stress = (
@@ -524,12 +548,16 @@ class IsotropicCreepMaterial:
 
         upper = np.zeros_like(q_trial)
         upper[active] = q_trial[active] / (3.0 * self.shear_modulus)
-        def rates(equivalent):
-            return _flow_rate_slope(self.creep, equivalent, end)[0]
+        def selected_coefficient(indices=None):
+            return coefficients if coefficients is None or indices is None else coefficients[indices]
+
+        def rates(equivalent, indices=None):
+            return _flow_rate_slope(law, equivalent, end, coefficient=selected_coefficient(indices))[0]
 
         increment = np.zeros_like(q_trial)
         increment[active] = _initial_creep_increment(
-            self.creep, q_trial[active], self.shear_modulus, dt, end)
+            law, q_trial[active], self.shear_modulus, dt, end,
+            coefficient=selected_coefficient(active))
         lower = np.zeros_like(q_trial)
         converged = ~active
         local_iterations = np.zeros(len(strain), dtype=np.int32)
@@ -541,7 +569,7 @@ class IsotropicCreepMaterial:
                 0.0,
                 q_trial[pending] - 3.0 * self.shear_modulus * increment[pending],
             )
-            rate = rates(q)
+            rate = rates(q, pending)
             residual = increment[pending] - dt * rate
             scale = np.maximum.reduce(
                 (
@@ -565,7 +593,7 @@ class IsotropicCreepMaterial:
             positive = residual > 0.0
             upper[indices[positive]] = increment[indices[positive]]
             lower[indices[~positive]] = increment[indices[~positive]]
-            derivative_rate = _flow_rate_slope(self.creep, q, end)[1]
+            derivative_rate = _flow_rate_slope(law, q, end, coefficient=selected_coefficient(indices))[1]
             derivative = 1.0 + 3.0 * self.shear_modulus * dt * derivative_rate
             with np.errstate(invalid="ignore", over="ignore"):
                 candidate = increment[indices] - residual / derivative
@@ -597,13 +625,14 @@ class IsotropicCreepMaterial:
 
         # At zero stress the flow vanishes, but its derivative need not vanish.
         # This affects the deviatoric tangent, not the committed strain state.
-        zero_slope = float(_flow_rate_slope(self.creep, 0.0, end)[1])
-        reduction[~active] = 1.0 / (1.0 + 3.0 * self.shear_modulus * dt * zero_slope)
+        zero_slope = _flow_rate_slope(law, np.zeros_like(q_trial), end, coefficient=coefficients)[1]
+        reduction[~active] = 1.0 / (1.0 + 3.0 * self.shear_modulus * dt * zero_slope[~active])
 
         rate = rates(q)
         rate_derivative = np.zeros_like(rate)
         nonzero = active & (q > 0.0) & (rate != 0.0)
-        rate_derivative[nonzero] = _flow_rate_slope(self.creep, q[nonzero], end)[1]
+        rate_derivative[nonzero] = _flow_rate_slope(
+            law, q[nonzero], end, coefficient=selected_coefficient(nonzero))[1]
         d_increment_d_qtrial = np.zeros_like(q_trial)
         d_increment_d_qtrial[nonzero] = (
             dt
@@ -618,6 +647,9 @@ class IsotropicCreepMaterial:
             d_increment_d_qtrial[active] / q_trial[active]
             - increment[active] / q_trial[active] ** 2
         )
+        if isinstance(law, PowerLawCreep) and law.stress_exponent == 1.:
+            # Linear viscous flow has an isotropic deviatoric tangent exactly.
+            radial_coefficient[:] = 0.
         symmetric_identity = 0.5 * (
             np.einsum("ik,jl->ijkl", identity, identity)
             + np.einsum("il,jk->ijkl", identity, identity)
@@ -684,7 +716,7 @@ class IsotropicPowerLawCreepMaterial(IsotropicCreepMaterial):
             raise TypeError("Use IsotropicCreepMaterial for non-power-law flow.")
 
 
-def _flow_rate_slope(law, equivalent, time):
+def _flow_rate_slope(law, equivalent, time, *, coefficient=None):
     """Rate and stress derivative shared by scalar and batched correctors.
 
     Overflow at an unaccepted trial is a bracket signal, never convergence.
@@ -693,12 +725,14 @@ def _flow_rate_slope(law, equivalent, time):
     q = np.asarray(equivalent, dtype=float)
     with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
         if isinstance(law, PowerLawCreep):
+            selected_coefficient = law.coefficient if coefficient is None else coefficient
             factor = 1.0 if law.time_exponent == 0.0 else (time / law.reference_time) ** law.time_exponent
-            rate = law.coefficient * (q / law.reference_stress) ** law.stress_exponent * factor
+            rate = selected_coefficient * (q / law.reference_stress) ** law.stress_exponent * factor
             slope = np.divide(law.stress_exponent * rate, q, out=np.zeros_like(q), where=q > 0.)
-            if law.coefficient > 0.0 and law.stress_exponent <= 1.0:
-                zero_slope = (law.coefficient * factor / law.reference_stress
-                              if law.stress_exponent == 1.0 else np.inf)
+            if law.stress_exponent <= 1.0:
+                zero_slope = (selected_coefficient * factor / law.reference_stress
+                              if law.stress_exponent == 1.0 else
+                              np.where(np.asarray(selected_coefficient) > 0., np.inf, 0.))
                 slope = np.where(q == 0.0, zero_slope, slope)
         else:
             if law.coefficient == 0.0:
@@ -713,24 +747,29 @@ def _flow_rate_slope(law, equivalent, time):
     return rate, slope
 
 
-def _initial_creep_increment(law, q_trial, shear, dt, time):
+def _initial_creep_increment(law, q_trial, shear, dt, time, *, coefficient=None):
     q_trial = np.asarray(q_trial, dtype=float)
     upper = q_trial / (3.0 * shear)
     if isinstance(law, PowerLawCreep):
-        if law.coefficient == 0.:
+        selected_coefficient = law.coefficient if coefficient is None else coefficient
+        if np.all(np.asarray(selected_coefficient) == 0.):
             return np.zeros_like(q_trial)
         # The accepted rate cannot exceed upper / dt. Invert that bound
         # before Newton iteration, rather than starting at zero stress when
         # a long interval saturates the explicit predictor. Logarithms avoid
         # overflowing the trial power; the backward-Euler equation is unchanged.
+        coefficient_values = np.asarray(selected_coefficient)
+        log_coefficient = np.log(coefficient_values,
+            out=np.full_like(coefficient_values, -np.inf, dtype=float),
+            where=coefficient_values > 0.)
         log_bound = (
-            np.log(upper) - np.log(dt) - np.log(law.coefficient)
+            np.log(upper) - np.log(dt) - log_coefficient
             - law.time_exponent * (np.log(time) - np.log(law.reference_time))
         ) / law.stress_exponent + np.log(law.reference_stress)
         q_bound = np.exp(np.minimum(np.log(q_trial), log_bound))
         bounded = np.maximum(0., (q_trial - q_bound) / (3.0 * shear))
         with np.errstate(over="ignore"):
-            explicit = dt * _flow_rate_slope(law, q_trial, time)[0]
+            explicit = dt * _flow_rate_slope(law, q_trial, time, coefficient=coefficient)[0]
         # Preserve tiny positive increments: subtracting nearly equal stresses
         # would erase them, and the absolute local tolerance could accept zero.
         return np.where(explicit <= 0.5 * upper, explicit, bounded)

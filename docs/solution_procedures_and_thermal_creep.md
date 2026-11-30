@@ -492,8 +492,9 @@ result = step.solve_result(output="results.xdmf")
 ```
 
 The model uses `units.si()` and a pure power-law creep material sharing constant
-thermoelastic properties. The initial scope is serial Cartesian 3D, one
-homogeneous material and zero thermal expansion. `heat_fraction` is an explicit
+thermoelastic properties. The supported scope is serial Cartesian 3D and one
+homogeneous material. The example above uses zero thermal expansion;
+nonzero expansion uses the explicit heat-capacity choice below. `heat_fraction` is an explicit
 modeling choice, not an inferred material constant. See the runnable
 [`creep_heat_feedback` example](https://github.com/haoming-luo/agentfem/tree/main/examples/creep_heat_feedback).
 
@@ -527,10 +528,45 @@ The last term stays numerical; it is not included in generated heat.
 
 The [independent acceptance protocol](internal/creep_heat_feedback_protocol_20261129.md)
 covers insulated heating, Arrhenius feedback, axial conduction, tensile and
-compressive relaxation, rejection and restart. Reversible thermal-expansion
-heating, temperature-dependent heat properties, plastic hardening, regional
-materials and MPI feedback require separate gates. Prescribed-temperature and
-one-way thermal-creep workflows retain their existing scope.
+compressive relaxation, rejection and restart. Temperature-dependent heat
+properties, plastic hardening, regional materials and MPI feedback remain
+outside this coupled route. Prescribed-temperature and one-way thermal-creep
+workflows retain their existing scope.
+
+### Thermal expansion and reversible heat (experimental)
+
+With nonzero thermal expansion, declare that the supplied specific heat is
+measured at constant stress:
+
+```python
+step = model.step(
+    target=u, temperature=temperature, heat_fraction=0.9,
+    coupling_options={"heat_capacity_basis": "constant_stress"},
+    duration=2., incrementation=steps.fixed(256),
+)
+```
+
+The same Step includes both creep heating and signed reversible thermal work:
+
+\[
+\rho c_\sigma\dot T-\nabla\cdot(k\nabla T)
+=\beta\,\boldsymbol\sigma:\dot{\boldsymbol\varepsilon}^{c}
+-\alpha T\,\operatorname{tr}(\dot{\boldsymbol\sigma}).
+\]
+
+`heat_fraction` is \(\beta\); it multiplies only creep dissipation, not the
+reversible term. The conversion to constant-strain heat capacity must remain
+positive, \(\rho c_\sigma-9K\alpha^2T>0\). The software checks this condition
+and keeps the two heat sources separate in results. Temperature is in kelvin;
+the current route uses constant thermal properties and constant temperature
+supports. The mechanical-only energy residual is not the complete
+thermomechanical energy balance when thermal strain does work.
+
+Run the [`reversible_creep_heat` example](https://github.com/haoming-luo/agentfem/tree/main/examples/reversible_creep_heat)
+for restrained relaxation with an independent two-equation reference.
+The [acceptance protocol](internal/thermo_creep_reversible_protocol_20261130.md)
+also verifies a reversible entropy cycle, nonlinear heat diffusion, Arrhenius
+feedback, timestep/mesh refinement and interrupted recovery.
 
 References:
 

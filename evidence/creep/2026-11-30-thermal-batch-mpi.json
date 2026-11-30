@@ -1,0 +1,12 @@
+{
+  "scope": "two-rank thermal batch and distributed creep activation; not distributed heat feedback",
+  "command": "mpiexec -n 2 python -m pytest tests/test_creep_thermal_batch.py tests/test_parallel_creep_activation.py -q --tb=short",
+  "environment": {"FI_PROVIDER": "tcp", "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "PYTHONPATH": "src:."},
+  "exit_code": 0,
+  "ranks": [{"rank": 0, "passed": 19, "seconds": 0.79}, {"rank": 1, "passed": 19, "seconds": 0.79}],
+  "kernel_sha256": {
+    "creep": "3a636e2163531645c80ec295519ee214e411a66ab7572ceef6f511916d474870",
+    "quadrature": "ef1cc099e5da309a8f36d5d4b0a6b1f0df50be65a665c8ef50b06c354899cbe4"
+  },
+  "checks": ["2448 evolving scalar/batch point updates per rank", "empty local partition in field evaluation", "live temperature cache and field replacement", "one-rank bad temperature rejects collectively", "accepted state preserved and retry succeeds", "regional activation and checkpoint continuation"]
+}

@@ -176,6 +176,19 @@ _SOURCE_TEST_MAP.update(dict.fromkeys(_P92_CONTROL_INPUTS, _P92_CONTROL_TESTS))
 _SOURCE_TEST_MAP["tools/p92_published_recovery_reference.py"] += _P92_CONTROL_TESTS
 
 _CORE_SOURCE_TEST_MAP = {
+    "src/agentfem/constitutive/creep.py": (
+        "tests/test_creep_thermal_batch.py",
+        "tests/test_creep_activation.py",
+        "tests/test_creep_return_bracket.py",
+        "tests/test_coupled_creep_plasticity.py",
+        "tests/test_creep_heat_nonuniform_reference.py",
+    ),
+    "src/agentfem/constitutive/quadrature.py": (
+        "tests/test_creep_thermal_batch.py",
+        "tests/test_creep_manufactured_field.py",
+        "tests/test_creep_heat_reversible_recovery.py",
+        "tests/test_parallel_inelastic.py",
+    ),
     "src/agentfem/_api_source.py": ("tests/test_api_source.py", "tests/test_api_discovery.py", "tests/test_cli_startup.py"),
     "src/agentfem/_api_discovery.py": ("tests/test_api_source.py", "tests/test_api_discovery.py"),
     "src/agentfem/results/journal.py": (
@@ -442,6 +455,7 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_creep_heat_reversible_recovery.py",
         "tests/test_creep_heat_reversible_spatial.py",
         "tests/test_creep_heat_reversible_diffusion.py",
+        "tests/test_creep_heat_nonuniform_reference.py",
     ),
     "src/agentfem/time/_staggered.py": (
         "tests/test_staggered_field_iteration.py",
@@ -564,6 +578,14 @@ _CORE_SOURCE_TEST_MAP = {
     "src/agentfem/_architecture_contract.py": ("tests/test_architecture_contract.py",),
 }
 _CORE_SOURCE_MPI_TEST_MAP = {
+    "src/agentfem/constitutive/creep.py": (
+        "tests/test_creep_thermal_batch.py",
+        "tests/test_parallel_creep_activation.py",
+    ),
+    "src/agentfem/constitutive/quadrature.py": (
+        "tests/test_creep_thermal_batch.py",
+        "tests/test_parallel_inelastic.py",
+    ),
     "src/agentfem/time/_staggered.py": (
         "tests/test_staggered_field_iteration.py",
         "tests/test_thermoelastic_procedure.py",

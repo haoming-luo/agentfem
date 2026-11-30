@@ -3686,7 +3686,7 @@ class FiniteStrainJ2StandardProblem:
             factors,
             np.asarray([self.amplitude(value) for value in factors], dtype=float),
             abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             description="Resolved dimensionless loading amplitude.",
         )
         result.add_history(
@@ -3697,7 +3697,7 @@ class FiniteStrainJ2StandardProblem:
                 dtype=float,
             ),
             abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             description="Newton iterations for each accepted increment.",
         )
         result.add_history(
@@ -3708,7 +3708,7 @@ class FiniteStrainJ2StandardProblem:
                 dtype=float,
             ),
             abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             description="Accepted full-space nonlinear residual norm.",
         )
         result.add_history(
@@ -3725,7 +3725,7 @@ class FiniteStrainJ2StandardProblem:
                 dtype=float,
             ),
             abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             description="Accepted normalized load increment size.",
         )
         has_normal_work = any(hasattr(item, "normal_work_increment")
@@ -3789,7 +3789,7 @@ class FiniteStrainJ2StandardProblem:
                     ],
                 },
                 abscissa_name="load_factor",
-                abscissa_unit=None,
+                abscissa_unit="1",
                 descriptions={
                     "stored_energy": (
                         "Accepted total recoverable elastic and hardening energy."
@@ -3889,7 +3889,7 @@ class FiniteStrainJ2StandardProblem:
                     for frame in self.energy_history
                 ]
                 result.add_histories(
-                    energy_factors, values, abscissa_name="load_factor", abscissa_unit=None,
+                    energy_factors, values, abscissa_name="load_factor", abscissa_unit="1",
                     descriptions={**normal_channels, "normal_contact_corrected_energy_residual": (
                         "External work plus signed numerical normal-contact work minus recorded "
                         "internal energy. Retains bulk/path discretization error; not an enforced identity."

@@ -1464,7 +1464,7 @@ def test_generic_history_request_uses_accepted_frame_coordinate_and_tensor_value
 
     history = simulation.histories["section_tensor"]
     assert history.abscissa_name == "load_factor"
-    assert history.abscissa_unit is None
+    assert history.abscissa_unit == "1"
     np.testing.assert_allclose(history.abscissa, [0.25, 1.0])
     np.testing.assert_allclose(history.values[1], 2.0 * np.eye(2))
 

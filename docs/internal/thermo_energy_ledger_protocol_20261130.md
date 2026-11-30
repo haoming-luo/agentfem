@@ -1,0 +1,80 @@
+# Thermomechanical energy ledger: independent design gate
+
+Status: research/design, not an admitted result channel. The reversible-heat
+solver and its existing heat ledger remain unchanged while their full
+regression completes. Do not rename the mechanical residual as a total-energy
+residual.
+
+## Basis and sources
+
+The [COMSOL linear-elastic theory](https://doc.comsol.com/6.4/doc/com.comsol.help.sme/sme_ug_theory.06.026.html)
+derives entropy from the temperature derivative of Helmholtz free energy.
+Its [thermoelastic background](https://doc.comsol.com/6.4/doc/com.comsol.help.mems/mems_ug_sme.08.7.html)
+uses a stress-based entropy description and constant-stress heat capacity.
+The [COMET-FEniCSx coupled tour](https://bleyerj.github.io/comet-fenicsx/tours/multiphysics/thermoelasticity_full/thermoelasticity_full.html)
+instead illustrates a linearized, constant-strain-capacity formulation. These
+are methodological references, not executed commercial comparisons. Read
+2026-11-30. Do not mix their capacity conventions or reference linearizations.
+
+For the current constant-property small-strain route, let C denote volumetric
+constant-stress heat capacity, alpha linear expansion, theta=T-Tref and
+e=epsilon-epsilon_creep-alpha*theta*I. An independently derived potential
+consistent with the admitted heat equation is
+
+    psi = 0.5 e:Ce:e + C*(theta - T*log(T/Tref))
+    s = alpha*tr(sigma) + C*log(T/Tref)
+    u = psi + T*s = 0.5 e:sigma + alpha*T*tr(sigma) + C*theta.
+
+These quantities are per reference volume. The temperature-dependent cross
+term is essential: elastic energy plus sensible heat alone is not total
+internal energy. The effective constant-strain capacity follows from this
+potential, Cepsilon=C-9*K*alpha^2*T, matching the existing positivity check.
+
+## Discrete identity to verify before implementation
+
+For an accepted backward-Euler window with endpoint work W=integral(sigma1:
+Delta_epsilon), creep work D=integral(sigma1:Delta_epsilon_creep), outward heat
+Q and conversion fraction beta, define
+
+    B = integral(0.5 Delta_sigma:Ce^{-1}:Delta_sigma
+                 + alpha*Delta_T*tr(Delta_sigma)).
+    Delta_U + Q + (1-beta)*D + B = W.
+
+B is a signed time-discretization defect, not additional physical heat or a
+nonnegative damage measure. The unconverted fraction is an explicitly tracked
+mechanical dissipation channel, not an invented material storage law.
+Evaluate increments directly to avoid subtracting two large absolute thermal
+energies. Use original quadrature temperatures/stresses, not visual recovery.
+
+## Admission gates
+
+1. Independently differentiate the potential: stress, entropy and capacity;
+   compare central differences with convergence and declared roundoff scales.
+2. Random finite endpoint states satisfying the heat equation: discrete
+   identity relative error <1e-11 against the largest energetic term. Include
+   positive/negative trace change, changing temperature, beta=0 and beta=1.
+3. Independent reversible elastic cycle, insulated creep, restrained relaxation
+   and conducting rod. Total balance and separately computed work must agree;
+   B must decrease with time refinement but is not forced positive.
+4. Framework output, if admitted, reuses the existing heat history and state
+   transaction. No second solver, no per-project calculator. Rejection,
+   restart, archive and output units must preserve the same channel meaning.
+5. Keep the existing checkpoint version readable. If added history cannot be
+   recovered from old records, explicitly distinguish availability rather than
+   fabricate missing energy values or silently invalidate supported recovery.
+
+An independent derivation/test may be retained without shipping new channels
+this sprint. It must not delay promotion of the already measured execution
+improvements or inflate the verified material scope.
+
+## Initial derivation evidence
+
+`tools/test_thermo_energy_derivation.py` passes the potential derivatives and
+300 random discrete endpoint checks, including both signs of temperature
+change and three conversion fractions. The first direct absolute-energy
+subtraction failed at 1.53e-11 relative error because the small increment was
+formed by subtracting large thermal energies. Its failure is retained in
+`2026-11-30-thermo-energy-derivation.xml`. Computing the increment directly,
+as required above, passes the unchanged 1e-11 gate in
+`2026-11-30-thermo-energy-increment-derivation.xml`. This is a derivation check,
+not yet a structural energy-output acceptance.

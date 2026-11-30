@@ -1,0 +1,262 @@
+{
+  "scope": "64 Hex8 cells, eight accepted thermo-creep windows; isolated alternating full solves, no profiler",
+  "baseline_commit": "2245f204",
+  "baseline_median_seconds": 6.387399666476995,
+  "candidate_median_seconds": 0.26672777050407603,
+  "reduction_percent": 95.82415717770184,
+  "speedup": 23.947261488392282,
+  "exclusions": [
+    "Not a composite-contact full-run measurement",
+    "Construction and process startup are not included in solve timing; construction and warmup recorded separately"
+  ],
+  "blocks": [
+    {
+      "label": "A1",
+      "kernel_sha256": {
+        "creep": "73f8825b9b5d00a2d9811fe441b7c943c7d9e87c1010908ff35ec21bbf5065b8",
+        "quadrature": "fc14e7aa053839855e235b513321610015b6b0208cedb553448e9ace9311be07"
+      },
+      "cells": 64,
+      "increments": 8,
+      "timing_scope": "fresh-state full solve, no profiler",
+      "environment": {
+        "python": "3.11.15",
+        "system": "Darwin",
+        "release": "25.6.0",
+        "machine": "arm64",
+        "numpy": "2.4.6",
+        "threads": {
+          "OPENBLAS_NUM_THREADS": "1",
+          "OMP_NUM_THREADS": "1",
+          "FI_PROVIDER": "tcp"
+        },
+        "clock_resolution_seconds": 4.166666666666667e-8
+      },
+      "records": [
+        {
+          "warmup": true,
+          "construction_seconds": 0.20233450003433973,
+          "solve_seconds": 6.349116084049456,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        },
+        {
+          "warmup": false,
+          "construction_seconds": 0.07759562495630234,
+          "solve_seconds": 6.360539124929346,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        },
+        {
+          "warmup": false,
+          "construction_seconds": 0.06905349995940924,
+          "solve_seconds": 6.369964165962301,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        },
+        {
+          "warmup": false,
+          "construction_seconds": 0.07846604194492102,
+          "solve_seconds": 6.36646525003016,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        }
+      ],
+      "median_solve_seconds": 6.36646525003016
+    },
+    {
+      "label": "B1",
+      "kernel_sha256": {
+        "creep": "3a636e2163531645c80ec295519ee214e411a66ab7572ceef6f511916d474870",
+        "quadrature": "ef1cc099e5da309a8f36d5d4b0a6b1f0df50be65a665c8ef50b06c354899cbe4"
+      },
+      "cells": 64,
+      "increments": 8,
+      "timing_scope": "fresh-state full solve, no profiler",
+      "environment": {
+        "python": "3.11.15",
+        "system": "Darwin",
+        "release": "25.6.0",
+        "machine": "arm64",
+        "numpy": "2.4.6",
+        "threads": {
+          "OPENBLAS_NUM_THREADS": "1",
+          "OMP_NUM_THREADS": "1",
+          "FI_PROVIDER": "tcp"
+        },
+        "clock_resolution_seconds": 4.166666666666667e-8
+      },
+      "records": [
+        {
+          "warmup": true,
+          "construction_seconds": 0.19808037497568876,
+          "solve_seconds": 0.2722114999778569,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        },
+        {
+          "warmup": false,
+          "construction_seconds": 0.07834291597828269,
+          "solve_seconds": 0.26513499999418855,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        },
+        {
+          "warmup": false,
+          "construction_seconds": 0.06915383401792496,
+          "solve_seconds": 0.2635872910032049,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        },
+        {
+          "warmup": false,
+          "construction_seconds": 0.07835966697894037,
+          "solve_seconds": 0.26284354098606855,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        }
+      ],
+      "median_solve_seconds": 0.2635872910032049
+    },
+    {
+      "label": "B2",
+      "kernel_sha256": {
+        "creep": "3a636e2163531645c80ec295519ee214e411a66ab7572ceef6f511916d474870",
+        "quadrature": "ef1cc099e5da309a8f36d5d4b0a6b1f0df50be65a665c8ef50b06c354899cbe4"
+      },
+      "cells": 64,
+      "increments": 8,
+      "timing_scope": "fresh-state full solve, no profiler",
+      "environment": {
+        "python": "3.11.15",
+        "system": "Darwin",
+        "release": "25.6.0",
+        "machine": "arm64",
+        "numpy": "2.4.6",
+        "threads": {
+          "OPENBLAS_NUM_THREADS": "1",
+          "OMP_NUM_THREADS": "1",
+          "FI_PROVIDER": "tcp"
+        },
+        "clock_resolution_seconds": 4.166666666666667e-8
+      },
+      "records": [
+        {
+          "warmup": true,
+          "construction_seconds": 0.18216541595757008,
+          "solve_seconds": 0.2726399999810383,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        },
+        {
+          "warmup": false,
+          "construction_seconds": 0.07880337489768863,
+          "solve_seconds": 0.26851612504106015,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        },
+        {
+          "warmup": false,
+          "construction_seconds": 0.07107979105785489,
+          "solve_seconds": 0.2683205410139635,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        },
+        {
+          "warmup": false,
+          "construction_seconds": 0.08027174999006093,
+          "solve_seconds": 0.2702882920857519,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        }
+      ],
+      "median_solve_seconds": 0.26851612504106015
+    },
+    {
+      "label": "A2",
+      "kernel_sha256": {
+        "creep": "73f8825b9b5d00a2d9811fe441b7c943c7d9e87c1010908ff35ec21bbf5065b8",
+        "quadrature": "fc14e7aa053839855e235b513321610015b6b0208cedb553448e9ace9311be07"
+      },
+      "cells": 64,
+      "increments": 8,
+      "timing_scope": "fresh-state full solve, no profiler",
+      "environment": {
+        "python": "3.11.15",
+        "system": "Darwin",
+        "release": "25.6.0",
+        "machine": "arm64",
+        "numpy": "2.4.6",
+        "threads": {
+          "OPENBLAS_NUM_THREADS": "1",
+          "OMP_NUM_THREADS": "1",
+          "FI_PROVIDER": "tcp"
+        },
+        "clock_resolution_seconds": 4.166666666666667e-8
+      },
+      "records": [
+        {
+          "warmup": true,
+          "construction_seconds": 0.18141275004018098,
+          "solve_seconds": 6.43645933305379,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        },
+        {
+          "warmup": false,
+          "construction_seconds": 0.07942958304192871,
+          "solve_seconds": 6.448791374918073,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        },
+        {
+          "warmup": false,
+          "construction_seconds": 0.07119566691108048,
+          "solve_seconds": 6.404835166991688,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        },
+        {
+          "warmup": false,
+          "construction_seconds": 0.07899887498933822,
+          "solve_seconds": 6.421543958014809,
+          "accepted": 8,
+          "attempted": 8,
+          "outer_iterations": 32,
+          "maximum_temperature": 400.0683306307487
+        }
+      ],
+      "median_solve_seconds": 6.421543958014809
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "status": "impact_and_installed_workflow_passed_full_regression_pending",
+  "release": false,
+  "packaging_version": "0.5.0",
+  "scope": "unreleased 0.5.1 candidate; macOS arm64 Python 3.11",
+  "base_commit": "2245f204",
+  "wheel_sha256": "a44c0c41f1af50a50cbae4b2a89437edecace5c1f332d1a2bf66aa8a8145fa77",
+  "local_installation": "/private/tmp/agentfem-051-thermal-batch-EO8bWH/installed",
+  "daily_environment_changed": false,
+  "native_imports_verified": ["_hex_native", "_body_pipeline", "_q1_native"],
+  "matching_source_and_installed_sha256": {
+    "constitutive/creep.py": "3a636e2163531645c80ec295519ee214e411a66ab7572ceef6f511916d474870",
+    "constitutive/quadrature.py": "ef1cc099e5da309a8f36d5d4b0a6b1f0df50be65a665c8ef50b06c354899cbe4",
+    "mechanics/_creep_heat.py": "7e7a3b57abdafb8a6488c42f23c8373024e6bb6c86a311ff66b3f5154f66d0c9",
+    "mechanics/finite_strain_plasticity.py": "acdf8491ec20ebb86072047305280612afd8bf044c276613332cd1425d1d334a",
+    "results/_nonlinear_step.py": "f47bafcc96b90def9ee257f964695d94aa59285c12f357618685de7c12127a72",
+    "results/plan.py": "822753803620abab41cdc2fca3f4e6c65d11d809dd5aba8e3ffdab459d09c9e0"
+  },
+  "source_gates": [
+    {"passed": 151, "record": "evidence/creep/2026-11-30-thermal-batch-output-contract.xml"},
+    {"passed": 224, "record": "evidence/creep/2026-11-30-thermal-batch-transitive-source.xml"}
+  ],
+  "source_mpi": "evidence/creep/2026-11-30-thermal-batch-mpi.json",
+  "installed_gate": {
+    "passed": 36, "seconds": 76.97,
+    "record": "evidence/creep/2026-11-30-thermal-batch-installed.xml"
+  },
+  "ordinary_project": {
+    "example": "examples/reversible_creep_heat",
+    "check": "passed", "run": "completed_exit_0", "verify": "verified",
+    "result": "/private/tmp/agentfem-051-thermal-batch-EO8bWH/project/outputs/001-installed/result.json",
+    "seal": "sha256:3976cc799485cab3c6e113ceddd07ee237af80151797074c9f73e907af960b80"
+  },
+  "performance": "evidence/creep/2026-11-30-thermal-batch-timing.json",
+  "full_source_regression": "pending",
+  "full_installed_regression": "pending"
+}

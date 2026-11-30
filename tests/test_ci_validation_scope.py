@@ -531,6 +531,16 @@ def test_creep_heat_owns_physical_reference_and_recovery_gates():
     assert "tests/test_creep_heat_feedback.py" in scope.tests
     assert "tests/test_creep_heat_reversible_diffusion.py" in scope.tests
     assert "tests/test_creep_heat_reversible_recovery.py" in scope.tests
+    assert "tests/test_creep_heat_nonuniform_reference.py" in scope.tests
+
+
+@pytest.mark.parametrize("path", ["src/agentfem/constitutive/creep.py",
+                                 "src/agentfem/constitutive/quadrature.py"])
+def test_thermal_batch_changes_include_scalar_parity_and_collective_failure(path):
+    scope = classify_changes([path])
+    assert scope.level == "core"
+    assert "tests/test_creep_thermal_batch.py" in scope.tests
+    assert "tests/test_creep_thermal_batch.py" in scope.mpi_tests
     assert not scope.ml
 
 

@@ -199,3 +199,23 @@ changed coefficients require an explicit refresh policy and convergence evidence
   unchanged iteration budget. Two-rank checks cover coordinated rejection,
   not distributed creep-heat admission.
   [Frozen reversible-heat protocol](internal/thermo_creep_reversible_protocol_20261130.md).
+- The frozen reversible source regression completed with 8,151 passes, 267
+  conditional skips and one inconsistent load-factor unit declaration.
+  Diagnosis found solver histories labelled `1` alongside finite-J2 physical
+  histories with missing units. The shared nonlinear and finite-J2 output
+  producers are corrected; the actual exported manifest passes in the 151-test
+  output/contract gate, with 224 transitive source tests also passing. Both the
+  original and initial incomplete-fix failures remain.
+- Thermal material batching and live-temperature expression reuse pass the
+  independent candidate gates and alternating unprofiled whole-solve timing:
+  median 6.387400 to 0.266728 seconds for 64 Hex8 cells/eight coupled windows.
+  This 95.8242% reduction is limited to the measured material-dominated fixture;
+  no composite-contact acceleration claim. Source promotion and 36 installed
+  checks pass, alongside ordinary installed check/run/verify; broad final
+  regression remains. See the
+  [execution evidence](internal/thermal_creep_execution_20261130.md).
+- A nonuniform Arrhenius creep/conduction/reversible-work combination has an
+  independent finite-difference continuum reference with BDF/Radau agreement.
+  Source and isolated installation pass stress/creep spatial gates at
+  0.2135%/0.3810%. See the
+  [combination protocol](internal/nonuniform_reversible_creep_protocol_20261130.md).

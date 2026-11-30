@@ -24,7 +24,8 @@ from .plasticity import (
     _J2IsotropicHardening,
     J2PlasticState,
 )
-from .creep import ImplicitCreepState, IsotropicCreepMaterial
+from .creep import ImplicitCreepState, IsotropicCreepMaterial, IsotropicPowerLawCreepMaterial
+from ..materials.properties import TemperatureDependentThermoElasticProperties
 
 
 @dataclass(frozen=True)
@@ -1934,19 +1935,14 @@ class CreepQuadratureState:
         """Evaluate a scalar field at the creep quadrature identity."""
 
         selected = getattr(expression, "value", expression)
-        topology = self.domain.topology
-        cell_dim = topology.dim
-        topology.create_connectivity(cell_dim, cell_dim)
-        index_map = topology.index_map(cell_dim)
-        cells = np.arange(
-            index_map.size_local + index_map.num_ghosts,
-            dtype=np.int32,
-        )
-        evaluated = fem.Expression(selected, self.stress.points).eval(
-            self.domain,
-            cells,
-        )
-        return np.asarray(evaluated, dtype=float).reshape(-1)
+        cached = getattr(self, "_scalar_evaluation_cache", None)
+        if cached is None or cached[0] is not selected:
+            evaluator = _QuadratureExpressionEvaluator.create(
+                selected, self.stress, value_shape=())
+            self._scalar_evaluation_cache = (selected, evaluator)
+        else:
+            evaluator = cached[1]
+        return np.asarray(evaluator.evaluate(), dtype=float).reshape(-1)
 
     def update(
         self,
@@ -1986,16 +1982,22 @@ class CreepQuadratureState:
         active_points = 0
         local_problem = None
         temperatures = None
-        if temperature_values is not None:
-            temperatures = np.asarray(temperature_values, dtype=float).reshape(-1)
-            if len(temperatures) != len(strains):
-                raise ValueError(
-                    "Temperature and creep quadrature layouts do not match."
-                )
-            if np.any(~np.isfinite(temperatures)) or np.any(temperatures <= 0.0):
-                raise ValueError(
-                    "Arrhenius quadrature temperatures must be positive kelvin values."
-                )
+        try:
+            if temperature_values is not None:
+                temperatures = np.asarray(temperature_values, dtype=float).reshape(-1)
+                if len(temperatures) != len(strains):
+                    raise ValueError("Temperature and creep quadrature layouts do not match.")
+                if np.any(~np.isfinite(temperatures)) or np.any(temperatures <= 0.0):
+                    raise ValueError("Arrhenius quadrature temperatures must be positive kelvin values.")
+        except (ValueError, TypeError) as exc:
+            local_problem = str(exc)
+        if self.domain.comm.size > 1:
+            problems = self.domain.comm.allgather(local_problem)
+            if any(problem is not None for problem in problems):
+                rank = next(i for i, problem in enumerate(problems) if problem is not None)
+                raise ValueError(f"Rank {rank}: {problems[rank]}")
+        elif local_problem is not None:
+            raise ValueError(local_problem)
         points_per_cell = len(self.stress.points)
         cell_map = self.domain.topology.index_map(self.domain.topology.dim)
         owned_points = int(cell_map.size_local) * points_per_cell
@@ -2004,8 +2006,9 @@ class CreepQuadratureState:
         )
         if (
             not isinstance(material, QuadratureMaterialMap)
-            and temperatures is None
-            and not material.requires_temperature
+            and ((temperatures is None and not material.requires_temperature)
+                 or (type(material) in (IsotropicCreepMaterial, IsotropicPowerLawCreepMaterial)
+                     and not isinstance(material.elastic, TemperatureDependentThermoElasticProperties)))
         ):
             try:
                 if elastic_trial_values is not None and np.any(~np.isfinite(committed_ce)):
@@ -2017,6 +2020,7 @@ class CreepQuadratureState:
                     creep_strain=(committed_ce if elastic_trial_values is None
                                   else np.zeros_like(committed_ce)),
                     equivalent_creep_strain=committed_ceeq,
+                    **({"temperature_values": temperatures} if material.requires_temperature else {}),
                 )
             except Exception as exc:
                 local_problem = (
@@ -2061,8 +2065,10 @@ class CreepQuadratureState:
                         op=MPI.MAX,
                     )
                 ),
-                "minimum_temperature": None,
-                "maximum_temperature": None,
+                "minimum_temperature": (None if local_temperatures is None else float(
+                    self.domain.comm.allreduce(np.min(local_temperatures, initial=np.inf), op=MPI.MIN))),
+                "maximum_temperature": (None if local_temperatures is None else float(
+                    self.domain.comm.allreduce(np.max(local_temperatures, initial=-np.inf), op=MPI.MAX))),
             }
         for index, strain in enumerate(strains):
             old = ImplicitCreepState(committed_ce[index], committed_ceeq[index])
