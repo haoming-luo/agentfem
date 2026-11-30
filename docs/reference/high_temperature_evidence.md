@@ -2,7 +2,7 @@
 
 This is the navigation entry for high-temperature verification. It connects
 external references, existing implementation and reproducible evidence without
-duplicating the scientific reports. Inventory updated: 2026-11-29.
+duplicating the scientific reports. Inventory updated: 2026-11-30.
 
 ## Choose the right document
 
@@ -33,6 +33,7 @@ recorded URLs and verify their fingerprints before using them.
 | HT-06 | [COMSOL elastoplastic creep](https://www.comsol.com/model/download/1559961/models.nsm.elastoplastic_creep.pdf) | Combined plastic loading, holding and unloading | Original 6.3 page cached/hashed; generic activation verified; tabulated-J2 and target-table gaps remain, full comparison not executed |
 | HT-12 | [MOOSE power-law source](https://mooseframework.inl.gov/docs/doxygen/modules/PowerLawCreepStressUpdate_8C_source.html) | Distinguish shifted clock origin from activation | Official implementation read; direct archive request returned HTTP 403; no executed MOOSE comparison |
 | HT-07 | [COMSOL thermally induced creep](https://doc.comsol.com/6.4/doc/com.comsol.help.models.nsm.thermally_induced_creep/thermally_induced_creep.html) | NAFEMS hollow-sphere prescribed-temperature benchmark | Five endpoints, radial/angular/time refinement and final-code confirmation passed; [protocol and scope](../internal/thermal_creep_protocol_20261129.md) |
+| HT-09/10/11 | [COMSOL creep dissipation](https://doc.comsol.com/6.4/doc/com.comsol.help.sme/sme_ug_theory.06.039.html), [Abaqus coupled heating](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEANLRefMap/simaanl-c-couptempdisp.htm), [COMSOL adiabatic heating](https://doc.comsol.com/6.4/doc/com.comsol.help.sme/sme_ug_solid.07.103.html) | Physical dissipation, explicit conversion fraction and sensible heat | Original pages cached/hashed; bounded feedback checked against independent integral, ODE and Fourier references, not an executed commercial solver; [protocol](../internal/creep_heat_feedback_protocol_20261129.md) |
 | INDEX | [ANSYS verification manual](https://ansyshelp.ansys.com/public/Views/Secured/corp/v252/en/ans_vm/Hlp_V_VMTOC.html) | Locate CR1 constant load, CR2 constant displacement, CR3 variable load, CR4 cylinder, CR6 thermal creep | Index only; not an executed ANSYS comparison |
 | LIFE-01 | [MathWorks rainflow, R2026b](https://www.mathworks.com/help/signal/ref/rainflow.html) | Published nine-row count/range/mean table for nested reversals | Rechecked 2026-11-29; installed test passed; page cached and hashed outside repository |
 | LIFE-02 | [COMSOL 6.4 cycle-counting benchmark](https://doc.comsol.com/6.4/doc/com.comsol.help.models.fatigue.cycle_counting_benchmark/cycle_counting_benchmark.html) | Rainflow and binned Miner usage | Seven cycle triples match; usage 0.1823939 versus published 0.182; two source-table inconsistencies recorded in protocol |

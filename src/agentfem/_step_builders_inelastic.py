@@ -588,6 +588,9 @@ def creep(
     amplitude=None,
     temperature=None,
     material_points=(),
+    heat_fraction=None,
+    thermal_constraints=(),
+    coupling_options=None,
     name: str = "implicit_creep",
 ):
     """Build and register a global 3D implicit power-law creep Step."""
@@ -623,6 +626,17 @@ def creep(
         label="implicit creep",
         physical_time=True,
     )
+    mechanical_constraints = model.constraints if constraints is None else constraints
+    if heat_fraction is not None:
+        from .constraints import constraint_assets
+        mechanical_constraints, thermal = [], list(thermal_constraints)
+        for item in constraint_assets(model.constraints if constraints is None else constraints):
+            bc = getattr(item, "bc", item)
+            if hasattr(temperature, "space") and temperature.space._cpp_object.contains(bc.function_space):
+                thermal.append(item)
+            else:
+                mechanical_constraints.append(item)
+        thermal_constraints = tuple(thermal)
     step = mechanics.implicit_creep_step(
         displacement=target,
         material=material,
@@ -632,7 +646,7 @@ def creep(
             if selected_loads
             else None
         ),
-        constraints=model.constraints if constraints is None else constraints,
+        constraints=mechanical_constraints,
         study=model.study,
         incrementation=incrementation,
         solver_options=solver_options,
@@ -645,6 +659,9 @@ def creep(
         status_file=status_file,
         amplitude=amplitude,
         temperature=temperature,
+        heat_fraction=heat_fraction,
+        thermal_constraints=thermal_constraints,
+        coupling_options=coupling_options,
         name=name,
     )
     return model.add_step(step)

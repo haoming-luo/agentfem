@@ -5,6 +5,16 @@
   "evidence_guide": "docs/reference/high_temperature_evidence.md",
   "sources": [
     {
+      "id": "HT-13",
+      "title": "MOOSE PlasticHeatEnergy source contract",
+      "url": "https://mooseframework.inl.gov/docs/doxygen/modules/classPlasticHeatEnergy.html",
+      "accessed": "2026-11-30",
+      "status": "official public page read through web tool; direct archival retrieval returned HTTP 403",
+      "repository_raw_files": false,
+      "reference_kind": "source/conversion separation only; not a numerical benchmark or executed MOOSE comparison",
+      "protocol": "docs/internal/creep_heat_feedback_protocol_20261129.md"
+    },
+    {
       "id": "HT-12",
       "title": "MOOSE PowerLawCreepStressUpdate source: clock-origin convention",
       "url": "https://mooseframework.inl.gov/docs/doxygen/modules/PowerLawCreepStressUpdate_8C_source.html",
@@ -49,7 +59,8 @@
       "repository_raw_files": false,
       "redistribution_permission": "not established; link and design interpretation only",
       "reference_kind": "explicit heat-capacity, conversion-fraction and dissipative-source contract; no executed commercial comparison",
-      "protocol": "docs/internal/creep_heat_feedback_protocol_20261129.md"
+      "protocol": "docs/internal/creep_heat_feedback_protocol_20261129.md",
+      "tests": ["tests/test_creep_heat_feedback.py", "tests/test_creep_heat_example.py"]
     },
     {
       "id": "HT-04",
@@ -78,7 +89,7 @@
       "redistribution_permission": "not established; link and independently derived equations only",
       "reference_kind": "constitutive dissipation definition; no executed COMSOL comparison",
       "protocol": "docs/internal/creep_heat_feedback_protocol_20261129.md",
-      "tests": ["tests/test_creep_dissipation_reference.py"]
+      "tests": ["tests/test_creep_dissipation_reference.py", "tests/test_creep_heat_feedback.py"]
     },
     {
       "id": "HT-10",

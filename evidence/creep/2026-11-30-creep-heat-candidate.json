@@ -1,0 +1,55 @@
+{
+  "date": "2026-11-30",
+  "purpose": "Bounded creep dissipation heating acceptance; unreleased candidate",
+  "base_commit": "5d52a0151f18b56ef46d5b118f352622001291d9",
+  "wheel_version": "0.5.0",
+  "published": false,
+  "final_installed_gate": {
+    "record": "2026-11-30-creep-heat-installed-reviewed.xml",
+    "passed": 73,
+    "skipped": 1,
+    "skip_reason": "requires multiple MPI ranks; separately verified with two ranks",
+    "exit_code": 0
+  },
+  "wheel_sha256": "5922104e999b20e765140a4fd51c7048731a159e1d08c4afc6d32fa8f821a4ae",
+  "core_sha256": {
+    "src/agentfem/constitutive/creep.py": "73f8825b9b5d00a2d9811fe441b7c943c7d9e87c1010908ff35ec21bbf5065b8",
+    "src/agentfem/mechanics/_creep_heat.py": "bc054d99922cb9feca443f315427ece5f3c6418038c76e6583e272ef53a38cd9",
+    "src/agentfem/mechanics/creep.py": "34e082d90f0855f5d0a6a2b240c3e8a9a4c6e20072f8b0a1601f36a478173725",
+    "src/agentfem/_step_builders_inelastic.py": "b4d7eb0b5abffad258de8d84bad5b73636ee43ec57a38420b212d050eaf17d9d",
+    "src/agentfem/_builtin_step_providers.py": "f80394c7b9455d5e4bb5a4b60ff3610b720252ecb8352c2b0d42aec77a171f87"
+  },
+  "installed_project": {
+    "source": "examples/creep_heat_feedback",
+    "command": "agentfem run --name final-feedback --supervise --timeout 180",
+    "run_id": "supervised-fc3df158d06d4ee0",
+    "exit_code": 0,
+    "verify_issues": [],
+    "seal": "sha256:7b4518af5a15a6b6e208845669516747e507cca1b1e02d6abd3172d5e873bee7",
+    "relocated_result_verified": true,
+    "temperature_rise_relative_error": 0.001208074220965144,
+    "temperature_rise_relative_limit": 0.01
+  },
+  "two_rank_check": {
+    "command": "agentfem mpi-run -n 2 --timeout 180 -- python -m pytest tests/test_parallel_inelastic.py tests/test_parallel_creep_activation.py tests/test_creep_heat_feedback.py -k 'global_creep or distributed_creep or creep_elastic_trial or regional_activation or mpi_feedback' -q",
+    "passed_per_rank": 8,
+    "exit_code": 0,
+    "meaning": "Existing distributed creep plus collective rejection of serial-only heat feedback"
+  },
+  "environment": {
+    "platform": "macOS arm64",
+    "python": "3.11",
+    "native_extensions_built": true,
+    "test_target_isolated": true,
+    "pytest_pythonpath_insertion_disabled_for_installed_tests": true,
+    "daily_environment_modified": false,
+    "process_environment": {"FI_PROVIDER": "tcp", "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"}
+  },
+  "incomplete_breadth_check": {
+    "record": "2026-11-30-creep-heat-full-regression.xml",
+    "passed_before_interruption": 2248,
+    "skipped_before_interruption": 52,
+    "exit_code": 2,
+    "complete": false
+  }
+}

@@ -262,6 +262,10 @@ class ImplicitCreepStep:
     progress: object = True
     status_file: object | None = None
     step_number: int = 1
+    heat_fraction: float | None = None
+    thermal_constraints: tuple = ()
+    coupling_options: dict | None = None
+    _heat_coupling: object = field(default=None, init=False, repr=False)
     procedure: object = field(default_factory=procedures.implicit_creep)
     accepted_time: float = field(default=0.0, init=False)
     last_solve_info: CreepPathInfo | None = field(default=None, init=False)
@@ -280,11 +284,12 @@ class ImplicitCreepStep:
 
     def checkpoint_capabilities(self) -> checkpointing.CheckpointCapabilities:
         coupled = isinstance(getattr(self, "material", None), CreepPlasticityMaterial)
+        heated = self._heat_coupling is not None
         return checkpointing.CheckpointCapabilities(
-            schemas=(
+            schemas=(("agentfem.implicit-creep-checkpoint.v1",) if heated else (
                 "agentfem.implicit-creep-checkpoint.v2",
                 "agentfem.implicit-creep-checkpoint.v1",
-            ),
+            )),
             boundary="accepted_increment",
             payload_scope="full_restart_state",
             state_components=(
@@ -292,9 +297,10 @@ class ImplicitCreepStep:
                 "joint quadrature creep/plastic state" if coupled else "quadrature creep state",
                 "time-path and energy ledgers",
                 "solver continuation controls",
+                *(("solved temperature and heat ledger",) if heated else ()),
             ),
             atomic_publication=True,
-            rank_count_portability="unsupported" if coupled else "requires_portable_policy",
+            rank_count_portability="unsupported" if coupled or heated else "requires_portable_policy",
             identity_scope=(
                 "mesh and function space",
                 "material and quadrature schema",
@@ -304,7 +310,8 @@ class ImplicitCreepStep:
                 "serial layout checkpoints are not portable",
                 "distributed writes require the portable format",
             ),
-            evidence=(("serial joint-state continuation in v1/v2 formats",) if coupled
+            evidence=(("serial joint thermal/creep continuation in v1 format",) if heated else
+                      ("serial joint-state continuation in v1/v2 formats",) if coupled
                       else ("MPI cross-rank-count portable restart",)),
         )
 
@@ -339,7 +346,7 @@ class ImplicitCreepStep:
                 "Temperature-dependent creep or thermoelasticity requires "
                 "temperature=... in kelvin."
             )
-        if not requires_temperature and self.temperature is not None:
+        if not requires_temperature and self.temperature is not None and self.heat_fraction is None:
             raise ValueError(
                 "temperature=... was supplied to an isothermal creep material."
             )
@@ -362,6 +369,11 @@ class ImplicitCreepStep:
                 elasticity.strain(self._increment_field, study=self.study)
             )
         self.material_points = tuple(self.material_points)
+        if self.heat_fraction is not None:
+            from ._creep_heat import CreepHeatCoupling
+            self._heat_coupling = CreepHeatCoupling(self)
+        elif self.thermal_constraints or self.coupling_options is not None:
+            raise ValueError("Thermal constraints/coupling options require heat_fraction.")
         if self.material_points:
             if _axisymmetric.is_axisymmetric(self.study):
                 raise NotImplementedError("Material point histories currently admit Cartesian 3D creep Steps only.")
@@ -444,6 +456,13 @@ class ImplicitCreepStep:
 
     def solve(self, *, until: float | None = None):
         """Advance to a physical time, or to the full step duration."""
+        try:
+            return self._solve_path(until=until)
+        finally:
+            if self._heat_coupling is not None:
+                self._heat_coupling.close()
+
+    def _solve_path(self, *, until: float | None = None):
 
         self._validate_point_history()
         selected_until = self.duration if until is None else float(until)
@@ -522,6 +541,7 @@ class ImplicitCreepStep:
             )
             displacement_snapshot = self.solution.x.array.copy()
             state_snapshot = self.state.snapshot()
+            heat_snapshot = None if self._heat_coupling is None else self._heat_coupling.snapshot()
             stress_snapshot = self.state.stress.values.copy()
             tangent_snapshot = self.state.tangent.values.copy()
             plastic_energy_snapshot = {
@@ -532,8 +552,8 @@ class ImplicitCreepStep:
             start_reaction_values = self.reaction_field().x.array.copy()
 
             def restore_trial(saved=(displacement_snapshot, state_snapshot, stress_snapshot,
-                                     tangent_snapshot, plastic_energy_snapshot, start_time)):
-                displacement, material_state, stress, tangent, plastic_energy, accepted_time = saved
+                                     tangent_snapshot, plastic_energy_snapshot, start_time, heat_snapshot)):
+                displacement, material_state, stress, tangent, plastic_energy, accepted_time, heat = saved
                 self.solution.x.array[:] = displacement
                 self.solution.x.scatter_forward()
                 self.state.restore(material_state)
@@ -542,6 +562,8 @@ class ImplicitCreepStep:
                 if hasattr(self.state, "plastic_energy_increments"):
                     self.state.plastic_energy_increments = plastic_energy
                 self.accepted_time = accepted_time
+                if self._heat_coupling is not None:
+                    self._heat_coupling.restore(heat)
                 self._apply_loading(accepted_time)
 
             try:
@@ -625,6 +647,8 @@ class ImplicitCreepStep:
                         start_time=start_time,
                         start_reaction_values=start_reaction_values,
                     )
+                    if self._heat_coupling is not None:
+                        self._heat_coupling.commit(end_time)
                 except BaseException as exc:
                     publication_failure = exc
                 # All ranks have finished the energy phase before publishing
@@ -842,6 +866,13 @@ class ImplicitCreepStep:
         )
 
     def _solve_increment(
+        self, **kwargs,
+    ) -> CreepIncrementInfo:
+        if self._heat_coupling is not None:
+            return self._heat_coupling.solve_increment(**kwargs)
+        return self._solve_mechanical_increment(**kwargs)
+
+    def _solve_mechanical_increment(
         self,
         *,
         increment: int,
@@ -1359,6 +1390,8 @@ class ImplicitCreepStep:
         self._validate_point_history()
         comm = self.solution.function_space.mesh.comm
         selected_portable = comm.size != 1 if portable is None else bool(portable)
+        if selected_portable and self._heat_coupling is not None:
+            raise ValueError("Coupled creep heat currently requires a serial layout checkpoint.")
         if selected_portable:
             return self._save_portable_checkpoint(path)
         if comm.size != 1:
@@ -1394,6 +1427,7 @@ class ImplicitCreepStep:
                 np.nan if self.next_increment_size is None else self.next_increment_size
             ),
             material_point_history=json.dumps(None if self._point_history is None else self._point_history.payload()),
+            **({} if self._heat_coupling is None else self._heat_coupling.checkpoint_payload()),
         )
         from ..results import CheckpointRecord
 
@@ -1427,6 +1461,7 @@ class ImplicitCreepStep:
         old_time = self.accepted_time
         old_size = self.next_increment_size
         old_info = self.last_solve_info
+        heat_snapshot = None if self._heat_coupling is None else self._heat_coupling.snapshot(full=True)
         old_point_frames = None if self._point_history is None else list(self._point_history.frames)
         ledgers = {
             name: list(getattr(self, name))
@@ -1446,6 +1481,8 @@ class ImplicitCreepStep:
             self.accepted_time = old_time
             self.next_increment_size = old_size
             self.last_solve_info = old_info
+            if self._heat_coupling is not None:
+                self._heat_coupling.restore(heat_snapshot)
             if self._point_history is not None:
                 self._point_history.frames = old_point_frames
             for name, values in ledgers.items():
@@ -1465,6 +1502,8 @@ class ImplicitCreepStep:
         if manifest.is_file():
             payload = json.loads(manifest.read_text(encoding="utf-8"))
             if payload.get("schema") == "agentfem.implicit-creep-checkpoint.v2":
+                if self._heat_coupling is not None:
+                    raise ValueError("Coupled creep heat cannot load a portable creep-only checkpoint.")
                 self._load_portable_checkpoint(manifest, payload)
                 return
         if self.solution.function_space.mesh.comm.size != 1:
@@ -1534,6 +1573,8 @@ class ImplicitCreepStep:
             ]
             self._restore_point_history(json.loads(str(data["material_point_history"]))
                                         if "material_point_history" in data else None)
+            if self._heat_coupling is not None:
+                self._heat_coupling.load_payload(data, accepted_time)
             selected_size = float(data["next_increment_size"])
             self.next_increment_size = selected_size if np.isfinite(selected_size) else None
             self._apply_loading(self.accepted_time)
@@ -1680,6 +1721,8 @@ class ImplicitCreepStep:
         }
 
     def _portable_temperature_summary(self) -> dict[str, object] | None:
+        if self._heat_coupling is not None:
+            return self._heat_coupling.identity
         if hasattr(self.temperature, "portable_identity"):
             return self.temperature.portable_identity()
         if hasattr(self.temperature, "scientific_identity"):
@@ -1720,6 +1763,7 @@ class ImplicitCreepStep:
                 self.state.equivalent_creep_strain.function
             ),
             "temperature": (
+                self._heat_coupling.identity if self._heat_coupling is not None else
                 {"kind": "accepted_temperature_history", "history": self.temperature.scientific_identity()}
                 if hasattr(self.temperature, "scientific_identity") else self._temperature_summary()
             ),
@@ -2034,6 +2078,8 @@ class ImplicitCreepStep:
             }
         for checkpoint in self.checkpoints:
             result.add_checkpoint(checkpoint)
+        if self._heat_coupling is not None:
+            self._heat_coupling.add_result(result)
         if self._point_history is not None:
             for history in self.material_point_histories:
                 result.histories[history.name] = history
@@ -2137,6 +2183,9 @@ def implicit_creep_step(
     status_file=None,
     amplitude=None,
     temperature=None,
+    heat_fraction=None,
+    thermal_constraints=(),
+    coupling_options=None,
     name: str = "implicit_creep",
     _experimental_distributed: bool = False,
 ) -> ImplicitCreepStep:
@@ -2163,8 +2212,17 @@ def implicit_creep_step(
     element_degree = int(displacement.value.function_space.element.basix_element.degree)
     tensor_cell = str(domain.topology.cell_name()) in {"quadrilateral", "hexahedron"}
     minimum_quadrature = 2 * element_degree if tensor_cell else 2
+    thermal_quadrature = 0
+    if heat_fraction is not None and hasattr(temperature, "space"):
+        thermal_quadrature = 2 * int(temperature.space.element.basix_element.degree)
+        minimum_quadrature = max(minimum_quadrature, thermal_quadrature)
     if quadrature_degree is None:
         quadrature_degree = max(2, minimum_quadrature)
+    elif thermal_quadrature and quadrature_degree < thermal_quadrature:
+        raise ValueError(
+            f"Creep heat requires quadrature_degree >= {thermal_quadrature} "
+            "to integrate the temperature capacity matrix."
+        )
     elif tensor_cell and element_degree >= 2 and quadrature_degree < minimum_quadrature:
         warnings.warn(
             f"Reduced integration on degree-{element_degree} tensor-product creep elements "
@@ -2250,6 +2308,9 @@ def implicit_creep_step(
         load_factor=load_factor,
         amplitude=selected_amplitude,
         temperature=temperature,
+        heat_fraction=heat_fraction,
+        thermal_constraints=tuple(thermal_constraints),
+        coupling_options=coupling_options,
         bcs=tuple(selected_bcs),
         prescribed_values=tuple(prescribed_values),
         time_dependent_constraints=tuple(time_dependent_constraints),

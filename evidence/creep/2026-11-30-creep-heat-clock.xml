@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="14.031" timestamp="2026-11-30T15:53:09.328274+08:00" hostname="bogon"><testcase classname="tests.test_creep_heat_feedback" name="test_time_hardening_heat_preserves_physical_clock" file="tests/test_creep_heat_feedback.py" line="104" time="13.441"><failure message="assert 4.535156236902594 == 4.53515625 ± 1.0e-08&#10;  &#10;  comparison failed&#10;  Obtained: 4.535156236902594&#10;  Expected: 4.53515625 ± 1.0e-08">tests/test_creep_heat_feedback.py:111: in test_time_hardening_heat_preserves_physical_clock
+    assert rise == pytest.approx(4.5*(1.+1./count), abs=1.e-8)
+E   assert 4.535156236902594 == 4.53515625 ± 1.0e-08
+E     
+E     comparison failed
+E     Obtained: 4.535156236902594
+E     Expected: 4.53515625 ± 1.0e-08</failure></testcase></testsuite></testsuites>

@@ -88,9 +88,15 @@ calculation workflow, not a calibrated component lifetime.
 ## Next physics gate, without reopening P92 fitting
 
 1. **Creep heat-generation feedback.** Gate A distinguishes physical dissipation
-   from backward-Euler energy defects and passes. Gate B is still pending:
-   same-mesh coupled execution, explicit conversion fraction, adiabatic and
-   conducting references, coherent rejection and joint restart.
+   from backward-Euler energy defects and passes. Gate B now has bounded serial
+   implementation and independent numerical passes: same-mesh coupled execution,
+   explicit conversion fraction, adiabatic and conducting references, tensile/
+   compressive relaxation, coherent rejection and joint restart. The ordinary
+   installed example also passes. The final installed gate has 73 passes and
+   one MPI-conditional skip; separate two-rank checks pass. The bounded Gate B
+   is closed, with independent references, actual cutback and joint restart.
+   This does not admit plastic hardening, nonzero thermal expansion, regional
+   materials or MPI feedback.
    [Admission protocol](internal/creep_heat_feedback_protocol_20261129.md).
 2. **Exact commercial-model compatibility.** HT-05 needs the published unified
    viscoplastic/softening/recovery equations; HT-06 needs tabulated J2,

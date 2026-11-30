@@ -1,0 +1,313 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Heat participant for the existing creep increment transaction.
+
+Only trial material dissipation supplies heat. Newton, cutback, physical time,
+constitutive acceptance and result publication remain owned by ImplicitCreepStep.
+"""
+
+from copy import deepcopy
+from dataclasses import replace
+import json
+from math import isfinite
+
+import numpy as np
+import ufl
+from dolfinx import fem
+from dolfinx.fem import petsc as fem_petsc
+
+from .. import operators, solvers
+from ..constitutive.creep import IsotropicCreepMaterial, PowerLawCreep
+from ..constitutive.quadrature import QuadratureField
+from ..materials.properties import ThermoElasticIsotropicProperties
+from ..operators.identity import _coupled_input_identity
+from ..time._staggered import StaggeredFieldIteration
+
+
+def heat_scope_rejection(material, domain, units, temperature):
+    """Shared admission for capability inspection and actual construction."""
+    if (domain.comm.size != 1 or domain.geometry.dim != 3
+            or not isinstance(material, IsotropicCreepMaterial)
+            or not isinstance(material.creep, PowerLawCreep)
+            or not isinstance(material.elastic, ThermoElasticIsotropicProperties)):
+        return "Creep heat requires serial 3D homogeneous power-law creep with constant thermoelastic properties."
+    if material.elastic.thermal_expansion != 0.:
+        return "Creep heat currently requires zero thermal expansion; reversible heating is not included."
+    if units is None or (units.length, units.mass, units.time, units.temperature) != ("m", "kg", "s", "K"):
+        return "Creep heat requires explicit units.si() and kelvin temperature."
+    if (not hasattr(temperature, "test") or temperature.space.mesh is not domain
+            or temperature.value.ufl_shape != ()):
+        return "Creep heat temperature must be a scalar unknown on the mechanical mesh."
+    if temperature.space.element.basix_element.discontinuous:
+        return "Creep heat requires a continuous temperature space."
+    return None
+
+
+class CreepHeatCoupling:
+    def __init__(self, step):
+        self.step = step
+        domain = step.state.domain
+        material = step.material
+        self.fraction = float(step.heat_fraction)
+        if not isfinite(self.fraction) or not 0. <= self.fraction <= 1.:
+            raise ValueError("heat_fraction must be finite and between zero and one.")
+        units = step.unit_system
+        self.target = step.temperature
+        rejection = heat_scope_rejection(material, domain, units, self.target)
+        if rejection:
+            raise ValueError(rejection)
+        self.temperature = self.target.value
+        self._validate_temperature(self.temperature.x.array)
+        assets = tuple(step.thermal_constraints)
+        if any(hasattr(item, "amplitude") or hasattr(item, "update") for item in assets):
+            raise ValueError("Creep heat currently requires constant thermal boundaries.")
+        self.bcs = tuple(getattr(item, "bc", item) for item in assets)
+        self._boundary_values = []
+        for bc in self.bcs:
+            if not isinstance(bc, fem.DirichletBC) or not self.target.space._cpp_object.contains(bc.function_space):
+                raise ValueError("Thermal boundary must belong to the temperature space.")
+            prescribed = self.temperature.x.array.copy()
+            bc.set(prescribed)
+            if not np.allclose(prescribed, self.temperature.x.array, rtol=0., atol=1.e-10):
+                raise ValueError("Initial temperature does not match its thermal boundary.")
+            dofs = bc.dof_indices()[0]
+            self._boundary_values.append((dofs, prescribed[dofs].copy()))
+        self.policy = {"rtol": 1.e-12, "temperature_atol": 1.e-10,
+                       "displacement_atol": 1.e-13, "max_iterations": 80,
+                       "relaxation": 1.0}
+        supplied = dict(step.coupling_options or {})
+        if set(supplied) - set(self.policy):
+            raise ValueError(f"Unknown coupling options: {sorted(set(supplied)-set(self.policy))}")
+        self.policy.update(supplied)
+        for key in ("rtol", "temperature_atol", "displacement_atol"):
+            if not isfinite(self.policy[key]) or self.policy[key] <= 0.:
+                raise ValueError("Coupling tolerances must be positive and finite.")
+        if (type(self.policy["max_iterations"]) is not int or self.policy["max_iterations"] < 1
+                or not isfinite(self.policy["relaxation"]) or not 0. < self.policy["relaxation"] <= 1.):
+            raise ValueError("Coupling requires positive integer iterations and 0 < relaxation <= 1.")
+        self.identity = {
+            "kind": "solved_creep_temperature", "heat_fraction": self.fraction,
+            "iteration": self.policy,
+            "mechanical_boundary_histories": [item.summary() for item in step.time_dependent_constraints],
+            "inputs": _coupled_input_identity(
+                (("temperature", self.temperature, assets),
+                 ("displacement", step.solution, step.bcs)),
+                {"mechanical": None if step.external_force is None else step.external_force.expression},
+                material=material, unit_system=units),
+        }
+        self.old = self.temperature.copy()
+        self.increment = fem.Function(self.target.space)
+        self.source = QuadratureField.create(domain, name="CREEP_HEAT_POWER",
+            degree=step.state.degree, scheme=step.state.scheme, value_shape=())
+        self.source.assign(np.zeros_like(self.source.values))
+        self.dt = fem.Constant(domain, 1.0)
+        self.capacity = float(material.elastic.volumetric_heat_capacity)
+        if not isfinite(self.capacity) or self.capacity <= 0.:
+            raise ValueError("Creep heat requires positive volumetric heat capacity.")
+        # Quadrature source uses exactly the constitutive measure, not a
+        # recovered/smoothed cell field. Other heat terms share that measure.
+        measure = step.state.measure
+        C = operators.heat_capacity_operator(self.target, self.capacity, measure=measure)
+        K = operators.heat_conduction_operator(self.target, material.elastic.conductivity, measure=measure)
+        source = operators.heat_source_vector(self.source.function, self.target, measure=measure)
+        self.matrix_form = fem.form((C/self.dt + K).expression)
+        # Solve for the increment, not two nearly equal O(400 K) fields.
+        # This is the same backward-Euler equation, with no changed tolerance.
+        self.rhs_form = fem.form(source.expression - material.elastic.conductivity
+            * ufl.inner(ufl.grad(self.old), ufl.grad(self.target.test))*measure)
+        self.increment_bcs = tuple(fem.dirichletbc(0., bc.dof_indices()[0], self.target.space) for bc in self.bcs)
+        residual = (self.capacity*(self.temperature-self.old)/self.dt*self.target.test
+                    + material.elastic.conductivity*ufl.inner(ufl.grad(self.temperature), ufl.grad(self.target.test))
+                    - self.source.function*self.target.test) * measure
+        self.residual_form = fem.form(residual)
+        self.storage_form = fem.form(self.capacity*(self.temperature-self.old)*measure)
+        self.absolute_heat_content_form = fem.form(self.capacity*self.temperature*measure)
+        self.power_form = fem.form(self.source.function*measure)
+        self._iteration = StaggeredFieldIteration({"displacement": step.solution, "temperature": self.temperature})
+        self._solver = None
+        self._prepared_dt = None
+        self.history = []
+        self._pending = None
+
+    @staticmethod
+    def _validate_temperature(values):
+        if np.iscomplexobj(values) or not np.all(np.isfinite(values)) or np.any(values <= 0.):
+            raise ValueError("Coupled temperature must be real, finite and positive in kelvin.")
+
+    def snapshot(self, *, full=False):
+        return (self.temperature.x.array.copy(), self.old.x.array.copy(),
+                self.source.values.copy(), list(self.history) if full else len(self.history), deepcopy(self._pending))
+
+    def restore(self, saved):
+        temperature, old, source, history, pending = saved
+        self.temperature.x.array[:] = temperature
+        self.temperature.x.scatter_forward()
+        self.old.x.array[:] = old
+        self.old.x.scatter_forward()
+        self.source.assign(source)
+        if isinstance(history, int):
+            del self.history[history:]
+        else:
+            self.history[:] = history
+        self._pending = pending
+
+    def close(self):
+        if self._solver is not None:
+            self._solver.close()
+            self._solver = None
+        self._prepared_dt = None
+
+    def solve_increment(self, **kwargs):
+        step = self.step
+        dt = kwargs["end_time"] - kwargs["start_time"]
+        # The increment matrix uses homogeneous thermal corrections. A mutable
+        # Constant must not silently turn the admitted fixed support into a
+        # time-dependent boundary that this route does not assemble.
+        if self.bcs:
+            prescribed = self.temperature.x.array.copy()
+            for bc, (dofs, expected) in zip(self.bcs, self._boundary_values, strict=True):
+                bc.set(prescribed)
+                if not np.array_equal(prescribed[dofs], expected):
+                    raise ValueError("Creep heat requires unchanged thermal boundary values.")
+        self.old.x.array[:] = self.temperature.x.array
+        self.old.x.scatter_forward()
+        if self._prepared_dt != dt:
+            self.close()
+            self.dt.value = dt
+            self._solver = solvers.prepare_linear_problem(self.matrix_form, self.rhs_form,
+                self.increment, bcs=self.increment_bcs, options=step.solver_options.linear_solver)
+            self._prepared_dt = dt
+        latest = None
+
+        class MechanicalRejection(Exception):
+            pass
+
+        def mechanics():
+            nonlocal latest
+            self._validate_temperature(self.temperature.x.array)
+            latest = step._solve_mechanical_increment(**kwargs)
+            if not latest.converged:
+                raise MechanicalRejection()
+            delta = (step.state.transaction.trial["creep_strain"].values
+                     - step.state.creep_strain.values)
+            power = self.fraction*np.einsum("nij,nij->n", step.state.stress.values, delta)/dt
+            if not np.all(np.isfinite(power)) or np.any(power < 0.):
+                raise RuntimeError("Non-finite or negative creep heat power.")
+            self.source.assign(power)
+
+        try:
+            # First evaluation seeds heat without advancing committed history.
+            mechanics()
+            residuals = self._iteration.run((self._solve_heat, mechanics),
+                absolute_tolerances={"displacement": self.policy["displacement_atol"],
+                                     "temperature": self.policy["temperature_atol"]},
+                **{key: self.policy[key] for key in ("rtol", "relaxation", "max_iterations")})
+        except MechanicalRejection:
+            return latest
+        except RuntimeError as exc:
+            if "AFM-COUPLING-001" not in str(exc):
+                raise
+            return replace(latest, converged=False, rejection_reason=str(exc))
+        record = self._heat_balance(dt)
+        if record["heat_balance_relative"] > 1.e-8 or record["free_thermal_residual_relative"] > 1.e-8:
+            return replace(latest, converged=False, rejection_reason="Coupled thermal residual exceeds 1e-8.")
+        self._pending = {"time": kwargs["end_time"], "outer_iterations": len(residuals), **record}
+        return latest
+
+    def _solve_heat(self):
+        self._solver.solve()
+        self.temperature.x.array[:] = self.old.x.array + self.increment.x.array
+        self.temperature.x.scatter_forward()
+
+    def _heat_balance(self, dt):
+        residual = fem_petsc.assemble_vector(self.residual_form)
+        try:
+            raw = residual.array_r.copy()
+        finally:
+            residual.destroy()
+        constrained = np.unique(np.concatenate([bc.dof_indices()[0] for bc in self.bcs])) if self.bcs else np.empty(0, dtype=int)
+        free = raw.copy()
+        free[constrained] = 0.
+        generated = dt*float(fem.assemble_scalar(self.power_form))
+        storage = float(fem.assemble_scalar(self.storage_form))
+        outflow = -dt*float(np.sum(raw[constrained]))
+        roundoff = 64.*np.finfo(float).eps*abs(float(fem.assemble_scalar(self.absolute_heat_content_form)))
+        scale = max(abs(generated), abs(storage), abs(outflow), roundoff/1.e-8)
+        return {"generated_heat_increment": generated, "thermal_storage_increment": storage,
+                "boundary_heat_outflow_increment": outflow,
+                "thermal_roundoff_bound": roundoff, "heat_balance_scale": scale,
+                "heat_balance_relative": abs(generated-storage-outflow)/scale,
+                "free_thermal_residual_relative": dt*float(np.sum(abs(free)))/scale}
+
+    def commit(self, time):
+        if self._pending is None or self._pending["time"] != time:
+            raise RuntimeError("Missing converged thermal window for joint acceptance.")
+        self.history.append(deepcopy(self._pending))
+        self.old.x.array[:] = self.temperature.x.array
+        self.old.x.scatter_forward()
+        self._pending = None
+
+    def checkpoint_payload(self):
+        return {"coupled_temperature": self.temperature.x.array,
+                "coupled_heat_power": self.source.values,
+                "coupled_heat_history": json.dumps(self.history)}
+
+    def load_payload(self, data, time):
+        values = np.asarray(data["coupled_temperature"])
+        self._validate_temperature(values)
+        if values.shape != self.temperature.x.array.shape:
+            raise ValueError("Coupled checkpoint temperature layout differs.")
+        source = np.asarray(data["coupled_heat_power"])
+        if source.shape != self.source.values.shape or not np.all(np.isfinite(source)) or np.any(source < 0.):
+            raise ValueError("Coupled checkpoint heat power is invalid.")
+        history = json.loads(str(data["coupled_heat_history"]))
+        required = {"time", "outer_iterations", "generated_heat_increment", "thermal_storage_increment",
+                    "boundary_heat_outflow_increment", "thermal_roundoff_bound", "heat_balance_scale",
+                    "heat_balance_relative", "free_thermal_residual_relative"}
+        if not isinstance(history, list) or any(not isinstance(row, dict) or set(row) != required for row in history):
+            raise ValueError("Coupled heat history has an incompatible channel schema.")
+        times = [item.end_time for item in self.step.accepted_increments]
+        if [row["time"] for row in history] != times or (times[-1] if times else 0.) != time:
+            raise ValueError("Coupled heat history must match accepted mechanical time.")
+        if any(not all(isfinite(float(value)) for value in row.values()) for row in history):
+            raise ValueError("Non-finite coupled heat history.")
+        if len(history) != len(self.step.energy_history):
+            raise ValueError("Coupled heat history must match accepted mechanical energy.")
+        for row, energy in zip(history, self.step.energy_history, strict=True):
+            generated = row["generated_heat_increment"]
+            scale = row["heat_balance_scale"]
+            if (type(row["outer_iterations"]) is not int or row["outer_iterations"] < 1
+                    or generated < 0. or row["thermal_roundoff_bound"] <= 0. or scale <= 0.
+                    or not 0. <= row["heat_balance_relative"] <= 1.e-8
+                    or not 0. <= row["free_thermal_residual_relative"] <= 1.e-8):
+                raise ValueError("Coupled heat history contains an invalid accepted window.")
+            residual = abs(generated-row["thermal_storage_increment"]-row["boundary_heat_outflow_increment"])/scale
+            if (not np.isclose(residual, row["heat_balance_relative"], rtol=1.e-10, atol=1.e-14)
+                    or not np.isclose(generated, self.fraction*energy.creep_dissipation_increment,
+                                      rtol=1.e-10, atol=1.e-12)):
+                raise ValueError("Coupled heat history disagrees with accepted energy.")
+        self.restore((values, values, source, history, None))
+
+    def add_result(self, result):
+        from ..results import recover_integration_point_field
+
+        result.add_field("TEMP", self.temperature, unit="K", description="Accepted solved absolute temperature.")
+        result.add_field("CREEP_HEAT_POWER", self.source.function, unit="W/m^3",
+            location="quadrature_points", sampling=self.source,
+            description="Accepted endpoint creep dissipation converted to heat per physical second.")
+        recovered = recover_integration_point_field(self.source, name="CREEP_HEAT_POWER_CELL", unit="W/m^3")
+        result.add_field(recovered.name, recovered.field, unit=recovered.unit, location=recovered.location,
+            processing=recovered.processing, description=recovered.description)
+        result.metadata["creep_heat_coupling"] = {"maturity": "experimental", "heat_fraction": self.fraction,
+            "source": "beta * endpoint_stress : accepted_creep_increment / dt",
+            "thermal_expansion": "zero; reversible thermoelastic heating excluded",
+            "heat_balance": "generated = sensible storage + boundary outflow",
+            "heat_residual_limit": 1.e-8,
+            "heat_residual_scale": "max(abs(generated),abs(storage),abs(outflow),thermal_roundoff_bound/1e-8)",
+            "thermal_roundoff_bound": "64*machine_epsilon*integral(rho*c*T)"}
+        if self.history:
+            channels = {name: [row[name] for row in self.history] for name in self.history[0] if name != "time"}
+            result.add_histories([row["time"] for row in self.history], channels,
+                units={name: "J" if name.endswith("_increment") or name in {"heat_balance_scale", "thermal_roundoff_bound"} else "1" for name in channels},
+                abscissa_name="time", abscissa_unit="s")

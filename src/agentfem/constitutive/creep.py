@@ -309,7 +309,11 @@ class IsotropicCreepMaterial:
         maximum_iterations: int = 30,
         temperature: float | None = None,
     ) -> ImplicitCreepUpdate:
-        """Integrate one strain-driven creep increment by backward Euler."""
+        """Integrate one strain-driven creep increment by backward Euler.
+
+        ``tolerance`` scales the local strain bracket/increment, rather than
+        imposing an absolute unit-strain floor on small physical increments.
+        """
 
         strain = np.asarray(total_strain, dtype=float)
         if strain.shape != (3, 3) or not np.all(np.isfinite(strain)):
@@ -380,7 +384,7 @@ class IsotropicCreepMaterial:
             q = max(0.0, q_trial - 3.0 * shear_modulus * increment)
             rate, rate_derivative = _flow_rate_slope(creep_law, q, end)
             residual = increment - dt * rate
-            scale = max(1.0, upper, abs(increment), dt * rate)
+            scale = max(np.finfo(float).tiny, upper, abs(increment), dt * rate)
             if np.isfinite(residual) and abs(residual) <= tolerance * scale:
                 converged = True
                 break
@@ -541,7 +545,7 @@ class IsotropicCreepMaterial:
             residual = increment[pending] - dt * rate
             scale = np.maximum.reduce(
                 (
-                    np.ones_like(rate),
+                    np.full_like(rate, np.finfo(float).tiny),
                     upper[pending],
                     np.abs(increment[pending]),
                     dt * rate,

@@ -19,6 +19,7 @@
     "constitutive/creep.py",
     "constitutive/quadrature.py",
     "mechanics/creep.py",
+    "mechanics/_creep_heat.py",
     "step_providers.py"
   ],
   "science": {
@@ -62,7 +63,13 @@
         "name": "temperature",
         "type": "positive scalar, scalar finite-element field, or physical-time FieldHistory",
         "unit_role": "absolute temperature in kelvin",
-        "description": "Required for an Arrhenius material, sampled at attempted physical time, and evaluated at the same quadrature identity as creep state."
+        "description": "Required for an Arrhenius material, sampled at attempted physical time, and evaluated at the same quadrature identity as creep state. With explicit heat_fraction, a scalar temperature UnknownField is solved by the bounded experimental feedback route."
+      },
+      {
+        "name": "heat_fraction",
+        "type": "optional finite scalar in [0,1]",
+        "unit_role": "dimensionless",
+        "description": "Explicitly converts endpoint creep work into heat. Experimental serial homogeneous Cartesian 3D only, units.si(), constant thermoelastic properties and zero expansion. Ordinary temperature supports, optional thermal_constraints and coupling_options use the same accepted increment and joint serial restart."
       }
     ],
     "outputs": [
@@ -122,18 +129,21 @@
       "Portable nodal histories are root-gathered; global damage and mesh regularization are not part of this route.",
       "External component or code-standard validation remains required before application-specific qualification.",
       "The separate isotropic_sinh consumer has serial implicit-update, held-stress and restart checks; its rate parameters are temperature independent. This power-law card does not establish MPI or regional Sinh composition.",
-      "CreepPlasticityMaterial has a separate experimental serial homogeneous-material 3D contract. Do not infer its MPI, regional, contact or temperature-dependent plastic capability from this power-law card."
+      "CreepPlasticityMaterial has a separate experimental serial homogeneous-material 3D contract. Do not infer its MPI, regional, contact or temperature-dependent plastic capability from this power-law card.",
+      "Solved creep heating is experimental: serial homogeneous Cartesian 3D, pure power-law creep, SI units, constant thermoelastic properties, zero thermal expansion and constant thermal boundaries. It excludes reversible heating and plastic hardening energy; portable/MPI checkpoints are not supported for this combination."
     ]
   },
   "usage": {
     "minimal_example": "Create studies.creep_solid(), register constitutive.isotropic_power_law(...) or isotropic_arrhenius_power_law(...), add supports and loads, then call model.step(target=u, material=steel, duration=..., incrementation=steps.automatic(), temperature=T).",
     "examples": [
-      "examples/implicit_creep_relaxation_3d.py"
+      "examples/implicit_creep_relaxation_3d.py",
+      "examples/creep_heat_feedback/case.py"
     ]
   },
   "verification": {
     "tests": [
       "tests/test_material_point_histories.py",
+      "tests/test_creep_heat_feedback.py",
       "tests/test_p1_platform.py",
       "tests/test_creep_elastic_followup.py",
       "tests/test_histories.py",

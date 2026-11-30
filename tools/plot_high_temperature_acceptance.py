@@ -3,13 +3,21 @@
 
 """Plot retained numerical acceptance records; never rerun or fit a solver."""
 import argparse
+import ast
 import json
 from pathlib import Path
+import re
 import xml.etree.ElementTree as ET
 
 import matplotlib.pyplot as plt
 from matplotlib.ticker import NullLocator
 import numpy as np
+
+
+def recorded_array(value):
+    """Read JSON or legacy pytest numeric repr without executing expressions."""
+    value = re.sub(r"np\.float64\(([+-]?[\d.]+(?:[eE][+-]?\d+)?)\)", r"\1", value)
+    return np.asarray(ast.literal_eval(value), dtype=float)
 
 
 def plot_cycles(evidence, output):
@@ -47,14 +55,72 @@ def plot_cycles(evidence, output):
         plt.close(fig)
 
 
+def plot_creep_heat(evidence, output):
+    """Plot the final installed gate, including the retained coarse failures."""
+    record = ET.parse(evidence / "2026-11-30-creep-heat-installed-reviewed.xml")
+    if list(record.iter("failure")) or list(record.iter("error")):
+        raise ValueError("Installed creep-heat acceptance must pass before plotting.")
+    properties = {item.attrib["name"]: item.attrib["value"] for item in record.iter("property")}
+    adiabatic = recorded_array(properties["temperature_creep_errors_64_128_256"])
+    relaxation = recorded_array(properties["stress_and_temperature_errors_64_128_256"])
+    conduction = recorded_array(properties["temporal_errors_128_256_512_1024"])
+    spatial = recorded_array(properties["combined_and_space_only_errors_8_16_32"])
+    if (adiabatic.shape != (3, 2) or relaxation.shape != (3, 2)
+            or conduction.shape != (4,) or spatial.shape != (3, 2)):
+        raise ValueError("Expected complete recorded refinement ladders.")
+    arrays = (adiabatic, relaxation, conduction, spatial)
+    if any(not np.isfinite(values).all() or np.any(values <= 0.) for values in arrays):
+        raise ValueError("Measured refinement errors must be finite and positive.")
+    if max(*adiabatic[-1], *relaxation[-1], conduction[-1]) >= .01:
+        raise ValueError("The frozen 1% gates are not met.")
+    if any(np.any(np.diff(values, axis=0) >= 0.) for values in
+           (adiabatic, relaxation, conduction, spatial[:, 1])):
+        raise ValueError("The frozen refinement gates are not met.")
+    blue, rose, lagoon = "#285A83", "#B24C70", "#397E74"
+    with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 10,
+                         "axes.spines.top": False, "axes.spines.right": False,
+                         "text.color": "#263746", "axes.labelcolor": "#263746",
+                         "axes.grid": True, "grid.alpha": .17}):
+        fig, axes = plt.subplots(2, 2, figsize=(10.4, 7.2), layout="constrained")
+        a, b, c, d = axes.flat
+        a.loglog([64, 128, 256], 100.*adiabatic[:, 0], "o-", color=blue,
+                 label="Temperature rise · independent integral")
+        a.set(title="A   Adiabatic Arrhenius feedback")
+        b.loglog([64, 128, 256], 100.*relaxation[:, 0], "o-", color=blue, label="Stress / initial stress")
+        b.loglog([64, 128, 256], 100.*relaxation[:, 1], "s-", color=rose, label="Temperature / final rise")
+        b.set(title="B   Coupled relaxation · tension / compression")
+        c.loglog([128, 256, 512, 1024], 100.*conduction, "o-", color=lagoon,
+                 label="Continuous Fourier reference · 32 cells")
+        c.set(title="C   Conduction · temporal refinement")
+        d.loglog([8, 16, 32], 100.*spatial[:, 1], "o-", color=blue,
+                 label="Discrete-time Fourier reference · 512 windows")
+        d.set(title="D   Conduction · isolated spatial error")
+        for axis, ticks in zip(axes.flat, ([64, 128, 256], [64, 128, 256], [128, 256, 512, 1024], [8, 16, 32]), strict=True):
+            if axis is not d:
+                axis.axhline(1., color="#77818A", ls="--", lw=1., label="1% final gate")
+            axis.set(xticks=ticks, xticklabels=[str(n) for n in ticks],
+                     xlabel="Axial cells" if axis is d else "Time windows",
+                     ylabel="Normalized error (%)")
+            axis.xaxis.set_minor_locator(NullLocator())
+            axis.legend(frameon=False, fontsize=8)
+        fig.suptitle("AgentFEM · creep dissipation heating", fontsize=16, weight="semibold")
+        fig.supxlabel("Independent integral / ODE / Fourier references · synthetic SI fixtures · no material fitting", fontsize=9)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(output, dpi=220, facecolor="white")
+        plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence", type=Path, default=Path("evidence/creep"))
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--study", choices=("first-batch", "thermal-cycles"), default="first-batch")
+    parser.add_argument("--study", choices=("first-batch", "thermal-cycles", "creep-heat"), default="first-batch")
     args = parser.parse_args()
     if args.study == "thermal-cycles":
         plot_cycles(args.evidence, args.output)
+        return
+    if args.study == "creep-heat":
+        plot_creep_heat(args.evidence, args.output)
         return
     sphere = json.loads((args.evidence / "2026-11-29-thermal-sphere-final-assessment.json").read_text())
     cylinder = json.loads((args.evidence / "2026-11-29-cylinder-reviewed-transient.json").read_text())

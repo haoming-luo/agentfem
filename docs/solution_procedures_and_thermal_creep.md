@@ -477,9 +477,60 @@ Next gates:
    a declared mesh-regularization policy;
 7. add a distributed archive backend only when field histories outgrow the
    current compact root-gathered format;
-8. extend beyond the existing experimental two-way linear thermoelastic
-   route only when a real case requires additional feedback; creep/plastic
-   heat generation needs its own energy and temporal-convergence benchmarks.
+8. extend the bounded creep-heating route below only with dedicated energy,
+   temporal-convergence and recovery evidence for each additional combination.
+
+### Creep dissipation heating (experimental)
+
+The ordinary creep Step can solve temperature and displacement together:
+
+```python
+temperature = model.field(fields.temperature(domain, value=400.))
+step = model.step(target=u, temperature=temperature, heat_fraction=0.9,
+                  duration=2., incrementation=steps.fixed(64))
+result = step.solve_result(output="results.xdmf")
+```
+
+The model uses `units.si()` and a pure power-law creep material sharing constant
+thermoelastic properties. The initial scope is serial Cartesian 3D, one
+homogeneous material and zero thermal expansion. `heat_fraction` is an explicit
+modeling choice, not an inferred material constant. See the runnable
+[`creep_heat_feedback` example](https://github.com/haoming-luo/agentfem/tree/main/examples/creep_heat_feedback).
+
+At each attempted physical-time increment, temperature changes the Arrhenius
+rate and the resulting creep work supplies the heat equation. The source is
+`heat_fraction * endpoint_stress : creep_increment / dt`, evaluated at the
+original constitutive quadrature points. It excludes the backward-Euler
+integration defect. Constant temperature supports use ordinary
+`model.fix(temperature, ...)`; unassigned faces are insulated. Temperature,
+displacement, material state and the heat ledger are accepted or restored
+together. The existing increment cutback and serial checkpoint interfaces apply.
+
+Temperature uses a continuous scalar space. The default constitutive quadrature
+also integrates its capacity matrix: a quadratic temperature field selects at
+least degree four even with linear displacement. An explicit insufficient
+quadrature degree is rejected. Field recovery for viewing remains separate
+from the original quadrature source used in the heat equation.
+
+Results include solved temperature, quadrature heat power, a separately labeled
+cell recovery for visualization, and generated/stored/outflow heat histories in
+joules. The ledger reports its normalization and roundoff allowance. Optional
+`coupling_options` controls outer iteration tolerances, maximum iterations and
+relaxation; it does not change the physical conversion fraction.
+
+Heat storage is a conversion of the already recorded creep work, not another
+term to add to the mechanical `internal_energy` history. For this constant-
+elasticity, zero-expansion scope, combine the ledgers as
+`initial elastic energy + mechanical work = elastic energy + heat storage +
+heat outflow + (1-heat_fraction)*creep dissipation + integration defect`.
+The last term stays numerical; it is not included in generated heat.
+
+The [independent acceptance protocol](internal/creep_heat_feedback_protocol_20261129.md)
+covers insulated heating, Arrhenius feedback, axial conduction, tensile and
+compressive relaxation, rejection and restart. Reversible thermal-expansion
+heating, temperature-dependent heat properties, plastic hardening, regional
+materials and MPI feedback require separate gates. Prescribed-temperature and
+one-way thermal-creep workflows retain their existing scope.
 
 References:
 
