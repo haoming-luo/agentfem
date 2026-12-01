@@ -89,6 +89,20 @@ def test_macos_acceptance_and_distribution_use_supported_arm64_runner(filename):
     assert set(labels) == {"macos-15"}
 
 
+def test_publication_installs_result_reader_before_complete_regression():
+    import re
+
+    workflow = (ROOT / ".github/workflows/publish-pypi.yml").read_text()
+    job = re.search(r"(?ms)^  verify:\n(.*?)(?=^  [\w-]+:\s*$|\Z)", workflow)
+    assert job is not None
+    setup, regression = job.group(1).split("- name: Run the complete serial suite", 1)
+    for requirement in ("vtk>=9.3,<10", "pyvista>=0.48,<0.50", "trame>=3.12,<4",
+                        "trame-vtk>=2.10,<3", "trame-vuetify>=3,<4"):
+        assert requirement in setup
+    assert "--no-deps --force-reinstall dist/*.whl" in setup
+    assert "python -m pytest" in regression
+
+
 def test_core_release_job_has_bounded_runtime_and_no_nested_blas_oversubscription():
     import re
 
