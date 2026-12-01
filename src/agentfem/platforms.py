@@ -171,6 +171,10 @@ class RuntimeReport:
                     "installed distribution; a source checkout may be shadowing "
                     "the environment"
                 )
+        if (self.execution.get("package_within_environment") is False
+                and self.execution.get("mode") != "source_checkout"):
+            lines.append("  warning: AgentFEM is imported from outside this Python environment; "
+                         "inspect shared site-packages/.pth/PYTHONPATH before accepting an installation.")
         if self.mpi["path_mismatch"]:
             lines.append(
                 "  warning: PATH mpiexec differs from the active environment; "
@@ -419,6 +423,10 @@ def _execution_identity(*, runtime_version: str | None = None) -> dict[str, obje
     )
     return {
         "python_executable": sys.executable,
+        "environment_prefix": sys.prefix,
+        "package_within_environment": imported_package.is_relative_to(Path(sys.prefix).resolve()),
+        "distribution_within_environment": (None if distribution_package is None else
+            distribution_package.is_relative_to(Path(sys.prefix).resolve())),
         "working_directory": str(Path.cwd()),
         "imported_package": str(imported_package),
         "installed_distribution": (
