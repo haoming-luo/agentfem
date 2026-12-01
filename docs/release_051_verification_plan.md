@@ -1,6 +1,6 @@
 # 0.5.1 high-temperature verification plan
 
-Recorded 2026-11-28; updated 2026-11-30. This page owns current priorities,
+Recorded 2026-11-28; updated 2026-12-01. This page owns current priorities,
 acceptance boundaries and release status. Detailed measurements, unsuccessful
 trials and source provenance stay in the linked reports.
 
@@ -15,7 +15,8 @@ trials and source provenance stay in the linked reports.
   keep independently authored tests and compact evidence in the repository.
 - Numerical software verification, experimental material qualification and CI
   are separate. A successful solve is not an engineering lifetime certification.
-- No new PR, merge or release in this work batch. The user's daily environment
+- The 2026-12-01 review is authorized to push, open a PR and repair CI failures.
+  Merge and release remain separate decisions. The user's daily environment
   is not replaced by an experimental verification candidate.
 
 Start with the [source and implementation guide](reference/high_temperature_evidence.md).
@@ -86,8 +87,28 @@ calculation workflow, not a calibrated component lifetime.
 - Completed: activation's installed impact gate (217 tests) and two-rank
   regional activation/recovery gate (eight tests per rank). Keep the separate
   native candidate identities recorded in their protocols.
-- Remaining before release: aggregate review, impact-selected remote CI when
-  authorized, then explicit release authorization. No PR/release yet.
+- Aggregate local review is complete. The authorized integration review now
+  includes main's installation improvements (#203) and its `0.5.1.dev0`
+  development identity. Remote CI and exact release-artifact gates remain.
+
+## Release closure checklist (2026-12-01)
+
+| Item | Required closure | Current status |
+| --- | --- | --- |
+| Integration | Preserve #203, review the complete diff, pass latest-HEAD CI including installed Linux/macOS and MPI gates selected by the workflow | Main integrated; review and remote gate in progress |
+| Version and capability contract | Keep development identity consistent; document bounded serial creep heat, verified material/output routes and experimental combinations | Development version inherited from main; capability/source checks required on this merged revision |
+| Exact release artifacts | After authorization, freeze `0.5.1`, build clean wheel/sdist, inspect contents, verify source/native identity and run installed release gate on those artifacts | Not started; prior `0.5.0`-labelled local wheels remain evidence for their recorded source only |
+| Installation and recovery | Candidate-installed ordinary project loop and affected checkpoint/output workflows; platform CI; installation ends at readiness, not an unsolicited simulation | Local source-frozen evidence retained; merged-revision CI required |
+| Release notes and provenance | Summarize features, supported scopes, reproducible benchmarks and measured performance; retain references and unsuccessful experiments | Changelog and source register present; attach final PR/CI and artifact identities before release |
+| Maintainer decisions | Explicit merge authorization, then explicit publication authorization | Neither action is part of this review request |
+
+The remaining commercial HT-05/06 exact-model comparisons, P92 material-life
+qualification and a new general total-energy ledger are separate research
+gates. They do not block shipping the already verified bounded capabilities,
+and they must not be advertised as completed features. No new full composite
+speedup is claimed. Do not repeat the larger timing matrix merely for a
+documentation or installation-only integration; rerun affected numerical gates
+if executable numerical owners change.
 
 ## Next physics gate, without reopening P92 fitting
 
