@@ -1,6 +1,6 @@
 # 0.5.1 high-temperature verification plan
 
-Recorded 2026-11-28; updated 2026-12-01. This page owns current priorities,
+Recorded 2026-11-28; updated 2026-12-02. This page owns current priorities,
 acceptance boundaries and release status. Detailed measurements, unsuccessful
 trials and source provenance stay in the linked reports.
 
@@ -15,9 +15,9 @@ trials and source provenance stay in the linked reports.
   keep independently authored tests and compact evidence in the repository.
 - Numerical software verification, experimental material qualification and CI
   are separate. A successful solve is not an engineering lifetime certification.
-- The 2026-12-01 review is authorized to push, open a PR and repair CI failures.
-  Merge and release remain separate decisions. The user's daily environment
-  is not replaced by an experimental verification candidate.
+- The 2026-12-02 authorization covers merging #204, freezing 0.5.1 and
+  publishing after exact-artifact acceptance. The user's daily environment
+  is not replaced by a verification candidate.
 
 Start with the [source and implementation guide](reference/high_temperature_evidence.md).
 Historical batch evidence remains in the
@@ -88,19 +88,26 @@ calculation workflow, not a calibrated component lifetime.
   regional activation/recovery gate (eight tests per rank). Keep the separate
   native candidate identities recorded in their protocols.
 - Aggregate local review is complete. The authorized integration review now
-  includes main's installation improvements (#203) and its `0.5.1.dev0`
-  development identity. Remote CI and exact release-artifact gates remain.
+  includes main's installation improvements (#203). PR #204 is merged after
+  complete CI passed at `a9fb8c13`; its development identity remains recorded.
+  Version 0.5.1 is now frozen for exact release-artifact acceptance.
 
-## Release closure checklist (2026-12-01)
+## Release closure checklist (2026-12-02)
 
 | Item | Required closure | Current status |
 | --- | --- | --- |
-| Integration | Preserve #203, review the complete diff, pass latest-HEAD CI including installed Linux/macOS and MPI gates selected by the workflow | Main integrated; review and remote gate in progress |
-| Version and capability contract | Keep development identity consistent; document bounded serial creep heat, verified material/output routes and experimental combinations | Development version inherited from main; capability/source checks required on this merged revision |
-| Exact release artifacts | After authorization, freeze `0.5.1`, build clean wheel/sdist, inspect contents, verify source/native identity and run installed release gate on those artifacts | Not started; prior `0.5.0`-labelled local wheels remain evidence for their recorded source only |
-| Installation and recovery | Candidate-installed ordinary project loop and affected checkpoint/output workflows; platform CI; installation ends at readiness, not an unsolicited simulation | Local source-frozen evidence retained; merged-revision CI required |
-| Release notes and provenance | Summarize features, supported scopes, reproducible benchmarks and measured performance; retain references and unsuccessful experiments | Changelog and source register present; attach final PR/CI and artifact identities before release |
-| Maintainer decisions | Explicit merge authorization, then explicit publication authorization | Neither action is part of this review request |
+| Integration | Preserve #203; complete numerical, installed Linux/macOS and MPI CI | Passed; #204 merged as `ce4d8d35` |
+| Version and capability contract | Package, documentation, citation and immutable contract agree | Frozen to `0.5.1`; no numerical change during promotion |
+| Exact release artifacts | Clean wheel/sdist, source/native identity and installed release gate on those artifacts | Required by tag publication workflow; development-wheel evidence is not substituted |
+| Installation and recovery | Ordinary installed project loop, checkpoint/output and platform gates | Passed in #204; exact final artifact checks repeat in publication workflow |
+| Release notes and provenance | Features, scopes, reproducible references, measured performance and artifact identities | [Release notes](release_051.md), changelog and source register synchronized |
+| Maintainer decisions | Merge and publication approval | Authorized 2026-12-02; upload remains conditional on final gates |
+
+Integration evidence: [Test run 46551280105](https://github.com/haoming-luo/agentfem/actions/runs/46551280105)
+and [PR acceptance record](https://github.com/haoming-luo/agentfem/pull/204#issuecomment-7298125011).
+Final publication state and downloadable artifacts are recorded on the
+[0.5.1 release](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.1),
+not inferred from the historical development counts below.
 
 The remaining commercial HT-05/06 exact-model comparisons, P92 material-life
 qualification and a new general total-energy ledger are separate research

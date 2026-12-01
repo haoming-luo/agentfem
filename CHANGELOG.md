@@ -6,6 +6,8 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-02
+
 - Add tabulated monotone isotropic hardening to small-strain J2 and its
   existing simultaneous creep composition. Reuse the material state,
   consistent tangent, global solver and checkpoint workflow; include an

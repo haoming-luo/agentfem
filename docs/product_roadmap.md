@@ -1,6 +1,6 @@
 # AgentFEM product roadmap
 
-Updated 2026-11-30. This page owns current priorities, not historical run logs.
+Updated 2026-12-02. This page owns current priorities, not historical run logs.
 
 AgentFEM keeps one public workflow:
 
@@ -9,7 +9,11 @@ AgentFEM keeps one public workflow:
 Reuse FEniCSx, Basix, PETSc and MPI. Software owns state, recovery, output and
 verification; projects define physical models.
 
-## Current work: 0.5.1
+## 0.5.1: verified scope, release freeze
+
+[PR #204](https://github.com/haoming-luo/agentfem/pull/204) is merged. Its complete
+Linux/MPI and macOS installed-wheel CI passed. Version 0.5.1 is frozen for the
+authorized exact-artifact publication workflow; see [release notes](release_051.md).
 
 | Order | Deliverable | Gate |
 | --- | --- | --- |
@@ -37,8 +41,9 @@ reversible thermal work, accepted-state recovery and measured execution reuse.
 The active version plan records their exact admitted scope and candidate
 identity. Corrected-candidate source regression and installed workflow/recovery
 checks now pass. The 512/8,000-cell architecture and backend confirmations also
-pass complete accepted-state comparisons. Next is authorized remote acceptance
-and candidate review, not more P92 fitting. Distributed two-way feedback, regional materials and a public total
+pass complete accepted-state comparisons. Development and integration gates
+are closed; final distribution acceptance belongs to the release workflow,
+not another P92 fitting round. Distributed two-way feedback, regional materials and a public total
 thermomechanical energy ledger remain separate gates.
 
 ## Authoritative entries
@@ -49,6 +54,19 @@ thermomechanical energy ledger remain separate gates.
 - [Verification results](creep_fatigue_verification.md): historical science evidence.
 - [P92 evidence](p92_validation.md): experimental comparisons.
 - [Testing policy](development_testing.md): proportional checks and CI.
+
+## Next development priorities
+
+1. Improve real installation-to-result workflows from user evidence, retaining
+   one public API and asking before optional follow-on simulations.
+2. Extend generic material/thermal combinations one verified scope at a time:
+   regional materials and temperature dependence, then contact or MPI as needed.
+3. Strengthen common mesh/element compatibility and the lightweight result
+   viewer; preserve direct opening, smooth interaction and recoverable results.
+4. Profile complete accepted paths before choosing further execution changes.
+
+P92 fitting and exact HT-05/06 commercial-model studies remain separate research
+work. They do not hold up the verified release scope.
 
 The local changelog records 0.5.0 dated 2026-11-25.
 The [0.5.0 preparation record](release_050.md) retains its original sequence;
