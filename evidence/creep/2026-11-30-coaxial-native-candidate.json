@@ -1,0 +1,43 @@
+{
+  "status": "installed_checks_complete_checkout_test_failures_resolved_separately",
+  "release": false,
+  "packaging_version": "0.5.0",
+  "scope": "unreleased 0.5.1 source candidate, macOS arm64 Python 3.11",
+  "base_commit": "35ca9ef4",
+  "wheel_sha256": "5f399d1bdba778145d64f463631a5fe1d253affb42f8a923a4ea83593d029724",
+  "local_installation": "/private/tmp/agentfem-051-native-0FmeF7/installed",
+  "native_imports_verified": ["_hex_native", "_body_pipeline", "_q1_native"],
+  "daily_environment_changed": false,
+  "matching_source_and_installed_sha256": {
+    "constitutive/_creep_plasticity.py": "f0ab5f7368e390c9f578db6988c4a252ecf7339987b49adada05645924f16cbe",
+    "mechanics/plasticity.py": "a2dbfd8689e1e9e29432e00639136513c0d74ff9281d086d2a77532296679746",
+    "results/_components.py": "13d0cdb8c5fd00f3d63ed3a7aa85e044e14b310c61c266f49707ece7e96d2ad9",
+    "results/output.py": "ae7a7e23d3113adbfa01ecb3b0ce6bbd0cc7a5681fb6e150e0656497a08688ef",
+    "results/inspection.py": "1fb1b29bf45635f465d3fcabf60357b939aee182f466e29a6eb8b0d9a5ca928b"
+  },
+  "targeted_tests": {"passed": 102, "failed": 0, "seconds": 105.95, "record": "evidence/creep/2026-11-30-coaxial-native-installed.xml"},
+  "ordinary_project": {
+    "template": "examples/tabulated_j2",
+    "check": "passed",
+    "supervised_run": "completed_exit_0",
+    "verification": "verified_no_issues",
+    "local_result": "/private/tmp/agentfem-051-native-0FmeF7/project/outputs/tabulated-j2/supervised-1561929d160d4412/result.json",
+    "seal": "sha256:803402767298c5929b93b1e5098606ebdd9eb6c67127fffd5947e172509b1c37"
+  },
+  "subsequent_source_changes_not_in_wheel": ["dimensionless solver-history and J2 coordinate labels"],
+  "first_broad_collection": "49 test-tool import errors; retained separately; repo root added for tools/examples, not src/agentfem",
+  "broad_regression": {
+    "passed": 8073, "failed": 3, "skipped": 247, "seconds": 1895.40,
+    "record": "evidence/creep/2026-11-30-coaxial-native-broad.xml",
+    "failures": "CI scope test paths assumed repository cwd; numerical tests did not fail",
+    "resolution": "source-root-relative paths; all 64 module tests passed outside checkout",
+    "resolution_record": "evidence/creep/2026-11-30-ci-scope-location.xml"
+  },
+  "source_only_modules": {
+    "modules": ["tests/test_promotion_gate.py", "tests/test_zhang_2021_periodic_composite.py"],
+    "passed": 47, "skipped": 1,
+    "skip": "Zhang Table 5 promotion still lacks complete formulation/convergence evidence",
+    "record": "evidence/creep/2026-11-30-source-context-gates.xml"
+  },
+  "performance_record": "evidence/creep/2026-11-30-coaxial-performance.json"
+}

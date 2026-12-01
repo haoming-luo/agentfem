@@ -19,6 +19,7 @@
     "constitutive/creep.py",
     "constitutive/quadrature.py",
     "mechanics/creep.py",
+    "mechanics/_creep_heat.py",
     "step_providers.py"
   ],
   "science": {
@@ -62,7 +63,13 @@
         "name": "temperature",
         "type": "positive scalar, scalar finite-element field, or physical-time FieldHistory",
         "unit_role": "absolute temperature in kelvin",
-        "description": "Required for an Arrhenius material, sampled at attempted physical time, and evaluated at the same quadrature identity as creep state."
+        "description": "Required for an Arrhenius material, sampled at attempted physical time, and evaluated at the same quadrature identity as creep state. With explicit heat_fraction, a scalar temperature UnknownField is solved by the bounded experimental feedback route."
+      },
+      {
+        "name": "heat_fraction",
+        "type": "optional finite scalar in [0,1]",
+        "unit_role": "dimensionless",
+        "description": "Converts endpoint creep work into heat. Experimental serial homogeneous Cartesian 3D, units.si() and constant thermoelastic properties. Nonzero expansion requires coupling_options={'heat_capacity_basis': 'constant_stress'}; its signed reversible heat is separate and is not multiplied by heat_fraction. Temperature supports and joint serial restart use the same accepted increment."
       }
     ],
     "outputs": [
@@ -70,7 +77,7 @@
         "name": "selected co-located material-point histories",
         "type": "accepted tensor/state/temperature HistoryResult channels",
         "unit_role": "declared model stress/time units, tensor strain, kelvin",
-        "description": "Opt-in material_points selects original cell IDs and reference quadrature indices in the serial Cartesian 3D Step. Stress, total strain, internal variables and supplied temperature share one identity and restart ledger; no initial equilibrium sample is fabricated."
+        "description": "Opt-in material_points selects original cell IDs and reference quadrature indices in the serial Cartesian 3D Step. Stress, total strain, internal variables and accepted temperature share one identity and restart ledger; no initial equilibrium sample is fabricated."
       },
       {
         "name": "S and MISES",
@@ -92,9 +99,9 @@
       },
       {
         "name": "TEMP and temperature evidence",
-        "type": "input field plus accepted-increment extrema",
+        "type": "prescribed or solved field plus accepted-increment extrema",
         "unit_role": "kelvin",
-        "description": "Records the prescribed temperature field and the integration-point range actually consumed by Arrhenius updates."
+        "description": "Records the accepted prescribed temperature, or the solved temperature in the bounded heat-feedback route, and the integration-point range consumed by Arrhenius updates."
       }
     ],
     "assumptions": [
@@ -122,18 +129,22 @@
       "Portable nodal histories are root-gathered; global damage and mesh regularization are not part of this route.",
       "External component or code-standard validation remains required before application-specific qualification.",
       "The separate isotropic_sinh consumer has serial implicit-update, held-stress and restart checks; its rate parameters are temperature independent. This power-law card does not establish MPI or regional Sinh composition.",
-      "CreepPlasticityMaterial has a separate experimental serial homogeneous-material 3D contract. Do not infer its MPI, regional, contact or temperature-dependent plastic capability from this power-law card."
+      "CreepPlasticityMaterial has a separate experimental serial homogeneous-material 3D contract. Do not infer its MPI, regional, contact or temperature-dependent plastic capability from this power-law card.",
+      "Solved creep heating is experimental: serial homogeneous Cartesian 3D, pure power-law creep, SI units, constant thermoelastic properties and constant thermal boundaries. Nonzero expansion explicitly selects constant-stress heat capacity and requires positive converted constant-strain capacity. Plastic hardening energy, regional/MPI feedback and portable checkpoints are not supported for this combination."
     ]
   },
   "usage": {
     "minimal_example": "Create studies.creep_solid(), register constitutive.isotropic_power_law(...) or isotropic_arrhenius_power_law(...), add supports and loads, then call model.step(target=u, material=steel, duration=..., incrementation=steps.automatic(), temperature=T).",
     "examples": [
-      "examples/implicit_creep_relaxation_3d.py"
+      "examples/implicit_creep_relaxation_3d.py",
+      "examples/creep_heat_feedback/case.py",
+      "examples/reversible_creep_heat/case.py"
     ]
   },
   "verification": {
     "tests": [
       "tests/test_material_point_histories.py",
+      "tests/test_creep_heat_feedback.py",
       "tests/test_p1_platform.py",
       "tests/test_creep_elastic_followup.py",
       "tests/test_histories.py",

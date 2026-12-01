@@ -1450,10 +1450,10 @@ def test_periodic_j2_moving_plane_friction_commits_and_restarts(tmp_path):
     assert ledger["component_changes"]["friction_dissipation"] > 0.
     assert result.histories[
         "rigid_contact_pair_generalized_force"
-    ].abscissa_unit is None
+    ].abscissa_unit == "1"
     assert result.histories[
         "rigid_contact_pair_generalized_coordinate"
-    ].abscissa_unit is None
+    ].abscissa_unit == "1"
     point_diagnostics = result.metadata["rigid_contact_point_diagnostics"]
     assert point_diagnostics["location"] == "reference_boundary_quadrature"
     assert point_diagnostics["active_point_count"] > 0
@@ -2516,10 +2516,10 @@ def test_public_affine_j2_consumes_unload_and_nonproportional_macro_path(tmp_pat
     outgoing = result.histories["affine_path_outgoing_generalized_reaction"].values
     assert result.histories[
         "affine_path_generalized_reaction"
-    ].abscissa_unit is None
+    ].abscissa_unit == "1"
     assert result.histories[
         "affine_path_outgoing_generalized_reaction"
-    ].abscissa_unit is None
+    ].abscissa_unit == "1"
     assert abs(float(incoming[1, 0] - outgoing[1, 0])) > 1.0e-3
     final_path_tangent = (gradients[-1] - gradients[-2]) / (
         coordinates[-1] - coordinates[-2]

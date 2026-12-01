@@ -1,0 +1,15 @@
+{
+  "returncode": 0,
+  "stop": null,
+  "elapsed_seconds": 1.0134374590124935,
+  "peak_sampled_rss_bytes": 2392064,
+  "command": [
+    "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+    "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tools/compare_thermal_creep_paths.py",
+    "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/512-path-A.json",
+    "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/512-path-B.json",
+    "--output",
+    "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/512-comparison.json",
+    "--strict-state"
+  ]
+}

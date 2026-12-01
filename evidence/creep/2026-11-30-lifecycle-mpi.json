@@ -1,0 +1,20 @@
+{
+  "source_commit": "f0f00eda",
+  "ranks": 2,
+  "scope": "event-boundary callback/publication rollback and existing inelastic consumers",
+  "tests": [
+    "tests/test_mechanics_collective_lifecycle.py",
+    "tests/test_creep_reporter_collective.py",
+    "tests/test_parallel_inelastic.py"
+  ],
+  "passed_per_rank": 32,
+  "skipped_per_rank": 1,
+  "skip_reason": "portable material identity rejection is a serial unit test",
+  "seconds_per_rank": [5.71, 5.71],
+  "later_non_mpi_changes": [
+    "bind synchronous J2 rollback closure values explicitly",
+    "invalidate serial heat preparation when linear solver options change",
+    "reset solve-active flag even if serial heat cleanup raises"
+  ],
+  "not_claimed": ["distributed heat feedback", "process-failure tolerance", "recovery from interrupted backend collectives"]
+}

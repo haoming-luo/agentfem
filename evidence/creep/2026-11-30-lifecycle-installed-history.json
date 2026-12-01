@@ -1,0 +1,18 @@
+{
+  "source_commit": "f0f00eda",
+  "status": "passed",
+  "installed_environment": "/private/tmp/agentfem-051-lifecycle-a4j0vZ/env",
+  "source_path_injection": false,
+  "daily_environment_changed": false,
+  "harness": "tools/check_installed_history_project.py",
+  "workflows": [
+    {"law": "viscoelastic", "frames": 16, "sparse_frames": 4,
+     "restart_and_cadence_state_identical": true,
+     "all_common_fields_identical": true, "vtk_warp_passed": true},
+    {"law": "damage", "frames": 16, "sparse_frames": 4,
+     "restart_and_cadence_state_identical": true,
+     "all_common_fields_identical": true, "vtk_warp_passed": true}
+  ],
+  "scope": "same-host serial educational plane stress; not MPI or calibrated materials",
+  "retained_project": "/private/tmp/agentfem-051-lifecycle-a4j0vZ/history-workflow/project"
+}

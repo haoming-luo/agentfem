@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from hashlib import sha256
 import json
 from pathlib import Path
+import warnings
 
 import numpy as np
 import ufl
@@ -18,6 +19,7 @@ from mpi4py import MPI
 from petsc4py import PETSc
 
 from .. import _axisymmetric
+from .._mpi_collectives import object_allgather
 from .. import amplitudes
 from .. import checkpointing
 from .. import procedures
@@ -38,7 +40,7 @@ from ..diagnostics import (
     compose_reporters,
 )
 from ..events import SolveEvent
-from ..solvers import NewtonSolverOptions, newton, solve_matrix_system
+from ..solvers import NewtonSolverOptions, newton, solve_matrix_system, create_ksp
 from ._incremental_runtime import (
     NewtonCorrection,
     NewtonEvaluation,
@@ -203,6 +205,7 @@ class CreepEnergyFrame:
     plastic_stored_energy: float = 0.0
     plastic_dissipation: float = 0.0
     plastic_backward_euler_dissipation: float = 0.0
+    initial_elastic_strain_energy: float | None = None
 
     def as_dict(self) -> dict[str, float | None]:
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
@@ -223,6 +226,7 @@ class CreepEnergyFrame:
             "plastic_stored_energy": 0.0,
             "plastic_dissipation": 0.0,
             "plastic_backward_euler_dissipation": 0.0,
+            "initial_elastic_strain_energy": None,
         }
         values = {}
         for name in cls.__dataclass_fields__:
@@ -259,6 +263,10 @@ class ImplicitCreepStep:
     progress: object = True
     status_file: object | None = None
     step_number: int = 1
+    heat_fraction: float | None = None
+    thermal_constraints: tuple = ()
+    coupling_options: dict | None = None
+    _heat_coupling: object = field(default=None, init=False, repr=False)
     procedure: object = field(default_factory=procedures.implicit_creep)
     accepted_time: float = field(default=0.0, init=False)
     last_solve_info: CreepPathInfo | None = field(default=None, init=False)
@@ -270,14 +278,19 @@ class ImplicitCreepStep:
     next_increment_size: float | None = field(default=None, init=False)
     _strain_evaluator: object = field(init=False, repr=False)
     _point_history: object = field(default=None, init=False, repr=False)
+    _initial_elastic_energy: float | None = field(default=None, init=False, repr=False)
+    _increment_field: object = field(default=None, init=False, repr=False)
+    _increment_strain_evaluator: object = field(default=None, init=False, repr=False)
+    _energy_integrals: dict = field(default_factory=dict, init=False, repr=False)
 
     def checkpoint_capabilities(self) -> checkpointing.CheckpointCapabilities:
         coupled = isinstance(getattr(self, "material", None), CreepPlasticityMaterial)
+        heated = self._heat_coupling is not None
         return checkpointing.CheckpointCapabilities(
-            schemas=(
+            schemas=(("agentfem.implicit-creep-checkpoint.v1",) if heated else (
                 "agentfem.implicit-creep-checkpoint.v2",
                 "agentfem.implicit-creep-checkpoint.v1",
-            ),
+            )),
             boundary="accepted_increment",
             payload_scope="full_restart_state",
             state_components=(
@@ -285,9 +298,10 @@ class ImplicitCreepStep:
                 "joint quadrature creep/plastic state" if coupled else "quadrature creep state",
                 "time-path and energy ledgers",
                 "solver continuation controls",
+                *(("solved temperature and heat ledger",) if heated else ()),
             ),
             atomic_publication=True,
-            rank_count_portability="unsupported" if coupled else "requires_portable_policy",
+            rank_count_portability="unsupported" if coupled or heated else "requires_portable_policy",
             identity_scope=(
                 "mesh and function space",
                 "material and quadrature schema",
@@ -297,7 +311,8 @@ class ImplicitCreepStep:
                 "serial layout checkpoints are not portable",
                 "distributed writes require the portable format",
             ),
-            evidence=(("serial joint-state continuation in v1/v2 formats",) if coupled
+            evidence=(("serial joint thermal/creep continuation in v1 format",) if heated else
+                      ("serial joint-state continuation in v1/v2 formats",) if coupled
                       else ("MPI cross-rank-count portable restart",)),
         )
 
@@ -332,14 +347,34 @@ class ImplicitCreepStep:
                 "Temperature-dependent creep or thermoelasticity requires "
                 "temperature=... in kelvin."
             )
-        if not requires_temperature and self.temperature is not None:
+        if not requires_temperature and self.temperature is not None and self.heat_fraction is None:
             raise ValueError(
                 "temperature=... was supplied to an isothermal creep material."
             )
         self._strain_evaluator = self.state.compile_strain(
             elasticity.strain(self.solution, study=self.study)
         )
+        domain = self.solution.function_space.mesh
+        element_degree = int(self.solution.function_space.element.basix_element.degree)
+        reduced_tensor_rule = (
+            domain.topology.cell_name() in {"quadrilateral", "hexahedron"}
+            and self.state.degree < 2 * element_degree
+        )
+        # Retain the established iteration path for explicitly underintegrated
+        # tensor elements. Their unstabilized null modes are sensitive even to
+        # algebraically equivalent assembly and need a separate formulation fix.
+        if (isinstance(self.material, IsotropicCreepMaterial)
+                and not self.material.requires_temperature and not reduced_tensor_rule):
+            self._increment_field = fem.Function(self.solution.function_space)
+            self._increment_strain_evaluator = self.state.compile_strain(
+                elasticity.strain(self._increment_field, study=self.study)
+            )
         self.material_points = tuple(self.material_points)
+        if self.heat_fraction is not None:
+            from ._creep_heat import CreepHeatCoupling
+            self._heat_coupling = CreepHeatCoupling(self)
+        elif self.thermal_constraints or self.coupling_options is not None:
+            raise ValueError("Thermal constraints/coupling options require heat_fraction.")
         if self.material_points:
             if _axisymmetric.is_axisymmetric(self.study):
                 raise NotImplementedError("Material point histories currently admit Cartesian 3D creep Steps only.")
@@ -422,6 +457,28 @@ class ImplicitCreepStep:
 
     def solve(self, *, until: float | None = None):
         """Advance to a physical time, or to the full step duration."""
+        if getattr(self, "_mechanical_solve_active", False):
+            raise RuntimeError("A creep step cannot be solved recursively from its callback.")
+        self._mechanical_solve_active = True
+        self._mechanical_ksp = None
+        self._mechanical_solver_options = None
+        self._mechanical_matrix = None
+        try:
+            return self._solve_path(until=until)
+        finally:
+            if self._mechanical_ksp is not None:
+                self._mechanical_ksp.destroy()
+                self._mechanical_ksp = None
+            if self._mechanical_matrix is not None:
+                self._mechanical_matrix.destroy()
+                self._mechanical_matrix = None
+            try:
+                if self._heat_coupling is not None:
+                    self._heat_coupling.close()
+            finally:
+                self._mechanical_solve_active = False
+
+    def _solve_path(self, *, until: float | None = None):
 
         self._validate_point_history()
         selected_until = self.duration if until is None else float(until)
@@ -431,8 +488,6 @@ class ImplicitCreepStep:
             )
         until_factor = selected_until / self.duration
         reporter = self._reporter()
-        accepted: list[CreepIncrementInfo] = []
-        attempts: list[CreepIncrementInfo] = []
         accepted_factor = self.accepted_factor
         proposed_size = (
             (
@@ -461,10 +516,14 @@ class ImplicitCreepStep:
             self.material,
             temperature_values=self._temperature_values(),
         )
+        if not self.energy_history:
+            self._initial_elastic_energy = (
+                self._elastic_strain_energy() if self.accepted_time == 0.0 else None
+            )
         while accepted_factor < until_factor - 1.0e-12:
-            increment = len(self.accepted_increments) + len(accepted) + 1
+            increment = len(self.accepted_increments) + 1
             if isinstance(self.incrementation, step_controls.AutomaticIncrementation):
-                if len(self.accepted_increments) + len(accepted) >= self.incrementation.max_increments:
+                if len(self.accepted_increments) >= self.incrementation.max_increments:
                     raise RuntimeError(
                         "Implicit creep reached max_increments before the step end."
                     )
@@ -498,29 +557,60 @@ class ImplicitCreepStep:
             )
             displacement_snapshot = self.solution.x.array.copy()
             state_snapshot = self.state.snapshot()
+            heat_snapshot = None if self._heat_coupling is None else self._heat_coupling.snapshot()
             stress_snapshot = self.state.stress.values.copy()
             tangent_snapshot = self.state.tangent.values.copy()
+            plastic_energy_snapshot = {
+                key: np.asarray(value).copy()
+                for key, value in getattr(self.state, "plastic_energy_increments", {}).items()
+            }
             start_temperature_values = self._temperature_values()
             start_reaction_values = self.reaction_field().x.array.copy()
-            self._apply_loading(end_time)
-            info = self._solve_increment(
-                increment=increment,
-                attempt=attempt,
-                start_factor=accepted_factor,
-                target_factor=target_factor,
-                start_time=start_time,
-                end_time=end_time,
-                reporter=reporter,
-            )
-            if info.converged and self.creep_strain_error_tolerance is not None:
-                error_estimate = self._creep_strain_error_estimate(
-                    stress_snapshot,
-                    self.state.stress.values,
-                    time_start=start_time,
-                    time_end=end_time,
-                    temperature_start=start_temperature_values,
-                    temperature_end=self._temperature_values(),
+
+            def restore_trial(saved=(displacement_snapshot, state_snapshot, stress_snapshot,
+                                     tangent_snapshot, plastic_energy_snapshot, start_time, heat_snapshot)):
+                displacement, material_state, stress, tangent, plastic_energy, accepted_time, heat = saved
+                self.solution.x.array[:] = displacement
+                self.solution.x.scatter_forward()
+                self.state.restore(material_state)
+                self.state.stress.assign(stress)
+                self.state.tangent.assign(tangent)
+                if hasattr(self.state, "plastic_energy_increments"):
+                    self.state.plastic_energy_increments = plastic_energy
+                self.accepted_time = accepted_time
+                if self._heat_coupling is not None:
+                    self._heat_coupling.restore(heat)
+                self._apply_loading(accepted_time)
+
+            try:
+                self._apply_loading(end_time)
+                info = self._solve_increment(
+                    increment=increment,
+                    attempt=attempt,
+                    start_factor=accepted_factor,
+                    target_factor=target_factor,
+                    start_time=start_time,
+                    end_time=end_time,
+                    reporter=reporter,
                 )
+            except BaseException:
+                restore_trial()
+                self._update_solve_info()
+                raise
+            if info.converged and self.creep_strain_error_tolerance is not None:
+                try:
+                    error_estimate = self._creep_strain_error_estimate(
+                        stress_snapshot,
+                        self.state.stress.values,
+                        time_start=start_time,
+                        time_end=end_time,
+                        temperature_start=start_temperature_values,
+                        temperature_end=self._temperature_values(),
+                    )
+                except BaseException:
+                    restore_trial()
+                    self._update_solve_info()
+                    raise
                 info = replace(
                     info,
                     creep_strain_error_estimate=error_estimate,
@@ -555,32 +645,57 @@ class ImplicitCreepStep:
             if info.converged and self._point_history is not None:
                 try:
                     point_frame = self._prepare_point_frame(end_time)
-                except Exception:
-                    self.solution.x.array[:] = displacement_snapshot
-                    self.solution.x.scatter_forward()
-                    self.state.restore(state_snapshot)
-                    self.state.stress.assign(stress_snapshot)
-                    self.state.tangent.assign(tangent_snapshot)
-                    self._apply_loading(start_time)
-                    self.accepted_increments.extend(accepted)
-                    self.attempted_increments.extend(attempts)
+                except BaseException:
+                    restore_trial()
+                    self._update_solve_info()
                     raise
-            attempts.append(info)
+            self.attempted_increments.append(info)
             if info.converged:
-                self.state.commit()
-                accepted.append(info)
+                energy_count = len(self.energy_history)
+                publication_failure = None
+                try:
+                    self.state.commit()
+                    self.accepted_time = end_time
+                    self._record_energy(
+                        end_time,
+                        state_snapshot,
+                        previous_displacement=displacement_snapshot,
+                        start_time=start_time,
+                        start_reaction_values=start_reaction_values,
+                    )
+                    if self._heat_coupling is not None:
+                        self._heat_coupling.commit(end_time)
+                except BaseException as exc:
+                    publication_failure = exc
+                # All ranks have finished the energy phase before publishing
+                # accepted counters. A rank-local failure after assembly must
+                # reject the same window everywhere, including its new ledger.
+                comm = self.state.domain.comm
+                if comm.size > 1:
+                    errors = object_allgather(comm,
+                        None if publication_failure is None
+                        else f"{type(publication_failure).__name__}: {publication_failure}"
+                    )
+                    if publication_failure is None and any(error is not None for error in errors):
+                        publication_failure = RuntimeError(
+                            f"Accepted creep energy publication failed on another rank: {errors}"
+                        )
+                if publication_failure is not None:
+                    # State, physical time and its accepted evidence form one
+                    # transaction. A recording failure must not leave a newer
+                    # constitutive state paired with older restart histories.
+                    restore_trial()
+                    del self.energy_history[energy_count:]
+                    self.attempted_increments[-1] = replace(info, converged=False,
+                        rejection_reason=f"accepted energy recording failed: {type(publication_failure).__name__}")
+                    self._update_solve_info()
+                    raise publication_failure
+                self.accepted_increments.append(info)
                 accepted_size = target_factor - accepted_factor
                 accepted_factor = target_factor
                 self.accepted_time = end_time
                 if point_frame is not None:
                     self._point_history.frames.append(point_frame)
-                self._record_energy(
-                    end_time,
-                    state_snapshot,
-                    previous_displacement=displacement_snapshot,
-                    start_time=start_time,
-                    start_reaction_values=start_reaction_values,
-                )
                 consecutive_cutbacks = 0
                 if isinstance(self.incrementation, step_controls.AutomaticIncrementation):
                     proposed_size = self.incrementation.after_convergence(
@@ -605,16 +720,11 @@ class ImplicitCreepStep:
                 )
                 continue
 
-            self.solution.x.array[:] = displacement_snapshot
-            self.solution.x.scatter_forward()
-            self.state.restore(state_snapshot)
-            self.state.stress.assign(stress_snapshot)
-            self.state.tangent.assign(tangent_snapshot)
-            self._apply_loading(start_time)
+            restore_trial()
             if not isinstance(self.incrementation, step_controls.AutomaticIncrementation):
-                self.accepted_increments.extend(accepted)
-                self.attempted_increments.extend(attempts)
-                self._fail(reporter, info, "fixed creep increment did not converge")
+                reason = info.rejection_reason or "global Newton did not converge"
+                self._fail(reporter, info,
+                           f"fixed creep increment did not converge; last rejection: {reason}")
                 return self.solution
             consecutive_cutbacks += 1
             proposed_size = self.incrementation.after_failure(
@@ -625,12 +735,17 @@ class ImplicitCreepStep:
                 consecutive_cutbacks > self.incrementation.max_cutbacks
                 or proposed_size < self.incrementation.minimum
             ):
-                self.accepted_increments.extend(accepted)
-                self.attempted_increments.extend(attempts)
+                limit = (
+                    f"required normalized increment {proposed_size:g} is below "
+                    f"minimum {self.incrementation.minimum:g}"
+                    if proposed_size < self.incrementation.minimum
+                    else f"cutback count exceeded {self.incrementation.max_cutbacks}"
+                )
                 self._fail(
                     reporter,
                     info,
-                    "automatic creep incrementation exhausted its cutback allowance",
+                    f"automatic creep incrementation stopped: {limit}; "
+                    f"last rejection: {info.rejection_reason or 'global Newton did not converge'}",
                 )
                 return self.solution
             self._emit(
@@ -651,14 +766,7 @@ class ImplicitCreepStep:
                 ),
             )
 
-        self.accepted_increments.extend(accepted)
-        self.attempted_increments.extend(attempts)
-        self.last_solve_info = CreepPathInfo(
-            tuple(self.accepted_increments),
-            tuple(self.attempted_increments),
-            self.duration,
-            self.incrementation,
-        )
+        self._update_solve_info()
         self._emit(
             reporter,
             SolveEvent(
@@ -726,6 +834,13 @@ class ImplicitCreepStep:
                 if isinstance(self.material, QuadratureMaterialMap)
                 else self.material
             )
+            creep_material = (selected_material.creep
+                              if isinstance(selected_material, CreepPlasticityMaterial)
+                              else selected_material)
+            active_duration = creep_material.active_duration(time_start, time_end)
+            if active_duration == 0.0:
+                continue
+            rate_start_time = max(time_start, creep_material.activation_time)
             start_temperature = (
                 None
                 if start_temperatures is None
@@ -739,7 +854,7 @@ class ImplicitCreepStep:
             rate_start = self._equivalent_creep_rate(
                 selected_material,
                 von_mises(old[index]),
-                time_start,
+                rate_start_time,
                 start_temperature,
             )
             rate_end = self._equivalent_creep_rate(
@@ -750,7 +865,7 @@ class ImplicitCreepStep:
             )
             local_maximum = max(
                 local_maximum,
-                abs(rate_end - rate_start) * (time_end - time_start),
+                abs(rate_end - rate_start) * active_duration,
             )
         return float(
             self.state.domain.comm.allreduce(local_maximum, op=MPI.MAX)
@@ -769,6 +884,13 @@ class ImplicitCreepStep:
         )
 
     def _solve_increment(
+        self, **kwargs,
+    ) -> CreepIncrementInfo:
+        if self._heat_coupling is not None:
+            return self._heat_coupling.solve_increment(**kwargs)
+        return self._solve_mechanical_increment(**kwargs)
+
+    def _solve_mechanical_increment(
         self,
         *,
         increment: int,
@@ -785,8 +907,44 @@ class ImplicitCreepStep:
         # free residual. A valid Newton correction then looks non-descending
         # and backtracking rejects every step. The caller already owns the
         # accepted displacement/state snapshot and restores it on failure.
+        origin = self.solution.x.array.copy()
+        elastic_origin = None
+        if self._increment_field is not None:
+            # Freeze the subtraction once per accepted-state trial. Newton
+            # then works on a small displacement increment, rather than
+            # repeatedly subtracting two large accumulated strain tensors.
+            elastic_origin = (
+                self.state.evaluate_strain(self._strain_evaluator)
+                - self.state.creep_strain.values
+            )
         fem_petsc.set_bc(self.solution.x.petsc_vec, self.bcs)
         self.solution.x.scatter_forward()
+        if self._increment_field is not None:
+            self._increment_field.x.array[:] = self.solution.x.array - origin
+            self._increment_field.x.scatter_forward()
+
+        def update_response():
+            if elastic_origin is not None:
+                return self.state.update(
+                    None, self.material, time_start=start_time, time_end=end_time,
+                    elastic_trial_values=elastic_origin + self.state.evaluate_strain(
+                        self._increment_strain_evaluator),
+                )
+            return self.state.update(
+                self.state.evaluate_strain(self._strain_evaluator), self.material,
+                time_start=start_time, time_end=end_time,
+                temperature_values=self._temperature_values(),
+            )
+
+        def assign_trial(base, direction, alpha):
+            if self._increment_field is None:
+                self._assign_trial(base, direction, alpha)
+                return
+            self._increment_field.x.array[:] = base
+            self._increment_field.x.array[:len(direction)] += alpha * direction
+            self._increment_field.x.scatter_forward()
+            self.solution.x.array[:] = origin + self._increment_field.x.array
+            self.solution.x.scatter_forward()
         default_update_info = {
             "creeping_points": 0,
             "maximum_creep_increment": 0.0,
@@ -799,54 +957,70 @@ class ImplicitCreepStep:
         def evaluate():
             nonlocal latest_update
             try:
-                latest_update = self.state.update(
-                    self.state.evaluate_strain(self._strain_evaluator),
-                    self.material,
-                    time_start=start_time,
-                    time_end=end_time,
-                    temperature_values=self._temperature_values(),
-                )
+                latest_update = update_response()
             except RuntimeError as exc:
                 return NewtonEvaluationRejection(latest_update, str(exc))
             rhs, norm = self._correction_rhs()
             return NewtonEvaluation(latest_update, rhs, norm)
 
         def correct(evaluation, _iteration):
-            tangent = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
-            tangent.assemble()
-            correction = evaluation.residual.duplicate()
-            correction.set(0.0)
-            linear_info = solve_matrix_system(
-                tangent,
-                evaluation.residual,
-                correction,
-                self.solver_options.linear_solver,
-                raise_on_failure=False,
-            )
-            tangent.destroy()
-            if not linear_info.converged:
-                correction.destroy()
-                return NewtonCorrection(
-                    False,
-                    step_length=0.0,
-                    rejection_reason=(
-                        "linear correction failed: KSP reason "
-                        f"{linear_info.converged_reason}"
-                    ),
+            nonlocal latest_update
+            latest_update = evaluation.payload
+            if self._mechanical_matrix is None:
+                self._mechanical_matrix = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
+            else:
+                self._mechanical_matrix.zeroEntries()
+                fem_petsc.assemble_matrix(self._mechanical_matrix, self.tangent_form, bcs=self.bcs)
+            tangent = self._mechanical_matrix
+            correction = None
+            try:
+                tangent.assemble()
+                correction = evaluation.residual.duplicate()
+                correction.set(0.0)
+                if (self._mechanical_ksp is not None
+                        and self._mechanical_solver_options != self.solver_options.linear_solver):
+                    self._mechanical_ksp.destroy()
+                    self._mechanical_ksp = None
+                if self._mechanical_ksp is None:
+                    self._mechanical_ksp = create_ksp(tangent.comm, self.solver_options.linear_solver)
+                    self._mechanical_solver_options = self.solver_options.linear_solver
+                linear_info = solve_matrix_system(
+                    tangent,
+                    evaluation.residual,
+                    correction,
+                    self.solver_options.linear_solver,
+                    ksp=self._mechanical_ksp,
+                    raise_on_failure=False,
                 )
-            base = self.solution.x.array.copy()
-            direction = correction.array_r.copy()
-            correction.destroy()
-            alpha = self._line_search(
+                if not linear_info.converged:
+                    # A failed factorization cannot serve the next cutback.
+                    self._mechanical_ksp.destroy()
+                    self._mechanical_ksp = None
+                    return NewtonCorrection(
+                        False,
+                        step_length=0.0,
+                        rejection_reason=(
+                            "linear correction failed: KSP reason "
+                            f"{linear_info.converged_reason}"
+                        ),
+                    )
+                direction = correction.array_r.copy()
+            finally:
+                if correction is not None:
+                    correction.destroy()
+            iterate = self.solution if self._increment_field is None else self._increment_field
+            base = iterate.x.array.copy()
+            alpha, accepted_trial = self._line_search(
                 base,
                 direction,
                 evaluation.residual_norm,
-                time_start=start_time,
-                time_end=end_time,
+                assign_trial=assign_trial,
+                update_response=update_response,
             )
             return NewtonCorrection(
                 alpha > 0.0,
                 step_length=alpha,
+                next_evaluation=accepted_trial,
                 rejection_reason=(
                     None
                     if alpha > 0.0
@@ -910,36 +1084,29 @@ class ImplicitCreepStep:
         direction,
         base_norm: float,
         *,
-        time_start: float,
-        time_end: float,
-    ) -> float:
+        assign_trial,
+        update_response,
+    ) -> tuple[float, NewtonEvaluation | None]:
         options = self.solver_options
         alpha = 1.0
         if options.line_search in {None, "basic"}:
-            self._assign_trial(base, direction, alpha)
-            return alpha
+            assign_trial(base, direction, alpha)
+            return alpha, None
         while alpha + 1.0e-15 >= options.minimum_step_length:
-            self._assign_trial(base, direction, alpha)
+            assign_trial(base, direction, alpha)
             try:
-                self.state.update(
-                    self.state.evaluate_strain(self._strain_evaluator),
-                    self.material,
-                    time_start=time_start,
-                    time_end=time_end,
-                    temperature_values=self._temperature_values(),
-                )
+                update_info = update_response()
             except RuntimeError:
                 alpha *= options.line_search_reduction
                 continue
             rhs, trial_norm = self._correction_rhs()
-            rhs.destroy()
             if np.isfinite(trial_norm) and trial_norm < base_norm:
-                return alpha
+                return alpha, NewtonEvaluation(update_info, rhs, trial_norm)
+            rhs.destroy()
             alpha *= options.line_search_reduction
-        self.solution.x.array[:] = base
-        self.solution.x.scatter_forward()
+        assign_trial(base, direction, 0.0)
         self.state.rollback()
-        return 0.0
+        return 0.0, None
 
     def _assign_trial(self, base, direction, alpha: float) -> None:
         self.solution.x.array[:] = base
@@ -948,25 +1115,29 @@ class ImplicitCreepStep:
 
     def _correction_rhs(self):
         residual = fem_petsc.assemble_vector(self.residual_form)
-        fem_petsc.apply_lifting(
-            residual,
-            [self.tangent_form],
-            [self.bcs],
-            x0=[self.solution.x.petsc_vec],
-            alpha=-1.0,
-        )
-        residual.ghostUpdate(
-            addv=PETSc.InsertMode.ADD,
-            mode=PETSc.ScatterMode.REVERSE,
-        )
-        residual.scale(-1.0)
-        fem_petsc.set_bc(
-            residual,
-            self.bcs,
-            x0=self.solution.x.petsc_vec,
-            alpha=1.0,
-        )
-        return residual, float(residual.norm())
+        try:
+            fem_petsc.apply_lifting(
+                residual,
+                [self.tangent_form],
+                [self.bcs],
+                x0=[self.solution.x.petsc_vec],
+                alpha=-1.0,
+            )
+            residual.ghostUpdate(
+                addv=PETSc.InsertMode.ADD,
+                mode=PETSc.ScatterMode.REVERSE,
+            )
+            residual.scale(-1.0)
+            fem_petsc.set_bc(
+                residual,
+                self.bcs,
+                x0=self.solution.x.petsc_vec,
+                alpha=1.0,
+            )
+            return residual, float(residual.norm())
+        except BaseException:
+            residual.destroy()
+            raise
 
     def _apply_loading(self, physical_time: float) -> None:
         validate_temperature_time_unit(self.temperature, self.time_unit)
@@ -1049,22 +1220,36 @@ class ImplicitCreepStep:
                 - plastic_strains[index]
                 - selected_material.thermal_strain(temperature)
             )
-        elastic_field = QuadratureField.create(
-            self.state.domain,
-            name="EE",
-            degree=self.state.degree,
-            value_shape=(3, 3),
-            scheme=self.state.scheme,
-        )
-        elastic_field.assign(elastic_strains)
-        weight = _axisymmetric.integration_weight(self.solution, self.study)
-        elastic_density = 0.5 * ufl.inner(
-            self.state.stress.function, elastic_field.function
-        )
-        elastic_local = fem.assemble_scalar(
-            fem.form(weight * elastic_density * self.state.measure)
-        )
-        return float(self.state.domain.comm.allreduce(elastic_local))
+        return 0.5 * self._integrate_energy(elastic_strains, stress_contraction=True)
+
+    def _integrate_energy(self, values, *, stress_contraction=False) -> float:
+        """Reuse scratch coefficients/forms, never accepted values or geometry.
+
+        A step owns a fixed quadrature layout and stress Function. Assignment
+        overwrites every scratch value; assembly reads current stress and mesh
+        coordinates. Scratch storage is neither history nor checkpoint state.
+        """
+        cached = self._energy_integrals.get(stress_contraction)
+        if cached is None:
+            scratch = QuadratureField.create(
+                self.state.domain,
+                name="energy_scratch",
+                degree=self.state.degree,
+                value_shape=(3, 3) if stress_contraction else (),
+                scheme=self.state.scheme,
+            )
+            density = (
+                ufl.inner(self.state.stress.function, scratch.function)
+                if stress_contraction else scratch.function
+            )
+            weight = _axisymmetric.integration_weight(self.solution, self.study)
+            integral = fem.form(weight * density * self.state.measure)
+            cached = (scratch, integral)
+            self._energy_integrals[stress_contraction] = cached
+        scratch, integral = cached
+        scratch.assign(values)
+        local = fem.assemble_scalar(integral)
+        return float(self.state.domain.comm.allreduce(local))
 
     def _record_energy(
         self,
@@ -1077,22 +1262,10 @@ class ImplicitCreepStep:
     ) -> None:
         elastic = self._elastic_strain_energy()
 
-        increment = QuadratureField.create(
-            self.state.domain,
-            name="DCE",
-            degree=self.state.degree,
-            value_shape=(3, 3),
-            scheme=self.state.scheme,
+        dissipation_increment = self._integrate_energy(
+            self.state.creep_strain.values - np.asarray(old_state["creep_strain"]),
+            stress_contraction=True,
         )
-        increment.assign(
-            self.state.creep_strain.values - np.asarray(old_state["creep_strain"])
-        )
-        dissipation_density = ufl.inner(self.state.stress.function, increment.function)
-        weight = _axisymmetric.integration_weight(self.solution, self.study)
-        local = fem.assemble_scalar(
-            fem.form(weight * dissipation_density * self.state.measure)
-        )
-        dissipation_increment = float(self.state.domain.comm.allreduce(local))
         cumulative = dissipation_increment
         if self.energy_history:
             cumulative += self.energy_history[-1].creep_dissipation
@@ -1132,18 +1305,18 @@ class ImplicitCreepStep:
         external_work = sum(channels) if channels else None
         plastic_energy = {}
         for key, values in getattr(self.state, "plastic_energy_increments", {}).items():
-            scalar = QuadratureField.create(self.state.domain, name=key,
-                                           degree=self.state.degree, scheme=self.state.scheme)
-            scalar.assign(values)
-            local = fem.assemble_scalar(fem.form(weight * scalar.function * self.state.measure))
-            increment_value = float(self.state.domain.comm.allreduce(local))
+            increment_value = self._integrate_energy(values)
             previous_value = getattr(self.energy_history[-1], key) if self.energy_history else 0.0
             plastic_energy[key] = previous_value + increment_value
         internal_energy = elastic + cumulative + plastic_energy.get("plastic_work", 0.0)
+        initial_elastic = (
+            self.energy_history[0].initial_elastic_strain_energy
+            if self.energy_history else self._initial_elastic_energy
+        )
         mechanical_residual = (
             None
-            if external_work is None
-            else external_work - internal_energy
+            if external_work is None or initial_elastic is None
+            else external_work + initial_elastic - internal_energy
         )
         self.energy_history.append(
             CreepEnergyFrame(
@@ -1158,6 +1331,7 @@ class ImplicitCreepStep:
                 prescribed_motion_work=prescribed_work,
                 external_work=external_work,
                 mechanical_energy_residual=mechanical_residual,
+                initial_elastic_strain_energy=initial_elastic,
                 **plastic_energy,
             )
         )
@@ -1259,6 +1433,8 @@ class ImplicitCreepStep:
         self._validate_point_history()
         comm = self.solution.function_space.mesh.comm
         selected_portable = comm.size != 1 if portable is None else bool(portable)
+        if selected_portable and self._heat_coupling is not None:
+            raise ValueError("Coupled creep heat currently requires a serial layout checkpoint.")
         if selected_portable:
             return self._save_portable_checkpoint(path)
         if comm.size != 1:
@@ -1294,6 +1470,7 @@ class ImplicitCreepStep:
                 np.nan if self.next_increment_size is None else self.next_increment_size
             ),
             material_point_history=json.dumps(None if self._point_history is None else self._point_history.payload()),
+            **({} if self._heat_coupling is None else self._heat_coupling.checkpoint_payload()),
         )
         from ..results import CheckpointRecord
 
@@ -1327,6 +1504,7 @@ class ImplicitCreepStep:
         old_time = self.accepted_time
         old_size = self.next_increment_size
         old_info = self.last_solve_info
+        heat_snapshot = None if self._heat_coupling is None else self._heat_coupling.snapshot(full=True)
         old_point_frames = None if self._point_history is None else list(self._point_history.frames)
         ledgers = {
             name: list(getattr(self, name))
@@ -1335,7 +1513,7 @@ class ImplicitCreepStep:
         }
         try:
             self._load_checkpoint_payload(path)
-        except Exception:
+        except BaseException:
             self.solution.x.array[:] = displacement
             self.solution.x.scatter_forward()
             self.state.restore(committed)
@@ -1346,6 +1524,8 @@ class ImplicitCreepStep:
             self.accepted_time = old_time
             self.next_increment_size = old_size
             self.last_solve_info = old_info
+            if self._heat_coupling is not None:
+                self._heat_coupling.restore(heat_snapshot)
             if self._point_history is not None:
                 self._point_history.frames = old_point_frames
             for name, values in ledgers.items():
@@ -1365,6 +1545,8 @@ class ImplicitCreepStep:
         if manifest.is_file():
             payload = json.loads(manifest.read_text(encoding="utf-8"))
             if payload.get("schema") == "agentfem.implicit-creep-checkpoint.v2":
+                if self._heat_coupling is not None:
+                    raise ValueError("Coupled creep heat cannot load a portable creep-only checkpoint.")
                 self._load_portable_checkpoint(manifest, payload)
                 return
         if self.solution.function_space.mesh.comm.size != 1:
@@ -1434,6 +1616,8 @@ class ImplicitCreepStep:
             ]
             self._restore_point_history(json.loads(str(data["material_point_history"]))
                                         if "material_point_history" in data else None)
+            if self._heat_coupling is not None:
+                self._heat_coupling.load_payload(data, accepted_time)
             selected_size = float(data["next_increment_size"])
             self.next_increment_size = selected_size if np.isfinite(selected_size) else None
             self._apply_loading(self.accepted_time)
@@ -1580,6 +1764,8 @@ class ImplicitCreepStep:
         }
 
     def _portable_temperature_summary(self) -> dict[str, object] | None:
+        if self._heat_coupling is not None:
+            return self._heat_coupling.identity
         if hasattr(self.temperature, "portable_identity"):
             return self.temperature.portable_identity()
         if hasattr(self.temperature, "scientific_identity"):
@@ -1620,6 +1806,7 @@ class ImplicitCreepStep:
                 self.state.equivalent_creep_strain.function
             ),
             "temperature": (
+                self._heat_coupling.identity if self._heat_coupling is not None else
                 {"kind": "accepted_temperature_history", "history": self.temperature.scientific_identity()}
                 if hasattr(self.temperature, "scientific_identity") else self._temperature_summary()
             ),
@@ -1650,6 +1837,7 @@ class ImplicitCreepStep:
         result = from_solution(
             solution,
             name=self.name,
+            unit=None if self.unit_system is None else self.unit_system.length,
             metadata={
                 "step": self.summary(),
                 "solve": self.last_solve_info.as_dict(),
@@ -1674,6 +1862,8 @@ class ImplicitCreepStep:
             result.add_field(
                 name,
                 source.function,
+                unit=("1" if name in {"CE", "CEEQ"} else
+                      None if self.unit_system is None else self.unit_system.stress),
                 location="quadrature_points",
                 description=description,
                 processing={
@@ -1694,6 +1884,8 @@ class ImplicitCreepStep:
             recovered = recover_integration_point_field(
                 source,
                 name=recovered_name,
+                unit=("1" if recovered_name in {"CE_CELL", "CEEQ_CELL"} else
+                      None if self.unit_system is None else self.unit_system.stress),
             )
             result.add_field(
                 recovered.name,
@@ -1705,17 +1897,21 @@ class ImplicitCreepStep:
             )
         for key, source in getattr(self.state, "plastic_fields", {}).items():
             name = source.function.name
-            result.add_field(name, source.function, location="quadrature_points",
+            unit = ("1" if key in {"plastic_strain", "equivalent_plastic_strain"}
+                    else self.unit_system.stress
+                    if key == "backstresses" and self.unit_system is not None else None)
+            result.add_field(name, source.function, unit=unit, location="quadrature_points",
                              description=f"Committed {key} in joint creep/plasticity state.",
                              processing={"committed": True, "postprocessed": False}, sampling=source)
             if key != "backstresses":
-                recovered = recover_integration_point_field(source, name=name + "_CELL")
-                result.add_field(recovered.name, recovered.field, location=recovered.location,
+                recovered = recover_integration_point_field(source, name=name + "_CELL", unit=unit)
+                result.add_field(recovered.name, recovered.field, unit=recovered.unit, location=recovered.location,
                                  description=recovered.description, processing=recovered.processing)
         reaction = self.reaction_field()
         result.add_field(
             "RF",
             reaction,
+            unit=None if self.unit_system is None else self.unit_system.force,
             description="Full nodal residual for reaction extraction.",
             processing={"method": "assembled_equilibrium_residual"},
         )
@@ -1728,6 +1924,11 @@ class ImplicitCreepStep:
                 "creeping_integration_points": (
                     self.state.equivalent_creep_strain.global_count_nonzero()
                 ),
+            },
+            units={
+                "analysis_time": self.time_unit,
+                "maximum_equivalent_creep_strain": "1",
+                "creeping_integration_points": "1",
             },
             kind="diagnostic",
         )
@@ -1761,6 +1962,12 @@ class ImplicitCreepStep:
         if self.accepted_increments:
             times = np.asarray([item.end_time for item in self.accepted_increments])
             increment_histories = {
+                "newton_residual": [
+                    item.residual_norm for item in self.accepted_increments
+                ],
+                "increment_size": [
+                    item.end_factor - item.start_factor for item in self.accepted_increments
+                ],
                 "newton_iterations": [
                     item.iterations for item in self.accepted_increments
                 ],
@@ -1798,9 +2005,17 @@ class ImplicitCreepStep:
             result.add_histories(
                 times,
                 increment_histories,
-                units={"minimum_creep_temperature": "K", "maximum_creep_temperature": "K"},
+                units={
+                    **{name: "1" for name in increment_histories},
+                    "newton_residual": None if self.unit_system is None else self.unit_system.force,
+                    "minimum_creep_temperature": "K", "maximum_creep_temperature": "K",
+                },
                 abscissa_name="time",
                 abscissa_unit=self.time_unit,
+                descriptions={
+                    "newton_residual": "Equilibrium residual at accepted convergence.",
+                    "increment_size": "Accepted physical-time increment divided by the step duration.",
+                },
             )
         if self.energy_history:
             times = np.asarray([item.time for item in self.energy_history])
@@ -1825,6 +2040,7 @@ class ImplicitCreepStep:
                 "prescribed_motion_work": "prescribed_motion_work",
                 "external_work": "external_work",
                 "mechanical_energy_residual": "mechanical_energy_residual",
+                "initial_elastic_strain_energy": "initial_elastic_strain_energy",
             }
             if isinstance(self.material, CreepPlasticityMaterial):
                 for key in ("plastic_work", "plastic_stored_energy", "plastic_dissipation",
@@ -1851,8 +2067,8 @@ class ImplicitCreepStep:
                     "plastic work includes hardening storage and discrete dissipation."
                 ),
                 "generalized_reaction": (
-                    "Reaction conjugate to the declared nonzero prescribed "
-                    "displacement target."
+                    "Reaction dotted with the prescribed displacement target; "
+                    "energy conjugate to the dimensionless load amplitude, not nodal force."
                 ),
                 "natural_load_work": (
                     "Cumulative work of natural loads over the accepted "
@@ -1866,9 +2082,10 @@ class ImplicitCreepStep:
                     "channels."
                 ),
                 "mechanical_energy_residual": (
-                    "External mechanical work minus elastic energy, creep dissipation "
+                    "Initial elastic energy plus external mechanical work minus elastic energy, creep dissipation "
                     "and plastic work; prescribed thermal/material transfer is excluded."
                 ),
+                "initial_elastic_strain_energy": "Stored elastic energy at the start of this creep step.",
                 "plastic_work": "Cumulative endpoint stress work of accepted plastic strain increments.",
                 "plastic_stored_energy": "Accumulated isotropic and kinematic hardening storage change.",
                 "plastic_dissipation": "Reference-yield and dynamic-recovery material dissipation.",
@@ -1877,18 +2094,26 @@ class ImplicitCreepStep:
             result.add_histories(
                 times,
                 energy_histories,
+                units={name: ("1" if name == "load_amplitude" else
+                              None if self.unit_system is None else self.unit_system.energy)
+                       for name in energy_histories},
                 abscissa_name="time",
                 abscissa_unit=self.time_unit,
                 descriptions=energy_descriptions,
             )
             result.metadata["mechanical_energy_ledger"] = {
+                "energy_origin": (
+                    "recorded_step_initial_elastic_energy"
+                    if self.energy_history[0].initial_elastic_strain_energy is not None
+                    else "unavailable_in_legacy_checkpoint"
+                ),
                 "internal_energy": (
                     "elastic_strain_energy + creep_dissipation + plastic_work"
                     if isinstance(self.material, CreepPlasticityMaterial)
                     else "elastic_strain_energy + creep_dissipation"
                 ),
                 "external_work": "natural_load_work + prescribed_motion_work where available",
-                "residual": "external_work - internal_energy",
+                "residual": "initial_elastic_strain_energy + external_work - internal_energy",
                 "thermal_scope": (
                     "prescribed thermal/material energy transfer is not included; "
                     "the residual is not a full thermo-mechanical conservation error"
@@ -1896,6 +2121,8 @@ class ImplicitCreepStep:
             }
         for checkpoint in self.checkpoints:
             result.add_checkpoint(checkpoint)
+        if self._heat_coupling is not None:
+            self._heat_coupling.add_result(result)
         if self._point_history is not None:
             for history in self.material_point_histories:
                 result.histories[history.name] = history
@@ -1905,6 +2132,7 @@ class ImplicitCreepStep:
             result,
             output=output,
             fields=selected_output_fields,
+            time=self.accepted_time,
             strict_output=strict_output,
             metadata=metadata,
         )
@@ -1943,10 +2171,30 @@ class ImplicitCreepStep:
             return recorder
         return compose_reporters(recorder, self.progress)
 
-    @staticmethod
-    def _emit(reporter, event) -> None:
+    def _update_solve_info(self):
+        self.last_solve_info = CreepPathInfo(
+            tuple(self.accepted_increments), tuple(self.attempted_increments),
+            self.duration, self.incrementation,
+        )
+
+    def _emit(self, reporter, event) -> None:
+        failure = None
         if reporter is not None:
-            reporter.emit(event) if hasattr(reporter, "emit") else reporter(event)
+            try:
+                reporter.emit(event) if hasattr(reporter, "emit") else reporter(event)
+            except BaseException as exc:
+                failure = exc
+        # Every rank reaches this boundary before the next collective assembly.
+        # Keep the original exception on its rank and reject on peers as well.
+        comm = self.state.domain.comm
+        if comm.size > 1:
+            errors = object_allgather(comm, None if failure is None
+                else f"{type(failure).__name__}: {failure}")
+            if failure is None and any(error is not None for error in errors):
+                failure = RuntimeError(f"Creep progress callback failed on another rank: {errors}")
+        if failure is not None:
+            self._update_solve_info()
+            raise failure
 
     def _fail(self, reporter, info: CreepIncrementInfo, message: str) -> None:
         self._emit(
@@ -1965,12 +2213,7 @@ class ImplicitCreepStep:
                 time=info.end_time,
             ),
         )
-        self.last_solve_info = CreepPathInfo(
-            tuple(self.accepted_increments),
-            tuple(self.attempted_increments),
-            self.duration,
-            self.incrementation,
-        )
+        self._update_solve_info()
         if self.solver_options.error_if_not_converged:
             raise RuntimeError(f"{self.name}: {message}.")
 
@@ -1985,7 +2228,7 @@ def implicit_creep_step(
     study=None,
     incrementation=None,
     solver_options=None,
-    quadrature_degree: int = 2,
+    quadrature_degree: int | None = None,
     creep_strain_error_tolerance: float | None = None,
     time_unit: str | None = None,
     material_points=(),
@@ -1994,6 +2237,9 @@ def implicit_creep_step(
     status_file=None,
     amplitude=None,
     temperature=None,
+    heat_fraction=None,
+    thermal_constraints=(),
+    coupling_options=None,
     name: str = "implicit_creep",
     _experimental_distributed: bool = False,
 ) -> ImplicitCreepStep:
@@ -2017,6 +2263,28 @@ def implicit_creep_step(
             "in serial."
         )
     axisymmetric = _axisymmetric.is_axisymmetric(study)
+    element_degree = int(displacement.value.function_space.element.basix_element.degree)
+    tensor_cell = str(domain.topology.cell_name()) in {"quadrilateral", "hexahedron"}
+    minimum_quadrature = 2 * element_degree if tensor_cell else 2
+    thermal_quadrature = 0
+    if heat_fraction is not None and hasattr(temperature, "space"):
+        thermal_quadrature = 2 * int(temperature.space.element.basix_element.degree)
+        minimum_quadrature = max(minimum_quadrature, thermal_quadrature)
+    if quadrature_degree is None:
+        quadrature_degree = max(2, minimum_quadrature)
+    elif thermal_quadrature and quadrature_degree < thermal_quadrature:
+        raise ValueError(
+            f"Creep heat requires quadrature_degree >= {thermal_quadrature} "
+            "to integrate the temperature capacity matrix."
+        )
+    elif tensor_cell and element_degree >= 2 and quadrature_degree < minimum_quadrature:
+        warnings.warn(
+            f"Reduced integration on degree-{element_degree} tensor-product creep elements "
+            "has no hourglass stabilization. Validate this explicit choice for the model; "
+            f"the default quadrature_degree is {minimum_quadrature}.",
+            UserWarning,
+            stacklevel=2,
+        )
     if domain.geometry.dim != 3 and not (
         domain.geometry.dim == 2 and axisymmetric
     ):
@@ -2094,6 +2362,9 @@ def implicit_creep_step(
         load_factor=load_factor,
         amplitude=selected_amplitude,
         temperature=temperature,
+        heat_fraction=heat_fraction,
+        thermal_constraints=tuple(thermal_constraints),
+        coupling_options=coupling_options,
         bcs=tuple(selected_bcs),
         prescribed_values=tuple(prescribed_values),
         time_dependent_constraints=tuple(time_dependent_constraints),

@@ -1,0 +1,46 @@
+{
+  "candidate": "0.5.1 development; not a release",
+  "wheel_sha256": "e97473ff5d213dbdf08d8f803cfe7b99b92dd2ba058365b6208530f1bd2f94b0",
+  "previous_candidate": "2026-11-29-closure-acceptance.json",
+  "source_hashes": {
+    "src/agentfem/platforms.py": "1974096ab0bfc38e485bf15a81299a5a1b85614abcdb1057e3cdadf7f9d80799",
+    "src/agentfem/provenance.py": "eea6f9d0bbd282a8f86871fb93abe7ee777f2ed54d5567775d9fb6931d976f8a"
+  },
+  "failure": {
+    "command_scope": "Two-rank installed test_history_archive.py -k collective",
+    "exit_code": 6,
+    "signal": "SIGABRT",
+    "crash_frame": "mpi4py MPI.Exception.Get_error_string followed stack-check abort",
+    "reproduced": true,
+    "minimal_mpi_broadcast": "passed",
+    "diagnostic_only_runtime_manifest_stub": "passed; not acceptance",
+    "cause": "Rank-zero runtime evidence capture eagerly imported numerical dependencies while another rank awaited publication broadcast",
+    "incomplete_fix": "Disabling only scalar-type import was insufficient: required-runtime probing still imported FEniCSx/PETSc",
+    "incomplete_fix_record": "2026-11-29-passive-publication-incomplete-fix.xml"
+  },
+  "fix": "Provenance inspects loaded numerical modules only; explicit runtime/doctor checks retain initializing behavior",
+  "source_tests": {"record": "2026-11-29-passive-publication-source.xml", "passed": 72, "skipped": 1, "exit_code": 0},
+  "installed_tests": {"record": "2026-11-29-installed-passive-publication.xml", "passed": 88, "skipped": 1, "seconds": 5.14, "exit_code": 0},
+  "installed_mpi_archive": {
+    "records": ["2026-11-29-installed-mpi-archive-rank0.xml", "2026-11-29-installed-mpi-archive-rank1.xml"],
+    "ranks": 2, "passed_per_rank": 1, "exit_code": 0,
+    "scope": "Complete history publication and rejection of rank-divergent values without damaging previous manifest"
+  },
+  "installed_doctor": {
+    "solver_ready": true, "process_exit_observed": true, "process_return_code": 0,
+    "petsc_scalar_type": "float64", "native_accelerators_loadable": 3
+  },
+  "normal_project": {
+    "source": "examples/thermal_cyclic_creep", "run": "003-final-publication-check",
+    "completed_increments": 16, "process_exit_code": 0, "seal_verified": true,
+    "seal": "sha256:b3fa5df89ff1827634e2cc0eaae4daa881b2328c4847faa236a8bc73d1dfac37",
+    "accepted_point_values_identical_to_previous_candidate": ["ALPHA", "CE", "CEEQ", "E", "PE", "PEEQ", "S", "TEMP"],
+    "loaded_petsc_scalar_evidence_preserved": "float64"
+  },
+  "first_broad_serial_run": {
+    "record": "2026-11-29-serial-interrupted-for-publication-fix.xml",
+    "passed_before_interrupt": 1345, "skipped": 13, "exit_code": 2,
+    "reason": "Intentionally interrupted to fix separately reproduced publication failure; not a complete regression pass"
+  },
+  "scope": "Data-only publication must not initialize MPI, PETSc or FEniCSx; solved cases preserve already loaded scalar evidence"
+}

@@ -1,0 +1,155 @@
+{
+  "installed_module": "/tmp/agentfem-051-installed/lib/python3.11/site-packages/agentfem/__init__.py",
+  "runs": [
+    {
+      "radial_cells": 4,
+      "creep_tolerance": 0.0005,
+      "seconds": 17.207441792008467,
+      "acceptable": true,
+      "assessment": {
+        "name": "nafems_r0027_test_7_secondary_creep",
+        "mpi_ranks": 1,
+        "acceptable": true,
+        "quantities": {
+          "radial_stress_relative_l2": 0.00014123307827873717,
+          "hoop_stress_relative_l2": 0.0001446042851200076,
+          "axial_stress_relative_l2": 0.00026826643546118433,
+          "maximum_equivalent_creep_strain": 54.08748556522196,
+          "final_residual_norm": 0.0009643818725446467,
+          "final_relative_residual": 1.2406412056176382e-09,
+          "accepted_increment_count": 224.0,
+          "attempt_count": 234.0,
+          "maximum_creep_strain_error_estimate": 0.00046212285214400887,
+          "formulation_axisymmetric": 1.0
+        },
+        "tolerances": {
+          "radial_stress_relative_l2": 0.005,
+          "hoop_stress_relative_l2": 0.005,
+          "axial_stress_relative_l2": 0.005,
+          "final_relative_residual": 2e-08,
+          "maximum_creep_strain_error_estimate": 0.0005
+        }
+      }
+    },
+    {
+      "radial_cells": 8,
+      "creep_tolerance": 0.0005,
+      "seconds": 13.39517974993214,
+      "acceptable": true,
+      "assessment": {
+        "name": "nafems_r0027_test_7_secondary_creep",
+        "mpi_ranks": 1,
+        "acceptable": true,
+        "quantities": {
+          "radial_stress_relative_l2": 1.7507871009001988e-05,
+          "hoop_stress_relative_l2": 1.8371192872435427e-05,
+          "axial_stress_relative_l2": 3.406535549043141e-05,
+          "maximum_equivalent_creep_strain": 56.88558887565016,
+          "final_residual_norm": 0.0007578594190823628,
+          "final_relative_residual": 8.859161821420403e-10,
+          "accepted_increment_count": 215.0,
+          "attempt_count": 226.0,
+          "maximum_creep_strain_error_estimate": 0.00037925830829194844,
+          "formulation_axisymmetric": 1.0
+        },
+        "tolerances": {
+          "radial_stress_relative_l2": 0.005,
+          "hoop_stress_relative_l2": 0.005,
+          "axial_stress_relative_l2": 0.005,
+          "final_relative_residual": 2e-08,
+          "maximum_creep_strain_error_estimate": 0.0005
+        }
+      }
+    },
+    {
+      "radial_cells": 16,
+      "creep_tolerance": 0.0005,
+      "seconds": 11.917644542059861,
+      "acceptable": true,
+      "assessment": {
+        "name": "nafems_r0027_test_7_secondary_creep",
+        "mpi_ranks": 1,
+        "acceptable": true,
+        "quantities": {
+          "radial_stress_relative_l2": 2.183272425185727e-06,
+          "hoop_stress_relative_l2": 2.306292313997451e-06,
+          "axial_stress_relative_l2": 4.275888634456898e-06,
+          "maximum_equivalent_creep_strain": 58.374682728587096,
+          "final_residual_norm": 0.001590000329683168,
+          "final_relative_residual": 2.097367594009399e-09,
+          "accepted_increment_count": 207.0,
+          "attempt_count": 210.0,
+          "maximum_creep_strain_error_estimate": 0.0003977036748776668,
+          "formulation_axisymmetric": 1.0
+        },
+        "tolerances": {
+          "radial_stress_relative_l2": 0.005,
+          "hoop_stress_relative_l2": 0.005,
+          "axial_stress_relative_l2": 0.005,
+          "final_relative_residual": 2e-08,
+          "maximum_creep_strain_error_estimate": 0.0005
+        }
+      }
+    },
+    {
+      "radial_cells": 16,
+      "creep_tolerance": 0.00025,
+      "seconds": 12.200073209009133,
+      "acceptable": true,
+      "assessment": {
+        "name": "nafems_r0027_test_7_secondary_creep",
+        "mpi_ranks": 1,
+        "acceptable": true,
+        "quantities": {
+          "radial_stress_relative_l2": 2.1831959103586087e-06,
+          "hoop_stress_relative_l2": 2.3062607677669205e-06,
+          "axial_stress_relative_l2": 4.275805762435217e-06,
+          "maximum_equivalent_creep_strain": 58.37469838469589,
+          "final_residual_norm": 0.0012580926628863263,
+          "final_relative_residual": 1.6605000004200481e-09,
+          "accepted_increment_count": 210.0,
+          "attempt_count": 216.0,
+          "maximum_creep_strain_error_estimate": 0.00021967294769869705,
+          "formulation_axisymmetric": 1.0
+        },
+        "tolerances": {
+          "radial_stress_relative_l2": 0.005,
+          "hoop_stress_relative_l2": 0.005,
+          "axial_stress_relative_l2": 0.005,
+          "final_relative_residual": 2e-08,
+          "maximum_creep_strain_error_estimate": 0.00025
+        }
+      }
+    },
+    {
+      "radial_cells": 16,
+      "creep_tolerance": 0.000125,
+      "seconds": 12.398713291040622,
+      "acceptable": true,
+      "assessment": {
+        "name": "nafems_r0027_test_7_secondary_creep",
+        "mpi_ranks": 1,
+        "acceptable": true,
+        "quantities": {
+          "radial_stress_relative_l2": 2.1832219762404043e-06,
+          "hoop_stress_relative_l2": 2.3062730553301375e-06,
+          "axial_stress_relative_l2": 4.275837949625225e-06,
+          "maximum_equivalent_creep_strain": 58.374705039183006,
+          "final_residual_norm": 0.001418216174202091,
+          "final_relative_residual": 1.8723294745738722e-09,
+          "accepted_increment_count": 213.0,
+          "attempt_count": 222.0,
+          "maximum_creep_strain_error_estimate": 0.0001239870609055117,
+          "formulation_axisymmetric": 1.0
+        },
+        "tolerances": {
+          "radial_stress_relative_l2": 0.005,
+          "hoop_stress_relative_l2": 0.005,
+          "axial_stress_relative_l2": 0.005,
+          "final_relative_residual": 2e-08,
+          "maximum_creep_strain_error_estimate": 0.000125
+        }
+      }
+    }
+  ]
+}

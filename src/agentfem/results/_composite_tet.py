@@ -232,7 +232,7 @@ class CompositeTetTimeSeries:
                 if i == 0:
                     name = "U"
                 attributes.append(
-                    (name, center, values, getattr(f, "_agentfem_processing", {}))
+                    (name, center, values, getattr(f, "_agentfem_processing", {}), tuple(f.ufl_shape))
                 )
             if len({a[0] for a in attributes}) != len(attributes):
                 raise ValueError("Output field names must be unique.")
@@ -310,9 +310,9 @@ class CompositeTetTimeSeries:
             self._layout = (permutation, display_x, cells, topology)
         else:
             permutation, display_x, cells, topology = self._layout
-        signature = tuple((a[0], a[1], a[2].shape[1]) for a in parts[0][3])
+        signature = tuple((a[0], a[1], a[2].shape[1], a[4]) for a in parts[0][3])
         if any(
-            tuple((a[0], a[1], a[2].shape[1]) for a in p[3]) != signature for p in parts
+            tuple((a[0], a[1], a[2].shape[1], a[4]) for a in p[3]) != signature for p in parts
         ):
             raise ValueError("MPI output field selections differ.")
         if self.h5 is None:
@@ -387,7 +387,7 @@ class CompositeTetTimeSeries:
         item(top, "Mesh/Topology", topology.shape, True)
         geo = ET.SubElement(grid, "Geometry", GeometryType="XYZ")
         item(geo, "Mesh/ReferenceGeometry", display_x.shape)
-        for index, (name, center, width) in enumerate(signature):
+        for index, (name, center, width, value_shape) in enumerate(signature):
             values = np.concatenate([p[3][index][2] for p in parts])
             if center == "Node":
                 values = values[permutation]
@@ -396,6 +396,8 @@ class CompositeTetTimeSeries:
                     values = np.vstack((values, values[cells[:, 4:10]].mean(axis=1)))
             else:
                 values = np.repeat(values, 12, axis=0)
+            from ._xdmf_arrays import visualization_values
+            values = visualization_values(values, value_shape)
             path = f"{frame}/{center}/{name}"
             dset = self.h5.create_dataset(path, data=values, compression="gzip")
             dset.attrs["processing"] = json.dumps(parts[0][3][index][3], sort_keys=True)
@@ -404,9 +406,8 @@ class CompositeTetTimeSeries:
                 "Attribute",
                 Name=name,
                 Center=center,
-                AttributeType={1: "Scalar", 3: "Vector", 9: "Tensor"}.get(
-                    width, "Matrix"
-                ),
+                AttributeType=("Matrix" if values.ndim >= 3 else
+                               {1: "Scalar", 2: "Vector", 3: "Vector", 9: "Tensor"}.get(width, "Matrix")),
             )
             item(attr, path, values.shape)
         self.h5.flush()

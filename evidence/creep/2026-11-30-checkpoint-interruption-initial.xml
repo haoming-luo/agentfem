@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="4" time="1.633" timestamp="2026-11-30T00:04:31.349252+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_creep_prescribed_trial" name="test_checkpoint_interruption_preserves_live_state[RuntimeError-False]" time="0.608" /><testcase classname="tests.test_creep_prescribed_trial" name="test_checkpoint_interruption_preserves_live_state[RuntimeError-True]" time="0.419" /><testcase classname="tests.test_creep_prescribed_trial" name="test_checkpoint_interruption_preserves_live_state[KeyboardInterrupt-False]" time="0.193"><failure message="AssertionError: assert 1.5 == 0.5&#10; +  where 1.5 = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...lastic_backward_euler_dissipation=0.0030722529728222166, initial_elastic_strain_energy=0.0)], next_increment_size=None).accepted_time">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x10649e590&gt;
+tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-605/test_checkpoint_interruption_p2')
+portable = False, failure = &lt;class 'KeyboardInterrupt'&gt;
+
+    @pytest.mark.parametrize('portable', [False, True])
+    @pytest.mark.parametrize('failure', [RuntimeError, KeyboardInterrupt])
+    def test_checkpoint_interruption_preserves_live_state(monkeypatch, tmp_path, portable, failure):
+        source = make_step('joint')
+        source.solve(until=1.5)
+        checkpoint = source.save_checkpoint(tmp_path / 'later.npz', portable=portable)
+        receiving = make_step('joint')
+        receiving.solve(until=.5)
+        before_u = receiving.solution.x.array.copy()
+        before_state = receiving.state.snapshot()
+        before_energy = list(receiving.energy_history)
+        before_work = {key: value.copy() for key, value in receiving.state.plastic_energy_increments.items()}
+        original = receiving._load_checkpoint_payload
+    
+        def interrupt(*args, **kwargs):
+            original(*args, **kwargs)
+            raise failure('checkpoint restoration interrupted')
+    
+        monkeypatch.setattr(receiving, '_load_checkpoint_payload', interrupt)
+        with pytest.raises(failure, match='checkpoint restoration interrupted'):
+            receiving.load_checkpoint(checkpoint)
+&gt;       assert receiving.accepted_time == .5
+E       AssertionError: assert 1.5 == 0.5
+E        +  where 1.5 = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...lastic_backward_euler_dissipation=0.0030722529728222166, initial_elastic_strain_energy=0.0)], next_increment_size=None).accepted_time
+
+tests/test_creep_prescribed_trial.py:232: AssertionError</failure></testcase><testcase classname="tests.test_creep_prescribed_trial" name="test_checkpoint_interruption_preserves_live_state[KeyboardInterrupt-True]" time="0.191"><failure message="AssertionError: assert 1.5 == 0.5&#10; +  where 1.5 = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...lastic_backward_euler_dissipation=0.0030722529728222166, initial_elastic_strain_energy=0.0)], next_increment_size=None).accepted_time">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x10643d850&gt;
+tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-605/test_checkpoint_interruption_p3')
+portable = True, failure = &lt;class 'KeyboardInterrupt'&gt;
+
+    @pytest.mark.parametrize('portable', [False, True])
+    @pytest.mark.parametrize('failure', [RuntimeError, KeyboardInterrupt])
+    def test_checkpoint_interruption_preserves_live_state(monkeypatch, tmp_path, portable, failure):
+        source = make_step('joint')
+        source.solve(until=1.5)
+        checkpoint = source.save_checkpoint(tmp_path / 'later.npz', portable=portable)
+        receiving = make_step('joint')
+        receiving.solve(until=.5)
+        before_u = receiving.solution.x.array.copy()
+        before_state = receiving.state.snapshot()
+        before_energy = list(receiving.energy_history)
+        before_work = {key: value.copy() for key, value in receiving.state.plastic_energy_increments.items()}
+        original = receiving._load_checkpoint_payload
+    
+        def interrupt(*args, **kwargs):
+            original(*args, **kwargs)
+            raise failure('checkpoint restoration interrupted')
+    
+        monkeypatch.setattr(receiving, '_load_checkpoint_payload', interrupt)
+        with pytest.raises(failure, match='checkpoint restoration interrupted'):
+            receiving.load_checkpoint(checkpoint)
+&gt;       assert receiving.accepted_time == .5
+E       AssertionError: assert 1.5 == 0.5
+E        +  where 1.5 = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...lastic_backward_euler_dissipation=0.0030722529728222166, initial_elastic_strain_energy=0.0)], next_increment_size=None).accepted_time
+
+tests/test_creep_prescribed_trial.py:232: AssertionError</failure></testcase></testsuite></testsuites>

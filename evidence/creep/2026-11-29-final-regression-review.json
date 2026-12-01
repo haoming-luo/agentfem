@@ -1,0 +1,45 @@
+{
+  "scope": "0.5.1 high-temperature development acceptance; not a release",
+  "source_parent": "5ec8665f",
+  "installed_wheel_sha256": "e97473ff5d213dbdf08d8f803cfe7b99b92dd2ba058365b6208530f1bd2f94b0",
+  "runtime_identity_record": "2026-11-29-passive-publication-acceptance.json",
+  "complete_serial_run": {
+    "record": "2026-11-29-complete-serial-before-golden-compatibility.xml",
+    "passed": 7689, "failed": 1, "skipped": 263,
+    "seconds": 1350.79, "exit_code": 1,
+    "skipped_categories": {"mpi_requirements": 214, "native_extensions": 19, "other_scoped_or_optional": 30},
+    "failure": "Existing multi-void Golden identity predates the native MPC assembly field added by e000b70f; all other checks completed",
+    "correction": "Expand the known legacy native default in a copy for comparison; retain original Golden card, fingerprint, values and tolerances",
+    "runtime_code_changed_after_this_run": false
+  },
+  "golden_correction": {
+    "record": "2026-11-29-golden-compatibility.xml",
+    "required_environment": {"AGENTFEM_REQUIRE_MULTI_VOID_RVE_GOLDEN": "1"},
+    "passed": 11, "skipped": 3, "seconds": 1.26, "exit_code": 0,
+    "checks": ["Original numerical Golden gates", "Original record unchanged", "Nondefault assembly still differs", "Changed numerical tolerance still differs"]
+  },
+  "expanded_installed_run": {
+    "record": "2026-11-29-installed-expanded-missing-fixtures.xml",
+    "test_modules": 29, "passed": 592, "failed": 6, "skipped": 10,
+    "seconds": 359.66, "exit_code": 1,
+    "failure_classification": "All six are FileNotFoundError in the manually assembled test harness: missing examples/history_material and examples/small_strain_relaxation, before case execution",
+    "correction": "Copy the two public projects and shared test material into an isolated tests/examples layout; do not edit package code or assertions",
+    "additional_harness_collection_failure": "2026-11-29-installed-fixture-collection-failure.xml",
+    "module_recheck": {"record": "2026-11-29-installed-project-fixtures.xml", "passed": 56, "skipped": 1, "seconds": 6.41, "exit_code": 0},
+    "test_copy_review": "AST-identical to source at run launch; one copy lacked later license comments. Subsequent restrained-heating extension checked separately below."
+  },
+  "restrained_heating": {
+    "protocol": "docs/internal/transient_heat_creep_protocol_20261129.md",
+    "source_record": "2026-11-29-restrained-heating-source.xml",
+    "installed_record": "2026-11-29-restrained-heating-installed.xml",
+    "installed_passed": 4, "installed_seconds": 44.92, "exit_code": 0,
+    "independent_final_axial_stress_MPa": -79.58029729990679,
+    "maximum_history_errors_normalized_by_100_MPa": [0.007318883406072416, 0.0036917032987413734, 0.0018541139055795952],
+    "increments": [32, 64, 128],
+    "final_creep_error_normalized_by_thermal_strain": 0.0018541139056193383,
+    "frozen_final_gate": 0.01,
+    "accepted": true,
+    "scope": "One-way solved uniform heating, thermal restraint and Norton creep; independent scalar ODE, no material calibration"
+  },
+  "reporting_rule": "Overlapping test counts are not added. Complete failed runs remain retained alongside targeted successful corrections; no second clean complete run is claimed."
+}

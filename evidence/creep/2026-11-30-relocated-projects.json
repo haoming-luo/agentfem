@@ -1,0 +1,50 @@
+[
+  {
+    "project": "/Users/luo/Documents/Codex/2026-07-29/zh/outputs/agentfem-051-closure-20261130/final-projects/norton_constant_load",
+    "command": [
+      "/private/tmp/agentfem-051-lifecycle-a4j0vZ/final-env/bin/agentfem",
+      "verify",
+      "outputs/001-installed",
+      "--json"
+    ],
+    "returncode": 0,
+    "stdout": "{\n  \"issues\": [],\n  \"path\": \"/Users/luo/Documents/Codex/2026-07-29/zh/outputs/agentfem-051-closure-20261130/final-projects/norton_constant_load/outputs/001-installed/result.json\",\n  \"schema\": \"agentfem.provenance-verification\",\n  \"schema_version\": \"0.1.0\",\n  \"seal_id\": \"sha256:8514b69a48bdf359684931aeda02e7ea0ef4eef7041c7a28be1cde4fee5d66be\",\n  \"status\": \"verified\",\n  \"verified\": true\n}\n",
+    "stderr": ""
+  },
+  {
+    "project": "/Users/luo/Documents/Codex/2026-07-29/zh/outputs/agentfem-051-closure-20261130/final-projects/reversible_creep_heat",
+    "command": [
+      "/private/tmp/agentfem-051-lifecycle-a4j0vZ/final-env/bin/agentfem",
+      "verify",
+      "outputs/001-installed",
+      "--json"
+    ],
+    "returncode": 0,
+    "stdout": "{\n  \"issues\": [],\n  \"path\": \"/Users/luo/Documents/Codex/2026-07-29/zh/outputs/agentfem-051-closure-20261130/final-projects/reversible_creep_heat/outputs/001-installed/result.json\",\n  \"schema\": \"agentfem.provenance-verification\",\n  \"schema_version\": \"0.1.0\",\n  \"seal_id\": \"sha256:b6833f47aa4da5c12200e7b60bba07f4f7f082e893cea0534db7511ca360dcc8\",\n  \"status\": \"verified\",\n  \"verified\": true\n}\n",
+    "stderr": ""
+  },
+  {
+    "project": "/Users/luo/Documents/Codex/2026-07-29/zh/outputs/agentfem-051-closure-20261130/final-projects/tabulated_j2",
+    "command": [
+      "/private/tmp/agentfem-051-lifecycle-a4j0vZ/final-env/bin/agentfem",
+      "verify",
+      "outputs/001-installed",
+      "--json"
+    ],
+    "returncode": 0,
+    "stdout": "{\n  \"issues\": [],\n  \"path\": \"/Users/luo/Documents/Codex/2026-07-29/zh/outputs/agentfem-051-closure-20261130/final-projects/tabulated_j2/outputs/001-installed/result.json\",\n  \"schema\": \"agentfem.provenance-verification\",\n  \"schema_version\": \"0.1.0\",\n  \"seal_id\": \"sha256:c97809b3803bac61172c4d8d56c3fe69e2d54b9498ea31172e984111db6e366f\",\n  \"status\": \"verified\",\n  \"verified\": true\n}\n",
+    "stderr": ""
+  },
+  {
+    "project": "/Users/luo/Documents/Codex/2026-07-29/zh/outputs/agentfem-051-closure-20261130/final-projects/thermal_creep_life",
+    "command": [
+      "/private/tmp/agentfem-051-lifecycle-a4j0vZ/final-env/bin/agentfem",
+      "verify",
+      "outputs/001-installed",
+      "--json"
+    ],
+    "returncode": 0,
+    "stdout": "{\n  \"issues\": [],\n  \"path\": \"/Users/luo/Documents/Codex/2026-07-29/zh/outputs/agentfem-051-closure-20261130/final-projects/thermal_creep_life/outputs/001-installed/result.json\",\n  \"schema\": \"agentfem.provenance-verification\",\n  \"schema_version\": \"0.1.0\",\n  \"seal_id\": \"sha256:9d9954dbe3fcbe49901d8b7f7da13e95bd1c7229305e61aed13bb8a2a8db6ee5\",\n  \"status\": \"verified\",\n  \"verified\": true\n}\n",
+    "stderr": ""
+  }
+]

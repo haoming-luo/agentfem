@@ -1,0 +1,7 @@
+[project]
+name = "norton-constant-load"
+entrypoint = "case.py"
+schema_version = "0.2.0"
+
+[run]
+output_directory = "outputs"

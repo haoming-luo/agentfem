@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="2" time="23.435" timestamp="2026-11-30T00:00:50.950102+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_thermal_creep_cycles" name="test_heating_cooling_stress_and_life_refine" file="tests/test_thermal_creep_cycles.py" line="38" time="17.712"><properties><property name="temperature_stress_damage_errors_64_128_256" value="[[0.05069479926924373, 0.05338892246058261, 0.019486976396229982], [0.024945352363505435, 0.02711164055701957, 0.00823022681875818], [0.01237224914281569, 0.013637112121115038, 0.0037307271617859072]]" /><property name="independent_damage" value="0.0005556731995194243" /></properties><failure message="assert (0.01237224914281569 &lt; 0.01)">record_property = &lt;function record_property.&lt;locals&gt;.append_property at 0x117b162a0&gt;
+
+    def test_heating_cooling_stress_and_life_refine(record_property):
+        oracle = reference()
+        expected_damage, quadrature_error = quad(lambda t: abs(oracle.sol(t)[0])**3/1.e9,
+                                                 .25, 4., epsabs=1.e-12, epsrel=1.e-10,
+                                                 points=[1., 2., 3.])
+        assert quadrature_error &lt; 1.e-10
+        errors = []
+        for count in (64, 128, 256):
+            step = heated_step(count, restrained=True, cyclic=True,
+                               material_points=(results.material_point("a", cell=0),))
+            result = step.solve_result()
+            stress, temperature = result.histories["a.S"], result.histories["a.TEMP"]
+            np.testing.assert_array_equal(stress.abscissa, temperature.abscissa)
+            assert stress.abscissa_unit == "s" and temperature.unit == "K"
+            times = np.asarray(stress.abscissa)
+            actual = stress.values[:, 0, 0]
+            assert np.min(actual) &lt; 0. &lt; np.max(actual)
+            np.testing.assert_allclose(stress.values[:, 1:, 1:], 0., atol=1.e-6, rtol=0.)
+            errors.append([
+                float(np.max(abs(temperature.values-(400.+25.*(1.-np.cos(np.pi*times)))))/50.),
+                float(np.max(abs(actual-oracle.sol(times)[0]))/100.),
+                abs(damage(result).damage/expected_damage-1.),
+            ])
+        record_property("temperature_stress_damage_errors_64_128_256", errors)
+        record_property("independent_damage", expected_damage)
+        assert np.all(np.diff(np.asarray(errors), axis=0) &lt; 0.)
+&gt;       assert errors[-1][0] &lt; .01 and errors[-1][1] &lt; .01 and errors[-1][2] &lt; .05
+E       assert (0.01237224914281569 &lt; 0.01)
+
+tests/test_thermal_creep_cycles.py:65: AssertionError</failure></testcase><testcase classname="tests.test_thermal_creep_cycles" name="test_cycle_checkpoint_retains_cooling_and_reversal" file="tests/test_thermal_creep_cycles.py" line="67" time="5.298" /></testsuite></testsuites>

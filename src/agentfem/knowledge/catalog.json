@@ -530,6 +530,7 @@
         "agentfem.constitutive.isotropic_arrhenius_power_law",
         "agentfem.constitutive.isotropic_sinh",
         "agentfem.constitutive.J2LinearIsotropicHardening",
+        "agentfem.constitutive.J2TabulatedIsotropicHardening",
         "agentfem.constitutive.ChabocheCombinedHardening",
         "agentfem.studies.creep_solid",
         "agentfem.models.Model.step"
@@ -746,6 +747,8 @@
       "kind": "material",
       "public_api": [
         "agentfem.constitutive.J2LinearIsotropicHardening",
+        "agentfem.constitutive.J2TabulatedIsotropicHardening",
+        "agentfem.constitutive.TabulatedIsotropicHardening",
         "agentfem.constitutive.J2QuadratureState",
         "agentfem.constitutive.QuadratureTransaction",
         "agentfem.models.Model.step"

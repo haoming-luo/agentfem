@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="9.087" timestamp="2026-11-29T10:46:19.726467+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_transient_heat_to_creep" name="test_restrained_heating_to_combined_life_refines" file="tests/test_transient_heat_to_creep.py" line="136" time="2.271"><failure message="ValueError: History 'a.S' must declare unit 'MPa'; no implicit conversion.">tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-556/test_restrained_heating_to_com0')
+record_property = &lt;function record_property.&lt;locals&gt;.append_property at 0x1152c7ba0&gt;
+
+    def test_restrained_heating_to_combined_life_refines(tmp_path, record_property):
+        def rhs(t, stress):
+            rate = 1.e-4*np.exp(40000./8.31446261815324*(1./400.-1./(400.+25.*t)))
+            return -200000.*(1.e-5*25.+rate*(stress/100.)**3)
+    
+        reference = solve_ivp(rhs, (0., 2.), [0.], method="DOP853", dense_output=True,
+                              rtol=1.e-11, atol=1.e-12)
+        assert reference.success
+        amplitude = abs(reference.sol(2.)[0]-reference.sol(.25)[0])/2.
+        exact_fatigue = (amplitude/1000.)**2  # one half-cycle, N=.5*(a/1000)^-2
+        exact_creep, error = quad(lambda t: abs(reference.sol(t)[0])**3/1.e9,
+                                  .25, 2., epsabs=1.e-13, epsrel=1.e-11)
+        assert error &lt; 1.e-12
+        errors = []
+        for count in (32, 64, 128):
+            step = heated_step(count, restrained=True,
+                               material_points=(results.material_point("a", cell=0),))
+            result = step.solve_result()
+&gt;           combined = combined_recorded_life(result)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_transient_heat_to_creep.py:155: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_transient_heat_to_creep.py:21: in combined_recorded_life
+    creep = assessments.creep_damage_from_result(
+src/agentfem/_creep_damage_history.py:216: in creep_damage_from_result
+    sx, sy = _scalar_history(stress, unit=stress_unit, time_unit=time_unit)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+history = HistoryResult(name='a.S', abscissa=array([0.0625, 0.125 , 0.1875, 0.25  , 0.3125, 0.375 , 0.4375, 0.5   ,
+       0.562...sa_name='time', abscissa_unit='s', description='Cauchy stress; Cartesian tensor; original cell 0, quadrature point 0.')
+unit = 'MPa', time_unit = 's'
+
+    def _scalar_history(history, *, unit, time_unit):
+        if history.abscissa_name != "time" or history.abscissa_unit != time_unit:
+            raise ValueError(f"History {history.name!r} must use physical time in {time_unit!r}.")
+        if history.unit != unit:
+&gt;           raise ValueError(f"History {history.name!r} must declare unit {unit!r}; no implicit conversion.")
+E           ValueError: History 'a.S' must declare unit 'MPa'; no implicit conversion.
+
+src/agentfem/_creep_damage_history.py:146: ValueError</failure></testcase><testcase classname="tests.test_transient_heat_to_creep" name="test_solved_temperature_history_creep_restart" file="tests/test_transient_heat_to_creep.py" line="168" time="6.129"><failure message="ValueError: History 'a.S' must declare unit 'MPa'; no implicit conversion.">tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-556/test_solved_temperature_histor0')
+
+    def test_solved_temperature_history_creep_restart(tmp_path):
+        points = (results.material_point("a", cell=0),)
+        full = heated_step(64, material_points=points)
+        full_result = full.solve_result()
+        partial = heated_step(64, material_points=points)
+        partial.solve(until=1.)
+        checkpoint = partial.save_checkpoint(tmp_path / "heated-ramp.npz")
+        resumed = heated_step(64, material_points=points)
+        resumed.load_checkpoint(checkpoint)
+        resumed_result = resumed.solve_result()
+        np.testing.assert_allclose(resumed.solution.x.array, full.solution.x.array, atol=1.e-11, rtol=0.)
+        np.testing.assert_allclose(resumed.state.creep_strain.values, full.state.creep_strain.values,
+                                   atol=1.e-12, rtol=0.)
+        for channel in ("S", "E", "CE", "CEEQ", "TEMP"):
+            expected = full_result.histories[f"a.{channel}"]
+            actual = resumed_result.histories[f"a.{channel}"]
+            np.testing.assert_array_equal(actual.abscissa, expected.abscissa)
+            np.testing.assert_allclose(actual.values, expected.values, atol=1.e-9, rtol=1.e-11)
+            assert actual.unit == expected.unit
+&gt;       full_life = combined_recorded_life(full_result)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_transient_heat_to_creep.py:188: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_transient_heat_to_creep.py:21: in combined_recorded_life
+    creep = assessments.creep_damage_from_result(
+src/agentfem/_creep_damage_history.py:216: in creep_damage_from_result
+    sx, sy = _scalar_history(stress, unit=stress_unit, time_unit=time_unit)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+history = HistoryResult(name='a.S', abscissa=array([0.03125, 0.0625 , 0.09375, 0.125  , 0.15625, 0.1875 , 0.21875,
+       0.25  ...sa_name='time', abscissa_unit='s', description='Cauchy stress; Cartesian tensor; original cell 0, quadrature point 0.')
+unit = 'MPa', time_unit = 's'
+
+    def _scalar_history(history, *, unit, time_unit):
+        if history.abscissa_name != "time" or history.abscissa_unit != time_unit:
+            raise ValueError(f"History {history.name!r} must use physical time in {time_unit!r}.")
+        if history.unit != unit:
+&gt;           raise ValueError(f"History {history.name!r} must declare unit {unit!r}; no implicit conversion.")
+E           ValueError: History 'a.S' must declare unit 'MPa'; no implicit conversion.
+
+src/agentfem/_creep_damage_history.py:146: ValueError</failure></testcase></testsuite></testsuites>

@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="8" skipped="0" tests="16" time="1.982" timestamp="2026-11-29T10:05:26.914344+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_life_workflow_external_references" name="test_comsol_published_rainflow_and_binned_usage" file="tests/test_life_workflow_external_references.py" line="18" time="0.001"><failure message="assert [(10.0, 30.0,....0, 0.5), ...] == [(15.0, -5.0,....0, 0.5), ...]&#10;  &#10;  At index 0 diff: (10.0, 30.0, 0.5) != (15.0, -5.0, 0.5)&#10;  Use -v to get more diff">record_property = &lt;function record_property.&lt;locals&gt;.append_property at 0x12814b4c0&gt;
+
+    def test_comsol_published_rainflow_and_binned_usage(record_property):
+        history = 10.*np.array([-2., 1., -3., 5., -1., 3., -4., 4., 2.])
+        cycles = rainflow_cycles(history)
+        # Table 3 resolves Table 2's inconsistent last amplitude (printed as 1).
+        expected = [(20., -10., .5), (15., -5., .5), (40., 0., .5),
+                    (45., 5., .5), (40., 10., .5), (30., 10., .5), (20., 10., 1.)]
+&gt;       assert sorted((c.stress_amplitude, c.mean_stress, c.count) for c in cycles) == sorted(expected)
+E       assert [(10.0, 30.0,....0, 0.5), ...] == [(15.0, -5.0,....0, 0.5), ...]
+E         
+E         At index 0 diff: (10.0, 30.0, 0.5) != (15.0, -5.0, 0.5)
+E         Use -v to get more diff
+
+tests/test_life_workflow_external_references.py:25: AssertionError</failure></testcase><testcase classname="tests.test_life_workflow_external_references" name="test_historical_bilinear_diagram_matches_independent_branches[0.0]" file="tests/test_life_workflow_external_references.py" line="58" time="0.000" /><testcase classname="tests.test_life_workflow_external_references" name="test_historical_bilinear_diagram_matches_independent_branches[0.025]" file="tests/test_life_workflow_external_references.py" line="58" time="0.000" /><testcase classname="tests.test_life_workflow_external_references" name="test_historical_bilinear_diagram_matches_independent_branches[0.1]" file="tests/test_life_workflow_external_references.py" line="58" time="0.000" /><testcase classname="tests.test_life_workflow_external_references" name="test_historical_bilinear_diagram_matches_independent_branches[0.2]" file="tests/test_life_workflow_external_references.py" line="58" time="0.000" /><testcase classname="tests.test_life_workflow_external_references" name="test_historical_bilinear_diagram_matches_independent_branches[0.55]" file="tests/test_life_workflow_external_references.py" line="58" time="0.000" /><testcase classname="tests.test_life_workflow_external_references" name="test_historical_bilinear_diagram_matches_independent_branches[1.0]" file="tests/test_life_workflow_external_references.py" line="58" time="0.000" /><testcase classname="tests.test_life_workflow_external_references" name="test_historical_diagram_rejects_exhausted_creep_axis[1.00001]" file="tests/test_life_workflow_external_references.py" line="72" time="0.000" /><testcase classname="tests.test_life_workflow_external_references" name="test_historical_diagram_rejects_exhausted_creep_axis[2.0]" file="tests/test_life_workflow_external_references.py" line="72" time="0.000" /><testcase classname="tests.test_life_workflow_external_references" name="test_resolved_relaxation_to_combined_damage_and_archive[1.0-MPa]" file="tests/test_life_workflow_external_references.py" line="81" time="0.237"><failure message="assert (1.7812500000000467e-06 / 0.001218) &lt; 0.001">tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-551/test_resolved_relaxation_to_co0')
+record_property = &lt;function record_property.&lt;locals&gt;.append_property at 0x12818e8e0&gt;
+stress_scale = 1.0, unit = 'MPa'
+
+    @pytest.mark.parametrize("stress_scale,unit", [(1., "MPa"), (1.e6, "Pa")])
+    def test_resolved_relaxation_to_combined_damage_and_archive(tmp_path, record_property, stress_scale, unit):
+        result = results.SimulationResult("independent relaxation fixture")
+        times = np.array([0., 1., 3.])
+        stress = stress_scale*(100.-20.*times)
+        result.add_history("stress", times, stress, unit=unit, abscissa_unit="s")
+        result.add_history("temperature", times, [800.]*3, unit="K", abscissa_unit="s")
+        path = result.write_manifest(tmp_path/"result.json", include_histories=True, history_storage="npz")
+        assert provenance.verify_manifest(path).verified
+        restored = results.SimulationResult(result.name)
+        for h in results.read_histories(path):
+            restored.add_history(h.name, h.abscissa, h.values, unit=h.unit, abscissa_unit=h.abscissa_unit)
+        # An independent closed full cycle: N=.5*(50/1000)^(-2)=200.
+        from agentfem.constitutive.fatigue import assess_history
+        fatigue = assess_history([-50., 50., -50.], BasquinCurve(1000., -.5), source="synthetic zero-mean cycle, MPa")
+        assert fatigue.damage == pytest.approx(1./200., rel=1.e-12)
+        exact_dc = (100.**4-40.**4)/(80.*1.e9)
+        exact_margin = 1.-9.*exact_dc-1./200.
+        errors, margins = [], []
+        for subdivisions in (1, 2, 4, 8):
+            creep = assessments.creep_damage_from_result(
+                restored, stress_history="stress", temperature_history="temperature",
+                dwells=(assessments.DwellInterval(0., 3.),),
+                rupture_time=lambda s, t: 1.e9/(s/stress_scale)**3,
+                rupture_source="synthetic tR=1e9/(sigma/MPa)^3 seconds at 800 K",
+                stress_unit=unit, time_unit="s", stress_measure="signed axial",
+                quadrature_subdivisions=subdivisions, maximum_source_interval=2.)
+            errors.append(abs(creep.damage-exact_dc))
+            combined = assessments.creep_fatigue(fatigue=fatigue, creep=creep, interaction=diagram())
+            margins.append(abs(combined.margin-exact_margin))
+            assert creep.maximum_stress_sample_interval == 2.
+            assert combined.acceptable
+        np.testing.assert_allclose(np.array(errors[:-1])/errors[1:], 4., rtol=1.e-8)
+&gt;       assert errors[-1]/exact_dc &lt; .001
+E       assert (1.7812500000000467e-06 / 0.001218) &lt; 0.001
+
+tests/test_life_workflow_external_references.py:115: AssertionError</failure></testcase><testcase classname="tests.test_life_workflow_external_references" name="test_resolved_relaxation_to_combined_damage_and_archive[1000000.0-Pa]" file="tests/test_life_workflow_external_references.py" line="81" time="0.086"><failure message="assert (1.7812500000000467e-06 / 0.001218) &lt; 0.001">tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-551/test_resolved_relaxation_to_co1')
+record_property = &lt;function record_property.&lt;locals&gt;.append_property at 0x12818ec00&gt;
+stress_scale = 1000000.0, unit = 'Pa'
+
+    @pytest.mark.parametrize("stress_scale,unit", [(1., "MPa"), (1.e6, "Pa")])
+    def test_resolved_relaxation_to_combined_damage_and_archive(tmp_path, record_property, stress_scale, unit):
+        result = results.SimulationResult("independent relaxation fixture")
+        times = np.array([0., 1., 3.])
+        stress = stress_scale*(100.-20.*times)
+        result.add_history("stress", times, stress, unit=unit, abscissa_unit="s")
+        result.add_history("temperature", times, [800.]*3, unit="K", abscissa_unit="s")
+        path = result.write_manifest(tmp_path/"result.json", include_histories=True, history_storage="npz")
+        assert provenance.verify_manifest(path).verified
+        restored = results.SimulationResult(result.name)
+        for h in results.read_histories(path):
+            restored.add_history(h.name, h.abscissa, h.values, unit=h.unit, abscissa_unit=h.abscissa_unit)
+        # An independent closed full cycle: N=.5*(50/1000)^(-2)=200.
+        from agentfem.constitutive.fatigue import assess_history
+        fatigue = assess_history([-50., 50., -50.], BasquinCurve(1000., -.5), source="synthetic zero-mean cycle, MPa")
+        assert fatigue.damage == pytest.approx(1./200., rel=1.e-12)
+        exact_dc = (100.**4-40.**4)/(80.*1.e9)
+        exact_margin = 1.-9.*exact_dc-1./200.
+        errors, margins = [], []
+        for subdivisions in (1, 2, 4, 8):
+            creep = assessments.creep_damage_from_result(
+                restored, stress_history="stress", temperature_history="temperature",
+                dwells=(assessments.DwellInterval(0., 3.),),
+                rupture_time=lambda s, t: 1.e9/(s/stress_scale)**3,
+                rupture_source="synthetic tR=1e9/(sigma/MPa)^3 seconds at 800 K",
+                stress_unit=unit, time_unit="s", stress_measure="signed axial",
+                quadrature_subdivisions=subdivisions, maximum_source_interval=2.)
+            errors.append(abs(creep.damage-exact_dc))
+            combined = assessments.creep_fatigue(fatigue=fatigue, creep=creep, interaction=diagram())
+            margins.append(abs(combined.margin-exact_margin))
+            assert creep.maximum_stress_sample_interval == 2.
+            assert combined.acceptable
+        np.testing.assert_allclose(np.array(errors[:-1])/errors[1:], 4., rtol=1.e-8)
+&gt;       assert errors[-1]/exact_dc &lt; .001
+E       assert (1.7812500000000467e-06 / 0.001218) &lt; 0.001
+
+tests/test_life_workflow_external_references.py:115: AssertionError</failure></testcase><testcase classname="tests.test_life_workflow_external_references" name="test_invalid_user_fatigue_life_is_rejected[0.0]" file="tests/test_life_workflow_external_references.py" line="124" time="0.000"><failure message="ZeroDivisionError: float division by zero">life = 0.0
+
+    @pytest.mark.parametrize("life", [0., -1., float("nan"), -float("inf")])
+    def test_invalid_user_fatigue_life_is_rejected(life):
+        class InvalidCurve:
+            def cycles_to_failure(self, amplitude):
+                return life
+        with pytest.raises(ValueError, match="life"):
+&gt;           miner_damage([FatigueBlock(1., 1.)], InvalidCurve())
+
+tests/test_life_workflow_external_references.py:131: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+blocks = [FatigueBlock(stress_amplitude=1.0, cycles=1.0, label='')]
+curve = &lt;test_life_workflow_external_references.test_invalid_user_fatigue_life_is_rejected.&lt;locals&gt;.InvalidCurve object at 0x1282887d0&gt;
+
+    def miner_damage(blocks: Iterable[FatigueBlock], curve) -&gt; float:
+        """Return Palmgren-Miner cumulative damage ``sum(n_i / N_i)``."""
+    
+        damage = 0.0
+        for block in blocks:
+            life = float(curve.cycles_to_failure(block.stress_amplitude))
+            if np.isinf(life):
+                continue
+&gt;           damage += block.cycles / life
+                      ^^^^^^^^^^^^^^^^^^^
+E           ZeroDivisionError: float division by zero
+
+src/agentfem/constitutive/fatigue.py:224: ZeroDivisionError</failure></testcase><testcase classname="tests.test_life_workflow_external_references" name="test_invalid_user_fatigue_life_is_rejected[-1.0]" file="tests/test_life_workflow_external_references.py" line="124" time="0.000"><failure message="Failed: DID NOT RAISE ValueError">life = -1.0
+
+    @pytest.mark.parametrize("life", [0., -1., float("nan"), -float("inf")])
+    def test_invalid_user_fatigue_life_is_rejected(life):
+        class InvalidCurve:
+            def cycles_to_failure(self, amplitude):
+                return life
+&gt;       with pytest.raises(ValueError, match="life"):
+E       Failed: DID NOT RAISE ValueError
+
+tests/test_life_workflow_external_references.py:130: Failed</failure></testcase><testcase classname="tests.test_life_workflow_external_references" name="test_invalid_user_fatigue_life_is_rejected[nan]" file="tests/test_life_workflow_external_references.py" line="124" time="0.000"><failure message="Failed: DID NOT RAISE ValueError">life = nan
+
+    @pytest.mark.parametrize("life", [0., -1., float("nan"), -float("inf")])
+    def test_invalid_user_fatigue_life_is_rejected(life):
+        class InvalidCurve:
+            def cycles_to_failure(self, amplitude):
+                return life
+&gt;       with pytest.raises(ValueError, match="life"):
+E       Failed: DID NOT RAISE ValueError
+
+tests/test_life_workflow_external_references.py:130: Failed</failure></testcase><testcase classname="tests.test_life_workflow_external_references" name="test_invalid_user_fatigue_life_is_rejected[-inf]" file="tests/test_life_workflow_external_references.py" line="124" time="0.000"><failure message="Failed: DID NOT RAISE ValueError">life = -inf
+
+    @pytest.mark.parametrize("life", [0., -1., float("nan"), -float("inf")])
+    def test_invalid_user_fatigue_life_is_rejected(life):
+        class InvalidCurve:
+            def cycles_to_failure(self, amplitude):
+                return life
+&gt;       with pytest.raises(ValueError, match="life"):
+E       Failed: DID NOT RAISE ValueError
+
+tests/test_life_workflow_external_references.py:130: Failed</failure></testcase><testcase classname="tests.test_life_workflow_external_references" name="test_explicit_endurance_and_unrepresentable_damage" file="tests/test_life_workflow_external_references.py" line="133" time="0.000"><failure message="Failed: DID NOT RAISE ValueError">def test_explicit_endurance_and_unrepresentable_damage():
+        class Curve:
+            def cycles_to_failure(self, amplitude):
+                return float("inf") if amplitude == 1. else 1.e-300
+        assert miner_damage([FatigueBlock(1., 1.)], Curve()) == 0.
+&gt;       with pytest.raises(ValueError, match="damage"):
+E       Failed: DID NOT RAISE ValueError
+
+tests/test_life_workflow_external_references.py:139: Failed</failure></testcase></testsuite></testsuites>

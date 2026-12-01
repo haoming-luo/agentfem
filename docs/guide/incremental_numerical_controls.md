@@ -237,6 +237,22 @@ interruption. A supplied KSP remains
 caller-owned in `solve_matrix_system`; a one-shot KSP is always released by
 that helper, including exceptions during setup or solve.
 
+The implicit creep route also retains its matrix allocation and KSP during
+one public solve. Every correction zeros and reassembles the current tangent;
+accepted line-search residuals are handed directly to the existing Newton
+loop rather than recalculated. Both optimizations are automatic. They do not
+change physical time, the material update or convergence tolerances. Resources
+are released on return or interruption and rebuilt for a later continuation.
+Changing linear solver options recreates the context; it is not a request to
+reuse old numerical factors.
+
+Iterative absolute tolerances apply to the selected KSP residual norm, which
+may be preconditioned. They are not automatically in the same scale as the
+outer mechanical force residual. Check linear and nonlinear convergence
+together; an absolute linear cutoff copied from another unit system can stop
+too early even when its number looks small.
+See [PETSc's norm definitions](https://petsc.org/release/manualpages/KSP/KSPSetNormType/).
+
 For an implicit problem, a direct factorization package can be selected without
 changing the model or implementing a new solver:
 

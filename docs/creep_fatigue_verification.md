@@ -1,6 +1,128 @@
 # Creep, fatigue and interaction verification
 
+For the current source inventory, existing-test map and report checklist, use
+the [high-temperature evidence guide](reference/high_temperature_evidence.md).
+The [0.5.1 plan](release_051_verification_plan.md) records the development order;
+historical numerical results below keep their original scope.
+
+## Current thermal-history verification
+
+The ordinary `examples/thermal_creep_life` project now connects solved heat,
+global creep and same-point fatigue/creep assessment to readable standard
+results. Separate heating–cooling tests verify two temperature cycles,
+reversing thermal stress, time refinement and checkpoint continuation against
+an independent ODE and damage integral.
+
+![Thermal-cycle convergence from retained test evidence](assets/thermal_cycle_verification.png)
+
+At 512 time windows, maximum temperature/stress errors are 0.6161%/0.6837%
+(1% gates); synthetic creep-damage error is 0.1769% (5% gate).
+The [frozen protocol](internal/thermal_cycle_protocol_20261129.md) retains the
+coarser failed gate and exact comparison definitions. This is one-way thermal
+coupling and numerical life verification, not P92 fitting or heat-generation
+feedback. The figure is generated directly from the retained passing JUnit:
+
+```sh
+python tools/plot_high_temperature_acceptance.py --study thermal-cycles --output docs/assets/thermal_cycle_verification.png
+```
+
 ## Evidence levels
+
+### Delayed creep activation
+
+The small-strain creep factories accept `activation_time=...` in the model's
+physical time unit. The default is zero. Elasticity, plasticity and thermal
+expansion remain active before that time; only new creep accumulation is held
+at zero. Existing creep history is retained.
+
+For example, `constitutive.isotropic_power_law(..., activation_time=2.0)`
+begins accumulating creep after physical time 2.0. A time-hardening rate still
+uses absolute physical time, not time since activation. The same option is
+available for Arrhenius power-law and sinh materials and their joint plasticity
+composition. Activation is part of the checkpoint material identity.
+
+A backward-Euler increment crossing activation uses its active duration with
+endpoint stress and temperature. Put an increment boundary at activation for
+load-switch comparisons; continue to check time refinement. This option does
+not automatically reproduce a commercial model's other constitutive choices.
+See the [activation checks](internal/creep_activation_protocol_20261130.md).
+
+### Tabulated isotropic plastic hardening
+
+Use yield stress versus equivalent **plastic** strain; do not pass a total
+stress–strain curve as the table. The first strain is zero and yield stress
+must be nondecreasing. For example, in an MPa-based consistent unit system:
+
+```python
+table = constitutive.TabulatedIsotropicHardening(
+    (0.0, 0.002, 0.01), (200.0, 240.0, 280.0),
+)
+plastic = constitutive.J2TabulatedIsotropicHardening(
+    young=210_000.0, poisson=0.3, isotropic_hardening=table,
+)
+```
+
+Pass this material to the existing `model.material(...)` / `model.step(...)`
+workflow, or as `plastic=plastic` in `CreepPlasticityMaterial`. The table owns
+its extrapolation rule; its default is a constant tail. The small-strain J2
+state, solver, recovery and energy ledger are shared with linear hardening.
+`examples/tabulated_j2` is a complete SI project with an independent uniaxial
+reference. See the [frozen checks](internal/tabulated_j2_protocol_20261130.md).
+
+### Dissipation heating to life histories
+
+The bounded creep heat-feedback route also feeds the existing same-point life
+assessment: accepted stress and solved temperature remain co-located across
+restart and history archive/read-back. An insulated-cube reference checks the
+damage integral independently at three time resolutions, reaching 0.002312%
+error against a 1% gate. See the [workflow protocol](internal/heat_feedback_life_protocol_20261130.md)
+and [heat-feedback scope](internal/creep_heat_feedback_protocol_20261129.md).
+This synthetic rupture curve verifies integration, not alloy service life.
+
+### Two-way temperature and reversible thermal work
+
+`examples/reversible_creep_heat` is an ordinary project: temperature changes
+the creep response, while creep dissipation and reversible thermal work feed
+the heat equation. Run it with `agentfem check` and `agentfem run`; no project
+solver or custom output adapter is needed.
+
+The current route uses homogeneous small-strain power-law creep in serial 3D,
+constant thermal properties and SI/kelvin units. For nonzero thermal expansion,
+declare `coupling_options={"heat_capacity_basis": "constant_stress"}` and set
+the physical `heat_fraction`. Dissipative heat is scaled by that fraction;
+reversible thermal work is not. Stress, temperature and same-point histories
+are published together after acceptance and restored together on failure.
+
+Independent entropy, relaxation, Arrhenius and nonuniform conduction checks
+are recorded in the [reversible-work protocol](internal/thermo_creep_reversible_protocol_20261130.md).
+The ordinary installed example also checks its stress and temperature response
+against an independent ODE. Mechanical work, heat balance and numerical time
+integration defects remain separately named channels.
+
+![Independent reversible-heat refinement and nonuniform creep checks](assets/reversible_creep_heat_verification.png)
+
+The tensile and compressive relaxation errors decrease under time refinement;
+both stress and temperature reach their 1% gates. The nonuniform reference
+errors are 0.134% for temperature (normalized by 10 K), 0.214% for stress and
+0.381% for creep strain (relative L2). Their distinct error definitions and
+limits remain in the [combination protocol](internal/nonuniform_reversible_creep_protocol_20261130.md).
+Reproduce this figure from retained acceptance records, without rerunning or
+fitting the material:
+
+```sh
+python tools/plot_high_temperature_acceptance.py --study reversible-heat --output docs/assets/reversible_creep_heat_verification.png
+```
+
+### Integration and output
+
+For creep on tensor-product displacement elements, omitted quadrature degree
+selects full integration (`2*p` for degree `p`). Explicit reduced integration
+remains an expert choice with a warning: this path has no hourglass control.
+Full integration also needs a locking check for near-incompressible creep.
+The historical cylinder fixture explicitly retains its separately verified
+reduced rule; do not generalize that choice to an unconstrained curved model.
+See the [current numerical audit](internal/high_temperature_batch1_20261129.md)
+for both successful comparisons and failed alternatives.
 
 The older hot-wall demonstration now uses standard three-dimensional Mises
 output, including plane-strain out-of-plane stress. Its former hand-written

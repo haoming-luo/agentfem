@@ -1,0 +1,40 @@
+{
+  "candidate": "0.5.1 development; package version remains 0.5.0",
+  "source_base_commit": "5ec8665f",
+  "wheel_sha256": "950a15f3141ceee757e4774bb36ad1e5fc48728278b22e4c5a047e0c835f34f7",
+  "source_hashes": {
+    "src/agentfem/mechanics/creep.py": "2c69279a22f2bb406ebea452926f203425b4f635cd52f6e87cba4dc6d7a7c640",
+    "src/agentfem/constitutive/quadrature.py": "96cd4bbe85ee079442c5c2eed92d8bdfc412c7527896f313f2d0f5eccdadafff"
+  },
+  "changes": [
+    "Plastic strain, backstress and physical-time output units",
+    "Move invalid committed-creep check inside existing collective failure envelope"
+  ],
+  "installation": "Isolated macOS arm64 venv sharing scientific dependencies; PYTHONPATH unset; copied tests outside checkout",
+  "environment_reference": "2026-11-29-output-time-acceptance.json",
+  "installed_serial": {
+    "record": "2026-11-29-installed-closure.xml",
+    "passed": 231, "skipped": 1, "seconds": 77.45, "exit_code": 0,
+    "skip": "Collective history archive requires multiple MPI ranks; tested separately"
+  },
+  "installed_mpi_creep": {
+    "records": ["2026-11-29-installed-mpi-creep-rank0.xml", "2026-11-29-installed-mpi-creep-rank1.xml"],
+    "ranks": 2, "passed_per_rank": 5, "exit_code": 0,
+    "scope": "Existing regional equilibrium, incremental/total-strain equivalence and invalid-state collective rejection; no new MPI admission"
+  },
+  "previous_candidate": {
+    "wheel_sha256": "353ba4c94106418adfa5f3b6db0053aa714c896d83444448f42ff9689791bb08",
+    "difference": "Only the invalid-history finite check moved inside the collective envelope afterward",
+    "coupled_and_thermal": {"record": "2026-11-29-installed-state-units-life.xml", "passed": 48, "exit_code": 0},
+    "life_consumers": {"record": "2026-11-29-installed-life-consumers.xml", "passed": 131, "exit_code": 0},
+    "raw_point_fatigue": {"record": "2026-11-29-installed-point-fatigue.xml", "passed": 3, "exit_code": 0},
+    "normal_project": {
+      "source": "examples/thermal_cyclic_creep", "run": "002-verified-units",
+      "completed_increments": 16, "seal_verified": true,
+      "seal": "sha256:5ad4bdc3cdaeb1b76ed52df548089840ba21110908ddcb3e65b29e2cebba8633",
+      "vtk_read_time": 4.0, "time_unit": "s", "cell_count": 1,
+      "warp_preserves_cell_fields": true
+    }
+  },
+  "scope": "Numerical workflow and installation verification, not clean dependency provisioning, real-material lifetime validation or a release"
+}

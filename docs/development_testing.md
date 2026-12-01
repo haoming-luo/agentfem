@@ -30,6 +30,15 @@ See the [MPICH discussion](https://lists.mpich.org/pipermail/discuss/2021-Novemb
 for why finalize hangs may involve either incomplete communication or the
 underlying provider; it does not establish the cause on every host.
 
+Runtime evidence collection must not initialize numerical libraries on the
+publishing rank alone. In the 2026-11-29 data-only MPI archive check, importing
+PETSc during rank-zero provenance capture conflicted with the other rank's
+publication broadcast. Provenance now inspects loaded modules; explicit
+`doctor` checks still probe readiness. Keep both a fresh-process data-only
+test and a two-rank publication test: a serial test process that already
+imported PETSc can hide this lifecycle defect. See the
+[acceptance report](internal/high_temperature_batch1_20261129.md#data-only-mpi-publication-defect-found-during-closure).
+
 ### Two-way thermoelastic prototype (2026-10-08)
 
 The bounded experiment and its zero-field fixes passed 174 related serial
@@ -145,6 +154,13 @@ the candidate wheel into an isolated target, rejects a source-checkout import,
 compares every packaged runtime file with the candidate source, and then runs
 the flagship workflows and installed project templates. A release therefore
 needs both source evidence and installed-artifact evidence.
+
+Repository identity/promotion tests can intentionally reject an installed
+wheel because their subject is the current checkout. Do not remove those
+guards to make an installed run green. Record the installed invocation's
+actual outcome, identify the context-bound tests, and run them separately in
+the source context they require. Conversely, a source-only pass cannot replace
+an installed package's import, native-extension and first-solve evidence.
 
 Build a release candidate from a clean packaging workspace. Setuptools may
 reuse files under an old local `build/` directory even after those files have

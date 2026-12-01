@@ -8,6 +8,8 @@
   "summary": "Three-dimensional and two-dimensional axisymmetric Mises plasticity with linear isotropic hardening, a shared quadrature transaction, analytical algorithmic tangent, cyclic amplitude paths, physical-increment cutback, portable restart, standard fields, and work/energy histories verified on homogeneous, nonuniform, and public thick-cylinder paths.",
   "public_api": [
     "agentfem.constitutive.J2LinearIsotropicHardening",
+    "agentfem.constitutive.J2TabulatedIsotropicHardening",
+    "agentfem.constitutive.TabulatedIsotropicHardening",
     "agentfem.constitutive.J2QuadratureState",
     "agentfem.constitutive.QuadratureTransaction",
     "agentfem.models.Model.step"
@@ -85,7 +87,7 @@
     ],
     "assumptions": [
       "Small strain, either three spatial dimensions or a two-dimensional axisymmetric meridian.",
-      "Rate independence, associative Mises flow, and linear isotropic hardening.",
+      "Rate independence and associative Mises flow. Linear hardening is the established route; monotone piecewise-linear tabulated hardening shares its radial return and state lifecycle.",
       "Natural loads and nonzero engineering Dirichlet targets share one named amplitude; the step coordinate remains monotone while amplitude values may reverse."
     ],
     "conventions": [
@@ -102,7 +104,8 @@
     "limitations": [
       "There is no plane-stress local constraint, finite-strain plasticity, or kinematic hardening.",
       "External-work histories are currently available for nonzero strong prescribed displacements; natural, weak, and affine-MPC work require separate verified definitions.",
-      "The public thick-cylinder route verifies first yield; cyclic hardening still requires an external structure-level benchmark."
+      "The public thick-cylinder route verifies first yield; cyclic hardening still requires an external structure-level benchmark.",
+      "Tabulated hardening has independent local, homogeneous 3D structure and creep-composition checks; it is not a completed commercial cylinder comparison. Its tangent selects the right branch at table knots."
     ]
   },
   "usage": {
@@ -114,6 +117,7 @@
   "verification": {
     "tests": [
       "tests/test_constitutive_models.py",
+      "tests/test_tabulated_j2.py",
       "tests/test_p1_platform.py"
     ],
     "benchmarks": [

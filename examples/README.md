@@ -85,7 +85,26 @@ unless the example is intentionally advanced.
    scale-one deformed VTU/PNG evidence. Read the folder README for the source
    mapping, boundary semantics, numerical formulation, and result contract.
 
-## Run
+## Verified high-temperature projects
+
+For the 0.5.1 development line, these folders are ordinary projects: enter the
+folder, then use `agentfem check` and `agentfem run --name reference`.
+
+| Project | What it demonstrates |
+| --- | --- |
+| `norton_constant_load` | Constant-stress structural creep and analytical strain |
+| `norton_relaxation` | Restrained relaxation and continuous stress reference |
+| `nafems_creep_cylinder` | Thick-cylinder creep against published reference quantities |
+| `thermal_cylinder` | Solved temperature and thermal stress with analytical spatial comparison |
+| `thermal_creep_hold` | Solved temperature handed to temperature-dependent creep |
+| `thermal_creep_life` | Nonuniform temperature, accepted same-point histories and independently checked synthetic fatigue/creep damage |
+
+Read the project README for its scope and output. The evidence-linked
+[verification plan](../docs/release_051_verification_plan.md) separates numerical
+verification from material-life qualification. None requires a project-owned
+solver or changes to the installed core.
+
+## Run individual scripts
 
 From the `agentfem` directory:
 

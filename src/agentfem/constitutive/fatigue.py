@@ -219,9 +219,13 @@ def miner_damage(blocks: Iterable[FatigueBlock], curve) -> float:
     damage = 0.0
     for block in blocks:
         life = float(curve.cycles_to_failure(block.stress_amplitude))
+        if np.isnan(life) or life <= 0.0:
+            raise ValueError("Fatigue curve life must be positive or positive infinity.")
         if np.isinf(life):
             continue
         damage += block.cycles / life
+        if not isfinite(damage):
+            raise ValueError("Accumulated fatigue damage exceeds the finite numeric range.")
     return float(damage)
 
 

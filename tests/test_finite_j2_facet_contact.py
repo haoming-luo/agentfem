@@ -1755,7 +1755,8 @@ def test_closed_concave_example_exports_accepted_public_result(tmp_path):
         if record["abscissa_name"] == "load_factor"
     ]
     assert load_histories
-    assert all(record["abscissa_unit"] is None for record in load_histories)
+    # Load factor is explicitly dimensionless, not an unknown physical unit.
+    assert all(record["abscissa_unit"] == "1" for record in load_histories)
 
     refined_output = tmp_path / "refined_face_rule"
     refined = run_case(

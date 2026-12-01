@@ -1,0 +1,28 @@
+{
+  "duration_hour": 10000000000.0,
+  "radial_displacement_mm": {
+    "200.0": -81.26646768272238,
+    "500.0": 5.007505962403873
+  },
+  "wall_displacement_range_mm": {
+    "200.0": [
+      -82.06979528006423,
+      -79.19031622311266
+    ],
+    "500.0": [
+      4.603156386294601,
+      5.530196192427538
+    ]
+  },
+  "maximum_creep_trace": 8.326672684688674e-17,
+  "stress_min_max": [
+    -30.523904273370146,
+    22.899597309743346
+  ],
+  "accepted_increments": 366,
+  "reference_mm": {
+    "200.0": 26.1,
+    "500.0": 4.22
+  },
+  "status": "diagnostic; stress and refinement gates pending"
+}

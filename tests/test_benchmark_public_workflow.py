@@ -9,7 +9,9 @@ ROOT = Path(__file__).resolve().parents[1] / "src/agentfem/benchmarks"
 def test_backend_imports_are_confined_to_declared_formulation_references():
     # LEFM spells out grad(u) for its independent interaction-integral evidence.
     # Thermoelastic coupling deliberately compares against a raw mixed UFL solve.
-    exceptions = {"lefm.py": {"ufl"},
+    # Thermal cylinder uses UFL only for independent analytical fields and L2
+    # comparisons. Both heat and solid are ordinary public model.step solves.
+    exceptions = {"lefm.py": {"ufl"}, "thermal_cylinder.py": {"ufl"},
                   "thermoelastic_coupling.py": {"ufl", "basix", "dolfinx", "petsc4py"}}
     failures = []
     for path in sorted(ROOT.glob("*.py")):

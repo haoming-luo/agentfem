@@ -191,6 +191,8 @@ def linear_static(
         name=name,
     )
     if not getattr(model.study, "is_heat_transfer", False):
+        if result_sources:
+            step.result_work_basis = "equivalent_eigenstrain"
         step.constraint_assets = (
             *constraint_api.constraint_assets(selected_constraints),
             *foundation_models,
@@ -535,6 +537,17 @@ def _linear_static_result_units(model) -> dict[str, str | None]:
     stress = getattr(unit_system, "stress", None)
     return {
         "primary": getattr(unit_system, "length", None),
+        **{name: getattr(unit_system, "force", None) for name in (
+            "external_force_resultant", "reaction_force_resultant",
+            "provider_reaction_force_resultant", "force_balance_residual",
+        )},
+        **{name: getattr(unit_system, "energy", None) for name in (
+            "strain_energy", "natural_load_work", "prescribed_motion_work",
+            "provider_constraint_work", "external_work", "energy_balance_error",
+            "quadratic_system_energy", "equivalent_load_work",
+            "algebraic_work_balance_error",
+        )},
+        "relative_force_balance_error": "1",
         "S": stress,
         "S_MATERIAL": stress,
         "MISES": stress,

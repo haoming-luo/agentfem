@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="5" time="16.436" timestamp="2026-11-30T20:46:40.843926+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_creep_heat_reversible" name="test_capacity_basis_and_positive_capacity_are_explicit" file="tests/test_creep_heat_reversible.py" line="18" time="0.094"><failure message="agentfem._step_provider_registry.StepCapabilityError: No step provider accepted analysis='nonlinear_transient', material=None, registered_materials=['IsotropicPowerLawCreepMaterial']. Candidate providers=['callable_neural_field', 'implicit_power_law_creep']. Diagnostics: implicit_power_law_creep: Creep heat requires zero thermal expansion unless coupling_options declares heat_capacity_basis='constant_stress' for reversible thermal work..">tests/test_creep_heat_reversible.py:21: in test_capacity_basis_and_positive_capacity_are_explicit
+    make_step(alpha=EXPANSION, heat_capacity=CAPACITY)
+tests/test_creep_heat_feedback.py:56: in make_step
+    return model.step(target=u, temperature=temperature, duration=2.,
+src/agentfem/models.py:1258: in step
+    return lower_step(
+src/agentfem/step_providers.py:611: in lower_step
+    return _DEFAULT_REGISTRY.lower(model, request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/agentfem/step_providers.py:429: in lower
+    provider = self.resolve(model, request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/agentfem/_step_provider_registry.py:109: in resolve
+    raise StepCapabilityError(
+E   agentfem._step_provider_registry.StepCapabilityError: No step provider accepted analysis='nonlinear_transient', material=None, registered_materials=['IsotropicPowerLawCreepMaterial']. Candidate providers=['callable_neural_field', 'implicit_power_law_creep']. Diagnostics: implicit_power_law_creep: Creep heat requires zero thermal expansion unless coupling_options declares heat_capacity_basis='constant_stress' for reversible thermal work..</failure></testcase><testcase classname="tests.test_creep_heat_reversible" name="test_constant_stress_expansion_and_heat_match_exact_reference" file="tests/test_creep_heat_reversible.py" line="25" time="3.741"><properties><property name="reversible_heat_joule" value="-2.397248745546676e-09" /></properties></testcase><testcase classname="tests.test_creep_heat_reversible" name="test_relaxation_first_screen[-1.0]" file="tests/test_creep_heat_reversible.py" line="40" time="3.952" /><testcase classname="tests.test_creep_heat_reversible" name="test_relaxation_first_screen[1.0]" file="tests/test_creep_heat_reversible.py" line="40" time="4.010" /><testcase classname="tests.test_creep_heat_reversible" name="test_reversible_restart_preserves_both_heat_channels" file="tests/test_creep_heat_reversible.py" line="51" time="4.182" /></testsuite></testsuites>

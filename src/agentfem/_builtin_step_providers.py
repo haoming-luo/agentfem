@@ -286,7 +286,7 @@ def _accept_mixed_neo_hookean(model, request: StepRequest) -> bool:
 def _j2_preconditions(model, request: StepRequest) -> bool:
     from .constitutive.plasticity import (
         ChabocheCombinedHardening,
-        J2LinearIsotropicHardening,
+        _J2IsotropicHardening,
     )
 
     study = getattr(model, "study", None)
@@ -305,7 +305,7 @@ def _j2_preconditions(model, request: StepRequest) -> bool:
             request,
             lambda item: isinstance(
                 item,
-                (J2LinearIsotropicHardening, ChabocheCombinedHardening),
+                (_J2IsotropicHardening, ChabocheCombinedHardening),
             ),
         )
     )
@@ -1254,6 +1254,17 @@ def _implicit_creep_boundary_rejection(model, request: StepRequest) -> str | Non
     from .constitutive._creep_plasticity import CreepPlasticityMaterial
 
     materials = _registered_materials(model, request)
+    if request.options.get("heat_fraction") is not None:
+        from .mechanics._creep_heat import heat_scope_rejection
+        if len(materials) != 1 or (request.material is None and any(
+            record.region is not None for record in model.materials
+        )):
+            return "Creep heat currently requires one homogeneous material."
+        rejection = heat_scope_rejection(materials[0], request.target.space.mesh,
+                                         model.unit_system, request.options.get("temperature"),
+                                         request.options.get("coupling_options"))
+        if rejection:
+            return rejection
     if any(isinstance(item, CreepPlasticityMaterial) for item in materials):
         if getattr(model.study, "dimension", None) != 3:
             return "Coupled creep/plasticity currently admits three-dimensional small strain only."
@@ -1975,6 +1986,9 @@ register_step_provider(
             "incrementation",
             "quadrature_degree",
             "creep_strain_error_tolerance",
+            "heat_fraction",
+            "thermal_constraints",
+            "coupling_options",
             "material_points",
             "progress",
             "status_file",

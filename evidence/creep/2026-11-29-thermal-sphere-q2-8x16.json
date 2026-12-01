@@ -1,0 +1,13 @@
+{
+  "duration_hour": 10000000000.0,
+  "radial_displacement_mm": {
+    "200.0": 88.00349583477401,
+    "500.0": 34.34283074733831
+  },
+  "accepted_increments": 349,
+  "reference_mm": {
+    "200.0": 26.1,
+    "500.0": 4.22
+  },
+  "status": "diagnostic; stress and refinement gates pending"
+}

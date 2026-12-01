@@ -1,0 +1,516 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="14" skipped="0" tests="34" time="7.337" timestamp="2026-11-29T23:00:39.955752+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_norton_constant_load" name="test_minimum_interval_failure_names_accuracy_rejection" time="0.185" /><testcase classname="tests.test_norton_constant_load" name="test_constant_load_exact_strain_and_restart[4]" time="0.101"><failure message="AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'">count = 4
+tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-594/test_constant_load_exact_strai0')
+
+    @pytest.mark.parametrize("count", [4, 8, 16])
+    def test_constant_load_exact_strain_and_restart(count, tmp_path):
+        full = make_step(count)
+&gt;       full.solve_result()
+
+tests/test_norton_constant_load.py:50: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:1858: in solve_result
+    "increment_size": [
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = &lt;list_iterator object at 0x1106c38e0&gt;
+
+        "increment_size": [
+&gt;           item.target_factor - item.start_factor for item in self.accepted_increments
+            ^^^^^^^^^^^^^^^^^^
+        ],
+        "newton_iterations": [
+            item.iterations for item in self.accepted_increments
+        ],
+        "maximum_creep_increment": [
+            item.maximum_creep_increment for item in self.accepted_increments
+        ],
+        "creep_strain_error_estimate": [
+            item.creep_strain_error_estimate
+            for item in self.accepted_increments
+        ],
+        "maximum_local_iterations": [
+            item.maximum_local_iterations for item in self.accepted_increments
+        ],
+    }
+E   AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'
+
+src/agentfem/mechanics/creep.py:1859: AttributeError</failure></testcase><testcase classname="tests.test_norton_constant_load" name="test_constant_load_exact_strain_and_restart[8]" time="0.117"><failure message="AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'">count = 8
+tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-594/test_constant_load_exact_strai1')
+
+    @pytest.mark.parametrize("count", [4, 8, 16])
+    def test_constant_load_exact_strain_and_restart(count, tmp_path):
+        full = make_step(count)
+&gt;       full.solve_result()
+
+tests/test_norton_constant_load.py:50: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:1858: in solve_result
+    "increment_size": [
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = &lt;list_iterator object at 0x1106c20b0&gt;
+
+        "increment_size": [
+&gt;           item.target_factor - item.start_factor for item in self.accepted_increments
+            ^^^^^^^^^^^^^^^^^^
+        ],
+        "newton_iterations": [
+            item.iterations for item in self.accepted_increments
+        ],
+        "maximum_creep_increment": [
+            item.maximum_creep_increment for item in self.accepted_increments
+        ],
+        "creep_strain_error_estimate": [
+            item.creep_strain_error_estimate
+            for item in self.accepted_increments
+        ],
+        "maximum_local_iterations": [
+            item.maximum_local_iterations for item in self.accepted_increments
+        ],
+    }
+E   AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'
+
+src/agentfem/mechanics/creep.py:1859: AttributeError</failure></testcase><testcase classname="tests.test_norton_constant_load" name="test_constant_load_exact_strain_and_restart[16]" time="0.180"><failure message="AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'">count = 16
+tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-594/test_constant_load_exact_strai2')
+
+    @pytest.mark.parametrize("count", [4, 8, 16])
+    def test_constant_load_exact_strain_and_restart(count, tmp_path):
+        full = make_step(count)
+&gt;       full.solve_result()
+
+tests/test_norton_constant_load.py:50: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:1858: in solve_result
+    "increment_size": [
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = &lt;list_iterator object at 0x1106e63e0&gt;
+
+        "increment_size": [
+&gt;           item.target_factor - item.start_factor for item in self.accepted_increments
+            ^^^^^^^^^^^^^^^^^^
+        ],
+        "newton_iterations": [
+            item.iterations for item in self.accepted_increments
+        ],
+        "maximum_creep_increment": [
+            item.maximum_creep_increment for item in self.accepted_increments
+        ],
+        "creep_strain_error_estimate": [
+            item.creep_strain_error_estimate
+            for item in self.accepted_increments
+        ],
+        "maximum_local_iterations": [
+            item.maximum_local_iterations for item in self.accepted_increments
+        ],
+    }
+E   AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'
+
+src/agentfem/mechanics/creep.py:1859: AttributeError</failure></testcase><testcase classname="tests.test_norton_constant_load" name="test_creep_result_preserves_declared_field_units[False]" time="0.089"><failure message="AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'">declared = False
+
+    @pytest.mark.parametrize("declared", [False, True])
+    def test_creep_result_preserves_declared_field_units(declared):
+        unit_system = units.n_mm_mpa() if declared else None
+&gt;       result = make_step(4, model_units=unit_system).solve_result()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_norton_constant_load.py:80: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:1858: in solve_result
+    "increment_size": [
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = &lt;list_iterator object at 0x1365275b0&gt;
+
+        "increment_size": [
+&gt;           item.target_factor - item.start_factor for item in self.accepted_increments
+            ^^^^^^^^^^^^^^^^^^
+        ],
+        "newton_iterations": [
+            item.iterations for item in self.accepted_increments
+        ],
+        "maximum_creep_increment": [
+            item.maximum_creep_increment for item in self.accepted_increments
+        ],
+        "creep_strain_error_estimate": [
+            item.creep_strain_error_estimate
+            for item in self.accepted_increments
+        ],
+        "maximum_local_iterations": [
+            item.maximum_local_iterations for item in self.accepted_increments
+        ],
+    }
+E   AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'
+
+src/agentfem/mechanics/creep.py:1859: AttributeError</failure></testcase><testcase classname="tests.test_norton_constant_load" name="test_creep_result_preserves_declared_field_units[True]" time="0.088"><failure message="AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'">declared = True
+
+    @pytest.mark.parametrize("declared", [False, True])
+    def test_creep_result_preserves_declared_field_units(declared):
+        unit_system = units.n_mm_mpa() if declared else None
+&gt;       result = make_step(4, model_units=unit_system).solve_result()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_norton_constant_load.py:80: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:1858: in solve_result
+    "increment_size": [
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = &lt;list_iterator object at 0x1106e7f40&gt;
+
+        "increment_size": [
+&gt;           item.target_factor - item.start_factor for item in self.accepted_increments
+            ^^^^^^^^^^^^^^^^^^
+        ],
+        "newton_iterations": [
+            item.iterations for item in self.accepted_increments
+        ],
+        "maximum_creep_increment": [
+            item.maximum_creep_increment for item in self.accepted_increments
+        ],
+        "creep_strain_error_estimate": [
+            item.creep_strain_error_estimate
+            for item in self.accepted_increments
+        ],
+        "maximum_local_iterations": [
+            item.maximum_local_iterations for item in self.accepted_increments
+        ],
+    }
+E   AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'
+
+src/agentfem/mechanics/creep.py:1859: AttributeError</failure></testcase><testcase classname="tests.test_norton_constant_load" name="test_generalized_reaction_is_energy_conjugate_to_amplitude" time="0.085"><failure message="AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'">def test_generalized_reaction_is_energy_conjugate_to_amplitude():
+        unit_system = units.n_mm_mpa()
+        step = make_step(8, model_units=unit_system, prescribed=True)
+&gt;       result = step.solve_result()
+                 ^^^^^^^^^^^^^^^^^^^
+
+tests/test_norton_constant_load.py:104: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:1858: in solve_result
+    "increment_size": [
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = &lt;list_iterator object at 0x136526920&gt;
+
+        "increment_size": [
+&gt;           item.target_factor - item.start_factor for item in self.accepted_increments
+            ^^^^^^^^^^^^^^^^^^
+        ],
+        "newton_iterations": [
+            item.iterations for item in self.accepted_increments
+        ],
+        "maximum_creep_increment": [
+            item.maximum_creep_increment for item in self.accepted_increments
+        ],
+        "creep_strain_error_estimate": [
+            item.creep_strain_error_estimate
+            for item in self.accepted_increments
+        ],
+        "maximum_local_iterations": [
+            item.maximum_local_iterations for item in self.accepted_increments
+        ],
+    }
+E   AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'
+
+src/agentfem/mechanics/creep.py:1859: AttributeError</failure></testcase><testcase classname="tests.test_norton_constant_load" name="test_final_field_output_uses_accepted_physical_time" time="0.090"><failure message="AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'">tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-594/test_final_field_output_uses_a0')
+
+    def test_final_field_output_uses_accepted_physical_time(tmp_path):
+        import xml.etree.ElementTree as ET
+    
+        step = make_step(4)
+        path = tmp_path / "results.xdmf"
+&gt;       result = step.solve_result(output=path, strict_output=True)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_norton_constant_load.py:116: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:1858: in solve_result
+    "increment_size": [
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = &lt;list_iterator object at 0x1106c3af0&gt;
+
+        "increment_size": [
+&gt;           item.target_factor - item.start_factor for item in self.accepted_increments
+            ^^^^^^^^^^^^^^^^^^
+        ],
+        "newton_iterations": [
+            item.iterations for item in self.accepted_increments
+        ],
+        "maximum_creep_increment": [
+            item.maximum_creep_increment for item in self.accepted_increments
+        ],
+        "creep_strain_error_estimate": [
+            item.creep_strain_error_estimate
+            for item in self.accepted_increments
+        ],
+        "maximum_local_iterations": [
+            item.maximum_local_iterations for item in self.accepted_increments
+        ],
+    }
+E   AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'
+
+src/agentfem/mechanics/creep.py:1859: AttributeError</failure></testcase><testcase classname="tests.test_norton_constant_load" name="test_final_fields_warp_with_cell_stress_and_creep" time="0.257"><failure message="AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'">tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-594/test_final_fields_warp_with_ce0')
+
+    def test_final_fields_warp_with_cell_stress_and_creep(tmp_path):
+        pv = pytest.importorskip("pyvista")
+        path = tmp_path / "results.xdmf"
+&gt;       make_step(4).solve_result(output=path, strict_output=True)
+
+tests/test_norton_constant_load.py:126: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:1858: in solve_result
+    "increment_size": [
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = &lt;list_iterator object at 0x144487b80&gt;
+
+        "increment_size": [
+&gt;           item.target_factor - item.start_factor for item in self.accepted_increments
+            ^^^^^^^^^^^^^^^^^^
+        ],
+        "newton_iterations": [
+            item.iterations for item in self.accepted_increments
+        ],
+        "maximum_creep_increment": [
+            item.maximum_creep_increment for item in self.accepted_increments
+        ],
+        "creep_strain_error_estimate": [
+            item.creep_strain_error_estimate
+            for item in self.accepted_increments
+        ],
+        "maximum_local_iterations": [
+            item.maximum_local_iterations for item in self.accepted_increments
+        ],
+    }
+E   AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'
+
+src/agentfem/mechanics/creep.py:1859: AttributeError</failure></testcase><testcase classname="tests.test_norton_constant_load" name="test_creep_tensor_elements_choose_full_integration[quadrilateral-1-2]" time="0.038" /><testcase classname="tests.test_norton_constant_load" name="test_creep_tensor_elements_choose_full_integration[quadrilateral-2-4]" time="0.064" /><testcase classname="tests.test_norton_constant_load" name="test_creep_tensor_elements_choose_full_integration[hexahedron-1-2]" time="0.059" /><testcase classname="tests.test_norton_constant_load" name="test_creep_tensor_elements_choose_full_integration[hexahedron-2-4]" time="0.078" /><testcase classname="tests.test_norton_constant_load" name="test_preloaded_relaxation_energy_origin_survives_restart" time="0.269"><failure message="AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'">tmp_path = PosixPath('/private/var/folders/xs/8ctp4x_j11z_zww72xlg1m3c0000gn/T/pytest-of-luo/pytest-594/test_preloaded_relaxation_ener0')
+
+    def test_preloaded_relaxation_energy_origin_survives_restart(tmp_path):
+        def prepared(count):
+            step = make_step(count, prescribed=True, model_units=units.n_mm_mpa())
+            step.solution.interpolate(lambda x: np.asarray((.001*x[0], -.0003*x[1], -.0003*x[2])))
+            step.solution.x.scatter_forward()
+            return step
+    
+        residuals = []
+        for count in (8, 16):
+            step = prepared(count)
+            step.solve()
+            first, last = step.energy_history[0], step.energy_history[-1]
+            assert first.initial_elastic_strain_energy == pytest.approx(.1, rel=1.e-12)
+            assert last.external_work == pytest.approx(0., abs=1.e-10)
+            assert last.mechanical_energy_residual == pytest.approx(
+                .1-last.internal_energy, abs=1.e-10)
+            residuals.append(abs(last.mechanical_energy_residual))
+        assert residuals[1] &lt; .6*residuals[0]
+        partial = prepared(16)
+        partial.solve(until=1.)
+        saved = partial.save_checkpoint(tmp_path / "preloaded.npz")
+        resumed = prepared(16)
+        resumed.load_checkpoint(saved)
+&gt;       result = resumed.solve_result()
+                 ^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_norton_constant_load.py:194: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:1858: in solve_result
+    "increment_size": [
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = &lt;list_iterator object at 0x14458a7a0&gt;
+
+        "increment_size": [
+&gt;           item.target_factor - item.start_factor for item in self.accepted_increments
+            ^^^^^^^^^^^^^^^^^^
+        ],
+        "newton_iterations": [
+            item.iterations for item in self.accepted_increments
+        ],
+        "maximum_creep_increment": [
+            item.maximum_creep_increment for item in self.accepted_increments
+        ],
+        "creep_strain_error_estimate": [
+            item.creep_strain_error_estimate
+            for item in self.accepted_increments
+        ],
+        "maximum_local_iterations": [
+            item.maximum_local_iterations for item in self.accepted_increments
+        ],
+    }
+E   AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'
+
+src/agentfem/mechanics/creep.py:1859: AttributeError</failure></testcase><testcase classname="tests.test_norton_constant_load" name="test_legacy_energy_frame_does_not_invent_a_preload_origin" time="0.109"><failure message="AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'">def test_legacy_energy_frame_does_not_invent_a_preload_origin():
+        from agentfem.mechanics.creep import CreepEnergyFrame
+    
+        step = make_step(4)
+        step.solve(until=1.)
+        legacy = [row.as_dict() for row in step.energy_history]
+        for record in legacy:
+            record.pop("initial_elastic_strain_energy")
+        step.energy_history[:] = [CreepEnergyFrame.from_dict(row) for row in legacy]
+&gt;       result = step.solve_result()
+                 ^^^^^^^^^^^^^^^^^^^
+
+tests/test_norton_constant_load.py:209: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:1858: in solve_result
+    "increment_size": [
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = &lt;list_iterator object at 0x14450d750&gt;
+
+        "increment_size": [
+&gt;           item.target_factor - item.start_factor for item in self.accepted_increments
+            ^^^^^^^^^^^^^^^^^^
+        ],
+        "newton_iterations": [
+            item.iterations for item in self.accepted_increments
+        ],
+        "maximum_creep_increment": [
+            item.maximum_creep_increment for item in self.accepted_increments
+        ],
+        "creep_strain_error_estimate": [
+            item.creep_strain_error_estimate
+            for item in self.accepted_increments
+        ],
+        "maximum_local_iterations": [
+            item.maximum_local_iterations for item in self.accepted_increments
+        ],
+    }
+E   AttributeError: 'CreepIncrementInfo' object has no attribute 'target_factor'
+
+src/agentfem/mechanics/creep.py:1859: AttributeError</failure></testcase><testcase classname="tests.test_norton_constant_load" name="test_large_accumulated_creep_does_not_set_newton_precision_floor" time="0.096" /><testcase classname="tests.test_creep_prescribed_trial" name="test_small_strain_plasticity_trials_obey_prescribed_boundary" time="0.074" /><testcase classname="tests.test_creep_prescribed_trial" name="test_every_material_trial_obeys_target_boundary_and_failed_step_rolls_back[power]" time="0.154" /><testcase classname="tests.test_creep_prescribed_trial" name="test_every_material_trial_obeys_target_boundary_and_failed_step_rolls_back[sinh]" time="0.138" /><testcase classname="tests.test_creep_prescribed_trial" name="test_every_material_trial_obeys_target_boundary_and_failed_step_rolls_back[joint]" time="0.508" /><testcase classname="tests.test_creep_prescribed_trial" name="test_energy_record_failure_keeps_last_accepted_state[power]" time="0.357" /><testcase classname="tests.test_creep_prescribed_trial" name="test_energy_record_failure_keeps_last_accepted_state[sinh]" time="0.232" /><testcase classname="tests.test_creep_prescribed_trial" name="test_energy_record_failure_keeps_last_accepted_state[joint]" time="0.727" /><testcase classname="tests.test_creep_prescribed_trial" name="test_record_failure_retains_earlier_increments_from_same_call" time="0.133" /><testcase classname="tests.test_creep_prescribed_trial" name="test_progress_callback_failure_does_not_lose_accepted_increment" time="0.176" /><testcase classname="tests.test_creep_prescribed_trial" name="test_point_record_failure_restores_plastic_energy_increments" time="0.527" /><testcase classname="tests.test_creep_prescribed_trial" name="test_interruption_preserves_last_accepted_state[trial]" time="0.041"><failure message="ValueError: Material point history scientific contract changed after Step construction.">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x144557d90&gt;
+phase = 'trial'
+
+    @pytest.mark.parametrize('phase', ['trial', 'energy', 'accuracy', 'points'])
+    def test_interruption_preserves_last_accepted_state(monkeypatch, phase):
+        from agentfem import results
+        step = make_step('joint', material_points=(results.material_point('gauge', cell=0, point=0),))
+        step.creep_strain_error_tolerance = 1.
+&gt;       step.solve(until=1.)
+
+tests/test_creep_prescribed_trial.py:240: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:448: in solve
+    self._validate_point_history()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...=[], accepted_increments=[], attempted_increments=[], execution_events=[], energy_history=[], next_increment_size=None)
+
+    def _validate_point_history(self):
+        if self._point_history is None:
+            if self.material_points:
+                raise ValueError("Declare material_points when constructing the Step, not during continuation.")
+            return
+        self._point_history.validate_reference()
+        current = json.loads(json.dumps({
+            "step": self._portable_checkpoint_identity(),
+            "units": None if self.unit_system is None else self.unit_system.summary(),
+        }))
+        if (current != self._point_history.identity["scientific_identity"]
+                or self.time_unit != self._point_history.time_unit):
+&gt;           raise ValueError("Material point history scientific contract changed after Step construction.")
+E           ValueError: Material point history scientific contract changed after Step construction.
+
+src/agentfem/mechanics/creep.py:439: ValueError</failure></testcase><testcase classname="tests.test_creep_prescribed_trial" name="test_interruption_preserves_last_accepted_state[energy]" time="0.041"><failure message="ValueError: Material point history scientific contract changed after Step construction.">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x1445dc790&gt;
+phase = 'energy'
+
+    @pytest.mark.parametrize('phase', ['trial', 'energy', 'accuracy', 'points'])
+    def test_interruption_preserves_last_accepted_state(monkeypatch, phase):
+        from agentfem import results
+        step = make_step('joint', material_points=(results.material_point('gauge', cell=0, point=0),))
+        step.creep_strain_error_tolerance = 1.
+&gt;       step.solve(until=1.)
+
+tests/test_creep_prescribed_trial.py:240: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:448: in solve
+    self._validate_point_history()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...=[], accepted_increments=[], attempted_increments=[], execution_events=[], energy_history=[], next_increment_size=None)
+
+    def _validate_point_history(self):
+        if self._point_history is None:
+            if self.material_points:
+                raise ValueError("Declare material_points when constructing the Step, not during continuation.")
+            return
+        self._point_history.validate_reference()
+        current = json.loads(json.dumps({
+            "step": self._portable_checkpoint_identity(),
+            "units": None if self.unit_system is None else self.unit_system.summary(),
+        }))
+        if (current != self._point_history.identity["scientific_identity"]
+                or self.time_unit != self._point_history.time_unit):
+&gt;           raise ValueError("Material point history scientific contract changed after Step construction.")
+E           ValueError: Material point history scientific contract changed after Step construction.
+
+src/agentfem/mechanics/creep.py:439: ValueError</failure></testcase><testcase classname="tests.test_creep_prescribed_trial" name="test_interruption_preserves_last_accepted_state[accuracy]" time="0.039"><failure message="ValueError: Material point history scientific contract changed after Step construction.">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x144522890&gt;
+phase = 'accuracy'
+
+    @pytest.mark.parametrize('phase', ['trial', 'energy', 'accuracy', 'points'])
+    def test_interruption_preserves_last_accepted_state(monkeypatch, phase):
+        from agentfem import results
+        step = make_step('joint', material_points=(results.material_point('gauge', cell=0, point=0),))
+        step.creep_strain_error_tolerance = 1.
+&gt;       step.solve(until=1.)
+
+tests/test_creep_prescribed_trial.py:240: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:448: in solve
+    self._validate_point_history()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...=[], accepted_increments=[], attempted_increments=[], execution_events=[], energy_history=[], next_increment_size=None)
+
+    def _validate_point_history(self):
+        if self._point_history is None:
+            if self.material_points:
+                raise ValueError("Declare material_points when constructing the Step, not during continuation.")
+            return
+        self._point_history.validate_reference()
+        current = json.loads(json.dumps({
+            "step": self._portable_checkpoint_identity(),
+            "units": None if self.unit_system is None else self.unit_system.summary(),
+        }))
+        if (current != self._point_history.identity["scientific_identity"]
+                or self.time_unit != self._point_history.time_unit):
+&gt;           raise ValueError("Material point history scientific contract changed after Step construction.")
+E           ValueError: Material point history scientific contract changed after Step construction.
+
+src/agentfem/mechanics/creep.py:439: ValueError</failure></testcase><testcase classname="tests.test_creep_prescribed_trial" name="test_interruption_preserves_last_accepted_state[points]" time="0.043"><failure message="ValueError: Material point history scientific contract changed after Step construction.">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x14457ff50&gt;
+phase = 'points'
+
+    @pytest.mark.parametrize('phase', ['trial', 'energy', 'accuracy', 'points'])
+    def test_interruption_preserves_last_accepted_state(monkeypatch, phase):
+        from agentfem import results
+        step = make_step('joint', material_points=(results.material_point('gauge', cell=0, point=0),))
+        step.creep_strain_error_tolerance = 1.
+&gt;       step.solve(until=1.)
+
+tests/test_creep_prescribed_trial.py:240: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/agentfem/mechanics/creep.py:448: in solve
+    self._validate_point_history()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ImplicitCreepStep(name='implicit_creep', solution=Coefficient(FunctionSpace(Mesh(blocked element (Basix element (P, he...=[], accepted_increments=[], attempted_increments=[], execution_events=[], energy_history=[], next_increment_size=None)
+
+    def _validate_point_history(self):
+        if self._point_history is None:
+            if self.material_points:
+                raise ValueError("Declare material_points when constructing the Step, not during continuation.")
+            return
+        self._point_history.validate_reference()
+        current = json.loads(json.dumps({
+            "step": self._portable_checkpoint_identity(),
+            "units": None if self.unit_system is None else self.unit_system.summary(),
+        }))
+        if (current != self._point_history.identity["scientific_identity"]
+                or self.time_unit != self._point_history.time_unit):
+&gt;           raise ValueError("Material point history scientific contract changed after Step construction.")
+E           ValueError: Material point history scientific contract changed after Step construction.
+
+src/agentfem/mechanics/creep.py:439: ValueError</failure></testcase><testcase classname="tests.test_creep_energy_reuse" name="test_reused_and_fresh_integrals_have_identical_accepted_histories[power]" time="0.228" /><testcase classname="tests.test_creep_energy_reuse" name="test_reused_and_fresh_integrals_have_identical_accepted_histories[sinh]" time="0.239" /><testcase classname="tests.test_creep_energy_reuse" name="test_reused_and_fresh_integrals_have_identical_accepted_histories[joint]" time="0.717" /><testcase classname="tests.test_creep_energy_reuse" name="test_scalar_integral_reuses_form_but_reads_current_values_and_geometry" time="0.060" /></testsuite></testsuites>

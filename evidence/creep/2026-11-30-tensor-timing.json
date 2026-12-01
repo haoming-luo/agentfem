@@ -1,0 +1,39 @@
+{
+  "fixture": "64 Hex8; joint Norton/J2; 8 increments; accepted time 2",
+  "scope": "Local macOS, one MPI rank, OPENBLAS_NUM_THREADS=1, OMP_NUM_THREADS=1; solve only; no simultaneous regression workloads",
+  "warmup_solves_per_process": 1,
+  "measured_solves_per_process": 3,
+  "baseline_wheel_sha256": "63ac4b567160562b935d2549e42f3c33634cacfb7f28fbe92127d310707f4148",
+  "candidate_wheel_sha256": "2554755ba57a6541c3e7b2a58905c5924066cbfbe4d8c406eea9ad0be6c54a39",
+  "order": [
+    "baseline-1",
+    "candidate-1",
+    "candidate-2",
+    "baseline-2"
+  ],
+  "baseline_seconds": [
+    18.684434750000946,
+    18.6743725000415,
+    18.648360874969512,
+    19.155874583055265,
+    19.006587750045583,
+    19.317892624996603
+  ],
+  "candidate_seconds": [
+    11.317982250009663,
+    11.30510100000538,
+    11.290956042008474,
+    11.392183209070936,
+    11.36760774999857,
+    11.432577707921155
+  ],
+  "baseline_median": 18.845511250023264,
+  "candidate_median": 11.342795000004116,
+  "time_reduction": 0.3981168857920947,
+  "state_hashes": [
+    "3e9fa3c556aa723212bb0cfa379d8d7ff18058e470b52529aa813f64a2ef53d3"
+  ],
+  "energy_hashes": [
+    "3f16a89cbcc5298218e6f672ee33133e22f3b24fa246d9250099567c14a6755e"
+  ]
+}

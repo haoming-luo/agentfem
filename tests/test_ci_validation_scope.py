@@ -2,6 +2,8 @@ from pathlib import Path
 
 import pytest
 
+ROOT = Path(__file__).resolve().parents[1]
+
 from ci_validation_scope import (
     _CORE_SOURCE_MPI_DRIVER_MAP,
     _CORE_SOURCE_MPI_TEST_MAP,
@@ -331,7 +333,7 @@ def test_every_declared_owner_test_exists_in_the_repository():
         path for mapping in mappings for paths in mapping.values() for path in paths
     }
 
-    missing = tuple(path for path in sorted(selected) if not Path(path).is_file())
+    missing = tuple(path for path in sorted(selected) if not (ROOT / path).is_file())
 
     assert missing == ()
 
@@ -410,7 +412,7 @@ def test_declared_mpi_drivers_are_known_to_the_workflow():
         driver for drivers in _CORE_SOURCE_MPI_DRIVER_MAP.values() for driver in drivers
     }
 
-    workflow = Path(".github/workflows/test.yml").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8")
 
     assert declared == {
         "cyclic-field-restart",
@@ -512,7 +514,7 @@ def test_finite_hex_owners_select_related_evidence_not_full_release(owner):
 
 
 def test_release_ladder_includes_bounded_finite_hex_mpi_checks():
-    workflow = Path(".github/workflows/test.yml").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8")
     section = workflow.split("- name: Verify finite Hex distributed accepted lifecycle", 1)[1]
     section = section.split("- name:", 1)[0]
     assert "outputs.level == 'release'" in section
@@ -521,3 +523,32 @@ def test_release_ladder_includes_bounded_finite_hex_mpi_checks():
     assert "assert not Path(agentfem.__file__)" in section
     assert "tests/test_parallel_finite_hex.py" in section
     assert "tests/test_parallel_finite_hex_step.py" in section
+
+
+def test_creep_heat_owns_physical_reference_and_recovery_gates():
+    scope = classify_changes(["src/agentfem/mechanics/_creep_heat.py"])
+    assert scope.level == "core"
+    assert "tests/test_creep_heat_feedback.py" in scope.tests
+    assert "tests/test_creep_heat_reversible_diffusion.py" in scope.tests
+    assert "tests/test_creep_heat_reversible_recovery.py" in scope.tests
+    assert "tests/test_creep_heat_nonuniform_reference.py" in scope.tests
+
+
+@pytest.mark.parametrize("path", ["src/agentfem/constitutive/creep.py",
+                                 "src/agentfem/constitutive/quadrature.py"])
+def test_thermal_batch_changes_include_scalar_parity_and_collective_failure(path):
+    scope = classify_changes([path])
+    assert scope.level == "core"
+    assert "tests/test_creep_thermal_batch.py" in scope.tests
+    assert "tests/test_creep_thermal_batch.py" in scope.mpi_tests
+    assert not scope.ml
+
+
+def test_shared_coupling_owns_both_physics_and_collective_acceptance():
+    scope = classify_changes(["src/agentfem/time/_staggered.py"])
+    assert scope.level == "core"
+    assert "tests/test_creep_heat_reversible_diffusion.py" in scope.tests
+    assert {
+        "tests/test_staggered_field_iteration.py", "tests/test_thermoelastic_procedure.py"
+    }.issubset(scope.mpi_tests)
+    assert "tests/test_parallel_transient.py" in scope.mpi_tests

@@ -1229,6 +1229,30 @@ class QuasistaticViscoelasticStep:
         self.next_increment_size = boundary["next_increment_size"]
         self._apply_loading(self.accepted_time)
 
+    def _commit_window(self, boundary, info, *, work_increment=None):
+        """Publish state, energy and counters together on every rank."""
+        from .._mpi_collectives import object_allgather
+        failure = None
+        try:
+            self.state.commit()
+            if work_increment is None:
+                self._record_energy(info.end_time)
+            else:
+                self._record_energy(info.end_time, work_increment=work_increment)
+        except BaseException as exc:
+            failure = exc
+        comm = self.state.domain.comm
+        if comm.size > 1:
+            errors = object_allgather(comm, None if failure is None
+                else f"{type(failure).__name__}: {failure}")
+            if failure is None and any(error is not None for error in errors):
+                failure = RuntimeError(f"Viscoelastic energy publication failed on another rank: {errors}")
+        if failure is not None:
+            self._restore_accepted_boundary(boundary)
+            raise failure
+        self.accepted_time = info.end_time
+        self.accepted_increments.append(info)
+
     @property
     def time_increment(self) -> float | None:
         if self.time_points is None:
@@ -1288,14 +1312,18 @@ class QuasistaticViscoelasticStep:
             )
             displacement_snapshot = self.solution.x.array.copy()
             state_snapshot = self.state.snapshot()
-            self._apply_loading(end_time)
-            info = self._solve_increment(
-                increment=increment,
-                attempt=1,
-                start_time=start_time,
-                end_time=end_time,
-                reporter=reporter,
-            )
+            try:
+                self._apply_loading(end_time)
+                info = self._solve_increment(
+                    increment=increment,
+                    attempt=1,
+                    start_time=start_time,
+                    end_time=end_time,
+                    reporter=reporter,
+                )
+            except BaseException:
+                self._restore_accepted_boundary(boundary)
+                raise
             self.attempted_increments.append(info)
             if not info.converged:
                 self.solution.x.array[:] = displacement_snapshot
@@ -1324,10 +1352,7 @@ class QuasistaticViscoelasticStep:
                 if self.solver_options.error_if_not_converged:
                     raise RuntimeError(message)
                 return self.solution
-            self.state.commit()
-            self.accepted_time = end_time
-            self.accepted_increments.append(info)
-            self._record_energy(end_time)
+            self._commit_window(boundary, info)
             self._emit(
                 reporter,
                 SolveEvent(
@@ -1413,18 +1438,19 @@ class QuasistaticViscoelasticStep:
                     time=end_time,
                 ),
             )
-            info, work_increment = self._attempt_adaptive_increment(
-                increment=increment,
-                attempt=attempt,
-                start_time=start_time,
-                end_time=end_time,
-            )
+            try:
+                info, work_increment = self._attempt_adaptive_increment(
+                    increment=increment,
+                    attempt=attempt,
+                    start_time=start_time,
+                    end_time=end_time,
+                )
+            except BaseException:
+                self._restore_accepted_boundary(boundary)
+                raise
             self.attempted_increments.append(info)
             if info.converged:
-                self.state.commit()
-                self.accepted_time = end_time
-                self.accepted_increments.append(info)
-                self._record_energy(end_time, work_increment=work_increment)
+                self._commit_window(boundary, info, work_increment=work_increment)
                 accepted_size = target_factor - start_factor
                 proposed_size = control.after_convergence(
                     accepted_size,
@@ -1678,25 +1704,25 @@ class QuasistaticViscoelasticStep:
 
         def correct(evaluation, _iteration):
             tangent = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
-            tangent.assemble()
-            correction = evaluation.residual.duplicate()
-            correction.set(0.0)
-            linear_info = solve_matrix_system(
-                tangent,
-                evaluation.residual,
-                correction,
-                self.solver_options.linear_solver,
-                raise_on_failure=False,
-            )
-            tangent.destroy()
+            correction = None
+            try:
+                tangent.assemble()
+                correction = evaluation.residual.duplicate()
+                correction.set(0.0)
+                linear_info = solve_matrix_system(
+                    tangent, evaluation.residual, correction,
+                    self.solver_options.linear_solver, raise_on_failure=False,
+                )
+                direction = correction.array_r.copy() if linear_info.converged else None
+            finally:
+                if correction is not None:
+                    correction.destroy()
+                tangent.destroy()
             if not linear_info.converged:
-                correction.destroy()
                 return NewtonCorrection(
                     False,
                     rejection_reason="linear correction solve did not converge",
                 )
-            direction = correction.array_r.copy()
-            correction.destroy()
             self.solution.x.array[: len(direction)] += direction
             self.solution.x.scatter_forward()
 
@@ -1741,25 +1767,29 @@ class QuasistaticViscoelasticStep:
 
     def _correction_rhs(self):
         residual = fem_petsc.assemble_vector(self.residual_form)
-        fem_petsc.apply_lifting(
-            residual,
-            [self.tangent_form],
-            [self.bcs],
-            x0=[self.solution.x.petsc_vec],
-            alpha=-1.0,
-        )
-        residual.ghostUpdate(
-            addv=PETSc.InsertMode.ADD,
-            mode=PETSc.ScatterMode.REVERSE,
-        )
-        residual.scale(-1.0)
-        fem_petsc.set_bc(
-            residual,
-            self.bcs,
-            x0=self.solution.x.petsc_vec,
-            alpha=1.0,
-        )
-        return residual, float(residual.norm())
+        try:
+            fem_petsc.apply_lifting(
+                residual,
+                [self.tangent_form],
+                [self.bcs],
+                x0=[self.solution.x.petsc_vec],
+                alpha=-1.0,
+            )
+            residual.ghostUpdate(
+                addv=PETSc.InsertMode.ADD,
+                mode=PETSc.ScatterMode.REVERSE,
+            )
+            residual.scale(-1.0)
+            fem_petsc.set_bc(
+                residual,
+                self.bcs,
+                x0=self.solution.x.petsc_vec,
+                alpha=1.0,
+            )
+            return residual, float(residual.norm())
+        except BaseException:
+            residual.destroy()
+            raise
 
     def _apply_loading(self, time: float) -> None:
         validate_temperature_time_unit(self.temperature, self.time_unit)
@@ -2579,10 +2609,22 @@ class QuasistaticViscoelasticStep:
             return recorder
         return compose_reporters(recorder, self.progress)
 
-    @staticmethod
-    def _emit(reporter, event) -> None:
+    def _emit(self, reporter, event) -> None:
+        from .._mpi_collectives import object_allgather
+        failure = None
         if reporter is not None:
-            reporter.emit(event) if hasattr(reporter, "emit") else reporter(event)
+            try:
+                reporter.emit(event) if hasattr(reporter, "emit") else reporter(event)
+            except BaseException as exc:
+                failure = exc
+        comm = self.state.domain.comm
+        if comm.size > 1:
+            errors = object_allgather(comm, None if failure is None
+                else f"{type(failure).__name__}: {failure}")
+            if failure is None and any(error is not None for error in errors):
+                failure = RuntimeError(f"Viscoelastic progress callback failed on another rank: {errors}")
+        if failure is not None:
+            raise failure
 
 
 def quasistatic_viscoelastic_step(

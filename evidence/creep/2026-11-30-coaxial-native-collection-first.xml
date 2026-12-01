@@ -1,0 +1,393 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="49" failures="0" skipped="0" tests="49" time="1.945" timestamp="2026-11-30T20:34:39.120687+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="" name="tests.test_agent_trial_promotion" file="tests/test_agent_trial_promotion.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_agent_trial_promotion.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_agent_trial_promotion.py:9: in &lt;module&gt;
+    from tools import promote_agent_trial
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_ci_validation_scope" file="tests/test_ci_validation_scope.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_ci_validation_scope.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_ci_validation_scope.py:5: in &lt;module&gt;
+    from ci_validation_scope import (
+E   ModuleNotFoundError: No module named 'ci_validation_scope'</error></testcase><testcase classname="" name="tests.test_documentation" file="tests/test_documentation.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_documentation.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_documentation.py:10: in &lt;module&gt;
+    import build_docs
+E   ModuleNotFoundError: No module named 'build_docs'</error></testcase><testcase classname="" name="tests.test_extension_gate" file="tests/test_extension_gate.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_extension_gate.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_extension_gate.py:7: in &lt;module&gt;
+    import extension_gate
+E   ModuleNotFoundError: No module named 'extension_gate'</error></testcase><testcase classname="" name="tests.test_finite_j2_hertz_contact" file="tests/test_finite_j2_hertz_contact.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_finite_j2_hertz_contact.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_finite_j2_hertz_contact.py:9: in &lt;module&gt;
+    from examples.finite_j2_hertz_contact import run_case
+E   ModuleNotFoundError: No module named 'examples.finite_j2_hertz_contact'</error></testcase><testcase classname="" name="tests.test_foundation_gate" file="tests/test_foundation_gate.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_foundation_gate.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_foundation_gate.py:11: in &lt;module&gt;
+    import foundation_gate
+E   ModuleNotFoundError: No module named 'foundation_gate'</error></testcase><testcase classname="" name="tests.test_grade92_creep_observations" file="tests/test_grade92_creep_observations.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_grade92_creep_observations.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_grade92_creep_observations.py:7: in &lt;module&gt;
+    from tools.grade92_creep_observations import SOURCE, observations, screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_life_interval_coverage" file="tests/test_life_interval_coverage.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_life_interval_coverage.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_life_interval_coverage.py:4: in &lt;module&gt;
+    from tools.life_interval_coverage import coverage_screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_bam_cyclic_screen" file="tests/test_p92_bam_cyclic_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_bam_cyclic_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_bam_cyclic_screen.py:6: in &lt;module&gt;
+    from tools.p92_bam_cyclic_screen import replay
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_bam_relaxation_screen" file="tests/test_p92_bam_relaxation_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_bam_relaxation_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_bam_relaxation_screen.py:5: in &lt;module&gt;
+    from tools.p92_bam_relaxation_screen import relaxation, screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_bam_source" file="tests/test_p92_bam_source.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_bam_source.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_bam_source.py:7: in &lt;module&gt;
+    from tools import p92_bam_source
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_bounded_softening" file="tests/test_p92_bounded_softening.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_bounded_softening.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_bounded_softening.py:4: in &lt;module&gt;
+    from tools.p92_bounded_softening import (
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_candidate_report" file="tests/test_p92_candidate_report.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_candidate_report.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_candidate_report.py:8: in &lt;module&gt;
+    from tools.p92_candidate_report import summarize
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_creep_equation_reference" file="tests/test_p92_creep_equation_reference.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_creep_equation_reference.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_creep_equation_reference.py:6: in &lt;module&gt;
+    from tools.p92_creep_equation_reference import integrate, inverse_rate, states
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_cyclic_figure_screen" file="tests/test_p92_cyclic_figure_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_cyclic_figure_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_cyclic_figure_screen.py:7: in &lt;module&gt;
+    from tools.p92_cyclic_figure_screen import SOURCE, SOURCE_SHA256, screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_db_cohort_screen" file="tests/test_p92_db_cohort_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_db_cohort_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_db_cohort_screen.py:10: in &lt;module&gt;
+    from tools.p92_db_cohort_screen import SOURCE, rupture_curve, screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_dwell_figure_screen" file="tests/test_p92_dwell_figure_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_dwell_figure_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_dwell_figure_screen.py:12: in &lt;module&gt;
+    from tools.p92_dwell_figure_screen import axis_map, load_observations, main, run_screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_dwell_life_reference" file="tests/test_p92_dwell_life_reference.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_dwell_life_reference.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_dwell_life_reference.py:7: in &lt;module&gt;
+    from tools.p92_dwell_life_reference import hold_factor, predict_600, screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_joint_protocol_fit" file="tests/test_p92_joint_protocol_fit.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_joint_protocol_fit.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_joint_protocol_fit.py:4: in &lt;module&gt;
+    from tools.p92_joint_protocol_fit import decode, fit_joint, training_path
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_life_observations" file="tests/test_p92_life_observations.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_life_observations.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_life_observations.py:6: in &lt;module&gt;
+    from tools.p92_life_observations import SOURCE, observations, screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_life_screen" file="tests/test_p92_life_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_life_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_life_screen.py:6: in &lt;module&gt;
+    from tools.p92_life_screen import calibrate, features, load_table, screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_loading_discriminator" file="tests/test_p92_loading_discriminator.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_loading_discriminator.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_loading_discriminator.py:9: in &lt;module&gt;
+    from tools import p92_loading_discriminator as module
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_loading_path" file="tests/test_p92_loading_path.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_loading_path.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_loading_path.py:7: in &lt;module&gt;
+    from tools.validate_p92_loading_path import (
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_measured_controls" file="tests/test_p92_measured_controls.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_measured_controls.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_measured_controls.py:6: in &lt;module&gt;
+    from tools.p92_measured_controls import measured_path, replay
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_mixed_control" file="tests/test_p92_mixed_control.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_mixed_control.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_mixed_control.py:6: in &lt;module&gt;
+    from tools.p92_mixed_control import stress_hold, run
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_nominal_cycles" file="tests/test_p92_nominal_cycles.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_nominal_cycles.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_nominal_cycles.py:7: in &lt;module&gt;
+    from tools import p92_nominal_cycles as module
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_nonuniform_structure" file="tests/test_p92_nonuniform_structure.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_nonuniform_structure.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_nonuniform_structure.py:7: in &lt;module&gt;
+    from tools.p92_nonuniform_structure import build, observation, run
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_prior_damage_audit" file="tests/test_p92_prior_damage_audit.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_prior_damage_audit.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_prior_damage_audit.py:5: in &lt;module&gt;
+    from tools.p92_prior_damage_audit import SOURCE, audit
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_prior_equation_screen" file="tests/test_p92_prior_equation_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_prior_equation_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_prior_equation_screen.py:3: in &lt;module&gt;
+    from tools.p92_prior_equation_screen import screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_published_recovery_reference" file="tests/test_p92_published_recovery_reference.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_published_recovery_reference.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_published_recovery_reference.py:8: in &lt;module&gt;
+    from tools.p92_published_recovery_reference import (
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_pure_fatigue_screen" file="tests/test_p92_pure_fatigue_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_pure_fatigue_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_pure_fatigue_screen.py:4: in &lt;module&gt;
+    from tools.p92_pure_fatigue_screen import screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_ratcheting_screen" file="tests/test_p92_ratcheting_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_ratcheting_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_ratcheting_screen.py:6: in &lt;module&gt;
+    from tools.p92_bounded_softening import bounded_rates
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_rate_fatigue_screen" file="tests/test_p92_rate_fatigue_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_rate_fatigue_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_rate_fatigue_screen.py:8: in &lt;module&gt;
+    from tools.p92_rate_fatigue_screen import SOURCE, screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_relaxation_validation" file="tests/test_p92_relaxation_validation.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_relaxation_validation.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_relaxation_validation.py:7: in &lt;module&gt;
+    from tools.validate_p92_relaxation import (
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_replicate_scatter" file="tests/test_p92_replicate_scatter.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_replicate_scatter.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_replicate_scatter.py:6: in &lt;module&gt;
+    from tools.p92_replicate_scatter import SOURCE, screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_rupture_screen" file="tests/test_p92_rupture_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_rupture_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_rupture_screen.py:7: in &lt;module&gt;
+    from tools.p92_rupture_screen import screen
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_sinh_screen" file="tests/test_p92_sinh_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_sinh_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_sinh_screen.py:7: in &lt;module&gt;
+    from tools.screen_p92_sinh import (
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_softening_discriminator" file="tests/test_p92_softening_discriminator.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_softening_discriminator.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_softening_discriminator.py:7: in &lt;module&gt;
+    from tools.p92_published_recovery_reference import published_parameters
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_strength_admissibility" file="tests/test_p92_strength_admissibility.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_strength_admissibility.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_strength_admissibility.py:7: in &lt;module&gt;
+    from tools.p92_published_recovery_reference import (
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_structural_cycle_screen" file="tests/test_p92_structural_cycle_screen.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_structural_cycle_screen.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_structural_cycle_screen.py:8: in &lt;module&gt;
+    from tools.p92_structural_cycle_screen import waveform, run
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_tensor_normalization" file="tests/test_p92_tensor_normalization.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_tensor_normalization.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_tensor_normalization.py:6: in &lt;module&gt;
+    from tools.p92_published_recovery_reference import published_parameters, rates
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_tensor_structure" file="tests/test_p92_tensor_structure.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_tensor_structure.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_tensor_structure.py:17: in &lt;module&gt;
+    from tools.p92_tensor_material_reference import P92TensorResearchMaterial
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_two_mechanism" file="tests/test_p92_two_mechanism.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_two_mechanism.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_two_mechanism.py:6: in &lt;module&gt;
+    from tools.p92_published_recovery_reference import published_parameters
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_p92_two_mechanism_fit" file="tests/test_p92_two_mechanism_fit.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_two_mechanism_fit.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_p92_two_mechanism_fit.py:6: in &lt;module&gt;
+    from tools.p92_published_recovery_reference import published_parameters, isotropic_strength_lower_bound
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_packaging" file="tests/test_packaging.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_packaging.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_packaging.py:12: in &lt;module&gt;
+    import release_gate
+E   ModuleNotFoundError: No module named 'release_gate'</error></testcase><testcase classname="" name="tests.test_paraview_warp_tool" file="tests/test_paraview_warp_tool.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_paraview_warp_tool.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_paraview_warp_tool.py:7: in &lt;module&gt;
+    from tools.check_paraview_warp import _cell_topology, _frame_time, _reader_times, _warp_error
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_pdeagent_evidence" file="tests/test_pdeagent_evidence.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_pdeagent_evidence.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_pdeagent_evidence.py:11: in &lt;module&gt;
+    from tools.freeze_pdeagent_bench_evidence import freeze_evidence, verify_evidence
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_static_recovery_discriminator" file="tests/test_static_recovery_discriminator.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_static_recovery_discriminator.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_static_recovery_discriminator.py:6: in &lt;module&gt;
+    from tools.static_recovery_discriminator import (
+E   ModuleNotFoundError: No module named 'tools'</error></testcase><testcase classname="" name="tests.test_thermal_creep_assessment_protocol" file="tests/test_thermal_creep_assessment_protocol.py" time="0.000"><error message="collection failure">ImportError while importing test module '/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_thermal_creep_assessment_protocol.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tests/test_thermal_creep_assessment_protocol.py:9: in &lt;module&gt;
+    from tools.assess_thermal_creep_sphere import validate_runs
+E   ModuleNotFoundError: No module named 'tools'</error></testcase></testsuite></testsuites>

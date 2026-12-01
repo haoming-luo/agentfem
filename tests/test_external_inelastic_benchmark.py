@@ -53,6 +53,18 @@ def test_nafems_creep_benchmark_rejects_nonpositive_time_tolerance():
         )
 
 
+@pytest.mark.parametrize("times", [(0.,), (1., 1.), (2., 1.), (float("nan"),), (1001.,)])
+def test_creep_cylinder_rejects_invalid_observation_times(times):
+    with pytest.raises(ValueError, match="observation_times"):
+        benchmarks.creep_thick_cylinder_benchmark(observation_times=times)
+
+
+@pytest.mark.parametrize("minimum", [0., -1., float("nan"), float("inf"), 1001.])
+def test_creep_cylinder_rejects_invalid_minimum_interval(minimum):
+    with pytest.raises(ValueError, match="minimum_increment_hours"):
+        benchmarks.creep_thick_cylinder_benchmark(minimum_increment_hours=minimum)
+
+
 def test_thick_cylinder_sector_supports_structured_hexahedra():
     domain = benchmarks.thick_cylinder_sector_mesh(
         inner_radius=100.0,
@@ -107,6 +119,12 @@ def test_axisymmetric_nafems_creep_reaches_subpercent_stress_error():
 
     assert assessment.acceptable
     assert assessment.quantities["formulation_axisymmetric"] == 1.0
+    history = assessment.as_dict()["histories"]
+    times = history["time_hour"]
+    assert times[-1] == pytest.approx(1000.)
+    assert all(b > a for a, b in zip(times, times[1:]))
+    assert len(history["elastic_strain_energy_N_mm"]) == len(times)
+    assert len(history["creep_dissipation_N_mm"]) == len(times)
     for name in (
         "radial_stress_relative_l2",
         "hoop_stress_relative_l2",

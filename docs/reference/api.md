@@ -256,9 +256,9 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `PowerLawCreep` | Mises time-hardening creep law. |
 | class | `SinhCreep` | Stress-sensitive hyperbolic-sine Mises creep law. |
 | function | `integrate_stress_history(law: PowerLawCreep, times, interval_stresses) -> CreepHistory` | Integrate a piecewise-constant scalar or tensor stress history. |
-| function | `isotropic_power_law(*, young: float \| None = None, poisson: float \| None = None, density: float \| None = None, elastic: ElasticIsotropicProperties \| ThermoElasticIsotropicProperties \| TemperatureDependentThermoElasticProperties \| None = None, coefficient: float, stress_exponent: float, time_exponent: float = 0.0, reference_stress: float = 1.0, reference_time: float = 1.0, name: str = 'isotropic power-law creep') -> IsotropicPowerLawCreepMaterial` | Create one Abaqus-style material record with elastic and creep data. |
-| function | `isotropic_sinh(*, coefficient: float, stress_scale: float, exponent: float = 1.0, reference_time: float = 1.0, young: float \| None = None, poisson: float \| None = None, density: float \| None = None, elastic: ElasticIsotropicProperties \| ThermoElasticIsotropicProperties \| TemperatureDependentThermoElasticProperties \| None = None, name: str = 'isotropic hyperbolic-sine creep') -> IsotropicCreepMaterial` | Build a small-strain backward-Euler hyperbolic-sine creep material. |
-| function | `isotropic_arrhenius_power_law(*, young: float \| None = None, poisson: float \| None = None, density: float \| None = None, elastic: ElasticIsotropicProperties \| ThermoElasticIsotropicProperties \| TemperatureDependentThermoElasticProperties \| None = None, coefficient: float, stress_exponent: float, activation_energy: float, reference_temperature: float, time_exponent: float = 0.0, reference_stress: float = 1.0, reference_time: float = 1.0, gas_constant: float = 8.31446261815324, name: str = 'isotropic Arrhenius power-law creep') -> IsotropicPowerLawCreepMaterial` | Create elasticity plus a globally consumable Arrhenius creep law. |
+| function | `isotropic_power_law(*, young: float \| None = None, poisson: float \| None = None, density: float \| None = None, elastic: ElasticIsotropicProperties \| ThermoElasticIsotropicProperties \| TemperatureDependentThermoElasticProperties \| None = None, coefficient: float, stress_exponent: float, time_exponent: float = 0.0, reference_stress: float = 1.0, reference_time: float = 1.0, activation_time: float = 0.0, name: str = 'isotropic power-law creep') -> IsotropicPowerLawCreepMaterial` | Create one Abaqus-style material record with elastic and creep data. |
+| function | `isotropic_sinh(*, coefficient: float, stress_scale: float, exponent: float = 1.0, reference_time: float = 1.0, activation_time: float = 0.0, young: float \| None = None, poisson: float \| None = None, density: float \| None = None, elastic: ElasticIsotropicProperties \| ThermoElasticIsotropicProperties \| TemperatureDependentThermoElasticProperties \| None = None, name: str = 'isotropic hyperbolic-sine creep') -> IsotropicCreepMaterial` | Build a small-strain backward-Euler hyperbolic-sine creep material. |
+| function | `isotropic_arrhenius_power_law(*, young: float \| None = None, poisson: float \| None = None, density: float \| None = None, elastic: ElasticIsotropicProperties \| ThermoElasticIsotropicProperties \| TemperatureDependentThermoElasticProperties \| None = None, coefficient: float, stress_exponent: float, activation_energy: float, reference_temperature: float, time_exponent: float = 0.0, reference_stress: float = 1.0, reference_time: float = 1.0, gas_constant: float = 8.31446261815324, activation_time: float = 0.0, name: str = 'isotropic Arrhenius power-law creep') -> IsotropicPowerLawCreepMaterial` | Create elasticity plus a globally consumable Arrhenius creep law. |
 | function | `anisotropic_stress_2d(displacement, properties: ElasticAnisotropic2DProperties, *, study = None, orientation = None)` | 2D anisotropic stress from engineering-strain Voigt stiffness. |
 | function | `anisotropic_stress_3d(displacement, properties: ElasticAnisotropic3DProperties, *, study = None, orientation = None)` | 3D anisotropic stress with an optional independent material frame. |
 | function | `anisotropic_elastic_2d(*, stiffness_voigt, density: float, name: str = 'anisotropic elastic 2D') -> ElasticAnisotropic2DProperties` | Create 2D anisotropic linear-elastic properties. |
@@ -353,13 +353,14 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `ChabocheCombinedHardening` | Small-strain J2 plasticity with nonlinear combined hardening. |
 | class | `ChabocheState` | History for small-strain combined isotropic/kinematic hardening. |
 | class | `J2LinearIsotropicHardening` | Rate-independent von Mises plasticity with linear isotropic hardening. |
+| class | `J2TabulatedIsotropicHardening` | Small-strain J2 with an explicit monotone yield-stress/plastic-strain table. |
 | class | `J2PlasticState` | History variables for small-strain isotropic J2 plasticity. |
 | class | `J2Update` | Result of one radial-return material-point update. |
 | class | `PlasticEnergyIncrement` | One accepted plastic substep written as an explicit energy ledger. |
 | class | `TabulatedIsotropicHardening` | Piecewise-linear yield radius as a function of equivalent plastic strain. |
 | class | `UniaxialPlasticState` | History variables for the exact one-dimensional counterpart. |
 | function | `chaboche(*, young: float, poisson: float, yield_stress: float, backstresses: Iterable[tuple[float, float]], isotropic_saturation: float = 0.0, isotropic_rate: float = 0.0, isotropic_hardening: TabulatedIsotropicHardening \| None = None, name: str = 'Chaboche combined hardening') -> ChabocheCombinedHardening` | Create a combined-hardening material from ``(C, gamma)`` pairs. |
-| function | `update_uniaxial(total_strain: float, material: J2LinearIsotropicHardening, state: UniaxialPlasticState \| None = None) -> tuple[float, UniaxialPlasticState]` | Return stress and state for a one-dimensional bilinear material test. |
+| function | `update_uniaxial(total_strain: float, material: _J2IsotropicHardening, state: UniaxialPlasticState \| None = None) -> tuple[float, UniaxialPlasticState]` | Return stress and state for a one-dimensional isotropic material test. |
 | function | `von_mises(stress) -> float` | Return ``sqrt(3/2 s:s)`` for a symmetric Cauchy stress. |
 | class | `ChabocheQuadratureState` | Committed/trial integration-point state for combined-hardening J2. |
 | class | `CreepQuadratureState` | Committed/trial integration-point state for implicit 3D creep. |
@@ -644,7 +645,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `recover_integration_point_field(source, *, name: str \| None = None, policy: FieldRecovery \| None = None, unit: str \| None = None, description: str = '') -> FieldResult` | Recover one ``QuadratureField`` without hiding its processing history. |
 | function | `add_execution_trace(result, events: Iterable[object], *, time_unit = 's') -> tuple[dict[str, object], ...]` | Attach one complete execution trace and its standard histories. |
 | function | `execution_records(events: Iterable[object]) -> tuple[dict[str, object], ...]` | Normalize solver events without depending on a particular procedure. |
-| function | `complete_result(step, result, *, output = None, fields = (), strict_output: bool = False, deformation_scale: float = 0.0, time: float = 0.0, metadata: Mapping[str, object] \| None = None)` | Complete output and metadata through one compatibility-safe path. |
+| function | `complete_result(step, result, *, output = None, fields = (), strict_output: bool = False, deformation_scale: float = 0.0, time: float \| None = None, metadata: Mapping[str, object] \| None = None)` | Complete output and metadata through one compatibility-safe path. |
 | function | `execution_context(step)` | Return the context bound by :meth:`Model.step`, when available. |
 | class | `HarmonicAverageResponse` | Measure-weighted complex average with rank-local assembly. |
 | class | `HarmonicProbeResponse` | Complex finite-element point probe with framework-owned MPI selection. |
@@ -704,7 +705,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `FieldOutputArtifacts` | Files and final live fields produced by one output plan. |
 | class | `ResultFieldArtifacts` | One completed-result field dataset and its explicit layout contract. |
 | class | `IntegrationPointArtifacts` | Files and semantics of one raw integration-point dataset. |
-| class | `UnifiedXDMFTimeSeries(path, *, deformation_scale: float = 0.0, store_reference_geometry: bool = True, compression: int = 4, primary_name: str \| None = None, primary_semantic_name: str \| None = None) -> None` | Incremental single-grid XDMF/HDF5 writer for serial result histories. |
+| class | `UnifiedXDMFTimeSeries(path, *, deformation_scale: float = 0.0, store_reference_geometry: bool = True, compression: int = 4, primary_name: str \| None = None, primary_semantic_name: str \| None = None, component_names = None) -> None` | Incremental single-grid XDMF/HDF5 writer for serial result histories. |
 | function | `field_output(*variables, every: int \| str \| None = None, intervals: int \| None = None, configuration: str = 'deformed', deformation_scale: float = 1.0, backend: str = 'xdmf') -> FieldOutput` | Create a concise, inspectable field-output request. |
 | function | `read_unified_xdmf_series(xdmf_path) -> tuple[object, ...]` | Read AgentFEM's compact XDMF/HDF5 frames as PyVista grids. |
 | function | `read_integration_point_fields(path) -> dict[str, object]` | Read a portable archive into NumPy arrays without importing DOLFINx. |
@@ -712,7 +713,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `write_parallel_vtk_series(path, snapshots, fields_by_frame) -> Path` | Write collective single-dataset ParaView frames under MPI. |
 | function | `write_result_fields(result, path, *, time: float = 0.0, names = (), deformation_scale: float = 0.0) -> ResultFieldArtifacts` | Write the live, visualization-ready fields of one SimulationResult. |
 | function | `write_integration_point_fields(result, path, *, names = ()) -> IntegrationPointArtifacts` | Collectively write raw integration-point fields to portable HDF5. |
-| function | `write_unified_xdmf_series(xdmf_path, snapshots, cell_fields, *, deformation_scale: float = 1.0, store_reference_geometry: bool = True, compression: int = 4, primary_name: str \| None = None, primary_semantic_name: str \| None = None) -> Path` | Write one temporal XDMF and one compressed HDF5 heavy-data file. |
+| function | `write_unified_xdmf_series(xdmf_path, snapshots, cell_fields, *, deformation_scale: float = 1.0, store_reference_geometry: bool = True, compression: int = 4, primary_name: str \| None = None, primary_semantic_name: str \| None = None, component_names = None) -> Path` | Write one temporal XDMF and one compressed HDF5 heavy-data file. |
 | function | `render_deformation_animation(undeformed_path, snapshots, nodes, output_path, *, fps: int = 2) -> Path` | Render scale-one deformation history as GIF or MP4. |
 | function | `render_deformation_comparison(undeformed_path, deformed_path, output_path, *, scalar: str = 'DisplacementMagnitude') -> Path` | Render side-by-side undeformed/deformed surfaces with PyVista. |
 | function | `render_unified_xdmf_animation(xdmf_path, output_path, *, scalar: str = 'UMAG', fps: int = 2) -> Path` | Render a GIF or MP4 from AgentFEM's single XDMF/HDF5 series. |
@@ -1249,7 +1250,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `CreepIncrementInfo` | Public AgentFEM object. |
 | class | `CreepPathInfo` | Public AgentFEM object. |
 | class | `ImplicitCreepStep` | Adaptive backward-Euler creep step with global Newton equilibrium. |
-| function | `implicit_creep_step(*, displacement, material, duration: float, external_force, constraints = (), study = None, incrementation = None, solver_options = None, quadrature_degree: int = 2, creep_strain_error_tolerance: float \| None = None, time_unit: str \| None = None, material_points = (), unit_system = None, progress = True, status_file = None, amplitude = None, temperature = None, name: str = 'implicit_creep', _experimental_distributed: bool = False) -> ImplicitCreepStep` | Build global 3D or axisymmetric implicit power-law creep. |
+| function | `implicit_creep_step(*, displacement, material, duration: float, external_force, constraints = (), study = None, incrementation = None, solver_options = None, quadrature_degree: int \| None = None, creep_strain_error_tolerance: float \| None = None, time_unit: str \| None = None, material_points = (), unit_system = None, progress = True, status_file = None, amplitude = None, temperature = None, heat_fraction = None, thermal_constraints = (), coupling_options = None, name: str = 'implicit_creep', _experimental_distributed: bool = False) -> ImplicitCreepStep` | Build global 3D or axisymmetric implicit power-law creep. |
 | class | `ExperimentalFiniteStrainPlasticityStep` | Stateful Total-Lagrangian J2 equilibrium with ordinary strong BCs. |
 | class | `FiniteStrainJ2AffineTransaction` | Constraint-neutral trial/commit state for finite-strain J2 Newton. |
 | class | `FiniteStrainJ2StateTransaction` | Constraint-neutral trial/commit state for finite-strain J2 Newton. |
@@ -1268,7 +1269,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `J2IncrementInfo` | Public AgentFEM object. |
 | class | `J2LoadPathInfo` | Public AgentFEM object. |
 | class | `J2PlasticityStep` | Incremental global equilibrium for 3D small-strain J2 plasticity. |
-| function | `j2_plasticity_step(*, displacement, material, external_force, constraints = (), study = None, incrementation = None, solver_options = None, quadrature_degree: int = 2, progress = True, status_file = None, amplitude = None, name: str = 'j2_plasticity', _experimental_distributed: bool = False) -> J2PlasticityStep` | Build a global 3D or axisymmetric J2 step. |
+| function | `j2_plasticity_step(*, displacement, material, external_force, constraints = (), study = None, unit_system = None, incrementation = None, solver_options = None, quadrature_degree: int = 2, progress = True, status_file = None, amplitude = None, name: str = 'j2_plasticity', _experimental_distributed: bool = False) -> J2PlasticityStep` | Build a global 3D or axisymmetric J2 step. |
 | class | `SmallStrainMaterialIncrementInfo` | Evidence for one attempted equilibrium increment. |
 | class | `SmallStrainMaterialPathInfo` | Public AgentFEM object. |
 | class | `SmallStrainMaterialStep` | Implicit Newton Step driven by an ordinary small-strain material. |
@@ -1537,6 +1538,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `GoldenBenchmark` | A named collection of numerical observables from a benchmark card. |
 | class | `GoldenQuantity` | One expected physical observable with explicit numerical tolerances. |
 | function | `golden_benchmark(identifier: str) -> GoldenBenchmark` | Load a numerical contract by stable benchmark-card identifier. |
+| function | `thermal_cylinder_benchmark(*, radial_cells = 16, angular_cells = 64, metric_degree = 6, output = None, comm = MPI.COMM_WORLD)` | Return analytical evidence and a standard Result from sequential Steps. |
 | class | `AxisymmetricRatchetingCrosscheck` | Global axisymmetric equilibrium checked against the same local path. |
 | class | `CyclicPlasticityBenchmark` | Compact acceptance evidence against two published cyclic observables. |
 | class | `RatchetingPathComparison` | Published-path conformance without inventing a numerical Golden. |
@@ -1625,7 +1627,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `jmps_weak_interface_convergence_v4(*, history_every: int = 20, spatial_speed_tolerance: float = 0.1, temporal_speed_tolerance: float = 0.02) -> WeakInterfaceConvergenceStudy` | Run the opt-in two-dimensional V4 supershear convergence contract. |
 | function | `plane_stress_thin_3d_crosscheck(*, axial_stretch: float = 1.12, reference_thickness: float = 0.02, cells = (2, 2, 1), young: float = 1000000.0, poisson: float = 0.49, density: float = 1000.0, tolerance: float = 1e-09) -> ThinThreeDimensionalCrossCheck` | Compare condensed 2D membrane response with a thin 3D FEM patch. |
 | function | `prestressed_weak_interface_separation(*, label: str = 'v4_candidate', cells: int = 60, transverse_cells: int = 2, length: float = 3.0, height: float = 1.0, precrack_length: float = 0.5, axial_strain: float = 0.12, strength: float = 10.0, fracture_energy: float = 0.1, initial_stiffness: float = 10000.0, young: float = 1000.0, poisson: float = 0.49, density: float = 1.0, total_time: float = 0.2, time_step_scale: float = 0.8, damping: float = 0.0, history_every: int = 1, impact_displacement: float = 0.0, impact_rise_time: float \| None = None, speed_fit_length: float \| None = None, bulk_material = None, retain_trace: bool = False) -> WeakInterfaceTransitionBenchmark` | Drive a precrack through a prestressed plane-stress weak interface. |
-| function | `creep_thick_cylinder_benchmark(*, comm = MPI.COMM_WORLD, radial_cells: int = 4, angular_cells: int = 8, axial_cells: int = 1, increments: int = 300, duration: float = 1000.0, creep_strain_error_tolerance: float = 0.0005, progress: object = False, formulation: str = 'axisymmetric') -> InelasticStructuralBenchmark` | Run the NAFEMS R0027 Test 7 secondary-creep benchmark. |
+| function | `creep_thick_cylinder_benchmark(*, comm = MPI.COMM_WORLD, radial_cells: int = 4, angular_cells: int = 8, axial_cells: int = 1, increments: int = 300, duration: float = 1000.0, creep_strain_error_tolerance: float = 0.0005, progress: object = False, formulation: str = 'axisymmetric', observation_times = (), displacement_degree: int = 2, quadrature_degree: int \| None = 2, minimum_increment_hours: float = 0.0005) -> InelasticStructuralBenchmark` | Run the NAFEMS R0027 Test 7 secondary-creep benchmark. |
 | class | `InelasticStructuralBenchmark` | Compact, rank-independent evidence from one structural benchmark. |
 | function | `j2_plane_strain_first_yield_pressure(*, inner_radius: float, outer_radius: float, poisson: float, yield_stress: float) -> float` | Lamé plane-strain pressure at first Mises yield on the inner wall. |
 | function | `j2_thick_cylinder_benchmark(*, comm = MPI.COMM_WORLD, radial_cells: int = 4, angular_cells: int = 8, axial_cells: int = 1, increments: int = 24, formulation: str = 'three_dimensional_sector') -> InelasticStructuralBenchmark` | Run the Comet-FEniCSx thick-cylinder first-yield benchmark. |
@@ -1794,7 +1796,7 @@ This package exposes its public objects through focused submodules.
 | class | `RuntimeReport` | Compact runtime inventory for bug reports and agent inspection. |
 | function | `support_for(system: str, *, wsl: bool = False, wsl_version: int \| None = None) -> PlatformSupport` | Return the first-release support tier for an operating-system route. |
 | function | `current_support() -> PlatformSupport` | Detect the current OS, including Windows Subsystem for Linux. |
-| function | `runtime_report() -> RuntimeReport` | Return versions and optional integrations useful in issue reports. |
+| function | `runtime_report(*, initialize_numerics: bool = True) -> RuntimeReport` | Return versions and optional integrations useful in issue reports. |
 
 ## `agentfem.problems`
 

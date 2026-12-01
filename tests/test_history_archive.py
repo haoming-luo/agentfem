@@ -21,6 +21,24 @@ def histories():
     return simulation
 
 
+def test_data_only_publication_does_not_initialize_petsc(tmp_path):
+    code = """
+import sys
+from agentfem import results, provenance
+assert 'petsc4py.PETSc' not in sys.modules
+result = results.SimulationResult('data-only')
+result.add_history('force', [0., 1.], [0., 2.], unit='N')
+path = result.write_manifest(sys.argv[1], include_histories=True, history_storage='npz')
+assert provenance.verify_manifest(path).verified
+assert 'petsc4py.PETSc' not in sys.modules
+assert 'mpi4py.MPI' not in sys.modules
+assert 'dolfinx' not in sys.modules
+"""
+    completed = subprocess.run([sys.executable, "-c", code, str(tmp_path / "result.json")],
+                               capture_output=True, text=True, timeout=30)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
 def assert_same(left, right):
     assert left.as_dict(include_values=False) == right.as_dict(include_values=False)
     for name in ("abscissa", "values"):

@@ -46,7 +46,7 @@ def complete_result(
     fields=(),
     strict_output: bool = False,
     deformation_scale: float = 0.0,
-    time: float = 0.0,
+    time: float | None = None,
     metadata: Mapping[str, object] | None = None,
 ):
     """Complete output and metadata through one compatibility-safe path.
@@ -57,6 +57,11 @@ def complete_result(
     supplied to ``model.step(output=...)``, ``solve_result()`` consumes it
     automatically.  ``OutputPlan.finalize`` is idempotent so existing callers
     that still finalize manually remain safe during the 0.2.x migration.
+
+    When ``time`` is omitted, a Step's explicit ``accepted_time`` labels the
+    final frame. Steps without that physical-time contract retain coordinate
+    zero. An explicitly supplied coordinate is preserved; histories and load
+    factors are never inspected to guess a physical time.
     """
 
     context = execution_context(step)
@@ -101,7 +106,7 @@ def complete_result(
     attach_result_field_output(
         result,
         selected_output,
-        time=time,
+        time=getattr(step, "accepted_time", 0.0) if time is None else time,
         names=tuple(fields),
         deformation_scale=float(deformation_scale),
         strict=bool(strict_output),

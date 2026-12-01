@@ -164,6 +164,7 @@ def _add_static_balance_evidence(step, result) -> None:
                 "relative_force_balance_error": equilibrium.relative_error,
             },
             kind="diagnostic",
+            units=step.result_units,
             descriptions={
                 "external_force_resultant": (
                     "Resultant of the assembled linear-system right-hand side."
@@ -178,13 +179,35 @@ def _add_static_balance_evidence(step, result) -> None:
                 ),
                 "force_balance_residual": ("Reaction plus external-force resultant."),
                 "relative_force_balance_error": (
-                    "Norm of the force-balance residual divided by the larger "
-                    "external or reaction resultant norm."
+                    "Norm of the global force-balance residual divided by the "
+                    "largest assembled load/reaction magnitude before cancellation. "
+                    "This global check does not replace local solver convergence."
                 ),
             },
         )
         result.metadata["static_equilibrium"] = equilibrium.as_dict()
     if work is not None:
+        if step.result_work_basis == "equivalent_eigenstrain":
+            # The linear-system identity is useful but u.K.u/2 is not the
+            # physical stored energy when the stress-free strain is nonzero.
+            result.add_quantities(
+                {
+                    "quadratic_system_energy": work.strain_energy,
+                    "equivalent_load_work": work.natural_load_work,
+                    "prescribed_motion_work": work.prescribed_motion_work,
+                    "provider_constraint_work": work.provider_constraint_work,
+                    "algebraic_work_balance_error": work.balance_error,
+                }, kind="diagnostic", units=step.result_units,
+            )
+            result.metadata["static_work"] = {
+                "definition": "linear system quadratic identity with eigenstrain equivalent load",
+                "physical_energy_balance": False,
+                "quadratic_system_energy": work.strain_energy,
+                "equivalent_load_work": work.natural_load_work,
+                "algebraic_work_balance_error": work.balance_error,
+                "physical_stored_energy_field": "SENER",
+            }
+            return
         result.add_quantities(
             {
                 "strain_energy": work.strain_energy,
@@ -195,6 +218,7 @@ def _add_static_balance_evidence(step, result) -> None:
                 "energy_balance_error": work.balance_error,
             },
             kind="diagnostic",
+            units=step.result_units,
         )
         result.metadata["static_work"] = work.as_dict()
 

@@ -24,7 +24,11 @@ def _symmetric_tensor(value, *, label: str) -> np.ndarray:
         raise ValueError(f"{label} must be a 3x3 tensor.")
     if not np.all(np.isfinite(tensor)):
         raise ValueError(f"{label} must contain finite values.")
-    if not np.allclose(tensor, tensor.T, rtol=0.0, atol=1.0e-12):
+    # Shape and finiteness are already established. With zero relative
+    # tolerance, the three mirrored pairs are the entire symmetry contract.
+    if (abs(float(tensor[0, 1]) - float(tensor[1, 0])) > 1.0e-12
+            or abs(float(tensor[0, 2]) - float(tensor[2, 0])) > 1.0e-12
+            or abs(float(tensor[1, 2]) - float(tensor[2, 1])) > 1.0e-12):
         raise ValueError(f"{label} must be symmetric.")
     return tensor.copy()
 
@@ -1125,15 +1129,9 @@ def chaboche(
     )
 
 
-@dataclass(frozen=True)
-class J2LinearIsotropicHardening:
-    """Rate-independent von Mises plasticity with linear isotropic hardening."""
+class _J2IsotropicHardening:
+    """Shared radial return; a material owns its yield curve and stored energy."""
 
-    young: float
-    poisson: float
-    yield_stress: float
-    hardening_modulus: float = 0.0
-    name: str = "J2 linear isotropic hardening"
     stateful_constitutive: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
@@ -1141,20 +1139,17 @@ class J2LinearIsotropicHardening:
             "young": self.young,
             "poisson": self.poisson,
             "yield_stress": self.yield_stress,
-            "hardening_modulus": self.hardening_modulus,
         }
         if not all(isfinite(float(value)) for value in values.values()):
             raise ValueError("J2 material parameters must be finite.")
         if self.young <= 0.0:
-            raise ValueError("J2LinearIsotropicHardening.young must be positive.")
+            raise ValueError("J2 young must be positive.")
         if not (-1.0 < self.poisson < 0.5):
             raise ValueError(
-                "J2LinearIsotropicHardening.poisson must satisfy -1 < nu < 0.5."
+                "J2 poisson must satisfy -1 < nu < 0.5."
             )
         if self.yield_stress <= 0.0:
             raise ValueError("yield_stress must be positive.")
-        if self.hardening_modulus < 0.0:
-            raise ValueError("hardening_modulus must be nonnegative.")
 
     @property
     def shear_modulus(self) -> float:
@@ -1163,11 +1158,6 @@ class J2LinearIsotropicHardening:
     @property
     def bulk_modulus(self) -> float:
         return self.young / (3.0 * (1.0 - 2.0 * self.poisson))
-
-    def current_yield_stress(self, equivalent_plastic_strain: float) -> float:
-        return self.yield_stress + self.hardening_modulus * float(
-            equivalent_plastic_strain
-        )
 
     def elastic_tangent(self) -> np.ndarray:
         """Return the symmetric three-dimensional elastic tangent."""
@@ -1227,7 +1217,8 @@ class J2LinearIsotropicHardening:
             )
         if q_trial <= 0.0:
             raise RuntimeError("Positive J2 yield function requires q_trial > 0.")
-        increment = f_trial / (3.0 * self.shear_modulus + self.hardening_modulus)
+        increment = self._plastic_multiplier(q_trial, old.equivalent_plastic_strain,
+                                             3.0 * self.shear_modulus)
         direction = 1.5 * trial_deviator / q_trial
         plastic_strain = old.plastic_strain + increment * direction
         equivalent = old.equivalent_plastic_strain + increment
@@ -1248,7 +1239,7 @@ class J2LinearIsotropicHardening:
             )
             flow_direction = 1.5 * trial_deviator / q_trial
             radial_coefficient = (
-                1.0 / (q_trial * (3.0 * self.shear_modulus + self.hardening_modulus))
+                1.0 / (q_trial * (3.0 * self.shear_modulus + self._hardening_slope(equivalent)))
                 - increment / q_trial**2
             )
             tangent = (
@@ -1276,21 +1267,6 @@ class J2LinearIsotropicHardening:
             ),
         )
 
-    def as_dict(self) -> dict[str, object]:
-        return {
-            "name": self.name,
-            "model": "j2_linear_isotropic_hardening",
-            "kinematics": "small_strain",
-            "young": self.young,
-            "poisson": self.poisson,
-            "yield_stress": self.yield_stress,
-            "hardening_modulus": self.hardening_modulus,
-            "maturity": "fem_integrated_3d",
-            "fem_quadrature_driver": True,
-            "algorithmic_tangent": "analytical_consistent",
-            "response_only": True,
-        }
-
     def history(
         self,
         path,
@@ -1316,10 +1292,107 @@ class J2LinearIsotropicHardening:
         )
 
 
+@dataclass(frozen=True)
+class J2LinearIsotropicHardening(_J2IsotropicHardening):
+    """Rate-independent von Mises plasticity with linear isotropic hardening."""
+
+    young: float
+    poisson: float
+    yield_stress: float
+    hardening_modulus: float = 0.0
+    name: str = "J2 linear isotropic hardening"
+
+    def __post_init__(self):
+        super().__post_init__()
+        if not isfinite(float(self.hardening_modulus)) or self.hardening_modulus < 0.:
+            raise ValueError("hardening_modulus must be finite and nonnegative.")
+
+    def current_yield_stress(self, equivalent_plastic_strain):
+        return self.yield_stress + self.hardening_modulus * float(equivalent_plastic_strain)
+
+    def _hardening_slope(self, equivalent):
+        return self.hardening_modulus
+
+    def _plastic_multiplier(self, trial, equivalent, stiffness):
+        return (trial-self.current_yield_stress(equivalent))/(stiffness+self.hardening_modulus)
+
+    def _hardening_storage(self, equivalent):
+        return 0.5*self.hardening_modulus*np.asarray(equivalent)**2
+
+    def as_dict(self):
+        return dict(name=self.name, model="j2_linear_isotropic_hardening",
+                    kinematics="small_strain", young=self.young, poisson=self.poisson,
+                    yield_stress=self.yield_stress, hardening_modulus=self.hardening_modulus,
+                    maturity="fem_integrated_3d", fem_quadrature_driver=True,
+                    algorithmic_tangent="analytical_consistent", response_only=True)
+
+
+@dataclass(frozen=True)
+class J2TabulatedIsotropicHardening(_J2IsotropicHardening):
+    """Small-strain J2 with an explicit monotone yield-stress/plastic-strain table.
+
+    The existing table declares constant or linear extrapolation. The tangent
+    uses the right branch at knots; no differentiability across a knot is implied.
+    """
+
+    young: float
+    poisson: float
+    isotropic_hardening: TabulatedIsotropicHardening
+    name: str = "J2 tabulated isotropic hardening"
+
+    def __post_init__(self):
+        if not isinstance(self.isotropic_hardening, TabulatedIsotropicHardening):
+            raise TypeError("isotropic_hardening must be TabulatedIsotropicHardening.")
+        super().__post_init__()
+
+    @property
+    def yield_stress(self):
+        return self.isotropic_hardening.initial_yield_stress
+
+    def current_yield_stress(self, equivalent_plastic_strain):
+        return self.isotropic_hardening.value(equivalent_plastic_strain)
+
+    def _hardening_slope(self, equivalent):
+        # Radial return can land a few ulps below an exact table knot. The
+        # declared generalized derivative uses its right branch, without
+        # introducing a strain-scale tolerance or modifying committed state.
+        points = np.asarray(self.isotropic_hardening.equivalent_plastic_strain)
+        index = int(np.searchsorted(points, equivalent, side="left"))
+        if index < len(points):
+            knot = float(points[index])
+            if knot - equivalent <= 8.0 * abs(np.spacing(knot)):
+                equivalent = knot
+        return self.isotropic_hardening.slope(equivalent)
+
+    def _plastic_multiplier(self, trial, equivalent, stiffness):
+        table = self.isotropic_hardening
+        points = np.asarray(table.equivalent_plastic_strain)
+        thresholds = stiffness*(points-equivalent)+np.asarray(table.yield_stress)
+        index = max(0, int(np.searchsorted(thresholds, trial, side="right"))-1)
+        left = max(float(points[index]), equivalent)
+        slope = table.slope(left)
+        offset = left-equivalent
+        return offset+(trial-stiffness*offset-table.value(left))/(stiffness+slope)
+
+    def _hardening_storage(self, equivalent):
+        values = np.asarray(equivalent)
+        if values.ndim == 0:
+            return self.isotropic_hardening.hardening_storage(float(values))
+        return np.asarray([self.isotropic_hardening.hardening_storage(float(p))
+                           for p in values.flat]).reshape(values.shape)
+
+    def as_dict(self):
+        return dict(name=self.name, model="j2_tabulated_isotropic_hardening",
+                    kinematics="small_strain", young=self.young, poisson=self.poisson,
+                    yield_stress=self.yield_stress, isotropic_hardening=self.isotropic_hardening.as_dict(),
+                    maturity="experimental", fem_quadrature_driver=True,
+                    algorithmic_tangent="analytical_right_branch", response_only=True)
+
+
 def _isotropic_hardening_storage(material, equivalent: float) -> float:
     selected = float(equivalent)
-    if isinstance(material, J2LinearIsotropicHardening):
-        return 0.5 * material.hardening_modulus * selected**2
+    if isinstance(material, _J2IsotropicHardening):
+        return float(material._hardening_storage(selected))
     if material.isotropic_hardening is not None:
         return material.isotropic_hardening.hardening_storage(selected)
     if material.isotropic_rate == 0.0:
@@ -1399,7 +1472,7 @@ def _plastic_energy_increment(material, old, new, stress) -> PlasticEnergyIncrem
         )
         backward_euler += radius_new * increment - isotropic_change
     else:
-        radius_new = material.hardening_modulus * new.equivalent_plastic_strain
+        radius_new = material.current_yield_stress(new.equivalent_plastic_strain)-material.yield_stress
         backward_euler = radius_new * increment - isotropic_change
     residual = (
         plastic_work
@@ -1430,10 +1503,10 @@ class UniaxialPlasticState:
 
 def update_uniaxial(
     total_strain: float,
-    material: J2LinearIsotropicHardening,
+    material: _J2IsotropicHardening,
     state: UniaxialPlasticState | None = None,
 ) -> tuple[float, UniaxialPlasticState]:
-    """Return stress and state for a one-dimensional bilinear material test."""
+    """Return stress and state for a one-dimensional isotropic material test."""
 
     selected = UniaxialPlasticState() if state is None else state
     trial = material.young * (float(total_strain) - selected.plastic_strain)
@@ -1442,7 +1515,7 @@ def update_uniaxial(
     if function <= max(1.0, yield_value) * 1.0e-12:
         return float(trial), selected
     direction = 1.0 if trial >= 0.0 else -1.0
-    increment = function / (material.young + material.hardening_modulus)
+    increment = material._plastic_multiplier(abs(trial), selected.equivalent_plastic_strain, material.young)
     new_state = UniaxialPlasticState(
         plastic_strain=selected.plastic_strain + direction * increment,
         equivalent_plastic_strain=selected.equivalent_plastic_strain + increment,

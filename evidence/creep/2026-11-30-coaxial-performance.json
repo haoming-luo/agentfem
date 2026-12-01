@@ -1,0 +1,173 @@
+{
+  "scope": "local whole-path isotropic J2/creep fixture; not composite contact or MPI",
+  "assessment_kernel_sha256": "f0ab5f7368e390c9f578db6988c4a252ecf7339987b49adada05645924f16cbe",
+  "source_identity_note": "Kernel frozen across the sequence; assessment fingerprint recorded after measurements.",
+  "records": [
+    {
+      "mode": "tensor",
+      "source": "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/__init__.py",
+      "fixture": "64 Hex8; load/hold/reverse/hold; eight increments",
+      "platform": "macOS-26.6.2-arm64-arm-64bit",
+      "machine": "arm64",
+      "python": "3.11.15",
+      "threads": {
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1"
+      },
+      "warmup_seconds": 10.227553291013464,
+      "records": [
+        {
+          "solve_seconds": 10.167140334029682,
+          "accepted_time": 2.0,
+          "accepted_increments": 8
+        },
+        {
+          "solve_seconds": 10.244865832966752,
+          "accepted_time": 2.0,
+          "accepted_increments": 8
+        },
+        {
+          "solve_seconds": 10.36756649997551,
+          "accepted_time": 2.0,
+          "accepted_increments": 8
+        }
+      ],
+      "archive": "/Users/luo/Documents/Codex/2026-07-29/zh/outputs/creep-coaxial-performance-20261130/agentfem-051-coaxial-a1-v2.npz",
+      "archive_sha256": "650ece5a9a9a7396ba150462ab9c12db712d7c03fb1662f3f47d641d34ca8aff",
+      "median_seconds": 10.244865832966752
+    },
+    {
+      "mode": "coaxial",
+      "source": "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/__init__.py",
+      "fixture": "64 Hex8; load/hold/reverse/hold; eight increments",
+      "platform": "macOS-26.6.2-arm64-arm-64bit",
+      "machine": "arm64",
+      "python": "3.11.15",
+      "threads": {
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1"
+      },
+      "warmup_seconds": 7.405540458043106,
+      "records": [
+        {
+          "solve_seconds": 7.188737707911059,
+          "accepted_time": 2.0,
+          "accepted_increments": 8
+        },
+        {
+          "solve_seconds": 7.214750500046648,
+          "accepted_time": 2.0,
+          "accepted_increments": 8
+        },
+        {
+          "solve_seconds": 7.22724450007081,
+          "accepted_time": 2.0,
+          "accepted_increments": 8
+        }
+      ],
+      "archive": "/Users/luo/Documents/Codex/2026-07-29/zh/outputs/creep-coaxial-performance-20261130/agentfem-051-coaxial-b1-v2.npz",
+      "archive_sha256": "6206a00926fdfa0524eb72cd8b4d344ce06feef47cea57281d30aa97c4fbd354",
+      "median_seconds": 7.214750500046648
+    },
+    {
+      "mode": "coaxial",
+      "source": "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/__init__.py",
+      "fixture": "64 Hex8; load/hold/reverse/hold; eight increments",
+      "kernel_sha256": "f0ab5f7368e390c9f578db6988c4a252ecf7339987b49adada05645924f16cbe",
+      "platform": "macOS-26.6.2-arm64-arm-64bit",
+      "machine": "arm64",
+      "python": "3.11.15",
+      "threads": {
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1"
+      },
+      "warmup_seconds": 7.40016270801425,
+      "records": [
+        {
+          "solve_seconds": 7.105761458049528,
+          "accepted_time": 2.0,
+          "accepted_increments": 8
+        },
+        {
+          "solve_seconds": 7.150795707944781,
+          "accepted_time": 2.0,
+          "accepted_increments": 8
+        },
+        {
+          "solve_seconds": 7.204691375023685,
+          "accepted_time": 2.0,
+          "accepted_increments": 8
+        }
+      ],
+      "archive": "/Users/luo/Documents/Codex/2026-07-29/zh/outputs/creep-coaxial-performance-20261130/agentfem-051-coaxial-b2-v2.npz",
+      "archive_sha256": "6206a00926fdfa0524eb72cd8b4d344ce06feef47cea57281d30aa97c4fbd354",
+      "median_seconds": 7.150795707944781
+    },
+    {
+      "mode": "tensor",
+      "source": "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/__init__.py",
+      "fixture": "64 Hex8; load/hold/reverse/hold; eight increments",
+      "kernel_sha256": "f0ab5f7368e390c9f578db6988c4a252ecf7339987b49adada05645924f16cbe",
+      "platform": "macOS-26.6.2-arm64-arm-64bit",
+      "machine": "arm64",
+      "python": "3.11.15",
+      "threads": {
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1"
+      },
+      "warmup_seconds": 10.433460875065066,
+      "records": [
+        {
+          "solve_seconds": 10.286525542032905,
+          "accepted_time": 2.0,
+          "accepted_increments": 8
+        },
+        {
+          "solve_seconds": 10.421270833001472,
+          "accepted_time": 2.0,
+          "accepted_increments": 8
+        },
+        {
+          "solve_seconds": 10.52068183303345,
+          "accepted_time": 2.0,
+          "accepted_increments": 8
+        }
+      ],
+      "archive": "/Users/luo/Documents/Codex/2026-07-29/zh/outputs/creep-coaxial-performance-20261130/agentfem-051-coaxial-a2-v2.npz",
+      "archive_sha256": "650ece5a9a9a7396ba150462ab9c12db712d7c03fb1662f3f47d641d34ca8aff",
+      "median_seconds": 10.421270833001472
+    }
+  ],
+  "median_seconds": {
+    "tensor": 10.327046021004207,
+    "coaxial": 7.196714541467372
+  },
+  "reduction_percent": 30.31197375483797,
+  "minimum_reduction_percent": 10.0,
+  "numerical_gates": {
+    "state": [
+      1e-09,
+      1e-12
+    ],
+    "stress": [
+      1e-09,
+      2e-08
+    ],
+    "tangent": [
+      1e-08,
+      1e-06
+    ],
+    "energy": [
+      1e-09,
+      1e-10
+    ]
+  },
+  "maximum_absolute_differences": {
+    "state": 7.303185833862358e-15,
+    "stress": 7.929656931082718e-12,
+    "tangent": 4.0745362639427185e-10,
+    "energy": 1.2367329382811931e-11
+  },
+  "numerical_passed": true,
+  "performance_passed": true
+}

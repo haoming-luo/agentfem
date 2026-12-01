@@ -1,0 +1,47 @@
+{
+  "scope": "64 Hex8 cells; 8 accepted joint Norton/J2 increments; warmed solve() timings; model creation excluded",
+  "resource_note": "Some windows overlapped short regression/example processes. Timing difference is inconclusive; no large-model acceleration claim.",
+  "runs": [
+    {
+      "role": "baseline",
+      "solve_seconds": [
+        24.29821441695094,
+        24.056740915984847,
+        23.81513833301142,
+        23.84190591692459,
+        26.210772249964066
+      ]
+    },
+    {
+      "role": "candidate",
+      "solve_seconds": [
+        23.316217125044204,
+        26.272602958022617,
+        24.55507641704753,
+        23.456243833061308,
+        23.41051395901013
+      ]
+    },
+    {
+      "role": "candidate",
+      "solve_seconds": [
+        23.171656916034408,
+        23.15384479193017,
+        25.06039012502879,
+        23.273536709020846,
+        23.199709916952997
+      ]
+    },
+    {
+      "role": "baseline",
+      "solve_seconds": [
+        26.06596720800735,
+        23.82268300000578,
+        23.900258541922085,
+        23.748308249982074,
+        23.905302625033073
+      ]
+    }
+  ],
+  "exact_energy_and_displacement_parity": true
+}

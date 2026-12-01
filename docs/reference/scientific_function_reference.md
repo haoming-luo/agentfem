@@ -733,6 +733,7 @@ One fixed-old-state simultaneous creep/J2 or creep/Chaboche update, lowered thro
 - `agentfem.constitutive.isotropic_arrhenius_power_law`
 - `agentfem.constitutive.isotropic_sinh`
 - `agentfem.constitutive.J2LinearIsotropicHardening`
+- `agentfem.constitutive.J2TabulatedIsotropicHardening`
 - `agentfem.constitutive.ChabocheCombinedHardening`
 - `agentfem.studies.creep_solid`
 - `agentfem.models.Model.step`
@@ -761,7 +762,7 @@ Cp is the plastic algorithmic tangent and L is the creep flow derivative at the 
 
 | Name | Type | Unit role | Meaning |
 | --- | --- | --- | --- |
-| shared elasticity and separate rate/plastic branches | IsotropicCreepMaterial plus J2LinearIsotropicHardening or ChabocheCombinedHardening | one consistent stress and physical-time system | Both branches must share constant E and nu. Optional thermal expansion and Arrhenius power-law dependence come through the creep material, not a second incompatible elastic asset. |
+| shared elasticity and separate rate/plastic branches | IsotropicCreepMaterial plus linear/tabulated isotropic J2 or ChabocheCombinedHardening | one consistent stress and physical-time system | Both branches must share constant E and nu. Optional thermal expansion and Arrhenius power-law dependence come through the creep material, not a second incompatible elastic asset. |
 | physical-time loading and temperature | amplitude, positive duration and optional scalar/field/accepted FieldHistory | physical time and positive kelvin temperature | Temperature is sampled at attempted physical time and restored on rejected increments. The Sinh rate does not infer Arrhenius dependence. |
 
 #### Outputs
@@ -808,6 +809,7 @@ Register constitutive.CreepPlasticityMaterial(creep=creep_law, plastic=plastic_l
 **Tests**
 
 - `tests/test_coupled_creep_plasticity.py`
+- `tests/test_tabulated_j2.py`
 - `tests/test_creep_plasticity_rotating_reference.py`
 - `tests/test_creep_manufactured_field.py`
 - `tests/test_creep_fatigue_references.py`
@@ -1797,17 +1799,18 @@ A declared creep_strain_error_tolerance may reject an otherwise converged increm
 | --- | --- | --- | --- |
 | elastic and creep parameters | E, nu, density, A, n, optional time exponent and reference scales | one declared consistent stress-time system | Use isotropic_power_law with constants or elastic=... to share E(T), nu(T), alpha(T), density and the creep flow in one material record. |
 | physical duration and increment controls | positive duration plus fixed or automatic incrementation | time | Normalized increment sizes map to physical time; amplitudes are evaluated in physical time. A procedure-specific endpoint creep-rate tolerance may control integration accuracy. |
-| temperature | positive scalar, scalar finite-element field, or physical-time FieldHistory | absolute temperature in kelvin | Required for an Arrhenius material, sampled at attempted physical time, and evaluated at the same quadrature identity as creep state. |
+| temperature | positive scalar, scalar finite-element field, or physical-time FieldHistory | absolute temperature in kelvin | Required for an Arrhenius material, sampled at attempted physical time, and evaluated at the same quadrature identity as creep state. With explicit heat_fraction, a scalar temperature UnknownField is solved by the bounded experimental feedback route. |
+| heat_fraction | optional finite scalar in [0,1] | dimensionless | Converts endpoint creep work into heat. Experimental serial homogeneous Cartesian 3D, units.si() and constant thermoelastic properties. Nonzero expansion requires coupling_options={'heat_capacity_basis': 'constant_stress'}; its signed reversible heat is separate and is not multiplied by heat_fraction. Temperature supports and joint serial restart use the same accepted increment. |
 
 #### Outputs
 
 | Name | Type | Unit role | Meaning |
 | --- | --- | --- | --- |
-| selected co-located material-point histories | accepted tensor/state/temperature HistoryResult channels | declared model stress/time units, tensor strain, kelvin | Opt-in material_points selects original cell IDs and reference quadrature indices in the serial Cartesian 3D Step. Stress, total strain, internal variables and supplied temperature share one identity and restart ledger; no initial equilibrium sample is fabricated. |
+| selected co-located material-point histories | accepted tensor/state/temperature HistoryResult channels | declared model stress/time units, tensor strain, kelvin | Opt-in material_points selects original cell IDs and reference quadrature indices in the serial Cartesian 3D Step. Stress, total strain, internal variables and accepted temperature share one identity and restart ledger; no initial equilibrium sample is fabricated. |
 | S and MISES | quadrature tensor and scalar fields | stress | Accepted constitutive stress and its von Mises invariant. |
 | CE and CEEQ | committed quadrature state | strain | Creep strain tensor and accumulated equivalent creep strain. |
 | time, Newton, local-update, integration-error, work and energy histories | structured histories and execution events | time, iterations, strain, and energy | Accepted times, maximum creep increment, endpoint creep-rate error estimate, local/global iterations, elastic energy, creep dissipation, natural-load work, prescribed-motion work, internal energy and mechanical residual. |
-| TEMP and temperature evidence | input field plus accepted-increment extrema | kelvin | Records the prescribed temperature field and the integration-point range actually consumed by Arrhenius updates. |
+| TEMP and temperature evidence | prescribed or solved field plus accepted-increment extrema | kelvin | Records the accepted prescribed temperature, or the solved temperature in the bounded heat-feedback route, and the integration-point range consumed by Arrhenius updates. |
 
 #### Assumptions
 
@@ -1839,6 +1842,7 @@ A declared creep_strain_error_tolerance may reject an otherwise converged increm
 - External component or code-standard validation remains required before application-specific qualification.
 - The separate isotropic_sinh consumer has serial implicit-update, held-stress and restart checks; its rate parameters are temperature independent. This power-law card does not establish MPI or regional Sinh composition.
 - CreepPlasticityMaterial has a separate experimental serial homogeneous-material 3D contract. Do not infer its MPI, regional, contact or temperature-dependent plastic capability from this power-law card.
+- Solved creep heating is experimental: serial homogeneous Cartesian 3D, pure power-law creep, SI units, constant thermoelastic properties and constant thermal boundaries. Nonzero expansion explicitly selects constant-stress heat capacity and requires positive converted constant-strain capacity. Plastic hardening energy, regional/MPI feedback and portable checkpoints are not supported for this combination.
 
 ### Minimal example
 
@@ -1851,6 +1855,7 @@ Create studies.creep_solid(), register constitutive.isotropic_power_law(...) or 
 **Tests**
 
 - `tests/test_material_point_histories.py`
+- `tests/test_creep_heat_feedback.py`
 - `tests/test_p1_platform.py`
 - `tests/test_creep_elastic_followup.py`
 - `tests/test_histories.py`
@@ -1893,6 +1898,8 @@ Three-dimensional and two-dimensional axisymmetric Mises plasticity with linear 
 ### Public API
 
 - `agentfem.constitutive.J2LinearIsotropicHardening`
+- `agentfem.constitutive.J2TabulatedIsotropicHardening`
+- `agentfem.constitutive.TabulatedIsotropicHardening`
 - `agentfem.constitutive.J2QuadratureState`
 - `agentfem.constitutive.QuadratureTransaction`
 - `agentfem.models.Model.step`
@@ -1945,7 +1952,7 @@ Newton iterations use trial state based on the last committed increment.
 #### Assumptions
 
 - Small strain, either three spatial dimensions or a two-dimensional axisymmetric meridian.
-- Rate independence, associative Mises flow, and linear isotropic hardening.
+- Rate independence and associative Mises flow. Linear hardening is the established route; monotone piecewise-linear tabulated hardening shares its radial return and state lifecycle.
 - Natural loads and nonzero engineering Dirichlet targets share one named amplitude; the step coordinate remains monotone while amplitude values may reverse.
 
 #### Conventions
@@ -1966,6 +1973,7 @@ Newton iterations use trial state based on the last committed increment.
 - There is no plane-stress local constraint, finite-strain plasticity, or kinematic hardening.
 - External-work histories are currently available for nonzero strong prescribed displacements; natural, weak, and affine-MPC work require separate verified definitions.
 - The public thick-cylinder route verifies first yield; cyclic hardening still requires an external structure-level benchmark.
+- Tabulated hardening has independent local, homogeneous 3D structure and creep-composition checks; it is not a completed commercial cylinder comparison. Its tangent selects the right branch at table knots.
 
 ### Minimal example
 
@@ -1978,6 +1986,7 @@ Register J2LinearIsotropicHardening in a 3D nonlinear_static Model, add supports
 **Tests**
 
 - `tests/test_constitutive_models.py`
+- `tests/test_tabulated_j2.py`
 - `tests/test_p1_platform.py`
 
 **Benchmarks**

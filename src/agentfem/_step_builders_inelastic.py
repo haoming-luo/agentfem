@@ -156,7 +156,7 @@ def j2_plasticity(
     from . import mechanics
     from .constitutive.plasticity import (
         ChabocheCombinedHardening,
-        J2LinearIsotropicHardening,
+        _J2IsotropicHardening,
     )
     from .constitutive.quadrature import QuadratureMaterialMap
 
@@ -168,12 +168,12 @@ def j2_plasticity(
         model,
         target,
         material,
-        material_type=(J2LinearIsotropicHardening, ChabocheCombinedHardening),
+        material_type=(_J2IsotropicHardening, ChabocheCombinedHardening),
         label="model.step with J2 plasticity",
     )
     if not isinstance(
         material,
-        (J2LinearIsotropicHardening, ChabocheCombinedHardening, QuadratureMaterialMap),
+        (_J2IsotropicHardening, ChabocheCombinedHardening, QuadratureMaterialMap),
     ):
         raise TypeError("model.step requires a supported small-strain J2 material.")
 
@@ -199,6 +199,7 @@ def j2_plasticity(
     )
     step = mechanics.j2_plasticity_step(
         displacement=target,
+        unit_system=model.unit_system,
         material=material,
         external_force=(
             model.external_force(target, loads=selected_loads)
@@ -581,13 +582,16 @@ def creep(
     constraints=None,
     incrementation=None,
     solver_options=None,
-    quadrature_degree: int = 2,
+    quadrature_degree: int | None = None,
     creep_strain_error_tolerance: float | None = None,
     progress=True,
     status_file=None,
     amplitude=None,
     temperature=None,
     material_points=(),
+    heat_fraction=None,
+    thermal_constraints=(),
+    coupling_options=None,
     name: str = "implicit_creep",
 ):
     """Build and register a global 3D implicit power-law creep Step."""
@@ -623,6 +627,17 @@ def creep(
         label="implicit creep",
         physical_time=True,
     )
+    mechanical_constraints = model.constraints if constraints is None else constraints
+    if heat_fraction is not None:
+        from .constraints import constraint_assets
+        mechanical_constraints, thermal = [], list(thermal_constraints)
+        for item in constraint_assets(model.constraints if constraints is None else constraints):
+            bc = getattr(item, "bc", item)
+            if hasattr(temperature, "space") and temperature.space._cpp_object.contains(bc.function_space):
+                thermal.append(item)
+            else:
+                mechanical_constraints.append(item)
+        thermal_constraints = tuple(thermal)
     step = mechanics.implicit_creep_step(
         displacement=target,
         material=material,
@@ -632,7 +647,7 @@ def creep(
             if selected_loads
             else None
         ),
-        constraints=model.constraints if constraints is None else constraints,
+        constraints=mechanical_constraints,
         study=model.study,
         incrementation=incrementation,
         solver_options=solver_options,
@@ -645,6 +660,9 @@ def creep(
         status_file=status_file,
         amplitude=amplitude,
         temperature=temperature,
+        heat_fraction=heat_fraction,
+        thermal_constraints=thermal_constraints,
+        coupling_options=coupling_options,
         name=name,
     )
     return model.add_step(step)

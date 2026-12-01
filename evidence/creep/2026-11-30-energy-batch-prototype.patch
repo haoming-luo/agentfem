@@ -1,0 +1,40 @@
+--- a/src/agentfem/mechanics/creep.py
++++ b/src/agentfem/mechanics/creep.py
+@@ -25,7 +25,7 @@
+ from .. import procedures
+ from .. import steps as step_controls
+ from ..constitutive import elasticity
+-from ..constitutive.creep import IsotropicCreepMaterial
++from ..constitutive.creep import IsotropicCreepMaterial, IsotropicPowerLawCreepMaterial
+ from ..constitutive._creep_plasticity import CreepPlasticityMaterial
+ from ..constitutive.creep import von_mises
+ from ..constitutive.quadrature import (
+@@ -993,7 +993,7 @@
+                     raise_on_failure=False,
+                 )
+                 if not linear_info.converged:
+-                    # A failed factorization cannot serve the next cutback.
++                    # Failed numerical factors must not survive an increment cutback.
+                     self._mechanical_ksp.destroy()
+                     self._mechanical_ksp = None
+                     return NewtonCorrection(
+@@ -1201,6 +1201,19 @@
+             if hasattr(self.state, "plastic_fields") else np.zeros_like(creep_strains)
+         )
+         temperatures = self._temperature_values()
++        from ..materials.properties import ElasticIsotropicProperties, ThermoElasticIsotropicProperties
++        if (type(self.material) in (IsotropicCreepMaterial, IsotropicPowerLawCreepMaterial)
++                and type(self.material.elastic) in (ElasticIsotropicProperties, ThermoElasticIsotropicProperties)):
++            elastic_strains = strains-creep_strains-plastic_strains
++            elastic = self.material.elastic
++            if type(elastic) is ThermoElasticIsotropicProperties:
++                if temperatures is None:
++                    # Preserve the scalar material's missing-temperature rule.
++                    elastic_strains -= self.material.thermal_strain(None)
++                else:
++                    thermal = elastic.thermal_expansion*(temperatures-elastic.reference_temperature)
++                    elastic_strains[:, np.arange(3), np.arange(3)] -= thermal[:, None]
++            return 0.5*self._integrate_energy(elastic_strains, stress_contraction=True)
+         elastic_strains = np.empty_like(creep_strains)
+         points_per_cell = len(self.state.stress.points)
+         for index, strain in enumerate(strains):

@@ -452,6 +452,7 @@ class AnalysisStep:
     # Result semantics belong to the public Step contract, not to projection
     # helpers. Keep this append-only for positional compatibility.
     result_units: dict[str, str | None] = field(default_factory=dict)
+    result_work_basis: str = "mechanical"
 
     @property
     def system(self):

@@ -11,6 +11,27 @@ Machine-readable XDMF/PVD time indices retain binary64 round-trip precision;
 the compact numerical formatting of terminal progress does not apply to stored
 times. Adjacent distinct accepted time values must not collapse in the index.
 
+## Arbitrary material-state fields
+
+The standard writer separates mesh tuples from field components. Scalars use
+one value per tuple; physical 2D vectors are padded to three components; a
+declared 3×3 tensor retains its tensor semantics. Other state arrays use XDMF
+`Matrix` dimensions `tuples rows columns` (for example, `N 1 24` for a
+24-component history vector). XML dimensions match the stored HDF dimensions.
+A six- or nine-component history vector is not inferred to be a stress tensor.
+This follows the [XDMF attribute specification](https://www.xdmf.org/index.php/XDMF_Model_and_Format).
+
+The viewer also reads legacy `Matrix` arrays stored as `N C` through a temporary
+index referencing the original HDF data. It does not rewrite results or change
+values. Inconsistent dimensions produce a field-reading error instead of a
+silently empty surface. No project adapter is needed.
+
+Regressions cover cell/node fields with 1, 2, 3, 4, 6, 9, 12 and 24 components,
+multiple frames, tensor labels, independent VTK reading, deformation and surface
+extraction. Enable `AGENTFEM_VIEWER_RENDER_TESTS=1` for real rendering checks.
+
+## Accepted process output
+
 ```python
 frames = results.AcceptedResponseSeries(
     context.artifact("results.xdmf"), storage="frame_files",

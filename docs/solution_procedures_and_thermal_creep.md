@@ -5,6 +5,31 @@ description: "Choose a numerical procedure for an AgentFEM study, transfer tempe
 
 # Solution Procedures, Thermal Stress, and the Creep Route
 
+## Reading thermal-stress results
+
+For a complete runnable workflow, use `examples/thermal_creep_life`: solved
+temperature, creep relaxation, co-located material-point histories, fatigue
+and creep damage, and standard field output. It includes independent checks
+with synthetic material curves; no external data or custom solver is required.
+Use the unit labels carried by the recorded histories when assessing them;
+for example, the N–mm system records stress as `tonne/(mm*s^2)`, numerically MPa.
+
+`S` is physical stress after subtracting eigenstrain, and `SENER` is elastic
+stored-energy density. Plane-strain thermal output includes the constrained
+out-of-plane stress contribution in Mises and stored energy.
+
+For a linear Step with eigenstrain, `quadratic_system_energy` and
+`equivalent_load_work` describe the assembled algebraic identity, not physical
+stored energy or mechanical external work. Its residual is named
+`algebraic_work_balance_error`. Request `SENER` when physical stored-energy
+density is needed. The independent solved-temperature example is
+`examples/thermal_cylinder` in the source tree.
+
+Global force balance retains the absolute residual and records its normalization
+force. The scale uses nodal force magnitudes before cancellation, so opposing
+thermal loads do not create a misleading near-100% relative error. Global
+balance and local solver convergence remain separate checks.
+
 ## Problem type is not a solver algorithm
 
 `Study` answers what is being modeled: solid mechanics or heat transfer,
@@ -24,7 +49,7 @@ because that was the first implemented algorithm. It also keeps
 `incrementation`, Newton settings, time integration, and output cadence as
 separate decisions.
 
-The implicit structural route currently assumes linear operators and
+The implicit dynamics route currently assumes linear operators and
 time-invariant prescribed displacement supports. Newmark uses average
 acceleration by default. Generalized-\(\alpha\) derives
 \(\alpha_m,\alpha_f,\beta,\gamma\) from the spectral radius at infinite
@@ -123,6 +148,33 @@ This follows the same modeling distinction documented by Abaqus: fully
 coupled analysis is needed when stress and temperature mutually influence
 each other; sequential analysis is appropriate when the coupling is
 effectively one way. The current route does not claim monolithic coupling.
+
+The separate experimental `studies.coupled_thermoelastic()` route includes
+two-way linear thermoelastic feedback through staggered iterations, with
+joint acceptance and restart. It is not a coupled creep/plastic heat-generation
+model. Its heat/work/recovery checks and the one-way creep-to-life checks
+have distinct gates in the [0.5.1 verification plan](release_051_verification_plan.md).
+
+For creep dissipation feeding temperature, use the existing `creep_solid`
+Study with a solved scalar temperature field and one standard Step:
+
+```python
+step = model.step(
+    target=displacement,
+    temperature=temperature,
+    duration=duration,
+    heat_fraction=0.9,
+    coupling_options={"heat_capacity_basis": "constant_stress"},
+)
+```
+
+Here `temperature` is an UnknownField, not a prescribed temperature history.
+The bounded route supports homogeneous small-strain power-law creep in serial
+3D with constant thermoelastic properties and SI units. Nonzero expansion adds
+reversible thermal work separately from dissipative heating. The runnable
+`examples/reversible_creep_heat` project and its independent references are
+described in [creep verification](creep_fatigue_verification.md#two-way-temperature-and-reversible-thermal-work).
+No project-level coupling loop is needed.
 
 ## The first global creep state consumer
 
@@ -235,8 +287,8 @@ from displacement and committed `CE` without advancing a fictitious time
 increment. The route follows the same consistent-linearization principle that
 underpins robust Newton convergence in inelastic finite elements.
 
-Arrhenius power-law creep is therefore a global consumer, while Sinh and
-Kachanov--Rabotnov remain material-point capabilities. The accepted transient
+Arrhenius power-law creep and the bounded experimental Sinh branch are global
+consumers; Kachanov--Rabotnov remains a material-point capability. The accepted transient
 temperature history is now an explicit transfer object; it does not silently
 promote damage, mesh regularization, or structural rupture prediction.
 
@@ -315,6 +367,33 @@ Nonisothermal integration is mathematically supported when the supplied
 relation covers every evaluated state, but this does not validate a material's
 nonisothermal rupture or creep-fatigue behavior. The existing block interface
 and stress-life convenience entrypoint remain unchanged.
+
+### Closing the solved-history workflow
+
+Use one accepted material point for both stress and temperature. For tensor
+stress, specify `stress_component=(0, 0)` (or another explicitly selected
+component); do not use a spatial maximum from a different location. Pass
+the history's declared unit to the damage integrator. For `units.n_mm_mpa()`
+the stress label is `tonne/(mm*s^2)`, numerically MPa; the reader does not
+silently replace or convert that label. Match the rupture-law coefficients
+to those numbers before evaluation.
+
+Keep fatigue counting and time-fraction integration as separate operations,
+then call `assessments.creep_fatigue(...)`. A monotone thermal transient
+contains a residual half-cycle, not a demonstrated repeatable service cycle.
+The first recorded accepted time defines available coverage: a missing t=0
+equilibrium state must not be invented for life integration.
+
+Save complete histories with `write_manifest(..., include_histories=True,
+history_storage="npz")`. `results.read_histories(...)` reloads their arrays
+and units; preserve the manifest's `material_point_history` metadata as well
+when constructing a result for further assessment. Arrays alone cannot
+prove that two histories came from the same material point.
+
+The solved restrained-heating check now covers independent stress-ODE and
+damage references, increment refinement, full-history restart, and NPZ
+reload. Its [acceptance record](internal/thermal_life_closure_20261129.md)
+states the numerical scope and remaining engineering gates.
 
 ## Current boundary and next gates
 
@@ -419,7 +498,96 @@ Next gates:
    a declared mesh-regularization policy;
 7. add a distributed archive backend only when field histories outgrow the
    current compact root-gathered format;
-8. monolithic coupling only after a real case demonstrates two-way feedback.
+8. extend the bounded creep-heating route below only with dedicated energy,
+   temporal-convergence and recovery evidence for each additional combination.
+
+### Creep dissipation heating (experimental)
+
+The ordinary creep Step can solve temperature and displacement together:
+
+```python
+temperature = model.field(fields.temperature(domain, value=400.))
+step = model.step(target=u, temperature=temperature, heat_fraction=0.9,
+                  duration=2., incrementation=steps.fixed(64))
+result = step.solve_result(output="results.xdmf")
+```
+
+The model uses `units.si()` and a pure power-law creep material sharing constant
+thermoelastic properties. The supported scope is serial Cartesian 3D and one
+homogeneous material. The example above uses zero thermal expansion;
+nonzero expansion uses the explicit heat-capacity choice below. `heat_fraction` is an explicit
+modeling choice, not an inferred material constant. See the runnable
+[`creep_heat_feedback` example](https://github.com/haoming-luo/agentfem/tree/main/examples/creep_heat_feedback).
+
+At each attempted physical-time increment, temperature changes the Arrhenius
+rate and the resulting creep work supplies the heat equation. The source is
+`heat_fraction * endpoint_stress : creep_increment / dt`, evaluated at the
+original constitutive quadrature points. It excludes the backward-Euler
+integration defect. Constant temperature supports use ordinary
+`model.fix(temperature, ...)`; unassigned faces are insulated. Temperature,
+displacement, material state and the heat ledger are accepted or restored
+together. The existing increment cutback and serial checkpoint interfaces apply.
+
+Temperature uses a continuous scalar space. The default constitutive quadrature
+also integrates its capacity matrix: a quadratic temperature field selects at
+least degree four even with linear displacement. An explicit insufficient
+quadrature degree is rejected. Field recovery for viewing remains separate
+from the original quadrature source used in the heat equation.
+
+Results include solved temperature, quadrature heat power, a separately labeled
+cell recovery for visualization, and generated/stored/outflow heat histories in
+joules. The ledger reports its normalization and roundoff allowance. Optional
+`coupling_options` controls outer iteration tolerances, maximum iterations and
+relaxation; it does not change the physical conversion fraction.
+
+Heat storage is a conversion of the already recorded creep work, not another
+term to add to the mechanical `internal_energy` history. For this constant-
+elasticity, zero-expansion scope, combine the ledgers as
+`initial elastic energy + mechanical work = elastic energy + heat storage +
+heat outflow + (1-heat_fraction)*creep dissipation + integration defect`.
+The last term stays numerical; it is not included in generated heat.
+
+The [independent acceptance protocol](internal/creep_heat_feedback_protocol_20261129.md)
+covers insulated heating, Arrhenius feedback, axial conduction, tensile and
+compressive relaxation, rejection and restart. Temperature-dependent heat
+properties, plastic hardening, regional materials and MPI feedback remain
+outside this coupled route. Prescribed-temperature and one-way thermal-creep
+workflows retain their existing scope.
+
+### Thermal expansion and reversible heat (experimental)
+
+With nonzero thermal expansion, declare that the supplied specific heat is
+measured at constant stress:
+
+```python
+step = model.step(
+    target=u, temperature=temperature, heat_fraction=0.9,
+    coupling_options={"heat_capacity_basis": "constant_stress"},
+    duration=2., incrementation=steps.fixed(256),
+)
+```
+
+The same Step includes both creep heating and signed reversible thermal work:
+
+\[
+\rho c_\sigma\dot T-\nabla\cdot(k\nabla T)
+=\beta\,\boldsymbol\sigma:\dot{\boldsymbol\varepsilon}^{c}
+-\alpha T\,\operatorname{tr}(\dot{\boldsymbol\sigma}).
+\]
+
+`heat_fraction` is \(\beta\); it multiplies only creep dissipation, not the
+reversible term. The conversion to constant-strain heat capacity must remain
+positive, \(\rho c_\sigma-9K\alpha^2T>0\). The software checks this condition
+and keeps the two heat sources separate in results. Temperature is in kelvin;
+the current route uses constant thermal properties and constant temperature
+supports. The mechanical-only energy residual is not the complete
+thermomechanical energy balance when thermal strain does work.
+
+Run the [`reversible_creep_heat` example](https://github.com/haoming-luo/agentfem/tree/main/examples/reversible_creep_heat)
+for restrained relaxation with an independent two-equation reference.
+The [acceptance protocol](internal/thermo_creep_reversible_protocol_20261130.md)
+also verifies a reversible entropy cycle, nonlinear heat diffusion, Arrhenius
+feedback, timestep/mesh refinement and interrupted recovery.
 
 References:
 

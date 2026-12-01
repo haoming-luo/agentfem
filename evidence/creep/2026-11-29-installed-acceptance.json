@@ -1,0 +1,38 @@
+{
+  "candidate": "0.5.1 development work; package version remains 0.5.0",
+  "source_base": "408e24d0 plus the reviewed local working changes",
+  "wheel_sha256": "3c09fc881d3dbff1f85ba5199d4a1e73c1565e74f78a9ab99286de635551cc47",
+  "platform": "macOS arm64, Python 3.11, existing fenicsx-env dependency stack",
+  "installation": "Isolated venv with shared scientific dependencies; force-installed wheel without dependency resolution. PYTHONPATH unset; tests and projects copied outside repository.",
+  "clean_dependency_provisioning": false,
+  "regressions": [
+    {"record": "2026-11-29-final-installed.xml", "passed": 132, "seconds": 268.16},
+    {"record": "2026-11-29-installed-solved-heat.xml", "passed": 5, "seconds": 3.09}
+  ],
+  "projects": [
+    {
+      "source": "examples/norton_constant_load",
+      "run": "004-final-candidate",
+      "completed": true,
+      "provenance_verified": true,
+      "seal": "sha256:ad814615306dd6a79a88bfe20248e2e507a9d2887bffb7c91c7337643a3afa0e"
+    },
+    {
+      "source": "examples/norton_relaxation",
+      "run": "003-final-candidate",
+      "completed": true,
+      "provenance_verified": true,
+      "seal": "sha256:586630b7c11f59896c1b5e4ab61eeff1189e3dd0a7493234f5cd34b6f77cb550"
+    },
+    {
+      "source": "examples/nafems_creep_cylinder",
+      "run": "002-final-candidate",
+      "completed": true,
+      "provenance_verified": true,
+      "seal": "sha256:0e430f0f2e75fefdc0f8bbe1b66ee2b5fe152e0538ce6025e6020c7875dcc7e7",
+      "accepted_increments": 207,
+      "history_units": {"time": "h", "energy": "N mm"}
+    }
+  ],
+  "scope": "Provenance verification is separate from analytical accuracy. Numerical gates are documented in the batch report and benchmark assessments. No release, Windows/Linux installation or executed commercial solver comparison."
+}

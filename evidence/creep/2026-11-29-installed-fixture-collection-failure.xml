@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="0" skipped="0" tests="1" time="0.407" timestamp="2026-11-29T04:18:00.460964+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="" name="tests.test_small_strain_physical_time" file="tests/test_small_strain_physical_time.py" time="0.000"><error message="collection failure">ImportError while importing test module '/private/tmp/agentfem-051-project-regression-7u9HTW/tests/test_small_strain_physical_time.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_small_strain_physical_time.py:24: in &lt;module&gt;
+    from test_small_strain_material_step import LinearBatchMaterial
+E   ModuleNotFoundError: No module named 'test_small_strain_material_step'</error></testcase></testsuite></testsuites>

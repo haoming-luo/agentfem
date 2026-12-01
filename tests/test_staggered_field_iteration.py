@@ -65,3 +65,50 @@ def test_near_zero_field_keeps_absolute_criterion():
     assert records == [
         {"iteration": 1, "temperature_absolute": 0.0, "temperature_relative": None}
     ]
+
+
+def run_with_acceptance(iteration, callback, limit=4):
+    return iteration.run((lambda: None,), absolute_tolerances={"temperature":1.e-10},
+        rtol=1.e-10, relaxation=1., max_iterations=limit, acceptance=callback)
+
+
+def test_field_convergence_does_not_skip_physics_acceptance():
+    _, iteration = make_iteration()
+    calls = []
+    def accept():
+        calls.append(True)
+        return len(calls) >= 3
+    records = run_with_acceptance(iteration, accept)
+    assert len(records) == 3
+    assert [row["physical_accepted"] for row in records] == [False,False,True]
+
+
+def test_physics_rejection_respects_the_shared_iteration_budget():
+    _, iteration = make_iteration()
+    with pytest.raises(RuntimeError, match="outer iteration exhausted"):
+        run_with_acceptance(iteration, lambda: False, limit=2)
+
+
+def test_physics_acceptance_does_not_coerce_numeric_residual_to_boolean():
+    _, iteration = make_iteration()
+    with pytest.raises((TypeError, RuntimeError), match="Boolean"):
+        run_with_acceptance(iteration, lambda: 1.e-3)
+
+
+def test_single_rank_physics_failure_is_coordinated():
+    _, iteration = make_iteration()
+    def accept():
+        if MPI.COMM_WORLD.rank == 0:
+            raise ValueError("injected thermal residual failure")
+        return True
+    with pytest.raises((ValueError, RuntimeError), match="injected thermal"):
+        run_with_acceptance(iteration, accept)
+
+
+def test_one_rank_rejection_keeps_every_rank_iterating():
+    _, iteration = make_iteration()
+    calls = []
+    def accept():
+        calls.append(True)
+        return MPI.COMM_WORLD.rank != 0 or len(calls) >= 2
+    assert len(run_with_acceptance(iteration, accept)) == 2

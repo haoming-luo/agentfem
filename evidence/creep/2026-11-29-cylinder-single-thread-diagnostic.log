@@ -1,0 +1,107 @@
+/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/_step_builders_inelastic.py:626: UserWarning: Reduced integration on degree-2 tensor-product creep elements has no hourglass stabilization. Validate this explicit choice for the model; the default quadrature_degree is 4.
+  step = mechanics.implicit_creep_step(
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=1 | load_factor=1e-06 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=2 | load_factor=1.33352e-06 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=3 | load_factor=1.77828e-06 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=4 | load_factor=2.37137e-06 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=5 | load_factor=3.16228e-06 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=6 | load_factor=4.21697e-06 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=7 | load_factor=5.62341e-06 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=8 | load_factor=7.49894e-06 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=9 | load_factor=1e-05 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=10 | load_factor=1.33352e-05 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=11 | load_factor=1.77828e-05 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=12 | load_factor=2.37137e-05 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=13 | load_factor=3.16228e-05 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=14 | load_factor=4.21697e-05 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=15 | load_factor=5.62341e-05 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=16 | load_factor=7.49894e-05 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=17 | load_factor=0.0001 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=18 | load_factor=0.000133352 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=19 | load_factor=0.000177828 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=20 | load_factor=0.000237137 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=21 | load_factor=0.000316228 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=22 | load_factor=0.000421697 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=23 | load_factor=0.000562341 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=24 | load_factor=0.000749894 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=25 | load_factor=0.001 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=26 | load_factor=0.00133352 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=27 | load_factor=0.00177828 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=28 | load_factor=0.00237137 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=29 | load_factor=0.00316228 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=30 | load_factor=0.00421697 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=31 | load_factor=0.00562341 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=32 | load_factor=0.00749894 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=33 | load_factor=0.01 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=34 | load_factor=0.0133352 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=36 | load_factor=0.0177828 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=38 | load_factor=0.0237137 | elapsed=0.0s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=41 | load_factor=0.0316228 | elapsed=0.1s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=45 | load_factor=0.0421697 | elapsed=0.1s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=49 | load_factor=0.0562341 | elapsed=0.1s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=55 | load_factor=0.0749894 | elapsed=0.1s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=61 | load_factor=0.1 | elapsed=0.1s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=72 | load_factor=0.133352 | elapsed=0.2s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=81 | load_factor=0.177828 | elapsed=0.2s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=94 | load_factor=0.237137 | elapsed=0.3s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=119 | load_factor=0.316228 | elapsed=0.6s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=160 | load_factor=0.421697 | elapsed=0.9s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+[STEP 1] PAUSED | increments=189 | load_factor=0.562341 | elapsed=0.7s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+  [INC 197 | ATT 1] CUTBACK | residual=8.134460e+05 | next d=0.00131 | reason=linear correction failed: KSP reason -11
+  [INC 213 | ATT 1] CUTBACK | residual=5.205420e+05 | next d=0.00131 | reason=linear correction failed: KSP reason -11
+  [INC 223 | ATT 1] CUTBACK | residual=5.205420e+05 | next d=0.00131 | reason=linear correction failed: KSP reason -11
+  [INC 225 | ATT 1] CUTBACK | residual=7.469233e+04 | next d=0.00131 | reason=linear correction failed: KSP reason -11
+[STEP 1] PAUSED | increments=264 | load_factor=0.749894 | elapsed=1.7s
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+  [INC 323 | ATT 1] CUTBACK | residual=1.409199e+02 | next d=0.00167 | reason=linear correction failed: KSP reason -11
+  [INC 330 | ATT 1] CUTBACK | residual=8.361839e+05 | next d=0.00167 | reason=linear correction failed: KSP reason -11
+  [INC 331 | ATT 1] CUTBACK | residual=2.671441e+05 | next d=0.00167 | reason=linear correction failed: KSP reason -11
+[STEP 1] COMPLETED | increments=341 | attempts=348 | elapsed=1.7s

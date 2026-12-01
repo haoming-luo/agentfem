@@ -1,0 +1,22 @@
+--- a/src/agentfem/mechanics/_creep_heat.py
++++ b/src/agentfem/mechanics/_creep_heat.py
+@@ -203,7 +203,7 @@
+                     raise ValueError("Creep heat requires unchanged thermal boundary values.")
+         self.old.x.array[:] = self.temperature.x.array
+         self.old.x.scatter_forward()
+-        if (self._prepared_dt != dt
++        if (self._solver is None
+                 or self._prepared_options != step.solver_options.linear_solver):
+             self.close()
+             self.dt.value = dt
+@@ -211,6 +211,10 @@
+                 self.increment, bcs=self.increment_bcs, options=step.solver_options.linear_solver)
+             self._prepared_dt = dt
+             self._prepared_options = step.solver_options.linear_solver
++        elif self._prepared_dt != dt:
++            self.dt.value = dt
++            self._solver.refresh_matrix()
++            self._prepared_dt = dt
+         latest = None
+         old_stress = step.state.stress.values.copy() if self.alpha else None
+         record = None

@@ -13,7 +13,8 @@ import numpy as np
 
 from .creep import IsotropicCreepMaterial, ImplicitCreepState, PowerLawCreep, _flow_rate_slope
 from .plasticity import (
-    ChabocheCombinedHardening, ChabocheState, J2LinearIsotropicHardening,
+    ChabocheCombinedHardening, ChabocheState, _J2IsotropicHardening,
+    J2LinearIsotropicHardening, J2TabulatedIsotropicHardening,
     J2PlasticState, PlasticEnergyIncrement, _symmetric_tensor,
 )
 from ..materials.properties import TemperatureDependentThermoElasticProperties
@@ -70,7 +71,7 @@ class CreepPlasticityMaterial:
     """
 
     creep: IsotropicCreepMaterial
-    plastic: J2LinearIsotropicHardening | ChabocheCombinedHardening
+    plastic: J2LinearIsotropicHardening | J2TabulatedIsotropicHardening | ChabocheCombinedHardening
     name: str = "simultaneous creep and plasticity"
     stateful_constitutive = True
 
@@ -101,7 +102,7 @@ class CreepPlasticityMaterial:
     def __post_init__(self):
         if not isinstance(self.creep, IsotropicCreepMaterial):
             raise TypeError("creep must be an IsotropicCreepMaterial.")
-        if not isinstance(self.plastic, (J2LinearIsotropicHardening, ChabocheCombinedHardening)):
+        if not isinstance(self.plastic, (_J2IsotropicHardening, ChabocheCombinedHardening)):
             raise TypeError("plastic must be an isotropic J2 or Chaboche material.")
         if isinstance(self.creep.elastic, TemperatureDependentThermoElasticProperties):
             raise ValueError("Coupled integration currently requires constant elastic moduli.")
@@ -134,7 +135,8 @@ class CreepPlasticityMaterial:
                 raise ValueError("Plastic state does not match Chaboche branch.")
         elif not isinstance(old.plastic, J2PlasticState):
             raise ValueError("Plastic state does not match J2 branch.")
-        dt = end - start
+        dt = (max(0.0, end - max(start, self.creep.activation_time))
+              if self.creep.activation_time else end - start)
         # Also performs common temperature/rate validation. This predictor does
         # not commit either branch and uses the old plastic strain only.
         predictor = self.creep.update(
@@ -145,11 +147,81 @@ class CreepPlasticityMaterial:
                else self.creep.temperature_dependence.at_temperature(temperature))
         mechanical = strain - self.creep.thermal_strain(temperature)
         stress = _vector(predictor.stress)
+        # Only these built-in isotropic yield surfaces have the proven coaxial
+        # reduction. A subclass may change its flow rule; never infer support.
+        method = (self._update_coaxial if type(self.plastic) in (
+            J2LinearIsotropicHardening, J2TabulatedIsotropicHardening)
+            else self._update_tensor)
+        return method(mechanical, old, dt, end, law, stress, tolerance, maximum_iterations)
+
+    def _update_coaxial(self, mechanical, old, dt, end, law, stress,
+                        tolerance, maximum_iterations):
+        """Equivalent scalar consistency solve with the original tensor check."""
+        from scipy.optimize import brentq
+
+        elastic_trial = mechanical - old.creep.creep_strain - old.plastic.plastic_strain
+        shear3 = 3. * self.plastic.shear_modulus
+        s0 = _vector((2. / 3.) * shear3 * (
+            elastic_trial - np.trace(elastic_trial) / 3. * np.eye(3)))
+        q0 = float(np.sqrt(1.5 * np.dot(s0, s0)))
+        if q0 == 0.:
+            return self._update_tensor(mechanical, old, dt, end, law, stress,
+                                       tolerance, maximum_iterations)
+        p0 = old.plastic.equivalent_plastic_strain
+        y0 = self.plastic.current_yield_stress(p0)
+
+        def residual(increment):
+            trial = max(0., q0 - shear3 * increment)
+            if trial > y0:
+                plastic_increment = self.plastic._plastic_multiplier(trial, p0, shear3)
+                trial = self.plastic.current_yield_stress(p0 + plastic_increment)
+            rate = 0. if dt == 0. else _flow_rate_slope(law, trial, end)[0]
+            return increment - dt * rate
+
+        increment, iterations = 0., 1
+        if residual(0.) != 0.:
+            increment, info = brentq(residual, 0., q0 / shear3,
+                xtol=np.nextafter(0., 1.), rtol=1.e-14,
+                maxiter=int(maximum_iterations), full_output=True)
+            iterations = int(info.iterations)
+        delta = _tensor(increment * 1.5 * s0 / q0)
+        plastic = self.plastic.update(mechanical - old.creep.creep_strain - delta, old.plastic)
+        stress = _vector(plastic.stress)
+        s = _DEV @ stress
+        q = float(np.sqrt(1.5 * np.dot(s, s)))
+        rate, slope = (0., 0.) if dt == 0. else _flow_rate_slope(law, q, end)
+        direction = 1.5 * s / q if q > 0. else np.zeros(6)
+        derivative = (1.5 * rate / q * _DEV + (slope - rate / q) * np.outer(direction, direction)
+                      if q > 0. else 1.5 * slope * _DEV)
+        flow = rate * direction
+        if not np.isfinite(flow).all() or not np.isfinite(derivative).all():
+            raise FloatingPointError("Nonfinite creep trial flow or derivative.")
+        # The scalar root must also satisfy the old full tensor equation.
+        checked = self.plastic.update(mechanical - old.creep.creep_strain - dt * _tensor(flow),
+                                      old.plastic, linearization="none")
+        norm = float(np.linalg.norm(stress - _vector(checked.stress)))
+        if not np.isfinite(norm) or norm > tolerance * max(1., self.plastic.yield_stress):
+            raise RuntimeError("Coupled creep/plasticity tensor residual did not converge; reduce the increment.")
+        cp = np.einsum("aij,ijkl,bkl->ab", _BASIS, plastic.algorithmic_tangent, _BASIS)
+        tangent = np.linalg.solve(np.eye(6) + dt * cp @ derivative, cp)
+        return CreepPlasticityUpdate(
+            stress=_tensor(stress),
+            state=CreepPlasticityState(ImplicitCreepState(
+                old.creep.creep_strain + delta, old.creep.equivalent_creep_strain + increment), plastic.state),
+            algorithmic_tangent=np.einsum("aij,ab,bkl->ijkl", _BASIS, tangent, _BASIS),
+            creep_increment=float(increment), plastic_increment=plastic.plastic_multiplier_increment,
+            creep_work=float(np.dot(stress, _vector(delta))), plastic_energy=plastic.energy_increment,
+            local_iterations=iterations, residual_norm=norm)
+
+    def _update_tensor(self, mechanical, old, dt, end, law, stress,
+                       tolerance, maximum_iterations):
+        """General noncoaxial solve, also retained as the isotropic reference."""
 
         def response(candidate, *, linearize=True):
             s = _DEV @ candidate
             q = np.sqrt(1.5 * np.dot(s, s))
-            rate, slope = _flow_rate_slope(law, q, end)
+            # Inactive creep must not evaluate an irrelevant overflowing rate.
+            rate, slope = (0.0, 0.0) if dt == 0.0 else _flow_rate_slope(law, q, end)
             if q > 0.:
                 direction = 1.5 * s / q
                 flow = rate * direction

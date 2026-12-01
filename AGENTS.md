@@ -7,6 +7,12 @@ examples, tests, and public documentation at the repository root.
 
 ## Environment and checks
 
+- For the 0.5.1 high-temperature work, start with
+  `docs/release_051_verification_plan.md` and
+  `docs/reference/high_temperature_evidence.md`. Reuse existing benchmark
+  implementations, retain source provenance, and keep P92 parameter fitting
+  paused unless the user changes that scope.
+
 - Use the `fenicsx-env` conda environment for local numerical tests.
 - Run targeted tests before the full suite.
 - Keep intermediate experiments local; batch a coherent, tested change before
@@ -24,8 +30,10 @@ examples, tests, and public documentation at the repository root.
   numerical route.
 - Start ordinary cases with the physical Study factories: `static_solid`,
   `steady_heat_transfer`, `transient_heat_transfer`, `dynamic_solid`, or
-  `creep_solid`. The bounded two-way route uses experimental
-  `coupled_thermoelastic`. Keep generic analysis-order factories for formulation work.
+  `creep_solid`. Bounded two-way thermoelasticity uses experimental
+  `coupled_thermoelastic`; creep dissipation feedback stays on `creep_solid`
+  with its declared temperature/heat options. Keep generic analysis-order
+  factories for formulation work.
 - Keep materials, constraints, loads, boundary models, steps, and outputs as
   distinct concepts.
 - Keep surrogates, neural operators, neural-field solvers, and learned
@@ -55,8 +63,9 @@ templates.
 
 Use `models.model_api("core")` as the generated application vocabulary.
 Methods reported under `"compatibility"`, including material/procedure-specific
-`*_step` factories, remain executable in 0.2.x but must not appear in new
-application cases. Every built-in Step provider must publish and enforce a
+`*_step` factories, are not the vocabulary for new application cases.
+Query the installed capability contract for availability.
+Every built-in Step provider must publish and enforce a
 `StepOptionContract`; capability inspection and execution must consume the
 same contract.
 

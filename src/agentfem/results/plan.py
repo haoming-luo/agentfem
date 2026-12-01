@@ -64,8 +64,9 @@ class SolverHistoryRequest:
                     item.load_factor - item.start_load_factor for item in increments
                 ],
             },
+            units={"newton_iterations": "1", "increment_size": "1"},
             abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             descriptions={
                 "newton_residual": "Reduced equilibrium residual at convergence.",
                 "newton_iterations": "Newton iterations in the accepted increment.",
@@ -427,7 +428,7 @@ class PeriodicCellHistoryRequest:
                 ],
             },
             abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             descriptions={
                 "homogenized_stress_triaxiality": (
                     "Mean Cauchy stress divided by macroscopic von Mises stress; "
@@ -608,7 +609,7 @@ class SourceNodeHistoryRequest:
                 factors,
                 values,
                 abscissa_name="load_factor",
-                abscissa_unit=None,
+                abscissa_unit="1",
                 description=f"Source node {node_label} displacement history.",
             )
             context.result.add_history(
@@ -616,7 +617,7 @@ class SourceNodeHistoryRequest:
                 factors,
                 coordinate + values,
                 abscissa_name="load_factor",
-                abscissa_unit=None,
+                abscissa_unit="1",
                 description=f"Source node {node_label} current-coordinate history.",
             )
 
@@ -992,7 +993,7 @@ def _snapshot_abscissa(snapshots):
     if all(hasattr(snapshot, "load_factor") for snapshot in snapshots):
         return (
             "load_factor",
-            None,
+            "1",
             [float(snapshot.load_factor) for snapshot in snapshots],
         )
     raise ValueError(

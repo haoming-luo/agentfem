@@ -1,0 +1,98 @@
+[
+  {
+    "name": "impact",
+    "returncode": 0,
+    "seconds": 26.952335249981843,
+    "command": [
+      "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+      "-m",
+      "pytest",
+      "-q",
+      "tests/test_install_discovery.py",
+      "tests/test_environment_setup.py",
+      "tests/test_capability_views.py",
+      "tests/test_product_result_recipes.py",
+      "tests/test_documentation.py",
+      "tests/test_platforms.py",
+      "tests/test_provenance.py",
+      "tests/test_incremental_runtime.py",
+      "tests/test_mechanics_resource_lifecycle.py",
+      "tests/test_creep_linear_reuse.py",
+      "tests/test_creep_factor_recovery.py",
+      "tests/test_creep_newton_reuse.py",
+      "tests/test_coupled_linear_status.py",
+      "tests/test_staggered_field_iteration.py",
+      "tests/test_result_components.py",
+      "tests/test_creep_backend_policy.py",
+      "--junitxml=/private/tmp/agentfem-051-pr-review-x3vwqu/impact.xml"
+    ]
+  },
+  {
+    "name": "reuse",
+    "returncode": 0,
+    "seconds": 0.6699211669620126,
+    "command": [
+      "/private/tmp/agentfem-install-lint/bin/reuse",
+      "lint"
+    ]
+  },
+  {
+    "name": "ruff",
+    "returncode": 0,
+    "seconds": 0.08128770801704377,
+    "command": [
+      "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/ruff",
+      "check",
+      ".",
+      "--no-cache"
+    ]
+  },
+  {
+    "name": "knowledge",
+    "returncode": 0,
+    "seconds": 0.6764644170179963,
+    "command": [
+      "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+      "build_knowledge.py",
+      "--check",
+      "--check-imports"
+    ]
+  },
+  {
+    "name": "generated-docs",
+    "returncode": 0,
+    "seconds": 0.9370213330257684,
+    "command": [
+      "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+      "build_docs.py",
+      "--check"
+    ]
+  },
+  {
+    "name": "docs",
+    "returncode": 0,
+    "seconds": 2.7062809159979224,
+    "command": [
+      "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+      "-m",
+      "mkdocs",
+      "build",
+      "--strict",
+      "--site-dir",
+      "/private/tmp/agentfem-051-pr-review-x3vwqu/site"
+    ]
+  },
+  {
+    "name": "scope",
+    "returncode": 0,
+    "seconds": 0.08549887500703335,
+    "command": [
+      "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+      "ci_validation_scope.py",
+      "--base",
+      "origin/main",
+      "--head",
+      "HEAD"
+    ]
+  }
+]

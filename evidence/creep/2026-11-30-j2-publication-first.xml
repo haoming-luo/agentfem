@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="3" skipped="0" tests="3" time="0.555" timestamp="2026-11-30T23:03:20.994238+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_late_energy_failure_restores_the_accepted_boundary[RuntimeError]" file="tools/test_mechanics_resource_probe.py" line="86" time="0.391"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 20 / 36 (55.6%)&#10;First 5 mismatches are at indices:&#10; [0]: 0.0011789752402027863 (ACTUAL), 0.0005894876201013931 (DESIRED)&#10; [3]: 0.002 (ACTUAL), 0.001 (DESIRED)&#10; [6]: 0.002 (ACTUAL), 0.001 (DESIRED)&#10; [7]: -9.84914414508416e-05 (ACTUAL), -4.9245720725420825e-05 (DESIRED)&#10; [9]: 0.002 (ACTUAL), 0.001 (DESIRED)&#10;Max absolute difference among violations: 0.001&#10;Max relative difference among violations: 1.&#10; ACTUAL: array([ 1.178975e-03,  0.000000e+00,  0.000000e+00,  2.000000e-03,&#10;        0.000000e+00,  0.000000e+00,  2.000000e-03, -9.849144e-05,&#10;        0.000000e+00,  2.000000e-03, -9.713098e-05, -9.713098e-05,...&#10; DESIRED: array([ 5.894876e-04,  0.000000e+00,  0.000000e+00,  1.000000e-03,&#10;        0.000000e+00,  0.000000e+00,  1.000000e-03, -4.924572e-05,&#10;        0.000000e+00,  1.000000e-03, -4.856549e-05, -4.856549e-05,...">failure = &lt;class 'RuntimeError'&gt;
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x103cdef10&gt;
+
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    def test_j2_late_energy_failure_restores_the_accepted_boundary(failure, monkeypatch):
+        step = make_step("plasticity")
+        step.solve(until=.5)
+        before = step.solution.x.array.copy()
+        state = step.state.snapshot()
+        energy = list(step.energy_history)
+        original = step._record_energy
+        def interrupt(*args, **kwargs):
+            original(*args, **kwargs)
+            raise failure("late publication failure")
+        with monkeypatch.context() as patch:
+            patch.setattr(step, "_record_energy", interrupt)
+            with pytest.raises(failure):
+                step.solve()
+&gt;       np.testing.assert_array_equal(step.solution.x.array, before)
+E       AssertionError: 
+E       Arrays are not equal
+E       
+E       Mismatched elements: 20 / 36 (55.6%)
+E       First 5 mismatches are at indices:
+E        [0]: 0.0011789752402027863 (ACTUAL), 0.0005894876201013931 (DESIRED)
+E        [3]: 0.002 (ACTUAL), 0.001 (DESIRED)
+E        [6]: 0.002 (ACTUAL), 0.001 (DESIRED)
+E        [7]: -9.84914414508416e-05 (ACTUAL), -4.9245720725420825e-05 (DESIRED)
+E        [9]: 0.002 (ACTUAL), 0.001 (DESIRED)
+E       Max absolute difference among violations: 0.001
+E       Max relative difference among violations: 1.
+E        ACTUAL: array([ 1.178975e-03,  0.000000e+00,  0.000000e+00,  2.000000e-03,
+E               0.000000e+00,  0.000000e+00,  2.000000e-03, -9.849144e-05,
+E               0.000000e+00,  2.000000e-03, -9.713098e-05, -9.713098e-05,...
+E        DESIRED: array([ 5.894876e-04,  0.000000e+00,  0.000000e+00,  1.000000e-03,
+E               0.000000e+00,  0.000000e+00,  1.000000e-03, -4.924572e-05,
+E               0.000000e+00,  1.000000e-03, -4.856549e-05, -4.856549e-05,...
+
+tools/test_mechanics_resource_probe.py:102: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_late_energy_failure_restores_the_accepted_boundary[KeyboardInterrupt]" file="tools/test_mechanics_resource_probe.py" line="86" time="0.058"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 20 / 36 (55.6%)&#10;First 5 mismatches are at indices:&#10; [0]: 0.0011789752402027863 (ACTUAL), 0.0005894876201013931 (DESIRED)&#10; [3]: 0.002 (ACTUAL), 0.001 (DESIRED)&#10; [6]: 0.002 (ACTUAL), 0.001 (DESIRED)&#10; [7]: -9.84914414508416e-05 (ACTUAL), -4.9245720725420825e-05 (DESIRED)&#10; [9]: 0.002 (ACTUAL), 0.001 (DESIRED)&#10;Max absolute difference among violations: 0.001&#10;Max relative difference among violations: 1.&#10; ACTUAL: array([ 1.178975e-03,  0.000000e+00,  0.000000e+00,  2.000000e-03,&#10;        0.000000e+00,  0.000000e+00,  2.000000e-03, -9.849144e-05,&#10;        0.000000e+00,  2.000000e-03, -9.713098e-05, -9.713098e-05,...&#10; DESIRED: array([ 5.894876e-04,  0.000000e+00,  0.000000e+00,  1.000000e-03,&#10;        0.000000e+00,  0.000000e+00,  1.000000e-03, -4.924572e-05,&#10;        0.000000e+00,  1.000000e-03, -4.856549e-05, -4.856549e-05,...">failure = &lt;class 'KeyboardInterrupt'&gt;
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x12a0ea450&gt;
+
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    def test_j2_late_energy_failure_restores_the_accepted_boundary(failure, monkeypatch):
+        step = make_step("plasticity")
+        step.solve(until=.5)
+        before = step.solution.x.array.copy()
+        state = step.state.snapshot()
+        energy = list(step.energy_history)
+        original = step._record_energy
+        def interrupt(*args, **kwargs):
+            original(*args, **kwargs)
+            raise failure("late publication failure")
+        with monkeypatch.context() as patch:
+            patch.setattr(step, "_record_energy", interrupt)
+            with pytest.raises(failure):
+                step.solve()
+&gt;       np.testing.assert_array_equal(step.solution.x.array, before)
+E       AssertionError: 
+E       Arrays are not equal
+E       
+E       Mismatched elements: 20 / 36 (55.6%)
+E       First 5 mismatches are at indices:
+E        [0]: 0.0011789752402027863 (ACTUAL), 0.0005894876201013931 (DESIRED)
+E        [3]: 0.002 (ACTUAL), 0.001 (DESIRED)
+E        [6]: 0.002 (ACTUAL), 0.001 (DESIRED)
+E        [7]: -9.84914414508416e-05 (ACTUAL), -4.9245720725420825e-05 (DESIRED)
+E        [9]: 0.002 (ACTUAL), 0.001 (DESIRED)
+E       Max absolute difference among violations: 0.001
+E       Max relative difference among violations: 1.
+E        ACTUAL: array([ 1.178975e-03,  0.000000e+00,  0.000000e+00,  2.000000e-03,
+E               0.000000e+00,  0.000000e+00,  2.000000e-03, -9.849144e-05,
+E               0.000000e+00,  2.000000e-03, -9.713098e-05, -9.713098e-05,...
+E        DESIRED: array([ 5.894876e-04,  0.000000e+00,  0.000000e+00,  1.000000e-03,
+E               0.000000e+00,  0.000000e+00,  1.000000e-03, -4.924572e-05,
+E               0.000000e+00,  1.000000e-03, -4.856549e-05, -4.856549e-05,...
+
+tools/test_mechanics_resource_probe.py:102: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_late_energy_failure_restores_the_accepted_boundary[SystemExit]" file="tools/test_mechanics_resource_probe.py" line="86" time="0.045"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 20 / 36 (55.6%)&#10;First 5 mismatches are at indices:&#10; [0]: 0.0011789752402027863 (ACTUAL), 0.0005894876201013931 (DESIRED)&#10; [3]: 0.002 (ACTUAL), 0.001 (DESIRED)&#10; [6]: 0.002 (ACTUAL), 0.001 (DESIRED)&#10; [7]: -9.84914414508416e-05 (ACTUAL), -4.9245720725420825e-05 (DESIRED)&#10; [9]: 0.002 (ACTUAL), 0.001 (DESIRED)&#10;Max absolute difference among violations: 0.001&#10;Max relative difference among violations: 1.&#10; ACTUAL: array([ 1.178975e-03,  0.000000e+00,  0.000000e+00,  2.000000e-03,&#10;        0.000000e+00,  0.000000e+00,  2.000000e-03, -9.849144e-05,&#10;        0.000000e+00,  2.000000e-03, -9.713098e-05, -9.713098e-05,...&#10; DESIRED: array([ 5.894876e-04,  0.000000e+00,  0.000000e+00,  1.000000e-03,&#10;        0.000000e+00,  0.000000e+00,  1.000000e-03, -4.924572e-05,&#10;        0.000000e+00,  1.000000e-03, -4.856549e-05, -4.856549e-05,...">failure = &lt;class 'SystemExit'&gt;
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x12a229690&gt;
+
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    def test_j2_late_energy_failure_restores_the_accepted_boundary(failure, monkeypatch):
+        step = make_step("plasticity")
+        step.solve(until=.5)
+        before = step.solution.x.array.copy()
+        state = step.state.snapshot()
+        energy = list(step.energy_history)
+        original = step._record_energy
+        def interrupt(*args, **kwargs):
+            original(*args, **kwargs)
+            raise failure("late publication failure")
+        with monkeypatch.context() as patch:
+            patch.setattr(step, "_record_energy", interrupt)
+            with pytest.raises(failure):
+                step.solve()
+&gt;       np.testing.assert_array_equal(step.solution.x.array, before)
+E       AssertionError: 
+E       Arrays are not equal
+E       
+E       Mismatched elements: 20 / 36 (55.6%)
+E       First 5 mismatches are at indices:
+E        [0]: 0.0011789752402027863 (ACTUAL), 0.0005894876201013931 (DESIRED)
+E        [3]: 0.002 (ACTUAL), 0.001 (DESIRED)
+E        [6]: 0.002 (ACTUAL), 0.001 (DESIRED)
+E        [7]: -9.84914414508416e-05 (ACTUAL), -4.9245720725420825e-05 (DESIRED)
+E        [9]: 0.002 (ACTUAL), 0.001 (DESIRED)
+E       Max absolute difference among violations: 0.001
+E       Max relative difference among violations: 1.
+E        ACTUAL: array([ 1.178975e-03,  0.000000e+00,  0.000000e+00,  2.000000e-03,
+E               0.000000e+00,  0.000000e+00,  2.000000e-03, -9.849144e-05,
+E               0.000000e+00,  2.000000e-03, -9.713098e-05, -9.713098e-05,...
+E        DESIRED: array([ 5.894876e-04,  0.000000e+00,  0.000000e+00,  1.000000e-03,
+E               0.000000e+00,  0.000000e+00,  1.000000e-03, -4.924572e-05,
+E               0.000000e+00,  1.000000e-03, -4.856549e-05, -4.856549e-05,...
+
+tools/test_mechanics_resource_probe.py:102: AssertionError</failure></testcase></testsuite></testsuites>

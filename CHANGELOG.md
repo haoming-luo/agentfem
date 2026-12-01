@@ -6,6 +6,34 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+- Add tabulated monotone isotropic hardening to small-strain J2 and its
+  existing simultaneous creep composition. Reuse the material state,
+  consistent tangent, global solver and checkpoint workflow; include an
+  ordinary structural example and independent local/structural references.
+- Extend the bounded serial 3D creep workflow with solved-temperature feedback
+  from creep dissipation and reversible thermal work. The admitted route uses
+  one mesh, homogeneous material and constant thermal properties. Independent
+  integral, ODE and diffusion checks cover both loading signs, refinement and
+  joint recovery. Delayed creep activation preserves the physical clock.
+- Connect accepted same-point stress/temperature histories to existing
+  creep–fatigue assessment, with independent cycle-counting and damage-integral
+  examples. Synthetic reference curves verify the workflow; P92 material
+  qualification remains separate from software verification.
+- Preserve declared axisymmetric and arbitrary-history component names through
+  standard serial XDMF/HDF output and the viewer. Improve legacy history-array
+  reading without modifying old result files or requiring project adapters.
+- Make interrupted inelastic solves and failed publication restore their
+  accepted state consistently. Release owned PETSc resources, discard failed
+  factors before retry, and reject failed linear participants before a coupled
+  window can commit. Include installed continuous/restarted/output checks.
+- Reduce repeated work through built-in thermal material batching, prepared
+  temperature expressions, accepted Newton-trial reuse and solve-local linear
+  preparation. Physical models and convergence gates are unchanged. Separate
+  fixture measurements are recorded in `docs/performance_evidence.md`.
+- Add a consolidated high-temperature source register, retained reference
+  fingerprints and independent benchmark acceptance records. The current
+  scope and remaining release gates are in `docs/release_051_verification_plan.md`.
+
 ## [0.5.0] - 2026-11-25
 
 - Make CLI doctor observe numerical-process exit before reporting readiness.

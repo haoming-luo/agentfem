@@ -163,7 +163,7 @@ def _add_nonlinear_constraint_path_work(
             history.factors,
             channel["force"],
             abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             description=(
                 "Provider-owned generalized constraint force at accepted "
                 "nonlinear stations."
@@ -174,7 +174,7 @@ def _add_nonlinear_constraint_path_work(
             history.factors,
             coordinate,
             abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             description=(
                 "Work-conjugate constraint coordinate at accepted nonlinear "
                 "stations."
@@ -236,7 +236,7 @@ def _add_nonlinear_energy_evidence(
         factors,
         tuple(item.natural_load_coordinate for item in frames),
         abscissa_name="load_factor",
-        abscissa_unit=None,
+        abscissa_unit="1",
         description=(
             "Dual product of the fixed dead-load pattern with the accepted "
             "displacement field."
@@ -248,7 +248,7 @@ def _add_nonlinear_energy_evidence(
             factors,
             tuple(item.stored_energy_components[name] for item in frames),
             abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             description=f"Accepted conservative energy component {name}.",
         )
     result.add_history(
@@ -256,7 +256,7 @@ def _add_nonlinear_energy_evidence(
         factors,
         tuple(item.stored_energy for item in frames),
         abscissa_name="load_factor",
-        abscissa_unit=None,
+        abscissa_unit="1",
         description="Total recoverable energy at accepted nonlinear boundaries.",
     )
 
@@ -376,7 +376,7 @@ def _add_affine_material_energy(step, result):
     for column, (name, role) in enumerate(recorder.roles.items()):
         values = tuple(frame.values[column] for frame in frames)
         result.add_history(name, tuple(f.factor for f in frames), values,
-                           abscissa_name="load_factor", abscissa_unit=None,
+                           abscissa_name="load_factor", abscissa_unit="1",
                            description=f"Accepted {role} energy component; not an automatic verification claim.")
         # Contact/friction quantities may already have been published by their
         # Operator. The recorder adds histories, not a competing definition.
@@ -697,7 +697,7 @@ def _add_affine_normal_work(step, contact, result):
         result.add_history(
             f"{contact.name}_normal_{suffix}",
             [row["factor"] for row in rows], [row[field] for row in rows],
-            abscissa_name="load_factor", abscissa_unit=None, description=description,
+            abscissa_name="load_factor", abscissa_unit="1", description=description,
         )
 
 
@@ -730,7 +730,7 @@ def _add_affine_path_work(step, result) -> tuple[object, ...]:
         factors,
         forces,
         abscissa_name="load_factor",
-        abscissa_unit=None,
+        abscissa_unit="1",
         description=(
             "Full-residual generalized reaction conjugate to the accepted "
             "affine path coordinate."
@@ -741,7 +741,7 @@ def _add_affine_path_work(step, result) -> tuple[object, ...]:
         factors,
         step.constraint_dual_history.outgoing_forces,
         abscissa_name="load_factor",
-        abscissa_unit=None,
+        abscissa_unit="1",
         description=(
             "Right-sided generalized reaction at affine path knots; equal to "
             "the incoming value on a smooth path."
@@ -798,13 +798,13 @@ def _add_affine_operator_path_work(step, result) -> tuple[object, ...]:
         result.add_history(
             f"{prefix}_generalized_force", history.factors, channel["force"],
             abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             description="Accepted work-conjugate rigid-tool force and moment.",
         )
         result.add_history(
             f"{prefix}_generalized_coordinate", history.factors,
             channel["coordinate"], abscissa_name="load_factor",
-            abscissa_unit=None,
+            abscissa_unit="1",
             description="Accepted rigid-tool translation and rotation coordinate.",
         )
         result.add_quantity(

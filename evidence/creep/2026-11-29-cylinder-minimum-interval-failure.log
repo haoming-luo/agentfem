@@ -1,0 +1,19 @@
+[STEP 1] implicit_creep | implicit creep / automatic_incrementation
+  [INC 1 | ATT 1] CUTBACK | residual=2.007610e-07 | next d=5e-06 | reason=creep strain-rate integration estimate 0.00485116 exceeds 3.125e-05
+  [INC 1 | ATT 2] CUTBACK | residual=5.920905e-08 | next d=2.5e-06 | reason=creep strain-rate integration estimate 0.00214435 exceeds 3.125e-05
+  [INC 1 | ATT 3] CUTBACK | residual=1.840595e-04 | next d=1.25e-06 | reason=creep strain-rate integration estimate 0.000892045 exceeds 3.125e-05
+  [INC 1 | ATT 4] CUTBACK | residual=2.797307e-06 | next d=6.25e-07 | reason=creep strain-rate integration estimate 0.000342961 exceeds 3.125e-05
+[STEP 1] FAILED | automatic creep incrementation exhausted its cutback allowance
+Traceback (most recent call last):
+  File "<stdin>", line 2, in <module>
+  File "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/benchmarks/inelastic.py", line 572, in creep_thick_cylinder_benchmark
+    result = step.solve_result()
+             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/mechanics/creep.py", line 1693, in solve_result
+    solution = self.solve() if self.accepted_time < self.duration else self.solution
+               ^^^^^^^^^^^^
+  File "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/mechanics/creep.py", line 645, in solve
+    self._fail(
+  File "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/src/agentfem/mechanics/creep.py", line 2035, in _fail
+    raise RuntimeError(f"{self.name}: {message}.")
+RuntimeError: implicit_creep: automatic creep incrementation exhausted its cutback allowance.

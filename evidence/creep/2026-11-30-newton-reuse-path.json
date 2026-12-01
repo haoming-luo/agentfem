@@ -1,0 +1,84 @@
+{
+  "baseline": {
+    "creep": "3a636e2163531645c80ec295519ee214e411a66ab7572ceef6f511916d474870",
+    "quadrature": "ef1cc099e5da309a8f36d5d4b0a6b1f0df50be65a665c8ef50b06c354899cbe4",
+    "mechanics_creep": "2b9d486c68d7f79ed8e3fff50b09acb813ab38de361d527b26dd93d4e2881228",
+    "incremental_runtime": "ab3c03d1de21e8f01db665525569a7333e585be2444dd82e663f091cdf935b77"
+  },
+  "candidate": {
+    "creep": "3a636e2163531645c80ec295519ee214e411a66ab7572ceef6f511916d474870",
+    "quadrature": "ef1cc099e5da309a8f36d5d4b0a6b1f0df50be65a665c8ef50b06c354899cbe4",
+    "mechanics_creep": "2c184c820ff3f6208265dd517e2d47bdd5be556ed0a09cbb573f41dab8312d0f",
+    "incremental_runtime": "71bf383ed443075e9b0ef49a68b7698da54c1f3950aa89d8fc256139e622670a"
+  },
+  "fields": {
+    "u": {
+      "maximum_absolute_difference": 0.0,
+      "maximum_frame_normalized_difference": 0.0,
+      "relative_tolerance": 1e-09,
+      "absolute_tolerance": 1e-12
+    },
+    "temperature": {
+      "maximum_absolute_difference": 0.0,
+      "maximum_frame_normalized_difference": 0.0,
+      "relative_tolerance": 0.0,
+      "absolute_tolerance": 1e-08
+    },
+    "stress": {
+      "maximum_absolute_difference": 0.0,
+      "maximum_frame_normalized_difference": 0.0,
+      "relative_tolerance": 1e-09,
+      "absolute_tolerance": 1.7763568394002505e-06
+    },
+    "tangent": {
+      "maximum_absolute_difference": 0.0,
+      "maximum_frame_normalized_difference": 0.0,
+      "relative_tolerance": 1e-08,
+      "absolute_tolerance": 0.003552713678800501
+    },
+    "creep": {
+      "maximum_absolute_difference": 0.0,
+      "maximum_frame_normalized_difference": 0.0,
+      "relative_tolerance": 1e-09,
+      "absolute_tolerance": 1e-12
+    },
+    "ceeq": {
+      "maximum_absolute_difference": 0.0,
+      "maximum_frame_normalized_difference": 0.0,
+      "relative_tolerance": 1e-09,
+      "absolute_tolerance": 1e-12
+    }
+  },
+  "histories": {
+    "heat_history": {
+      "time": 0.0,
+      "outer_iterations": 0.0,
+      "generated_heat_increment": 0.0,
+      "thermal_storage_increment": 0.0,
+      "boundary_heat_outflow_increment": 0.0,
+      "thermal_roundoff_bound": 0.0,
+      "heat_balance_scale": 0.0,
+      "heat_balance_relative": 0.0,
+      "free_thermal_residual_relative": 0.0,
+      "reversible_heat_increment": 0.0
+    },
+    "energy_history": {
+      "time": 0.0,
+      "load_amplitude": 0.0,
+      "elastic_strain_energy": 0.0,
+      "creep_dissipation_increment": 0.0,
+      "creep_dissipation": 0.0,
+      "internal_energy": 0.0,
+      "generalized_reaction": 0.0,
+      "prescribed_motion_work": 0.0,
+      "external_work": 0.0,
+      "mechanical_energy_residual": 0.0,
+      "plastic_work": 0.0,
+      "plastic_stored_energy": 0.0,
+      "plastic_dissipation": 0.0,
+      "plastic_backward_euler_dissipation": 0.0,
+      "initial_elastic_strain_energy": 0.0
+    }
+  },
+  "passed": true
+}

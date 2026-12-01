@@ -12,7 +12,7 @@ Test 7 as published in the Abaqus verification manual.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import pi
 
 from mpi4py import MPI
@@ -38,6 +38,7 @@ class InelasticStructuralBenchmark:
     mpi_ranks: int
     quantities: dict[str, float]
     tolerances: dict[str, float]
+    histories: dict[str, list[float]] = field(default_factory=dict)
 
     @property
     def acceptable(self) -> bool:
@@ -54,6 +55,7 @@ class InelasticStructuralBenchmark:
             "acceptable": self.acceptable,
             "quantities": dict(self.quantities),
             "tolerances": dict(self.tolerances),
+            "histories": {name: list(values) for name, values in self.histories.items()},
         }
 
 
@@ -399,6 +401,10 @@ def creep_thick_cylinder_benchmark(
     creep_strain_error_tolerance: float = 5.0e-4,
     progress: object = False,
     formulation: str = "axisymmetric",
+    observation_times=(),
+    displacement_degree: int = 2,
+    quadrature_degree: int | None = 2,
+    minimum_increment_hours: float = 5.0e-4,
 ) -> InelasticStructuralBenchmark:
     """Run the NAFEMS R0027 Test 7 secondary-creep benchmark.
 
@@ -435,6 +441,14 @@ def creep_thick_cylinder_benchmark(
     selected_duration = float(duration)
     if not np.isfinite(selected_duration) or selected_duration <= 0.0:
         raise ValueError("duration must be finite and positive.")
+    selected_minimum = float(minimum_increment_hours)
+    if not np.isfinite(selected_minimum) or not 0. < selected_minimum <= selected_duration:
+        raise ValueError("minimum_increment_hours must be positive and no greater than duration.")
+    stations = tuple(float(value) for value in observation_times)
+    if any(not np.isfinite(value) or not 0. < value <= selected_duration for value in stations) or any(
+        right <= left for left, right in zip(stations, stations[1:])
+    ):
+        raise ValueError("observation_times must increase strictly within (0, duration].")
     selected_creep_tolerance = float(creep_strain_error_tolerance)
     if (
         not np.isfinite(selected_creep_tolerance)
@@ -451,7 +465,7 @@ def creep_thick_cylinder_benchmark(
             radial_cells=selected_radial_cells,
             axial_cells=selected_axial_cells,
             study=studies.creep_solid(dimension=2, assumption="axisymmetric"),
-            degree=2,
+            degree=displacement_degree,
             name="nafems_r0027_test_7_axisymmetric_creep_cylinder",
             comm=comm,
         )
@@ -471,7 +485,7 @@ def creep_thick_cylinder_benchmark(
             inner_radius=inner_radius,
             thickness=thickness,
             study=studies.creep_solid(),
-            degree=2,
+            degree=displacement_degree,
             name="nafems_r0027_test_7_3d_creep_cylinder",
         )
     material = model.material(
@@ -518,6 +532,11 @@ def creep_thick_cylinder_benchmark(
         target=displacement,
         material=material,
         duration=selected_duration,
+        # Preserve this benchmark's explicitly verified reduced integration.
+        # Full integration locks for the very large accumulated isochoric
+        # creep of this small-strain historical fixture. This is not the
+        # generic Q2 default and must not be copied to unconstrained models.
+        quadrature_degree=quadrature_degree,
         incrementation=steps.automatic(
             # The public NAFEMS/Abaqus deck uses 0.01 h initially, 5e-4 h as
             # the minimum, at most 40 accepted increments, and CETOL=5e-4.
@@ -527,7 +546,7 @@ def creep_thick_cylinder_benchmark(
             initial=min(1.0, 0.01 / selected_duration),
             minimum=min(
                 min(1.0, 0.01 / selected_duration),
-                5.0e-4 / selected_duration,
+                selected_minimum / selected_duration,
             ),
             maximum=1.0,
             max_increments=selected_increments,
@@ -550,6 +569,10 @@ def creep_thick_cylinder_benchmark(
         creep_strain_error_tolerance=selected_creep_tolerance,
         progress=progress,
     )
+    observations = []
+    for time in stations:
+        step.solve(until=time)
+        observations.append(step.energy_history[-1])
     result = step.solve_result()
 
     # Compare the constitutive evidence where it actually lives.  A DG0 cell
@@ -634,6 +657,9 @@ def creep_thick_cylinder_benchmark(
         "formulation_axisymmetric": float(
             normalized_formulation == "axisymmetric"
         ),
+        "displacement_degree": float(displacement_degree),
+        "quadrature_degree": float(step.state.degree),
+        "minimum_increment_hours": selected_minimum,
     }
     stress_tolerance = (
         5.0e-3 if normalized_formulation == "axisymmetric" else 8.0e-2
@@ -642,6 +668,14 @@ def creep_thick_cylinder_benchmark(
         name="nafems_r0027_test_7_secondary_creep",
         mpi_ranks=comm.size,
         quantities=quantities,
+        histories={
+            "observation_time_hour": [float(item.time) for item in observations],
+            "observation_elastic_energy_N_mm": [float(item.elastic_strain_energy) for item in observations],
+            "observation_creep_dissipation_N_mm": [float(item.creep_dissipation) for item in observations],
+            "time_hour": [float(item.time) for item in step.energy_history],
+            "elastic_strain_energy_N_mm": [float(item.elastic_strain_energy) for item in step.energy_history],
+            "creep_dissipation_N_mm": [float(item.creep_dissipation) for item in step.energy_history],
+        },
         tolerances={
             "radial_stress_relative_l2": stress_tolerance,
             "hoop_stress_relative_l2": stress_tolerance,

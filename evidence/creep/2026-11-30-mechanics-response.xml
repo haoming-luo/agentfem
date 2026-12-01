@@ -1,0 +1,486 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="6" skipped="0" tests="36" time="2.846" timestamp="2026-11-30T23:05:50.206903+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-RuntimeError-plasticity]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.381" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-RuntimeError-small_strain_material]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.025" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-RuntimeError-viscoelasticity]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.090"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 360 / 1944 (18.5%)&#10;First 5 mismatches are at indices:&#10; [0, 0, 0, 0, 0]: 852.8482235314232 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 1, 0, 1]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 1, 1, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 2, 0, 2]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 2, 2, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 852.84822353&#10;Max relative difference among violations: inf&#10; ACTUAL: array([[[[[852.848224,   0.      ,   0.      ],&#10;          [  0.      ,   0.      ,   0.      ],&#10;          [  0.      ,   0.      ,   0.      ]],...&#10; DESIRED: array([[[[[0., 0., 0.],&#10;          [0., 0., 0.],&#10;          [0., 0., 0.]],...">kind = 'viscoelasticity', failure = &lt;class 'RuntimeError'&gt;
+phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x102e32350&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        state_before = step.state.snapshot()
+        response_fields = (step._response_fields() if kind == "small_strain_material" else
+                           {name:getattr(step.state, name) for name in ("stress", "tangent")
+                            if hasattr(step.state, name)})
+        response_before = {name:field.values.copy() for name,field in response_fields.items()}
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(owner, name, interrupt)
+                # User-material procedures may convert RuntimeError to their
+                # documented rejected-increment result; cancellation stays typed.
+                with pytest.raises(failure):
+                    step.solve()
+            np.testing.assert_array_equal(step.solution.x.array, before)
+&gt;           assert_same_state(step.state.snapshot(), state_before)
+
+tools/test_mechanics_resource_probe.py:66: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/test_mechanics_resource_probe.py:15: in assert_same_state
+    assert_same_state(actual[key], expected[key])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+actual = array([[[[[852.84822353,   0.        ,   0.        ],
+          [  0.        ,   0.        ,   0.        ],
+          ... ,   0.        ,   0.        ],
+          [  0.        ,   0.        , 852.84822353]]]]],
+      shape=(24, 3, 3, 3, 3))
+expected = array([[[[[0., 0., 0.],
+          [0., 0., 0.],
+          [0., 0., 0.]],
+
+         [[0., 0., 0.],
+          [0., 0., 0...    [0., 0., 0.]],
+
+         [[0., 0., 0.],
+          [0., 0., 0.],
+          [0., 0., 0.]]]]], shape=(24, 3, 3, 3, 3))
+
+    def assert_same_state(actual, expected):
+        if isinstance(expected, dict):
+            assert actual.keys() == expected.keys()
+            for key in expected:
+                assert_same_state(actual[key], expected[key])
+        else:
+&gt;           np.testing.assert_array_equal(actual, expected)
+E           AssertionError: 
+E           Arrays are not equal
+E           
+E           Mismatched elements: 360 / 1944 (18.5%)
+E           First 5 mismatches are at indices:
+E            [0, 0, 0, 0, 0]: 852.8482235314232 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 1, 0, 1]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 1, 1, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 2, 0, 2]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 2, 2, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E           Max absolute difference among violations: 852.84822353
+E           Max relative difference among violations: inf
+E            ACTUAL: array([[[[[852.848224,   0.      ,   0.      ],
+E                     [  0.      ,   0.      ,   0.      ],
+E                     [  0.      ,   0.      ,   0.      ]],...
+E            DESIRED: array([[[[[0., 0., 0.],
+E                     [0., 0., 0.],
+E                     [0., 0., 0.]],...
+
+tools/test_mechanics_resource_probe.py:17: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-RuntimeError-finite_strain_material]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.129" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-KeyboardInterrupt-plasticity]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.042" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-KeyboardInterrupt-small_strain_material]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.023" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-KeyboardInterrupt-viscoelasticity]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.027"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 360 / 1944 (18.5%)&#10;First 5 mismatches are at indices:&#10; [0, 0, 0, 0, 0]: 852.8482235314232 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 1, 0, 1]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 1, 1, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 2, 0, 2]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 2, 2, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 852.84822353&#10;Max relative difference among violations: inf&#10; ACTUAL: array([[[[[852.848224,   0.      ,   0.      ],&#10;          [  0.      ,   0.      ,   0.      ],&#10;          [  0.      ,   0.      ,   0.      ]],...&#10; DESIRED: array([[[[[0., 0., 0.],&#10;          [0., 0., 0.],&#10;          [0., 0., 0.]],...">kind = 'viscoelasticity', failure = &lt;class 'KeyboardInterrupt'&gt;
+phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x1051cd950&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        state_before = step.state.snapshot()
+        response_fields = (step._response_fields() if kind == "small_strain_material" else
+                           {name:getattr(step.state, name) for name in ("stress", "tangent")
+                            if hasattr(step.state, name)})
+        response_before = {name:field.values.copy() for name,field in response_fields.items()}
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(owner, name, interrupt)
+                # User-material procedures may convert RuntimeError to their
+                # documented rejected-increment result; cancellation stays typed.
+                with pytest.raises(failure):
+                    step.solve()
+            np.testing.assert_array_equal(step.solution.x.array, before)
+&gt;           assert_same_state(step.state.snapshot(), state_before)
+
+tools/test_mechanics_resource_probe.py:66: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/test_mechanics_resource_probe.py:15: in assert_same_state
+    assert_same_state(actual[key], expected[key])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+actual = array([[[[[852.84822353,   0.        ,   0.        ],
+          [  0.        ,   0.        ,   0.        ],
+          ... ,   0.        ,   0.        ],
+          [  0.        ,   0.        , 852.84822353]]]]],
+      shape=(24, 3, 3, 3, 3))
+expected = array([[[[[0., 0., 0.],
+          [0., 0., 0.],
+          [0., 0., 0.]],
+
+         [[0., 0., 0.],
+          [0., 0., 0...    [0., 0., 0.]],
+
+         [[0., 0., 0.],
+          [0., 0., 0.],
+          [0., 0., 0.]]]]], shape=(24, 3, 3, 3, 3))
+
+    def assert_same_state(actual, expected):
+        if isinstance(expected, dict):
+            assert actual.keys() == expected.keys()
+            for key in expected:
+                assert_same_state(actual[key], expected[key])
+        else:
+&gt;           np.testing.assert_array_equal(actual, expected)
+E           AssertionError: 
+E           Arrays are not equal
+E           
+E           Mismatched elements: 360 / 1944 (18.5%)
+E           First 5 mismatches are at indices:
+E            [0, 0, 0, 0, 0]: 852.8482235314232 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 1, 0, 1]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 1, 1, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 2, 0, 2]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 2, 2, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E           Max absolute difference among violations: 852.84822353
+E           Max relative difference among violations: inf
+E            ACTUAL: array([[[[[852.848224,   0.      ,   0.      ],
+E                     [  0.      ,   0.      ,   0.      ],
+E                     [  0.      ,   0.      ,   0.      ]],...
+E            DESIRED: array([[[[[0., 0., 0.],
+E                     [0., 0., 0.],
+E                     [0., 0., 0.]],...
+
+tools/test_mechanics_resource_probe.py:17: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-KeyboardInterrupt-finite_strain_material]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.139" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-SystemExit-plasticity]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.043" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-SystemExit-small_strain_material]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.023" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-SystemExit-viscoelasticity]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.027"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 360 / 1944 (18.5%)&#10;First 5 mismatches are at indices:&#10; [0, 0, 0, 0, 0]: 852.8482235314232 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 1, 0, 1]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 1, 1, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 2, 0, 2]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 2, 2, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 852.84822353&#10;Max relative difference among violations: inf&#10; ACTUAL: array([[[[[852.848224,   0.      ,   0.      ],&#10;          [  0.      ,   0.      ,   0.      ],&#10;          [  0.      ,   0.      ,   0.      ]],...&#10; DESIRED: array([[[[[0., 0., 0.],&#10;          [0., 0., 0.],&#10;          [0., 0., 0.]],...">kind = 'viscoelasticity', failure = &lt;class 'SystemExit'&gt;, phase = 'linear_solve'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x12b2a9110&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        state_before = step.state.snapshot()
+        response_fields = (step._response_fields() if kind == "small_strain_material" else
+                           {name:getattr(step.state, name) for name in ("stress", "tangent")
+                            if hasattr(step.state, name)})
+        response_before = {name:field.values.copy() for name,field in response_fields.items()}
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(owner, name, interrupt)
+                # User-material procedures may convert RuntimeError to their
+                # documented rejected-increment result; cancellation stays typed.
+                with pytest.raises(failure):
+                    step.solve()
+            np.testing.assert_array_equal(step.solution.x.array, before)
+&gt;           assert_same_state(step.state.snapshot(), state_before)
+
+tools/test_mechanics_resource_probe.py:66: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/test_mechanics_resource_probe.py:15: in assert_same_state
+    assert_same_state(actual[key], expected[key])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+actual = array([[[[[852.84822353,   0.        ,   0.        ],
+          [  0.        ,   0.        ,   0.        ],
+          ... ,   0.        ,   0.        ],
+          [  0.        ,   0.        , 852.84822353]]]]],
+      shape=(24, 3, 3, 3, 3))
+expected = array([[[[[0., 0., 0.],
+          [0., 0., 0.],
+          [0., 0., 0.]],
+
+         [[0., 0., 0.],
+          [0., 0., 0...    [0., 0., 0.]],
+
+         [[0., 0., 0.],
+          [0., 0., 0.],
+          [0., 0., 0.]]]]], shape=(24, 3, 3, 3, 3))
+
+    def assert_same_state(actual, expected):
+        if isinstance(expected, dict):
+            assert actual.keys() == expected.keys()
+            for key in expected:
+                assert_same_state(actual[key], expected[key])
+        else:
+&gt;           np.testing.assert_array_equal(actual, expected)
+E           AssertionError: 
+E           Arrays are not equal
+E           
+E           Mismatched elements: 360 / 1944 (18.5%)
+E           First 5 mismatches are at indices:
+E            [0, 0, 0, 0, 0]: 852.8482235314232 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 1, 0, 1]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 1, 1, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 2, 0, 2]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 2, 2, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E           Max absolute difference among violations: 852.84822353
+E           Max relative difference among violations: inf
+E            ACTUAL: array([[[[[852.848224,   0.      ,   0.      ],
+E                     [  0.      ,   0.      ,   0.      ],
+E                     [  0.      ,   0.      ,   0.      ]],...
+E            DESIRED: array([[[[[0., 0., 0.],
+E                     [0., 0., 0.],
+E                     [0., 0., 0.]],...
+
+tools/test_mechanics_resource_probe.py:17: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[linear_solve-SystemExit-finite_strain_material]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.123" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-RuntimeError-plasticity]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.042" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-RuntimeError-small_strain_material]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.024" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-RuntimeError-viscoelasticity]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.027"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 360 / 1944 (18.5%)&#10;First 5 mismatches are at indices:&#10; [0, 0, 0, 0, 0]: 852.8482235314232 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 1, 0, 1]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 1, 1, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 2, 0, 2]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 2, 2, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 852.84822353&#10;Max relative difference among violations: inf&#10; ACTUAL: array([[[[[852.848224,   0.      ,   0.      ],&#10;          [  0.      ,   0.      ,   0.      ],&#10;          [  0.      ,   0.      ,   0.      ]],...&#10; DESIRED: array([[[[[0., 0., 0.],&#10;          [0., 0., 0.],&#10;          [0., 0., 0.]],...">kind = 'viscoelasticity', failure = &lt;class 'RuntimeError'&gt;
+phase = 'residual_lifting'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x12b6c9790&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        state_before = step.state.snapshot()
+        response_fields = (step._response_fields() if kind == "small_strain_material" else
+                           {name:getattr(step.state, name) for name in ("stress", "tangent")
+                            if hasattr(step.state, name)})
+        response_before = {name:field.values.copy() for name,field in response_fields.items()}
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(owner, name, interrupt)
+                # User-material procedures may convert RuntimeError to their
+                # documented rejected-increment result; cancellation stays typed.
+                with pytest.raises(failure):
+                    step.solve()
+            np.testing.assert_array_equal(step.solution.x.array, before)
+&gt;           assert_same_state(step.state.snapshot(), state_before)
+
+tools/test_mechanics_resource_probe.py:66: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/test_mechanics_resource_probe.py:15: in assert_same_state
+    assert_same_state(actual[key], expected[key])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+actual = array([[[[[852.84822353,   0.        ,   0.        ],
+          [  0.        ,   0.        ,   0.        ],
+          ... ,   0.        ,   0.        ],
+          [  0.        ,   0.        , 852.84822353]]]]],
+      shape=(24, 3, 3, 3, 3))
+expected = array([[[[[0., 0., 0.],
+          [0., 0., 0.],
+          [0., 0., 0.]],
+
+         [[0., 0., 0.],
+          [0., 0., 0...    [0., 0., 0.]],
+
+         [[0., 0., 0.],
+          [0., 0., 0.],
+          [0., 0., 0.]]]]], shape=(24, 3, 3, 3, 3))
+
+    def assert_same_state(actual, expected):
+        if isinstance(expected, dict):
+            assert actual.keys() == expected.keys()
+            for key in expected:
+                assert_same_state(actual[key], expected[key])
+        else:
+&gt;           np.testing.assert_array_equal(actual, expected)
+E           AssertionError: 
+E           Arrays are not equal
+E           
+E           Mismatched elements: 360 / 1944 (18.5%)
+E           First 5 mismatches are at indices:
+E            [0, 0, 0, 0, 0]: 852.8482235314232 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 1, 0, 1]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 1, 1, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 2, 0, 2]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 2, 2, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E           Max absolute difference among violations: 852.84822353
+E           Max relative difference among violations: inf
+E            ACTUAL: array([[[[[852.848224,   0.      ,   0.      ],
+E                     [  0.      ,   0.      ,   0.      ],
+E                     [  0.      ,   0.      ,   0.      ]],...
+E            DESIRED: array([[[[[0., 0., 0.],
+E                     [0., 0., 0.],
+E                     [0., 0., 0.]],...
+
+tools/test_mechanics_resource_probe.py:17: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-RuntimeError-finite_strain_material]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.135" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-KeyboardInterrupt-plasticity]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.042" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-KeyboardInterrupt-small_strain_material]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.023" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-KeyboardInterrupt-viscoelasticity]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.026"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 360 / 1944 (18.5%)&#10;First 5 mismatches are at indices:&#10; [0, 0, 0, 0, 0]: 852.8482235314232 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 1, 0, 1]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 1, 1, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 2, 0, 2]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 2, 2, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 852.84822353&#10;Max relative difference among violations: inf&#10; ACTUAL: array([[[[[852.848224,   0.      ,   0.      ],&#10;          [  0.      ,   0.      ,   0.      ],&#10;          [  0.      ,   0.      ,   0.      ]],...&#10; DESIRED: array([[[[[0., 0., 0.],&#10;          [0., 0., 0.],&#10;          [0., 0., 0.]],...">kind = 'viscoelasticity', failure = &lt;class 'KeyboardInterrupt'&gt;
+phase = 'residual_lifting'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x12b6db990&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        state_before = step.state.snapshot()
+        response_fields = (step._response_fields() if kind == "small_strain_material" else
+                           {name:getattr(step.state, name) for name in ("stress", "tangent")
+                            if hasattr(step.state, name)})
+        response_before = {name:field.values.copy() for name,field in response_fields.items()}
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(owner, name, interrupt)
+                # User-material procedures may convert RuntimeError to their
+                # documented rejected-increment result; cancellation stays typed.
+                with pytest.raises(failure):
+                    step.solve()
+            np.testing.assert_array_equal(step.solution.x.array, before)
+&gt;           assert_same_state(step.state.snapshot(), state_before)
+
+tools/test_mechanics_resource_probe.py:66: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/test_mechanics_resource_probe.py:15: in assert_same_state
+    assert_same_state(actual[key], expected[key])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+actual = array([[[[[852.84822353,   0.        ,   0.        ],
+          [  0.        ,   0.        ,   0.        ],
+          ... ,   0.        ,   0.        ],
+          [  0.        ,   0.        , 852.84822353]]]]],
+      shape=(24, 3, 3, 3, 3))
+expected = array([[[[[0., 0., 0.],
+          [0., 0., 0.],
+          [0., 0., 0.]],
+
+         [[0., 0., 0.],
+          [0., 0., 0...    [0., 0., 0.]],
+
+         [[0., 0., 0.],
+          [0., 0., 0.],
+          [0., 0., 0.]]]]], shape=(24, 3, 3, 3, 3))
+
+    def assert_same_state(actual, expected):
+        if isinstance(expected, dict):
+            assert actual.keys() == expected.keys()
+            for key in expected:
+                assert_same_state(actual[key], expected[key])
+        else:
+&gt;           np.testing.assert_array_equal(actual, expected)
+E           AssertionError: 
+E           Arrays are not equal
+E           
+E           Mismatched elements: 360 / 1944 (18.5%)
+E           First 5 mismatches are at indices:
+E            [0, 0, 0, 0, 0]: 852.8482235314232 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 1, 0, 1]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 1, 1, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 2, 0, 2]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 2, 2, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E           Max absolute difference among violations: 852.84822353
+E           Max relative difference among violations: inf
+E            ACTUAL: array([[[[[852.848224,   0.      ,   0.      ],
+E                     [  0.      ,   0.      ,   0.      ],
+E                     [  0.      ,   0.      ,   0.      ]],...
+E            DESIRED: array([[[[[0., 0., 0.],
+E                     [0., 0., 0.],
+E                     [0., 0., 0.]],...
+
+tools/test_mechanics_resource_probe.py:17: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-KeyboardInterrupt-finite_strain_material]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.121" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-SystemExit-plasticity]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.042" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-SystemExit-small_strain_material]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.024" /><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-SystemExit-viscoelasticity]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.028"><failure message="AssertionError: &#10;Arrays are not equal&#10;&#10;Mismatched elements: 360 / 1944 (18.5%)&#10;First 5 mismatches are at indices:&#10; [0, 0, 0, 0, 0]: 852.8482235314232 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 1, 0, 1]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 1, 1, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 2, 0, 2]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10; [0, 0, 2, 2, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)&#10;Max absolute difference among violations: 852.84822353&#10;Max relative difference among violations: inf&#10; ACTUAL: array([[[[[852.848224,   0.      ,   0.      ],&#10;          [  0.      ,   0.      ,   0.      ],&#10;          [  0.      ,   0.      ,   0.      ]],...&#10; DESIRED: array([[[[[0., 0., 0.],&#10;          [0., 0., 0.],&#10;          [0., 0., 0.]],...">kind = 'viscoelasticity', failure = &lt;class 'SystemExit'&gt;
+phase = 'residual_lifting'
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x12b893910&gt;
+
+    @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
+    @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
+    @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
+    def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
+        import importlib
+        implementation = importlib.import_module("agentfem.mechanics."+kind)
+        step = make_step(kind)
+        before = step.solution.x.array.copy()
+        state_before = step.state.snapshot()
+        response_fields = (step._response_fields() if kind == "small_strain_material" else
+                           {name:getattr(step.state, name) for name in ("stress", "tangent")
+                            if hasattr(step.state, name)})
+        response_before = {name:field.values.copy() for name,field in response_fields.items()}
+        captured = []
+        def interrupt(*args, **kwargs):
+            captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+            raise failure("injected owned-resource interruption")
+        owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
+                      else (implementation.fem_petsc, "apply_lifting"))
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(owner, name, interrupt)
+                # User-material procedures may convert RuntimeError to their
+                # documented rejected-increment result; cancellation stays typed.
+                with pytest.raises(failure):
+                    step.solve()
+            np.testing.assert_array_equal(step.solution.x.array, before)
+&gt;           assert_same_state(step.state.snapshot(), state_before)
+
+tools/test_mechanics_resource_probe.py:66: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tools/test_mechanics_resource_probe.py:15: in assert_same_state
+    assert_same_state(actual[key], expected[key])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+actual = array([[[[[852.84822353,   0.        ,   0.        ],
+          [  0.        ,   0.        ,   0.        ],
+          ... ,   0.        ,   0.        ],
+          [  0.        ,   0.        , 852.84822353]]]]],
+      shape=(24, 3, 3, 3, 3))
+expected = array([[[[[0., 0., 0.],
+          [0., 0., 0.],
+          [0., 0., 0.]],
+
+         [[0., 0., 0.],
+          [0., 0., 0...    [0., 0., 0.]],
+
+         [[0., 0., 0.],
+          [0., 0., 0.],
+          [0., 0., 0.]]]]], shape=(24, 3, 3, 3, 3))
+
+    def assert_same_state(actual, expected):
+        if isinstance(expected, dict):
+            assert actual.keys() == expected.keys()
+            for key in expected:
+                assert_same_state(actual[key], expected[key])
+        else:
+&gt;           np.testing.assert_array_equal(actual, expected)
+E           AssertionError: 
+E           Arrays are not equal
+E           
+E           Mismatched elements: 360 / 1944 (18.5%)
+E           First 5 mismatches are at indices:
+E            [0, 0, 0, 0, 0]: 852.8482235314232 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 1, 0, 1]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 1, 1, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 2, 0, 2]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E            [0, 0, 2, 2, 0]: 426.42411176571153 (ACTUAL), 0.0 (DESIRED)
+E           Max absolute difference among violations: 852.84822353
+E           Max relative difference among violations: inf
+E            ACTUAL: array([[[[[852.848224,   0.      ,   0.      ],
+E                     [  0.      ,   0.      ,   0.      ],
+E                     [  0.      ,   0.      ,   0.      ]],...
+E            DESIRED: array([[[[[0., 0., 0.],
+E                     [0., 0., 0.],
+E                     [0., 0., 0.]],...
+
+tools/test_mechanics_resource_probe.py:17: AssertionError</failure></testcase><testcase classname="tools.test_mechanics_resource_probe" name="test_owned_backend_objects_are_released[residual_lifting-SystemExit-finite_strain_material]" file="tools/test_mechanics_resource_probe.py" line="38" time="0.125" /><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_callback_keeps_accepted_history_and_resumes[RuntimeError-iteration]" file="tools/test_mechanics_resource_probe.py" line="77" time="0.099" /><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_callback_keeps_accepted_history_and_resumes[RuntimeError-increment_converged]" file="tools/test_mechanics_resource_probe.py" line="77" time="0.082" /><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_callback_keeps_accepted_history_and_resumes[RuntimeError-step_completed]" file="tools/test_mechanics_resource_probe.py" line="77" time="0.082" /><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_callback_keeps_accepted_history_and_resumes[KeyboardInterrupt-iteration]" file="tools/test_mechanics_resource_probe.py" line="77" time="0.084" /><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_callback_keeps_accepted_history_and_resumes[KeyboardInterrupt-increment_converged]" file="tools/test_mechanics_resource_probe.py" line="77" time="0.095" /><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_callback_keeps_accepted_history_and_resumes[KeyboardInterrupt-step_completed]" file="tools/test_mechanics_resource_probe.py" line="77" time="0.080" /><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_callback_keeps_accepted_history_and_resumes[SystemExit-iteration]" file="tools/test_mechanics_resource_probe.py" line="77" time="0.083" /><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_callback_keeps_accepted_history_and_resumes[SystemExit-increment_converged]" file="tools/test_mechanics_resource_probe.py" line="77" time="0.081" /><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_callback_keeps_accepted_history_and_resumes[SystemExit-step_completed]" file="tools/test_mechanics_resource_probe.py" line="77" time="0.080" /><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_late_energy_failure_restores_the_accepted_boundary[RuntimeError]" file="tools/test_mechanics_resource_probe.py" line="103" time="0.097" /><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_late_energy_failure_restores_the_accepted_boundary[KeyboardInterrupt]" file="tools/test_mechanics_resource_probe.py" line="103" time="0.083" /><testcase classname="tools.test_mechanics_resource_probe" name="test_j2_late_energy_failure_restores_the_accepted_boundary[SystemExit]" file="tools/test_mechanics_resource_probe.py" line="103" time="0.083" /></testsuite></testsuites>

@@ -99,6 +99,11 @@ def test_free_expansion_has_zero_physical_stress_and_explicit_strain_split(
             item["region"] for item in processing["material_partition"]
         } == {"left", "right"}
     assert processing["eigenstrain_sources"][0]["source"] == "thermal"
+    assert "strain_energy" not in simulation.quantities
+    assert "natural_load_work" not in simulation.quantities
+    assert simulation.quantity("quadratic_system_energy") > 0.
+    assert abs(simulation.quantity("algebraic_work_balance_error")) < 1.e-10
+    assert simulation.metadata["static_work"]["physical_energy_balance"] is False
 
 
 def test_multimaterial_thermal_operator_is_one_partitioned_operator():

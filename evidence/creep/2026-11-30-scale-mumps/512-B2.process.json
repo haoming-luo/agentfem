@@ -1,0 +1,20 @@
+{
+  "returncode": 0,
+  "stop": null,
+  "elapsed_seconds": 13.153258334030397,
+  "peak_sampled_rss_bytes": 295829504,
+  "command": [
+    "/opt/homebrew/Caskroom/miniforge/base/envs/fenicsx-env/bin/python",
+    "/Users/luo/Documents/Codex/2026-07-29/zh/work/agentfem-history-output/tools/measure_thermal_creep.py",
+    "--cells",
+    "8",
+    "--increments",
+    "16",
+    "--repeats",
+    "3",
+    "--output",
+    "/private/tmp/agentfem-051-lifecycle-a4j0vZ/scale-mumps/512-B2.json",
+    "--factor-solver",
+    "mumps"
+  ]
+}

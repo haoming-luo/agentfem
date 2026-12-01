@@ -20,7 +20,7 @@ from .. import checkpointing, results, solvers, state
 from ..constraints import TimeDependentDirichlet
 from ..operators.thermoelastic import _thermoelastic_blocks
 from ..provenance import collective_call, collective_canonical_record
-from ._staggered import StaggeredFieldIteration
+from ._staggered import StaggeredFieldIteration, solve_linear_participant
 from ._thermoelastic_energy import ThermoelasticEnergyEvidence
 
 
@@ -286,10 +286,18 @@ class _ThermoelasticStep:
         try:
             with (
                 self._boundary_time((self.completed_steps + 1) * self.dt),
-                state.field_transaction(displacement=self.u, temperature=self.theta),
+                state.field_transaction(
+                    displacement=self.u,
+                    temperature=self.theta,
+                    previous_displacement=self.u_old,
+                    previous_temperature=self.theta_old,
+                    reaction=self.energy.old_reaction,
+                    external=self.energy.old_external,
+                ),
             ):
                 residuals = self._iteration.run(
-                    (self.thermal.solve, self.mechanical.solve),
+                    (lambda: solve_linear_participant(self.thermal),
+                     lambda: solve_linear_participant(self.mechanical)),
                     absolute_tolerances={
                         "displacement": displacement_atol,
                         "temperature": temperature_atol,
@@ -320,14 +328,16 @@ class _ThermoelasticStep:
                         comm=self.comm,
                         label="accept coupled window",
                     )
-            for previous, current in (
-                (self.u_old, self.u.value),
-                (self.theta_old, self.theta.value),
-            ):
-                previous.x.array[:] = current.x.array
-                previous.x.scatter_forward()
+                # Accept field and work history together. A failed commit must
+                # not leave a new temperature paired with an old force ledger.
+                for previous, current in (
+                    (self.u_old, self.u.value),
+                    (self.theta_old, self.theta.value),
+                ):
+                    previous.x.array[:] = current.x.array
+                    previous.x.scatter_forward()
+                self.energy.commit(reaction, external)
             self.completed_steps += 1
-            self.energy.commit(reaction, external)
             self.history.append(record)
             return deepcopy(record)
         finally:

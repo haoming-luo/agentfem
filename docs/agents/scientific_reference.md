@@ -195,6 +195,19 @@ to the repository root; this is a topic index, not a mandatory checklist.
   `steps.fixed(...)` only when exact fixed subdivision is scientifically
   intended. `max_increments` limits accepted increments; Newton `max_it`
   limits iterations in one attempt.
+- For creep, relaxation or high-temperature life verification, start with
+  `docs/reference/high_temperature_evidence.md` and the relevant tested example.
+  `examples/reversible_creep_heat` connects solved temperature, dissipative
+  heating and reversible work through one standard Step. Its bounded serial
+  3D scope and explicit heat-capacity basis are documented in
+  `docs/creep_fatigue_verification.md`. Reuse the solver and accepted same-point
+  histories; do not add a project Newton loop or infer a qualified life law.
+- For a slow implicit solve, distinguish material work from the selected
+  sparse linear backend before rewriting Python. Use the existing
+  `solvers.direct_solver(package=...)` policy when appropriate, retain the
+  same accuracy checks, and record the backend. See
+  `docs/performance_evidence.md` and `docs/guide/incremental_numerical_controls.md`;
+  do not copy another machine's runtime or solver choice as a requirement.
 - Global implicit creep has an additional physical-time accuracy decision:
   The experimental `constitutive.CreepPlasticityMaterial` composition uses the
   ordinary `creep_solid` Study and `model.step`, not a project-level sequential

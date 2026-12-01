@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="3.884" timestamp="2026-11-30T20:05:03.063746+08:00" hostname="luohaomingdeMacBook-Pro.local"><testcase classname="tests.test_tabulated_j2_axisym" name="test_tabulated_axisymmetric_uniaxial_equilibrium[triangle]" file="tests/test_tabulated_j2_axisym.py" line="12" time="3.167"><failure message="AssertionError: &#10;Not equal to tolerance rtol=1e-08, atol=0&#10;&#10;Mismatched elements: 24 / 24 (100%)&#10;First 5 mismatches are at indices:&#10; [0]: -8.526512829121202e-14 (ACTUAL), 263.72093023255815 (DESIRED)&#10; [1]: -8.526512829121202e-14 (ACTUAL), 263.72093023255815 (DESIRED)&#10; [2]: -8.526512829121202e-14 (ACTUAL), 263.72093023255815 (DESIRED)&#10; [3]: 1.7053025658242404e-13 (ACTUAL), 263.72093023255815 (DESIRED)&#10; [4]: 2.842170943040401e-14 (ACTUAL), 263.72093023255815 (DESIRED)&#10;Max absolute difference among violations: 263.72093023&#10;Max relative difference among violations: 1.&#10; ACTUAL: array([-8.526513e-14, -8.526513e-14, -8.526513e-14,  1.705303e-13,&#10;        2.842171e-14,  2.842171e-14,  1.705303e-13,  2.842171e-14,&#10;        1.705303e-13, -5.684342e-14,  2.842171e-14,  1.705303e-13,...&#10; DESIRED: array(263.72093)">tests/test_tabulated_j2_axisym.py:35: in test_tabulated_axisymmetric_uniaxial_equilibrium
+    np.testing.assert_allclose(stress[:, 1, 1], law.current_yield_stress(p), rtol=1.e-8)
+E   AssertionError: 
+E   Not equal to tolerance rtol=1e-08, atol=0
+E   
+E   Mismatched elements: 24 / 24 (100%)
+E   First 5 mismatches are at indices:
+E    [0]: -8.526512829121202e-14 (ACTUAL), 263.72093023255815 (DESIRED)
+E    [1]: -8.526512829121202e-14 (ACTUAL), 263.72093023255815 (DESIRED)
+E    [2]: -8.526512829121202e-14 (ACTUAL), 263.72093023255815 (DESIRED)
+E    [3]: 1.7053025658242404e-13 (ACTUAL), 263.72093023255815 (DESIRED)
+E    [4]: 2.842170943040401e-14 (ACTUAL), 263.72093023255815 (DESIRED)
+E   Max absolute difference among violations: 263.72093023
+E   Max relative difference among violations: 1.
+E    ACTUAL: array([-8.526513e-14, -8.526513e-14, -8.526513e-14,  1.705303e-13,
+E           2.842171e-14,  2.842171e-14,  1.705303e-13,  2.842171e-14,
+E           1.705303e-13, -5.684342e-14,  2.842171e-14,  1.705303e-13,...
+E    DESIRED: array(263.72093)</failure></testcase><testcase classname="tests.test_tabulated_j2_axisym" name="test_tabulated_axisymmetric_uniaxial_equilibrium[quadrilateral]" file="tests/test_tabulated_j2_axisym.py" line="12" time="0.108"><failure message="AssertionError: &#10;Not equal to tolerance rtol=1e-08, atol=0&#10;&#10;Mismatched elements: 16 / 16 (100%)&#10;First 5 mismatches are at indices:&#10; [0]: 2.8421709430404007e-13 (ACTUAL), 263.72093023255815 (DESIRED)&#10; [1]: -5.684341886080802e-14 (ACTUAL), 263.72093023255815 (DESIRED)&#10; [2]: -1.1368683772161603e-13 (ACTUAL), 263.72093023255815 (DESIRED)&#10; [3]: -4.263256414560601e-13 (ACTUAL), 263.72093023255815 (DESIRED)&#10; [4]: 2.5579538487363607e-13 (ACTUAL), 263.72093023255815 (DESIRED)&#10;Max absolute difference among violations: 263.72093023&#10;Max relative difference among violations: 1.&#10; ACTUAL: array([ 2.842171e-13, -5.684342e-14, -1.136868e-13, -4.263256e-13,&#10;        2.557954e-13,  4.547474e-13, -4.263256e-14,  2.842171e-14,&#10;        1.421085e-13, -2.842171e-14, -1.989520e-13, -2.842171e-13,&#10;        2.700062e-13, -5.400125e-13,  2.842171e-14, -3.126388e-13])&#10; DESIRED: array(263.72093)">tests/test_tabulated_j2_axisym.py:35: in test_tabulated_axisymmetric_uniaxial_equilibrium
+    np.testing.assert_allclose(stress[:, 1, 1], law.current_yield_stress(p), rtol=1.e-8)
+E   AssertionError: 
+E   Not equal to tolerance rtol=1e-08, atol=0
+E   
+E   Mismatched elements: 16 / 16 (100%)
+E   First 5 mismatches are at indices:
+E    [0]: 2.8421709430404007e-13 (ACTUAL), 263.72093023255815 (DESIRED)
+E    [1]: -5.684341886080802e-14 (ACTUAL), 263.72093023255815 (DESIRED)
+E    [2]: -1.1368683772161603e-13 (ACTUAL), 263.72093023255815 (DESIRED)
+E    [3]: -4.263256414560601e-13 (ACTUAL), 263.72093023255815 (DESIRED)
+E    [4]: 2.5579538487363607e-13 (ACTUAL), 263.72093023255815 (DESIRED)
+E   Max absolute difference among violations: 263.72093023
+E   Max relative difference among violations: 1.
+E    ACTUAL: array([ 2.842171e-13, -5.684342e-14, -1.136868e-13, -4.263256e-13,
+E           2.557954e-13,  4.547474e-13, -4.263256e-14,  2.842171e-14,
+E           1.421085e-13, -2.842171e-14, -1.989520e-13, -2.842171e-13,
+E           2.700062e-13, -5.400125e-13,  2.842171e-14, -3.126388e-13])
+E    DESIRED: array(263.72093)</failure></testcase></testsuite></testsuites>

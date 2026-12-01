@@ -1,0 +1,8 @@
+{
+  "label": "512-B1",
+  "returncode": 0,
+  "elapsed_seconds": 17.216714667039923,
+  "peak_sampled_rss_bytes": 300843008,
+  "stop": null,
+  "package": "/private/tmp/agentfem-051-lifecycle-a4j0vZ/final-env/lib/python3.11/site-packages"
+}

@@ -13,6 +13,7 @@
     "agentfem.constitutive.isotropic_arrhenius_power_law",
     "agentfem.constitutive.isotropic_sinh",
     "agentfem.constitutive.J2LinearIsotropicHardening",
+    "agentfem.constitutive.J2TabulatedIsotropicHardening",
     "agentfem.constitutive.ChabocheCombinedHardening",
     "agentfem.studies.creep_solid",
     "agentfem.models.Model.step"
@@ -39,7 +40,7 @@
     "inputs": [
       {
         "name": "shared elasticity and separate rate/plastic branches",
-        "type": "IsotropicCreepMaterial plus J2LinearIsotropicHardening or ChabocheCombinedHardening",
+        "type": "IsotropicCreepMaterial plus linear/tabulated isotropic J2 or ChabocheCombinedHardening",
         "unit_role": "one consistent stress and physical-time system",
         "description": "Both branches must share constant E and nu. Optional thermal expansion and Arrhenius power-law dependence come through the creep material, not a second incompatible elastic asset."
       },
@@ -94,6 +95,7 @@
   "verification": {
     "tests": [
       "tests/test_coupled_creep_plasticity.py",
+      "tests/test_tabulated_j2.py",
       "tests/test_creep_plasticity_rotating_reference.py",
       "tests/test_creep_manufactured_field.py",
       "tests/test_creep_fatigue_references.py"

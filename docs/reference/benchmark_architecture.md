@@ -25,7 +25,11 @@ classification covers the executable providers and the supporting modules.
 | `mixed_mode` | Beam references, compliance/energy-release formulas and comparison conventions | Analytical oracle; retained independently of the numerical providers. |
 | `registry`, `evidence`, `golden`, `__init__` | Inventory, evidence rules, tolerances and exports | Supporting metadata, not numerical solver code; retained. |
 
-Only the two explicitly identified formulation/evidence modules still import
+The later `thermal_cylinder` provider also imports UFL solely to express the
+published logarithmic temperature and radial/hoop stress references and their
+volume-error norms. Both numerical solves use public `model.step` calls.
+
+Only these explicitly identified formulation/evidence modules import
 UFL directly. `test_benchmark_public_workflow.py` checks that ordinary providers
 do not regain backend imports or legacy structural step entry points. New
 independent formulations can be added with an explicit justification; this is

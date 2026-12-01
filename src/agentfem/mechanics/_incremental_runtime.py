@@ -133,7 +133,7 @@ def run_newton_attempt(
             try:
                 if on_iteration is not None:
                     on_iteration(iteration + 1, norm, correction.step_length)
-            except Exception:
+            except BaseException:
                 if correction.next_evaluation is not None:
                     release(correction.next_evaluation.residual)
                 raise
@@ -143,7 +143,7 @@ def run_newton_attempt(
                     release(correction.next_evaluation.residual)
                 break
             pending = correction.next_evaluation
-    except Exception:
+    except BaseException:
         if pending is not None:
             release(pending.residual)
         raise
