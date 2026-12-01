@@ -95,6 +95,9 @@ def test_publication_installs_result_reader_before_complete_regression():
     workflow = (ROOT / ".github/workflows/publish-pypi.yml").read_text()
     job = re.search(r"(?ms)^  verify:\n(.*?)(?=^  [\w-]+:\s*$|\Z)", workflow)
     assert job is not None
+    assert "timeout-minutes: 90" in job.group(1)
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        assert f'{name}: "1"' in job.group(1)
     setup, regression = job.group(1).split("- name: Run the complete serial suite", 1)
     for requirement in ("vtk>=9.3,<10", "pyvista>=0.48,<0.50", "trame>=3.12,<4",
                         "trame-vtk>=2.10,<3", "trame-vuetify>=3,<4"):

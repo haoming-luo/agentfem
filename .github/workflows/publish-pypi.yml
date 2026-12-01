@@ -126,9 +126,12 @@ jobs:
     name: Verify the exact wheel users will receive
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       UCX_TLS: tcp,sm,self
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
     defaults:
       run:
         shell: bash -el {0}
