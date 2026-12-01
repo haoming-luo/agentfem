@@ -89,6 +89,36 @@ def test_macos_acceptance_and_distribution_use_supported_arm64_runner(filename):
     assert set(labels) == {"macos-15"}
 
 
+def test_publication_installs_result_reader_before_complete_regression():
+    import re
+
+    workflow = (ROOT / ".github/workflows/publish-pypi.yml").read_text()
+    job = re.search(r"(?ms)^  verify:\n(.*?)(?=^  [\w-]+:\s*$|\Z)", workflow)
+    assert job is not None
+    assert "timeout-minutes: 90" in job.group(1)
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        assert f'{name}: "1"' in job.group(1)
+    setup, regression = job.group(1).split("- name: Run the complete serial suite", 1)
+    for requirement in ("vtk>=9.3,<10", "pyvista>=0.48,<0.50", "trame>=3.12,<4",
+                        "trame-vtk>=2.10,<3", "trame-vuetify>=3,<4"):
+        assert requirement in setup
+    assert "--no-deps --force-reinstall dist/*.whl" in setup
+    assert "python -m pytest" in regression
+
+
+def test_publication_recovery_binds_platform_evidence_to_checked_out_tag():
+    import re
+
+    workflow = (ROOT / ".github/workflows/publish-pypi.yml").read_text()
+    # workflow_dispatch runs on a maintenance branch; GITHUB_SHA otherwise
+    # identifies that branch, not the immutable release checked out by each job.
+    for command in ("python release_gate.py --dist dist",
+                    "python release_gate.py --dist /tmp/agentfem-release-macos-dist",
+                    "python promotion_gate.py --target 0.4-foundation"):
+        assert re.search(r'GITHUB_SHA="\$\(git rev-parse HEAD\)" \\\n\s*'
+                         + re.escape(command), workflow)
+
+
 def test_core_release_job_has_bounded_runtime_and_no_nested_blas_oversubscription():
     import re
 
