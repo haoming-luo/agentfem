@@ -400,6 +400,7 @@ jobs:
           python -m pytest -o pythonpath='' -q \
             tests/test_hex_native.py tests/test_native_material_execution.py \
             tests/test_builtin_hex_execution.py tests/test_native_hex_auxiliary.py
+          GITHUB_SHA="$(git rev-parse HEAD)" \
           python release_gate.py --dist /tmp/agentfem-release-macos-dist --tag "${RELEASE_TAG}" --smoke --mpi-ranks 2 \
             --report /tmp/agentfem-macos-agent-acceptance.json \
             --platform-report /tmp/agentfem-macos-platform-acceptance.json \
@@ -407,6 +408,7 @@ jobs:
 
       - name: Require complete candidate-bound foundation evidence
         run: |
+          GITHUB_SHA="$(git rev-parse HEAD)" \
           python promotion_gate.py --target 0.4-foundation --require-complete \
             --evidence-directory /tmp/agentfem-foundation-linux \
             --evidence /tmp/agentfem-macos-agent-acceptance.json \

@@ -106,6 +106,19 @@ def test_publication_installs_result_reader_before_complete_regression():
     assert "python -m pytest" in regression
 
 
+def test_publication_recovery_binds_platform_evidence_to_checked_out_tag():
+    import re
+
+    workflow = (ROOT / ".github/workflows/publish-pypi.yml").read_text()
+    # workflow_dispatch runs on a maintenance branch; GITHUB_SHA otherwise
+    # identifies that branch, not the immutable release checked out by each job.
+    for command in ("python release_gate.py --dist dist",
+                    "python release_gate.py --dist /tmp/agentfem-release-macos-dist",
+                    "python promotion_gate.py --target 0.4-foundation"):
+        assert re.search(r'GITHUB_SHA="\$\(git rev-parse HEAD\)" \\\n\s*'
+                         + re.escape(command), workflow)
+
+
 def test_core_release_job_has_bounded_runtime_and_no_nested_blas_oversubscription():
     import re
 
