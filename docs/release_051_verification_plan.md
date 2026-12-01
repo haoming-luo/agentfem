@@ -4,6 +4,24 @@ Recorded 2026-11-28; updated 2026-12-02. This page owns current priorities,
 acceptance boundaries and release status. Detailed measurements, unsuccessful
 trials and source provenance stay in the linked reports.
 
+## Publication closure — 2026-12-02
+
+0.5.1 is published from immutable commit
+`9796639325404b2e7329d39507990548a9c54f99`.
+[Final publication](https://github.com/haoming-luo/agentfem/actions/runs/46732081108)
+passed Linux/MPI, macOS, the full Chaboche reference, optional learning and
+candidate-bound platform audit. PyPI file hashes match the original build.
+Checksums and verification reports accompany the
+[release](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.1).
+
+The first publication attempt exposed missing result-reader dependencies in
+the CI environment. Recovery then exposed macOS evidence bound to the dispatch
+branch rather than the checked-out release tag. Both were corrected in
+[PR #205](https://github.com/haoming-luo/agentfem/pull/205), with regression tests.
+Recovery reused the original Linux wheel and source archive; no release tag
+was moved and no scientific threshold was relaxed. The post-release branch
+uses 0.5.2.dev0, preserving a distinct installed version identity.
+
 ## Development mandate
 
 - Keep the public Study/Model workflow; software owns solvers, state and output.

@@ -9,11 +9,15 @@ AgentFEM keeps one public workflow:
 Reuse FEniCSx, Basix, PETSc and MPI. Software owns state, recovery, output and
 verification; projects define physical models.
 
-## 0.5.1: verified scope, release freeze
+## 0.5.1: published
 
 [PR #204](https://github.com/haoming-luo/agentfem/pull/204) is merged. Its complete
-Linux/MPI and macOS installed-wheel CI passed. Version 0.5.1 is frozen for the
-authorized exact-artifact publication workflow; see [release notes](release_051.md).
+Linux/MPI and macOS installed-wheel CI passed. Version 0.5.1 is published on
+[PyPI](https://pypi.org/project/agentfem/0.5.1/) and
+[GitHub](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.1).
+The [exact-artifact publication run](https://github.com/haoming-luo/agentfem/actions/runs/46732081108)
+passed all gates; see [release notes](release_051.md). Development resumes as
+0.5.2.dev0 without changing the immutable 0.5.1 tag or distributions.
 
 | Order | Deliverable | Gate |
 | --- | --- | --- |
@@ -42,8 +46,7 @@ The active version plan records their exact admitted scope and candidate
 identity. Corrected-candidate source regression and installed workflow/recovery
 checks now pass. The 512/8,000-cell architecture and backend confirmations also
 pass complete accepted-state comparisons. Development and integration gates
-are closed; final distribution acceptance belongs to the release workflow,
-not another P92 fitting round. Distributed two-way feedback, regional materials and a public total
+are closed, including final distribution acceptance. Distributed two-way feedback, regional materials and a public total
 thermomechanical energy ledger remain separate gates.
 
 ## Authoritative entries

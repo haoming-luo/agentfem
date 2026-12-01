@@ -60,7 +60,10 @@ Run a project only when requested; existing results can be opened directly.
 
 [PR #204](https://github.com/haoming-luo/agentfem/pull/204) passed complete Linux,
 MPI and macOS installed-wheel acceptance before merging. The publication
-workflow separately builds and tests the exact final distributions before
-upload. See the [0.5.1 release page](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.1)
+workflow tested the exact final distributions before upload. The
+[final publication run](https://github.com/haoming-luo/agentfem/actions/runs/46732081108)
+passed all checks, including the candidate-bound Linux/macOS audit. Version
+0.5.1 is available on [PyPI](https://pypi.org/project/agentfem/0.5.1/).
+See the [0.5.1 release page](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.1)
 for final artifacts and the [verification plan](release_051_verification_plan.md)
 for the preserved scientific gates.
