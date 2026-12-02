@@ -1441,8 +1441,8 @@ class DolfinxImplicitRigidContact:
         an augmented provider must not inherit a penalty-law shortcut. This
         hook does not cache a projection or manufacture an empty tangent.
         """
-        if (self.adapter.communicator.size > 1
-                or type(self) is not DolfinxImplicitRigidContact
+        if (type(self) is not DolfinxImplicitRigidContact
+                or self.adapter.communicator.size > 1
                 or not isinstance(self.surface, SmoothRigidSurface)
                 or self.friction_state is not None):
             self.add_residual(vector, self.evaluate())

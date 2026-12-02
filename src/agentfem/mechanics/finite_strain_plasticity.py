@@ -1452,14 +1452,19 @@ class FiniteStrainJ2StandardProblem:
                 ),
             }
 
-    def _snapshot_contact_runtime(self):
+    def _snapshot_contact_runtime(self, *, line_search=False):
         provider = self.contact_provider
+        if line_search and hasattr(provider, "snapshot_line_search_state"):
+            return provider.snapshot_line_search_state()
         if provider is None or not hasattr(provider, "snapshot_runtime_state"):
             return None
         return provider.snapshot_runtime_state()
 
-    def _restore_contact_runtime(self, saved) -> None:
+    def _restore_contact_runtime(self, saved, *, line_search=False) -> None:
         provider = self.contact_provider
+        if line_search and hasattr(provider, "restore_line_search_state"):
+            provider.restore_line_search_state(saved)
+            return
         if provider is not None and hasattr(provider, "restore_runtime_state"):
             provider.restore_runtime_state(saved)
 
@@ -1720,7 +1725,7 @@ class FiniteStrainJ2StandardProblem:
         if options.line_search in {None, "basic"}:
             self._assign_trial(base, direction, alpha)
             return alpha, None, None
-        contact_boundary = self._snapshot_contact_runtime()
+        contact_boundary = self._snapshot_contact_runtime(line_search=True)
         while alpha + 1.0e-15 >= options.minimum_step_length:
             self._line_search_trial_count += 1
             self._assign_trial(base, direction, alpha)
@@ -1734,7 +1739,7 @@ class FiniteStrainJ2StandardProblem:
                 self.solution.x.array[:] = base
                 self.solution.x.scatter_forward()
                 self.response.rollback()
-                self._restore_contact_runtime(contact_boundary)
+                self._restore_contact_runtime(contact_boundary, line_search=True)
                 self._rigid_contact_trial = None
                 # Recompute from unchanged committed history only on failure;
                 # successful searches need no full quadrature/tangent copies.
@@ -1762,7 +1767,7 @@ class FiniteStrainJ2StandardProblem:
         self.solution.x.array[:] = base
         self.solution.x.scatter_forward()
         self.response.rollback()
-        self._restore_contact_runtime(contact_boundary)
+        self._restore_contact_runtime(contact_boundary, line_search=True)
         self._rigid_contact_trial = None
         return 0.0, None, None
 

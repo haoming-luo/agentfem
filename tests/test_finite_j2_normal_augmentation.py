@@ -31,6 +31,60 @@ def _state(problem):
     return problem.response.state.committed_state_vectors().copy()
 
 
+def test_inner_line_search_recovers_without_checkpointing_outer_trial(monkeypatch):
+    from agentfem._trial_failures import RecoverableTrialError
+
+    _, reference = _problem(increments=3)
+    reference.solve()
+    _, problem = _problem(increments=3)
+    provider = problem.contact_provider
+    search = problem._line_search
+    evaluate = provider.evaluate
+    in_search = False
+    injected = False
+
+    def checked_search(*args, **kwargs):
+        nonlocal in_search
+        assert provider._outer_in_progress
+        # An inner Newton boundary must not weaken restart/commit admission.
+        with pytest.raises(RuntimeError, match="inner/outer trial"):
+            provider.snapshot_runtime_state()
+        multiplier = provider.normal_multiplier_state.iterate_multiplier.copy()
+        in_search = True
+        try:
+            return search(*args, **kwargs)
+        finally:
+            in_search = False
+            np.testing.assert_array_equal(
+                provider.normal_multiplier_state.iterate_multiplier, multiplier,
+            )
+
+    def reject_one_trial():
+        nonlocal injected
+        contribution = evaluate()
+        if in_search and not injected:
+            injected = True
+            raise RecoverableTrialError(
+                "test trial geometry failure", code="AFM-TEST-TRIAL",
+                provider=provider.name, status="singular_projection",
+            )
+        return contribution
+
+    monkeypatch.setattr(problem, "_line_search", checked_search)
+    monkeypatch.setattr(provider, "evaluate", reject_one_trial)
+    problem.solve()
+    assert injected
+    np.testing.assert_allclose(problem.solution.x.array, reference.solution.x.array,
+                               rtol=1e-7, atol=1e-9)
+    np.testing.assert_allclose(_state(problem), _state(reference), rtol=1e-7, atol=1e-9)
+    np.testing.assert_allclose(
+        provider.normal_multiplier_state.accepted_multiplier,
+        reference.contact_provider.normal_multiplier_state.accepted_multiplier,
+        rtol=1e-7, atol=1e-8,
+    )
+    assert sum(event.kind == "trial_rejected" for event in problem.execution_events) == 1
+
+
 def test_plastic_normal_augmentation_commits_material_once_per_accepted_increment(monkeypatch):
     displacement, problem = _problem(increments=3)
     transaction = problem.state_transaction

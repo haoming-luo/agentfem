@@ -335,6 +335,18 @@ class DolfinxAugmentedPlaneTrialProvider(DolfinxImplicitRigidContact):
         self._last_normal_evaluation = None
         self._outer_in_progress = False
 
+    def snapshot_line_search_state(self):
+        """Retain only trial geometry; the outer multiplier stays frozen.
+
+        Inner Newton evaluations do not update multipliers or accepted history.
+        Their last projection is distinct from an accepted-increment checkpoint,
+        which must continue to reject an active augmentation loop.
+        """
+        return self._last_normal_evaluation
+
+    def restore_line_search_state(self, saved):
+        self._last_normal_evaluation = saved
+
     def snapshot_runtime_state(self):
         self._require_accepted_boundary()
         return (self.normal_multiplier_state.snapshot_runtime_state(),
