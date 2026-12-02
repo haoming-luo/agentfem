@@ -66,13 +66,29 @@ Keep the existing Study/Model/Step/Result vocabulary. P92 fitting stays paused.
 The release-efficiency change is PR #207; this sequence does not authorize a
 new release or expand standalone platform installers.
 
-| Version target | Scope | Acceptance before admission |
+| Development milestone (not a separate release) | Scope | Acceptance before admission |
 | --- | --- | --- |
-| 0.5.2 | Typed recoverable contact trials, joint rollback, actionable capability reasons; MPI groundwork | Fault injection AND real geometry, exhausted retries, permanent-error rejection, restart, no accepted-trial recomputation |
-| 0.5.3 | Bounded solid J2/rigid-contact MPI, beginning with frictionless analytical planes | Serial/2/4-rank state, residual/tangent, force/work; empty ranks, shared nodes, collective failure and no duplicate acceptance |
-| 0.5.4 | One elastic beam and one anti-locking shell route | Patch/rigid-mode tests, thickness and distorted-grid convergence, independent beam/curved-shell references |
-| 0.5.5 | Finite rotation and plastic shell section | Objective rotation update, directional tangent, through-thickness plastic history, unloading and restart |
-| 0.5.6 | Bounded two-sided shell forming | Consistent thickness/offset, force AND moment/work, two independent forming references |
+| M1 (formerly 0.5.2) | Typed recoverable contact trials, joint rollback, actionable capability reasons; MPI groundwork | Fault injection AND real geometry, exhausted retries, permanent-error rejection, restart, no accepted-trial recomputation |
+| M2 (formerly 0.5.3) | Bounded solid J2/rigid-contact MPI, beginning with frictionless analytical planes | Serial/2/4-rank state, residual/tangent, force/work; empty ranks, shared nodes, collective failure and no duplicate acceptance |
+| M3 (formerly 0.5.4) | One elastic beam and one anti-locking shell route | Patch/rigid-mode tests, thickness and distorted-grid convergence, independent beam/curved-shell references |
+| M4 (formerly 0.5.5) | Finite rotation and plastic shell section | Objective rotation update, directional tangent, through-thickness plastic history, unloading and restart |
+| M5 (formerly 0.5.6) | Bounded two-sided shell forming | Consistent thickness/offset, force AND moment/work, two independent forming references |
+
+**Release batching decision, 2026-12-02:** retain all five development
+milestones, but consolidate delivery into at most two releases: 0.5.2 for
+reviewed recovery/MPI foundations and 0.5.3 for the subsequently verified
+thin-structure scope. One combined release is also possible if the evidence
+converges together. No standalone 0.5.4–0.5.6 release is required by this plan.
+Milestone completion does not trigger publication; this round authorizes
+review, push and PR/CI only. Unverified shell/forming combinations stay out
+of the admitted capability inventory rather than lowering their gates.
+
+For each publication, freeze one source revision and reuse its passing
+impact-selected CI and scientific evidence. Build the distributions once,
+perform the installed acceptance against those exact bytes, and publish
+those same bytes after authorization. A source/artifact change invalidates
+only evidence it affects. Keep no new platform-installer matrix and record
+workflow duration, repeated build count and the reason for any rerun.
 
 Targets are scope proposals, not verified capabilities. Start with the recovery
 gate, then the plane-contact MPI discriminator. Freeze one shell formulation
@@ -192,7 +208,7 @@ Moving tools, friction, multiple pairs, affine MPC and other element/contact
 integration combinations retain their existing MPI rejection. Checkpoints
 bind the contact partition; cross-partition contact restart and raw contact
 point export remain separate gates. This closes a bounded 0.5.3 implementation
-slice, not distributed shell forming or an MPI speedup claim. No release is
+slice of M2, not distributed shell forming or an MPI speedup claim. No release is
 published by this work.
 
 1. Improve real installation-to-result workflows from user evidence, retaining
