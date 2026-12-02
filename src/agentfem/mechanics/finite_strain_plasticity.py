@@ -3608,7 +3608,9 @@ class FiniteStrainJ2StandardProblem:
                     result.add_quantity(
                         f"{dual.constraint_name}_contact_energy",
                         (
-                            provider.evaluate().potential_energy
+                            float(self.solution.function_space.mesh.comm.allreduce(
+                                provider.evaluate().potential_energy, op=MPI.SUM,
+                            ))
                             if self._uses_implicit_rigid_contact()
                             else self._contact_potential()
                         ),

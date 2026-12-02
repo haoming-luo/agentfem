@@ -157,6 +157,12 @@ def main():
     np.testing.assert_allclose(material_sample(resumed), material_sample(step),
                                rtol=1e-8, atol=1e-10)
     assert result.status == "completed"
+    dual = result.metadata["constraint_duals"][0]
+    np.testing.assert_allclose(dual["force"], force, rtol=1e-8, atol=1e-10)
+    energy_name = f"{resumed.contact_provider.name}_contact_energy"
+    np.testing.assert_allclose(result.quantities[energy_name].value,
+                               resumed.energy_history[-1].contact_potential,
+                               rtol=1e-8, atol=1e-10)
     comm.barrier()
     if comm.rank == 0:
         tree = ET.parse(Path(directory) / "results.xdmf")
