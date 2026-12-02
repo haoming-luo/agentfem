@@ -1597,14 +1597,15 @@ class FiniteStrainJ2StandardProblem:
                 # DOLFINx lifts the UFL/material tangent below.  The native
                 # contact tangent must lift the same prescribed correction
                 # before constrained residual rows are replaced by set_bc.
-                bc_delta = np.zeros_like(residual.array)
+                bc_delta = np.zeros_like(self.solution.x.array)
                 for bc in self.bcs:
                     bc.set(bc_delta, x0=self.solution.x.array, alpha=1.0)
                 if np.any(bc_delta):
                     contact_lifting = self._rigid_contact_trial.tangent_action(
                         bc_delta.reshape(-1, 3)
                     )
-                    residual.array[:] += contact_lifting.reshape(-1)
+                    with residual.localForm() as local:
+                        local.array[:] += contact_lifting.reshape(-1)
         fem_petsc.apply_lifting(
             residual,
             [self.tangent_form],
@@ -1959,9 +1960,14 @@ class FiniteStrainJ2StandardProblem:
 
         reaction = _reaction_field(self.residual_form, self.solution, name=name)
         if self._uses_implicit_rigid_contact():
-            reaction.x.array[:] += (
-                self.contact_provider.evaluate().nodal_structural_residual.reshape(-1)
+            contact = fem.Function(self.solution.function_space)
+            self.contact_provider.add_residual(
+                contact.x.petsc_vec, self.contact_provider.evaluate(),
             )
+            contact.x.petsc_vec.ghostUpdate(
+                addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE,
+            )
+            reaction.x.array[:] += contact.x.array
             reaction.x.scatter_forward()
         return reaction
 
@@ -1980,7 +1986,8 @@ class FiniteStrainJ2StandardProblem:
 
     def _contact_potential(self) -> float:
         if self._uses_implicit_rigid_contact():
-            return self.contact_provider.evaluate().potential_energy
+            local = self.contact_provider.evaluate().potential_energy
+            return float(self.solution.function_space.mesh.comm.allreduce(local, op=MPI.SUM))
         if self.contact_energy_form is None:
             return 0.0
         local = float(fem.assemble_scalar(self.contact_energy_form))
@@ -2088,6 +2095,9 @@ class FiniteStrainJ2StandardProblem:
             # The bounded hard-normal route has no physical contact spring;
             # its signed numerical work is accounted separately below.
             contact_potential = 0.0 if has_normal_work else contact_contribution.potential_energy
+            contact_potential = float(self.solution.function_space.mesh.comm.allreduce(
+                contact_potential, op=MPI.SUM,
+            ))
             contact_parts = (
                 tuple(item for _, item in contact_contribution.pairs)
                 if hasattr(contact_contribution, "pairs")
@@ -2963,7 +2973,9 @@ class FiniteStrainJ2StandardProblem:
             raise ValueError("Contact face path pair coverage differs.")
         selected_portable = comm.size != 1 if portable is None else bool(portable)
         if selected_portable:
-            if self.contact_provider is not None:
+            if self.contact_provider is not None and not getattr(
+                self.contact_provider, "distributed_checkpoint_supported", False,
+            ):
                 raise NotImplementedError(
                     "Portable restart of the combined J2/plane-contact Step "
                     "has not been validated; use a serial checkpoint."
@@ -3028,7 +3040,9 @@ class FiniteStrainJ2StandardProblem:
         selected = Path(path)
         comm = self.solution.function_space.mesh.comm
         if selected.suffix == ".json" or selected.name.endswith(".checkpoint.json"):
-            if self.contact_provider is not None:
+            if self.contact_provider is not None and not getattr(
+                self.contact_provider, "distributed_checkpoint_supported", False,
+            ):
                 raise NotImplementedError(
                     "Portable restart of the combined J2/plane-contact Step "
                     "has not been validated; use a serial checkpoint."
@@ -4360,11 +4374,14 @@ def finite_strain_j2_standard_problem(
                 "Finite-strain J2 standard contact requires one reviewed "
                 "legacy plane or one or more rigid contact pairs."
             )
-        if domain.comm.size != 1:
+        from ..boundary_models.implicit_admission import fixed_plane_mpi_supported
+        if domain.comm.size != 1 and not fixed_plane_mpi_supported(
+            contact_items, solution.function_space, integration=contact_integration,
+        ):
             raise NotImplementedError(
-                "The combined finite-strain J2/rigid-plane contact Step is "
-                "currently serial; the standalone contact and J2 MPI results "
-                "do not certify their composition."
+                "AFM-J2-CONTACT-MPI: distributed rigid contact requires one "
+                "fixed frictionless analytical plane, scalar penalty, "
+                "CG1 tetrahedra and Gauss integration."
             )
         if len(contact_items) == 1 and isinstance(contact_items[0], RigidObstaclePenaltyContact):
             if contact_quadrature_degree is not None:

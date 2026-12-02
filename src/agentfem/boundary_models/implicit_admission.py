@@ -11,6 +11,28 @@ from .closed_polyhedron import ClosedTriangulatedRigidSolid
 from .rigid import RigidPlaneSurface, SmoothRigidSurface, TriangulatedRigidSurface
 
 
+def fixed_plane_mpi_supported(boundaries, space, *, integration="gauss") -> bool:
+    """One fixed frictionless analytical plane on CG1 tetrahedral solids."""
+    import numpy as np
+
+    boundaries = tuple(boundaries)
+    if len(boundaries) != 1 or not isinstance(boundaries[0], RigidContactPair):
+        return False
+    pair = boundaries[0]
+    domain = space.mesh
+    return (
+        isinstance(pair.rigid_body.surface, RigidPlaneSurface)
+        and pair.rigid_body.motion_schedule is None and pair.friction is None
+        and pair.law.invalid_policy == "reject"
+        and np.asarray(pair.law.penalty).ndim == 0
+        and integration == "gauss"
+        and domain.topology.dim == domain.geometry.dim == 3
+        and domain.topology.cell_name() == "tetrahedron"
+        and space.element.basix_element.degree == 1
+        and domain.geometry.cmaps[0].degree == 1
+    )
+
+
 def affine_rigid_contact_assets_supported(boundaries) -> bool:
     """Validate the bounded affine contact assets independently of a Model."""
 

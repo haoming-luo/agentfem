@@ -63,6 +63,29 @@ left-nullspace treatment, not the optional symmetric-RHS check.
 
 ## Nonlinear convergence and failure information
 
+### Fixed-plane J2 contact on MPI
+
+The standard `model.step` workflow supports a single fixed, frictionless
+analytical `rigid_plane` in a `rigid_contact_pair` with scalar penalty, CG1
+tetrahedral solids, ordinary strong constraints and Gauss contact integration.
+Create the mesh on the runtime communicator and run the same project with
+`agentfem run --mpi 2`; no case-level contact assembly is needed.
+
+Each rank integrates its owned faces. The solver accumulates ghost-node force
+contributions onto their owners before imposing strong residual rows, and
+inserts the contact tangent with global scalar identities. This follows the
+[PETSc ghost accumulation contract](https://petsc.org/main/manualpages/Vec/VecGhostUpdateBegin/)
+and [DOLFINx lifting ordering](https://docs.fenicsproject.org/dolfinx/main/python/generated/dolfinx.fem.petsc.html).
+All ranks accept or reject the same increment. A typed temporary trial failure
+uses the existing backtracking policy; an unsupported error stops the solve.
+
+Save at an accepted increment and resume with the same contact partition and
+rank count. Standard displacement/material results and global force/energy
+diagnostics are available; raw contact-point export remains serial. Moving
+tools, friction, multiple pairs and affine MPC are outside this MPI route.
+
+### Trial acceptance
+
 In standard finite-strain J2, the normalized path coordinate remains in
 `[0, 1]`, while the resolved Step amplitude may reverse sign or exceed one.
 Ordinary strong reference values and natural loads use that amplitude. A

@@ -698,8 +698,11 @@ def _accept_finite_strain_j2_strong(model, request: StepRequest) -> bool:
     if not boundary_models:
         return True
     target_mesh = getattr(getattr(request.target, "space", None), "mesh", None)
-    if not boundary_models or getattr(getattr(target_mesh, "comm", None), "size", 1) != 1:
-        return False
+    if getattr(getattr(target_mesh, "comm", None), "size", 1) != 1:
+        from .boundary_models.implicit_admission import fixed_plane_mpi_supported
+        if not fixed_plane_mpi_supported(boundary_models, request.target.space,
+                integration=request.options.get("contact_integration", "gauss")):
+            return False
     if len(boundary_models) == 1 and isinstance(
         boundary_models[0], RigidObstaclePenaltyContact
     ):
@@ -1142,14 +1145,18 @@ def _finite_strain_j2_strong_rejection_reason(model, request: StepRequest) -> st
                 "Step-owned normalized 0-to-1 motion coordinate."
             )
     target_mesh = getattr(getattr(request.target, "space", None), "mesh", None)
+    from .boundary_models.implicit_admission import fixed_plane_mpi_supported
     if (boundary_models
         and all(isinstance(item, (RigidObstaclePenaltyContact, RigidContactPair))
                 for item in boundary_models)
-        and getattr(getattr(target_mesh, "comm", None), "size", 1) > 1):
+        and getattr(getattr(target_mesh, "comm", None), "size", 1) > 1
+        and not fixed_plane_mpi_supported(boundary_models, request.target.space,
+                integration=request.options.get("contact_integration", "gauss"))):
         return (
             "AFM-J2-CONTACT-MPI: finite-strain J2 plus rigid contact "
-            "is currently serial. Run this composition with one MPI rank; "
-            "distributed contact assembly and state acceptance are not yet admitted."
+            "supports MPI only for one fixed frictionless analytical plane, "
+            "scalar penalty, CG1 tetrahedral solids and Gauss integration. "
+            "Run other contact compositions with one MPI rank."
         )
     if len(boundary_models) != 1 or not isinstance(
         boundary_models[0], (RigidObstaclePenaltyContact, RigidContactPair)
@@ -2237,7 +2244,8 @@ register_step_provider(
         description=(
             "Lower logarithmic finite-strain J2 to provider-owned quadrature "
             "state and strong-boundary Newton equilibrium, optionally with "
-            "serial rigid-tool penalty contact: multiple frictionless pairs "
+            "fixed frictionless plane MPI on CG1 tetrahedra, or serial "
+            "rigid-tool penalty contact: multiple frictionless pairs "
             "and prescribed-moving analytical-plane Coulomb pairs within "
             "their reviewed bounds."
         ),

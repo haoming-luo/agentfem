@@ -166,6 +166,35 @@ trial-domain failures, accepted state/work reductions, and serial/2/4-rank
 full-path/restart equivalence. No distributed friction, shell or production
 MPI J2/contact capability is claimed at this checkpoint.
 
+**Subsequent installed/recovery and fixed-plane MPI checkpoint, 2026-12-02:**
+the 0.5.2 recovery wheel passed 119 tests outside the checkout, with repository
+conftest disabled and its import origin verified in the isolated installation.
+The wheel digest is retained in
+`evidence/contact/2026-12-02-recovery-installed.json`; no user environment was replaced.
+
+The next bounded MPI route now uses the ordinary `model.step` for one fixed,
+frictionless analytical plane, scalar penalty, CG1 tetrahedral solids and Gauss
+reference-face integration. Shared-node residuals, constrained-row lifting,
+global tangent insertion, reaction/energy reductions and collective trial
+failure handling belong to the software, not the case.
+`tests/finite_j2_fixed_plane_mpi_driver.py` checks serial/2/4-rank displacement,
+plastic state, reactions and energy histories; tilted contact; overlapping
+prescribed/contact rows; empty contact ranks; temporary/permanent/exhausted
+failures; same-partition restart and standard result output. Relative/absolute
+comparison tolerances are `1e-8`/`1e-10`; force balance uses `1e-8` absolute.
+An independent uniform elastic check uses `P = E log(F)/F` at Poisson ratio
+zero and `P + k max(F - 1 - gap, 0) = traction`; the solved extension is
+`0.008403229204928472` for E=1000, k=500, gap=0.005 and traction=10.
+The installed-wheel serial/2/4-rank evidence, digest and reproduction commands
+are recorded in `evidence/contact/2026-12-02-fixed-plane-mpi.json`.
+
+Moving tools, friction, multiple pairs, affine MPC and other element/contact
+integration combinations retain their existing MPI rejection. Checkpoints
+bind the contact partition; cross-partition contact restart and raw contact
+point export remain separate gates. This closes a bounded 0.5.3 implementation
+slice, not distributed shell forming or an MPI speedup claim. No release is
+published by this work.
+
 1. Improve real installation-to-result workflows from user evidence, retaining
    one public API and asking before optional follow-on simulations.
 2. Extend generic material/thermal combinations one verified scope at a time:
