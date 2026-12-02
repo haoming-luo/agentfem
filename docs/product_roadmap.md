@@ -108,6 +108,15 @@ also passes thin-limit, exact finite-thickness sinusoidal, distorted-grid and
 rigid/curvature tests. It is not yet the curved-shell gate; no membrane or
 plastic shell composition is enabled by those flat-plate tests.
 
+The subsequent [private curved-shell discriminator](reference/elastic_shell_foundation.md)
+passes Scordelis–Lo and pinched-cylinder refinement on regular/distorted grids,
+six rigid-mode checks, flat thin-limit rotation checks and drilling sensitivity.
+Installed beam/plate and source-shell records are in
+`evidence/contact/2026-12-02-thin-structures.json`. This advances M3's numerical
+foundation; ordinary named-field/output workflow remains open, and M4/M5 are
+not complete. Do not describe these small-rotation elastic tests as plastic
+forming acceptance.
+
 #### Development and acceptance source register
 
 Reviewed online on 2026-12-02. These are theory/implementation references,
@@ -230,6 +239,12 @@ corrected without relaxing checkpoint admission. The expanded local gate covers
 are retained in `evidence/contact/2026-12-02-pr208-ci-recovery.json`.
 Replacement full CI remains the merge gate; local numerical evidence does not
 substitute for that gate.
+
+The replacement run [46902648411](https://github.com/haoming-luo/agentfem/actions/runs/46902648411)
+passed for `21cb8d88`: full FEniCSx/MPI and macOS installed acceptance included.
+Elapsed workflow time was 52m33s (FEniCSx 45m40s; macOS 6m33s).
+The preceding failed run and one corrective rerun are retained; no intermediate
+beam/plate experiments restarted that frozen PR. No merge or release occurred.
 
 1. Improve real installation-to-result workflows from user evidence, retaining
    one public API and asking before optional follow-on simulations.

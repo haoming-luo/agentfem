@@ -194,6 +194,7 @@ nav:
       - Finite-Strain J2 External Gate: reference/finite_strain_j2_external_beam.md
       - Elastic Beam Foundation: reference/elastic_beam_foundation.md
       - Elastic Plate Foundation: reference/elastic_plate_foundation.md
+      - Elastic Shell Discriminator: reference/elastic_shell_foundation.md
       - Scientific Functions: reference/scientific_function_reference.md
       - Output Variables: result_field_semantics.md
       - Operator Contracts: operator_contracts.md
