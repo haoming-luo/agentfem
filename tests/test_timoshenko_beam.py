@@ -13,7 +13,7 @@ from agentfem import mesh, operators
 
 
 def setup(n=8, rotated=False, rigidities=(100., 20., 30., 7., 2., 3.),
-          graded=False, reversed_cells=False):
+          graded=False, reversed_cells=False, comm=MPI.COMM_SELF):
     frame = np.eye(3)
     if rotated:
         frame = np.array([[1, 2, 2], [-2, 2, -1], [-2, -1, 2]]) / 3
@@ -23,11 +23,15 @@ def setup(n=8, rotated=False, rigidities=(100., 20., 30., 7., 2., 3.),
     cells = np.column_stack((np.arange(n), np.arange(1, n + 1)))
     if reversed_cells:
         cells = cells[:, ::-1].copy()
+    coordinates = x[:, None] * frame[0]
+    if comm.rank != 0:
+        cells = np.empty((0, 2), dtype=np.int64)
+        coordinates = np.empty((0, 3), dtype=float)
     domain = mesh.from_arrays(
         cells=cells,
-        coordinates=x[:, None] * frame[0],
+        coordinates=coordinates,
         coordinate_element=ufl.Mesh(element("Lagrange", "interval", 1, shape=(3,))),
-        comm=MPI.COMM_SELF)
+        comm=comm)
     V = fem.functionspace(domain, ("Lagrange", 1, (6,)))
     u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
     op = operators.timoshenko_beam_operator(u, v, frame=frame, rigidities=rigidities)
@@ -162,3 +166,34 @@ def test_graded_mesh_bending_and_standard_step(reverse):
     reaction = step.reaction_field().x.array.reshape(-1, 6).sum(axis=0)
     np.testing.assert_allclose(reaction, [0, -1, 0, 0, 0, -1], atol=1e-10)
     assert result is not None
+
+
+@pytest.mark.parametrize("channel", range(6))
+def test_distributed_standard_step(channel):
+    from agentfem import problems, solvers
+    comm = MPI.COMM_WORLD
+    if comm.size == 1:
+        pytest.skip("Run with 2 or 4 MPI ranks")
+    domain, V, v, op, frame = setup(16, rotated=True, graded=True, comm=comm)
+    root = fem.locate_dofs_geometrical(V, lambda x: np.linalg.norm(x, axis=0) < 1e-12)
+    bc = fem.dirichletbc(np.zeros(6, dtype=PETSc.ScalarType), root, V)
+    domain.topology.create_connectivity(0, 1)
+    tip = dmesh.locate_entities_boundary(domain, 0, lambda x: np.linalg.norm(x, axis=0) > .999)
+    tags = dmesh.meshtags(domain, 0, tip, np.ones(len(tip), dtype=np.int32))
+    applied = np.zeros(6)
+    applied[(3 if channel >= 3 else 0):(6 if channel >= 3 else 3)] = frame[channel % 3]
+    L = sum(applied[i]*v[i] for i in range(6))*ufl.Measure("ds", domain=domain, subdomain_data=tags)(1)
+    state = fem.Function(V)
+    step = problems.linear_static(op, operators.from_ufl(L, name="tip"), solution=state,
+        bcs=[bc], solver_options=solvers.LinearSolverOptions(ksp_type="gmres", pc_type="jacobi",
+                                                            rtol=1e-11, atol=1e-13, max_it=10000))
+    step.solve()
+    value = comm.allreduce(fem.assemble_scalar(fem.form(ufl.action(L, state))), op=MPI.SUM)
+    refs = [1/100, 1/9+1/20, 1/6+1/30, 1/7, 1/2, 1/3]
+    assert abs(value/refs[channel]-1) < .002
+    reaction = step.reaction_field()
+    owned = V.dofmap.index_map.size_local * V.dofmap.index_map_bs
+    total = comm.allreduce(reaction.x.array[:owned].reshape(-1, 6).sum(axis=0), op=MPI.SUM)
+    expected = -applied.copy()
+    expected[3:] -= np.cross(frame[0], applied[:3])
+    np.testing.assert_allclose(total, expected, atol=1e-8)

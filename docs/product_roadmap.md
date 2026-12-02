@@ -103,6 +103,10 @@ patch, rigid-mode, graded-mesh and locking tests. See
 This does not close M3: a complete beam workflow and anti-locking curved-shell
 verification remain outstanding. The reviewed M1/M2 batch is PR #208 on #207;
 subsequent beam work is isolated so that it does not restart the frozen batch's CI.
+The [flat P2/CR plate discriminator](reference/elastic_plate_foundation.md)
+also passes thin-limit, exact finite-thickness sinusoidal, distorted-grid and
+rigid/curvature tests. It is not yet the curved-shell gate; no membrane or
+plastic shell composition is enabled by those flat-plate tests.
 
 #### Development and acceptance source register
 
