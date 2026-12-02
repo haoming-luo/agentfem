@@ -1,14 +1,16 @@
 {
   "scope": "bounded complete fixed frictionless analytical-plane finite-strain J2 MPI",
   "date": "2026-12-02",
-  "implementation_revision": "6bcd68d0ce1d7916b58ed8fea2277fabe4cd7c59",
+  "implementation_revision": "a98204881db29ae03b62a627f41f69276def23ea",
   "platform": "macOS arm64; Python 3.11.15; DOLFINx 0.11; PETSc 3.25.2",
-  "wheel_sha256": "a1aa21f493d39d5a6e29da9c4072fcb2d23b7795cb5f79c3166ab13108ec3b74",
+  "wheel_sha256": "8182bba58bc16e533046fae67473174d8c232739ad503f1e51810d1afc39bcbd",
   "wheel": "agentfem-0.5.2.dev0-py3-none-any.whl",
   "wheel_scope": "development build, not a release; source module bytes compared with working tree",
   "build_native": false,
   "installation": "isolated venv with shared numerical dependencies; imported from venv site-packages, working directory /tmp, no PYTHONPATH",
   "driver": "tests/finite_j2_fixed_plane_mpi_driver.py",
+  "driver_sha256": "d648163289152bcb03f5bc1105949dd19b500968115672f6d483c27a44d7b2ba",
+  "local_artifact_archive": "outputs/contact-plane-mpi-installed-20261202/accepted-runs (workspace-level; serial, two-ranks, four-ranks)",
   "reproduce": "mpiexec -n N python tests/finite_j2_fixed_plane_mpi_driver.py (N=1,2,4)",
   "local_transport": "FI_PROVIDER=tcp; OPENBLAS_NUM_THREADS=1; OMP_NUM_THREADS=1; process-local only",
   "acceptance": {
@@ -27,13 +29,14 @@
       "permanent error: one attempt, collective rejection and exact accepted-state rollback",
       "exhausted temporary error: eight trial attempts, exact rollback, later continuation",
       "accepted checkpoint restore and continuation; mismatched partition rejected without mutation",
-      "standard solve_result output; four-rank XDMF/HDF references, dimensions and finite values read back"
+      "standard solve_result output; all rank-count XDMF/HDF references, dimensions and finite values read back",
+      "published contact energy equals global energy history; published reaction equals globally integrated force"
     ]
   },
   "installed_runs": [
-    {"ranks": 1, "exit_code": 0, "maximum_displacement_error": 7.925517880869037e-16, "contact_points_per_rank": [24]},
-    {"ranks": 2, "exit_code": 0, "maximum_displacement_error": 6.444497713253838e-16, "contact_points_per_rank": [21, 3]},
-    {"ranks": 4, "exit_code": 0, "maximum_displacement_error": 5.455705331947058e-16, "contact_points_per_rank": [12, 0, 12, 0], "xdmf_hdf_roundtrip": true}
+    {"ranks": 1, "exit_code": 0, "maximum_displacement_error": 0.0, "contact_points_per_rank": [24], "xdmf_hdf_roundtrip": true},
+    {"ranks": 2, "exit_code": 0, "maximum_displacement_error": 6.444497713253838e-16, "contact_points_per_rank": [21, 3], "xdmf_hdf_roundtrip": true},
+    {"ranks": 4, "exit_code": 0, "maximum_displacement_error": 7.422448072835763e-16, "contact_points_per_rank": [12, 0, 12, 0], "xdmf_hdf_roundtrip": true}
   ],
   "regression": {
     "passed": 420, "skipped": 3, "failed": 0, "exit_code": 0,
@@ -41,8 +44,11 @@
     "skips": "three existing model review/settings tests require multiple ranks",
     "junit_sha256": "72164669d43e453deba70a8558a0a1bdccacfacd0e4a7cda7ee53945c9eeaad4",
     "mpi_boundary_suite": "13 passed per rank on 2 ranks",
+    "serial_skips_executed_on_two_ranks": "3 passed per rank",
+    "final_energy_publication_fix": "123 affected serial contact tests passed in 33.67 seconds; final installed 1/2/4 driver passed",
     "ruff": "passed", "strict_mkdocs": "passed"
   },
+  "review_fix": "The solve_result per-pair contact-energy quantity still used a local contribution. Changed it to a global sum and added comparison with the accepted energy ledger and published reaction.",
   "sources": [
     "https://petsc.org/main/manualpages/Vec/VecGhostUpdateBegin/",
     "https://docs.fenicsproject.org/dolfinx/main/python/generated/dolfinx.fem.petsc.html"
