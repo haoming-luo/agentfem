@@ -678,6 +678,8 @@ def _accept_finite_strain_j2_strong(model, request: StepRequest) -> bool:
         TriangulatedRigidSurface,
     )
 
+    if _finite_j2_surface_rejection_reason(model, request) is not None:
+        return False
     if not _finite_strain_j2_strong_preconditions(model, request):
         return False
     if _inelastic_prediction_rejection_reason(model, request) is not None:
@@ -1049,6 +1051,24 @@ def _inelastic_prediction_rejection_reason(model, request: StepRequest) -> str |
     return None
 
 
+def _finite_j2_surface_rejection_reason(model, request: StepRequest) -> str | None:
+    """Distinguish readable surface meshes from an implemented plastic shell."""
+    from .constitutive import FiniteStrainJ2Logarithmic
+
+    domain = getattr(getattr(request.target, "space", None), "mesh", None)
+    if (getattr(getattr(domain, "topology", None), "dim", None) == 2
+        and getattr(getattr(domain, "geometry", None), "dim", None) == 3
+        and _all_materials_support(model, request,
+                                   lambda item: isinstance(item, FiniteStrainJ2Logarithmic))):
+        return (
+            "AFM-J2-SHELL-SCOPE: a surface mesh embedded in 3D cannot use the "
+            "solid J2 formulation. Plastic shell equilibrium, through-thickness "
+            "integration and shell contact offsets are not implemented. Use a "
+            "volumetric mesh for the supported solid J2 route."
+        )
+    return None
+
+
 def _finite_strain_j2_strong_rejection_reason(model, request: StepRequest) -> str | None:
     """Explain the bounded contact/MPI near-match without claiming support."""
 
@@ -1057,6 +1077,9 @@ def _finite_strain_j2_strong_rejection_reason(model, request: StepRequest) -> st
         RigidObstaclePenaltyContact,
     )
 
+    surface_problem = _finite_j2_surface_rejection_reason(model, request)
+    if surface_problem is not None:
+        return surface_problem
     if not _finite_strain_j2_strong_preconditions(model, request):
         return None
     prediction_problem = _inelastic_prediction_rejection_reason(model, request)
@@ -1118,17 +1141,20 @@ def _finite_strain_j2_strong_rejection_reason(model, request: StepRequest) -> st
                 "AFM-IMPLICIT-CONTACT-MOTION: each rigid tool must use the "
                 "Step-owned normalized 0-to-1 motion coordinate."
             )
+    target_mesh = getattr(getattr(request.target, "space", None), "mesh", None)
+    if (boundary_models
+        and all(isinstance(item, (RigidObstaclePenaltyContact, RigidContactPair))
+                for item in boundary_models)
+        and getattr(getattr(target_mesh, "comm", None), "size", 1) > 1):
+        return (
+            "AFM-J2-CONTACT-MPI: finite-strain J2 plus rigid contact "
+            "is currently serial. Run this composition with one MPI rank; "
+            "distributed contact assembly and state acceptance are not yet admitted."
+        )
     if len(boundary_models) != 1 or not isinstance(
         boundary_models[0], (RigidObstaclePenaltyContact, RigidContactPair)
     ):
         return None
-    target_mesh = getattr(getattr(request.target, "space", None), "mesh", None)
-    if getattr(getattr(target_mesh, "comm", None), "size", 1) > 1:
-        return (
-            "AFM-J2-CONTACT-MPI: finite-strain J2 plus rigid contact "
-            "is currently serial; standalone MPI J2/contact evidence does not "
-            "certify their composition."
-        )
     selected = boundary_models[0]
     if isinstance(selected, RigidContactPair):
         if selected.friction is not None and (

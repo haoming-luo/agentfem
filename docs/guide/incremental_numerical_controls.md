@@ -94,6 +94,21 @@ The full-step interpretation follows
 [PETSc's basic line-search implementation](https://petsc.org/release/src/snes/linesearch/impls/basic/linesearchbasic.c.html);
 it does not imply that full Newton is preferable on an arbitrary contact path.
 
+Standard finite-strain J2 now retries explicitly classified temporary radial
+contact projection failures inside backtracking. It restores the previous
+iterate and accepted material/contact history before reducing the step length.
+If no trial is admissible, fixed incrementation reports failure; automatic
+incrementation uses its existing cutback limits. A domain failure at a new
+target configuration follows the same increment policy. No project-level
+solver patch is needed. Initial invalid geometry and unsupported contact
+features still report their original failure rather than retrying indefinitely.
+
+The existing execution trace retains `trial_rejected` events with the step
+length and projection cause, even when the increment is rolled back. Recovery
+does not publish a rejected state. For plastic continuation comparisons, use
+the same accepted load partition: automatic cutbacks can change the numerical
+loading path even though the committed history was correctly restored.
+
 Linear nonconvergence raises `diagnostics.ComputationalFailure`, retaining
 RuntimeError compatibility. `exception.as_dict()` includes a stable code,
 solver stage, PETSc reason, iterations, residual and suggested next checks.

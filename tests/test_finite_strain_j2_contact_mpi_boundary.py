@@ -55,6 +55,7 @@ def test_distributed_normal_augmentation_is_rejected_before_trace_assembly(movin
 @pytest.mark.parametrize("tool_kind", [
     "analytical_plane", "triangulated_plane", "moving_triangulated_plane",
     "sphere", "cylinder", "closed_convex_friction", "reviewed_closed_general",
+    "two_planes",
 ])
 def test_distributed_j2_rigid_contact_is_rejected_at_step_build(tool_kind):
     domain = dolfinx_mesh.create_unit_cube(MPI.COMM_WORLD, 2, 2, 2)
@@ -104,6 +105,9 @@ def test_distributed_j2_rigid_contact_is_rejected_at_step_build(tool_kind):
             )
         else:
             surface = (
+                boundary_models.rigid_plane(
+                    point=(1.01, 0.0, 0.0), normal=(-1.0, 0.0, 0.0),
+                ) if tool_kind == "two_planes" else
                 boundary_models.rigid_sphere(
                 center=(1.6, 0.5, 0.5), radius=0.75,
             ) if tool_kind == "sphere" else
@@ -137,6 +141,12 @@ def test_distributed_j2_rigid_contact_is_rejected_at_step_build(tool_kind):
                 100.0 if tool_kind == "closed_convex_friction" else None
             ),
         ))
+        if tool_kind == "two_planes":
+            model.add_boundary_model(boundary_models.rigid_contact_pair(
+                left, boundary_models.rigid_body(boundary_models.rigid_plane(
+                    point=(-0.01, 0.0, 0.0), normal=(1.0, 0.0, 0.0),
+                )), penalty=500.0, name="second_plane",
+            ))
     capability = models.step_capability(
         model, target=displacement, options={"material": material}
     )

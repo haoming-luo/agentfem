@@ -14,6 +14,8 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from .._trial_failures import RecoverableTrialError
+
 from .contact_pair import RigidContactPair
 from .contact_integration_modes import resolve_contact_integration_modes
 from .contact_active_partition import partition_planar_p1_trace
@@ -690,13 +692,27 @@ class DolfinxImplicitRigidContact:
         )
         if not projection.all_valid:
             first = int(np.flatnonzero(~projection.valid)[0])
-            raise ValueError(
+            message = (
                 "AFM-IMPLICIT-CONTACT-PROJECTION: invalid projection at "
                 f"contact_point_id={int(evaluation.trace.point_ids[first])}, "
                 f"status={projection.status_codes[first]}, "
                 f"surface={self.surface.name}; the current trial is rejected "
                 "without inventing a contact normal."
             )
+            # A radial centre/axis has no unique normal, but a smaller Newton
+            # trial can be valid. Never turn unsupported rims, missing search
+            # candidates or ambiguous facets into generic retry permission.
+            invalid_statuses = set(projection.status_codes[~projection.valid])
+            if (
+                isinstance(self.surface, (RigidSphereSurface, RigidCylinderSurface))
+                and invalid_statuses == {"singular_projection"}
+            ):
+                raise RecoverableTrialError(
+                    message, code="AFM-IMPLICIT-CONTACT-PROJECTION",
+                    provider=self.name, status="singular_projection",
+                    point_id=int(evaluation.trace.point_ids[first]),
+                )
+            raise ValueError(message)
         if partition is not None:
             # The convex projector has its own geometric query tolerance.
             # That tolerance may never silently replace the feature selected

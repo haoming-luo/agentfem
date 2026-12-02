@@ -315,13 +315,15 @@ class SurfaceGapDifferential:
         projection = self.projection
         if (
             not isinstance(projection, SurfaceProjection)
-            or projection.point_count == 0
             or not projection.all_valid
         ):
             raise ValueError("Gap differential requires valid projection evidence.")
         if projection.geometry_fingerprint is None:
             raise ValueError("Gap differential requires a geometry fingerprint.")
         dimension = projection.dimension
+        # An MPI rank can own no contact points. Its empty differential is
+        # valid and contributes zero; a nonempty invalid projection still
+        # fails above and never receives a manufactured normal.
         shape = (projection.point_count, dimension, dimension)
         hessian = np.asarray(self.hessian, dtype=float)
         if hessian.shape != shape or not np.all(np.isfinite(hessian)):

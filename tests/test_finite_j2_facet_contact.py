@@ -1560,6 +1560,220 @@ def test_standard_backtracking_does_not_recompute_accepted_trial(monkeypatch):
     assert step.accepted_load_factor == pytest.approx(1.0)
 
 
+@pytest.mark.parametrize("failure_kind", ("recoverable", "permanent"))
+@pytest.mark.parametrize("moving_tool", (False, True))
+def test_backtracking_typed_projection_failure_restores_and_retries(
+    monkeypatch, failure_kind, moving_tool,
+):
+    from agentfem._trial_failures import RecoverableTrialError
+
+    options = dict(triangulated=True, increments=3, yield_stress=2.0)
+    if moving_tool:
+        options.update(tool_translation=(-0.008, 0., 0.), applied_traction=0.,
+                       convex_tool=True)
+    reference = _patch(**options)[3]
+    reference.solve()
+    step = _patch(**options)[3]
+    original_search = step._line_search
+    original_evaluate = step.contact_provider.evaluate
+    in_search = False
+    failed = False
+    accepted_before_failure = None
+
+    def evaluate():
+        nonlocal failed, accepted_before_failure
+        if in_search and not failed:
+            failed = True
+            accepted_before_failure = step.accepted_load_factor
+            if failure_kind == "permanent":
+                raise ValueError("unsupported feature must not retry")
+            raise RecoverableTrialError(
+                "injected temporary domain failure", code="AFM-TEST-TRIAL",
+                provider="test", status="singular_projection",
+            )
+        return original_evaluate()
+
+    def search(*args, **kwargs):
+        nonlocal in_search
+        in_search = True
+        try:
+            return original_search(*args, **kwargs)
+        finally:
+            in_search = False
+
+    monkeypatch.setattr(step.contact_provider, "evaluate", evaluate)
+    monkeypatch.setattr(step, "_line_search", search)
+    if failure_kind == "permanent":
+        with pytest.raises(ValueError, match="unsupported feature"):
+            step.solve()
+        assert step.accepted_load_factor == accepted_before_failure
+        assert step._rigid_contact_trial is None
+        if moving_tool:
+            assert float(step.contact_provider.motion_factor.value) == pytest.approx(
+                accepted_before_failure)
+        assert not any(event.kind == "trial_rejected" for event in step.execution_events)
+    else:
+        step.solve()
+        np.testing.assert_allclose(step.solution.x.array, reference.solution.x.array,
+                                   rtol=1e-7, atol=1e-9)
+        np.testing.assert_allclose(step.response.state.committed_state_vectors(),
+                                   reference.response.state.committed_state_vectors(),
+                                   rtol=1e-7, atol=1e-9)
+        events = [event for event in step.execution_events if event.kind == "trial_rejected"]
+        assert len(events) == 1
+        assert events[0].metrics["alpha"] == 1.0
+        assert step.energy_history[-1].tool_work == pytest.approx(
+            reference.energy_history[-1].tool_work, rel=1e-8, abs=1e-10)
+    assert failed
+
+
+def test_backtracking_real_radial_singularity_retries_without_invented_normal():
+    from agentfem._trial_failures import RecoverableTrialError
+
+    step, _ = _small_single_branch_j2_step(
+        closed=False, radial_sphere=True, radial_integration="gauss",
+    )
+    step.state_transaction.initialize()
+    base = step.solution.x.array.copy()
+    query = step.contact_provider.adapter.evaluate(step.solution).query_points[0]
+    offset = np.asarray(step.contact_provider.surface.center) - query
+    direction = np.tile(offset, len(base) // 3)
+    step.solution.x.array[:] = base + direction
+    step.solution.x.scatter_forward()
+    with pytest.raises(RecoverableTrialError) as error:
+        step.contact_provider.evaluate()
+    assert error.value.details()["status"] == "singular_projection"
+    step.solution.x.array[:] = base
+    step.solution.x.scatter_forward()
+    alpha, rhs, _ = step._line_search(
+        base, direction, float("inf"), start_factor=0.0, target_factor=0.1,
+    )
+    try:
+        assert alpha == 0.5
+        np.testing.assert_allclose(step.solution.x.array, base + 0.5 * direction)
+        assert step._line_search_trial_count == 2
+        assert step.accepted_load_factor == 0.0
+        contribution = step.contact_provider.evaluate()
+        assert np.all(np.isfinite(contribution.tangent_values))
+    finally:
+        if rhs is not None:
+            rhs.destroy()
+
+
+@pytest.mark.parametrize("automatic", (False, True))
+def test_projection_retry_exhaustion_preserves_accepted_state(monkeypatch, automatic):
+    from agentfem._trial_failures import RecoverableTrialError
+
+    options = dict(triangulated=True, increments=3, yield_stress=2.0)
+    if automatic:
+        options["increment_control"] = steps.automatic(
+            initial=0.5, maximum=0.5, minimum=0.01,
+        )
+    step = _patch(**options)[3]
+    step.solve(until=1.0 / 3.0)
+    accepted_u = step.solution.x.array.copy()
+    accepted_state = step.response.state.committed_state_vectors().copy()
+    accepted_energy = tuple(step.energy_history)
+    original_search = step._line_search
+    original_evaluate = step.contact_provider.evaluate
+    in_search = False
+
+    def evaluate():
+        if in_search:
+            raise RecoverableTrialError(
+                "temporary projection unavailable", code="AFM-TEST-TRIAL",
+                provider="test", status="singular_projection",
+            )
+        return original_evaluate()
+
+    def search(*args, **kwargs):
+        nonlocal in_search
+        in_search = True
+        try:
+            return original_search(*args, **kwargs)
+        finally:
+            in_search = False
+
+    monkeypatch.setattr(step.contact_provider, "evaluate", evaluate)
+    monkeypatch.setattr(step, "_line_search", search)
+    with pytest.raises(RuntimeError):
+        step.solve()
+    assert step.accepted_load_factor == pytest.approx(1.0 / 3.0)
+    np.testing.assert_array_equal(step.solution.x.array, accepted_u)
+    np.testing.assert_array_equal(step.response.state.committed_state_vectors(), accepted_state)
+    assert tuple(step.energy_history) == accepted_energy
+    assert any(event.kind == "trial_rejected" for event in step.execution_events)
+    # Removing the temporary obstacle permits a clean continuation. Failed
+    # attempts must not accumulate plasticity or poison the contact runtime.
+    monkeypatch.setattr(step.contact_provider, "evaluate", original_evaluate)
+    reference = _patch(**options)[3]
+    reference.solve(until=1.0 / 3.0)
+    # Compare identical accepted loading partitions: automatic cutbacks
+    # deliberately change the proposal, and plastic integration is pathwise.
+    reference.next_increment_size = step.next_increment_size
+    step.solve()
+    reference.solve()
+    assert [item.load_factor for item in step.accepted_increments] == [
+        item.load_factor for item in reference.accepted_increments
+    ]
+    np.testing.assert_allclose(step.solution.x.array, reference.solution.x.array,
+                               rtol=1e-7, atol=1e-9)
+    np.testing.assert_allclose(step.response.state.committed_state_vectors(),
+                               reference.response.state.committed_state_vectors(),
+                               rtol=1e-7, atol=1e-9)
+
+
+def test_initial_contact_domain_failure_is_not_retried(monkeypatch):
+    from agentfem._trial_failures import RecoverableTrialError
+
+    step = _patch(triangulated=True)[3]
+    calls = 0
+
+    def invalid_initial():
+        nonlocal calls
+        calls += 1
+        raise RecoverableTrialError(
+            "invalid initial contact", code="AFM-TEST-TRIAL",
+            provider="test", status="singular_projection",
+        )
+
+    monkeypatch.setattr(step.contact_provider, "evaluate", invalid_initial)
+    with pytest.raises(RuntimeError, match="loading update failed.*invalid initial contact"):
+        step.solve()
+    assert calls == 1
+    assert step.accepted_load_factor == 0.0
+    assert not step.attempted_increments
+
+
+def test_target_contact_domain_failure_uses_existing_increment_cutback(monkeypatch):
+    from agentfem._trial_failures import RecoverableTrialError
+
+    step = _patch(
+        triangulated=True,
+        increment_control=steps.automatic(initial=0.5, maximum=0.5, minimum=0.01),
+    )[3]
+    original_rhs = step._correction_rhs
+    calls = 0
+
+    def rhs():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RecoverableTrialError(
+                "target contact domain failure", code="AFM-TEST-TRIAL",
+                provider="test", status="singular_projection",
+            )
+        return original_rhs()
+
+    monkeypatch.setattr(step, "_correction_rhs", rhs)
+    step.solve()
+    rejected = [item for item in step.attempted_increments if not item.converged]
+    assert len(rejected) == 1
+    assert rejected[0].rejection_reason == "target contact domain failure"
+    assert any(event.kind == "increment_cutback" for event in step.execution_events)
+    assert step.accepted_load_factor == 1.0
+
+
 def test_fast_closed_sign_preserves_active_edge_plastic_step_result(tmp_path):
     options = dict(
         triangulated=True, closed_concave_tool=True,

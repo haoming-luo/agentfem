@@ -60,6 +60,112 @@ thermomechanical energy ledger remain separate gates.
 
 ## Next development priorities
 
+### 0.5.x contact and thin-structure sequence (2026-12-02)
+
+Keep the existing Study/Model/Step/Result vocabulary. P92 fitting stays paused.
+The release-efficiency change is PR #207; this sequence does not authorize a
+new release or expand standalone platform installers.
+
+| Version target | Scope | Acceptance before admission |
+| --- | --- | --- |
+| 0.5.2 | Typed recoverable contact trials, joint rollback, actionable capability reasons; MPI groundwork | Fault injection AND real geometry, exhausted retries, permanent-error rejection, restart, no accepted-trial recomputation |
+| 0.5.3 | Bounded solid J2/rigid-contact MPI, beginning with frictionless analytical planes | Serial/2/4-rank state, residual/tangent, force/work; empty ranks, shared nodes, collective failure and no duplicate acceptance |
+| 0.5.4 | One elastic beam and one anti-locking shell route | Patch/rigid-mode tests, thickness and distorted-grid convergence, independent beam/curved-shell references |
+| 0.5.5 | Finite rotation and plastic shell section | Objective rotation update, directional tangent, through-thickness plastic history, unloading and restart |
+| 0.5.6 | Bounded two-sided shell forming | Consistent thickness/offset, force AND moment/work, two independent forming references |
+
+Targets are scope proposals, not verified capabilities. Start with the recovery
+gate, then the plane-contact MPI discriminator. Freeze one shell formulation
+only after plate, curved-shell and distorted-grid prototypes. Do not require
+distributed tool geometry for an analytical plane or conflate search parallelism
+with an assembled, state-consistent MPI solve.
+
+#### Development and acceptance source register
+
+Reviewed online on 2026-12-02. These are theory/implementation references,
+not completed AgentFEM tests. Preserve original material, units, kinematics,
+integration and boundary conditions when defining each executable reference.
+
+| Source | Use | Difference to retain |
+| --- | --- | --- |
+| [PETSc domain errors](https://petsc.gitlab.io/petsc/main/manualpages/SNES/SNESSetFunctionDomainError/) | Distinguish trial-domain failure from permanent errors | Not every SNES method retries; our existing Procedure owns recovery |
+| [ASiMoV contact](https://github.com/Wells-Group/asimov-contact) | Distributed assembly, communication and friction test references | Experimental Nitsche formulation, not proof of our J2/penalty composition |
+| [COMET 3D beams](https://bleyerj.github.io/comet-fenicsx/tours/beams/beams_3D/beams_3D.html) | Beam frames, shear/bending and public implementation example | Verify against analytical cantilever and pure bending/torsion, not only another implementation |
+| [COMET finite-rotation beam](https://bleyerj.github.io/comet-fenicsx/tours/beams/finite_rotation_nonlinear_beam/finite_rotation_nonlinear_beam.html) | Rotation parametrization and incremental formulation | Example acknowledges discrete path/objectivity limitations; do not inherit them silently |
+| [Ko, Lee, Bathe 2016 MITC4+](https://web.mit.edu/kjb/www/Principal_Publications/The_MITC4_plus_shell_element_and_its_performance.pdf) | Membrane/shear locking, tying, zero-energy and patch tests | Elastic anti-locking evidence is not finite-strain plastic-shell verification |
+| [Simo, Fox, Rifai 1990](https://www.sciencedirect.com/science/article/pii/0045782590900943) | Geometrically exact director update and nonlinear linearization | Bibliographic/abstract screening; complete derivation review still required |
+| [Simo/Taylor plane-stress report](https://escholarship.org/uc/item/9919000n) | Local return map and consistent tangent | Do not substitute a small-strain return map for finite-strain J2 |
+| [Abaqus shell sections](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEELMRefMap/simaelm-c-usingshellsection.htm) | Section points, thickness and offset conventions | Constitutive section integration is not a complete shell element |
+| [Abaqus contact](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-contactgeneralstd.htm) | Surface thickness/offset and transfer of forces/moments | Mid-surface contact is not two-sided shell contact |
+| [COMSOL Scordelis-Lo](https://doc.comsol.com/6.4/doc/com.comsol.help.models.sme.scordelis_lo_roof/scordelis_lo_roof.html) | Curved-shell reference | Freeze diaphragm constraints and theory before comparing deflection |
+| [Abaqus pinched cylinder](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEBMKRefMap/simabmk-c-pinchcyl.htm) | Curved-shell mesh convergence | Point-load response depends on the shell theory and sampling convention |
+| [Abaqus draw bending](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm) | Geometry, forming/unloading sequence and input-deck links | Original uses Hill anisotropy; a J2 adaptation is NOT the original NUMISHEET experiment |
+
+Each admitted benchmark must retain a source/version, exact input or acquisition
+record, independent reference, predeclared tolerances, executable command and
+observed exit/result. Source discovery is not a claim that decks were downloaded
+or run. Separate mathematical, cross-code and experimental validation. Freeze
+observable tolerances before the candidate comparison; do not impose one global
+percentage on displacement, plastic history, contact force and work.
+
+Official input acquisition checked on 2026-12-02 (local research copies, not
+executed Abaqus results):
+
+| Input | SHA-256 | Reproduction note |
+| --- | --- | --- |
+| [pinchcyl_s4r_reg55.inp](https://docs.software.vt.edu/abaqusv2026/English/SIMAINPRefResources/pinchcyl_s4r_reg55.inp) | `62a443a6615d8256bc5263a7d7430f927cef17c2dbedad296ee52208beb27792` | Regular 5×5 S4R mesh; reference response is a convergence target, not a requirement that this coarse mesh already matches it |
+| [springback_std_both_surf.inp](https://docs.software.vt.edu/abaqusv2025/English/SIMAINPRefResources/springback_std_both_surf.inp) | `f5ff5a78f339395222a0711ea9feebb3f478757a3d3bb7e7463f8964d5c412ce` | Hill anisotropy, five section points; the supplied punching step is shortened to 0.004 and its comment specifies how to enable the full history |
+
+Do not compare the shortened supplied deck directly against full-stroke
+springback data. Keep the downloaded original unchanged and record any
+full-stroke or J2 adaptation separately.
+
+#### First recovery acceptance gates
+
+- R1: a full trial outside a declared geometry domain retries a smaller alpha;
+  an untyped error, unsupported rim/edge or inconsistent identity never retries.
+- R2: a true radial singular projection exercises the geometry-to-Procedure
+  path; the safe trial matches its independently evaluated reference.
+- R3: second-pair failure preserves both friction histories, material accepted
+  state and loading pose; subsequent solve/restart matches a clean reference.
+- R4: exhausted backtracking uses the existing fixed/automatic increment policy,
+  preserves the last accepted station and records failed alphas and cause.
+- R5: invalid initial/accepted geometry fails explicitly; repeated successful
+  trials still reuse the accepted residual rather than evaluating it twice.
+
+MPI admission and shell formulas remain separate gates; no serial guard is
+removed merely because these recovery tests pass.
+
+**Implementation checkpoint, 2026-12-02:** typed radial-domain rejection now
+uses the existing backtracking/increment controls; ordinary unsupported errors
+remain errors. Tests cover a real spherical singularity, injected failures,
+fixed/automatic exhaustion, continuation on the same accepted load partition,
+and a second friction pair failing before checkpoint/restart. Rejected-trial
+diagnostics survive physical rollback. Successful accepted residual reuse is
+still checked.
+Embedded 2D-in-3D J2 requests now identify the missing shell equilibrium,
+section integration and offsets at both capability inspection and construction;
+they do not silently become a membrane or a solid model.
+
+MPI groundwork now has separate executable discriminators:
+
+- `tests/contact_rows_mpi_driver.py`: shared rows, explicit local/global
+  identities, constrained rows, duplicate accumulation, empty contact ranks,
+  ghost residual accumulation and collective invalid-input rejection.
+- `tests/contact_plane_operator_mpi_driver.py`: real owned DOLFINx face
+  integration; unit-area penetration 0.01 and penalty 500 give residual
+  resultant 5, potential 0.025 and rigid-translation tangent action 500,
+  checked at relative/absolute tolerance `1e-12` on 1/2/4 ranks.
+- `tests/test_finite_strain_j2_contact_mpi_boundary.py`: unsupported complete
+  MPI compositions remain rejected at capability inspection, including
+  multiple rigid pairs. Operator success does not enable the full solver.
+
+An empty-rank differential rejection was found by the four-rank operator
+test and corrected to a zero contribution. Next MPI gates are coordinated
+trial-domain failures, accepted state/work reductions, and serial/2/4-rank
+full-path/restart equivalence. No distributed friction, shell or production
+MPI J2/contact capability is claimed at this checkpoint.
+
 1. Improve real installation-to-result workflows from user evidence, retaining
    one public API and asking before optional follow-on simulations.
 2. Extend generic material/thermal combinations one verified scope at a time:

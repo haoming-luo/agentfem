@@ -30,6 +30,7 @@ from ..boundary_models.contact_face_path import (
     validate_contact_face_path as _validate_contact_face_path,
 )
 from ..events import SolveEvent
+from .._trial_failures import RecoverableTrialError
 from ..solvers import (
     NewtonSolverOptions,
     _attach_elasticity_rigid_near_nullspace,
@@ -1584,9 +1585,13 @@ class FiniteStrainJ2StandardProblem:
         return result, self.state_transaction.last_maximum_plastic_increment
 
     def _correction_rhs(self):
-        residual = fem_petsc.assemble_vector(self.residual_form)
+        # Reject invalid geometry before allocating a PETSc residual. A failed
+        # trial must not retain the previous contact tangent or leak its vector.
+        self._rigid_contact_trial = None
         if self._uses_implicit_rigid_contact():
             self._rigid_contact_trial = self.contact_provider.evaluate()
+        residual = fem_petsc.assemble_vector(self.residual_form)
+        if self._uses_implicit_rigid_contact():
             self.contact_provider.add_residual(residual, self._rigid_contact_trial)
             if len(self.contact_constrained_dofs):
                 # DOLFINx lifts the UFL/material tangent below.  The native
@@ -1714,14 +1719,39 @@ class FiniteStrainJ2StandardProblem:
         if options.line_search in {None, "basic"}:
             self._assign_trial(base, direction, alpha)
             return alpha, None, None
+        contact_boundary = self._snapshot_contact_runtime()
         while alpha + 1.0e-15 >= options.minimum_step_length:
             self._line_search_trial_count += 1
             self._assign_trial(base, direction, alpha)
-            self._update_response(
-                start_factor=start_factor,
-                target_factor=target_factor,
-            )
-            rhs, trial_norm = self._correction_rhs()
+            try:
+                self._update_response(
+                    start_factor=start_factor,
+                    target_factor=target_factor,
+                )
+                rhs, trial_norm = self._correction_rhs()
+            except RecoverableTrialError as exc:
+                self.solution.x.array[:] = base
+                self.solution.x.scatter_forward()
+                self.response.rollback()
+                self._restore_contact_runtime(contact_boundary)
+                self._rigid_contact_trial = None
+                # Recompute from unchanged committed history only on failure;
+                # successful searches need no full quadrature/tangent copies.
+                self._update_response(
+                    start_factor=start_factor, target_factor=target_factor,
+                )
+                from ..diagnostics import SolveEventRecorder
+
+                SolveEventRecorder(self.execution_events).emit(SolveEvent(
+                    "trial_rejected", self.name, display=False,
+                    start_factor=start_factor, target_factor=target_factor,
+                    step_length=alpha,
+                    message=f"{exc.code}: {exc.provider}: {exc.status}: {exc}",
+                    metrics={"alpha": alpha,
+                             "trial_evaluation": float(self._line_search_trial_count)},
+                ))
+                alpha *= options.line_search_reduction
+                continue
             if np.isfinite(trial_norm) and trial_norm < base_norm:
                 # This is already the next Newton state. Retain its material
                 # trial and total residual instead of evaluating both again.
@@ -1731,6 +1761,8 @@ class FiniteStrainJ2StandardProblem:
         self.solution.x.array[:] = base
         self.solution.x.scatter_forward()
         self.response.rollback()
+        self._restore_contact_runtime(contact_boundary)
+        self._rigid_contact_trial = None
         return 0.0, None, None
 
     def _solve_increment(
@@ -1794,7 +1826,17 @@ class FiniteStrainJ2StandardProblem:
                 material_update_seconds += time.perf_counter() - stage_started
                 del result
                 stage_started = time.perf_counter()
-                rhs, norm = self._correction_rhs()
+                try:
+                    rhs, norm = self._correction_rhs()
+                except RecoverableTrialError as exc:
+                    # The accepted boundary was validated by solve(). A
+                    # target configuration (including a basic Newton trial)
+                    # can still leave the contact domain. Let the existing
+                    # increment controller restore and reduce this attempt.
+                    # Unsupported geometry still raises its original error.
+                    residual_assembly_seconds += time.perf_counter() - stage_started
+                    rejection_reason = str(exc)
+                    break
                 residual_assembly_seconds += time.perf_counter() - stage_started
             else:
                 rhs, norm = accepted_line_trial
@@ -2244,6 +2286,7 @@ class FiniteStrainJ2StandardProblem:
         self.next_increment_size = boundary["next_increment_size"]
         self._restore_loading_state(boundary["loading"])
         self._restore_contact_runtime(boundary["contact_runtime_state"])
+        self._rigid_contact_trial = None
 
     def _record_failure(
         self,
@@ -2681,7 +2724,17 @@ class FiniteStrainJ2StandardProblem:
                     raise
                 continue
 
+            # Roll back physical/publication state, not the explanation of
+            # rejected provisional evaluations. Preserve only this attempt's
+            # diagnostics; accepted output events still follow the boundary.
+            previous_events = {id(event) for event in boundary["execution_events"]}
+            rejected_trials = tuple(
+                event for event in self.execution_events
+                if event.kind == "trial_rejected" and id(event) not in previous_events
+            )
             self._restore_increment_boundary(boundary)
+            for event in rejected_trials:
+                emit(event)
             self.attempted_increments.append(info)
             proposed = rollback_proposed
             cutbacks = rollback_cutbacks

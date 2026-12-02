@@ -61,6 +61,22 @@ def test_plane_differential_rejects_stale_translated_pose():
         surface.gap_differential(projection, motion=motion, factor=0.5)
 
 
+@pytest.mark.parametrize("kind", ("plane", "sphere", "cylinder"))
+def test_empty_rank_has_zero_smooth_gap_differential(kind):
+    surface = (
+        boundary_models.rigid_plane(point=(0., 0., 0.), normal=(1., 0., 0.))
+        if kind == "plane" else
+        boundary_models.rigid_sphere(center=(0., 0., 0.), radius=1.)
+        if kind == "sphere" else
+        boundary_models.rigid_cylinder(axis_point=(0., 0., 0.),
+                                      axis_direction=(0., 0., 1.), radius=1.)
+    )
+    projection = surface.project(np.empty((0, 3)))
+    differential = surface.gap_differential(projection)
+    assert differential.projection is projection
+    assert differential.hessian.shape == (0, 3, 3)
+
+
 def _contribution(surface, nodes, *, motion=None, factor=0.0):
     trace = boundary_models.ContactTrace(
         point_ids=(71,),
