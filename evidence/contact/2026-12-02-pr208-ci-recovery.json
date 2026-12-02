@@ -22,5 +22,14 @@
     {"ranks": 4, "passed": true, "maximum_displacement_error": 6.314393452555578e-16}
   ],
   "lesson": "An accepted-increment restart boundary is not an inner nonlinear trial boundary. Contact recovery reviews must include augmented, moving and affine providers, not only penalty geometry.",
-  "status": "Local targeted regressions passed; replacement full CI required before merge. No release."
+  "replacement_ci": {
+    "url": "https://github.com/haoming-luo/agentfem/actions/runs/46902648411",
+    "revision": "21cb8d88b5a2d5729e953c874db32960eb17616c",
+    "conclusion": "success",
+    "elapsed_seconds": 3153,
+    "fenicsx_seconds": 2740,
+    "macos_installed_seconds": 393,
+    "skipped": ["Targeted FEniCSx job superseded by full suite", "GitHub Pages deployment is main-only"]
+  },
+  "status": "All applicable replacement CI passed, including full FEniCSx/MPI and macOS installed acceptance. No merge or release."
 }
