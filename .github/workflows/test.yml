@@ -292,6 +292,9 @@ jobs:
           python -m pip install meshio
           python -m pip install --no-deps --force-reinstall dist/*.whl
 
+      - name: Check release identity before numerical regression
+        run: python -m pytest -q tests/test_packaging.py tests/test_ci_validation_scope.py
+
       - name: Exercise installed finite-J2 rigid-tool composition
         run: |
           cd "${RUNNER_TEMP}"

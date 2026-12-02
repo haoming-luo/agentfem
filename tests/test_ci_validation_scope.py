@@ -119,6 +119,76 @@ def test_publication_recovery_binds_platform_evidence_to_checked_out_tag():
                          + re.escape(command), workflow)
 
 
+def _publication_jobs():
+    import re
+
+    text = (ROOT / ".github/workflows/publish-pypi.yml").read_text()
+    return dict(re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)",
+                           text.split("\njobs:\n", 1)[1]))
+
+
+def test_runtime_installers_remain_manual_and_outside_ordinary_publication():
+    import re
+
+    previews = (ROOT / ".github/workflows/runtime-installers.yml").read_text()
+    events = previews.split("\non:\n", 1)[1].split("\nenv:\n", 1)[0]
+    assert re.findall(r"(?m)^  ([\w-]+):", events) == ["workflow_dispatch"]
+    publish_option = events.split("      publish_release:", 1)[1]
+    assert "default: false" in publish_option
+    publication = (ROOT / ".github/workflows/publish-pypi.yml").read_text()
+    assert "runtime-installers.yml" not in publication
+    assert "packaging/runtime/build_runtime.py" not in publication
+    publish = _publication_jobs()["publish"]
+    assert "name: python-package-distributions" in publish
+    assert "release-macos-package-distributions" not in publish
+
+
+def test_publication_platforms_overlap_but_publication_requires_both():
+    import re
+
+    jobs = _publication_jobs()
+
+    def needs(name):
+        match = re.search(r"(?m)^    needs: (.+)$", jobs[name])
+        return set(re.findall(r"[\w-]+", match.group(1))) if match else set()
+
+    assert needs("verify") == needs("foundation-verify") == {"build"}
+    assert needs("foundation-audit") == {"verify", "foundation-verify"}
+    assert needs("attest") == {"foundation-audit", "ml-verify", "chaboche-release-verify"}
+    assert needs("publish") == {"attest"}
+    for name in ("foundation-audit", "attest", "publish"):
+        # An always() job would bypass an upstream failed/cancelled gate.
+        assert not re.search(r"(?m)^    if:", jobs[name])
+        assert "continue-on-error:" not in jobs[name]
+    assert "release-foundation-linux" not in jobs["foundation-verify"]
+    assert "--require-complete" in jobs["foundation-audit"]
+    assert "release-foundation-linux" in jobs["foundation-audit"]
+    assert "release-macos-acceptance" in jobs["foundation-audit"]
+    assert "release-foundation-promotion" in jobs["foundation-audit"]
+    assert "python -m pytest" not in jobs["foundation-audit"]
+
+
+def test_fast_identity_checks_precede_expensive_suites_and_dependencies_match():
+    import re
+    import shlex
+
+    release = _publication_jobs()["verify"]
+    main = (ROOT / ".github/workflows/test.yml").read_text()
+    fast = "python -m pytest -q tests/test_packaging.py tests/test_ci_validation_scope.py"
+    assert release.index(fast) < release.index("- name: Run the complete serial suite")
+    assert main.index(fast) < main.index("- name: Run unit and interface tests")
+    assert "import vtk, pyvista, trame, trame_vtk, trame_vuetify" in release
+
+    def reader_requirements(text):
+        commands = re.findall(r"python -m pip install (.*)", text)
+        return {item for command in commands for item in shlex.split(command)
+                if re.match(r"(?:vtk|pyvista|trame)(?:[-<>=]|$)", item)}
+
+    # One executable contract guards both environments against dependency drift.
+    assert reader_requirements(main) == reader_requirements(release)
+    assert len(reader_requirements(main)) == 5
+
+
 def test_core_release_job_has_bounded_runtime_and_no_nested_blas_oversubscription():
     import re
 
