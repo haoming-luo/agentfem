@@ -8,6 +8,7 @@ This package gives users K/M/C/F language while keeping weak forms available in
 """
 
 from .geometric import geometric_stiffness
+from .beam import timoshenko_beam_operator
 from . import elasticity
 from .core import (
     LumpedMassOperator,
@@ -112,6 +113,7 @@ assemble_lumped_mass = lumped_mass
 assemble_lumped_operator = lumped_operator
 
 __all__ = [
+    "timoshenko_beam_operator",
     "geometric_stiffness",
     "LumpedMassOperator",
     "CellGradientEnergyOperator",

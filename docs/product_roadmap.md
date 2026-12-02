@@ -96,6 +96,14 @@ only after plate, curved-shell and distorted-grid prototypes. Do not require
 distributed tool geometry for an analytical plane or conflate search parallelism
 with an assembled, state-consistent MPI solve.
 
+M3 first foundation (2026-12-02): the straight elastic Timoshenko operator
+reuses the existing linear Step/Result, with six-channel analytical compliance,
+patch, rigid-mode, graded-mesh and locking tests. See
+[beam evidence and remaining gates](reference/elastic_beam_foundation.md).
+This does not close M3: a complete beam workflow and anti-locking curved-shell
+verification remain outstanding. The reviewed M1/M2 batch is PR #208 on #207;
+subsequent beam work is isolated so that it does not restart the frozen batch's CI.
+
 #### Development and acceptance source register
 
 Reviewed online on 2026-12-02. These are theory/implementation references,
