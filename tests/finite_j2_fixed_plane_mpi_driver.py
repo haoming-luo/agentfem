@@ -6,6 +6,9 @@ import traceback
 import tempfile
 from pathlib import Path
 from dataclasses import asdict
+import xml.etree.ElementTree as ET
+
+import h5py
 
 import numpy as np
 from dolfinx import mesh as dm
@@ -148,12 +151,23 @@ def main():
     saved = partial.save_checkpoint(Path(directory) / "accepted")
     _, resumed = build(comm)
     resumed.load_checkpoint(saved)
-    result = resumed.solve_result(output=Path(directory) / "result", strict_output=True)
+    result = resumed.solve_result(output=Path(directory) / "results.xdmf", strict_output=True)
     resumed_u = resumed.solution
     np.testing.assert_allclose(sample(resumed_u, resumed), actual, rtol=1e-8, atol=1e-10)
     np.testing.assert_allclose(material_sample(resumed), material_sample(step),
                                rtol=1e-8, atol=1e-10)
     assert result.status == "completed"
+    comm.barrier()
+    if comm.rank == 0:
+        tree = ET.parse(Path(directory) / "results.xdmf")
+        items = [item for item in tree.iter("DataItem") if item.get("Format") == "HDF"]
+        assert items
+        for item in items:
+            filename, dataset = item.text.strip().split(":", 1)
+            with h5py.File(Path(directory) / filename, "r") as archive:
+                values = archive[dataset][...]
+                assert values.shape == tuple(int(x) for x in item.get("Dimensions").split())
+                assert np.isfinite(values).all()
     # A mismatched identity must be rejected before mutating live state.
     if comm.size > 1:
         bad = Path(directory) / "wrong-partition.checkpoint.json"
@@ -229,6 +243,7 @@ def main():
     if comm.rank == 0:
         print(json.dumps({"ranks": comm.size, "passed": True,
                           "single_rank_recovery": True, "checkpoint_restart": True,
+                          "xdmf_hdf_roundtrip": True,
                           "failed_trial_counts": failure_evidence,
                           "analytical_elastic_displacement": exact,
                           "contact_points_per_rank": point_counts,

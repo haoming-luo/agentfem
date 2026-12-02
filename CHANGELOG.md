@@ -6,6 +6,16 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+- Recover supported contact trial-domain failures through the existing Newton
+  backtracking and increment controls, preserving joint material/contact state
+  and rejected-trial evidence. Unsupported geometry remains an explicit error.
+  Surface-mesh J2 requests now explain the missing shell/section capability.
+- Add bounded standard finite-strain J2 MPI contact for one fixed frictionless
+  analytical plane on CG1 tetrahedral solids. Include shared-node assembly,
+  force/energy reductions, collective failure recovery, same-partition restart
+  and serial/2/4-rank installed verification. Other contact/MPI combinations
+  retain their declared scope; see the 0.5.x roadmap for release allocation.
+
 ## [0.5.1] - 2026-12-02
 
 - Add tabulated monotone isotropic hardening to small-strain J2 and its
