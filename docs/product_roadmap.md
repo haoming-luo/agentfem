@@ -223,6 +223,14 @@ point export remain separate gates. This closes a bounded 0.5.3 implementation
 slice of M2, not distributed shell forming or an MPI speedup claim. No release is
 published by this work.
 
+Full PR #208 regression then exposed an AL inner-trial/accepted-checkpoint
+boundary mismatch and a derived-provider fallback ordering error. Both are
+corrected without relaxing checkpoint admission. The expanded local gate covers
+260 contact tests plus the 2/4-rank driver; details and the original failed CI
+are retained in `evidence/contact/2026-12-02-pr208-ci-recovery.json`.
+Replacement full CI remains the merge gate; local numerical evidence does not
+substitute for that gate.
+
 1. Improve real installation-to-result workflows from user evidence, retaining
    one public API and asking before optional follow-on simulations.
 2. Extend generic material/thermal combinations one verified scope at a time:
