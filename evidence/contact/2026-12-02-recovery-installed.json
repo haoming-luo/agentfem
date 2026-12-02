@@ -1,0 +1,20 @@
+{
+  "scope": "0.5.2 recovery installed-wheel closure",
+  "date": "2026-12-02",
+  "source_revision": "8b9f371d",
+  "wheel": "agentfem-0.5.2.dev0-py3-none-any.whl",
+  "wheel_sha256": "07ed06a0ac33f40968527ee9c997a6d71ceebc9dc7905dfec82442f0c94e373c",
+  "build_native": false,
+  "environment": "isolated venv with fenicsx-env numerical dependencies; user environment unchanged",
+  "import_origin": "venv/lib/python3.11/site-packages/agentfem/__init__.py",
+  "working_directory": "/tmp",
+  "source_path_insertion": false,
+  "pytest_options": ["--noconftest", "--import-mode=importlib"],
+  "modules": ["test_finite_j2_smooth_contact.py", "test_finite_j2_facet_contact.py"],
+  "passed": 119,
+  "failed": 0,
+  "elapsed_seconds": 32.79,
+  "exit_code": 0,
+  "junit_sha256": "c5280e7c9b7dc5bb8a8ce1fe64bd593fd8dc6faf31f9796c49744ed2e53a52e9",
+  "limitations": ["Not a release publication", "Not MPI full-solver evidence", "Not a native accelerator performance test"]
+}
