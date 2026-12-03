@@ -44,6 +44,7 @@ class FlatPlasticShellAssembly:
         drill = .5*(relative[1, 0]-relative[0, 1])
         auxiliary = (.5*(5/6)*material.young/(2*(1+material.poisson))*thickness*ufl.dot(shear, shear)
             + .5*material.young*thickness**3/ufl.CellDiameter(domain)**2*drill**2)*self.section.measure
+        self.auxiliary_energy = auxiliary
         extra = ufl.derivative(auxiliary, state, test)
         self.residual = residual+extra
         self.jacobian = jacobian+ufl.derivative(extra, state, du)
@@ -87,7 +88,9 @@ class FlatPlasticShellAssembly:
             problem.solve()
             reason = problem.solver.getConvergedReason()
             if reason <= 0:
-                raise RuntimeError(f"Plastic shell increment rejected (SNES reason {reason}).")
+                raise RuntimeError(f"Plastic shell increment rejected (SNES reason {reason}, "
+                    f"time={time:g}, iterations={problem.solver.getIterationNumber()}, "
+                    f"residual={problem.solver.getFunctionNorm():.6g}).")
             self.refresh(time=time, dt=dt)
             self.section.commit()
             self.accepted_time = float(time)

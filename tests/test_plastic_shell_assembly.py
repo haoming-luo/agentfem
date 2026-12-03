@@ -94,7 +94,7 @@ def test_moment_loaded_strip_unloading(tmp_path, record_property):
     _moment_strip(3, tmp_path, record_property)
 
 
-def _moment_strip(subdivisions, tmp_path, record_property):
+def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5):
     from dolfinx import mesh
     comm = MPI.COMM_WORLD
     domain, W, v, _ = roof(subdivisions, flat=True, comm=comm)
@@ -111,20 +111,52 @@ def _moment_strip(subdivisions, tmp_path, record_property):
     ds = ufl.Measure("ds", domain=domain, subdomain_data=tags)(1)
     E, t, Y = 1000., .1, 15.
     law = FiniteStrainJ2Logarithmic(young=E, poisson=0., yield_stress=Y, hardening_modulus=200.)
-    assembly = FlatPlasticShellAssembly(q, law, thickness=t, layers=5)
+    assembly = FlatPlasticShellAssembly(q, law, thickness=t, layers=layers)
     load = fem.Constant(domain, 0.)
     work = -load*ufl.split(v)[1][1]*ds
     tip = fem.form(-ufl.split(q)[1][1]*ds)
     peak = 1.25*Y*t*t/6
+    # Unit virtual rotation on the restrained left edge. Use the unmodified
+    # residual: the Dirichlet-modified solver vector has no support reactions.
+    lift = fem.Function(W)
+    lift.sub(1).interpolate(lambda x: np.broadcast_to([[0.], [1.], [0.]], x.shape))
+    left_dofs = fem.locate_dofs_topological(W, 1, left)
+    keep = np.zeros(lift.x.array.size, bool)
+    keep[left_dofs] = True
+    lift.x.array[~keep] = 0.
+    lift.x.scatter_forward()
+    reaction = fem.form(ufl.action(assembly.residual-work, lift))
+    aux = fem.form(assembly.auxiliary_energy)
+    area = assembly.section.reference_field.owned_physical_weights()
+    thickness_weights = .5*t*np.polynomial.legendre.leggauss(layers)[1]
+    errors, reactions = [], []
+    previous_tip = previous_load = external = 0.
+    options = {"snes_linesearch_type": "bt", "snes_atol": 1e-10, "snes_rtol": 1e-10,
+               "snes_max_it": 60, "ksp_type": "preonly", "pc_type": "lu",
+               "pc_factor_mat_solver_type": "mumps"}
     values = []
     checkpoint = comm.bcast(str(tmp_path/"peak.json") if comm.rank == 0 else None, root=0)
     path = tuple(np.linspace(.1, 1., 10))+(.75, .5, .25, 0.)
     for i, factor in enumerate(path):
         load.value = peak*factor
-        assembly.solve_increment(work, bcs, time=i+1., dt=1., options={
-            "snes_linesearch_type": "bt", "snes_atol": 1e-10, "snes_rtol": 1e-10,
-            "ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"})
+        assembly.solve_increment(work, bcs, time=i+1., dt=1., options=options)
         values.append(comm.allreduce(fem.assemble_scalar(tip), op=MPI.SUM))
+        moment = peak*factor
+        external += .5*(moment+previous_load)*(values[-1]-previous_tip)
+        previous_tip, previous_load = values[-1], moment
+        energy = fem.assemble_scalar(aux)
+        F = assembly.section.transaction.committed["F"].owned_values
+        for j, layer in enumerate(assembly.section.layers):
+            old = layer.committed
+            Fe = F[:, j] @ np.linalg.inv(old["plastic_deformation_gradient"].owned_values)
+            logs = np.log(np.linalg.svd(Fe, compute_uv=False))
+            density = law.shear_modulus*np.sum((logs-logs.mean(axis=1, keepdims=True))**2, axis=1)
+            density += .5*law.bulk_modulus*logs.sum(axis=1)**2
+            density += .5*law.hardening_modulus*old["equivalent_plastic_strain"].owned_values**2
+            density += old["plastic_dissipation"].owned_values
+            energy += thickness_weights[j]*np.dot(area, density)
+        errors.append(abs(external-comm.allreduce(energy, op=MPI.SUM)))
+        reactions.append(abs(comm.allreduce(fem.assemble_scalar(reaction), op=MPI.SUM)-moment)/peak)
         if factor == 1.:
             assembly.save(checkpoint, path_identity="unit-strip-end-moment-v1")
     # Unit-width, unit-length cylindrical strip: elastic release M*L/(EI).
@@ -135,17 +167,20 @@ def _moment_strip(subdivisions, tmp_path, record_property):
                      for layer in assembly.section.layers)
     assert comm.allreduce(equivalent, op=MPI.MAX) > 1e-5
     record_property("loaded_unloaded_reference_recovery", [values[9], values[-1], recovery])
+    energy_error = max(errors)/(peak*values[9]/2)
+    record_property("energy_relative_error", energy_error)
+    record_property("reaction_relative_error", max(reactions))
+    assert energy_error < .01
+    assert max(reactions) < 1e-6
     assert abs((values[9]-values[-1])/recovery-1) < .02, values
     expected = q.x.array.copy()
     history = assembly.section.snapshot()
-    fresh = FlatPlasticShellAssembly(fem.Function(W), law, thickness=t, layers=5)
+    fresh = FlatPlasticShellAssembly(fem.Function(W), law, thickness=t, layers=layers)
     fresh.load(checkpoint, path_identity="unit-strip-end-moment-v1")
     assert fresh.accepted_time == 10.
     for i, factor in enumerate(path[10:], 10):
         load.value = peak*factor
-        fresh.solve_increment(work, bcs, time=i+1., dt=1., options={
-            "snes_linesearch_type": "bt", "snes_atol": 1e-10, "snes_rtol": 1e-10,
-            "ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"})
+        fresh.solve_increment(work, bcs, time=i+1., dt=1., options=options)
     np.testing.assert_allclose(fresh.state.x.array, expected, rtol=1e-9, atol=1e-10)
     for name, value in fresh.section.snapshot().items():
         np.testing.assert_allclose(value, history[name], rtol=1e-9, atol=1e-10)
