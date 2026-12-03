@@ -98,3 +98,46 @@ def test_moment_release_of_restrained_circular_seam(record_property):
     assert abs(gaps[0]) < 1e-12
     # Positive X couple at the +Y half moves its lip toward negative Y.
     assert gaps[1] == pytest.approx(-expected,rel=.02)
+
+
+def test_seam_tie_preserves_rigid_motion_and_cancels_opposed_moments():
+    """Equality of lips is not a support: use the existing serial reduction."""
+    from scipy.spatial.transform import Rotation
+    from agentfem.constraints.affine import _build_reduction
+    domain,W,v,_ = roof(3,flat=True,comm=MPI.COMM_SELF)
+    edges = [mesh.locate_entities_boundary(domain,1,lambda x,k=k:np.isclose(x[0],k))
+             for k in (0,1)]
+    pairs = {}
+    for part in (0,1):
+        for axis in range(3):
+            space, parent = W.sub(part).sub(axis).collapse()
+            coordinates = space.tabulate_dof_coordinates()
+            def ordered(facets):
+                ids = fem.locate_dofs_topological(space,1,facets)
+                ids = ids[np.argsort(coordinates[ids,1])]
+                return coordinates[ids,1], np.asarray(parent).ravel()[ids]
+            lx,left = ordered(edges[0])
+            rx,right = ordered(edges[1])
+            np.testing.assert_allclose(lx,rx,atol=1e-13)
+            pairs.update({int(r):{int(l):1.} for l,r in zip(left,right,strict=True)})
+    q = fem.Function(W)
+    t = _build_reduction(len(q.x.array),pairs,{})
+    rv = np.array([.2,-.3,.17])
+    Q = Rotation.from_rotvec(rv).as_matrix()
+    def move(s):
+        X = np.vstack((np.cos(2*np.pi*s[0]),np.sin(2*np.pi*s[0]),s[1]))
+        return (Q-np.eye(3))@X+np.array([[.3],[.2],[-.1]])
+    q.sub(0).interpolate(move)
+    q.sub(1).interpolate(lambda s:np.broadcast_to(rv[:,None],s.shape))
+    np.testing.assert_allclose(t.reconstruct(q.x.array[t.independent_full_dofs]),q.x.array,atol=1e-13)
+    assert np.linalg.norm(q.x.array[list(pairs)]) > 1
+    ids = np.concatenate(edges)
+    order = np.argsort(ids)
+    tags = mesh.meshtags(domain,1,ids[order],np.repeat([1,2],[len(e) for e in edges]).astype(np.int32)[order])
+    ds = ufl.Measure("ds",domain=domain,subdomain_data=tags)
+    m = ufl.split(v)[1][0]
+    load = fem.assemble_vector(fem.form(m*ds(1)-m*ds(2))).array
+    from scipy.sparse import csr_matrix
+    T = csr_matrix((t.coefficients,t.column_indices,t.row_offsets),shape=(t.full_size,t.reduced_size))
+    assert np.linalg.norm(load) > .1
+    assert np.linalg.norm(T.T@load) < 1e-13

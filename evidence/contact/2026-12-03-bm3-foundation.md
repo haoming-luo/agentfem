@@ -109,8 +109,13 @@ The signed lip displacement difference changes from 0 to -0.0241231 mm;
 the slender circular beam gives -0.0241274 mm (0.018% difference).
 Serial and four ranks passed. These two static solves verify seam freedom,
 load sense and elastic compliance, not the history of the forming process.
-Next: distinguish release of a kinematic tie from removing grounded lip
-clamps, and check that holding the seam permits rigid body motion. This fixture alone does not split a
+An independent serial test pairs each P2 translation and CR rotation across
+the seam and uses the existing affine reduction, without grounding either
+lip. A finite rigid rotation plus translation is reproduced to 1e-13;
+equal and opposite end moments have nonzero full load but reduced load
+norm below 1e-13. This is a kinematic and virtual-work test, not yet a
+plastic solve that switches constraints. Next: test tied-to-open equilibrium
+with the same geometry and loads, instead of grounded closed lips. This fixture alone does not split a
 previously connected mesh or predict experimental springback.
 Do not relax ordinary checkpoint mesh identity to accomplish this.
 
