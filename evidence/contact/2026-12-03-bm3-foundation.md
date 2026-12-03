@@ -93,8 +93,17 @@ for equilibrium: the state changed by more than 1e-4 in at least one DOF,
 and the final fields and histories matched at rtol/atol 1e-8 (displacement
 and rotation atol 1e-9). Serial and four-rank tests passed. This separates
 state-transfer errors from unloading errors but is not an independent
-constitutive validation or a radial slit. Next: verify slit topology and
-two distinct lips that initially occupy the same physical location.
+constitutive validation or a radial slit.
+
+In a separate pre-slit cylinder, two unit-length edges of a single chart
+map to the same physical line. Their P2 displacement and CR rotation DOFs
+are disjoint. Prescribing a tangential shift of 0.02 at one end, zero at the
+other, gives the expected 0.02 straight-line gap and no motion of the
+stationary lip. The width-average equals the mid-height value for this
+width-uniform fixture only. Serial and four-rank runs passed
+(`tests/test_shell_slit_lips.py`). Next: release an initially tied seam
+and check its measured response. This fixture alone does not split a
+previously connected mesh or predict experimental springback.
 Do not relax ordinary checkpoint mesh identity to accomplish this.
 
 Local regression (fenicsx-env, checkout under test): 15 passed running
