@@ -183,3 +183,12 @@ shows 5.258 and 5.265 kN at 0.000 and 0.005 s, respectively. These two
 rows can check units and identify the start of a candidate table; they
 cannot supply the missing force history. Use measured stroke if available;
 do not infer contact onset from the first row.
+
+**Two-face contact work.** A unit-area patch travels in both directions
+between fixed parallel planes, with 0.01 clearance on each side. With
+penalty stiffness 1000, a travel of 0.02 gives a reaction magnitude of 10
+and stored energy 0.05. The assembled face energy and integrated reaction
+work agree with the analytic value at all nine positions (absolute tolerance
+1e-12); both return to zero after the closed path. Serial and four-rank
+runs passed. This tests frictionless work under prescribed motion, not tool
+contact search or thinning-dependent contact surfaces.

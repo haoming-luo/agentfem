@@ -207,18 +207,27 @@ def test_two_face_plane_open_close_cycle():
     axis = ufl.as_vector((0., 0., 1.))
     probe.sub(0).interpolate(lambda x: np.broadcast_to([[0.], [0.], [1.]], x.shape))
     probe.x.scatter_forward()
-    reactions = []
+    reactions, energies = [], []
     for side in (-1, 1):
         face = shell_face_position(q, axis, signed_offset=side*.05)
         gap = .06-side*face[2]
         potential = .5*1000*ufl.min_value(gap, 0.)**2*ufl.dx
         reactions.append(fem.form(ufl.derivative(potential, q, probe)))
-    for shift, expected in ((0., (0., 0.)), (.02, (0., 10.)),
-                            (0., (0., 0.)), (-.02, (-10., 0.)), (0., (0., 0.))):
+        energies.append(fem.form(potential))
+    previous_shift = previous_force = work = 0.
+    # Include contact onset and release: force is linear between samples,
+    # so the trapezoidal force-displacement integral is exact here.
+    for shift in (0., .01, .02, .01, 0., -.01, -.02, -.01, 0.):
         q.sub(0).interpolate(lambda x, shift=shift: np.broadcast_to([[0.], [0.], [shift]], x.shape))
         q.x.scatter_forward()
         values = [domain.comm.allreduce(fem.assemble_scalar(r), op=MPI.SUM) for r in reactions]
+        expected = (1000*min(shift+.01, 0.), 1000*max(shift-.01, 0.))
         np.testing.assert_allclose(values, expected, atol=1e-11)
+        force = sum(values)
+        work += .5*(previous_force+force)*(shift-previous_shift)
+        stored = domain.comm.allreduce(sum(fem.assemble_scalar(e) for e in energies), op=MPI.SUM)
+        np.testing.assert_allclose([work, stored], 500*max(abs(shift)-.01, 0.)**2, atol=1e-12)
+        previous_shift, previous_force = shift, force
 
 
 def test_free_shell_on_normal_spring():
