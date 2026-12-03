@@ -8,6 +8,11 @@ import json
 import numpy as np
 
 
+def intact_mid_profile():
+    """Fig. 8, filled squares only: nominal depth in mm, hoop stress in MPa."""
+    return np.arange(8)*.4, np.array([25.,70.,74.,90.,84.,-15.,-214.,-196.])
+
+
 def _section(depth, stress, thickness, inner_radius, young):
     # Integrate piecewise between actual measurement depths, with constant
     # continuation beyond the last measured point. z is positive outwards.
@@ -39,7 +44,7 @@ def predict_opening(depth, stress, thickness, inner_radius, young):
     return float(2*radius_after*abs(np.sin(np.pi*radius*dk)))
 
 
-def shell_opening(n, thickness, radius, young, moment):
+def shell_opening(n, thickness, radius, young, moment, *, report_surfaces=False):
     """Linear elastic recovery of an already formed ring, not a forming solve.
 
     Model half the circumference and half the 8 mm width by reflection.
@@ -87,7 +92,16 @@ def shell_opening(n, thickness, radius, young, moment):
     u = problem.solve()
     if problem.solver.getConvergedReason() <= 0:
         raise RuntimeError("Split-ring linear release failed.")
-    return 2*float(fem.assemble_scalar(fem.form(ufl.split(u)[0][1]*ds)))/4
+    def two_lips(field):
+        return 2*float(fem.assemble_scalar(fem.form(field*ds)))/4
+    gap = two_lips(ufl.split(u)[0][1])
+    if report_surfaces:
+        # The reference normal at the cut is -Z; (theta x -Z)_y = theta_x.
+        # Evaluate at the same axial locations, without moving the camera,
+        # rescaling the radius or changing the moment applied at the cut.
+        offset = thickness/2*two_lips(ufl.split(u)[1][0])
+        return {"inner":gap-offset, "mid":gap, "outer":gap+offset}
+    return gap
 
 
 if __name__ == "__main__":
@@ -96,8 +110,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     # Gnaeupel-Herold et al., MSEA 399 (2005), Fig 8: filled squares
     # (intact mid-ring; approximate digitization), NOT the stress difference.
-    depth = np.arange(8)*.4
-    stress = [25.,70.,74.,90.,84.,-15.,-214.,-196.]
+    depth, stress = intact_mid_profile()
     # Punch radius from Sec. 2.1; not a measured unloaded inner radius.
     # Fig. 3b gives the top and bottom thickness, not the middle value.
     # Use nominal sampled depth for the middle; disclose model sensitivity.
