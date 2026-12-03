@@ -21,10 +21,11 @@ def retained_point_indices(parent_cells, source_xyz, target_xyz):
     parent = src[cells]
     if not np.isfinite(parent).all() or not np.isfinite(dst).all():
         raise ValueError("Material point coordinates must be finite.")
-    scale = np.maximum(np.max(np.abs(parent), axis=(1,2)), np.finfo(float).tiny)
+    # A large offset along one axis must not hide a shift along another.
+    scale = np.maximum(np.max(np.abs(parent), axis=1), np.finfo(float).tiny)
     tol = 64*np.finfo(float).eps*scale
-    matches = (np.max(np.abs(dst[:,:,None,:]-parent[:,None,:,:]),axis=-1)
-               <= tol[:,None,None])
+    matches = np.all(np.abs(dst[:,:,None,:]-parent[:,None,:,:])
+                     <= tol[:,None,None,:], axis=-1)
     if not (np.all(matches.sum(axis=1)==1) and np.all(matches.sum(axis=2)==1)):
         raise ValueError("Retained material points do not form a one-to-one match inside their parent cell.")
     n = src.shape[1]

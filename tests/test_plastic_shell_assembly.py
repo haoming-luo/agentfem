@@ -105,7 +105,7 @@ def test_accepted_thickness_after_stretch_and_large_rotation():
     Q = Rotation.from_rotvec(rv).as_matrix()
     for i,(sx,sy) in enumerate(((1.06,1.02),(1.,1.))):
         A = Q@np.diag((sx,sy,1.))
-        q.sub(0).interpolate(lambda s:(A-np.eye(3))@s)
+        q.sub(0).interpolate(lambda s, gradient=A-np.eye(3): gradient@s)
         q.sub(1).interpolate(lambda s:np.broadcast_to(rv[:,None],s.shape))
         q.x.scatter_forward()
         old = shell.section.accepted_normal_thickness()
@@ -131,7 +131,7 @@ def test_plastic_thinning_against_equibiaxial_closed_form(record_property):
     peak = Y+H*p
     observed = []
     for i,(in_plane,stress) in enumerate(((e,peak),(.5*p,0.))):
-        q.sub(0).interpolate(lambda x:np.expm1(in_plane)*np.array([x[0],x[1],0*x[2]]))
+        q.sub(0).interpolate(lambda x, stretch=np.expm1(in_plane): stretch*np.array([x[0],x[1],0*x[2]]))
         q.x.scatter_forward()
         shell.refresh(time=i+1.,dt=1.)
         shell._accept_current(i+1.)

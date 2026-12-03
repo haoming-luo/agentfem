@@ -169,3 +169,17 @@ python -m pytest -q tests/test_submesh_material_points.py tests/test_shell_slit_
 ```
 This run checks the shell and history-transfer changes together. It does
 not include the physical draw, trim and release of the NUMISHEET cup.
+
+**Transfer check for offset meshes.** A large X coordinate used to inflate
+the matching tolerance along Y as well. In a two-point test at X = 1e12,
+the points at Y = 0.001 and 0.002 could not be distinguished. Axis-specific
+tolerances now accept the unchanged points in reverse order and reject a
+0.0001 shift in Y. All four transfer tests passed, including the curved
+submesh unload. This addresses an input-coordinate issue, not a material fit.
+
+**Room-temperature process input.** Figure 4 of the
+[organizers' paper](https://doi.org/10.1088/1742-6596/734/2/022003)
+shows 5.258 and 5.265 kN at 0.000 and 0.005 s, respectively. These two
+rows can check units and identify the start of a candidate table; they
+cannot supply the missing force history. Use measured stroke if available;
+do not infer contact onset from the first row.

@@ -149,7 +149,7 @@ def _seam_pairs(W,edges,axial_coordinate):
         for axis in range(3):
             space, parent = W.sub(part).sub(axis).collapse()
             coordinates = space.tabulate_dof_coordinates()
-            def ordered(facets):
+            def ordered(facets, space=space, coordinates=coordinates, parent=parent):
                 ids = fem.locate_dofs_topological(space,1,facets)
                 ids = ids[np.argsort(coordinates[ids,axial_coordinate])]
                 return coordinates[ids,axial_coordinate], np.asarray(parent).ravel()[ids]

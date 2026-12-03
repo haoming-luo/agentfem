@@ -22,6 +22,16 @@ def test_retained_point_order_and_layers():
         retained_point_indices(ids,xyz,child+.00001)
 
 
+def test_retained_history_large_transverse_offset():
+    # All points share a large X coordinate; their identity differs along Y.
+    src = np.array([[[1e12, .001], [1e12, .002]]])
+    dst = src[:, ::-1].copy()
+    np.testing.assert_array_equal(retained_point_indices([0], src, dst), [1, 0])
+    dst[0, 0, 1] += .0001
+    with pytest.raises(ValueError, match="one-to-one"):
+        retained_point_indices([0], src, dst)
+
+
 def test_real_retained_submesh():
     import basix
     import ufl
