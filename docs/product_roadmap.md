@@ -118,7 +118,10 @@ full-field/output/rollback checks passed source and isolated installed acceptanc
 M4 has a verified local plastic section (including unloading), objective
 elastic rotation, a nonlinear end-moment strip, and mixed-space checkpoint
 continuation. The plastic section and finite-rotation global workflow are not
-yet coupled. M4/M5 remain open; see
+yet coupled. A private full-finite-strain traction-free material reduction
+and thickness integrator now also pass independent Hencky/J2 moment,
+objective tangent, offset and local history-replay checks. Global plastic
+director/state assembly and restart are still the next gate. M4/M5 remain open; see
 [nonlinear shell gates](reference/plastic_shell_development.md).
 
 #### Development and acceptance source register

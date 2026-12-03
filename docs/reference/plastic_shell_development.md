@@ -60,6 +60,40 @@ block components at colocated coordinates. P2/CR shell fields passed four-rank
 write and one/two-rank read checks. Arbitrary non-pointwise mixed children
 remain rejected; this does not establish plastic integration-point recovery.
 
+## Finite-strain material bridge
+
+The private `constitutive._surface_material` candidate reuses the existing
+finite-strain J2 provider and its full `dP/dF` tangent. In a local reference
+frame, it prescribes the first two columns of F, solves the third column for
+`P[:,2]=0`, and condenses the tangent. A rigid spatial rotation transforms P
+and the condensed tangent consistently. This is a traction-free
+membrane/thickness reduction; transverse shear is not supplied by this solve.
+
+Thickness integration returns reference force and moment tensors (each 3×2)
+and a 12×12 tangent conjugate to the midsurface tangent gradient and director
+gradient. It is deliberately distinct from the small-strain engineering 6×6
+section above. Prescribed tangent gradients must be affine through reference
+thickness. Offset changes the moment origin and the tangent consistently.
+
+An independent equibiaxial Hencky/perfect-J2 discriminator uses
+`lambda=1+k*z`, `tau=clip(E/(1-nu)*log(lambda), -Y, Y)` and `P=tau/lambda`.
+Adaptive scalar integration split at the elastic/plastic transitions provides
+the reference N and M. Gauss 5/11/31 convergence reaches <0.5% moment error.
+The small nonzero nominal membrane force is retained, not forced to the
+small-strain symmetric-section answer. Fixed-history directional tangent
+error must remain <2e-6; the step-size sweep is retained in the evidence.
+
+The first 12×12 tangent check failed this gate with a local solve tolerance
+of 1e-11. Tightening the local constraint solve to 1e-13 reduced the error to
+about 5e-7 across three difference steps; the acceptance gate was unchanged.
+Stress-unit scaling, failed-trial immutability, moment-origin transformation,
+rotated tangent covariance and array-encoded history replay also pass.
+Array replay is a local constitutive check, not global plastic-shell restart.
+An additional finite-strain section unloading check solves zero membrane force
+and zero moment from fixed accepted layer histories. The example reaches
+mid-surface stretch 0.9999986483 and residual curvature 0.0276734965 (loaded
+curvature 0.04), with unchanged plastic states and residuals below 1e-8.
+
 ## Global acceptance still required
 
 1. Match stress/strain configurations and work-conjugate resultants; do not

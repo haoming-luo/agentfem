@@ -14,6 +14,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..constitutive.plane_stress import _norm
+
 
 # Engineering strains (11,22,12,33,23,13); work-conjugate physical stresses.
 _BASIS = np.zeros((6, 3, 3))
@@ -46,10 +48,12 @@ def _plane_stress(material, in_plane, old, *, tolerance, maximum_iterations):
             raise ValueError("Section material response must be finite.")
         return response, stress, tangent
 
+    scale = None
     for _ in range(maximum_iterations):
         response, stress, tangent = evaluate(strain)
-        scale = max(1., float(np.max(np.abs(stress))))
-        norm = np.linalg.norm(stress[3:])
+        if scale is None:
+            scale = max(_norm(stress), np.finfo(float).eps*_norm(tangent), np.finfo(float).tiny)
+        norm = _norm(stress[3:])
         if norm <= tolerance*scale:
             reduced = tangent[:3, :3] - tangent[:3, 3:] @ np.linalg.solve(
                 tangent[3:, 3:], tangent[3:, :3])
@@ -59,7 +63,7 @@ def _plane_stress(material, in_plane, old, *, tolerance, maximum_iterations):
             candidate = strain.copy()
             candidate[3:] += correction * .5**backtrack
             _, candidate_stress, _ = evaluate(candidate)
-            if np.linalg.norm(candidate_stress[3:]) < norm:
+            if _norm(candidate_stress[3:]) < norm:
                 strain = candidate
                 break
         else:

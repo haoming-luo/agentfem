@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-03",
+  "scope": "Private finite-strain traction-free layer and thickness integration; not global plastic shell admission",
+  "source_identity": "The git commit containing this record; parent f1bf13a6609fd7b77b856572cab3e297f602d370",
+  "material": "Existing FiniteStrainJ2Logarithmic; full first-Piola/deformation-gradient tangent",
+  "source_regression": {
+    "passed": 158,
+    "seconds": 9.45,
+    "artifact": "outputs/shell-workflow-20261203/surface-integration.xml",
+    "sha256": "7525c5f08c3c8a30be263a45a67ca6273bd793724409d8405419cbd95cd2288c"
+  },
+  "isolated_installed": {
+    "passed": 26,
+    "seconds": 2.39,
+    "artifact": "outputs/shell-workflow-20261203/surface-installed.xml",
+    "sha256": "5cbc4753584fb7a20f209276a30c27fb64ec8ccd668cff2e880b78230d1e26ed",
+    "wheel_sha256": "8e48eff5c32200015c894a22e8cecc1e6e0f4394b55e3ebf0bc1012e68501b73",
+    "wheel": "agentfem-0.5.2.dev0-cp311-cp311-macosx_11_0_arm64.whl",
+    "isolation": "Python -I from /private/tmp; no conftest; imported module verified inside isolated site-packages",
+    "environment": "FI_PROVIDER=tcp, OPENBLAS_NUM_THREADS=1, OMP_NUM_THREADS=1",
+    "user_environment_changed": false,
+    "distribution_claim": "Local macOS acceptance only; not a release or cross-platform binary"
+  },
+  "independent_hencky_reference": {
+    "E": 210000, "nu": 0.3, "yield_stress": 250, "thickness": 0.2, "curvature": 0.04,
+    "formula": "lambda=1+k*z; tau=clip(E/(1-nu)*log(lambda),-Y,Y); P=tau/lambda",
+    "integration": "Adaptive scalar quadrature split at both elastic-plastic transitions",
+    "reference_N_M": [-0.10000080000837741, 2.463851017475989],
+    "gauss_points": [5, 11, 31],
+    "observed_N_M": [[-0.09448584694406037, 2.3621461735960922], [-0.09875311129974151, 2.4688277777322396], [-0.10092717409698984, 2.4653384779477876]],
+    "moment_relative_error_gate": 0.005,
+    "membrane_absolute_error_gate": "0.005*Y*t"
+  },
+  "tangent": {
+    "dimension": "12x12, conjugate to F_mid[:, :2] and grad_director[:, :2]",
+    "difference_steps": [1e-5, 1e-6, 1e-7],
+    "relative_errors": [4.825733392762997e-7, 5.047111331376606e-7, 5.024788559043931e-7],
+    "gate": 2e-6,
+    "local_constraint_tolerance": 1e-13
+  },
+  "unloading": {
+    "loaded_curvature": 0.04,
+    "zero_force_moment_mid_stretch_curvature": [0.9999986482590655, 0.027673496470666845],
+    "iterations": 2,
+    "resultant_absolute_gate": 1e-8,
+    "plastic_state_change_absolute_gate": 1e-11,
+    "scope": "Section equilibrium, not a global formed shell"
+  },
+  "additional_passed": [
+    "Existing planar finite-strain reduction agreement",
+    "Rotated stress, history and tangent covariance",
+    "Offset moment-origin and tangent transformation",
+    "Failed local update leaves accepted inputs unchanged",
+    "Array-encoded accepted state replay yields identical continuation",
+    "Non-affine thickness kinematics rejected",
+    "Stress-unit invariance in both small-strain and finite-strain section reductions"
+  ],
+  "retained_findings": [
+    "The section tangent failed the unchanged 2e-6 gate at local tolerance 1e-11; tightening the local solve to 1e-13 passed across three difference steps.",
+    "Removed a stress-unit-dependent unit floor in the small-strain section. A first stiffness-scaled attempt failed the existing zero-transverse-stress gate; the final frozen stress-based scale passes without changing that gate.",
+    "A standalone import without the numerical environment encountered the known MPICH utun4 permission failure; the configured numerical environment passed.",
+    "Installed pytest reported inability to create /dev/.pytest_cache; all tests completed. This is a test-cache location warning, not a material failure."
+  ],
+  "remaining": [
+    "Global plastic-shell material and geometric tangent assembly",
+    "Transverse-shear and drilling formulation combined with this membrane/thickness reduction",
+    "Joint director, displacement and layer-history transaction and restart",
+    "Global nonlinear loading/unloading refinement and reaction/work checks",
+    "Shell thickness/offset contact and forming references"
+  ],
+  "source_register": "docs/reference/plastic_shell_development.md",
+  "reproduce": "pytest tests/test_surface_material_candidate.py tests/test_history_section.py tests/test_finite_shell_candidate.py tests/test_thin_structure_results.py tests/test_ci_validation_scope.py tests/test_transient_restart.py"
+}

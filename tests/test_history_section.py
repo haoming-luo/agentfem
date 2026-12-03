@@ -95,3 +95,14 @@ def test_invalid_section_is_rejected(options):
     args = {"thickness": .2, **options}
     with pytest.raises(ValueError):
         integrate_section(material(), np.zeros(6), **args)
+
+
+def test_section_plane_stress_is_independent_of_stress_units():
+    value = [.004, .001, .0002, .03, -.01, .005]
+    base = integrate_section(material(hardening=1000.), value, thickness=.2)
+    factor = 1e-12
+    scaled = J2LinearIsotropicHardening(young=210000*factor, poisson=.3,
+        yield_stress=250*factor, hardening_modulus=1000*factor)
+    reduced = integrate_section(scaled, value, thickness=.2)
+    np.testing.assert_allclose(reduced.transverse_strains, base.transverse_strains, atol=1e-11)
+    np.testing.assert_allclose(reduced.resultant/factor, base.resultant, rtol=1e-8, atol=1e-7)

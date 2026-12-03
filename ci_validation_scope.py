@@ -554,6 +554,7 @@ _CORE_SOURCE_TEST_MAP = {
     "src/agentfem/results/_field_metadata.py": ("tests/test_thin_structure_results.py",),
     "src/agentfem/results/output.py": ("tests/test_thin_structure_results.py",),
     "src/agentfem/materials/_history_section.py": ("tests/test_history_section.py",),
+    "src/agentfem/constitutive/_surface_material.py": ("tests/test_surface_material_candidate.py",),
     "src/agentfem/solvers.py": (
         "tests/test_solvers.py",
         "tests/test_prepared_linear_problem.py",
