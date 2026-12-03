@@ -66,8 +66,16 @@ interpolating them. A coincident-cell fixture with five distinct layers and
 six components checks exact identity; an actual DOLFINx 20-cell submesh
 checks the native topology map and reference positions. Both tests passed
 in serial and at four ranks (`tests/test_submesh_material_points.py`).
-No history is written by this helper. Next: bind it to matching material,
-physical chart and section rules before restoring the retained histories.
+The shell can now stage the accepted section history for a native submesh.
+It checks the source and target topologies of the actual entity map, chart
+signature, material parameters, and thickness and quadrature rules. It reads
+committed values only, and does not overwrite the receiver. The test loaded
+a curved sheet, committed it, then applied a stronger *unaccepted* trial.
+For the retained half, every staged field matched an independent solve of
+the prescribed deformation on the child to rtol 1e-10, atol 1e-9. A moved
+chart and changed layer count were rejected. All three submesh tests passed
+in serial and at 4 ranks. Next: transfer translations and director rotations,
+and commit the staged fields and physical time together before unloading.
 Do not relax ordinary checkpoint mesh identity to accomplish this.
 
 Local regression (fenicsx-env, checkout under test): 15 passed running

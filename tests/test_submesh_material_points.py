@@ -42,3 +42,38 @@ def test_real_retained_submesh():
     gather = retained_point_indices(ids,src,dst)
     np.testing.assert_allclose(src.reshape(-1,2)[gather],dst.reshape(-1,2),atol=1e-14)
     assert child.topology.index_map(dim).size_global == 20
+
+
+def test_curved_submesh_stages_only_accepted_history():
+    import ufl
+    from dolfinx import fem, mesh
+    from mpi4py import MPI
+    from agentfem.constitutive.finite_strain_plasticity import FiniteStrainJ2Logarithmic
+    from agentfem.operators._plastic_shell import PlasticShellAssembly
+    from test_linear_shell_foundation import roof
+    parent,W,_,_ = roof(4,flat=True,comm=MPI.COMM_WORLD)
+    keep = mesh.locate_entities(parent,2,lambda x:x[0] <= .5+1e-12)
+    child, mapping, _, _ = mesh.create_submesh(parent,2,keep)
+    V = fem.functionspace(child,W.ufl_element())
+    def shell(domain, space, *, shift=0.,layers=3):
+        x = ufl.SpatialCoordinate(domain)
+        X = ufl.as_vector((x[0],x[1],.2*x[0]*x[1]+shift))
+        law = FiniteStrainJ2Logarithmic(young=2000.,poisson=.3,yield_stress=10.,hardening_modulus=100.)
+        return PlasticShellAssembly(fem.Function(space),law,thickness=.1,layers=layers,reference_surface=X)
+    def load(run,scale):
+        run.state.sub(0).interpolate(lambda x:scale*np.array([.04*x[0]**2,.03*x[1],.01*x[0]*x[1]]))
+        run.state.sub(1).interpolate(lambda x:scale*np.array([.03*x[1],.05*x[0],.02*x[1]]))
+        run.state.x.scatter_forward()
+        run.refresh(time=1.,dt=1.)
+    p, c, independent = shell(parent,W),shell(child,V),shell(child,V)
+    for run in (p,independent):
+        load(run,1.)
+        run.section.commit()
+    load(p,1.3)  # unaccepted probe must not leak into the extracted cells
+    snapshot = c.retained_section_snapshot(p,mapping)
+    for name,expected in independent.section.snapshot().items():
+        np.testing.assert_allclose(snapshot[name],expected,rtol=1e-10,atol=1e-9)
+    assert not np.any(c.section.layers[0].committed["equivalent_plastic_strain"].values)
+    for wrong in (shell(child,V,shift=1.),shell(child,V,layers=5)):
+        with pytest.raises(ValueError,match="matching"):
+            wrong.retained_section_snapshot(p,mapping)

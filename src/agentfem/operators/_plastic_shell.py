@@ -112,6 +112,50 @@ class PlasticShellAssembly:
         return shell_face_position(self.state, self._reference_director, signed_offset=signed_offset,
                                    reference_position=self._reference_position)
 
+    def retained_section_snapshot(self, parent, cell_map):
+        """Stage accepted layer data for a same-chart, same-rule native submesh.
+
+        Does not change either shell. Translations and rotations must be
+        transferred separately before the child can start a new increment.
+        """
+        from dolfinx import fem
+        from ..constitutive._submesh_points import retained_point_indices
+        from ..constitutive.quadrature import _material_record
+
+        source, target = parent.section, self.section
+        old, new = source.domain, target.domain
+        compatible = (
+            cell_map.dim == new.topology.dim == old.topology.dim
+            and cell_map.topology._cpp_object == old.topology._cpp_object
+            and cell_map.sub_topology._cpp_object == new.topology._cpp_object
+            and parent._chart_signature == self._chart_signature
+            and source.transaction.metadata == target.transaction.metadata
+            and _material_record(source.material) == _material_record(target.material)
+            and source.degree == target.degree and source.scheme == target.scheme
+            and np.array_equal(source.reference_field.points,target.reference_field.points)
+            and np.array_equal(source.reference_field.weights,target.reference_field.weights))
+        if not all(new.comm.allgather(compatible)):
+            raise ValueError("Retained shell requires matching topology map, physical chart, material and section rule.")
+
+        def coordinates(section):
+            domain = section.domain
+            layout = domain.topology.index_map(domain.topology.dim)
+            rows = np.arange(layout.size_local+layout.num_ghosts,dtype=np.int32)
+            expr = fem.Expression(ufl.SpatialCoordinate(domain),section.reference_field.points)
+            return rows,expr.eval(domain,rows)
+
+        _, src = coordinates(source)
+        rows, dst = coordinates(target)
+        error = None
+        try:
+            gather = retained_point_indices(cell_map.sub_topology_to_topology(rows,False),src,dst)
+        except ValueError as exc:
+            error = str(exc)
+        errors = new.comm.allgather(error)
+        if any(errors):
+            raise ValueError(next(e for e in errors if e))
+        return {name: values[gather] for name,values in source.snapshot().items()}
+
     def _equilibrium_forms(self, external_work):
         # External virtual work need not be a dead load: e.g. a traction
         # acting at a rotating offset has a geometric load tangent.
