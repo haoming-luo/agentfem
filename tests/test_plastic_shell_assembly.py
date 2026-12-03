@@ -49,7 +49,7 @@ def test_two_face_plane_open_close_cycle():
         reactions.append(fem.form(ufl.derivative(potential, q, probe)))
     for shift, expected in ((0., (0., 0.)), (.02, (0., 10.)),
                             (0., (0., 0.)), (-.02, (-10., 0.)), (0., (0., 0.))):
-        q.sub(0).interpolate(lambda x: np.broadcast_to([[0.], [0.], [shift]], x.shape))
+        q.sub(0).interpolate(lambda x, shift=shift: np.broadcast_to([[0.], [0.], [shift]], x.shape))
         q.x.scatter_forward()
         values = [domain.comm.allreduce(fem.assemble_scalar(r), op=MPI.SUM) for r in reactions]
         np.testing.assert_allclose(values, expected, atol=1e-11)

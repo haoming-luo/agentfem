@@ -188,6 +188,12 @@ the 2% residual-rotation gate. Do not select five layers merely because the
 elastic recovery angle agrees with beam theory. Reproduce and extend with
 `mpiexec -n 4 python tools/verify_shell_thickness.py`.
 
+At 19 and 31 points the residual rotations were 0.02368721 and 0.02364886 rad:
+the final change of 0.162% passes the same 2% gate on this mesh. Energy
+imbalance was below 0.118% across the entire sweep. See
+`evidence/contact/2026-12-03-shell-thickness-release.json` for the raw values
+and the retained MPI resource failure. No universal layer count is implied.
+
 Over all accepted increments, those three runs had maximum support-moment
 imbalance below 2.1e-11 of peak applied moment. Trapezoidal external work
 versus elastic storage, hardening, plastic dissipation and shear/drilling
@@ -219,3 +225,15 @@ face. It does not implement contact search, switching or thickness evolution.
 General plastic curved shells still need oriented reference frames and a
 consistent reference metric through the thickness; removing the XY geometry
 check is not a valid extension.
+
+For that extension, write the reference and trial layer positions as
+`X(z) = X0 + z D` and `x(z) = x0 + z d`. The reference tangents are
+`X0,α + z D,α`; both the layer deformation gradient and its integration
+weight must use these tangents. Even if the position is affine in z, the
+deformation gradient relative to this varying basis generally is not.
+The current affine-column section contract therefore cannot simply accept a
+curved mesh unchanged. Keep the material update, quadrature transaction,
+solver and result contract; isolate the geometric pullback and its variation.
+First require zero stress at rest, rigid-motion invariance, recovery of the
+flat limit and the released curved profile above. Separately qualify a plastic
+residual contour and the physical face contact work before enabling forming.
