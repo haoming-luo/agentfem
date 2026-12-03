@@ -86,8 +86,15 @@ a stronger unaccepted parent deformation, extracts the last accepted state,
 then prescribes 10% unloading. All child fields match the separately loaded
 child, in serial and at four ranks; changing the chart or layer count leaves
 the child untouched. This prescribed unload is not a free cut-ring solve.
-Next: test free equilibrium after removal of restraints, and separately
-verify the topology and boundary conditions of a radial slit.
+We then removed the imposed displacements, keeping only the opposite edge
+anchored at its accepted pose. At zero external load the new edge was free
+to move. Both the inherited patch and the independently loaded child solved
+for equilibrium: the state changed by more than 1e-4 in at least one DOF,
+and the final fields and histories matched at rtol/atol 1e-8 (displacement
+and rotation atol 1e-9). Serial and four-rank tests passed. This separates
+state-transfer errors from unloading errors but is not an independent
+constitutive validation or a radial slit. Next: verify slit topology and
+two distinct lips that initially occupy the same physical location.
 Do not relax ordinary checkpoint mesh identity to accomplish this.
 
 Local regression (fenicsx-env, checkout under test): 15 passed running

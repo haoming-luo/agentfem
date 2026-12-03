@@ -97,3 +97,23 @@ def test_curved_submesh_stages_only_accepted_history():
     unloaded = c.section.snapshot()
     for name,expected in independent.section.snapshot().items():
         np.testing.assert_allclose(unloaded[name],expected,rtol=1e-10,atol=1e-9)
+
+    # Remove all imposed deformation except a support at x=0. Keep that
+    # edge at its accepted position; the freshly cut edge at x=.5 is free.
+    left = mesh.locate_entities_boundary(child,1,lambda x:np.isclose(x[0],0.))
+    locked = fem.locate_dofs_topological(V,1,left)
+    v = ufl.TestFunction(V)
+    no_load = fem.Constant(child,0.)*ufl.split(v)[0][0]*ufl.dx
+    before = c.state.x.array.copy()
+    for run in (c,independent):
+        anchor = run.state.copy()
+        bc = fem.dirichletbc(anchor,locked)
+        run.solve_increment(no_load,[bc],time=3.,dt=1.,options={
+            "snes_rtol":1e-9,"snes_atol":1e-10,"snes_max_it":40,
+            "ksp_type":"preonly","pc_type":"lu","pc_factor_mat_solver_type":"mumps"})
+    change = np.max(np.abs(c.state.x.array-before),initial=0.)
+    assert child.comm.allreduce(change,op=MPI.MAX) > 1e-4
+    np.testing.assert_allclose(c.state.x.array,independent.state.x.array,rtol=1e-8,atol=1e-9)
+    after = c.section.snapshot()
+    for name,expected in independent.section.snapshot().items():
+        np.testing.assert_allclose(after[name],expected,rtol=1e-8,atol=1e-8)
