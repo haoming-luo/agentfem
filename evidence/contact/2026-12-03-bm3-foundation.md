@@ -192,3 +192,12 @@ work agree with the analytic value at all nine positions (absolute tolerance
 1e-12); both return to zero after the closed path. Serial and four-rank
 runs passed. This tests frictionless work under prescribed motion, not tool
 contact search or thinning-dependent contact surfaces.
+
+**Partial contact and bending moment.** With a director tilted by 0.4 rad
+and a plane crossing the unit patch at its middle mesh line, only half
+of the patch presses against the plane. Integrating the linear penalty
+traction gives a force of -1/8 and a moment of
+`(-1/8) * signed_offset * cos(0.4)`. Swapping faces reverses the moment,
+not the force. Both face checks passed at absolute tolerance 1e-12 in
+serial and on four ranks. The contact boundary follows a mesh line in
+this check; it does not establish accuracy for a boundary cutting a cell.

@@ -167,6 +167,19 @@ def test_shell_face_offset_virtual_work(offset):
     reference = (.5 - 2. + offset*np.sin(beta))*offset*np.cos(beta)
     assert measured == pytest.approx(reference, rel=1e-10)
 
+    # Place the plane at the middle mesh line in the tilted configuration.
+    # Only x < 1/2 contributes; over the unit width, integrating (x-1/2)
+    # gives -1/8. This checks both active area and the signed moment arm.
+    gap = point[0] - (.5 + offset*np.sin(beta))
+    potential = .5 * ufl.min_value(gap, 0.)**2 * ufl.dx
+    dx_probe = fem.Function(W)
+    dx_probe.sub(0).interpolate(lambda x: np.broadcast_to([[1.], [0.], [0.]], x.shape))
+    dx_probe.x.scatter_forward()
+    for direction, expected in ((dx_probe, -.125), (probe, -.125*offset*np.cos(beta))):
+        form = fem.form(ufl.derivative(potential, q, direction))
+        force_or_moment = domain.comm.allreduce(fem.assemble_scalar(form), op=MPI.SUM)
+        assert force_or_moment == pytest.approx(expected, abs=1e-12)
+
 
 @pytest.mark.parametrize("side", [-1, 1])
 def test_physical_chart_face_and_load_tangent(side):
