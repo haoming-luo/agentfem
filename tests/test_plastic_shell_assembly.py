@@ -116,6 +116,37 @@ def test_accepted_thickness_after_stretch_and_large_rotation():
             t*(sx*sy)**(-nu/(1-nu)),rtol=1e-11)
 
 
+def test_plastic_thinning_against_equibiaxial_closed_form(record_property):
+    """Peak thickness and permanent set, independent of any cup data."""
+    domain,W,_,_ = roof(2,flat=True,comm=MPI.COMM_WORLD)
+    q = fem.Function(W)
+    E,nu,Y,H,t = 2000.,.3,20.,100.,.08
+    shell = FlatPlasticShellAssembly(q,FiniteStrainJ2Logarithmic(
+        young=E,poisson=nu,yield_stress=Y,hardening_modulus=H),thickness=t,layers=3)
+    # Equal biaxial tension: principal plastic log strains are (p/2,p/2,-p).
+    # e = (1-nu)*tau/E + p/2, tau = Y+H*p at peak; tau=0 after unload.
+    e = .04
+    p = (e-(1-nu)*Y/E)/(.5+(1-nu)*H/E)
+    assert p > 0.
+    peak = Y+H*p
+    observed = []
+    for i,(in_plane,stress) in enumerate(((e,peak),(.5*p,0.))):
+        q.sub(0).interpolate(lambda x:np.expm1(in_plane)*np.array([x[0],x[1],0*x[2]]))
+        q.x.scatter_forward()
+        shell.refresh(time=i+1.,dt=1.)
+        shell._accept_current(i+1.)
+        expected = t*np.exp(-p-2*nu*stress/E)
+        thickness = shell.section.accepted_normal_thickness()
+        np.testing.assert_allclose(thickness,expected,rtol=1e-10)
+        for layer in shell.section.layers:
+            np.testing.assert_allclose(layer.committed["equivalent_plastic_strain"].values,p,rtol=1e-10)
+        if stress == 0.:
+            np.testing.assert_allclose(shell.section.snapshot()["resultants"],0.,atol=1e-10)
+        observed.append(expected)
+    assert observed[0] < observed[1] < t
+    record_property("initial_peak_unloaded_reference_thickness",[t,*observed])
+
+
 @pytest.mark.parametrize("offset", [-.05, .05])
 def test_shell_face_offset_virtual_work(offset):
     """Tilted director at either physical face, against an active rigid plane."""

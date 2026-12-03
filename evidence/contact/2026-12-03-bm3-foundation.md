@@ -143,6 +143,16 @@ changed the accepted output. Serial and four-rank checks passed. This
 private material-point diagnostic does not change tool geometry or claim a
 validated experimental cup-wall thickness distribution.
 
+Permanent thinning check: under equal biaxial logarithmic strain, isotropic
+J2 plastic flow gives principal plastic strains (p/2,p/2,-p). Combining this
+with elastic plane stress and linear hardening gives a scalar closed-form
+reference. Initial, peak and stress-free thicknesses were 0.080000,
+0.07462637 and 0.07521453 in the same length unit. All three layers matched
+the reference plastic strain, the unloaded resultant vanished, and the
+accepted thickness agreed to rtol 1e-10 in serial and at four ranks.
+The stress-free in-plane strain was prescribed from the analytic solution;
+this tests material recovery, not unconstrained cup springback.
+
 Local regression (fenicsx-env, checkout under test): 15 passed running
 `tests/test_plastic_shell_assembly.py`, `tests/test_curved_shell_release.py`
 and `tests/test_linear_shell_foundation.py::test_scordelis_lo_roof`.
