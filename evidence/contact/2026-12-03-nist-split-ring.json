@@ -1,0 +1,21 @@
+{
+  "source": "Gnaeupel-Herold et al., Materials Science and Engineering A 399 (2005) 26-32, doi:10.1016/j.msea.2005.02.017",
+  "source_url": "https://www.nist.gov/system/files/documents/lightweighting/MSE-A-399-2005-26-32.pdf",
+  "pdf_sha256": "c352d044ab93f0640cdfdd8c1e28530841172c26ba18052413ce0eb38a50e54b",
+  "run": "python tools/verify_nist_split_ring.py --shell",
+  "units": "mm, MPa",
+  "input_provenance": "Approximate visual digitization of intact hoop stress only: Fig 8 mid-ring average, Fig 4a top/bottom at one azimuth. Depth measured inward from outer surface. Fig 11 width 8 mm. Section 2.1 punch radius 50 mm used as approximate inner radius. Middle wall assumed 2.8 mm from sampled depth; top/bottom 2.92/2.70 mm approximate Fig 3b. E=205000 MPa, nu=0.3 assumed, not measured on this cup.",
+  "holdout": "Table 1 measured openings. Neither openings, split-ring stresses, differences in stress nor the authors' calculated opening enter the prediction.",
+  "shell_model": "Existing elastic P2/CR curved shell; symmetric half-circumference and half-width. Released cut moment per unit width integrated from hoop profile, no net hoop end force on initially free intact ring. Width-averaged lip separation. Not a reconstruction of the J2 forming state.",
+  "middle_elements_per_half_arc": [32,64,128],
+  "middle_shell_mm": [8.4667110691,8.4699778345,8.4707310763],
+  "middle_reduced_ring_mm": 8.6909296525,
+  "middle_reduced_input_sensitivity_mm": [8.0687945628,9.2848081554],
+  "middle_measured_mm": 10.4,
+  "middle_measurement_band_half_width_mm": 0.2,
+  "middle_shell_minus_measured_mm": -1.9292689237,
+  "top_single_azimuth_prediction_and_measured_mm": [10.7930310093,12.9],
+  "bottom_single_azimuth_prediction_and_measured_mm": [4.5950864715,7.4],
+  "status": "outside reported experimental band; physical springback gate remains open",
+  "interpretation": "The reported measurement band is not a combined model/input uncertainty or an international acceptance standard. Top/bottom single-angle inputs are diagnostics. No modulus, thickness, profile extrapolation or contact setting was selected from the openings."
+}

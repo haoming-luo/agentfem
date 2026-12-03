@@ -11,6 +11,66 @@ from agentfem.operators._plastic_shell import FlatPlasticShellAssembly
 from test_linear_shell_foundation import roof
 
 
+def test_curved_reference_rigid_motion_and_plastic_tangent(tmp_path):
+    from scipy.spatial.transform import Rotation
+    domain, W, _, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
+    x = ufl.SpatialCoordinate(domain)
+    def surface(s):
+        return (1.4*s[0]+.2*s[1], .8*s[1], .3*s[0]**2-.2*s[1]**2+.15*s[0]*s[1])
+    q, probe = fem.Function(W), fem.Function(W)
+    law = FiniteStrainJ2Logarithmic(young=2000., poisson=.3, yield_stress=10.,
+                                   hardening_modulus=100.)
+    shell = FlatPlasticShellAssembly(q, law, thickness=.12, layers=5,
+                                     reference_surface=ufl.as_vector(surface(x)))
+    probe.sub(0).interpolate(lambda s: np.array([s[0]**2, .7*s[0]*s[1], -.2*s[1]]))
+    probe.x.scatter_forward()
+    residual = fem.form(ufl.action(shell.residual, probe))
+    tangent = fem.form(ufl.action(ufl.action(shell.jacobian, probe), probe))
+    aux = fem.form(shell.auxiliary_energy)
+    def integral(form):
+        return domain.comm.allreduce(fem.assemble_scalar(form), op=MPI.SUM)
+    for angle, shift in ((np.zeros(3),0.), (np.zeros(3),.7), (np.array([.8,-.42,.33]),.7)):
+        Q = Rotation.from_rotvec(angle).as_matrix()
+        q.sub(0).interpolate(lambda s, Q=Q, shift=shift: (Q-np.eye(3))@np.array(surface(s))+shift)
+        q.sub(1).interpolate(lambda s, angle=angle: np.broadcast_to(angle[:,None], s.shape))
+        q.x.scatter_forward()
+        shell.refresh(time=1., dt=1.)
+        assert abs(integral(residual)) < 1e-10
+        assert abs(integral(aux)) < 1e-18
+        for layer in shell.section.layers:
+            assert np.max(layer.trial["equivalent_plastic_strain"].values, initial=0.) < 1e-13
+        gradients = shell.section.transaction.trial["F"].values
+        assert np.max(np.abs(gradients.swapaxes(-1,-2) @ gradients-np.eye(3)), initial=0.) < 1e-12
+        assert np.max(np.abs(shell.section.transaction.trial["resultants"].values), initial=0.) < 1e-10
+    q.x.array[:] += .08*probe.x.array
+    base = q.x.array.copy()
+    def evaluate(h):
+        q.x.array[:] = base+h*probe.x.array
+        q.x.scatter_forward()
+        shell.refresh(time=1., dt=1.)
+        return integral(residual)
+    evaluate(0.)
+    plastic = max(np.max(layer.trial["equivalent_plastic_strain"].values, initial=0.)
+                  for layer in shell.section.layers)
+    assert domain.comm.allreduce(plastic, op=MPI.MAX) > 1e-4
+    assembled = integral(tangent)
+    assert abs(assembled) > 1.
+    centered = (evaluate(1e-6)-evaluate(-1e-6))/2e-6
+    assert centered == pytest.approx(assembled, rel=2e-5)
+    with pytest.raises(ValueError, match="reference geometry identity"):
+        shell.save(tmp_path/"unverified.json", path_identity="curved")
+
+
+def test_curved_chart_rejects_layer_fold():
+    domain, W, _, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
+    x = ufl.SpatialCoordinate(domain)
+    X = ufl.as_vector((x[0], ufl.cos(x[1]), ufl.sin(x[1])))
+    law = FiniteStrainJ2Logarithmic(young=2000., poisson=.3, yield_stress=10.,
+                                   hardening_modulus=100.)
+    with pytest.raises(ValueError, match="folds"):
+        FlatPlasticShellAssembly(fem.Function(W),law,thickness=2.2,layers=3,reference_surface=X)
+
+
 @pytest.mark.parametrize("offset", [-.05, .05])
 def test_shell_face_offset_virtual_work(offset):
     """Tilted director at either physical face, against an active rigid plane."""

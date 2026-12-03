@@ -66,7 +66,8 @@ class SurfaceSectionQuadrature:
                 "gradient_convention": "orthonormal_reference_tangent_columns",
             }})
 
-    def update(self, gradients, *, time, dt, parameters=(), relative_tolerance=1e-13):
+    def update(self, gradients, *, time, dt, parameters=(), relative_tolerance=1e-13,
+               reference_maps=None):
         """Evaluate every layer before publishing any trial coefficient.
 
         A local material failure is coordinated before quadrature assignment,
@@ -80,13 +81,16 @@ class SurfaceSectionQuadrature:
             gradients = np.asarray(gradients, dtype=float)
             if gradients.shape != (count, layer_count, 3, 3):
                 raise ValueError("Section gradients must match visible points and thickness layers.")
+            if reference_maps is not None and np.shape(reference_maps) != (count, layer_count, 2, 2):
+                raise ValueError("Section reference maps must match visible points and layers.")
             for p in range(count):
                 requests = [MaterialPointInput(old_F[p, i], gradients[p, i], time, dt,
                     np.asarray(parameters), old_states[i][p], state_schema=self.material.state_schema)
                     for i in range(layer_count)]
                 responses.append(integrate_surface_section(self.material, requests,
                     thickness=self.thickness, offset=self.offset,
-                    relative_tolerance=relative_tolerance))
+                    relative_tolerance=relative_tolerance,
+                    reference_maps=None if reference_maps is None else reference_maps[p]))
         except Exception as exc:
             problem = f"{type(exc).__name__}: {exc}"
         failures = self.domain.comm.allgather(problem)

@@ -237,3 +237,30 @@ solver and result contract; isolate the geometric pullback and its variation.
 First require zero stress at rest, rigid-motion invariance, recovery of the
 flat limit and the released curved profile above. Separately qualify a plastic
 residual contour and the physical face contact work before enabling forming.
+
+### Smooth initial chart and split-ring comparison
+
+The private plastic assembly now accepts a fixed smooth three-component
+placement over an oriented XY parameter mesh. Each layer pulls back its
+tangent columns with its own reference Jacobian; its determinant weights
+the virtual work and its inverse also transforms the material tangent.
+An unequal-scale, skew, doubly curved patch checks rest, translation and a
+finite oblique rigid rotation (layer metric error <1e-12, generalized stress
+<1e-10 in test units). A separate plastically strained state checks the
+assembled directional derivative to 2e-5 relative. Folded thickness is
+rejected. This is one regular chart, not automatic CAD/atlas generation.
+Curved restart is disabled until the physical chart identity can be verified.
+
+The [NIST paper](https://www.nist.gov/system/files/documents/lightweighting/MSE-A-399-2005-26-32.pdf)
+provides intact-ring stress profiles as well as independent openings. Using
+only the intact middle-ring average as load input, an elastic release with
+the existing curved-shell operator gives 8.471 mm on the finest mesh versus
+10.4(2) mm measured. This is a failed physical check despite mesh convergence.
+The analytic ring reduction gives 8.691 mm. Neither is a complete
+plastic forming simulation. Verify before-cut geometry, hoop stress
+integration near both skins, axial stress/width effects and the definition
+of the measured cut opening before attributing the discrepancy to a material
+law. Do not calibrate these quantities to the held-out openings.
+Inputs, mesh results and assumptions are in
+`evidence/contact/2026-12-03-nist-split-ring.json`. No new forming/contact
+combination is admitted by these tests.
