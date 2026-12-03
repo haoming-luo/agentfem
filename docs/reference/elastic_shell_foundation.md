@@ -1,6 +1,6 @@
-# Elastic shell discriminator
+# Elastic shell foundation
 
-The private P2/CR candidate in `operators._linear_shell` adds membrane,
+The experimental `operators.linear_shell_operator` adds membrane,
 bending and transverse shear on affine triangular surfaces in 3D. It reuses
 UFL assembly and PETSc rather than adding another solver. Its unknowns are
 global displacement and infinitesimal axial rotation. The section is uniform,
@@ -66,12 +66,42 @@ python -m pytest tests/test_linear_shell_foundation.py -q \
   --junitxml=shell-tests.xml -o junit_family=legacy
 ```
 
+## Standard results and distributed workflow
+
+`examples/elastic_shell_roof.py` uses the existing Model → Step → Result
+workflow. `U` is a three-component displacement, `UR` is the axial rotation,
+and `SF`, `SM`, `SQ` are membrane, bending and transverse-shear resultants.
+The generalized mixed unknown is not exported as displacement. `SM` is
+conjugate to the curvature defined above; it is not a claim of identical
+local-axis sign conventions in other solvers. Section resultants are DG0
+projections in global Cartesian coordinates, with no interelement smoothing.
+
+CR rotations are nonconforming facet moments, not nodal vectors. The result
+retains their original space; visualization uses explicitly named `UR_CELL`
+cell averages through the common output writer. Declared force and length
+units determine resultant units; otherwise units remain unspecified.
+
+The distorted roof checks compare all owned displacement values, the free-edge
+response and work in serial, two and four processes. A last-rank rejection
+checks collective field rollback. Distributed XDMF is read through the common
+AgentFEM reader; the companion PVD is checked with PyVista. Direct VTK reading
+of the legacy multi-collection distributed XDMF failed in the local runtime;
+that reader failure is not hidden by claiming native-reader compatibility.
+
+```sh
+python examples/elastic_shell_roof.py --cells 16 --output shell-results
+mpiexec -n 4 python -m pytest tests/test_parallel_shell_workflow.py -q
+```
+
 ## Remaining product gates
 
-Complete named displacement/rotation/resultant output and ordinary model
-construction before public shell admission. Point-force injection in this
+Point-force injection in the pinched-cylinder
 benchmark is an explicit test-vector load; generic mixed-field point loading
 is not yet available through the linear Study route. Do not advertise it as
-an end-user example. Then verify shell MPI, finite rotations, plastic section
-integration, thickness/offset contact and forming independently. The existing
+an end-user example. Finite rotations, plastic section integration,
+thickness/offset contact and forming have separate gates. The existing
 solid-J2 admission continues to reject an embedded shell mesh.
+
+See [nonlinear shell development](plastic_shell_development.md) for local
+constitutive and finite-rotation candidates, their references and remaining
+global integration gates.

@@ -1,12 +1,24 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Private faceted elastic shell candidate; benchmark admission is separate."""
+"""Bounded experimental faceted elastic shell operator."""
 
 import numpy as np
 import ufl
 
 from .core import OperatorForm
+
+
+def _strains(argument, domain):
+    normal = ufl.CellNormal(domain)
+    tangent = ufl.Identity(3) - ufl.outer(normal, normal)
+    u, rotation = ufl.split(argument)
+    director_change = ufl.cross(rotation, normal)
+    membrane = ufl.sym(tangent * ufl.grad(u) * tangent)
+    curvature = ufl.sym(tangent * ufl.grad(director_change) * tangent)
+    shear = tangent * (ufl.grad(u).T * normal + director_change)
+    drilling = ufl.dot(rotation - .5*ufl.curl(u), normal)
+    return membrane, curvature, shear, drilling
 
 
 def linear_shell_operator(trial, test, *, young, poisson, thickness,
@@ -37,20 +49,8 @@ def linear_shell_operator(trial, test, *, young, poisson, thickness,
                 or children[1].family_name != "CR" or children[1].embedded_superdegree != 1
                 or any(child.reference_value_shape != (3,) for child in children)):
             raise ValueError("Shell needs mixed vector P2 / vector CR1 interpolation.")
-    normal = ufl.CellNormal(domain)
-    tangent = ufl.Identity(3) - ufl.outer(normal, normal)
-
-    def strains(argument):
-        u, rotation = ufl.split(argument)
-        director_change = ufl.cross(rotation, normal)
-        membrane = ufl.sym(tangent * ufl.grad(u) * tangent)
-        curvature = ufl.sym(tangent * ufl.grad(director_change) * tangent)
-        shear = tangent * (ufl.grad(u).T * normal + director_change)
-        drilling = ufl.dot(rotation - .5*ufl.curl(u), normal)
-        return membrane, curvature, shear, drilling
-
-    e, b, g, d = strains(trial)
-    ev, bv, gv, dv = strains(test)
+    e, b, g, d = _strains(trial, domain)
+    ev, bv, gv, dv = _strains(test, domain)
 
     def isotropic(a, v):
         return (1-nu)*ufl.inner(a, v) + nu*ufl.tr(a)*ufl.tr(v)

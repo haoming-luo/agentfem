@@ -24,8 +24,11 @@ inferred from a name.
 Shear uses one-point integration; axial, bending and torsion use degree-two
 quadrature. This is not a user-adjusted penalty. Higher order, discontinuous,
 curved, finite-rotation, plastic, contact and shell combinations are not
-admitted by this operator. A complete beginner beam provider, output component
-labels remain subsequent gates. The same operator/Step additionally passes
+admitted by this operator. The ordinary linear Model/Step now separates `U`
+and `UR`, and emits local section forces `SF` and moments `SM`, with explicit
+frame/component metadata. Rotations use radians; force/length units are
+derived only when declared. A complete beginner beam provider remains a
+subsequent usability gate. The same operator/Step additionally passes
 six rotated, graded-mesh force/moment channels on two and four ranks;
 support force/moment errors are below 1e-8, without counting ghost reactions
 twice. This is bounded static evidence, not a scalability claim.

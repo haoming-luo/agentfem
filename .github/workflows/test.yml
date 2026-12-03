@@ -493,6 +493,12 @@ jobs:
                 mpirun -n 2 python tests/portable_nonlinear_contact_driver.py write /tmp/agentfem-targeted-contact-reverse
                 python tests/portable_nonlinear_contact_driver.py read /tmp/agentfem-targeted-contact-reverse
                 ;;
+              mixed-shell-restart)
+                python tests/portable_shell_state_driver.py write /tmp/agentfem-targeted-shell
+                mpirun -n 2 python tests/portable_shell_state_driver.py read /tmp/agentfem-targeted-shell
+                mpirun -n 4 python tests/portable_shell_state_driver.py write /tmp/agentfem-targeted-shell-reverse
+                python tests/portable_shell_state_driver.py read /tmp/agentfem-targeted-shell-reverse
+                ;;
               mixed-finite-strain-j2-restart)
                 python tests/portable_mixed_finite_strain_j2_driver.py write /tmp/agentfem-targeted-mixed-j2
                 mpirun -n 2 python tests/portable_mixed_finite_strain_j2_driver.py read /tmp/agentfem-targeted-mixed-j2
@@ -614,6 +620,11 @@ jobs:
           python tests/portable_finite_strain_j2_driver.py read /tmp/agentfem-portable-finite-strain-j2
           python tests/portable_finite_strain_j2_driver.py write /tmp/agentfem-portable-finite-strain-j2-reverse
           mpirun -n 2 python tests/portable_finite_strain_j2_driver.py read /tmp/agentfem-portable-finite-strain-j2-reverse
+          mpirun -n 4 python tests/portable_shell_state_driver.py write /tmp/agentfem-portable-shell
+          python tests/portable_shell_state_driver.py read /tmp/agentfem-portable-shell
+          mpirun -n 2 python tests/portable_shell_state_driver.py read /tmp/agentfem-portable-shell
+          mpirun -n 2 python -m pytest tests/test_parallel_shell_workflow.py -q
+          mpirun -n 4 python -m pytest tests/test_parallel_shell_workflow.py -q
           mpirun -n 2 python tests/portable_mixed_finite_strain_j2_driver.py write /tmp/agentfem-portable-mixed-finite-strain-j2
           python tests/portable_mixed_finite_strain_j2_driver.py read /tmp/agentfem-portable-mixed-finite-strain-j2
           python tests/portable_mixed_finite_strain_j2_driver.py write /tmp/agentfem-portable-mixed-finite-strain-j2-reverse

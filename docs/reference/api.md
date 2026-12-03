@@ -1306,6 +1306,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `geometric_stiffness(target, stress, *, measure = ufl.dx, name = 'KG')` | Return KG with tension-positive stress (compression destabilizes). |
 | function | `timoshenko_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam') -> OperatorForm` | Build a straight P1/P1 beam's six-channel elastic stiffness. |
 | function | `reissner_mindlin_plate_operator(trial, test, *, bending_rigidity, shear_rigidity, poisson, name = 'K_plate') -> OperatorForm` | Return flat isotropic plate stiffness for scalar P2 and vector CR1. |
+| function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = 1.0, name = 'K_shell')` | Small-rotation P2/CR shell on affine triangles embedded in 3D. |
 | class | `LumpedMassOperator` | Diagonal mass operator owned by the mathematical operator layer. |
 | class | `NonlinearOperatorContribution` | Additive nonlinear contribution consumed by a numerical Procedure. |
 | class | `OperatorForm` | Named scientific operator with a current backend expression. |

@@ -518,6 +518,7 @@ def test_declared_mpi_drivers_are_known_to_the_workflow():
         "cyclic-field-restart",
         "global-cyclic-restart",
         "mixed-finite-strain-j2-restart",
+        "mixed-shell-restart",
         "nonlinear-contact-restart",
         "viscoelastic-restart",
     }
@@ -556,7 +557,7 @@ def test_checkpoint_owner_selects_restart_and_portability_evidence():
     scope = classify_changes(["src/agentfem/checkpointing.py"])
 
     assert scope.level == "core"
-    assert scope.tests == ("tests/test_transient_restart.py",)
+    assert scope.tests == ("tests/test_finite_shell_candidate.py", "tests/test_transient_restart.py")
     assert scope.mpi_tests == ("tests/test_parallel_transient.py",)
 
 

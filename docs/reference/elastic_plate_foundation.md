@@ -67,6 +67,9 @@ every refinement error in JUnit. These tolerances were fixed before comparison.
 python -m pytest tests/test_reissner_mindlin_plate.py -q --junitxml=plate-tests.xml -o junit_family=legacy
 ```
 
-Next gates are a complete field/output workflow and curved-shell reference
+The standard Result now emits three-component `U=(0,0,w)`, section slopes
+`SLOPE`, bending resultants `SM` and transverse shear `SQ`. Slopes retain their
+CR space and visualize through explicitly named cell averages `SLOPE_CELL`.
+The curved-shell reference has its own [foundation](elastic_shell_foundation.md)
 with membrane locking and normal/rotation treatment. Passing a flat test
 does not justify silently reusing this operator on an embedded curved mesh.

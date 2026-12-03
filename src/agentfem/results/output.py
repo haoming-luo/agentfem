@@ -1214,6 +1214,10 @@ def _is_discontinuous(function) -> bool:
 
     element = function.function_space.element
     basix_element = getattr(element, "basix_element", None)
+    # CR traces agree only in facet moments, not at shared vertices. Treat
+    # them as broken fields for visualization rather than inventing nodal data.
+    if str(getattr(getattr(basix_element, "family", None), "name", "")) == "CR":
+        return True
     discontinuous = getattr(basix_element, "discontinuous", None)
     if discontinuous is not None:
         return bool(discontinuous)

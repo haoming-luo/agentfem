@@ -12,7 +12,8 @@ from agentfem import mesh
 from agentfem.operators._linear_shell import linear_shell_operator
 
 
-def roof(n, *, drill=1., distorted=False, flat=False, rotated=False, pinched=False):
+def roof(n, *, drill=1., distorted=False, flat=False, rotated=False, pinched=False,
+         comm=MPI.COMM_SELF):
     a, b = np.meshgrid(np.linspace(0, 1, n+1), np.linspace(0, 1, n+1), indexing="ij")
     if distorted:
         a = a + .1*np.sin(np.pi*a)*np.sin(2*np.pi*b)
@@ -29,9 +30,12 @@ def roof(n, *, drill=1., distorted=False, flat=False, rotated=False, pinched=Fal
         for j in range(n):
             p = i*(n+1)+j
             cells.extend(((p, p+n+1, p+1), (p+1, p+n+1, p+n+2)))
-    domain = mesh.from_arrays(cells=np.asarray(cells), coordinates=xyz,
+    cells = np.asarray(cells)
+    if comm.rank != 0:
+        cells, xyz = np.empty((0, 3), dtype=np.int64), np.empty((0, 3))
+    domain = mesh.from_arrays(cells=cells, coordinates=xyz,
         coordinate_element=ufl.Mesh(element("Lagrange", "triangle", 1, shape=(3,))),
-        comm=MPI.COMM_SELF)
+        comm=comm)
     W = fem.functionspace(domain, mixed_element([
         element("P", "triangle", 2, shape=(3,)), element("CR", "triangle", 1, shape=(3,))]))
     u, v = ufl.TrialFunction(W), ufl.TestFunction(W)

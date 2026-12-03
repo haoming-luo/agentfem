@@ -100,22 +100,26 @@ M3 first foundation (2026-12-02): the straight elastic Timoshenko operator
 reuses the existing linear Step/Result, with six-channel analytical compliance,
 patch, rigid-mode, graded-mesh and locking tests. See
 [beam evidence and remaining gates](reference/elastic_beam_foundation.md).
-This does not close M3: a complete beam workflow and anti-locking curved-shell
-verification remain outstanding. The reviewed M1/M2 batch is PR #208 on #207;
+The reviewed M1/M2 batch is PR #208 on #207;
 subsequent beam work is isolated so that it does not restart the frozen batch's CI.
 The [flat P2/CR plate discriminator](reference/elastic_plate_foundation.md)
 also passes thin-limit, exact finite-thickness sinusoidal, distorted-grid and
 rigid/curvature tests. It is not yet the curved-shell gate; no membrane or
 plastic shell composition is enabled by those flat-plate tests.
 
-The subsequent [private curved-shell discriminator](reference/elastic_shell_foundation.md)
+The subsequent [elastic curved-shell foundation](reference/elastic_shell_foundation.md)
 passes Scordelis–Lo and pinched-cylinder refinement on regular/distorted grids,
 six rigid-mode checks, flat thin-limit rotation checks and drilling sensitivity.
 Installed beam/plate and source-shell records are in
 `evidence/contact/2026-12-02-thin-structures.json`. This advances M3's numerical
-foundation; ordinary named-field/output workflow remains open, and M4/M5 are
-not complete. Do not describe these small-rotation elastic tests as plastic
-forming acceptance.
+foundation. On 2026-12-03, beam/plate/shell named displacement, rotation and
+section-resultant output, ordinary Model/Step usage, and shell serial/2/4-rank
+full-field/output/rollback checks passed source and isolated installed acceptance.
+M4 has a verified local plastic section (including unloading), objective
+elastic rotation, a nonlinear end-moment strip, and mixed-space checkpoint
+continuation. The plastic section and finite-rotation global workflow are not
+yet coupled. M4/M5 remain open; see
+[nonlinear shell gates](reference/plastic_shell_development.md).
 
 #### Development and acceptance source register
 
