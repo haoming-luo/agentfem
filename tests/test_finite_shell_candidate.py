@@ -16,6 +16,35 @@ def energy(state):
     return elastic_shell_energy(state, young=100., poisson=.3, thickness=.1)
 
 
+def test_section_bridge_includes_geometric_tangent():
+    from agentfem.operators._finite_shell import rotation_matrix, section_internal_forms
+    _, W, test, _ = roof(2, flat=True, distorted=True)
+    state = fem.Function(W)
+    state.sub(0).interpolate(lambda x: np.array([.01*x[0], .02*x[1], .03*x[0]*x[1]]))
+    state.sub(1).interpolate(lambda x: np.array([.2*x[1], -.3*x[0], .1*x[0]]))
+    u, theta = ufl.split(state)
+    director = rotation_matrix(theta)*ufl.as_vector((0., 0., 1.))
+    F = ufl.Identity(3)+ufl.grad(u)
+    gradient = ufl.as_vector([F[i, j] for i in range(3) for j in range(2)]
+        + [ufl.grad(director)[i, j] for i in range(3) for j in range(2)])
+    zero = ufl.as_vector((1., 0., 0., 1., 0., 0., 0., 0., 0., 0., 0., 0.))
+    C = ufl.as_matrix(np.diag(np.arange(1., 13.)))
+    resultant = C*(gradient-zero)
+    measure = ufl.Measure("dx", domain=W.mesh, metadata={"quadrature_degree": 4})
+    residual, tangent = section_internal_forms(state, gradient, resultant, C, measure)
+    potential = .5*ufl.inner(gradient-zero, C*(gradient-zero))*measure
+    exact_residual = ufl.derivative(potential, state, test)
+    exact_tangent = ufl.derivative(exact_residual, state, ufl.TrialFunction(W))
+    r = assemble_vector(fem.form(residual-exact_residual))
+    assert r.norm() < 1e-12
+    r.destroy()
+    A = assemble_matrix(fem.form(tangent)); A.assemble()
+    B = assemble_matrix(fem.form(exact_tangent)); B.assemble()
+    A.axpy(-1., B)
+    assert A.norm()/B.norm() < 1e-12
+    A.destroy(); B.destroy()
+
+
 @pytest.mark.parametrize("angle", [0., 1e-9, .8, 1.7, 3.])
 def test_arbitrary_rigid_rotation_zero_energy_and_force(angle):
     _, W, v, _ = roof(2, distorted=True)

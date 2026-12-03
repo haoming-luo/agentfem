@@ -96,6 +96,15 @@ curvature 0.04), with unchanged plastic states and residuals below 1e-8.
 
 ## Global acceptance still required
 
+The private `section_internal_forms` bridge assembles
+`R = integral(r · delta(g))` and
+`K = integral(delta(g) · A · Delta(g) + r · Delta(delta(g)))`.
+The second term is the geometric tangent from nonlinear director kinematics;
+it must not be omitted when using the condensed material tangent. A synthetic
+quadratic section potential on a distorted P2/CR surface independently checks
+both assembled forms against full automatic differentiation (relative matrix
+error <1e-12). This validates the chain rule, not a coupled plastic-shell solve.
+
 1. Match stress/strain configurations and work-conjugate resultants; do not
    attach a small-strain Cauchy update directly to Green strain by renaming it.
 2. Integrate material points and director state into the existing accepted /
@@ -114,6 +123,10 @@ curvature 0.04), with unchanged plastic states and residuals below 1e-8.
   check, not a claim that the current shell is their finite-strain formulation.
 - [Sandia LAMÉ plane-stress plasticity](https://www.sandia.gov/files/sierra/SM_LAME_5_24/main/models/plane_stress_rate_plasticity.html):
   transverse stress constraints and nonlinear local solution.
+- [Sandia modular plane-stress plasticity](https://www.sandia.gov/files/sierra/SM_LAME_5_30/main/models/modular_plane_stress_plasticity.html):
+  a reusable constrained material update with separate hardening choices.
+  Its objective-rate formulation is not identified with this finite-strain
+  logarithmic J2 implementation; each uses its own stress/tangent convention.
 - [COMET rotation parametrization](https://bleyerj.github.io/comet-fenicsx/tours/beams/finite_rotation_nonlinear_beam/rotation_parametrization_description.html):
   rotation-vector exponential map and zero-angle behavior. Beam examples do
   not validate shell plasticity; the tests above are independent discriminators.

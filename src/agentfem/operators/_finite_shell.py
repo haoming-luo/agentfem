@@ -25,6 +25,30 @@ def rotation_matrix(vector):
     return ufl.Identity(3) + a*skew + b*skew*skew
 
 
+def section_internal_forms(state, generalized_gradient, resultant, tangent, measure):
+    """Private work-conjugate membrane/bending assembly bridge.
+
+    The 12-vector is row-major (F_mid[:, :2], grad_director[:, :2]).
+    Resultant and tangent are evaluated from fixed accepted layer histories
+    before assembly. The owning procedure supplies quadrature coefficients,
+    local reference frames, shear/drilling terms and trial-state transitions.
+    This helper supplies both constitutive and geometric linearization; it
+    does not introduce a solver or a public plastic-shell capability.
+    """
+    if (generalized_gradient.ufl_shape != (12,) or resultant.ufl_shape != (12,)
+            or tangent.ufl_shape != (12, 12)):
+        raise ValueError("Surface assembly requires 12 work-conjugate components and a 12x12 tangent.")
+    test = ufl.TestFunction(state.function_space)
+    trial = ufl.TrialFunction(state.function_space)
+    variation = ufl.derivative(generalized_gradient, state, test)
+    increment = ufl.derivative(generalized_gradient, state, trial)
+    geometric = ufl.derivative(variation, state, trial)
+    residual = ufl.inner(resultant, variation)*measure
+    jacobian = (ufl.inner(variation, tangent*increment)
+                + ufl.inner(resultant, geometric))*measure
+    return residual, jacobian
+
+
 def elastic_shell_energy(state, *, young, poisson, thickness,
                          shear_correction=5/6, drilling_scale=1.):
     """Objective surface energy on an initially faceted midsurface.
