@@ -532,9 +532,11 @@ _CORE_SOURCE_TEST_MAP = {
     "src/agentfem/operators/_linear_shell.py": (
         "tests/test_thin_structure_results.py",
         "tests/test_linear_shell_foundation.py",
+        "tests/test_curved_shell_release.py",
         "tests/test_finite_shell_candidate.py",
     ),
-    "src/agentfem/operators/_finite_shell.py": ("tests/test_finite_shell_candidate.py",),
+    "src/agentfem/operators/_finite_shell.py": ("tests/test_finite_shell_candidate.py",
+                                               "tests/test_plastic_shell_assembly.py"),
     "src/agentfem/operators/_plastic_shell.py": ("tests/test_plastic_shell_assembly.py",),
     "src/agentfem/problems.py": (
         "tests/test_common_workflows.py",

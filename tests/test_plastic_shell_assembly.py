@@ -11,6 +11,50 @@ from agentfem.operators._plastic_shell import FlatPlasticShellAssembly
 from test_linear_shell_foundation import roof
 
 
+@pytest.mark.parametrize("offset", [-.05, .05])
+def test_shell_face_offset_virtual_work(offset):
+    """Tilted director at either physical face, against an active rigid plane."""
+    from agentfem.operators._finite_shell import shell_face_position
+
+    domain, W, _, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
+    q, probe = fem.Function(W), fem.Function(W)
+    beta = .4
+    q.sub(1).interpolate(lambda x: np.broadcast_to([[0.], [beta], [0.]], x.shape))
+    probe.sub(1).interpolate(lambda x: np.broadcast_to([[0.], [1.], [0.]], x.shape))
+    q.x.scatter_forward()
+    probe.x.scatter_forward()
+    point = shell_face_position(q, ufl.as_vector((0., 0., 1.)), signed_offset=offset)
+    gap = point[0] - 2.
+    potential = .5 * ufl.min_value(gap, 0.)**2 * ufl.dx
+    torque = fem.form(ufl.derivative(potential, q, probe))
+    measured = domain.comm.allreduce(fem.assemble_scalar(torque), op=MPI.SUM)
+    reference = (.5 - 2. + offset*np.sin(beta))*offset*np.cos(beta)
+    assert measured == pytest.approx(reference, rel=1e-10)
+
+
+def test_two_face_plane_open_close_cycle():
+    """Two rigid parallel planes: no force in clearance, only the closer face loads."""
+    from agentfem.operators._finite_shell import shell_face_position
+
+    domain, W, _, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
+    q, probe = fem.Function(W), fem.Function(W)
+    axis = ufl.as_vector((0., 0., 1.))
+    probe.sub(0).interpolate(lambda x: np.broadcast_to([[0.], [0.], [1.]], x.shape))
+    probe.x.scatter_forward()
+    reactions = []
+    for side in (-1, 1):
+        face = shell_face_position(q, axis, signed_offset=side*.05)
+        gap = .06-side*face[2]
+        potential = .5*1000*ufl.min_value(gap, 0.)**2*ufl.dx
+        reactions.append(fem.form(ufl.derivative(potential, q, probe)))
+    for shift, expected in ((0., (0., 0.)), (.02, (0., 10.)),
+                            (0., (0., 0.)), (-.02, (-10., 0.)), (0., (0., 0.))):
+        q.sub(0).interpolate(lambda x: np.broadcast_to([[0.], [0.], [shift]], x.shape))
+        q.x.scatter_forward()
+        values = [domain.comm.allreduce(fem.assemble_scalar(r), op=MPI.SUM) for r in reactions]
+        np.testing.assert_allclose(values, expected, atol=1e-11)
+
+
 def test_plastic_global_virtual_work_linearization():
     domain, W, _, _ = roof(3, flat=True, distorted=True, comm=MPI.COMM_WORLD)
     q, delta, probe = (fem.Function(W) for _ in range(3))

@@ -178,3 +178,44 @@ error <1e-12). This validates the chain rule, not a coupled plastic-shell solve.
 
 No external shell package is required. Scientific tests and their tolerances
 are separate from CI status. P92 fitting remains paused.
+
+## Loaded strip: checks that distinguish equilibrium from accuracy
+
+On the three-subdivision mesh, four MPI ranks, identical load path and
+material, the measured residual end rotations for 5, 7 and 11 Gauss points
+were 0.03052115, 0.01921298 and 0.02254103 rad. The 7-to-11 change fails
+the 2% residual-rotation gate. Do not select five layers merely because the
+elastic recovery angle agrees with beam theory. Reproduce and extend with
+`mpiexec -n 4 python tools/verify_shell_thickness.py`.
+
+Over all accepted increments, those three runs had maximum support-moment
+imbalance below 2.1e-11 of peak applied moment. Trapezoidal external work
+versus elastic storage, hardening, plastic dissipation and shear/drilling
+energy differed by at most 0.092% of half the peak moment times peak rotation
+(gate 1%). These are bending-strip checks, not forming-process validation.
+
+## Independent curved release and future experimental comparison
+
+`test_curved_shell_release.py` integrates the rotation of a circular strip's
+unit tangent along its arc, independently of the finite element mesh. For a
+small uniform change in curvature k and arc parameter b, the displacement is
+k R² (0, sin(b) − b cos(b), b sin(b) + cos(b) − 1). A clamp fixes the origin
+and orientation; no registration or fitted scale is used. The maximum
+Cartesian displacement error over all displacement nodes is 0.0831% of the
+analytic tip displacement on four ranks (gate 2%). This isolates the elastic
+shape change under a released moment, not an initially curved J2 loading history.
+
+For a separate physical reference, [Gnaeupel-Herold et al., MSEA 399
+(2005), Table 1](https://www.nist.gov/system/files/documents/lightweighting/MSE-A-399-2005-26-32.pdf)
+report measured top/middle/bottom AISI-1010 split-ring openings of
+12.9(2), 10.4(2), 7.4(2) mm. Hold out these openings. Use intact-ring stress
+profiles and the corresponding wall geometry for initialization, not the
+split-ring stresses. The authors' 11.8(4) mm prediction is not AgentFEM data.
+Openings constrain one dimension of shape, not the entire residual contour.
+
+The private face-position primitive uses the signed distance along the rotated
+director. Its virtual work recovers the analytic reaction torque on either
+face. It does not implement contact search, switching or thickness evolution.
+General plastic curved shells still need oriented reference frames and a
+consistent reference metric through the thickness; removing the XY geometry
+check is not a valid extension.

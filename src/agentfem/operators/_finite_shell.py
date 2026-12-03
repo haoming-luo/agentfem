@@ -25,6 +25,17 @@ def rotation_matrix(vector):
     return ufl.Identity(3) + a*skew + b*skew*skew
 
 
+def shell_face_position(state, director0, *, signed_offset):
+    """Current physical face position for a fixed director offset (no thinning).
+
+    Use +t/2 or -t/2 relative to an oriented reference midsurface. Taking
+    the variation of this position transfers both force and moment.
+    """
+    displacement, theta = ufl.split(state)
+    return (ufl.SpatialCoordinate(state.function_space.mesh) + displacement
+            + signed_offset * (rotation_matrix(theta) * director0))
+
+
 def section_internal_forms(state, generalized_gradient, resultant, tangent, measure):
     """Private work-conjugate membrane/bending assembly bridge.
 

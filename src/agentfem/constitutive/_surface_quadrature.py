@@ -29,8 +29,18 @@ class SurfaceSectionQuadrature:
         self.domain, self.material = domain, material
         self.thickness, self.offset = float(thickness), float(offset)
         self.degree, self.scheme = degree, "default"
-        self.layers = tuple(MaterialQuadratureState.create(domain, material.state_schema,
-            degree=degree) for _ in range(layers))
+        first = MaterialQuadratureState.create(domain, material.state_schema, degree=degree)
+
+        def independent_fields(fields):
+            # Same mesh and quadrature on every layer: new coefficients, not
+            # new distributed dofmaps (each dofmap owns MPI communicators).
+            return {key: QuadratureField(field.function.copy(), field.points,
+                                         field.weights, field.value_shape)
+                    for key, field in fields.items()}
+
+        self.layers = (first,) + tuple(MaterialQuadratureState(material.state_schema,
+            independent_fields(first.committed), independent_fields(first.trial),
+            degree, self.scheme) for _ in range(1, layers))
         self.reference_field = self.layers[0].reference_field
         self.measure = self.layers[0].measure
         count = self.reference_field.point_count

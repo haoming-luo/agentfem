@@ -9,6 +9,21 @@ from agentfem.constitutive.finite_strain_plasticity import FiniteStrainJ2Logarit
 from test_linear_shell_foundation import roof
 
 
+def test_refined_layers_share_layout_not_material_history():
+    _, W, _, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
+    law = FiniteStrainJ2Logarithmic(young=1000., poisson=.3,
+                                   yield_stress=15., hardening_modulus=200.)
+    # A live assembly and its fresh restart target can coexist.
+    runs = [SurfaceSectionQuadrature(W.mesh, law, thickness=.1, layers=31) for _ in range(2)]
+    for run in runs:
+        for name, source in run.layers[0].committed.items():
+            last = run.layers[-1].committed[name]
+            assert last.function.function_space is source.function.function_space
+            assert not np.shares_memory(source.function.x.array, last.function.x.array)
+            assert not np.shares_memory(last.function.x.array, run.layers[-1].trial[name].function.x.array)
+            np.testing.assert_array_equal(source.values, last.values)
+
+
 def test_section_collective_failure_and_checkpoint(tmp_path):
     comm = MPI.COMM_WORLD
     _, W, _, _ = roof(2, flat=True, comm=comm)
