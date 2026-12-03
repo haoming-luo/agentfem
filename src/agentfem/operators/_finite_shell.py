@@ -25,14 +25,16 @@ def rotation_matrix(vector):
     return ufl.Identity(3) + a*skew + b*skew*skew
 
 
-def shell_face_position(state, director0, *, signed_offset):
+def shell_face_position(state, director0, *, signed_offset, reference_position=None):
     """Current physical face position for a fixed director offset (no thinning).
 
     Use +t/2 or -t/2 relative to an oriented reference midsurface. Taking
     the variation of this position transfers both force and moment.
     """
     displacement, theta = ufl.split(state)
-    return (ufl.SpatialCoordinate(state.function_space.mesh) + displacement
+    X = (ufl.SpatialCoordinate(state.function_space.mesh)
+         if reference_position is None else reference_position)
+    return (X + displacement
             + signed_offset * (rotation_matrix(theta) * director0))
 
 

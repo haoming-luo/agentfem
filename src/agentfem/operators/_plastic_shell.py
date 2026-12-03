@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 from ..constitutive._surface_quadrature import SurfaceSectionQuadrature
-from ._finite_shell import rotation_matrix, section_internal_forms
+from ._finite_shell import rotation_matrix, section_internal_forms, shell_face_position
 from ._linear_shell import linear_shell_operator
 
 
@@ -31,6 +31,7 @@ class PlasticShellAssembly:
         self.accepted_time = 0.
         u, theta = ufl.split(state)
         self.reference_maps = None
+        self._chart_signature = None
         normal = ufl.as_vector((0., 0., 1.))
         R = rotation_matrix(theta)
         d = R*normal
@@ -45,6 +46,12 @@ class PlasticShellAssembly:
             from ufl.algorithms.analysis import extract_coefficients, extract_constants
             if X.ufl_shape != (3,) or extract_coefficients(X) or extract_constants(X):
                 raise ValueError("Expected a fixed three-component geometry expression of chart coordinates.")
+            from ufl.algorithms.signature import compute_expression_signature
+            if ufl.domain.extract_domains(X) != (domain.ufl_domain(),):
+                raise ValueError("Shell reference geometry must use the shell parameter domain.")
+            self._chart_signature = compute_expression_signature(X, {domain.ufl_domain(): 0})
+            if len(set(domain.comm.allgather(self._chart_signature))) != 1:
+                raise ValueError("Shell reference geometry differs between ranks.")
             def pair(a, b):
                 return ufl.as_matrix([[a[i], b[i]] for i in range(3)])
             a, b = X.dx(0), X.dx(1)
@@ -58,6 +65,10 @@ class PlasticShellAssembly:
             jm = axes.T*pair(a, b)
             js = axes.T*pair(normal.dx(0), normal.dx(1))
             geometry = ufl.as_vector([m[i,j] for m in (jm, js) for i in range(2) for j in range(2)])
+            # An affine chart's derivatives reduce to literals. Keep a domain
+            # after symbolic simplification so FFCx uses this coordinate element.
+            from dolfinx import fem
+            geometry = fem.Constant(domain, 1.)*geometry
             data = self.section.layers[0].compile_expression(geometry, value_shape=(8,)).evaluate().reshape(-1,2,2,2)
             A, K = data[:, 0], data[:, 1]
             valid = np.isfinite(data).all() and np.all(np.linalg.det(A) > 0)
@@ -73,6 +84,8 @@ class PlasticShellAssembly:
             mid = frame.T*pair((X+u).dx(0), (X+u).dx(1))
             slope = frame.T*pair(d.dx(0), d.dx(1))
             F = mid*ufl.inv(jm)
+        self._reference_position = reference_surface
+        self._reference_director = normal
         g = ufl.as_vector([a[i, j] for a in (mid, slope) for i in range(3) for j in range(2)])
         self.evaluate = self.section.layers[0].compile_expression(g, value_shape=(12,))
         fields = self.section.transaction.trial
@@ -93,6 +106,17 @@ class PlasticShellAssembly:
         extra = ufl.derivative(auxiliary, state, test)
         self.residual = residual+extra
         self.jacobian = jacobian+ufl.derivative(extra, state, du)
+
+    def face_position(self, *, signed_offset):
+        """Physical point on the same reference surface used for section integration."""
+        return shell_face_position(self.state, self._reference_director, signed_offset=signed_offset,
+                                   reference_position=self._reference_position)
+
+    def _equilibrium_forms(self, external_work):
+        # External virtual work need not be a dead load: e.g. a traction
+        # acting at a rotating offset has a geometric load tangent.
+        tangent = ufl.derivative(external_work, self.state, ufl.TrialFunction(self.state.function_space))
+        return self.residual-external_work, self.jacobian-tangent
 
     def refresh(self, *, time, dt):
         g = self.evaluate.evaluate().reshape(-1, 2, 3, 2)
@@ -117,8 +141,9 @@ class PlasticShellAssembly:
             raise ValueError("Increment must start at the accepted physical time.")
         old = state.x.array.copy()
         accepted_layers = self.section.snapshot()
-        problem = fp.NonlinearProblem(self.residual-external_work, state, bcs=bcs,
-            J=self.jacobian, petsc_options_prefix="afm_private_plastic_shell_",
+        residual_form, jacobian_form = self._equilibrium_forms(external_work)
+        problem = fp.NonlinearProblem(residual_form, state, bcs=bcs,
+            J=jacobian_form, petsc_options_prefix="afm_private_plastic_shell_",
             petsc_options=options)
         def refresh(x):
             x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
@@ -153,8 +178,6 @@ class PlasticShellAssembly:
             problem.solver.setJacobian(None)
 
     def save(self, path, *, path_identity):
-        if self.reference_maps is not None:
-            raise ValueError("Curved chart restart requires a verified reference geometry identity.")
         from .. import checkpointing as cp
         path = Path(path)
         comm = self.section.domain.comm
@@ -166,6 +189,8 @@ class PlasticShellAssembly:
             try:
                 record = dict(schema="private-flat-plastic-shell.v1", path_identity=path_identity,
                               time=self.accepted_time, bundle=bundle, section=cp.checkpoint_file_record(layer_path))
+                if self._chart_signature is not None:
+                    record.update(schema="private-chart-plastic-shell.v1", chart_signature=self._chart_signature)
                 cp.atomic_write_text(path, json.dumps(record, allow_nan=False))
             except Exception as exc:
                 error = str(exc)
@@ -174,8 +199,6 @@ class PlasticShellAssembly:
             raise RuntimeError(error)
 
     def load(self, path, *, path_identity):
-        if self.reference_maps is not None:
-            raise ValueError("Curved chart restart requires a verified reference geometry identity.")
         from .. import checkpointing as cp
         path = Path(path)
         comm = self.section.domain.comm
@@ -183,7 +206,9 @@ class PlasticShellAssembly:
         if comm.rank == 0:
             try:
                 record = json.loads(path.read_text())
-                if (record["schema"] != "private-flat-plastic-shell.v1"
+                schema = ("private-flat-plastic-shell.v1" if self._chart_signature is None
+                          else "private-chart-plastic-shell.v1")
+                if (record["schema"] != schema or record.get("chart_signature") != self._chart_signature
                         or record["path_identity"] != path_identity or not np.isfinite(record["time"])):
                     raise ValueError("Incompatible shell checkpoint identity or time.")
                 cp.validate_checkpoint_record(path.parent, record["section"])

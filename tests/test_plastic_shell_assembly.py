@@ -57,8 +57,30 @@ def test_curved_reference_rigid_motion_and_plastic_tangent(tmp_path):
     assert abs(assembled) > 1.
     centered = (evaluate(1e-6)-evaluate(-1e-6))/2e-6
     assert centered == pytest.approx(assembled, rel=2e-5)
-    with pytest.raises(ValueError, match="reference geometry identity"):
-        shell.save(tmp_path/"unverified.json", path_identity="curved")
+    evaluate(0.)
+    shell.section.commit()
+    shell.accepted_time = 1.
+    path = domain.comm.bcast(str(tmp_path/"chart.json") if domain.comm.rank == 0 else None)
+    shell.save(path, path_identity="curved")
+    # Same parameter mesh and material, translated physical surface. Its
+    # metric and curvature are identical but the location relative to tools is not.
+    other = FlatPlasticShellAssembly(fem.Function(W), law, thickness=.12, layers=5,
+        reference_surface=ufl.as_vector(surface(x))+ufl.as_vector((0.,0.,1.)))
+    with pytest.raises(ValueError, match="identity"):
+        other.load(path, path_identity="curved")
+    assert other.accepted_time == 0. and not np.any(other.state.x.array)
+    resumed = FlatPlasticShellAssembly(fem.Function(W), law, thickness=.12, layers=5,
+        reference_surface=ufl.as_vector(surface(x)))
+    resumed.load(path, path_identity="curved")
+    assert resumed.accepted_time == shell.accepted_time
+    np.testing.assert_array_equal(resumed.state.x.array, shell.state.x.array)
+    for run in (resumed,shell):
+        run.state.x.array[:] -= .01*probe.x.array
+        run.state.x.scatter_forward()
+        run.refresh(time=2.,dt=1.)
+    for key in shell.section.transaction.trial:
+        np.testing.assert_allclose(resumed.section.transaction.trial[key].values,
+            shell.section.transaction.trial[key].values,rtol=1e-11,atol=1e-12)
 
 
 def test_curved_chart_rejects_layer_fold():
@@ -92,6 +114,36 @@ def test_shell_face_offset_virtual_work(offset):
     assert measured == pytest.approx(reference, rel=1e-10)
 
 
+@pytest.mark.parametrize("side", [-1, 1])
+def test_physical_chart_face_and_load_tangent(side):
+    domain, W, v, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
+    x = ufl.SpatialCoordinate(domain)
+    X = ufl.as_vector((x[0], x[1], 3.+.75*x[0]))
+    q, probe = fem.Function(W), fem.Function(W)
+    shell = FlatPlasticShellAssembly(q, FiniteStrainJ2Logarithmic(
+        young=2000., poisson=.3, yield_stress=10., hardening_modulus=100.),
+        thickness=.1, layers=3, reference_surface=X)
+    a, offset = .4, side*.05
+    q.sub(1).interpolate(lambda s: np.broadcast_to([[0.], [a], [0.]], s.shape))
+    probe.sub(1).interpolate(lambda s: np.broadcast_to([[0.], [1.], [0.]], s.shape))
+    q.x.scatter_forward()
+    probe.x.scatter_forward()
+    face = shell.face_position(signed_offset=offset)
+    def integral(form):
+        return domain.comm.allreduce(fem.assemble_scalar(fem.form(form)), op=MPI.SUM)
+    # Initial unit normal = (-.6, 0, .8); chart has area factor 1.25.
+    nz = .6*np.sin(a)+.8*np.cos(a)
+    dnz = .6*np.cos(a)-.8*np.sin(a)
+    potential = 1.25*face[2]*ufl.dx
+    assert integral(potential) == pytest.approx(1.25*(3.375+offset*nz))
+    load = ufl.derivative(potential,q,v)
+    assert integral(ufl.action(load,probe)) == pytest.approx(1.25*offset*dnz)
+    _, J = shell._equilibrium_forms(load)
+    # Difference isolates the external term from the material response.
+    assert integral(ufl.action(ufl.action(J-shell.jacobian,probe),probe)) == pytest.approx(
+        1.25*offset*nz)
+
+
 def test_two_face_plane_open_close_cycle():
     """Two rigid parallel planes: no force in clearance, only the closer face loads."""
     from agentfem.operators._finite_shell import shell_face_position
@@ -113,6 +165,28 @@ def test_two_face_plane_open_close_cycle():
         q.x.scatter_forward()
         values = [domain.comm.allreduce(fem.assemble_scalar(r), op=MPI.SUM) for r in reactions]
         np.testing.assert_allclose(values, expected, atol=1e-11)
+
+
+def test_free_shell_on_normal_spring():
+    """A free translation is supported solely by the external load tangent."""
+    comm = MPI.COMM_WORLD
+    domain, W, v, _ = roof(2, flat=True, comm=comm)
+    q = fem.Function(W)
+    shell = FlatPlasticShellAssembly(q, FiniteStrainJ2Logarithmic(
+        young=2000., poisson=.3, yield_stress=10., hardening_modulus=100.),
+        thickness=.1, layers=3)
+    locked = [np.asarray(W.sub(part).sub(axis).collapse()[1]).ravel()
+              for part,axis in ((0,0),(0,1),(1,0),(1,1),(1,2))]
+    bc = fem.dirichletbc(fem.Function(W), np.unique(np.concatenate(locked)).astype(np.int32))
+    dz = shell.face_position(signed_offset=.05)[2]-.05
+    # Pressure 2 and support stiffness 100 give uniform lift 0.02.
+    work = (2.-100.*dz)*ufl.split(v)[0][2]*ufl.dx
+    shell.solve_increment(work,[bc],time=1.,dt=1.,options={
+        "snes_rtol":1e-10,"snes_atol":1e-11,"snes_max_it":8,
+        "ksp_type":"preonly","pc_type":"lu","pc_factor_mat_solver_type":"mumps"})
+    displacement = q.sub(0).collapse().x.array.reshape(-1,3)
+    np.testing.assert_allclose(displacement[:,2],.02,rtol=1e-8,atol=1e-11)
+    assert shell.accepted_time == 1.
 
 
 def test_plastic_global_virtual_work_linearization():

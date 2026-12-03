@@ -249,7 +249,18 @@ finite oblique rigid rotation (layer metric error <1e-12, generalized stress
 <1e-10 in test units). A separate plastically strained state checks the
 assembled directional derivative to 2e-5 relative. Folded thickness is
 rejected. This is one regular chart, not automatic CAD/atlas generation.
-Curved restart is disabled until the physical chart identity can be verified.
+Restart checks the fixed chart expression as well as the parameter mesh,
+material, section and load path. A 2-rank plastic checkpoint was continued
+on 4 ranks and on 1 rank; translating the chart invalidates it. This restores
+the same sheet. It does not transfer histories onto a newly cut mesh.
+
+For verification loads at either shell face, the physical position now uses
+that same chart, and the Newton matrix includes the derivative of the
+external virtual work. Tests compare both signs of the offset against an
+inclined sheet's exact torque and solve a free sheet on a normal spring.
+The [NUMISHEET BM3 specification](https://doi.org/10.1088/1742-6596/734/2/022003)
+supplies a separate experimental target; input and test records are in
+`evidence/contact/2026-12-03-bm3-foundation.md`.
 
 The [NIST paper](https://www.nist.gov/system/files/documents/lightweighting/MSE-A-399-2005-26-32.pdf)
 provides intact-ring stress profiles as well as independent openings. Using

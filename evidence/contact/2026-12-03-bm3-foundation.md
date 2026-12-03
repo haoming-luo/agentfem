@@ -1,0 +1,71 @@
+# NUMISHEET BM3: room-temperature path and software gates
+
+**Status: input audit and isolated mechanics verification, not a cup prediction.**
+The [organizers' specification](https://doi.org/10.1088/1742-6596/734/2/022003)
+is the process reference, not an AgentFEM acceptance certificate.
+
+| Item | Evidence / decision |
+| --- | --- |
+| Blank | AA5086-H111, 60 mm disk, nominal 0.8 mm sheet; use room-temperature branch only. Not the NIST AISI 1010 specimen. |
+| Process | Tool geometry in Fig. 2; nominal holder force 5 kN is not the measured force history. Punch speed 5 mm/s; recommended friction coefficient 0.09 is not a measured material constant (Table 4). |
+| Material and process inputs | The organizers identify AA5086-H111.xlsx and BM3_Process.xlsx. Original tables not obtained in this audit. Do not relabel literature fits or plotted curves as those tables. |
+| Observables | Compare punch force against stroke; thickness along midsurface arc length in RD, TD and DD at 1 mm intervals; cup height every 5 degrees from RD. Cut with wire EDM and slit along RD; compare the straight gap at ring mid-height (the ring can be conical), not an arc. Sections 2.1–2.3 and 4.2. |
+| Room-temperature material checks | Tables 1–2: E=71.7 GPa, Poisson ratio 0.31; reported RD/DD/TD yield strengths 138.5/135.0/138.8 MPa. These three tensile yields do not determine a complete hardening or unloading law. |
+| Separation | No observed opening is used to identify material parameters, choose mesh, or tune friction. Isotropic J2 alone is not an acceptance model for anisotropic earing. |
+
+## Route inventory
+
+- Existing: section-level plane stress and through-thickness histories; global
+  plastic bending/unloading on a prescribed test path; same-mesh flat restart;
+  curved initial chart verification; analytical curved release and elastic
+  Scordelis–Lo tests. Reuse these rather than building a project solver.
+- Concrete gaps found in inspection: external load stiffness was absent from
+  the private Newton route; the original face-position helper implicitly used
+  parameter coordinates, inappropriate for a chart embedded elsewhere. Use
+  the section's own reference placement and normal for physical-face loads.
+- An affine reference chart also exposed a reproducible DOLFINx error:
+  simplification removed the coordinate domain from constant metric entries.
+  Preserve the domain when compiling the one-off geometry expression.
+- Still distinct: an actual tool-contact forming procedure, thickness evolution
+  at the contact faces, and transferring accepted material history to the
+  extracted/slit ring. A same-mesh restart is not a cut-state transfer.
+
+## Independent local check
+
+Use a unit square chart with physical placement (x,y,3+0.75x), initial normal
+(-0.6,0,0.8), area factor 1.25 and either signed offset +/-0.05. At a rotation
+of 0.4 rad about Y, check the height, virtual work and second variation of a
+unit vertical traction against direct trigonometry on each side. Neither
+the NIST nor BM3 gap appears in these tests. This tests supplied UFL virtual
+work, not a fully assembled drawing simulation.
+
+The free-translation test uses pressure 2 and normal support stiffness 100.
+Its restoring stiffness comes from the external load alone. The actual
+Newton solve reaches displacement 0.02; this is not just a formula check.
+
+Curved-chart same-mesh restore now also checks the fixed reference placement
+expression in addition to the existing mesh, field, section and load-path
+identities. A translated chart with identical metric is rejected before the
+target state is touched. On the matching chart we loaded the plastic state,
+continued the unloading deformation and compared every trial field with
+the uninterrupted run. Both this test and the free-translation test passed
+in serial, with two ranks, and with four ranks (same rank count per restart).
+Flat checkpoint schema is unchanged. Equivalent but differently written
+chart expressions are not promised interchangeable.
+
+The separate driver `tests/portable_curved_plastic_shell_driver.py` wrote
+a plastically strained curved patch on 2 ranks. Fresh runs read the same
+checkpoint on 4 ranks and on 1 rank. Both matched an independently rebuilt
+path on the reader partition after the next unloading deformation, comparing
+every layer and trial field (relative and absolute tolerance 1e-10).
+
+Next: design a parent-cell/layer identity check before transferring cut
+history. Do not relax ordinary checkpoint mesh identity to accomplish this.
+
+Local regression (fenicsx-env, checkout under test): 15 passed running
+`tests/test_plastic_shell_assembly.py`, `tests/test_curved_shell_release.py`
+and `tests/test_linear_shell_foundation.py::test_scordelis_lo_roof`.
+MPI subsets cover face work, free translation, failure rollback and resume;
+they do not certify a distributed tool-contact forming solve.
+Do not issue an end-to-end accuracy claim until the intermediate outputs and
+their input histories can be independently audited.
