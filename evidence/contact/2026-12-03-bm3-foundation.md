@@ -160,3 +160,12 @@ MPI subsets cover face work, free translation, failure rollback and resume;
 they do not certify a distributed tool-contact forming solve.
 Do not issue an end-to-end accuracy claim until the intermediate outputs and
 their input histories can be independently audited.
+
+Batch regression, 2026-12-04: 50 passed in 187.25 s in `fenicsx-env`
+at `3ba9c752`. Reproduce from this checkout with:
+
+```sh
+python -m pytest -q tests/test_submesh_material_points.py tests/test_shell_slit_lips.py tests/test_plastic_shell_assembly.py tests/test_curved_shell_release.py tests/test_linear_shell_foundation.py tests/test_finite_shell_candidate.py
+```
+This run checks the shell and history-transfer changes together. It does
+not include the physical draw, trim and release of the NUMISHEET cup.
