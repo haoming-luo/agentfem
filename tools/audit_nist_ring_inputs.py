@@ -51,7 +51,31 @@ def audit():
     for wall in (2.70,2.80,2.95):
         _, loads = _section(x,s,wall,r-wall/2,E)
         thickness_only[str(wall)] = shell_opening(128,wall,r,E,loads[1])
+    # Virtual work: integrate [R(1+cos(theta))]^2/EI and cos(theta)^2/EA
+    # around the open circumference under a unit tangential end-force pair.
+    beam_force_compliance = 3*np.pi*r**3/(E*t**3/12) + np.pi*r/(E*t)
+    cf = {str(n):shell_opening(n,t,r,E,0.,cut_force=1.) for n in (32,64,128)}
+    np.testing.assert_allclose(cf["128"],beam_force_compliance,rtol=.001)
+    combined = shell_opening(128,t,r,E,nm[1],cut_force=nm[0])
+    np.testing.assert_allclose(combined,gaps["mid"]+nm[0]*cf["128"],rtol=1e-7)
+    # Approximate visual reads of Fig 5(a), 6(a), in nominal 0.4 mm steps.
+    # Unit-width slices, NOT full-width section resultants or new predictions.
+    profiles = {
+        "0":[15,55,45,90,75,-20,-205,-225],
+        "45_TD":[45,70,60,65,65,-45,-230,-205],
+        "90":[20,50,65,90,95,20,-190,-185],
+        "135_RD":[30,105,120,120,95,-15,-225,-160],
+        "180":[-20,45,95,95,110,25,-205,-200],
+    }
+    azimuths = {}
+    for az, profile in profiles.items():
+        _, (force,moment) = _section(x,profile,t,r-t/2,E)
+        azimuths[az] = dict(force_N_per_mm=force,moment_N=moment,
+                            moment_only_gap_mm=gaps["mid"]*moment/nm[1])
     return dict(force_per_width_N_per_mm=nm[0],moment_per_width_N=nm[1],
+        cut_force_diagnostic=dict(beam_compliance=beam_force_compliance,
+            shell_compliance=cf,unbalanced_profile_scenario_mm=combined),
+        digitized_azimuth_diagnostics=azimuths,
         outer_inner_half_moments_N=halves, lip_gaps_mm=gaps,
         end_gauge_quarters_moments_N=[integrate(0,.25),integrate(t-.25,t)],
         hypothetical_boxcar=dict(width_mm=.5,condition_number=np.linalg.cond(G),

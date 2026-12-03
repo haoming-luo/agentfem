@@ -44,12 +44,13 @@ def predict_opening(depth, stress, thickness, inner_radius, young):
     return float(2*radius_after*abs(np.sin(np.pi*radius*dk)))
 
 
-def shell_opening(n, thickness, radius, young, moment, *, report_surfaces=False):
+def shell_opening(n, thickness, radius, young, moment, *, report_surfaces=False, cut_force=0.):
     """Linear elastic recovery of an already formed ring, not a forming solve.
 
     Model half the circumference and half the 8 mm width by reflection.
-    A free, closed ring has no resultant hoop force at the cut. Release its
-    measured through-wall bending moment there. No displacement fit or
+    The axisymmetric baseline releases the through-wall bending moment only.
+    Optional tangential force (+Y, N/mm width) probes cut-load sensitivity,
+    not an inferred experimental load. No displacement fit or
     post-cut quantity supplies the load.
     """
     import ufl
@@ -87,7 +88,9 @@ def shell_opening(n, thickness, radius, young, moment, *, report_surfaces=False)
     edge = np.sort(dm.locate_entities_boundary(domain,1,lambda s: np.isclose(s[2],-radius)))
     tags = dm.meshtags(domain,1,edge,np.ones(len(edge),dtype=np.int32))
     ds = ufl.Measure("ds",domain=domain,subdomain_data=tags)(1)
-    problem = LinearProblem(op.expression,moment*ufl.split(v)[1][0]*ds,bcs=[bc],
+    du, rotation = ufl.split(v)
+    work = moment*rotation[0] + cut_force*du[1]
+    problem = LinearProblem(op.expression,work*ds,bcs=[bc],
         petsc_options_prefix="nist_release_",petsc_options={"ksp_type":"preonly","pc_type":"lu"})
     u = problem.solve()
     if problem.solver.getConvergedReason() <= 0:

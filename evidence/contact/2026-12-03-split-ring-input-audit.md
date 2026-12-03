@@ -44,3 +44,34 @@ the as-cut ID/OD and axial wall profile, calibrated gauge response and
 pre-cut depth/angle/width stresses, and gap measurement landmarks/kerf
 from the specimen record. Retain the failed physical gate; do not admit
 two-sided die contact on this evidence.
+
+### Which uncertainty is mechanically important?
+
+The elastic cut-release construction concerns the **traction at the cut**,
+not the angular average ([Prime, elastic superposition](https://www2.lanl.gov/contour/principle.html)).
+As a diagnostic only, apply a unit tangential force pair per unit width.
+The shell opening per N/mm is 3.40929, 3.41222 and 3.41289 mm at 32, 64
+and 128 subdivisions. Virtual work for a slender open circular beam gives
+3.41310: integrate the squared unit-load bending arm and axial projection
+over the circumference. Both checks use only intact geometry and modulus.
+Superposition independently reproduces the combined shell solve.
+
+At fixed geometry a common offset of just 0.5 MPa through 2.8 mm changes
+the integral force by 1.4 N/mm, without changing the moment. Applying the
+raw digitized net force with the opening-positive convention yields
+13.24878 mm, not 10.4. This is a sensitivity experiment, **not** a revised
+prediction or a measured bias. Do not infer a corrective force from the gap.
+
+Approximate digitization of Fig 5(a) and 6(a), identical quadrature,
+thickness and stiffness, gives moment-only gaps of 8.04 (0°), 9.23 (TD),
+7.01 (90°), 9.49 (RD), and 7.13 mm (180°). None independently closes
+the discrepancy. The corresponding unit-width force integrals range from
+-38 to +54 N/mm; applying them as uniform end tractions is not justified.
+These are local profiles, not width-integrated, equilibrated cut sections.
+Reproduce with `python tools/audit_nist_ring_inputs.py` in the solver env.
+
+Next discriminant: compare a width-integrated pre-cut traction field with
+section equilibrium around the unloaded ring (constant global force and
+moment about a common origin). If unavailable, keep this specimen as an
+unclosed physical validation, not as a calibration target. An imposed
+manufactured traction benchmark verifies the solver, not the NIST specimen.
