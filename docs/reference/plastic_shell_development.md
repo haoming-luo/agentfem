@@ -94,6 +94,18 @@ and zero moment from fixed accepted layer histories. The example reaches
 mid-surface stretch 0.9999986483 and residual curvature 0.0276734965 (loaded
 curvature 0.04), with unchanged plastic states and residuals below 1e-8.
 
+The private `SurfaceSectionQuadrature` now connects these layers to the
+existing quadrature transaction and portable checkpoint implementation. Layer
+histories, corrected deformation gradients and section coefficients are
+committed or rolled back together. Local evaluation completes on every rank
+before any trial field is published; a material failure on one rank triggers
+collective rollback. Thickness, offset and integration rule participate in
+checkpoint identity. Serial/2/4-rank failure and replay checks pass, including
+empty partitions. A spatially varying section written on four ranks also
+restores and continues on one/two ranks. This verifies the material-state
+infrastructure; joint displacement/director/global equilibrium restart remains
+the next gate.
+
 ## Global acceptance still required
 
 The private `section_internal_forms` bridge assembles

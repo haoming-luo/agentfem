@@ -525,6 +525,7 @@ def test_declared_mpi_drivers_are_known_to_the_workflow():
         "global-cyclic-restart",
         "mixed-finite-strain-j2-restart",
         "mixed-shell-restart",
+        "surface-section-restart",
         "nonlinear-contact-restart",
         "viscoelastic-restart",
     }

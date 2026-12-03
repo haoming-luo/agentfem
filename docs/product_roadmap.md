@@ -121,7 +121,11 @@ continuation. The plastic section and finite-rotation global workflow are not
 yet coupled. A private full-finite-strain traction-free material reduction
 and thickness integrator now also pass independent Hencky/J2 moment,
 objective tangent, offset and local history-replay checks. Global plastic
-director/state assembly and restart are still the next gate. M4/M5 remain open; see
+director/state assembly and restart are still the next gate. Layer histories
+now use the common quadrature transaction, with collective failure and
+four-to-one/two-rank continuation checks; the nonlinear assembly chain rule
+also has an independent tangent test. These remain private building blocks,
+not an admitted plastic-shell Step. M4/M5 remain open; see
 [nonlinear shell gates](reference/plastic_shell_development.md).
 
 #### Development and acceptance source register
