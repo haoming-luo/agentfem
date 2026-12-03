@@ -101,8 +101,16 @@ are disjoint. Prescribing a tangential shift of 0.02 at one end, zero at the
 other, gives the expected 0.02 straight-line gap and no motion of the
 stationary lip. The width-average equals the mid-height value for this
 width-uniform fixture only. Serial and four-rank runs passed
-(`tests/test_shell_slit_lips.py`). Next: release an initially tied seam
-and check its measured response. This fixture alone does not split a
+(`tests/test_shell_slit_lips.py`). A second test builds the whole elastic
+ring with two bit-identical lip coordinates but independent connectivity.
+It applies equal and opposite couples while holding both lips fixed, then
+removes those restraints (the diametrically opposite support stays fixed).
+The signed lip displacement difference changes from 0 to -0.0241231 mm;
+the slender circular beam gives -0.0241274 mm (0.018% difference).
+Serial and four ranks passed. These two static solves verify seam freedom,
+load sense and elastic compliance, not the history of the forming process.
+Next: distinguish release of a kinematic tie from removing grounded lip
+clamps, and check that holding the seam permits rigid body motion. This fixture alone does not split a
 previously connected mesh or predict experimental springback.
 Do not relax ordinary checkpoint mesh identity to accomplish this.
 
