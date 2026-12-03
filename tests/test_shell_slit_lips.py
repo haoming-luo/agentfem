@@ -98,6 +98,51 @@ def test_moment_release_of_restrained_circular_seam(record_property):
     assert abs(gaps[0]) < 1e-12
     # Positive X couple at the +Y half moves its lip toward negative Y.
     assert gaps[1] == pytest.approx(-expected,rel=.02)
+    if comm.size == 1:
+        # Release relative constraints, not grounded seam supports. Translate
+        # the opposite support: the closed lips must follow it without a gap.
+        from scipy.sparse import csr_matrix
+        from scipy.sparse.linalg import spsolve
+        from agentfem.constraints.affine import _build_reduction
+        matrix = fem.assemble_matrix(fem.form(op.expression))
+        K = matrix.to_scipy().tocsr()
+        b = fem.assemble_vector(fem.form(work)).array.copy()
+        translation = fem.Function(W)
+        translation.sub(0).interpolate(lambda x:np.broadcast_to([[0.],[.1],[0.]],x.shape))
+        fixed = fem.locate_dofs_topological(W,1,opposite)
+        anchor = {int(i):translation.x.array[i] for i in fixed}
+        pairs = _seam_pairs(W,[seam[sides==1],seam[sides==2]],0)
+        def solve_shift(relations,prescribed,rhs):
+            red = _build_reduction(len(b),relations,prescribed)
+            T = csr_matrix((red.coefficients,red.column_indices,red.row_offsets),
+                           shape=(red.full_size,red.reduced_size))
+            values = spsolve((T.T@K@T).tocsc(),T.T@(rhs-K@red.offset))
+            return red.reconstruct(values)
+        closed = solve_shift(pairs,anchor,b)
+        np.testing.assert_allclose(closed,translation.x.array,atol=2e-8)
+        reaction = K@closed-b
+        assert np.linalg.norm(reaction[list(pairs)]) > M*.1
+        increment = solve_shift({},dict.fromkeys(anchor,0.),-reaction)
+        # Compare every displacement and rotation with the direct PETSc
+        # open-seam solve (which used zero support translation).
+        np.testing.assert_allclose(closed+increment-translation.x.array,u.x.array,atol=2e-8)
+
+
+def _seam_pairs(W,edges,axial_coordinate):
+    pairs = {}
+    for part in (0,1):
+        for axis in range(3):
+            space, parent = W.sub(part).sub(axis).collapse()
+            coordinates = space.tabulate_dof_coordinates()
+            def ordered(facets):
+                ids = fem.locate_dofs_topological(space,1,facets)
+                ids = ids[np.argsort(coordinates[ids,axial_coordinate])]
+                return coordinates[ids,axial_coordinate], np.asarray(parent).ravel()[ids]
+            lx,left = ordered(edges[0])
+            rx,right = ordered(edges[1])
+            np.testing.assert_allclose(lx,rx,atol=1e-13)
+            pairs.update({int(r):{int(l):1.} for l,r in zip(left,right,strict=True)})
+    return pairs
 
 
 def test_seam_tie_preserves_rigid_motion_and_cancels_opposed_moments():
@@ -107,19 +152,7 @@ def test_seam_tie_preserves_rigid_motion_and_cancels_opposed_moments():
     domain,W,v,_ = roof(3,flat=True,comm=MPI.COMM_SELF)
     edges = [mesh.locate_entities_boundary(domain,1,lambda x,k=k:np.isclose(x[0],k))
              for k in (0,1)]
-    pairs = {}
-    for part in (0,1):
-        for axis in range(3):
-            space, parent = W.sub(part).sub(axis).collapse()
-            coordinates = space.tabulate_dof_coordinates()
-            def ordered(facets):
-                ids = fem.locate_dofs_topological(space,1,facets)
-                ids = ids[np.argsort(coordinates[ids,1])]
-                return coordinates[ids,1], np.asarray(parent).ravel()[ids]
-            lx,left = ordered(edges[0])
-            rx,right = ordered(edges[1])
-            np.testing.assert_allclose(lx,rx,atol=1e-13)
-            pairs.update({int(r):{int(l):1.} for l,r in zip(left,right,strict=True)})
+    pairs = _seam_pairs(W,edges,1)
     q = fem.Function(W)
     t = _build_reduction(len(q.x.array),pairs,{})
     rv = np.array([.2,-.3,.17])

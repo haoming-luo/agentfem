@@ -114,8 +114,14 @@ the seam and uses the existing affine reduction, without grounding either
 lip. A finite rigid rotation plus translation is reproduced to 1e-13;
 equal and opposite end moments have nonzero full load but reduced load
 norm below 1e-13. This is a kinematic and virtual-work test, not yet a
-plastic solve that switches constraints. Next: test tied-to-open equilibrium
-with the same geometry and loads, instead of grounded closed lips. This fixture alone does not split a
+plastic solve that switches constraints. The full elastic ring now also uses
+those relative constraints in a serial equilibrium test. With the opposite
+support translated by 0.1 mm the tied ring follows without opening;
+the seam carries nonzero reaction. Release the tie, keep the support and
+applied moments unchanged, and solve the correction from the negative full
+residual. Every final displacement and rotation matches the independent
+direct open-ring PETSc solve after subtracting the rigid translation
+(absolute tolerance 2e-8). Three slit tests passed. This fixture alone does not split a
 previously connected mesh or predict experimental springback.
 Do not relax ordinary checkpoint mesh identity to accomplish this.
 
