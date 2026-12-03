@@ -74,8 +74,13 @@ a curved sheet, committed it, then applied a stronger *unaccepted* trial.
 For the retained half, every staged field matched an independent solve of
 the prescribed deformation on the child to rtol 1e-10, atol 1e-9. A moved
 chart and changed layer count were rejected. All three submesh tests passed
-in serial and at 4 ranks. Next: transfer translations and director rotations,
-and commit the staged fields and physical time together before unloading.
+in serial and at 4 ranks. The retained mixed-DOF map now separates P2
+translation from CR rotation even at a shared midpoint, and checks that
+neighboring retained elements agree on shared DOFs. Gathering the parent
+translation and rotation on a real half-sheet matched both independently
+constructed child fields to 2e-15 absolute tolerance (serial and 4 ranks).
+Next: keep an accepted displacement/rotation snapshot and install it together
+with the section history and physical time before testing child unloading.
 Do not relax ordinary checkpoint mesh identity to accomplish this.
 
 Local regression (fenicsx-env, checkout under test): 15 passed running

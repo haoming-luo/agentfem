@@ -69,6 +69,12 @@ def test_curved_submesh_stages_only_accepted_history():
     for run in (p,independent):
         load(run,1.)
         run.section.commit()
+    from agentfem.constitutive._submesh_points import retained_shell_dofs
+    dofs = retained_shell_dofs(W,V,mapping)
+    np.testing.assert_allclose(p.state.x.array[dofs],independent.state.x.array,atol=2e-15)
+    # Even coincident edge midpoint translation and CR rotation retain
+    # distinct identities. No merging by coordinate.
+    assert np.unique(dofs).size == dofs.size
     load(p,1.3)  # unaccepted probe must not leak into the extracted cells
     snapshot = c.retained_section_snapshot(p,mapping)
     for name,expected in independent.section.snapshot().items():
