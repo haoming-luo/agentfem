@@ -59,8 +59,16 @@ checkpoint on 4 ranks and on 1 rank. Both matched an independently rebuilt
 path on the reader partition after the next unloading deformation, comparing
 every layer and trial field (relative and absolute tolerance 1e-10).
 
-Next: design a parent-cell/layer identity check before transferring cut
-history. Do not relax ordinary checkpoint mesh identity to accomplish this.
+Retained-cell point ordering: the private gather takes explicit parent cell
+indices and matches quadrature coordinates only inside each named cell. It
+permits point permutations and rejects duplicate or moved points instead of
+interpolating them. A coincident-cell fixture with five distinct layers and
+six components checks exact identity; an actual DOLFINx 20-cell submesh
+checks the native topology map and reference positions. Both tests passed
+in serial and at four ranks (`tests/test_submesh_material_points.py`).
+No history is written by this helper. Next: bind it to matching material,
+physical chart and section rules before restoring the retained histories.
+Do not relax ordinary checkpoint mesh identity to accomplish this.
 
 Local regression (fenicsx-env, checkout under test): 15 passed running
 `tests/test_plastic_shell_assembly.py`, `tests/test_curved_shell_release.py`
