@@ -58,8 +58,7 @@ def test_curved_reference_rigid_motion_and_plastic_tangent(tmp_path):
     centered = (evaluate(1e-6)-evaluate(-1e-6))/2e-6
     assert centered == pytest.approx(assembled, rel=2e-5)
     evaluate(0.)
-    shell.section.commit()
-    shell.accepted_time = 1.
+    shell._accept_current(1.)
     path = domain.comm.bcast(str(tmp_path/"chart.json") if domain.comm.rank == 0 else None)
     shell.save(path, path_identity="curved")
     # Same parameter mesh and material, translated physical surface. Its
@@ -231,8 +230,7 @@ def test_joint_shell_checkpoint(tmp_path):
     q.sub(1).interpolate(lambda x: np.array([.03*x[1], -.5*x[0], .01*x[1]]))
     q.x.scatter_forward()
     assembly.refresh(time=.1, dt=.1)
-    assembly.section.commit()
-    assembly.accepted_time = .1
+    assembly._accept_current(.1)
     path = comm.bcast(str(tmp_path/"joint.json") if comm.rank == 0 else None, root=0)
     assembly.save(path, path_identity="prescribed-patch")
     fresh = FlatPlasticShellAssembly(fem.Function(W), law, thickness=.02, layers=3)

@@ -28,8 +28,7 @@ def main():
     expected.state.sub(1).interpolate(lambda s: np.array([.02*s[1],.03*s[0],.01*s[1]]))
     expected.state.x.scatter_forward()
     expected.refresh(time=1.,dt=1.)
-    expected.section.commit()
-    expected.accepted_time = 1.
+    expected._accept_current(1.)
     local_peak = np.max(expected.section.layers[0].committed["equivalent_plastic_strain"].values, initial=0.)
     assert domain.comm.allreduce(local_peak,op=MPI.MAX) > .001
     if args.mode == "write":

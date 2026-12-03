@@ -79,8 +79,15 @@ translation from CR rotation even at a shared midpoint, and checks that
 neighboring retained elements agree on shared DOFs. Gathering the parent
 translation and rotation on a real half-sheet matched both independently
 constructed child fields to 2e-15 absolute tolerance (serial and 4 ranks).
-Next: keep an accepted displacement/rotation snapshot and install it together
-with the section history and physical time before testing child unloading.
+The private assembly now keeps accepted translations and rotations with
+the accepted section and time. Checkpoints and retained-child initialization
+read this state rather than the current Newton probe. The child test applies
+a stronger unaccepted parent deformation, extracts the last accepted state,
+then prescribes 10% unloading. All child fields match the separately loaded
+child, in serial and at four ranks; changing the chart or layer count leaves
+the child untouched. This prescribed unload is not a free cut-ring solve.
+Next: test free equilibrium after removal of restraints, and separately
+verify the topology and boundary conditions of a radial slit.
 Do not relax ordinary checkpoint mesh identity to accomplish this.
 
 Local regression (fenicsx-env, checkout under test): 15 passed running

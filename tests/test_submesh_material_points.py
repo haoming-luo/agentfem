@@ -68,7 +68,7 @@ def test_curved_submesh_stages_only_accepted_history():
     p, c, independent = shell(parent,W),shell(child,V),shell(child,V)
     for run in (p,independent):
         load(run,1.)
-        run.section.commit()
+        run._accept_current(1.)
     from agentfem.constitutive._submesh_points import retained_shell_dofs
     dofs = retained_shell_dofs(W,V,mapping)
     np.testing.assert_allclose(p.state.x.array[dofs],independent.state.x.array,atol=2e-15)
@@ -82,4 +82,18 @@ def test_curved_submesh_stages_only_accepted_history():
     assert not np.any(c.section.layers[0].committed["equivalent_plastic_strain"].values)
     for wrong in (shell(child,V,shift=1.),shell(child,V,layers=5)):
         with pytest.raises(ValueError,match="matching"):
-            wrong.retained_section_snapshot(p,mapping)
+            wrong.inherit_retained_state(p,mapping)
+        assert wrong.accepted_time == 0. and not np.any(wrong.state.x.array)
+    c.inherit_retained_state(p,mapping)
+    assert c.accepted_time == 1.
+    np.testing.assert_allclose(c.state.x.array,independent.state.x.array,atol=2e-15)
+    with pytest.raises(ValueError,match="fresh child"):
+        c.inherit_retained_state(p,mapping)
+    for run in (c,independent):
+        run.state.x.array[:] *= .9
+        run.state.x.scatter_forward()
+        run.refresh(time=2.,dt=1.)
+        run._accept_current(2.)
+    unloaded = c.section.snapshot()
+    for name,expected in independent.section.snapshot().items():
+        np.testing.assert_allclose(unloaded[name],expected,rtol=1e-10,atol=1e-9)

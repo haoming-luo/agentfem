@@ -28,6 +28,7 @@ class PlasticShellAssembly:
                                                 layers=layers, degree=degree)
         self.z = .5*thickness*np.polynomial.legendre.leggauss(layers)[0]
         self.state = state
+        self._accepted_state = state.copy()
         self.accepted_time = 0.
         u, theta = ufl.split(state)
         self.reference_maps = None
@@ -156,6 +157,33 @@ class PlasticShellAssembly:
             raise ValueError(next(e for e in errors if e))
         return {name: values[gather] for name,values in source.snapshot().items()}
 
+    def _accept_current(self, time):
+        self.section.commit()
+        self._accepted_state.x.array[:] = self.state.x.array
+        self.accepted_time = float(time)
+
+    def inherit_retained_state(self, parent, cell_map):
+        """Initialize an unused child from a parent's last accepted increment."""
+        from ..constitutive._submesh_points import retained_shell_dofs
+        comm = self.section.domain.comm
+        if not all(comm.allgather(self.accepted_time == 0. and parent.accepted_time > 0.)):
+            raise ValueError("Expected a fresh child and an accepted parent increment.")
+        history = self.retained_section_snapshot(parent,cell_map)
+        error = None
+        try:
+            ids = retained_shell_dofs(parent.state.function_space,self.state.function_space,cell_map)
+            values = parent._accepted_state.x.array[ids]
+        except ValueError as exc:
+            error = str(exc)
+        errors = comm.allgather(error)
+        if any(errors):
+            raise ValueError(next(e for e in errors if e))
+        self.section.restore(history)
+        self.state.x.array[:] = values
+        self.state.x.scatter_forward()
+        self._accepted_state.x.array[:] = self.state.x.array
+        self.accepted_time = parent.accepted_time
+
     def _equilibrium_forms(self, external_work):
         # External virtual work need not be a dead load: e.g. a traction
         # acting at a rotating offset has a geometric load tangent.
@@ -209,8 +237,7 @@ class PlasticShellAssembly:
                     f"time={time:g}, iterations={problem.solver.getIterationNumber()}, "
                     f"residual={problem.solver.getFunctionNorm():.6g}).")
             self.refresh(time=time, dt=dt)
-            self.section.commit()
-            self.accepted_time = float(time)
+            self._accept_current(time)
         except Exception:
             state.x.array[:] = old
             state.x.scatter_forward()
@@ -225,7 +252,7 @@ class PlasticShellAssembly:
         from .. import checkpointing as cp
         path = Path(path)
         comm = self.section.domain.comm
-        bundle = cp.save_portable_state_bundle(path, state={"shell": self.state})
+        bundle = cp.save_portable_state_bundle(path, state={"shell": self._accepted_state})
         layer_path = path.with_name(f"{path.stem}.{bundle['generation']}.section.npz")
         self.section.save(layer_path)
         error = None
@@ -267,6 +294,7 @@ class PlasticShellAssembly:
             cp.load_portable_state_bundle(path, state={"shell": self.state},
                 record=record["bundle"]["record"], identities=record["bundle"]["identities"])
             self.section.load(path.parent/record["section"]["path"])
+            self._accepted_state.x.array[:] = self.state.x.array
             self.accepted_time = float(record["time"])
         except Exception:
             self.state.x.array[:] = old
