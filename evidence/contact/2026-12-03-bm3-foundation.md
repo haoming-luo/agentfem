@@ -125,6 +125,15 @@ direct open-ring PETSc solve after subtracting the rigid translation
 previously connected mesh or predict experimental springback.
 Do not relax ordinary checkpoint mesh identity to accomplish this.
 
+Measurement guard (BM3 §4.2): on a manufactured warped lip with tangential
+opening 0.02 + 0.04 h² across unit height, the two material-point probes at
+h=0.5 give a straight chord of 0.0300. Width-averaging the same geometry gives
+0.03333, over 11% larger. Both agree with their own analytic answers, but
+only the former is the BM3 observable. The two chart points share an initial
+physical location but not displacement DOFs. The existing public
+`results.probe` suffices; no extra result API is needed. Serial and four
+ranks checked. This is a measurement test, not an error estimate for BM3.
+
 Local regression (fenicsx-env, checkout under test): 15 passed running
 `tests/test_plastic_shell_assembly.py`, `tests/test_curved_shell_release.py`
 and `tests/test_linear_shell_foundation.py::test_scordelis_lo_roof`.

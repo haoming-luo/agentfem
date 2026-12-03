@@ -43,6 +43,21 @@ def test_coincident_cylindrical_lips_move_independently():
     np.testing.assert_allclose(moved-reference,[[0,0,0],[0,.02,0]],atol=1e-12)
     assert np.linalg.norm(moved[1]-moved[0]) == pytest.approx(.02)
 
+    # BM3 specifies a straight chord at mid-height, not averaged over the
+    # ring width. Probe distinct material coordinates, even though X0 is
+    # identical on both lips. A quadratic lip separates the two observables.
+    from agentfem import results
+    q.sub(0).interpolate(lambda s:np.array([0*s[0],s[0]*(.02+.04*s[1]**2),0*s[0]]))
+    q.x.scatter_forward()
+    displacement = q.sub(0).collapse()
+    left = results.probe(displacement,at=(0.,.5,0.))
+    right = results.probe(displacement,at=(1.,.5,0.))
+    chord = np.linalg.norm(np.asarray(right)-left)
+    averaged = np.linalg.norm(np.diff(centers(),axis=0))
+    assert chord == pytest.approx(.03,abs=1e-12)
+    assert averaged == pytest.approx(.02+.04/3,abs=1e-12)
+    assert abs(averaged/chord-1) > .1
+
 
 def test_moment_release_of_restrained_circular_seam(record_property):
     """Two coincident lips held shut, then released under opposite couples."""
