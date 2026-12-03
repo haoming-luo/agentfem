@@ -116,6 +116,22 @@ class SurfaceSectionQuadrature:
     def snapshot(self):
         return self.transaction.snapshot()
 
+    def accepted_normal_thickness(self):
+        """Integrated layer spacing, in reference length units, at each point.
+
+        Project each accepted transverse column onto its own current layer
+        normal. Not a tool gap, face-position update, or global Z stretch.
+        """
+        F = self.transaction.committed["F"].values
+        area = np.cross(F[..., :, 0], F[..., :, 1])
+        jac = np.linalg.norm(area,axis=-1)
+        volume = np.einsum("...i,...i->...",area,F[..., :, 2])
+        if not np.isfinite(volume).all() or not np.isfinite(jac).all() or np.any(
+                (jac <= 0.) | (volume <= 0.)):
+            raise ValueError("Accepted layer gradients must have positive area and volume.")
+        weights = np.polynomial.legendre.leggauss(len(self.layers))[1]
+        return (.5*self.thickness)*((volume/jac) @ weights)
+
     def restore(self, snapshot):
         self.transaction.restore(snapshot)
 

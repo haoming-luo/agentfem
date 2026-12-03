@@ -134,6 +134,15 @@ physical location but not displacement DOFs. The existing public
 `results.probe` suffices; no extra result API is needed. Serial and four
 ranks checked. This is a measurement test, not an error estimate for BM3.
 
+Thickness observable: integrate the accepted transverse stretch projected
+onto each layer's current normal, using its original Gauss weight. A flat
+elastic Hencky patch rotated by a finite rotation and stretched by 1.06
+and 1.02 reproduced `t0*(1.06*1.02)^(-nu/(1-nu))` to rtol 1e-11; on
+unloading it returned to its original thickness. A trial evaluation never
+changed the accepted output. Serial and four-rank checks passed. This
+private material-point diagnostic does not change tool geometry or claim a
+validated experimental cup-wall thickness distribution.
+
 Local regression (fenicsx-env, checkout under test): 15 passed running
 `tests/test_plastic_shell_assembly.py`, `tests/test_curved_shell_release.py`
 and `tests/test_linear_shell_foundation.py::test_scordelis_lo_roof`.

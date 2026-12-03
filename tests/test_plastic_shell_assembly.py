@@ -92,6 +92,30 @@ def test_curved_chart_rejects_layer_fold():
         FlatPlasticShellAssembly(fem.Function(W),law,thickness=2.2,layers=3,reference_surface=X)
 
 
+def test_accepted_thickness_after_stretch_and_large_rotation():
+    from scipy.spatial.transform import Rotation
+    domain,W,_,_ = roof(2,flat=True,comm=MPI.COMM_WORLD)
+    q = fem.Function(W)
+    nu,t = .3,.08
+    law = FiniteStrainJ2Logarithmic(young=2000.,poisson=nu,yield_stress=500.,hardening_modulus=100.)
+    shell = FlatPlasticShellAssembly(q,law,thickness=t,layers=3)
+    # Elastic Hencky solid at zero normal stress:
+    # log(lambda3) = -nu/(1-nu) * log(lambda1*lambda2).
+    rv = np.array([.2,1.3,-.3])
+    Q = Rotation.from_rotvec(rv).as_matrix()
+    for i,(sx,sy) in enumerate(((1.06,1.02),(1.,1.))):
+        A = Q@np.diag((sx,sy,1.))
+        q.sub(0).interpolate(lambda s:(A-np.eye(3))@s)
+        q.sub(1).interpolate(lambda s:np.broadcast_to(rv[:,None],s.shape))
+        q.x.scatter_forward()
+        old = shell.section.accepted_normal_thickness()
+        shell.refresh(time=i+1.,dt=1.)
+        np.testing.assert_array_equal(shell.section.accepted_normal_thickness(),old)
+        shell._accept_current(i+1.)
+        np.testing.assert_allclose(shell.section.accepted_normal_thickness(),
+            t*(sx*sy)**(-nu/(1-nu)),rtol=1e-11)
+
+
 @pytest.mark.parametrize("offset", [-.05, .05])
 def test_shell_face_offset_virtual_work(offset):
     """Tilted director at either physical face, against an active rigid plane."""
