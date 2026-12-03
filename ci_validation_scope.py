@@ -535,6 +535,7 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_finite_shell_candidate.py",
     ),
     "src/agentfem/operators/_finite_shell.py": ("tests/test_finite_shell_candidate.py",),
+    "src/agentfem/operators/_plastic_shell.py": ("tests/test_plastic_shell_assembly.py",),
     "src/agentfem/problems.py": (
         "tests/test_common_workflows.py",
         "tests/test_results.py",
@@ -595,6 +596,7 @@ _CORE_SOURCE_TEST_MAP = {
     "src/agentfem/_architecture_contract.py": ("tests/test_architecture_contract.py",),
 }
 _CORE_SOURCE_MPI_TEST_MAP = {
+    "src/agentfem/operators/_plastic_shell.py": ("tests/test_plastic_shell_assembly.py",),
     "src/agentfem/operators/_linear_shell.py": ("tests/test_parallel_shell_workflow.py",),
     "src/agentfem/results/_thin_structure.py": ("tests/test_parallel_shell_workflow.py",),
     "src/agentfem/results/_analysis_step.py": ("tests/test_parallel_shell_workflow.py",),

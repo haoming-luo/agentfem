@@ -117,15 +117,17 @@ section-resultant output, ordinary Model/Step usage, and shell serial/2/4-rank
 full-field/output/rollback checks passed source and isolated installed acceptance.
 M4 has a verified local plastic section (including unloading), objective
 elastic rotation, a nonlinear end-moment strip, and mixed-space checkpoint
-continuation. The plastic section and finite-rotation global workflow are not
-yet coupled. A private full-finite-strain traction-free material reduction
+continuation. A private full-finite-strain traction-free material reduction
 and thickness integrator now also pass independent Hencky/J2 moment,
-objective tangent, offset and local history-replay checks. Global plastic
-director/state assembly and restart are still the next gate. Layer histories
+objective tangent, offset and local history-replay checks. The flat cylindrical
+strip now passes global plastic loading/unloading and joint mixed-field/layer
+checkpoint continuation at one/two/four ranks. Layer histories
 now use the common quadrature transaction, with collective failure and
 four-to-one/two-rank continuation checks; the nonlinear assembly chain rule
 also has an independent tangent test. These remain private building blocks,
-not an admitted plastic-shell Step. M4/M5 remain open; see
+not an admitted plastic-shell Step. Global mesh/thickness refinement, work
+balance and curved-shell applicability remain open before general admission;
+M5 contact is separate. See
 [nonlinear shell gates](reference/plastic_shell_development.md).
 
 #### Development and acceptance source register

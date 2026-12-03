@@ -103,8 +103,38 @@ collective rollback. Thickness, offset and integration rule participate in
 checkpoint identity. Serial/2/4-rank failure and replay checks pass, including
 empty partitions. A spatially varying section written on four ranks also
 restores and continues on one/two ranks. This verifies the material-state
-infrastructure; joint displacement/director/global equilibrium restart remains
-the next gate.
+infrastructure independently of the global strip test below.
+
+## Global plastic loading, springback and joint restart
+
+The private flat-XY candidate couples actual finite-strain J2 layer updates
+to the P2/CR shell. Each SNES residual and Jacobian probe starts from the
+accepted layer history. Transverse shear and drilling use the elastic terms
+of the finite-rotation foundation; this is not a through-thickness shear
+plasticity model. The shell uses a total rotation vector, not a rotation
+chart supporting arbitrary accumulated revolutions.
+
+The unit-length, unit-width cylindrical strip has thickness 0.1, E=1000,
+Poisson ratio zero, yield stress 15 and isotropic hardening modulus 200
+(consistent units). A left clamp, zero lateral displacement and restrained
+off-axis rotations select cylindrical bending. The right edge is free in
+translation and bending rotation: its dead end moment reaches 1.25 times
+the first-yield moment, then returns to zero. With five thickness points,
+the recovered tip angle is compared to the independent elastic-unloading
+prediction M L/(EI) = 0.375 rad. This checks the **change** in angle to 2%;
+it is not an independent exact solution for the residual angle.
+
+The peak checkpoint records the mixed displacement/rotation field and all
+layer states under one generation; the scientific manifest is published
+last. A new solution and section read this checkpoint and solve the unloading
+branch. All final mixed DOFs and all section history/coefficient arrays
+must match the continuous run (rtol 1e-9, atol 1e-10). Tested at one, two
+and four ranks. A full-step Newton trial on the initial four-subdivision mesh
+was rejected by the transverse material stability guard; the verified
+three- and four-subdivision cases use backtracking and ten load increments.
+Recovered rotations were 0.37455725 and 0.37488915 rad respectively.
+The finer mesh also passed restart. This is a two-grid check, not a
+convergence order estimate. The thickness rule was fixed for both meshes.
 
 ## Global acceptance still required
 

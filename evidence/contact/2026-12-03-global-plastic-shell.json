@@ -1,0 +1,16 @@
+{
+  "scope": "Private XY flat J2 shell, constrained cylindrical end-moment strip",
+  "reference": "Unit length and width, elastic unloading: recovered rotation = M L / (E I), I=t^3/12",
+  "parameters": {"E":1000,"nu":0,"yield":15,"hardening":200,"thickness":0.1,"layers":5,"peak_moment":0.03125},
+  "angle_reference_rad": 0.375,
+  "relative_gate": 0.02,
+  "mesh_3_loaded_residual_rad": [0.40507840243470206,0.030521151276899906],
+  "mesh_4_loaded_residual_rad": [0.4056344062134041,0.030745251261064574],
+  "mesh_3_verified_ranks": [1,2,4],
+  "mesh_4_verified_ranks": [4],
+  "checkpoint": "Fresh mixed state and all thickness histories restored at peak; four unloading steps repeated. Final mixed field and every section coefficient compared to continuous solve at rtol 1e-9, atol 1e-10.",
+  "rollback": "Forced Newton nonconvergence leaves mixed field, committed and trial layers, and accepted time unchanged at one, two and four ranks.",
+  "retained_failure": "Four-subdivision mesh, full-step Newton with 0.25 first load increment: transverse stiffness rejected. No guard relaxed. Same mesh, peak load and acceptance criterion passed with backtracking and 0.1 increments.",
+  "reproduce": "mpiexec -n N python -m pytest tests/test_plastic_shell_assembly.py (N=1,2,4); finer check calls _moment_strip(4, tmp_path, record_property) on four ranks",
+  "limits": "Elastic recovery angle has an independent reference; permanent shape is compared by refinement and restart, not independently certified. No curved-shell, forming-contact, unrestricted rotation chart or global energy-ledger claim."
+}
