@@ -745,6 +745,8 @@ _CORE_SOURCE_MPI_TEST_MAP = {
 }
 _CORE_SOURCE_MPI_DRIVER_MAP = {
     "src/agentfem/constitutive/_surface_quadrature.py": ("surface-section-restart",),
+    "src/agentfem/constitutive/_surface_material.py": ("surface-section-restart",),
+    "tests/test_surface_quadrature_candidate.py": ("surface-section-restart",),
     "tests/portable_surface_section_driver.py": ("surface-section-restart",),
     "src/agentfem/mechanics/viscoelasticity.py": ("viscoelastic-restart",),
     "tests/portable_viscoelastic_step_driver.py": ("viscoelastic-restart",),
