@@ -2255,12 +2255,9 @@ class FiniteStrainJ2StandardProblem:
             previous_work = frame.normal_contact_work
             previous_open_work = frame.normal_contact_open_gap_work
 
-    def _snapshot_increment_boundary(self) -> dict[str, object]:
-        """Capture the accepted boundary before one provisional attempt."""
-
+    def _snapshot_path_records(self) -> dict[str, object]:
+        """Solver progress and published histories common to both rollback paths."""
         return {
-            "solution": self.solution.x.array.copy(),
-            "state": self.state_transaction.snapshot_accepted_boundary(),
             "accepted_load_factor": float(self.accepted_load_factor),
             "accepted_increments": list(self.accepted_increments),
             "attempted_increments": list(self.attempted_increments),
@@ -2274,16 +2271,9 @@ class FiniteStrainJ2StandardProblem:
             "contact_face_path": dict(self.contact_face_path),
             "contact_face_path_complete": bool(self.contact_face_path_complete),
             "next_increment_size": self.next_increment_size,
-            "loading": self._snapshot_loading_state(),
-            "contact_runtime_state": self._snapshot_contact_runtime(),
         }
 
-    def _restore_increment_boundary(self, boundary: dict[str, object]) -> None:
-        """Undo every mutable effect of one failed increment attempt."""
-
-        self.solution.x.array[:] = boundary["solution"]
-        self.solution.x.scatter_forward()
-        self.state_transaction.restore_accepted_boundary(boundary["state"])
+    def _restore_path_records(self, boundary: dict[str, object]) -> None:
         self.accepted_load_factor = float(boundary["accepted_load_factor"])
         self.accepted_increments[:] = boundary["accepted_increments"]
         self.attempted_increments[:] = boundary["attempted_increments"]
@@ -2299,6 +2289,25 @@ class FiniteStrainJ2StandardProblem:
         self.contact_face_path = dict(boundary["contact_face_path"])
         self.contact_face_path_complete = bool(boundary["contact_face_path_complete"])
         self.next_increment_size = boundary["next_increment_size"]
+
+    def _snapshot_increment_boundary(self) -> dict[str, object]:
+        """Capture the accepted boundary before one provisional attempt."""
+
+        return {
+            "solution": self.solution.x.array.copy(),
+            "state": self.state_transaction.snapshot_accepted_boundary(),
+            **self._snapshot_path_records(),
+            "loading": self._snapshot_loading_state(),
+            "contact_runtime_state": self._snapshot_contact_runtime(),
+        }
+
+    def _restore_increment_boundary(self, boundary: dict[str, object]) -> None:
+        """Undo every mutable effect of one failed increment attempt."""
+
+        self.solution.x.array[:] = boundary["solution"]
+        self.solution.x.scatter_forward()
+        self.state_transaction.restore_accepted_boundary(boundary["state"])
+        self._restore_path_records(boundary)
         self._restore_loading_state(boundary["loading"])
         self._restore_contact_runtime(boundary["contact_runtime_state"])
         self._rigid_contact_trial = None
@@ -2384,19 +2393,7 @@ class FiniteStrainJ2StandardProblem:
                 reporter.emit(event)
 
         accepted = self.accepted_load_factor
-        entry_solution = self.solution.x.array.copy()
-        entry_accepted_solution = self.accepted_solution.x.array.copy()
-        entry_runtime = self.state_transaction.snapshot_runtime_state()
-        entry_events = list(self.execution_events)
-        entry_snapshots = list(self.snapshots)
-        entry_energy_history = list(self.energy_history)
-        entry_energy_history_complete = bool(self.energy_history_complete)
-        entry_contact_feature_path = dict(self.contact_feature_path)
-        entry_contact_feature_path_complete = bool(self.contact_feature_path_complete)
-        entry_contact_face_path = dict(self.contact_face_path)
-        entry_contact_face_path_complete = bool(self.contact_face_path_complete)
-        entry_loading = self._snapshot_loading_state()
-        entry_contact_state = self._snapshot_contact_runtime()
+        entry = self._snapshot_runtime_boundary()
         try:
             self._apply_loading(accepted)
             if accepted <= 1.0e-12 and not self.accepted_increments:
@@ -2425,42 +2422,14 @@ class FiniteStrainJ2StandardProblem:
                 )
             )
         except Exception as exc:
-            self.solution.x.array[:] = entry_solution
-            self.solution.x.scatter_forward()
-            self.accepted_solution.x.array[:] = entry_accepted_solution
-            self.accepted_solution.x.scatter_forward()
-            self.state_transaction.restore_runtime_state(entry_runtime)
-            self.execution_events[:] = entry_events
-            self.snapshots[:] = entry_snapshots
-            self.energy_history[:] = entry_energy_history
-            self.energy_history_complete = entry_energy_history_complete
-            self.contact_feature_path = entry_contact_feature_path
-            self.contact_feature_path_complete = entry_contact_feature_path_complete
-            self.contact_face_path = entry_contact_face_path
-            self.contact_face_path_complete = entry_contact_face_path_complete
-            self._restore_loading_state(entry_loading)
-            self._restore_contact_runtime(entry_contact_state)
+            self._restore_runtime_boundary(entry)
             self._record_failure(
                 emit,
                 f"initialization failed: {type(exc).__name__}: {exc}",
                 target_factor=accepted,
             )
             raise
-        del (
-            entry_solution,
-            entry_accepted_solution,
-            entry_runtime,
-            entry_events,
-            entry_snapshots,
-            entry_energy_history,
-            entry_energy_history_complete,
-            entry_contact_feature_path,
-            entry_contact_feature_path_complete,
-            entry_contact_face_path,
-            entry_contact_face_path_complete,
-            entry_loading,
-            entry_contact_state,
-        )
+        del entry
         emit(
             SolveEvent(
                 "step_resumed" if accepted > 1.0e-12 else "step_started",
@@ -2525,7 +2494,7 @@ class FiniteStrainJ2StandardProblem:
             rollback_proposed = proposed
             rollback_cutbacks = cutbacks
             loading_problem = None
-            previous_displacement = self.solution.x.array.copy()
+            previous_displacement = boundary["solution"]
             previous_amplitude = float(self.amplitude(accepted))
             start_reaction_values = None
             start_external_force_values = None
@@ -2870,58 +2839,32 @@ class FiniteStrainJ2StandardProblem:
             identity["contact"] = self.contact_provider.summary()
         return identity
 
-    def _snapshot_checkpoint_restore_boundary(self) -> dict[str, object]:
-        """Capture all mutable state before reading an external checkpoint."""
+    def _snapshot_runtime_boundary(self) -> dict[str, object]:
+        """Capture the full runtime before initialization or checkpoint loading."""
 
         return {
             "solution": self.solution.x.array.copy(),
             "accepted_solution": self.accepted_solution.x.array.copy(),
             "transaction": self.state_transaction.snapshot_runtime_state(),
-            "accepted_load_factor": float(self.accepted_load_factor),
-            "accepted_increments": list(self.accepted_increments),
-            "attempted_increments": list(self.attempted_increments),
-            "next_increment_size": self.next_increment_size,
-            "execution_events": list(self.execution_events),
-            "energy_history": list(self.energy_history),
-            "energy_history_complete": bool(self.energy_history_complete),
-            "contact_feature_path": dict(self.contact_feature_path),
-            "contact_feature_path_complete": bool(self.contact_feature_path_complete),
-            "contact_face_path": dict(self.contact_face_path),
-            "contact_face_path_complete": bool(self.contact_face_path_complete),
+            **self._snapshot_path_records(),
             "last_solve_info": self.last_solve_info,
-            "snapshots": list(self.snapshots),
-            "checkpoints": list(self.checkpoints),
             "loading": self._snapshot_loading_state(),
             "contact_runtime_state": self._snapshot_contact_runtime(),
         }
 
-    def _restore_checkpoint_restore_boundary(
+    def _restore_runtime_boundary(
         self,
         boundary: dict[str, object],
     ) -> None:
-        """Undo a failed serial or portable checkpoint restore."""
+        """Restore the full runtime, including any trial state present on entry."""
 
         self.solution.x.array[:] = boundary["solution"]
         self.solution.x.scatter_forward()
         self.accepted_solution.x.array[:] = boundary["accepted_solution"]
         self.accepted_solution.x.scatter_forward()
         self.state_transaction.restore_runtime_state(boundary["transaction"])
-        self.accepted_load_factor = float(boundary["accepted_load_factor"])
-        self.accepted_increments[:] = boundary["accepted_increments"]
-        self.attempted_increments[:] = boundary["attempted_increments"]
-        self.next_increment_size = boundary["next_increment_size"]
-        self.execution_events[:] = boundary["execution_events"]
-        self.energy_history[:] = boundary["energy_history"]
-        self.energy_history_complete = bool(boundary["energy_history_complete"])
-        self.contact_feature_path = dict(boundary["contact_feature_path"])
-        self.contact_feature_path_complete = bool(
-            boundary["contact_feature_path_complete"]
-        )
-        self.contact_face_path = dict(boundary["contact_face_path"])
-        self.contact_face_path_complete = bool(boundary["contact_face_path_complete"])
+        self._restore_path_records(boundary)
         self.last_solve_info = boundary["last_solve_info"]
-        self.snapshots[:] = boundary["snapshots"]
-        self.checkpoints[:] = boundary["checkpoints"]
         self._restore_loading_state(boundary["loading"])
         self._restore_contact_runtime(boundary["contact_runtime_state"])
 
@@ -3200,7 +3143,7 @@ class FiniteStrainJ2StandardProblem:
             raise ValueError(
                 "A nonzero finite-strain J2 checkpoint requires accepted history."
             )
-        boundary = self._snapshot_checkpoint_restore_boundary()
+        boundary = self._snapshot_runtime_boundary()
         try:
             self.solution.x.array[:] = solution
             self.solution.x.scatter_forward()
@@ -3230,7 +3173,7 @@ class FiniteStrainJ2StandardProblem:
                 self.contact_provider.validate_accepted_configuration()
             self.state_transaction.prepare_resume()
         except Exception:
-            self._restore_checkpoint_restore_boundary(boundary)
+            self._restore_runtime_boundary(boundary)
             raise
         from ..results import CheckpointRecord
 
@@ -3422,7 +3365,7 @@ class FiniteStrainJ2StandardProblem:
             context="finite-strain J2 checkpoint history validation",
         )
 
-        boundary = self._snapshot_checkpoint_restore_boundary()
+        boundary = self._snapshot_runtime_boundary()
         try:
             load_problem = None
             try:
@@ -3481,7 +3424,7 @@ class FiniteStrainJ2StandardProblem:
             )
             self.state_transaction.prepare_resume()
         except Exception:
-            self._restore_checkpoint_restore_boundary(boundary)
+            self._restore_runtime_boundary(boundary)
             raise
 
         from ..results import CheckpointRecord
