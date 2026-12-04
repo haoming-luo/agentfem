@@ -23,20 +23,20 @@ Read only the references needed for the current physics or failure.
 
 ## Installation and environment changes
 
-Start with this repository's INSTALL.md before choosing a package route; there
-is no need to guess the package name through general web search. First inspect
-the active interpreter and existing mamba/micromamba/conda manager. A bare PyPI
-install cannot supply DOLFINx/PETSc. Preserve a working base, proxy settings and
-global configuration. Use one numerical environment; when using the documented
-PyPI bridge, verify that environment first and install AgentFEM with --no-deps.
+Before downloading AgentFEM, check the platform and look for a compatible
+FEniCSx environment. Reuse it if available. Otherwise install AgentFEM and
+FEniCSx together using the selected conda channel. A mirror changes only the
+source; “不走镜像 / no mirror” means ask before switching if conda-forge fails.
+If pip already installed AgentFEM into a bare Python, leave that environment
+alone and finish in the solver environment. Use the PyPI bridge only after
+the numerical stack and runtime dependencies are ready.
 
 Follow [INSTALL.md](INSTALL.md); on Windows use
 [WSL → Ubuntu → AgentFEM](docs/windows_agent_installation.md).
 Do not require a GitHub clone. Retain the selected mirror and environment
 path in the local handoff note. Standard installation includes SciPy,
 Matplotlib and Gmsh; reuse a working environment instead of rebuilding it.
-Use the user's chosen channel, or the documented mirror if the canonical
-source is unreachable. Keep the compiled numerical stack on one channel.
+Keep the compiled numerical stack on the selected channel.
 
 When GitHub is unreachable, use the official documentation site at
 https://haoming-luo.github.io/agentfem/get_started/ and its agentfem.json manifest.

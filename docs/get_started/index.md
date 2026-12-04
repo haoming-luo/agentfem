@@ -14,11 +14,8 @@ Give your agent this prompt; add “use the mirror channel / 走镜像通道” 
 
 ```text
 Install AgentFEM using https://haoming-luo.github.io/agentfem/agentfem.json.
-Detect my platform and reuse a working environment. Follow the linked route.
-Complete the permitted steps; ask me only for approval or an action you
-cannot perform. Check the installed environment, report its version, location
-and readiness, then stop. Ask whether I want to try a first example before
-creating a project or running a simulation.
+Reuse a working FEniCSx environment, or install AgentFEM and FEniCSx together.
+Stop when the environment is ready. Ask before running an example.
 ```
 
 Prefer manual setup? Use [installation](../getting_started.md), or the

@@ -39,19 +39,13 @@ running your own FEM cases requires the AgentFEM runtime below.
 > **Give this prompt to Codex, DS Harness, or another AI agent:**
 
 ```text
-Bring AgentFEM to life.
-
-Use https://haoming-luo.github.io/agentfem/agentfem.json as the guide.
-Detect my platform and reuse a working environment. If I say
-"走镜像通道 / use the mirror channel", retain that choice for later installs.
-On Windows use the linked short WSL/Ubuntu route, without cloning the repo.
-Do every permitted step; if one fails, give me one simple manual action and
-continue after it is resolved. Finish after checking the installed environment:
-report the version, environment location and readiness. Ask whether I want to
-try a first example; do not create a project or run a simulation until I agree.
+Install AgentFEM using https://haoming-luo.github.io/agentfem/agentfem.json.
+Reuse a working FEniCSx environment, or install AgentFEM and FEniCSx together.
+Stop when the environment is ready. Ask before running an example.
 ```
 
-AgentFEM includes the guidance and machine-readable interfaces an agent needs.
+For the mirror, add **“走镜像通道 / use the mirror channel”**.
+For conda-forge directly, add **“不走镜像 / no mirror”**.
 Prefer manual setup? Continue to [Install](#install).
 
 ## Why AgentFEM
@@ -118,8 +112,8 @@ agentfem workspace --protect
 <details>
 <summary><strong>镜像通道</strong></summary>
 
-If you tell an agent **"use the mirror channel"**, or the canonical package
-source is unreachable, use the TUNA conda-forge mirror without changing your
+If you request a mirror, or the default source is unreachable and you have
+not ruled out mirrors, use the TUNA conda-forge mirror without changing your
 global conda configuration. AgentFEM does not infer this choice from IP or VPN
 location:
 
@@ -140,10 +134,11 @@ for verification, fallback, and cache-refresh commands.
 
 ### Existing FEniCSx environment: PyPI
 
-If you already maintain a compatible FEniCSx environment:
+Use pip only if this environment already has compatible DOLFINx, PETSc and
+the [runtime dependencies](INSTALL.md). Otherwise use the conda command above.
 
 ```bash
-python -m pip install agentfem "scipy>=1.11" matplotlib "gmsh>=4.11"
+python -m pip install --no-deps agentfem
 agentfem doctor
 ```
 
