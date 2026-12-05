@@ -312,6 +312,17 @@ the angle as evidence, match the material law, tool radii, friction, holder
 force and release configuration to the selected deck. A pair of edge tools
 on a cantilever does not reproduce this process.
 
+For the full 70 mm stroke, the same Abaqus example separately reports an
+**experimental mean of 17.1° and observed range of 9°–23°**. The mean
+happens to equal the Standard numerical prediction; they are distinct
+records. The reported range is neither a confidence interval nor a
+solver tolerance. Compare the unloaded outside flange to the horizontal
+axis and report both the signed difference from the mean and whether the
+prediction lies inside the observed range. The study does not provide
+individual replicate values on that page. Its model uses Hill anisotropy,
+not isotropic J2. The holder-force scaling follows from modeling half
+the blank and 5 mm of its 35 mm width: 2450 × 0.5 × 5/35 = 175 N.
+
 Two checks before adopting a published residual shape: the
 [NUMISHEET sensitivity study](https://www.sciencedirect.com/science/article/pii/S0924013604003577)
 uses a 19.6 kN blank holder, not the 2.45 kN deck above; do not pool their
