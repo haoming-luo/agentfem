@@ -210,5 +210,7 @@ tilt. The exact force is −0.4²/2, the signed moment is that force times
 and moment relative errors were 11.11%, 0.309%, and 0.00857%; energy
 errors were 11.46%, 0.0530%, and 0.000246%. Reproduce with
 `tests/test_plastic_shell_assembly.py::test_contact_edge_inside_elements_converges`
-in serial or with four MPI ranks. This checks integration of a known
+in serial or with two or four MPI ranks. At commit `b3308423`, the
+two-rank run also passed `test_rejected_global_increment_restores_fields_and_history`
+in the same invocation. This checks integration of a known
 contact boundary, not prediction of an unknown boundary in a forming solve.
