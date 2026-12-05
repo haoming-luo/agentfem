@@ -360,6 +360,10 @@ def test_joint_shell_checkpoint(tmp_path):
     np.testing.assert_array_equal(other.state.x.array, 0.)
     for key, value in other.section.snapshot().items():
         np.testing.assert_array_equal(value, original_layers[key])
+    if comm.size > 1:
+        with pytest.raises(ValueError, match="differs between ranks"):
+            other.save(path, path_identity="prescribed-patch")
+        # The failed replacement must leave the accepted manifest usable.
     fresh = FlatPlasticShellAssembly(fem.Function(W), law, thickness=.02, layers=3)
     with pytest.raises(ValueError, match="identity"):
         fresh.load(path, path_identity="different-load-program")

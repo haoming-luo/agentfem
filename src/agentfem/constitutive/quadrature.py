@@ -395,6 +395,18 @@ def save_portable_quadrature_state(path, state, *, material=None) -> Path:
         selected = selected.with_suffix(".npz")
     comm = state.domain.comm
     identity = _portable_state_identity(state, material)
+    if comm.size > 1:
+        # The archive carries one identity for all rows. Never label another
+        # rank's history with rank zero's material or integration rule.
+        from hashlib import sha256
+
+        try:
+            signature = sha256(json.dumps(identity, sort_keys=True).encode()).digest()
+        except (TypeError, ValueError):
+            signature = None
+        signatures = comm.allgather(signature)
+        if None in signatures or len(set(signatures)) != 1:
+            raise ValueError("Cannot save: quadrature checkpoint identity is invalid or differs between ranks.")
     cell_map = state.domain.topology.index_map(state.domain.topology.dim)
     owned = int(cell_map.size_local)
     keys = _original_cell_keys(state.domain)[:owned]
