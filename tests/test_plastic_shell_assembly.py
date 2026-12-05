@@ -181,6 +181,38 @@ def test_shell_face_offset_virtual_work(offset):
         assert force_or_moment == pytest.approx(expected, abs=1e-12)
 
 
+def test_contact_edge_inside_elements_converges(record_property):
+    """An oblique director shifts the face, but not the analytic contact width."""
+    from agentfem.operators._finite_shell import shell_face_position
+
+    width, beta, offset = .4, .4, .05
+    force = -width**2/2
+    reference = np.array([force, force*offset*np.cos(beta), width**3/6])
+    errors = []
+    # Multiplying n by six keeps the contact edge at the same local
+    # position inside its element. It never coincides with a mesh line.
+    for n in (1, 6, 36):
+        domain, W, _, _ = roof(n, flat=True, comm=MPI.COMM_WORLD)
+        q, shift, tilt = (fem.Function(W) for _ in range(3))
+        for f, part, vector in ((q, 1, [0., beta, 0.]), (shift, 0, [1., 0., 0.]),
+                                (tilt, 1, [0., 1., 0.])):
+            f.sub(part).interpolate(lambda x, v=np.array(vector)[:, None]: np.broadcast_to(v, x.shape))
+            f.x.scatter_forward()
+        face = shell_face_position(q, ufl.as_vector((0., 0., 1.)), signed_offset=offset)
+        gap = face[0] - (width + offset*np.sin(beta))
+        energy = .5 * ufl.min_value(gap, 0.)**2 * ufl.dx(metadata={"quadrature_degree": 2})
+        forms = (ufl.derivative(energy, q, shift), ufl.derivative(energy, q, tilt), energy)
+        values = [domain.comm.allreduce(fem.assemble_scalar(fem.form(form)), op=MPI.SUM)
+                  for form in forms]
+        errors.append(np.abs((values-reference)/reference))
+    record_property("relative_force_moment_energy_errors", np.asarray(errors).tolist())
+    # The cut strip has area O(h), traction O(h) and energy density O(h²).
+    # Interior cells integrate exactly. Allow roundoff in the rate checks.
+    for coarse, fine in zip(errors, errors[1:]):
+        assert np.all(fine <= coarse / np.array([35., 35., 210.]) + 1e-12)
+    assert np.max(errors[-1]) < .001
+
+
 @pytest.mark.parametrize("side", [-1, 1])
 def test_physical_chart_face_and_load_tangent(side):
     domain, W, v, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)

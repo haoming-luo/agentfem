@@ -201,3 +201,14 @@ traction gives a force of -1/8 and a moment of
 not the force. Both face checks passed at absolute tolerance 1e-12 in
 serial and on four ranks. The contact boundary follows a mesh line in
 this check; it does not establish accuracy for a boundary cutting a cell.
+
+**Edge cutting through a cell (2026-12-05).** Put the contact edge at
+x = 0.4 in a unit square, with unit penalty and a 0.4-radian director
+tilt. The exact force is −0.4²/2, the signed moment is that force times
+0.05 cos(0.4), and the stored energy is 0.4³/6. Refining each side from
+1 to 6 to 36 subdivisions preserves the fractional cut position. Force
+and moment relative errors were 11.11%, 0.309%, and 0.00857%; energy
+errors were 11.46%, 0.0530%, and 0.000246%. Reproduce with
+`tests/test_plastic_shell_assembly.py::test_contact_edge_inside_elements_converges`
+in serial or with four MPI ranks. This checks integration of a known
+contact boundary, not prediction of an unknown boundary in a forming solve.
