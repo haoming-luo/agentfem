@@ -62,3 +62,20 @@ def test_section_collective_failure_and_checkpoint(tmp_path):
     changed = SurfaceSectionQuadrature(W.mesh, material, thickness=.21, layers=3)
     with pytest.raises(ValueError, match="differs"):
         changed.load(path)
+
+
+def test_section_output_distinguishes_gauss_points_from_surfaces():
+    _, W, _, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
+    law = FiniteStrainJ2Logarithmic(young=2000., poisson=.3, yield_stress=10., hardening_modulus=100.)
+    section = SurfaceSectionQuadrature(W.mesh, law, thickness=.2, layers=3)
+    name = "equivalent_plastic_strain"
+    for i, layer in enumerate(section.layers, 1):
+        layer.committed[name].assign(np.full_like(layer.committed[name].values, .01*i))
+        layer.trial[name].assign(np.full_like(layer.trial[name].values, .9))
+    for i, xi in enumerate((-np.sqrt(.6), 0., np.sqrt(.6)), 1):
+        field, meta = section.accepted_section_field(name, point=i)
+        assert field.name == f"{name}_SP{i}"
+        assert meta["reference_offset"] == pytest.approx(.1*xi)
+        np.testing.assert_allclose(field.x.array, .01*i)
+    with pytest.raises(ValueError, match="Section point"):
+        section.accepted_section_field(name, point=0)

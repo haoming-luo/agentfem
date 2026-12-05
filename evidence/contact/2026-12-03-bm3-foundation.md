@@ -254,3 +254,16 @@ with the installed reader. Separately, the curved plastic shell restart
 driver wrote on one rank, restored on two, and reproduced the continuous
 run's subsequent unloading trial. These are separate gates, not yet a
 single public project that restarts and exports its layer histories.
+
+**Section-point output convention (2026-12-06).** The
+[Abaqus shell element reference](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEELMRefMap/simaelm-c-shelloverview.htm)
+distinguishes surface samples from the nearest interior Gauss points.
+For three-point Gauss integration the locations in a centered section are
+−sqrt(3/5), 0, +sqrt(3/5) in normalized thickness coordinates. Keep the
+point number, normalized coordinate, signed reference offset and recovery
+method with the field; do not label these samples as surface stresses.
+The DG0 recovery averages within the parameter-mesh cell at a single
+section point, never through the thickness. The separate
+[NIST cup study](https://doi.org/10.1016/j.msea.2003.08.059) relates intact
+ring stress to opening after slitting: this is a different observable from
+a local integration-point value and not an oracle for field serialization.

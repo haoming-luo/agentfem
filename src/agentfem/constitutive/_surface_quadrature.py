@@ -132,6 +132,20 @@ class SurfaceSectionQuadrature:
         weights = np.polynomial.legendre.leggauss(len(self.layers))[1]
         return (.5*self.thickness)*((volume/jac) @ weights)
 
+    def accepted_section_field(self, variable, *, point):
+        """One-based Gauss point, averaged over each parameter-mesh cell only."""
+        if type(point) is not int or not 1 <= point <= len(self.layers):
+            raise ValueError(f"Section point must be an integer from 1 to {len(self.layers)}.")
+        layer = self.layers[point-1].committed
+        if variable not in layer:
+            raise ValueError(f"Unknown section variable {variable!r}; choose from {sorted(layer)}.")
+        xi = float(np.polynomial.legendre.leggauss(len(self.layers))[0][point-1])
+        field = layer[variable].cell_average(name=f"{variable}_SP{point}")
+        return field, {"variable": variable, "section_point": point, "section_points": len(self.layers),
+                       "rule": "gauss_legendre", "xi": xi,
+                       "reference_offset": self.offset + .5*self.thickness*xi,
+                       "recovery": "parameter_mesh_cell_average"}
+
     def restore(self, snapshot):
         self.transaction.restore(snapshot)
 
