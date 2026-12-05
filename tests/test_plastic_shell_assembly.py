@@ -506,8 +506,9 @@ def _owned_j2_section_work(section,law,area,thickness_weights):
     return energy
 
 
-def test_plastic_strip_between_reversing_edge_tools(record_property):
-    """Two frictionless line tools at the free edge; no prescribed tip motion."""
+@pytest.mark.parametrize("tool_surface", ["edge", "face"])
+def test_plastic_strip_between_reversing_edge_tools(record_property, tool_surface):
+    """Compare tip line tools and distributed face tools; tip motion is free."""
     from dolfinx import mesh
     comm = MPI.COMM_WORLD
     domain,W,v,_ = roof(2,flat=True,comm=comm)
@@ -527,12 +528,19 @@ def test_plastic_strip_between_reversing_edge_tools(record_property):
     travel = fem.Constant(domain,0.)
     potential = 0
     probes = []
+    distributed = tool_surface == "face"
+    measure = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 6}) if distributed else ds
+    # A reference footprint avoids adding fictitious tangential edge forces.
+    footprint = ufl.conditional(ufl.gt(ufl.SpatialCoordinate(domain)[0], .5), 1., 0.) if distributed else 1.
+    active_area = []
     for side in (-1,1):
         face = shell.face_position(signed_offset=side*t/2)
         gap = clearance+t/2-side*(face[2]-travel)
         pressure = -k*ufl.min_value(gap,0.)
-        potential += .5/k*pressure**2*ds
-        probes.extend((fem.form(pressure*ds),fem.form(face[0]*pressure*ds)))
+        potential += .5/k*pressure**2*footprint*measure
+        probes.extend((fem.form(pressure*footprint*measure),fem.form(face[0]*pressure*footprint*measure)))
+        if distributed:
+            active_area.append(fem.form(ufl.conditional(ufl.lt(gap,0.), footprint, 0.)*measure))
     work = -ufl.derivative(potential,q,v)
     tip = fem.form(ufl.split(q)[0][2]*ds)
     residual = shell.residual-work
@@ -553,6 +561,7 @@ def test_plastic_strip_between_reversing_edge_tools(record_property):
     def total(form):
         return comm.allreduce(fem.assemble_scalar(form),op=MPI.SUM)
     rows, errors = [], []
+    patches = []
     previous_d = previous_force = external = absolute_work = 0.
     extra_energy = fem.form(shell.auxiliary_energy+potential)
     area = shell.section.reference_field.owned_physical_weights()
@@ -563,6 +572,8 @@ def test_plastic_strip_between_reversing_edge_tools(record_property):
         travel.value = d
         shell.solve_increment(work,[bc],time=float(i),dt=1.,options=opts)
         lower,ml,upper,mu = [total(form) for form in probes]
+        if distributed:
+            patches.append([total(form) for form in active_area])
         assert abs(total(reaction)+lower-upper)<1e-8
         # Clamp lies on the global Y axis: its force has no arm about Y.
         # At the tools the arm is the *current* face position, not X=1.
@@ -577,7 +588,13 @@ def test_plastic_strip_between_reversing_edge_tools(record_property):
             _owned_j2_section_work(shell.section,law,area,weights),op=MPI.SUM)
         errors.append(abs(external-internal))
     assert max(r[2] for r in rows)>1e-3 and max(r[3] for r in rows)>1e-3
-    assert max(r[2]*r[3] for r in rows)<1e-12
+    if distributed:
+        # Each side must sweep multiple distinct, nonzero quadrature areas.
+        for side_areas in np.asarray(patches).T:
+            assert np.unique(np.round(side_areas[side_areas>0.], 10)).size >= 3
+        record_property("active_reference_area_lower_upper", patches)
+    else:
+        assert max(r[2]*r[3] for r in rows)<1e-12
     assert max(rows[-1][2:4])<1e-9 and abs(rows[-1][1])>1e-4
     peak = max(np.max(layer.committed["equivalent_plastic_strain"].values,initial=0.)
                for layer in shell.section.layers)

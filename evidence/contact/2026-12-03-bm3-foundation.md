@@ -312,6 +312,13 @@ the angle as evidence, match the material law, tool radii, friction, holder
 force and release configuration to the selected deck. A pair of edge tools
 on a cantilever does not reproduce this process.
 
+Two checks before adopting a published residual shape: the
+[NUMISHEET sensitivity study](https://www.sciencedirect.com/science/article/pii/S0924013604003577)
+uses a 19.6 kN blank holder, not the 2.45 kN deck above; do not pool their
+angles. The [independent analytical U-bending model](https://www.sciencedirect.com/science/article/abs/pii/S0927025606001212)
+includes sidewall curl in the definition of its angles. Record the reference
+axis, measurement segment and unloaded profile before comparing degrees.
+
 **Reversing edge-tool work, private plastic shell.**
 `test_plastic_strip_between_reversing_edge_tools` translates both tools
 through 74 increments. Their signed force times tool travel is integrated
@@ -326,3 +333,16 @@ checked separately from this work measure.
 Both this test and the original moment-loaded unloading/restart test
 also passed together on four ranks (85.21 s); they share only the
 through-thickness energy accounting helper.
+
+**Distributed two-face tools.** The `[face]` variant uses the same
+74-station travel history, but integrates the unilateral penalty over the
+outer half of the strip's reference area. Neither active area nor tip motion
+is prescribed. The lower and upper tools attained 7 and 15 distinct
+positive quadrature areas respectively; both released completely. The
+residual tip displacement was −0.04317843 (unit strip length); maximum
+work discrepancy was 0.06623% of total absolute incremental tool work.
+Serial, two- and four-rank solves passed. Between two and four ranks, the
+largest absolute difference in the tip/force/moment histories was below
+3e−15, and that in contact area was below 6e−17. This checks equilibrium
+and partition independence on a fixed mesh, not contact-area convergence
+or agreement with a measured residual profile.
