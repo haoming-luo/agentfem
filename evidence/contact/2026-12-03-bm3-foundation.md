@@ -267,3 +267,30 @@ section point, never through the thickness. The separate
 [NIST cup study](https://doi.org/10.1016/j.msea.2003.08.059) relates intact
 ring stress to opening after slitting: this is a different observable from
 a local integration-point value and not an oracle for field serialization.
+
+**Installed five-point strip, 2026-12-06.** Run the three commands at the
+top of `examples/plastic_shell_strip.py` in separate processes, then
+`python tools/verify_shell_strip_restart.py full unloaded`. With the
+non-editable macOS arm64 development wheel, the continuous file had 15
+stations; the resumed file had stations 10 through 14. VTK read back U,
+cell rotation and all five equivalent plastic strains. The largest absolute
+difference across every compared station and field was zero on this machine
+(test tolerances rtol 1e-9, atol 1e-10). At the final station the maxima
+in order were 0.00242028, 0, 0, 0, 0.00239423. The installed interactive
+viewer listed each point separately at frame 5/5; selecting SP5 showed a
+legend ending at 0.00239. These are in-plane cell averages at interior
+section points, not through-thickness averages. The peak files are restart
+archives, separate from the viewable XDMF. This example uses the experimental
+shell API, not a finished general-purpose forming provider.
+
+**Moving contact patch.** `test_wedge_tools_moving_contact_patch` uses two
+inclined planes, a centering spring and a manufactured distributed load.
+Normal translations are solved; rotations and lateral translations are
+restrained. The analytical triangular pressure extends over width 0, 1/4
+or 3/4 of the patch as load increases, retreats and changes face. The
+test integrates each face force, its signed moment about the global Y axis,
+contact energy and active area. It compares spring plus penalty energy
+against the integral of applied force and checks the zero-load residual
+displacement. The two-rank run passed (atol 1e-10, rtol 1e-8 for the face
+integrals). This test expects zero residual shape; permanent plastic
+springback is tested by the bent strip, not inferred from this patch.

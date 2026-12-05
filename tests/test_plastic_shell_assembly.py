@@ -305,6 +305,56 @@ def test_two_sided_contact_under_reversing_force():
         np.testing.assert_allclose(measured,[1000*max(-expected-.01,0),1000*max(expected-.01,0)],atol=1e-10)
 
 
+def test_wedge_tools_moving_contact_patch():
+    """Manufactured load, free normal DOFs, planar tools widening along x."""
+    comm = MPI.COMM_WORLD
+    domain, W, v, _ = roof(4, flat=True, comm=comm)
+    q = fem.Function(W)
+    shell = FlatPlasticShellAssembly(q, FiniteStrainJ2Logarithmic(
+        young=2000., poisson=.3, yield_stress=10., hardening_modulus=100.),
+        thickness=.1,layers=3)
+    locked = [np.asarray(W.sub(part).sub(axis).collapse()[1]).ravel()
+              for part,axis in ((0,0),(0,1),(1,0),(1,1),(1,2))]
+    bc = fem.dirichletbc(fem.Function(W),np.unique(np.concatenate(locked)).astype(np.int32))
+    x = ufl.SpatialCoordinate(domain)[0]
+    slope,clear,k = .04,.01,1000.
+    norm = np.hypot(1.,slope)
+    amplitude = fem.Constant(domain,0.)
+    load = 100.*amplitude
+    potential = 0
+    forms = []
+    for side in (-1,1):
+        face = shell.face_position(signed_offset=side*.05)
+        gap = (.05+clear+slope*face[0]-side*face[2])/norm
+        pressure = -k*ufl.min_value(gap,0.)
+        potential += .5*k*ufl.min_value(gap,0.)**2*ufl.dx
+        load += side*k/norm**2*ufl.max_value(side*amplitude-clear-slope*x,0.)
+        # Moment of the actual normal force about the global Y axis, r x f.
+        forms.append([fem.form(expr*ufl.dx) for expr in (
+            pressure/norm,(slope*face[2]+side*face[0])*pressure/norm,
+            pressure**2/(2*k),ufl.conditional(ufl.lt(gap,0.),1.,0.))])
+    work = (load-100*ufl.split(q)[0][2])*ufl.split(v)[0][2]*ufl.dx - ufl.derivative(potential,q,v)
+    for step,z in enumerate((.005,.02,.04,.02,0.,-.04,0.),1):
+        amplitude.value = z
+        shell.solve_increment(work,[bc],time=float(step),dt=1.,options={
+            "snes_rtol":1e-10,"snes_atol":1e-11,"snes_max_it":16,"ksp_type":"preonly",
+            "pc_type":"lu","pc_factor_mat_solver_type":"mumps"})
+        np.testing.assert_allclose(q.sub(0).collapse().x.array.reshape(-1,3)[:,2],z,atol=1e-10)
+        stored = comm.allreduce(fem.assemble_scalar(fem.form(50*ufl.split(q)[0][2]**2*ufl.dx)),op=MPI.SUM)
+        for side, row in zip((-1,1),forms):
+            # Linear pressure on [0,a], resultant at x=a/3.
+            a = max(0.,(side*z-clear)/slope)
+            force = k*slope*a*a/(2*norm**2)
+            torque = force*(slope*(z+side*.05)+side*a/3)
+            energy = k*slope**2*a**3/(6*norm**2)
+            measured = [comm.allreduce(fem.assemble_scalar(f),op=MPI.SUM) for f in row]
+            np.testing.assert_allclose(measured,(force,torque,energy,a),rtol=1e-8,atol=1e-10)
+            stored += measured[2]
+        # Integrate net applied force over translation, splitting at contact onset.
+        external_work = 50*z*z+k*max(abs(z)-clear,0.)**3/(6*slope*norm**2)
+        assert stored == pytest.approx(external_work,rel=1e-8,abs=1e-10)
+
+
 def test_free_shell_on_normal_spring():
     """A free translation is supported solely by the external load tangent."""
     comm = MPI.COMM_WORLD

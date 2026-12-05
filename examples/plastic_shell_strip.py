@@ -1,0 +1,95 @@
+"""Experimental unit strip in end bending: run, interrupt at peak, or resume.
+
+python plastic_shell_strip.py --output full
+python plastic_shell_strip.py --output peak --stop-at-peak
+python plastic_shell_strip.py --output unloaded --resume peak/peak.json
+"""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import ufl
+from basix.ufl import element, mixed_element
+from dolfinx import fem, mesh
+from mpi4py import MPI
+
+from agentfem.mesh import from_arrays
+from agentfem.io import ResultWriter
+from agentfem.checkpointing import atomic_write_text
+from agentfem.constitutive.finite_strain_plasticity import FiniteStrainJ2Logarithmic
+from agentfem.operators._plastic_shell import PlasticShellAssembly
+
+
+def run(output, *, resume=None, stop_at_peak=False):
+    if resume and stop_at_peak:
+        raise ValueError("Choose either unloading from a checkpoint or stopping at peak.")
+    comm = MPI.COMM_WORLD
+    n = 3
+    vertices = [(i/n, j/n, 0.) for i in range(n+1) for j in range(n+1)]
+    cells = []
+    for i in range(n):
+        for j in range(n):
+            p = i*(n+1)+j
+            cells.extend(((p,p+n+1,p+1),(p+1,p+n+1,p+n+2)))
+    cells, vertices = np.asarray(cells, dtype=np.int64), np.asarray(vertices)
+    if comm.rank:
+        cells, vertices = cells[:0], vertices[:0]
+    domain = from_arrays(cells=cells, coordinates=vertices, comm=comm,
+        coordinate_element=ufl.Mesh(element("Lagrange","triangle",1,shape=(3,))))
+    W = fem.functionspace(domain, mixed_element([
+        element("P","triangle",2,shape=(3,)), element("CR","triangle",1,shape=(3,))]))
+    q = fem.Function(W)
+    law = FiniteStrainJ2Logarithmic(young=1000., poisson=0., yield_stress=15., hardening_modulus=200.)
+    shell = PlasticShellAssembly(q, law, thickness=.1, layers=5)
+    left = mesh.locate_entities_boundary(domain,1,lambda x: np.isclose(x[0],0.))
+    right = mesh.locate_entities_boundary(domain,1,lambda x: np.isclose(x[0],1.))
+    locked = [fem.locate_dofs_topological(W,1,left)]
+    for part, axis in ((0,1),(1,0),(1,2)):
+        locked.append(np.asarray(W.sub(part).sub(axis).collapse()[1]).ravel())
+    bc = fem.dirichletbc(fem.Function(W), np.unique(np.concatenate(locked)).astype(np.int32))
+    tags = mesh.meshtags(domain,1,np.sort(right),np.ones(len(right),np.int32))
+    moment = fem.Constant(domain,0.)
+    work = -moment*ufl.split(ufl.TestFunction(W))[1][1]*ufl.Measure("ds",domain=domain,subdomain_data=tags)(1)
+    stations = (*np.linspace(.1,1.,10),.75,.5,.25,0.)
+    identity = "unit-strip-end-moment-v1"
+    if resume:
+        shell.load(resume,path_identity=identity)
+        if shell.accepted_time != 10.:
+            raise ValueError("Expected the peak checkpoint at time 10.")
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    if any(comm.allgather(any(output.iterdir()))):
+        raise FileExistsError("Choose an empty output directory.")
+    U = fem.Function(fem.functionspace(domain,("Lagrange",1,(3,))),name="U")
+    UR = fem.Function(fem.functionspace(domain,("DG",0,(3,))),name="UR_CELL")
+    times = []
+    def write(writer):
+        U.interpolate(q.sub(0))
+        UR.interpolate(q.sub(1))
+        layers = [shell.section.accepted_section_field("equivalent_plastic_strain",point=i)
+                  for i in range(1,6)]
+        writer.write(shell.accepted_time,U,UR,*(field for field,_ in layers))
+        times.append(shell.accepted_time)
+        return {field.name:meta for field,meta in layers}
+    with ResultWriter(output/"results.xdmf",domain) as writer:
+        metadata = write(writer)
+        for i in range(int(shell.accepted_time)+1, (10 if stop_at_peak else len(stations))+1):
+            moment.value = (1.25*15*.1**2/6)*stations[i-1]
+            shell.solve_increment(work,[bc],time=float(i),dt=1.,options={
+                "snes_linesearch_type":"bt","snes_atol":1e-10,"snes_rtol":1e-10,
+                "snes_max_it":60,"ksp_type":"preonly","pc_type":"lu","pc_factor_mat_solver_type":"mumps"})
+            metadata = write(writer)
+            if i == 10:
+                shell.save(output/"peak.json",path_identity=identity)
+    if comm.rank == 0:
+        atomic_write_text(output/"section-points.json",json.dumps({"times":times,"fields":metadata},indent=2))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output",type=Path,required=True)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--resume",type=Path)
+    group.add_argument("--stop-at-peak",action="store_true")
+    run(**vars(parser.parse_args()))
