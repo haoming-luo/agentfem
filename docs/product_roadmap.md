@@ -96,6 +96,40 @@ only after plate, curved-shell and distorted-grid prototypes. Do not require
 distributed tool geometry for an analytical plane or conflate search parallelism
 with an assembled, state-consistent MPI solve.
 
+M3 first foundation (2026-12-02): the straight elastic Timoshenko operator
+reuses the existing linear Step/Result, with six-channel analytical compliance,
+patch, rigid-mode, graded-mesh and locking tests. See
+[beam evidence and remaining gates](reference/elastic_beam_foundation.md).
+The reviewed M1/M2 batch is PR #208 on #207;
+subsequent beam work is isolated so that it does not restart the frozen batch's CI.
+The [flat P2/CR plate discriminator](reference/elastic_plate_foundation.md)
+also passes thin-limit, exact finite-thickness sinusoidal, distorted-grid and
+rigid/curvature tests. It is not yet the curved-shell gate; no membrane or
+plastic shell composition is enabled by those flat-plate tests.
+
+The subsequent [elastic curved-shell foundation](reference/elastic_shell_foundation.md)
+passes Scordelis–Lo and pinched-cylinder refinement on regular/distorted grids,
+six rigid-mode checks, flat thin-limit rotation checks and drilling sensitivity.
+Installed beam/plate and source-shell records are in
+`evidence/contact/2026-12-02-thin-structures.json`. This advances M3's numerical
+foundation. On 2026-12-03, beam/plate/shell named displacement, rotation and
+section-resultant output, ordinary Model/Step usage, and shell serial/2/4-rank
+full-field/output/rollback checks passed source and isolated installed acceptance.
+M4 has a verified local plastic section (including unloading), objective
+elastic rotation, a nonlinear end-moment strip, and mixed-space checkpoint
+continuation. A private full-finite-strain traction-free material reduction
+and thickness integrator now also pass independent Hencky/J2 moment,
+objective tangent, offset and local history-replay checks. The flat cylindrical
+strip now passes global plastic loading/unloading and joint mixed-field/layer
+checkpoint continuation at one/two/four ranks. Layer histories
+now use the common quadrature transaction, with collective failure and
+four-to-one/two-rank continuation checks; the nonlinear assembly chain rule
+also has an independent tangent test. These remain private building blocks,
+not an admitted plastic-shell Step. Global mesh/thickness refinement, work
+balance and curved-shell applicability remain open before general admission;
+M5 contact is separate. See
+[nonlinear shell gates](reference/plastic_shell_development.md).
+
 #### Development and acceptance source register
 
 Reviewed online on 2026-12-02. These are theory/implementation references,
@@ -218,6 +252,12 @@ corrected without relaxing checkpoint admission. The expanded local gate covers
 are retained in `evidence/contact/2026-12-02-pr208-ci-recovery.json`.
 Replacement full CI remains the merge gate; local numerical evidence does not
 substitute for that gate.
+
+The replacement run [46902648411](https://github.com/haoming-luo/agentfem/actions/runs/46902648411)
+passed for `21cb8d88`: full FEniCSx/MPI and macOS installed acceptance included.
+Elapsed workflow time was 52m33s (FEniCSx 45m40s; macOS 6m33s).
+The preceding failed run and one corrective rerun are retained; no intermediate
+beam/plate experiments restarted that frozen PR. No merge or release occurred.
 
 1. Improve real installation-to-result workflows from user evidence, retaining
    one public API and asking before optional follow-on simulations.

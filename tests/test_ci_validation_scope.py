@@ -14,6 +14,12 @@ from ci_validation_scope import (
 )
 
 
+def test_surface_material_selects_its_independent_constitutive_checks():
+    scope = classify_changes(["src/agentfem/constitutive/_surface_material.py"])
+    assert "tests/test_surface_material_candidate.py" in scope.tests
+    assert scope.level == "core"
+
+
 def test_scalar_p92_controls_cover_transitive_consumers_without_release_matrix():
     scope = classify_changes(["tools/p92_two_mechanism.py"])
     assert scope.level == "targeted"
@@ -518,6 +524,8 @@ def test_declared_mpi_drivers_are_known_to_the_workflow():
         "cyclic-field-restart",
         "global-cyclic-restart",
         "mixed-finite-strain-j2-restart",
+        "mixed-shell-restart",
+        "surface-section-restart",
         "nonlinear-contact-restart",
         "viscoelastic-restart",
     }
@@ -556,7 +564,7 @@ def test_checkpoint_owner_selects_restart_and_portability_evidence():
     scope = classify_changes(["src/agentfem/checkpointing.py"])
 
     assert scope.level == "core"
-    assert scope.tests == ("tests/test_transient_restart.py",)
+    assert scope.tests == ("tests/test_finite_shell_candidate.py", "tests/test_transient_restart.py")
     assert scope.mpi_tests == ("tests/test_parallel_transient.py",)
 
 

@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-03",
+  "source_commit": "60c204ecfa1396ec9a13fbe74ba68d79fc999575",
+  "scope": "M3 standard beam/plate/shell results and shell MPI; M4 private section/rotation/recovery discriminators",
+  "publication": "Not merged or released",
+  "source_regression": {
+    "passed": 340, "skipped": 6, "seconds": 21.58,
+    "skip_reason": "Six distributed beam channels require 2 or 4 ranks; previously independently passed",
+    "junit_sha256": "f082e693a850befb9ca6e28c483caaa58812a0e0ebf11e20217b49496834740f",
+    "artifact": "outputs/shell-workflow-20261203/final-serial.xml"
+  },
+  "installed": {
+    "wheel_sha256": "7199faab91617a5f3a444ca1a2b838d58cdc92efdaa517b32c2c903b1845636a",
+    "passed": 35, "seconds": 6.67,
+    "junit_sha256": "3923632b450d559b41661833971a6baf2efe956dfdb11065e27642bb2d72955e",
+    "artifact_directory": "outputs/shell-workflow-20261203",
+    "isolation": "Separate system-site-packages venv; Python -I from /private/tmp; no conftest or PYTHONPATH; agentfem and checkpointing resolved inside isolated site-packages",
+    "user_environment": "Unchanged",
+    "build_count": 2,
+    "second_build_reason": "Added generic mixed-space checkpoint support after first installed acceptance exposed recovery gap",
+    "native_extensions": "Not built; these paths reuse UFL/PETSc",
+    "ordinary_example": "examples/elastic_shell_roof.py passed installed serial and four-rank execution with results.xdmf and result.json"
+  },
+  "mpi": {
+    "source_two_ranks": "Three checks passed per rank in 2.46/2.47 seconds",
+    "installed_four_ranks": "Three checks passed per rank in 3.25-3.27 seconds",
+    "checks": ["all owned roof displacements and work vs serial", "standard XDMF/PVD output and collective field rollback", "finite-rotation elastic patch checkpoint continuation"],
+    "portable_mixed_state": "Four-rank save, one- and two-rank read; all P2 translation and CR rotation values match within 1e-13",
+    "roof_n8_distorted_peak": -0.3010661081441505,
+    "roof_n8_twice_strain_energy": 2407.5681481082456,
+    "environment": "FI_PROVIDER=tcp; OMP_NUM_THREADS=1; OPENBLAS_NUM_THREADS=1; avoids local MPICH utun4 permission issue"
+  },
+  "plastic_section": {
+    "material": "Existing small-strain J2LinearIsotropicHardening, perfect-plastic bending discriminator",
+    "E": 210000, "nu": 0.3, "yield": 250, "thickness": 0.2, "equibiaxial_curvature": 0.04,
+    "gauss_points": [5, 11, 31],
+    "moments": [2.3621260909976964, 2.4688077736840985, 2.465318433428863],
+    "analytic_moment": 2.463831018518519,
+    "gate_relative_error": 0.005,
+    "other_passed": ["offset elastic ABD", "zero transverse stresses", "fixed-history condensed tangent error below 2e-6", "elastic unloading and zero-moment residual curvature", "failed local solve leaves accepted plastic history unchanged"]
+  },
+  "finite_rotation": {
+    "rigid_angles_rad": [0, 1e-9, 0.8, 1.7, 3],
+    "passed": ["rigid energy below 1e-20 and residual below 1e-10", "superposed rigid rotation", "zero-angle linear-shell Hessian", "directional tangent error below 1e-7", "global rotated/stretch patch", "elastic checkpoint continuation"],
+    "cylindrical_energy_t001": [1.3352521700271152e-5, 1.143143556274263e-5, 1.130608811370996e-5],
+    "cylindrical_energy_reference_t001": 1.129762408549606e-5,
+    "end_moment_strip_tip_n8": [-0.15302291945058938, 0.45257647476274976, -0.981537026625463],
+    "end_moment_strip_tip_n16": [-0.15820194265215928, 0.4592319276290775, -0.998822121385292],
+    "circular_arc_reference": [-0.1585290151921035, 0.45969769413186023, -1],
+    "strip_gate": "Combined tip displacement/rotation error below 2%, improved on refinement"
+  },
+  "retained_failures_and_decisions": [
+    "Direct native VTK reading of distributed legacy multi-collection XDMF exited 59; AgentFEM's existing compatibility reader and companion PVD passed. No claim of universal native VTK compatibility.",
+    "The generic checkpoint layer rejected the mixed P2/CR parent; subspace/component-qualified coordinate keys now preserve colocated independent DOFs. Arbitrary non-pointwise mixed children remain unsupported.",
+    "Thin end-moment strip with default residual backtracking exhausted 50 iterations at load factor 0.1; automatic stepping exhausted 100 accepted increments near 0.03469. Explicit full-step Newton plus existing cutback passed unchanged geometry, load and accuracy gates. Global solver defaults were not changed."
+  ],
+  "remaining": [
+    "Couple plastic section to a work-conjugate finite-rotation global formulation",
+    "Verify plastic director/history joint commit, failure recovery and portable integration-point identity",
+    "Verify two-sided shell contact with thickness/offset force, moment and work",
+    "Two independent forming references"
+  ],
+  "source_register": "docs/reference/plastic_shell_development.md",
+  "reproduction": [
+    "pytest tests/test_thin_structure_results.py tests/test_history_section.py tests/test_finite_shell_candidate.py",
+    "mpiexec -n 2 python -m pytest tests/test_parallel_shell_workflow.py",
+    "mpiexec -n 4 python -m pytest tests/test_parallel_shell_workflow.py",
+    "mpiexec -n 4 python tests/portable_shell_state_driver.py write <path>",
+    "python tests/portable_shell_state_driver.py read <path>"
+  ]
+}

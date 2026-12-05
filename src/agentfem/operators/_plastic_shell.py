@@ -1,0 +1,307 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Private finite-rotation shell assembly on an oriented XY parameter domain."""
+
+import numpy as np
+import ufl
+import json
+from pathlib import Path
+
+from ..constitutive._surface_quadrature import SurfaceSectionQuadrature
+from ._finite_shell import rotation_matrix, section_internal_forms, shell_face_position
+from ._linear_shell import linear_shell_operator
+
+
+class PlasticShellAssembly:
+    """Evaluate one Newton candidate from committed thickness histories."""
+
+    def __init__(self, state, material, *, thickness, layers=5, degree=2, reference_surface=None):
+        W = state.function_space
+        domain = W.mesh
+        du, test = ufl.TrialFunction(W), ufl.TestFunction(W)
+        linear_shell_operator(du, test, young=material.young, poisson=material.poisson,
+                              thickness=thickness)
+        heights = domain.comm.allgather(np.unique(domain.geometry.x[:, 2]))
+        if len(np.unique(np.concatenate(heights))) != 1:
+            raise ValueError("This private verification route requires a flat XY midsurface.")
+        self.section = SurfaceSectionQuadrature(domain, material, thickness=thickness,
+                                                layers=layers, degree=degree)
+        self.z = .5*thickness*np.polynomial.legendre.leggauss(layers)[0]
+        self.state = state
+        self._accepted_state = state.copy()
+        self.accepted_time = 0.
+        u, theta = ufl.split(state)
+        self.reference_maps = None
+        self._chart_signature = None
+        normal = ufl.as_vector((0., 0., 1.))
+        R = rotation_matrix(theta)
+        d = R*normal
+        F = ufl.Identity(3)+ufl.grad(u)
+        mid, slope = F, ufl.grad(d)
+        area = 1.
+        if reference_surface is not None:
+            # The flat mesh is a parameter domain; reference_surface is the
+            # actual oriented, smooth placement X(s1,s2). All unknowns are
+            # global Cartesian translations and rotation vectors.
+            X = reference_surface
+            from ufl.algorithms.analysis import extract_coefficients, extract_constants
+            if X.ufl_shape != (3,) or extract_coefficients(X) or extract_constants(X):
+                raise ValueError("Expected a fixed three-component geometry expression of chart coordinates.")
+            from ufl.algorithms.signature import compute_expression_signature
+            if ufl.domain.extract_domains(X) != (domain.ufl_domain(),):
+                raise ValueError("Shell reference geometry must use the shell parameter domain.")
+            self._chart_signature = compute_expression_signature(X, {domain.ufl_domain(): 0})
+            if len(set(domain.comm.allgather(self._chart_signature))) != 1:
+                raise ValueError("Shell reference geometry differs between ranks.")
+            def pair(a, b):
+                return ufl.as_matrix([[a[i], b[i]] for i in range(3)])
+            a, b = X.dx(0), X.dx(1)
+            cross = ufl.cross(a, b)
+            area = ufl.sqrt(ufl.dot(cross, cross))
+            normal = cross/area
+            e1 = a/ufl.sqrt(ufl.dot(a, a))
+            e2 = ufl.cross(normal, e1)
+            frame = ufl.as_matrix([[e1[i], e2[i], normal[i]] for i in range(3)])
+            axes = pair(e1, e2)
+            jm = axes.T*pair(a, b)
+            js = axes.T*pair(normal.dx(0), normal.dx(1))
+            geometry = ufl.as_vector([m[i,j] for m in (jm, js) for i in range(2) for j in range(2)])
+            # An affine chart's derivatives reduce to literals. Keep a domain
+            # after symbolic simplification so FFCx uses this coordinate element.
+            from dolfinx import fem
+            geometry = fem.Constant(domain, 1.)*geometry
+            data = self.section.layers[0].compile_expression(geometry, value_shape=(8,)).evaluate().reshape(-1,2,2,2)
+            A, K = data[:, 0], data[:, 1]
+            valid = np.isfinite(data).all() and np.all(np.linalg.det(A) > 0)
+            if valid:
+                shape = K @ np.linalg.inv(A)
+                valid = all(np.all(np.linalg.eigvalsh(np.eye(2)+z*.5*(shape+shape.swapaxes(-1,-2))) > 0)
+                            for z in (-.5*thickness, .5*thickness))
+            if not all(domain.comm.allgather(bool(valid))):
+                raise ValueError("Shell chart is singular or folds inside the reference thickness.")
+            self.reference_maps = A[:,None] + self.z[None,:,None,None]*K[:,None]
+            self._inverse_maps = np.linalg.inv(self.reference_maps)
+            d = R*normal
+            mid = frame.T*pair((X+u).dx(0), (X+u).dx(1))
+            slope = frame.T*pair(d.dx(0), d.dx(1))
+            F = mid*ufl.inv(jm)
+        self._reference_position = reference_surface
+        self._reference_director = normal
+        g = ufl.as_vector([a[i, j] for a in (mid, slope) for i in range(3) for j in range(2)])
+        self.evaluate = self.section.layers[0].compile_expression(g, value_shape=(12,))
+        fields = self.section.transaction.trial
+        residual, jacobian = section_internal_forms(state, g, fields["resultants"].function,
+            fields["tangent"].function, self.section.measure)
+        shear = ufl.as_vector([ufl.dot(d, ufl.as_vector([F[i, j] for i in range(3)])) for j in range(2)])
+        relative = R.T*F
+        drill = .5*(relative[1, 0]-relative[0, 1])
+        if reference_surface is not None:
+            shear = F.T*(frame.T*d)
+            relative = frame.T*R.T*frame*F
+            drill = .5*(relative[1,0]-relative[0,1])
+        size2 = (ufl.CellDiameter(domain)**2 if reference_surface is None else
+                 2*ufl.CellVolume(domain)*area)
+        auxiliary = (.5*(5/6)*material.young/(2*(1+material.poisson))*thickness*ufl.dot(shear, shear)
+            + .5*material.young*thickness**3/size2*drill**2)*area*self.section.measure
+        self.auxiliary_energy = auxiliary
+        extra = ufl.derivative(auxiliary, state, test)
+        self.residual = residual+extra
+        self.jacobian = jacobian+ufl.derivative(extra, state, du)
+
+    def face_position(self, *, signed_offset):
+        """Physical point on the same reference surface used for section integration."""
+        return shell_face_position(self.state, self._reference_director, signed_offset=signed_offset,
+                                   reference_position=self._reference_position)
+
+    def retained_section_snapshot(self, parent, cell_map):
+        """Stage accepted layer data for a same-chart, same-rule native submesh.
+
+        Does not change either shell. Translations and rotations must be
+        transferred separately before the child can start a new increment.
+        """
+        from dolfinx import fem
+        from ..constitutive._submesh_points import retained_point_indices
+        from ..constitutive.quadrature import _material_record
+
+        source, target = parent.section, self.section
+        old, new = source.domain, target.domain
+        compatible = (
+            cell_map.dim == new.topology.dim == old.topology.dim
+            and cell_map.topology._cpp_object == old.topology._cpp_object
+            and cell_map.sub_topology._cpp_object == new.topology._cpp_object
+            and parent._chart_signature == self._chart_signature
+            and source.transaction.metadata == target.transaction.metadata
+            and _material_record(source.material) == _material_record(target.material)
+            and source.degree == target.degree and source.scheme == target.scheme
+            and np.array_equal(source.reference_field.points,target.reference_field.points)
+            and np.array_equal(source.reference_field.weights,target.reference_field.weights))
+        if not all(new.comm.allgather(compatible)):
+            raise ValueError("Retained shell requires matching topology map, physical chart, material and section rule.")
+
+        def coordinates(section):
+            domain = section.domain
+            layout = domain.topology.index_map(domain.topology.dim)
+            rows = np.arange(layout.size_local+layout.num_ghosts,dtype=np.int32)
+            expr = fem.Expression(ufl.SpatialCoordinate(domain),section.reference_field.points)
+            return rows,expr.eval(domain,rows)
+
+        _, src = coordinates(source)
+        rows, dst = coordinates(target)
+        error = None
+        try:
+            gather = retained_point_indices(cell_map.sub_topology_to_topology(rows,False),src,dst)
+        except ValueError as exc:
+            error = str(exc)
+        errors = new.comm.allgather(error)
+        if any(errors):
+            raise ValueError(next(e for e in errors if e))
+        return {name: values[gather] for name,values in source.snapshot().items()}
+
+    def _accept_current(self, time):
+        self.section.commit()
+        self._accepted_state.x.array[:] = self.state.x.array
+        self.accepted_time = float(time)
+
+    def inherit_retained_state(self, parent, cell_map):
+        """Initialize an unused child from a parent's last accepted increment."""
+        from ..constitutive._submesh_points import retained_shell_dofs
+        comm = self.section.domain.comm
+        if not all(comm.allgather(self.accepted_time == 0. and parent.accepted_time > 0.)):
+            raise ValueError("Expected a fresh child and an accepted parent increment.")
+        history = self.retained_section_snapshot(parent,cell_map)
+        error = None
+        try:
+            ids = retained_shell_dofs(parent.state.function_space,self.state.function_space,cell_map)
+            values = parent._accepted_state.x.array[ids]
+        except ValueError as exc:
+            error = str(exc)
+        errors = comm.allgather(error)
+        if any(errors):
+            raise ValueError(next(e for e in errors if e))
+        self.section.restore(history)
+        self.state.x.array[:] = values
+        self.state.x.scatter_forward()
+        self._accepted_state.x.array[:] = self.state.x.array
+        self.accepted_time = parent.accepted_time
+
+    def _equilibrium_forms(self, external_work):
+        # External virtual work need not be a dead load: e.g. a traction
+        # acting at a rotating offset has a geometric load tangent.
+        tangent = ufl.derivative(external_work, self.state, ufl.TrialFunction(self.state.function_space))
+        return self.residual-external_work, self.jacobian-tangent
+
+    def refresh(self, *, time, dt):
+        g = self.evaluate.evaluate().reshape(-1, 2, 3, 2)
+        columns = g[:, None, 0]+self.z[None, :, None, None]*g[:, None, 1]
+        if self.reference_maps is not None:
+            columns = columns @ self._inverse_maps
+        normal = np.cross(columns[..., 0], columns[..., 1])
+        # An orthogonal initial guess is objective even for rotations beyond
+        # 90 degrees. Degenerate layers are rejected collectively by update.
+        length = np.linalg.norm(normal, axis=-1, keepdims=True)
+        seed = np.divide(normal, length, out=np.zeros_like(normal), where=length>0)
+        self.section.update(np.concatenate((columns, seed[..., None]), axis=-1), time=time, dt=dt,
+                            reference_maps=self.reference_maps)
+
+    def solve_increment(self, external_work, bcs, *, time, dt, options):
+        """Existing SNES assembly, refreshed at every residual/Jacobian probe."""
+        from dolfinx.fem import petsc as fp
+        from petsc4py import PETSc
+        state = self.state
+        if not np.isfinite([time, dt]).all() or dt <= 0 or not np.isclose(
+                time-self.accepted_time, dt, rtol=1e-12, atol=0.):
+            raise ValueError("Increment must start at the accepted physical time.")
+        old = state.x.array.copy()
+        accepted_layers = self.section.snapshot()
+        residual_form, jacobian_form = self._equilibrium_forms(external_work)
+        problem = fp.NonlinearProblem(residual_form, state, bcs=bcs,
+            J=jacobian_form, petsc_options_prefix="afm_private_plastic_shell_",
+            petsc_options=options)
+        def refresh(x):
+            x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
+            fp.assign(x, state)
+            self.refresh(time=time, dt=dt)
+        def residual(snes, x, b):
+            refresh(x)
+            fp.assemble_residual(snes, x, b, state, problem.F, problem.J, bcs)
+        def jacobian(snes, x, A, P):
+            refresh(x)
+            fp.assemble_jacobian(snes, x, A, P, state, problem.J, None, bcs)
+        problem.solver.setFunction(residual, problem.b)
+        problem.solver.setJacobian(jacobian, problem.A, problem.P_mat)
+        try:
+            problem.solve()
+            reason = problem.solver.getConvergedReason()
+            if reason <= 0:
+                raise RuntimeError(f"Plastic shell increment rejected (SNES reason {reason}, "
+                    f"time={time:g}, iterations={problem.solver.getIterationNumber()}, "
+                    f"residual={problem.solver.getFunctionNorm():.6g}).")
+            self.refresh(time=time, dt=dt)
+            self._accept_current(time)
+        except Exception:
+            state.x.array[:] = old
+            state.x.scatter_forward()
+            self.section.restore(accepted_layers)
+            raise
+        finally:
+            # Avoid retaining the Python callbacks and their PETSc problem.
+            problem.solver.setFunction(None)
+            problem.solver.setJacobian(None)
+
+    def save(self, path, *, path_identity):
+        from .. import checkpointing as cp
+        path = Path(path)
+        comm = self.section.domain.comm
+        bundle = cp.save_portable_state_bundle(path, state={"shell": self._accepted_state})
+        layer_path = path.with_name(f"{path.stem}.{bundle['generation']}.section.npz")
+        self.section.save(layer_path)
+        error = None
+        if comm.rank == 0:
+            try:
+                record = dict(schema="private-flat-plastic-shell.v1", path_identity=path_identity,
+                              time=self.accepted_time, bundle=bundle, section=cp.checkpoint_file_record(layer_path))
+                if self._chart_signature is not None:
+                    record.update(schema="private-chart-plastic-shell.v1", chart_signature=self._chart_signature)
+                cp.atomic_write_text(path, json.dumps(record, allow_nan=False))
+            except Exception as exc:
+                error = str(exc)
+        error = comm.bcast(error, root=0)
+        if error is not None:
+            raise RuntimeError(error)
+
+    def load(self, path, *, path_identity):
+        from .. import checkpointing as cp
+        path = Path(path)
+        comm = self.section.domain.comm
+        record, error = None, None
+        if comm.rank == 0:
+            try:
+                record = json.loads(path.read_text())
+                schema = ("private-flat-plastic-shell.v1" if self._chart_signature is None
+                          else "private-chart-plastic-shell.v1")
+                if (record["schema"] != schema or record.get("chart_signature") != self._chart_signature
+                        or record["path_identity"] != path_identity or not np.isfinite(record["time"])):
+                    raise ValueError("Incompatible shell checkpoint identity or time.")
+                cp.validate_checkpoint_record(path.parent, record["section"])
+            except Exception as exc:
+                error = str(exc)
+        record, error = comm.bcast((record, error), root=0)
+        if error is not None:
+            raise ValueError(error)
+        old = self.state.x.array.copy()
+        history = self.section.snapshot()
+        try:
+            cp.load_portable_state_bundle(path, state={"shell": self.state},
+                record=record["bundle"]["record"], identities=record["bundle"]["identities"])
+            self.section.load(path.parent/record["section"]["path"])
+            self._accepted_state.x.array[:] = self.state.x.array
+            self.accepted_time = float(record["time"])
+        except Exception:
+            self.state.x.array[:] = old
+            self.state.x.scatter_forward()
+            self.section.restore(history)
+            raise
+
+
+# Compatibility for the original private verification route.
+FlatPlasticShellAssembly = PlasticShellAssembly

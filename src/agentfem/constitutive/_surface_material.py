@@ -1,0 +1,146 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Private traction-free surface reduction of a full finite-strain material.
+
+The two reference-tangent columns remain prescribed in a local reference
+frame. Solve the third column so P[:,2]=0, then condense dP/dF. This is the
+membrane/thickness part, not a transverse-shear shell formulation.
+"""
+
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from .user_material import MaterialTangentConvention, validated_material_update
+from .plane_stress import _norm
+
+_TANGENT = np.array([0, 1, 3, 4, 6, 7])
+_NORMAL = np.array([2, 5, 8])
+
+
+@dataclass(frozen=True)
+class SurfaceMaterialResponse:
+    deformation_gradient: np.ndarray
+    first_piola: np.ndarray
+    tangent: np.ndarray
+    material_response: object
+    iterations: int
+
+
+@dataclass(frozen=True)
+class SurfaceSectionResponse:
+    resultants: np.ndarray
+    tangent: np.ndarray
+    point_responses: tuple
+    z: np.ndarray
+    weights: np.ndarray
+
+
+def integrate_surface_section(material, requests, *, thickness, offset=0., relative_tolerance=1e-11,
+                              reference_maps=None):
+    """Integrate 3D finite-strain layer requests into reference N and M.
+
+    Requests follow ascending Gauss points. Their prescribed two tangent
+    columns (chart derivatives before the reference metric pullback) must
+    vary affinely with reference thickness. With reference_maps the
+    resultants are per parameter area, including the layer Jacobian. The 12x12 tangent
+    is conjugate to row-major (F_mid[:, :2], grad_director[:, :2]); it is not
+    an engineering-strain 6x6 section stiffness. Trial histories stay inside
+    the original material responses, for the owning procedure to commit.
+    """
+    requests = tuple(requests)
+    if len(requests) < 2:
+        raise ValueError("A surface section requires at least two Gauss points.")
+    if not np.isfinite([thickness, offset]).all() or thickness <= 0:
+        raise ValueError("Section thickness must be positive and offset finite.")
+    nodes, weights = np.polynomial.legendre.leggauss(len(requests))
+    z, weights = offset+thickness*.5*nodes, thickness*.5*weights
+    tangents = np.array([point.deformation_gradient_new[:, :2] for point in requests])
+    maps = None
+    if reference_maps is not None:
+        # Columns of the reference layer's chart tangents in an orthonormal
+        # tangent basis. The material sees physical F, not chart gradients.
+        maps = np.asarray(reference_maps, dtype=float)
+        if (maps.shape != (len(z), 2, 2) or not np.isfinite(maps).all()
+                or np.any(np.linalg.det(maps) <= 0)):
+            raise ValueError("Layer reference maps must be finite and positively oriented.")
+        tangents = tangents @ maps
+        weights = weights*np.linalg.det(maps)
+    tangents = tangents.reshape(len(z), 6)
+    slope = (tangents[-1]-tangents[0])/(z[-1]-z[0])
+    affine = tangents[0] + (z-z[0])[:, None]*slope
+    if not np.allclose(tangents, affine, rtol=1e-12, atol=1e-13):
+        raise ValueError("Section tangent gradients must be affine through reference thickness.")
+    resultant, tangent, responses = np.zeros(12), np.zeros((12, 12)), []
+    for j, (point, position, weight) in enumerate(zip(requests, z, weights)):
+        response = reduce_surface_material(material, point, relative_tolerance=relative_tolerance)
+        B = np.column_stack((np.eye(6), position*np.eye(6)))
+        if maps is not None:
+            B = np.kron(np.eye(3), np.linalg.inv(maps[j]).T) @ B
+        resultant += weight*B.T@response.first_piola[:, :2].ravel()
+        tangent += weight*B.T@response.tangent@B
+        responses.append(response)
+    return SurfaceSectionResponse(resultant.reshape(2, 3, 2), tangent,
+                                  tuple(responses), z, weights)
+
+
+def reduce_surface_material(material, point, *, relative_tolerance=1e-11,
+                            maximum_iterations=30):
+    """Return a fixed-old-state 6x6 derivative for the two tangent columns.
+
+    Finite rotation is retained in the full 3D update. Reference axes must
+    have their third direction normal to the undeformed surface. The caller
+    owns that frame and thickness quadrature; no material history is accepted.
+    """
+    if material.tangent_convention != MaterialTangentConvention.first_piola_deformation_gradient():
+        raise ValueError("Surface reduction requires the full reference 9x9 dP/dF tangent.")
+    if isinstance(relative_tolerance, (bool, np.bool_)) or not np.isfinite(relative_tolerance) or relative_tolerance <= 0:
+        raise ValueError("Surface tolerance must be finite and positive.")
+    if isinstance(maximum_iterations, bool) or not isinstance(maximum_iterations, int) or maximum_iterations < 1:
+        raise ValueError("Surface iteration count must be a positive integer.")
+
+    def evaluate(F):
+        # replace invokes MaterialPointInput validation and copies every old
+        # array, so trial mutations cannot leak to the accepted request.
+        response = validated_material_update(material, replace(point, deformation_gradient_new=F))
+        P = np.linalg.det(F)*response.cauchy_stress@np.linalg.inv(F).T
+        if not np.isfinite(P).all():
+            raise ValueError("Surface nominal stress must be finite.")
+        return response, P
+
+    F = point.deformation_gradient_new.copy()
+    response, P = evaluate(F)
+    scale = max(_norm(response.consistent_tangent), _norm(P), np.finfo(float).tiny)
+    tolerance = relative_tolerance*scale
+    if not np.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("Surface tolerance is not representable in the supplied units.")
+    for iteration in range(maximum_iterations+1):
+        A = response.consistent_tangent
+        normal = A[np.ix_(_NORMAL, _NORMAL)]
+        if np.min(np.linalg.eigvalsh(.5*(normal+normal.T))) <= 64*np.finfo(float).eps*_norm(A):
+            raise RuntimeError("Surface transverse stiffness is singular or nonpositive; no state accepted.")
+        residual = P[:, 2]
+        norm = _norm(residual)
+        if norm <= tolerance:
+            reduced = A[np.ix_(_TANGENT, _TANGENT)] - A[np.ix_(_TANGENT, _NORMAL)] @ np.linalg.solve(
+                normal, A[np.ix_(_NORMAL, _TANGENT)])
+            return SurfaceMaterialResponse(F.copy(), P.copy(), reduced, response, iteration)
+        if iteration == maximum_iterations:
+            break
+        correction = np.linalg.solve(normal, -residual)
+        for backtrack in range(20):
+            candidate = F.copy()
+            candidate[:, 2] += .5**backtrack*correction
+            if np.linalg.det(candidate) <= 0:
+                continue
+            trial, nominal = evaluate(candidate)
+            if _norm(nominal[:, 2]) < norm:
+                F, response, P = candidate, trial, nominal
+                break
+        else:
+            raise RuntimeError("Surface line search failed; no state accepted.")
+    raise RuntimeError("Surface iterations exhausted; no state accepted.")
+
+
+__all__ = ()

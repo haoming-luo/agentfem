@@ -1,0 +1,216 @@
+# NUMISHEET BM3: room-temperature path and software gates
+
+**Status: input audit and isolated mechanics verification, not a cup prediction.**
+The [organizers' specification](https://doi.org/10.1088/1742-6596/734/2/022003)
+is the process reference, not an AgentFEM acceptance certificate.
+
+| Item | Evidence / decision |
+| --- | --- |
+| Blank | AA5086-H111, 60 mm disk, nominal 0.8 mm sheet; use room-temperature branch only. Not the NIST AISI 1010 specimen. |
+| Process | Tool geometry in Fig. 2; nominal holder force 5 kN is not the measured force history. Punch speed 5 mm/s; recommended friction coefficient 0.09 is not a measured material constant (Table 4). |
+| Material and process inputs | The organizers identify AA5086-H111.xlsx and BM3_Process.xlsx. Original tables not obtained in this audit. Do not relabel literature fits or plotted curves as those tables. |
+| Observables | Compare punch force against stroke; thickness along midsurface arc length in RD, TD and DD at 1 mm intervals; cup height every 5 degrees from RD. Cut with wire EDM and slit along RD; compare the straight gap at ring mid-height (the ring can be conical), not an arc. Sections 2.1–2.3 and 4.2. |
+| Room-temperature material checks | Tables 1–2: E=71.7 GPa, Poisson ratio 0.31; reported RD/DD/TD yield strengths 138.5/135.0/138.8 MPa. These three tensile yields do not determine a complete hardening or unloading law. |
+| Separation | No observed opening is used to identify material parameters, choose mesh, or tune friction. Isotropic J2 alone is not an acceptance model for anisotropic earing. |
+
+## Route inventory
+
+- Existing: section-level plane stress and through-thickness histories; global
+  plastic bending/unloading on a prescribed test path; same-mesh flat restart;
+  curved initial chart verification; analytical curved release and elastic
+  Scordelis–Lo tests. Reuse these rather than building a project solver.
+- Concrete gaps found in inspection: external load stiffness was absent from
+  the private Newton route; the original face-position helper implicitly used
+  parameter coordinates, inappropriate for a chart embedded elsewhere. Use
+  the section's own reference placement and normal for physical-face loads.
+- An affine reference chart also exposed a reproducible DOLFINx error:
+  simplification removed the coordinate domain from constant metric entries.
+  Preserve the domain when compiling the one-off geometry expression.
+- Still distinct: an actual tool-contact forming procedure, thickness evolution
+  at the contact faces, and transferring accepted material history to the
+  extracted/slit ring. A same-mesh restart is not a cut-state transfer.
+
+## Independent local check
+
+Use a unit square chart with physical placement (x,y,3+0.75x), initial normal
+(-0.6,0,0.8), area factor 1.25 and either signed offset +/-0.05. At a rotation
+of 0.4 rad about Y, check the height, virtual work and second variation of a
+unit vertical traction against direct trigonometry on each side. Neither
+the NIST nor BM3 gap appears in these tests. This tests supplied UFL virtual
+work, not a fully assembled drawing simulation.
+
+The free-translation test uses pressure 2 and normal support stiffness 100.
+Its restoring stiffness comes from the external load alone. The actual
+Newton solve reaches displacement 0.02; this is not just a formula check.
+
+Curved-chart same-mesh restore now also checks the fixed reference placement
+expression in addition to the existing mesh, field, section and load-path
+identities. A translated chart with identical metric is rejected before the
+target state is touched. On the matching chart we loaded the plastic state,
+continued the unloading deformation and compared every trial field with
+the uninterrupted run. Both this test and the free-translation test passed
+in serial, with two ranks, and with four ranks (same rank count per restart).
+Flat checkpoint schema is unchanged. Equivalent but differently written
+chart expressions are not promised interchangeable.
+
+The separate driver `tests/portable_curved_plastic_shell_driver.py` wrote
+a plastically strained curved patch on 2 ranks. Fresh runs read the same
+checkpoint on 4 ranks and on 1 rank. Both matched an independently rebuilt
+path on the reader partition after the next unloading deformation, comparing
+every layer and trial field (relative and absolute tolerance 1e-10).
+
+Retained-cell point ordering: the private gather takes explicit parent cell
+indices and matches quadrature coordinates only inside each named cell. It
+permits point permutations and rejects duplicate or moved points instead of
+interpolating them. A coincident-cell fixture with five distinct layers and
+six components checks exact identity; an actual DOLFINx 20-cell submesh
+checks the native topology map and reference positions. Both tests passed
+in serial and at four ranks (`tests/test_submesh_material_points.py`).
+The shell can now stage the accepted section history for a native submesh.
+It checks the source and target topologies of the actual entity map, chart
+signature, material parameters, and thickness and quadrature rules. It reads
+committed values only, and does not overwrite the receiver. The test loaded
+a curved sheet, committed it, then applied a stronger *unaccepted* trial.
+For the retained half, every staged field matched an independent solve of
+the prescribed deformation on the child to rtol 1e-10, atol 1e-9. A moved
+chart and changed layer count were rejected. All three submesh tests passed
+in serial and at 4 ranks. The retained mixed-DOF map now separates P2
+translation from CR rotation even at a shared midpoint, and checks that
+neighboring retained elements agree on shared DOFs. Gathering the parent
+translation and rotation on a real half-sheet matched both independently
+constructed child fields to 2e-15 absolute tolerance (serial and 4 ranks).
+The private assembly now keeps accepted translations and rotations with
+the accepted section and time. Checkpoints and retained-child initialization
+read this state rather than the current Newton probe. The child test applies
+a stronger unaccepted parent deformation, extracts the last accepted state,
+then prescribes 10% unloading. All child fields match the separately loaded
+child, in serial and at four ranks; changing the chart or layer count leaves
+the child untouched. This prescribed unload is not a free cut-ring solve.
+We then removed the imposed displacements, keeping only the opposite edge
+anchored at its accepted pose. At zero external load the new edge was free
+to move. Both the inherited patch and the independently loaded child solved
+for equilibrium: the state changed by more than 1e-4 in at least one DOF,
+and the final fields and histories matched at rtol/atol 1e-8 (displacement
+and rotation atol 1e-9). Serial and four-rank tests passed. This separates
+state-transfer errors from unloading errors but is not an independent
+constitutive validation or a radial slit.
+
+In a separate pre-slit cylinder, two unit-length edges of a single chart
+map to the same physical line. Their P2 displacement and CR rotation DOFs
+are disjoint. Prescribing a tangential shift of 0.02 at one end, zero at the
+other, gives the expected 0.02 straight-line gap and no motion of the
+stationary lip. The width-average equals the mid-height value for this
+width-uniform fixture only. Serial and four-rank runs passed
+(`tests/test_shell_slit_lips.py`). A second test builds the whole elastic
+ring with two bit-identical lip coordinates but independent connectivity.
+It applies equal and opposite couples while holding both lips fixed, then
+removes those restraints (the diametrically opposite support stays fixed).
+The signed lip displacement difference changes from 0 to -0.0241231 mm;
+the slender circular beam gives -0.0241274 mm (0.018% difference).
+Serial and four ranks passed. These two static solves verify seam freedom,
+load sense and elastic compliance, not the history of the forming process.
+An independent serial test pairs each P2 translation and CR rotation across
+the seam and uses the existing affine reduction, without grounding either
+lip. A finite rigid rotation plus translation is reproduced to 1e-13;
+equal and opposite end moments have nonzero full load but reduced load
+norm below 1e-13. This is a kinematic and virtual-work test, not yet a
+plastic solve that switches constraints. The full elastic ring now also uses
+those relative constraints in a serial equilibrium test. With the opposite
+support translated by 0.1 mm the tied ring follows without opening;
+the seam carries nonzero reaction. Release the tie, keep the support and
+applied moments unchanged, and solve the correction from the negative full
+residual. Every final displacement and rotation matches the independent
+direct open-ring PETSc solve after subtracting the rigid translation
+(absolute tolerance 2e-8). Three slit tests passed. This fixture alone does not split a
+previously connected mesh or predict experimental springback.
+Do not relax ordinary checkpoint mesh identity to accomplish this.
+
+Measurement guard (BM3 §4.2): on a manufactured warped lip with tangential
+opening 0.02 + 0.04 h² across unit height, the two material-point probes at
+h=0.5 give a straight chord of 0.0300. Width-averaging the same geometry gives
+0.03333, over 11% larger. Both agree with their own analytic answers, but
+only the former is the BM3 observable. The two chart points share an initial
+physical location but not displacement DOFs. The existing public
+`results.probe` suffices; no extra result API is needed. Serial and four
+ranks checked. This is a measurement test, not an error estimate for BM3.
+
+Thickness observable: integrate the accepted transverse stretch projected
+onto each layer's current normal, using its original Gauss weight. A flat
+elastic Hencky patch rotated by a finite rotation and stretched by 1.06
+and 1.02 reproduced `t0*(1.06*1.02)^(-nu/(1-nu))` to rtol 1e-11; on
+unloading it returned to its original thickness. A trial evaluation never
+changed the accepted output. Serial and four-rank checks passed. This
+private material-point diagnostic does not change tool geometry or claim a
+validated experimental cup-wall thickness distribution.
+
+Permanent thinning check: under equal biaxial logarithmic strain, isotropic
+J2 plastic flow gives principal plastic strains (p/2,p/2,-p). Combining this
+with elastic plane stress and linear hardening gives a scalar closed-form
+reference. Initial, peak and stress-free thicknesses were 0.080000,
+0.07462637 and 0.07521453 in the same length unit. All three layers matched
+the reference plastic strain, the unloaded resultant vanished, and the
+accepted thickness agreed to rtol 1e-10 in serial and at four ranks.
+The stress-free in-plane strain was prescribed from the analytic solution;
+this tests material recovery, not unconstrained cup springback.
+
+Local regression (fenicsx-env, checkout under test): 15 passed running
+`tests/test_plastic_shell_assembly.py`, `tests/test_curved_shell_release.py`
+and `tests/test_linear_shell_foundation.py::test_scordelis_lo_roof`.
+MPI subsets cover face work, free translation, failure rollback and resume;
+they do not certify a distributed tool-contact forming solve.
+Do not issue an end-to-end accuracy claim until the intermediate outputs and
+their input histories can be independently audited.
+
+Batch regression, 2026-12-04: 50 passed in 187.25 s in `fenicsx-env`
+at `3ba9c752`. Reproduce from this checkout with:
+
+```sh
+python -m pytest -q tests/test_submesh_material_points.py tests/test_shell_slit_lips.py tests/test_plastic_shell_assembly.py tests/test_curved_shell_release.py tests/test_linear_shell_foundation.py tests/test_finite_shell_candidate.py
+```
+This run checks the shell and history-transfer changes together. It does
+not include the physical draw, trim and release of the NUMISHEET cup.
+
+**Transfer check for offset meshes.** A large X coordinate used to inflate
+the matching tolerance along Y as well. In a two-point test at X = 1e12,
+the points at Y = 0.001 and 0.002 could not be distinguished. Axis-specific
+tolerances now accept the unchanged points in reverse order and reject a
+0.0001 shift in Y. All four transfer tests passed, including the curved
+submesh unload. This addresses an input-coordinate issue, not a material fit.
+
+**Room-temperature process input.** Figure 4 of the
+[organizers' paper](https://doi.org/10.1088/1742-6596/734/2/022003)
+shows 5.258 and 5.265 kN at 0.000 and 0.005 s, respectively. These two
+rows can check units and identify the start of a candidate table; they
+cannot supply the missing force history. Use measured stroke if available;
+do not infer contact onset from the first row.
+
+**Two-face contact work.** A unit-area patch travels in both directions
+between fixed parallel planes, with 0.01 clearance on each side. With
+penalty stiffness 1000, a travel of 0.02 gives a reaction magnitude of 10
+and stored energy 0.05. The assembled face energy and integrated reaction
+work agree with the analytic value at all nine positions (absolute tolerance
+1e-12); both return to zero after the closed path. Serial and four-rank
+runs passed. This tests frictionless work under prescribed motion, not tool
+contact search or thinning-dependent contact surfaces.
+
+**Partial contact and bending moment.** With a director tilted by 0.4 rad
+and a plane crossing the unit patch at its middle mesh line, only half
+of the patch presses against the plane. Integrating the linear penalty
+traction gives a force of -1/8 and a moment of
+`(-1/8) * signed_offset * cos(0.4)`. Swapping faces reverses the moment,
+not the force. Both face checks passed at absolute tolerance 1e-12 in
+serial and on four ranks. The contact boundary follows a mesh line in
+this check; it does not establish accuracy for a boundary cutting a cell.
+
+**Edge cutting through a cell (2026-12-05).** Put the contact edge at
+x = 0.4 in a unit square, with unit penalty and a 0.4-radian director
+tilt. The exact force is −0.4²/2, the signed moment is that force times
+0.05 cos(0.4), and the stored energy is 0.4³/6. Refining each side from
+1 to 6 to 36 subdivisions preserves the fractional cut position. Force
+and moment relative errors were 11.11%, 0.309%, and 0.00857%; energy
+errors were 11.46%, 0.0530%, and 0.000246%. Reproduce with
+`tests/test_plastic_shell_assembly.py::test_contact_edge_inside_elements_converges`
+in serial or with two or four MPI ranks. At commit `b3308423`, the
+two-rank run also passed `test_rejected_global_increment_restores_fields_and_history`
+in the same invocation. This checks integration of a known
+contact boundary, not prediction of an unknown boundary in a forming solve.

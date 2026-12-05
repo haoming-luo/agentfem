@@ -1,0 +1,17 @@
+{
+  "scope": "J2 end-moment strip; three in-plane subdivisions; four MPI processes; identical 14 accepted increments; independent peak-checkpoint replay at each order",
+  "columns": ["gauss_points", "loaded_rotation_rad", "residual_rotation_rad", "max_energy_imbalance_normalized", "max_reaction_imbalance_over_peak_moment"],
+  "runs": [
+    [5, 0.4050784024346988, 0.030521151276897918, 0.0009185963257651476, 3.905474779838068e-13],
+    [7, 0.3937728186575651, 0.019212975181057627, 0.0007829277795962492, 3.905722486153163e-13],
+    [11, 0.397107178154921, 0.022541032474240746, 0.0005049382345505657, 2.020483780285076e-11],
+    [19, 0.3982654374703526, 0.023687206288777553, 0.001172424097545978, 3.900068473467605e-13],
+    [31, 0.3982367192873547, 0.02364886324445084, 0.001133382928627421, 3.9007685970204875e-13]
+  ],
+  "gates": {"successive_residual_change": 0.02, "energy": 0.01, "reaction": 1e-6},
+  "last_pair_relative_change": 0.00162134830458327,
+  "convergence_scope": "Through-thickness refinement on the fixed mesh only. Nonmonotone early sequence. Not an experimental validation or a universal minimum number of layers.",
+  "retained_failure": "The first 19/31 sweep exhausted the MPICH communicator pool. Sharing the quadrature layout while allocating independent history vectors resolved it; the same sweep and joint restart completed.",
+  "curved_elastic_release": {"max_nodal_displacement_error_over_analytic_tip": 0.0008307738127917188, "gate": 0.02, "ranks_for_reported_value": 4},
+  "physical_split_ring_prediction": null
+}

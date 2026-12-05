@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from .. import constraints as constraint_api
 from .. import fields as field_api
-from ._field_metadata import field_location, projected_field_processing
+from ._field_metadata import field_location, projected_field_processing, primary_subfield_processing
 from .core import from_solution
 from .lifecycle import complete_result
 from .quantities import static_force_balance, static_work_balance
@@ -32,19 +32,26 @@ def from_analysis_step(
 
     if fields and field_variables is not None:
         raise ValueError("Choose explicit live fields or field_variables, not both.")
-    if field_variables is not None and step.result_field_factory is None:
+    from ._thin_structure import primary_fields, section_fields, field_unit
+    physical_fields = primary_fields(step, solution)
+    primary = solution if physical_fields is None else physical_fields[0]
+    if field_variables is not None and step.result_field_factory is None and physical_fields is None:
         raise ValueError(
             "This analysis step does not provide declarative derived fields."
         )
     generated = ()
-    if not fields and step.result_field_factory is not None:
+    if not fields and physical_fields is not None:
+        generated = section_fields(step, solution, field_variables)
+    elif not fields and step.result_field_factory is not None:
         generated = tuple(step.result_field_factory(field_variables))
     generated_ids = {id(item) for item in generated}
-    selected_fields = tuple(fields) if fields else (solution, *generated)
+    selected_fields = tuple(fields) if fields else (primary, *generated)
+    if physical_fields is not None:
+        selected_fields = (*physical_fields[1:], *selected_fields)
     if not selected_fields:
         selected_fields = (solution,)
     result = from_solution(
-        solution,
+        primary,
         name=step.name,
         unit=step.result_units.get("primary"),
         metadata={
@@ -54,12 +61,15 @@ def from_analysis_step(
     )
     for item in selected_fields:
         function = field_api.unwrap(item)
-        if function is solution:
+        if function is primary:
             continue
+        is_subfield = physical_fields is not None and function is physical_fields[1]
         result.add_field(
             getattr(function, "name", type(function).__name__),
             function,
-            unit=step.result_units.get(getattr(function, "name", "")),
+            unit=(field_unit(step, function.name) if physical_fields is not None
+                  and (is_subfield or id(item) in generated_ids)
+                  else step.result_units.get(getattr(function, "name", ""))),
             location=field_location(function),
             description=(
                 "Constitutive result projected to a discontinuous finite-"
@@ -73,17 +83,35 @@ def from_analysis_step(
                     **projected_field_processing(function),
                     **dict(getattr(function, "_agentfem_processing", {})),
                 }
-                if id(item) in generated_ids
-                else None
+                if id(item) in generated_ids else
+                primary_subfield_processing(function) if is_subfield else None
             ),
         )
     is_static_solid = bool(
-        step.study is not None
+        physical_fields is None
+        and step.study is not None
         and getattr(step.study, "is_solid_mechanics", False)
         and len(tuple(getattr(solution, "ufl_shape", ()))) == 1
     )
     if is_static_solid:
         _add_static_balance_evidence(step, result)
+    elif physical_fields is not None:
+        # Work pairs all generalized DOFs with their conjugate loads; do not
+        # label a six-channel force/moment sum as a Cartesian force vector.
+        work = static_work_balance(step.problem)
+        result.add_quantities({
+            "strain_energy": work.strain_energy,
+            "external_work": work.external_work,
+            "energy_balance_error": work.balance_error,
+        }, kind="diagnostic", units=step.result_units)
+        result.metadata["static_work"] = work.as_dict()
+        result.metadata["thin_structure"] = {
+            "operator": step.system.stiffness.kind,
+            "translation": "U",
+            "section_kinematics": physical_fields[1].name,
+            "kinematics": "small_rotation",
+            "generalized_state_unchanged": True,
+        }
     return complete_result(
         step,
         result,

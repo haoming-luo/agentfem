@@ -1,0 +1,471 @@
+"""Global virtual-work differential with actual finite-plastic layer updates."""
+
+import numpy as np
+import pytest
+import ufl
+from dolfinx import fem
+from mpi4py import MPI
+
+from agentfem.constitutive.finite_strain_plasticity import FiniteStrainJ2Logarithmic
+from agentfem.operators._plastic_shell import FlatPlasticShellAssembly
+from test_linear_shell_foundation import roof
+
+
+def test_curved_reference_rigid_motion_and_plastic_tangent(tmp_path):
+    from scipy.spatial.transform import Rotation
+    domain, W, _, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
+    x = ufl.SpatialCoordinate(domain)
+    def surface(s):
+        return (1.4*s[0]+.2*s[1], .8*s[1], .3*s[0]**2-.2*s[1]**2+.15*s[0]*s[1])
+    q, probe = fem.Function(W), fem.Function(W)
+    law = FiniteStrainJ2Logarithmic(young=2000., poisson=.3, yield_stress=10.,
+                                   hardening_modulus=100.)
+    shell = FlatPlasticShellAssembly(q, law, thickness=.12, layers=5,
+                                     reference_surface=ufl.as_vector(surface(x)))
+    probe.sub(0).interpolate(lambda s: np.array([s[0]**2, .7*s[0]*s[1], -.2*s[1]]))
+    probe.x.scatter_forward()
+    residual = fem.form(ufl.action(shell.residual, probe))
+    tangent = fem.form(ufl.action(ufl.action(shell.jacobian, probe), probe))
+    aux = fem.form(shell.auxiliary_energy)
+    def integral(form):
+        return domain.comm.allreduce(fem.assemble_scalar(form), op=MPI.SUM)
+    for angle, shift in ((np.zeros(3),0.), (np.zeros(3),.7), (np.array([.8,-.42,.33]),.7)):
+        Q = Rotation.from_rotvec(angle).as_matrix()
+        q.sub(0).interpolate(lambda s, Q=Q, shift=shift: (Q-np.eye(3))@np.array(surface(s))+shift)
+        q.sub(1).interpolate(lambda s, angle=angle: np.broadcast_to(angle[:,None], s.shape))
+        q.x.scatter_forward()
+        shell.refresh(time=1., dt=1.)
+        assert abs(integral(residual)) < 1e-10
+        assert abs(integral(aux)) < 1e-18
+        for layer in shell.section.layers:
+            assert np.max(layer.trial["equivalent_plastic_strain"].values, initial=0.) < 1e-13
+        gradients = shell.section.transaction.trial["F"].values
+        assert np.max(np.abs(gradients.swapaxes(-1,-2) @ gradients-np.eye(3)), initial=0.) < 1e-12
+        assert np.max(np.abs(shell.section.transaction.trial["resultants"].values), initial=0.) < 1e-10
+    q.x.array[:] += .08*probe.x.array
+    base = q.x.array.copy()
+    def evaluate(h):
+        q.x.array[:] = base+h*probe.x.array
+        q.x.scatter_forward()
+        shell.refresh(time=1., dt=1.)
+        return integral(residual)
+    evaluate(0.)
+    plastic = max(np.max(layer.trial["equivalent_plastic_strain"].values, initial=0.)
+                  for layer in shell.section.layers)
+    assert domain.comm.allreduce(plastic, op=MPI.MAX) > 1e-4
+    assembled = integral(tangent)
+    assert abs(assembled) > 1.
+    centered = (evaluate(1e-6)-evaluate(-1e-6))/2e-6
+    assert centered == pytest.approx(assembled, rel=2e-5)
+    evaluate(0.)
+    shell._accept_current(1.)
+    path = domain.comm.bcast(str(tmp_path/"chart.json") if domain.comm.rank == 0 else None)
+    shell.save(path, path_identity="curved")
+    # Same parameter mesh and material, translated physical surface. Its
+    # metric and curvature are identical but the location relative to tools is not.
+    other = FlatPlasticShellAssembly(fem.Function(W), law, thickness=.12, layers=5,
+        reference_surface=ufl.as_vector(surface(x))+ufl.as_vector((0.,0.,1.)))
+    with pytest.raises(ValueError, match="identity"):
+        other.load(path, path_identity="curved")
+    assert other.accepted_time == 0. and not np.any(other.state.x.array)
+    resumed = FlatPlasticShellAssembly(fem.Function(W), law, thickness=.12, layers=5,
+        reference_surface=ufl.as_vector(surface(x)))
+    resumed.load(path, path_identity="curved")
+    assert resumed.accepted_time == shell.accepted_time
+    np.testing.assert_array_equal(resumed.state.x.array, shell.state.x.array)
+    for run in (resumed,shell):
+        run.state.x.array[:] -= .01*probe.x.array
+        run.state.x.scatter_forward()
+        run.refresh(time=2.,dt=1.)
+    for key in shell.section.transaction.trial:
+        np.testing.assert_allclose(resumed.section.transaction.trial[key].values,
+            shell.section.transaction.trial[key].values,rtol=1e-11,atol=1e-12)
+
+
+def test_curved_chart_rejects_layer_fold():
+    domain, W, _, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
+    x = ufl.SpatialCoordinate(domain)
+    X = ufl.as_vector((x[0], ufl.cos(x[1]), ufl.sin(x[1])))
+    law = FiniteStrainJ2Logarithmic(young=2000., poisson=.3, yield_stress=10.,
+                                   hardening_modulus=100.)
+    with pytest.raises(ValueError, match="folds"):
+        FlatPlasticShellAssembly(fem.Function(W),law,thickness=2.2,layers=3,reference_surface=X)
+
+
+def test_accepted_thickness_after_stretch_and_large_rotation():
+    from scipy.spatial.transform import Rotation
+    domain,W,_,_ = roof(2,flat=True,comm=MPI.COMM_WORLD)
+    q = fem.Function(W)
+    nu,t = .3,.08
+    law = FiniteStrainJ2Logarithmic(young=2000.,poisson=nu,yield_stress=500.,hardening_modulus=100.)
+    shell = FlatPlasticShellAssembly(q,law,thickness=t,layers=3)
+    # Elastic Hencky solid at zero normal stress:
+    # log(lambda3) = -nu/(1-nu) * log(lambda1*lambda2).
+    rv = np.array([.2,1.3,-.3])
+    Q = Rotation.from_rotvec(rv).as_matrix()
+    for i,(sx,sy) in enumerate(((1.06,1.02),(1.,1.))):
+        A = Q@np.diag((sx,sy,1.))
+        q.sub(0).interpolate(lambda s, gradient=A-np.eye(3): gradient@s)
+        q.sub(1).interpolate(lambda s:np.broadcast_to(rv[:,None],s.shape))
+        q.x.scatter_forward()
+        old = shell.section.accepted_normal_thickness()
+        shell.refresh(time=i+1.,dt=1.)
+        np.testing.assert_array_equal(shell.section.accepted_normal_thickness(),old)
+        shell._accept_current(i+1.)
+        np.testing.assert_allclose(shell.section.accepted_normal_thickness(),
+            t*(sx*sy)**(-nu/(1-nu)),rtol=1e-11)
+
+
+def test_plastic_thinning_against_equibiaxial_closed_form(record_property):
+    """Peak thickness and permanent set, independent of any cup data."""
+    domain,W,_,_ = roof(2,flat=True,comm=MPI.COMM_WORLD)
+    q = fem.Function(W)
+    E,nu,Y,H,t = 2000.,.3,20.,100.,.08
+    shell = FlatPlasticShellAssembly(q,FiniteStrainJ2Logarithmic(
+        young=E,poisson=nu,yield_stress=Y,hardening_modulus=H),thickness=t,layers=3)
+    # Equal biaxial tension: principal plastic log strains are (p/2,p/2,-p).
+    # e = (1-nu)*tau/E + p/2, tau = Y+H*p at peak; tau=0 after unload.
+    e = .04
+    p = (e-(1-nu)*Y/E)/(.5+(1-nu)*H/E)
+    assert p > 0.
+    peak = Y+H*p
+    observed = []
+    for i,(in_plane,stress) in enumerate(((e,peak),(.5*p,0.))):
+        q.sub(0).interpolate(lambda x, stretch=np.expm1(in_plane): stretch*np.array([x[0],x[1],0*x[2]]))
+        q.x.scatter_forward()
+        shell.refresh(time=i+1.,dt=1.)
+        shell._accept_current(i+1.)
+        expected = t*np.exp(-p-2*nu*stress/E)
+        thickness = shell.section.accepted_normal_thickness()
+        np.testing.assert_allclose(thickness,expected,rtol=1e-10)
+        for layer in shell.section.layers:
+            np.testing.assert_allclose(layer.committed["equivalent_plastic_strain"].values,p,rtol=1e-10)
+        if stress == 0.:
+            np.testing.assert_allclose(shell.section.snapshot()["resultants"],0.,atol=1e-10)
+        observed.append(expected)
+    assert observed[0] < observed[1] < t
+    record_property("initial_peak_unloaded_reference_thickness",[t,*observed])
+
+
+@pytest.mark.parametrize("offset", [-.05, .05])
+def test_shell_face_offset_virtual_work(offset):
+    """Tilted director at either physical face, against an active rigid plane."""
+    from agentfem.operators._finite_shell import shell_face_position
+
+    domain, W, _, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
+    q, probe = fem.Function(W), fem.Function(W)
+    beta = .4
+    q.sub(1).interpolate(lambda x: np.broadcast_to([[0.], [beta], [0.]], x.shape))
+    probe.sub(1).interpolate(lambda x: np.broadcast_to([[0.], [1.], [0.]], x.shape))
+    q.x.scatter_forward()
+    probe.x.scatter_forward()
+    point = shell_face_position(q, ufl.as_vector((0., 0., 1.)), signed_offset=offset)
+    gap = point[0] - 2.
+    potential = .5 * ufl.min_value(gap, 0.)**2 * ufl.dx
+    torque = fem.form(ufl.derivative(potential, q, probe))
+    measured = domain.comm.allreduce(fem.assemble_scalar(torque), op=MPI.SUM)
+    reference = (.5 - 2. + offset*np.sin(beta))*offset*np.cos(beta)
+    assert measured == pytest.approx(reference, rel=1e-10)
+
+    # Place the plane at the middle mesh line in the tilted configuration.
+    # Only x < 1/2 contributes; over the unit width, integrating (x-1/2)
+    # gives -1/8. This checks both active area and the signed moment arm.
+    gap = point[0] - (.5 + offset*np.sin(beta))
+    potential = .5 * ufl.min_value(gap, 0.)**2 * ufl.dx
+    dx_probe = fem.Function(W)
+    dx_probe.sub(0).interpolate(lambda x: np.broadcast_to([[1.], [0.], [0.]], x.shape))
+    dx_probe.x.scatter_forward()
+    for direction, expected in ((dx_probe, -.125), (probe, -.125*offset*np.cos(beta))):
+        form = fem.form(ufl.derivative(potential, q, direction))
+        force_or_moment = domain.comm.allreduce(fem.assemble_scalar(form), op=MPI.SUM)
+        assert force_or_moment == pytest.approx(expected, abs=1e-12)
+
+
+def test_contact_edge_inside_elements_converges(record_property):
+    """An oblique director shifts the face, but not the analytic contact width."""
+    from agentfem.operators._finite_shell import shell_face_position
+
+    width, beta, offset = .4, .4, .05
+    force = -width**2/2
+    reference = np.array([force, force*offset*np.cos(beta), width**3/6])
+    errors = []
+    # Multiplying n by six keeps the contact edge at the same local
+    # position inside its element. It never coincides with a mesh line.
+    for n in (1, 6, 36):
+        domain, W, _, _ = roof(n, flat=True, comm=MPI.COMM_WORLD)
+        q, shift, tilt = (fem.Function(W) for _ in range(3))
+        for f, part, vector in ((q, 1, [0., beta, 0.]), (shift, 0, [1., 0., 0.]),
+                                (tilt, 1, [0., 1., 0.])):
+            f.sub(part).interpolate(lambda x, v=np.array(vector)[:, None]: np.broadcast_to(v, x.shape))
+            f.x.scatter_forward()
+        face = shell_face_position(q, ufl.as_vector((0., 0., 1.)), signed_offset=offset)
+        gap = face[0] - (width + offset*np.sin(beta))
+        energy = .5 * ufl.min_value(gap, 0.)**2 * ufl.dx(metadata={"quadrature_degree": 2})
+        forms = (ufl.derivative(energy, q, shift), ufl.derivative(energy, q, tilt), energy)
+        values = [domain.comm.allreduce(fem.assemble_scalar(fem.form(form)), op=MPI.SUM)
+                  for form in forms]
+        errors.append(np.abs((values-reference)/reference))
+    record_property("relative_force_moment_energy_errors", np.asarray(errors).tolist())
+    # The cut strip has area O(h), traction O(h) and energy density O(h²).
+    # Interior cells integrate exactly. Allow roundoff in the rate checks.
+    for coarse, fine in zip(errors, errors[1:]):
+        assert np.all(fine <= coarse / np.array([35., 35., 210.]) + 1e-12)
+    assert np.max(errors[-1]) < .001
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_physical_chart_face_and_load_tangent(side):
+    domain, W, v, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
+    x = ufl.SpatialCoordinate(domain)
+    X = ufl.as_vector((x[0], x[1], 3.+.75*x[0]))
+    q, probe = fem.Function(W), fem.Function(W)
+    shell = FlatPlasticShellAssembly(q, FiniteStrainJ2Logarithmic(
+        young=2000., poisson=.3, yield_stress=10., hardening_modulus=100.),
+        thickness=.1, layers=3, reference_surface=X)
+    a, offset = .4, side*.05
+    q.sub(1).interpolate(lambda s: np.broadcast_to([[0.], [a], [0.]], s.shape))
+    probe.sub(1).interpolate(lambda s: np.broadcast_to([[0.], [1.], [0.]], s.shape))
+    q.x.scatter_forward()
+    probe.x.scatter_forward()
+    face = shell.face_position(signed_offset=offset)
+    def integral(form):
+        return domain.comm.allreduce(fem.assemble_scalar(fem.form(form)), op=MPI.SUM)
+    # Initial unit normal = (-.6, 0, .8); chart has area factor 1.25.
+    nz = .6*np.sin(a)+.8*np.cos(a)
+    dnz = .6*np.cos(a)-.8*np.sin(a)
+    potential = 1.25*face[2]*ufl.dx
+    assert integral(potential) == pytest.approx(1.25*(3.375+offset*nz))
+    load = ufl.derivative(potential,q,v)
+    assert integral(ufl.action(load,probe)) == pytest.approx(1.25*offset*dnz)
+    _, J = shell._equilibrium_forms(load)
+    # Difference isolates the external term from the material response.
+    assert integral(ufl.action(ufl.action(J-shell.jacobian,probe),probe)) == pytest.approx(
+        1.25*offset*nz)
+
+
+def test_two_face_plane_open_close_cycle():
+    """Two rigid parallel planes: no force in clearance, only the closer face loads."""
+    from agentfem.operators._finite_shell import shell_face_position
+
+    domain, W, _, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
+    q, probe = fem.Function(W), fem.Function(W)
+    axis = ufl.as_vector((0., 0., 1.))
+    probe.sub(0).interpolate(lambda x: np.broadcast_to([[0.], [0.], [1.]], x.shape))
+    probe.x.scatter_forward()
+    reactions, energies = [], []
+    for side in (-1, 1):
+        face = shell_face_position(q, axis, signed_offset=side*.05)
+        gap = .06-side*face[2]
+        potential = .5*1000*ufl.min_value(gap, 0.)**2*ufl.dx
+        reactions.append(fem.form(ufl.derivative(potential, q, probe)))
+        energies.append(fem.form(potential))
+    previous_shift = previous_force = work = 0.
+    # Include contact onset and release: force is linear between samples,
+    # so the trapezoidal force-displacement integral is exact here.
+    for shift in (0., .01, .02, .01, 0., -.01, -.02, -.01, 0.):
+        q.sub(0).interpolate(lambda x, shift=shift: np.broadcast_to([[0.], [0.], [shift]], x.shape))
+        q.x.scatter_forward()
+        values = [domain.comm.allreduce(fem.assemble_scalar(r), op=MPI.SUM) for r in reactions]
+        expected = (1000*min(shift+.01, 0.), 1000*max(shift-.01, 0.))
+        np.testing.assert_allclose(values, expected, atol=1e-11)
+        force = sum(values)
+        work += .5*(previous_force+force)*(shift-previous_shift)
+        stored = domain.comm.allreduce(sum(fem.assemble_scalar(e) for e in energies), op=MPI.SUM)
+        np.testing.assert_allclose([work, stored], 500*max(abs(shift)-.01, 0.)**2, atol=1e-12)
+        previous_shift, previous_force = shift, force
+
+
+def test_free_shell_on_normal_spring():
+    """A free translation is supported solely by the external load tangent."""
+    comm = MPI.COMM_WORLD
+    domain, W, v, _ = roof(2, flat=True, comm=comm)
+    q = fem.Function(W)
+    shell = FlatPlasticShellAssembly(q, FiniteStrainJ2Logarithmic(
+        young=2000., poisson=.3, yield_stress=10., hardening_modulus=100.),
+        thickness=.1, layers=3)
+    locked = [np.asarray(W.sub(part).sub(axis).collapse()[1]).ravel()
+              for part,axis in ((0,0),(0,1),(1,0),(1,1),(1,2))]
+    bc = fem.dirichletbc(fem.Function(W), np.unique(np.concatenate(locked)).astype(np.int32))
+    dz = shell.face_position(signed_offset=.05)[2]-.05
+    # Pressure 2 and support stiffness 100 give uniform lift 0.02.
+    work = (2.-100.*dz)*ufl.split(v)[0][2]*ufl.dx
+    shell.solve_increment(work,[bc],time=1.,dt=1.,options={
+        "snes_rtol":1e-10,"snes_atol":1e-11,"snes_max_it":8,
+        "ksp_type":"preonly","pc_type":"lu","pc_factor_mat_solver_type":"mumps"})
+    displacement = q.sub(0).collapse().x.array.reshape(-1,3)
+    np.testing.assert_allclose(displacement[:,2],.02,rtol=1e-8,atol=1e-11)
+    assert shell.accepted_time == 1.
+
+
+def test_plastic_global_virtual_work_linearization():
+    domain, W, _, _ = roof(3, flat=True, distorted=True, comm=MPI.COMM_WORLD)
+    q, delta, probe = (fem.Function(W) for _ in range(3))
+    law = FiniteStrainJ2Logarithmic(young=210000., poisson=.3, yield_stress=250.,
+                                   hardening_modulus=1000.)
+    assembly = FlatPlasticShellAssembly(q, law, thickness=.02, layers=3)
+    for f, scale in ((q, 1.), (delta, .13), (probe, -.27)):
+        f.sub(0).interpolate(lambda x, scale=scale: scale*np.array([.02*x[0], .01*x[1], .25*x[0]**2]))
+        f.sub(1).interpolate(lambda x, scale=scale: scale*np.array([.03*x[1], -.5*x[0], .01*x[1]]))
+        f.x.scatter_forward()
+    assembly.refresh(time=.1, dt=.1)
+    assembly.section.commit()
+    q.x.array[:] *= 1.1
+    q.x.scatter_forward()
+    base = q.x.array.copy()
+    assembly.refresh(time=.2, dt=.1)
+    jac = fem.form(ufl.action(ufl.action(assembly.jacobian, delta), probe))
+    res = fem.form(ufl.action(assembly.residual, probe))
+    def integral(form):
+        return domain.comm.allreduce(fem.assemble_scalar(form), op=MPI.SUM)
+    expected = integral(jac)
+    samples = []
+    for sign in (-1., 1.):
+        q.x.array[:] = base+sign*1e-6*delta.x.array
+        q.x.scatter_forward()
+        assembly.refresh(time=.2, dt=.1)
+        samples.append(integral(res))
+    assert abs(expected) > 1e-6
+    assert abs((samples[1]-samples[0])/2e-6/expected-1) < 2e-6
+
+
+def test_joint_shell_checkpoint(tmp_path):
+    comm = MPI.COMM_WORLD
+    _, W, _, _ = roof(3, flat=True, distorted=True, comm=comm)
+    q = fem.Function(W)
+    law = FiniteStrainJ2Logarithmic(young=210000., poisson=.3, yield_stress=250.,
+                                   hardening_modulus=1000.)
+    assembly = FlatPlasticShellAssembly(q, law, thickness=.02, layers=3)
+    q.sub(0).interpolate(lambda x: np.array([.02*x[0], .01*x[1], .25*x[0]**2]))
+    q.sub(1).interpolate(lambda x: np.array([.03*x[1], -.5*x[0], .01*x[1]]))
+    q.x.scatter_forward()
+    assembly.refresh(time=.1, dt=.1)
+    assembly._accept_current(.1)
+    path = comm.bcast(str(tmp_path/"joint.json") if comm.rank == 0 else None, root=0)
+    assembly.save(path, path_identity="prescribed-patch")
+    fresh = FlatPlasticShellAssembly(fem.Function(W), law, thickness=.02, layers=3)
+    with pytest.raises(ValueError, match="identity"):
+        fresh.load(path, path_identity="different-load-program")
+    fresh.load(path, path_identity="prescribed-patch")
+    assert fresh.accepted_time == .1
+    np.testing.assert_allclose(q.x.array, fresh.state.x.array, atol=1e-13)
+    for run in (assembly, fresh):
+        run.state.x.array[:] *= .9
+        run.state.x.scatter_forward()
+        run.refresh(time=.2, dt=.1)
+    for key in assembly.section.transaction.trial:
+        np.testing.assert_allclose(assembly.section.transaction.trial[key].values,
+                                   fresh.section.transaction.trial[key].values, atol=1e-12)
+
+
+def test_rejected_global_increment_restores_fields_and_history():
+    comm = MPI.COMM_WORLD
+    _, W, v, _ = roof(3, flat=True, comm=comm)
+    q = fem.Function(W)
+    law = FiniteStrainJ2Logarithmic(young=1000., poisson=.3, yield_stress=5.,
+                                   hardening_modulus=100.)
+    assembly = FlatPlasticShellAssembly(q, law, thickness=.02, layers=3)
+    old = assembly.section.snapshot()
+    force = ufl.split(v)[0][0]*ufl.dx
+    with pytest.raises(RuntimeError, match="increment rejected"):
+        assembly.solve_increment(force, [], time=.1, dt=.1, options={"snes_max_it": 0})
+    assert assembly.accepted_time == 0.
+    assert not np.any(q.x.array)
+    for key, value in old.items():
+        np.testing.assert_array_equal(assembly.section.transaction.trial[key].values, value)
+        np.testing.assert_array_equal(assembly.section.transaction.committed[key].values, value)
+
+
+def test_moment_loaded_strip_unloading(tmp_path, record_property):
+    _moment_strip(3, tmp_path, record_property)
+
+
+def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5):
+    from dolfinx import mesh
+    comm = MPI.COMM_WORLD
+    domain, W, v, _ = roof(subdivisions, flat=True, comm=comm)
+    q = fem.Function(W)
+    zero = fem.Function(W)
+    left = mesh.locate_entities_boundary(domain, 1, lambda x: np.isclose(x[0], 0.))
+    right = mesh.locate_entities_boundary(domain, 1, lambda x: np.isclose(x[0], 1.))
+    dofs = list(fem.locate_dofs_topological(W, 1, left))
+    for part, axis in ((0, 1), (1, 0), (1, 2)):
+        _, ids = W.sub(part).sub(axis).collapse()
+        dofs.extend(np.asarray(ids).ravel())
+    bcs = [fem.dirichletbc(zero, np.unique(dofs).astype(np.int32))]
+    tags = mesh.meshtags(domain, 1, np.sort(right), np.ones(len(right), np.int32))
+    ds = ufl.Measure("ds", domain=domain, subdomain_data=tags)(1)
+    E, t, Y = 1000., .1, 15.
+    law = FiniteStrainJ2Logarithmic(young=E, poisson=0., yield_stress=Y, hardening_modulus=200.)
+    assembly = FlatPlasticShellAssembly(q, law, thickness=t, layers=layers)
+    load = fem.Constant(domain, 0.)
+    work = -load*ufl.split(v)[1][1]*ds
+    tip = fem.form(-ufl.split(q)[1][1]*ds)
+    peak = 1.25*Y*t*t/6
+    # Unit virtual rotation on the restrained left edge. Use the unmodified
+    # residual: the Dirichlet-modified solver vector has no support reactions.
+    lift = fem.Function(W)
+    lift.sub(1).interpolate(lambda x: np.broadcast_to([[0.], [1.], [0.]], x.shape))
+    left_dofs = fem.locate_dofs_topological(W, 1, left)
+    keep = np.zeros(lift.x.array.size, bool)
+    keep[left_dofs] = True
+    lift.x.array[~keep] = 0.
+    lift.x.scatter_forward()
+    reaction = fem.form(ufl.action(assembly.residual-work, lift))
+    aux = fem.form(assembly.auxiliary_energy)
+    area = assembly.section.reference_field.owned_physical_weights()
+    thickness_weights = .5*t*np.polynomial.legendre.leggauss(layers)[1]
+    errors, reactions = [], []
+    previous_tip = previous_load = external = 0.
+    options = {"snes_linesearch_type": "bt", "snes_atol": 1e-10, "snes_rtol": 1e-10,
+               "snes_max_it": 60, "ksp_type": "preonly", "pc_type": "lu",
+               "pc_factor_mat_solver_type": "mumps"}
+    values = []
+    checkpoint = comm.bcast(str(tmp_path/"peak.json") if comm.rank == 0 else None, root=0)
+    path = tuple(np.linspace(.1, 1., 10))+(.75, .5, .25, 0.)
+    for i, factor in enumerate(path):
+        load.value = peak*factor
+        assembly.solve_increment(work, bcs, time=i+1., dt=1., options=options)
+        values.append(comm.allreduce(fem.assemble_scalar(tip), op=MPI.SUM))
+        moment = peak*factor
+        external += .5*(moment+previous_load)*(values[-1]-previous_tip)
+        previous_tip, previous_load = values[-1], moment
+        energy = fem.assemble_scalar(aux)
+        F = assembly.section.transaction.committed["F"].owned_values
+        for j, layer in enumerate(assembly.section.layers):
+            old = layer.committed
+            Fe = F[:, j] @ np.linalg.inv(old["plastic_deformation_gradient"].owned_values)
+            logs = np.log(np.linalg.svd(Fe, compute_uv=False))
+            density = law.shear_modulus*np.sum((logs-logs.mean(axis=1, keepdims=True))**2, axis=1)
+            density += .5*law.bulk_modulus*logs.sum(axis=1)**2
+            density += .5*law.hardening_modulus*old["equivalent_plastic_strain"].owned_values**2
+            density += old["plastic_dissipation"].owned_values
+            energy += thickness_weights[j]*np.dot(area, density)
+        errors.append(abs(external-comm.allreduce(energy, op=MPI.SUM)))
+        reactions.append(abs(comm.allreduce(fem.assemble_scalar(reaction), op=MPI.SUM)-moment)/peak)
+        if factor == 1.:
+            assembly.save(checkpoint, path_identity="unit-strip-end-moment-v1")
+    # Unit-width, unit-length cylindrical strip: elastic release M*L/(EI).
+    recovery = peak/(E*t**3/12)
+    assert values[-1] > 0
+    assert values[9] > .3  # finite tip rotation, not a small-angle patch
+    equivalent = max(np.max(layer.committed["equivalent_plastic_strain"].values, initial=0.)
+                     for layer in assembly.section.layers)
+    assert comm.allreduce(equivalent, op=MPI.MAX) > 1e-5
+    record_property("loaded_unloaded_reference_recovery", [values[9], values[-1], recovery])
+    energy_error = max(errors)/(peak*values[9]/2)
+    record_property("energy_relative_error", energy_error)
+    record_property("reaction_relative_error", max(reactions))
+    assert energy_error < .01
+    assert max(reactions) < 1e-6
+    assert abs((values[9]-values[-1])/recovery-1) < .02, values
+    expected = q.x.array.copy()
+    history = assembly.section.snapshot()
+    fresh = FlatPlasticShellAssembly(fem.Function(W), law, thickness=t, layers=layers)
+    fresh.load(checkpoint, path_identity="unit-strip-end-moment-v1")
+    assert fresh.accepted_time == 10.
+    for i, factor in enumerate(path[10:], 10):
+        load.value = peak*factor
+        fresh.solve_increment(work, bcs, time=i+1., dt=1., options=options)
+    np.testing.assert_allclose(fresh.state.x.array, expected, rtol=1e-9, atol=1e-10)
+    for name, value in fresh.section.snapshot().items():
+        np.testing.assert_allclose(value, history[name], rtol=1e-9, atol=1e-10)

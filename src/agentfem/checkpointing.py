@@ -1459,6 +1459,9 @@ def _portable_key_indices(
 def _portable_local_field(function) -> dict[str, np.ndarray]:
     function = fields.unwrap(function)
     V = function.function_space
+    from .elements import describe_element
+    if describe_element(V).mixed:
+        return _portable_local_mixed_field(function)
     index_map = V.dofmap.index_map
     owned = int(index_map.size_local)
     block_size = int(V.dofmap.index_map_bs)
@@ -1510,6 +1513,55 @@ def _portable_local_field(function) -> dict[str, np.ndarray]:
     if layout_identity is not None:
         result["cell_local_layout"] = layout_identity
     return result
+
+
+def _portable_local_mixed_field(function):
+    """Retain independent subspace/component identities in parent DOF order.
+
+    Only children already admitted by the coordinate-key contract are used.
+    CR1 midpoint DOFs satisfy that contract; arbitrary facet moments and modal
+    children do not acquire an invented coordinate representation here.
+    """
+    from dolfinx import fem
+    V = function.function_space
+    owned = int(V.dofmap.index_map.size_local)
+    if int(V.dofmap.index_map_bs) != 1 or int(V.dofmap.bs) != 1:
+        raise NotImplementedError("Portable mixed state requires an unblocked parent layout.")
+    children = []
+    for index in range(V.num_sub_spaces):
+        space, parent_map = V.sub(index).collapse()
+        parent_map = np.asarray(parent_map, dtype=np.int64).reshape(-1)
+        child = fem.Function(space)
+        child.x.array[:] = function.x.array[parent_map]
+        local = _portable_local_field(child)
+        children.append((local, parent_map))
+    if any(not item[0]["key_mode"].startswith("quantized_physical_dof_coordinate")
+           for item in children):
+        raise NotImplementedError("Portable mixed state currently requires coordinate-keyed subspaces.")
+    width = max(item[0]["coordinates"].shape[1] for item in children)
+    gdim = int(V.mesh.geometry.dim)
+    keys = np.full((owned, width+2), -1, dtype=np.int64)
+    assigned = np.zeros(owned, dtype=bool)
+    error = None
+    try:
+        for index, (local, parent_map) in enumerate(children):
+            blocks, components = local["values"].shape
+            for component in range(components):
+                parent = parent_map[component:blocks*components:components]
+                if np.any(parent >= owned) or np.any(assigned[parent]):
+                    raise ValueError("Mixed subspace ownership does not match its parent.")
+                child_keys = local["coordinates"]
+                keys[parent, :gdim] = child_keys[:, :gdim]
+                keys[parent, gdim:gdim+2] = (index, component)
+                keys[parent, gdim+2:gdim+2+child_keys.shape[1]-gdim] = child_keys[:, gdim:]
+                assigned[parent] = True
+        if not np.all(assigned):
+            raise ValueError("Mixed subspaces do not cover every owned parent DOF.")
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+    _raise_collective_checkpoint_error(V.mesh.comm, "map mixed subspace keys", error)
+    return {"coordinates": keys, "values": function.x.array[:owned].reshape(-1, 1).copy(),
+            "key_mode": "quantized_physical_dof_coordinate_and_mixed_subspace_component"}
 
 
 def _owned_cell_local_dof_keys(function, *, cause: Exception) -> np.ndarray:

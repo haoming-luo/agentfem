@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-03",
+  "scope": "Private finite-section quadrature transaction and nonlinear assembly bridge",
+  "source_identity": "Git commit containing this record; follows 67473efd and e8745c7c",
+  "serial_regression": {
+    "passed": 104,
+    "seconds": 7.06,
+    "artifact": "outputs/shell-workflow-20261203/section-state-final.xml",
+    "sha256": "3ed8ce113f72ce4c421d379ea4e5958154f063c14d1ec9aefbb65222bd28223d"
+  },
+  "assembly": {
+    "reference": "Independent automatic differentiation of a synthetic quadratic section potential on distorted P2/CR surface",
+    "residual_absolute_gate": 1e-12,
+    "jacobian_relative_gate": 1e-12,
+    "includes": ["work-conjugate material tangent", "nonlinear director geometric tangent"],
+    "excludes": "This is not a global plastic equilibrium reference"
+  },
+  "state": {
+    "owner": "Existing MaterialQuadratureState and QuadratureTransaction",
+    "joint_fields": ["all thickness layer plastic histories", "corrected F", "reference section resultants", "condensed tangent"],
+    "failure": "One nonempty rank receives invalid material input; all ranks reject before field publication and restore accepted fields",
+    "serial": "Passed",
+    "two_ranks": "Passed, 0.62 seconds per rank",
+    "four_ranks": "Passed, 0.87-0.88 seconds per rank, including empty partitions",
+    "same_partition_replay": "Bitwise-identical trial fields on continued update",
+    "identity_rejection": "Changed thickness rejected before restore"
+  },
+  "portable_history": {
+    "case": "Spatially varying membrane stretch and through-thickness bending, three Gauss layers, finite-strain J2 with hardening",
+    "write_ranks": 4,
+    "read_ranks": [1, 2],
+    "checks": "Every accepted field and next-step trial field against independently recomputed history on the new partition",
+    "rtol": 1e-10,
+    "atol": 1e-10,
+    "result": "Passed",
+    "driver": "tests/portable_surface_section_driver.py"
+  },
+  "retained_failure": "Initial four-rank test incorrectly required nonzero local response on empty partitions, causing peers to wait at the next collective. The test process was stopped; the assertion now uses a global norm and injects failure on an actual nonempty rank. The corrected test passes without excluding empty partitions.",
+  "remaining": [
+    "Connect section coefficients, material updates and director kinematics in one global nonlinear solve",
+    "Verify combined transverse shear and drilling formulation",
+    "Joint global displacement/director/layer-history recovery",
+    "Independent global plastic bending and unloading references"
+  ],
+  "publication": "No merge or release",
+  "reproduce": [
+    "pytest tests/test_surface_quadrature_candidate.py tests/test_surface_material_candidate.py tests/test_finite_shell_candidate.py tests/test_ci_validation_scope.py",
+    "mpiexec -n 4 python -m pytest tests/test_surface_quadrature_candidate.py",
+    "mpiexec -n 4 python tests/portable_surface_section_driver.py write <checkpoint.npz>",
+    "python tests/portable_surface_section_driver.py read <checkpoint.npz>",
+    "mpiexec -n 2 python tests/portable_surface_section_driver.py read <checkpoint.npz>"
+  ]
+}

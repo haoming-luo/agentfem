@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-02",
+  "scope": "M3 straight elastic beam operator foundation; not a shell release",
+  "source_commit": "dbb16956",
+  "installed_wheel_sha256": "9d4a625e32a2d144acdc104c4243c4b449e576c9e723f606efe16e43ebadb114",
+  "junit_sha256": "858f863b6ccf69e54d1a344a0945086f54aec3e891c60bacff3a5e15059dca10",
+  "runtime": "Isolated system-site-packages venv using fenicsx-env numerical dependencies; user environment unchanged",
+  "import_check": "operator imported from isolated env/lib/python3.11/site-packages, cwd /private/tmp, Python -I",
+  "command": "python -I -m pytest <checkout>/tests/test_timoshenko_beam.py -c /dev/null --noconftest --import-mode=importlib -q --junitxml=tests.xml -o junit_family=legacy",
+  "result": {"passed": 25, "failed": 0, "exit_code": 0, "seconds": 1.29},
+  "warning": "pytest cache could not be created under /dev; test and JUnit output completed",
+  "evidence_directory": "outputs/beam-installed-20261202",
+  "criteria": "docs/reference/elastic_beam_foundation.md",
+  "limitations": ["No curved or finite-rotation beam", "No plastic shell or contact composition", "Later distributed tests and plate work are separate source evidence"]
+}
