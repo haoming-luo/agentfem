@@ -509,9 +509,13 @@ def _owned_j2_section_work(section,law,area,thickness_weights):
 @pytest.mark.parametrize("tool_surface", ["edge", "face"])
 def test_plastic_strip_between_reversing_edge_tools(record_property, tool_surface):
     """Compare tip line tools and distributed face tools; tip motion is free."""
+    _reversing_tool_strip(record_property, tool_surface, subdivisions=2)
+
+
+def _reversing_tool_strip(record_property, tool_surface, *, subdivisions):
     from dolfinx import mesh
     comm = MPI.COMM_WORLD
-    domain,W,v,_ = roof(2,flat=True,comm=comm)
+    domain,W,v,_ = roof(subdivisions,flat=True,comm=comm)
     q = fem.Function(W)
     E,t,Y = 1000.,.1,2.
     law = FiniteStrainJ2Logarithmic(young=E,poisson=0.,yield_stress=Y,hardening_modulus=100.)

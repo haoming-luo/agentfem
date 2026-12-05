@@ -346,3 +346,16 @@ largest absolute difference in the tip/force/moment histories was below
 3e−15, and that in contact area was below 6e−17. This checks equilibrium
 and partition independence on a fixed mesh, not contact-area convergence
 or agreement with a measured residual profile.
+
+Holding the 74 load increments, material, three section layers and penalty
+fixed, serial spatial refinement gave:
+
+| Subdivisions | Released tip | Lower / upper peak force | Maximum lower / upper active area | Work discrepancy |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | −0.0463733 | 0.0228129 / 0.0339609 | 0.289780 / 0.500000 | 0.0788% |
+| 8 | −0.0455965 | 0.0221689 / 0.0330492 | 0.305201 / 0.500000 | 0.0691% |
+
+The change from 4 to 8, relative to the finer result, was 1.70% in
+residual tip and up to 2.91% in peak force. The lower maximum active area
+changed by 5.05%; it is an integral of a discontinuous contact indicator.
+These are sensitivity measurements, not continuum error bounds.
