@@ -211,7 +211,6 @@ class PlasticShellAssembly:
         if not np.isfinite([time, dt]).all() or dt <= 0 or not np.isclose(
                 time-self.accepted_time, dt, rtol=1e-12, atol=0.):
             raise ValueError("Increment must start at the accepted physical time.")
-        old = state.x.array.copy()
         accepted_layers = self.section.snapshot()
         residual_form, jacobian_form = self._equilibrium_forms(external_work)
         problem = fp.NonlinearProblem(residual_form, state, bcs=bcs,
@@ -239,7 +238,9 @@ class PlasticShellAssembly:
             self.refresh(time=time, dt=dt)
             self._accept_current(time)
         except Exception:
-            state.x.array[:] = old
+            # The caller may have supplied a predictor as the starting iterate.
+            # Roll back to the same increment as the committed layer history.
+            state.x.array[:] = self._accepted_state.x.array
             state.x.scatter_forward()
             self.section.restore(accepted_layers)
             raise

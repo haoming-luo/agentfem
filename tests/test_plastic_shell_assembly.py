@@ -364,12 +364,19 @@ def test_rejected_global_increment_restores_fields_and_history():
     law = FiniteStrainJ2Logarithmic(young=1000., poisson=.3, yield_stress=5.,
                                    hardening_modulus=100.)
     assembly = FlatPlasticShellAssembly(q, law, thickness=.02, layers=3)
+    q.sub(0).interpolate(lambda x: np.array([.03*x[0], .01*x[1], .02*x[0]**2]))
+    q.sub(1).interpolate(lambda x: np.array([0.*x[0], -.04*x[0], 0.*x[1]]))
+    q.x.scatter_forward()
+    assembly.refresh(time=.1, dt=.1)
+    assembly._accept_current(.1)
+    accepted = q.x.array.copy()
     old = assembly.section.snapshot()
+    q.x.array[:] *= 1.1  # Predict the next iterate without accepting it.
     force = ufl.split(v)[0][0]*ufl.dx
     with pytest.raises(RuntimeError, match="increment rejected"):
-        assembly.solve_increment(force, [], time=.1, dt=.1, options={"snes_max_it": 0})
-    assert assembly.accepted_time == 0.
-    assert not np.any(q.x.array)
+        assembly.solve_increment(force, [], time=.2, dt=.1, options={"snes_max_it": 0})
+    assert assembly.accepted_time == .1
+    np.testing.assert_array_equal(q.x.array, accepted)
     for key, value in old.items():
         np.testing.assert_array_equal(assembly.section.transaction.trial[key].values, value)
         np.testing.assert_array_equal(assembly.section.transaction.committed[key].values, value)
