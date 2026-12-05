@@ -13,9 +13,12 @@ use the [optional example](#smoke-test) or run your existing project.
 Offline runtime bundles are an alternative when a release lists a matching
 artifact; see [Offline Runtime Installers](docs/runtime_installers.md).
 
-For agents: start here, before installing the PyPI package into a bare Python.
-Identify the working interpreter, existing environment manager and requested
-channel; use one numerical environment. Reuse an existing Mamba or Micromamba;
+**First install:** check for a working FEniCSx environment before downloading
+AgentFEM. Reuse it if available; otherwise install AgentFEM and FEniCSx
+together from one conda channel. The mirror changes the source, not the steps.
+If the user says “no mirror” and conda-forge is unreachable, ask before switching.
+
+Reuse an existing Mamba or Micromamba;
 Conda with the libmamba solver is also suitable. If none exists, use the verified
 Miniforge installer linked below. Do permitted setup directly; diagnose a failed
 stage and correct its cause before retrying. Hand over only an actual permission,
@@ -78,8 +81,8 @@ from a stale package index.
 
 ## Mirror Channel / 镜像通道
 
-When the user explicitly asks to "use the mirror channel", or the canonical
-source is unreachable, use one conda-forge mirror for the entire compiled
+When the user asks to "use the mirror channel", or the default source is
+unreachable and mirrors have not been ruled out, use one mirror for the compiled
 numerical stack. Do not infer the route from an IP address or VPN. This one-shot
 command uses TUNA and leaves the user's global conda configuration unchanged:
 

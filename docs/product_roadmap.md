@@ -1,6 +1,11 @@
 # AgentFEM product roadmap
 
-Updated 2026-12-02. This page owns current priorities, not historical run logs.
+Updated 2026-12-05. This page owns current priorities, not historical run logs.
+
+**0.5.2 release scope is frozen:** contact trial recovery and fixed-plane solid
+J2 MPI (M1/M2), together with the installation guide and release checks.
+See the [fixed-plane workflow and reproducible check](guide/incremental_numerical_controls.md#fixed-plane-j2-contact-on-mpi).
+Beam, shell and forming work stays separate for 0.5.3.
 
 AgentFEM keeps one public workflow:
 

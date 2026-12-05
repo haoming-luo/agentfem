@@ -75,7 +75,7 @@ Each rank integrates its owned faces. The solver accumulates ghost-node force
 contributions onto their owners before imposing strong residual rows, and
 inserts the contact tangent with global scalar identities. This follows the
 [PETSc ghost accumulation contract](https://petsc.org/main/manualpages/Vec/VecGhostUpdateBegin/)
-and [DOLFINx lifting ordering](https://docs.fenicsproject.org/dolfinx/main/python/generated/dolfinx.fem.petsc.html).
+and [DOLFINx 0.11 lifting ordering](https://docs.fenicsproject.org/dolfinx/v0.11.0/python/generated/dolfinx.fem.petsc.html).
 All ranks accept or reject the same increment. A typed temporary trial failure
 uses the existing backtracking policy; an unsupported error stops the solve.
 
@@ -83,6 +83,24 @@ Save at an accepted increment and resume with the same contact partition and
 rank count. Standard displacement/material results and global force/energy
 diagnostics are available; raw contact-point export remains serial. Moving
 tools, friction, multiple pairs and affine MPC are outside this MPI route.
+
+**Reproduce the fixed-plane check.** From the source checkout, run
+`mpiexec -n 2 python tests/finite_j2_fixed_plane_mpi_driver.py` with that
+revision of AgentFEM installed. Repeat with 1 and 4 ranks. In the elastic
+unit cube the independent scalar balance is
+`1000 log(1+d)/(1+d) + 500 max(d−0.005,0) = 10`. Its extension is
+0.008403229204928472. The driver checks displacement and contact energy
+(relative tolerance 1e-8, absolute 1e-10). For plasticity and restart,
+the reference is a continuous serial run, not this elastic answer.
+See the [driver](https://github.com/haoming-luo/agentfem/blob/fd9158e8434d31d77167db4303ef58943f05eec3/tests/finite_j2_fixed_plane_mpi_driver.py)
+and [recorded checks](https://github.com/haoming-luo/agentfem/blob/fd9158e8434d31d77167db4303ef58943f05eec3/evidence/contact/2026-12-04-j2-rollback-refactor.md).
+
+For a separate **line-contact** comparison, [Abaqus: The Hertz contact
+problem](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEBMKRefMap/simabmk-c-hertzcontact.htm)
+provides cylinder geometry and reference pressure profiles;
+[Ansys VM191](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/ans_vm/Hlp_V_VM191TXT.html)
+provides the two-cylinder input listing. These are candidate comparisons,
+not runs used to accept the fixed-plane result above.
 
 ### Trial acceptance
 

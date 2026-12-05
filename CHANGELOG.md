@@ -6,6 +6,11 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-05
+
+- First-time installations reuse a working FEniCSx environment or install
+  AgentFEM and FEniCSx together. Installation stops at environment readiness.
+
 - Recover supported contact trial-domain failures through the existing Newton
   backtracking and increment controls, preserving joint material/contact state
   and rejected-trial evidence. Unsupported geometry remains an explicit error.
