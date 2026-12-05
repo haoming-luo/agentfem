@@ -32,7 +32,7 @@ def run(*, cells=16, output=Path("outputs/shell-roof"), comm=MPI.COMM_WORLD):
         topology, xyz = np.empty((0, 3), dtype=np.int64), np.empty((0, 3))
     domain = mesh.from_arrays(cells=topology, coordinates=xyz, comm=comm,
         coordinate_element=ufl.Mesh(element("P", "triangle", 1, shape=(3,))))
-    study = studies.linear_static(physics="solid_mechanics", dimension=3, assumption="shell")
+    study = studies.static_solid(dimension=3, assumption="shell")
     model = models.create(study=study, mesh=domain, name="Scordelis-Lo roof")
     W = fem.functionspace(domain, mixed_element([
         element("P", "triangle", 2, shape=(3,)), element("CR", "triangle", 1, shape=(3,))]))
