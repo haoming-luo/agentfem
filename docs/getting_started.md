@@ -17,8 +17,8 @@ No repository clone or manual Windows Features checklist is required. If Ubuntu
 already works, reuse it and continue below. For a mainland mirror installation,
 use the same selected mirror for later optional packages.
 
-On Linux, macOS, and Windows through WSL2, install AgentFEM and its compatible
-FEniCSx/PETSc/MPI foundation from conda-forge. Then check the actual runtime:
+Reuse a compatible FEniCSx environment if you have one. For a fresh install
+on Linux, macOS or WSL2, install AgentFEM and FEniCSx together from conda-forge:
 
 ```bash
 mamba create -n agentfem-env --override-channels -c conda-forge \
@@ -30,8 +30,8 @@ agentfem doctor
 
 ### Mirror channel / 镜像通道
 
-If you ask an agent to **"use the mirror channel"**, or the canonical source is
-unreachable, use one mirror for the complete conda-forge stack. AgentFEM does
+If you request a mirror, or the default source is unreachable and you have
+not ruled out mirrors, use one mirror for the complete conda-forge stack. AgentFEM does
 not infer the route from IP or VPN location. The command below is temporary: it
 does not rewrite `.condarc` or affect other environments.
 

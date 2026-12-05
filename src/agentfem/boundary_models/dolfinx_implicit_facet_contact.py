@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Serial DOLFINx lowering of bounded rigid-surface Newton contact.
+"""DOLFINx lowering of bounded rigid-surface Newton contact.
 
 The Model owns the pair, the geometry backend owns BVH search, and this
 adapter recomputes contact for each current Newton trial.  It does not commit
@@ -13,6 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+
+from .._trial_failures import RecoverableTrialError
 
 from .contact_pair import RigidContactPair
 from .contact_integration_modes import resolve_contact_integration_modes
@@ -185,10 +187,15 @@ class DolfinxImplicitRigidContact:
             )
         elif self.projector is not None:
             raise ValueError("Analytical curved contact does not use a triangle BVH.")
-        if self.adapter.communicator.size != 1:
+        from .implicit_admission import fixed_plane_mpi_supported
+
+        if self.adapter.communicator.size != 1 and not fixed_plane_mpi_supported(
+            (self.pair,), self.adapter.function_space,
+            integration=self.contact_integration,
+        ):
             raise NotImplementedError(
-                "AFM-IMPLICIT-CONTACT-MPI: rigid contact has no distributed "
-                "Newton matrix/owner reduction contract yet."
+                "AFM-IMPLICIT-CONTACT-MPI: distributed contact requires a fixed "
+                "frictionless analytical plane, scalar penalty and CG1 tetrahedra."
             )
         if self.pair.friction is not None:
             if not isinstance(surface, (
@@ -237,6 +244,28 @@ class DolfinxImplicitRigidContact:
         if self.adapter.function_space is not self.displacement.function_space:
             raise ValueError("Contact trace and displacement must share one function space.")
         self._audit_initial_contact()
+        # Capture partition identity once, not from a collective in summary().
+        self._distributed_trace_summary = None
+        if self.adapter.communicator.size > 1:
+            import hashlib
+
+            partition = dict(self.adapter.summary())
+            partition["point_identity_sha256"] = hashlib.sha256(
+                np.asarray(self.adapter.trace.point_ids, dtype="<i8").tobytes()
+            ).hexdigest()
+            self._distributed_trace_summary = {
+                "partitions": self.adapter.communicator.allgather(partition),
+                "rank_count_portability": "same_partition_only",
+            }
+
+    @property
+    def distributed_checkpoint_supported(self) -> bool:
+        """Fixed frictionless planes have no additional path-dependent state."""
+        from .implicit_admission import fixed_plane_mpi_supported
+
+        return self.adapter.communicator.size > 1 and fixed_plane_mpi_supported(
+            (self.pair,), self.adapter.function_space, integration=self.contact_integration,
+        )
 
     def _audit_initial_contact(self) -> None:
         """Sample reference geometry before Newton without moving the mesh.
@@ -351,6 +380,22 @@ class DolfinxImplicitRigidContact:
             "admission_limit": limit,
             "policy": "report" if limit is None else "reject_certified_above_limit",
         }
+        if self.adapter.communicator.size > 1:
+            from mpi4py import MPI
+
+            comm = self.adapter.communicator
+            evidence = self._initial_contact_diagnostics
+            for key in ("sampled_point_count", "invalid_projection_count",
+                        "penetrating_point_count", "bound_sampled_point_count",
+                        "penetrating_reference_area"):
+                evidence[key] = comm.allreduce(evidence[key], op=MPI.SUM)
+            evidence["maximum_penetration"] = comm.allreduce(maximum, op=MPI.MAX)
+            maximum_bound = comm.allreduce(maximum_bound, op=MPI.MAX)
+            evidence["maximum_penetration_bound"] = maximum_bound
+            minimum = comm.allreduce(
+                float(np.min(gaps[valid], initial=np.inf)), op=MPI.MIN,
+            )
+            evidence["minimum_valid_signed_gap"] = minimum if np.isfinite(minimum) else None
         if limit is None:
             return
         if not certified:
@@ -681,7 +726,13 @@ class DolfinxImplicitRigidContact:
             )
             evaluation = trial_trace.evaluate(current)
         else:
-            evaluation = self.adapter.evaluate(self.displacement)
+            if getattr(self, "_trial_input_synchronized", False):
+                evaluation = self.adapter.trace.evaluate(
+                    self.adapter.reference_nodal_positions
+                    + self.displacement.x.array.reshape(-1, 3)
+                )
+            else:
+                evaluation = self.adapter.evaluate(self.displacement)
         projector = self.surface if self.projector is None else self.projector
         projection = projector.project(
             evaluation.query_points,
@@ -690,13 +741,27 @@ class DolfinxImplicitRigidContact:
         )
         if not projection.all_valid:
             first = int(np.flatnonzero(~projection.valid)[0])
-            raise ValueError(
+            message = (
                 "AFM-IMPLICIT-CONTACT-PROJECTION: invalid projection at "
                 f"contact_point_id={int(evaluation.trace.point_ids[first])}, "
                 f"status={projection.status_codes[first]}, "
                 f"surface={self.surface.name}; the current trial is rejected "
                 "without inventing a contact normal."
             )
+            # A radial centre/axis has no unique normal, but a smaller Newton
+            # trial can be valid. Never turn unsupported rims, missing search
+            # candidates or ambiguous facets into generic retry permission.
+            invalid_statuses = set(projection.status_codes[~projection.valid])
+            if (
+                isinstance(self.surface, (RigidSphereSurface, RigidCylinderSurface))
+                and invalid_statuses == {"singular_projection"}
+            ):
+                raise RecoverableTrialError(
+                    message, code="AFM-IMPLICIT-CONTACT-PROJECTION",
+                    provider=self.name, status="singular_projection",
+                    point_id=int(evaluation.trace.point_ids[first]),
+                )
+            raise ValueError(message)
         if partition is not None:
             # The convex projector has its own geometric query tolerance.
             # That tolerance may never silently replace the feature selected
@@ -797,6 +862,13 @@ class DolfinxImplicitRigidContact:
             "maximum_penetration": float(np.max(response.penetration, initial=0.0)),
             "initial_contact": dict(self._initial_contact_diagnostics),
         }
+        if self.adapter.communicator.size > 1:
+            from mpi4py import MPI
+
+            for key in ("active_point_count", "active_reference_area"):
+                evidence[key] = self.adapter.communicator.allreduce(evidence[key], op=MPI.SUM)
+            for key in ("maximum_pressure", "maximum_penetration"):
+                evidence[key] = self.adapter.communicator.allreduce(evidence[key], op=MPI.MAX)
         if partition is not None:
             evidence["split_slave_faces"] = partition.split_faces
             evidence["active_feature_lines"] = partition.active_feature_lines
@@ -1254,10 +1326,42 @@ class DolfinxImplicitRigidContact:
             potential += float(np.dot(weights, tangential.recoverable_penalty_energy_densities))
             dissipated = float(np.dot(weights, tangential.record.cumulative_dissipation_densities))
             released = float(np.dot(weights, tangential.record.cumulative_separation_release_densities))
+        if self.adapter.communicator.size > 1:
+            from mpi4py import MPI
+
+            potential = float(self.adapter.communicator.allreduce(potential, op=MPI.SUM))
         return {"contact_potential": potential, "friction_dissipation": dissipated,
                 "friction_separation_release": released}
 
     def evaluate(self) -> ImplicitRigidContactContribution:
+        """Synchronize trial input and failures before global assembly."""
+        comm = self.adapter.communicator
+        if comm.size == 1:
+            return self._evaluate_local()
+        self.displacement.x.scatter_forward()
+        failure = None
+        contribution = None
+        self._trial_input_synchronized = True
+        try:
+            contribution = self._evaluate_local()
+        except Exception as exc:
+            details = exc.details() if isinstance(exc, RecoverableTrialError) else None
+            failure = (str(exc), details)
+        finally:
+            self._trial_input_synchronized = False
+        failures = [item for item in comm.allgather(failure) if item is not None]
+        if failures:
+            permanent = next((item for item in failures if item[1] is None), None)
+            if permanent is not None:
+                raise RuntimeError(f"AFM-CONTACT-MPI-EVALUATION: {permanent[0]}")
+            message, details = failures[0]
+            raise RecoverableTrialError(
+                message, **{key: details[key] for key in
+                            ("code", "provider", "status", "point_id")},
+            )
+        return contribution
+
+    def _evaluate_local(self) -> ImplicitRigidContactContribution:
         """Reproject the current displacement and assemble a fresh trial Operator."""
 
         evaluation, record, response, factor, partition, _ = self._current_point_response(
@@ -1324,7 +1428,10 @@ class DolfinxImplicitRigidContact:
     def add_residual(self, vector, contribution: ImplicitRigidContactContribution) -> None:
         """Add local scalar rows before the owning solver performs BC lifting."""
 
-        add_contact_nodal_residual(vector, contribution.nodal_structural_residual)
+        add_contact_nodal_residual(
+            vector, contribution.nodal_structural_residual,
+            include_ghosts=self.adapter.communicator.size > 1,
+        )
 
     def add_current_residual(self, vector) -> None:
         """Current smooth frictionless residual without an unused Newton tangent.
@@ -1335,6 +1442,7 @@ class DolfinxImplicitRigidContact:
         hook does not cache a projection or manufacture an empty tangent.
         """
         if (type(self) is not DolfinxImplicitRigidContact
+                or self.adapter.communicator.size > 1
                 or not isinstance(self.surface, SmoothRigidSurface)
                 or self.friction_state is not None):
             self.add_residual(vector, self.evaluate())
@@ -1358,12 +1466,22 @@ class DolfinxImplicitRigidContact:
         those strong rows and silently change the boundary condition.
         """
 
+        local_to_global = None
+        if self.adapter.communicator.size > 1:
+            dofmap = self.displacement.function_space.dofmap
+            index_map = dofmap.index_map
+            blocks = index_map.local_to_global(np.arange(
+                index_map.size_local + index_map.num_ghosts, dtype=np.int32,
+            ))
+            bs = dofmap.index_map_bs
+            local_to_global = (bs * blocks[:, None] + np.arange(bs)).reshape(-1)
         add_contact_coo_tangent(
             matrix,
             contribution.tangent_rows,
             contribution.tangent_columns,
             contribution.tangent_values,
             constrained_dofs=constrained_dofs,
+            local_to_global=local_to_global,
         )
 
     def dual_evidence(self, problem):
@@ -1386,8 +1504,26 @@ class DolfinxImplicitRigidContact:
             name=f"{self.pair.name}_reaction",
         )
         distribution.x.array[:] = -contribution.nodal_structural_residual.reshape(-1)
+        if self.adapter.communicator.size > 1:
+            from petsc4py import PETSc
+
+            distribution.x.petsc_vec.ghostUpdate(
+                addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE,
+            )
         distribution.x.scatter_forward()
         force = contribution.contact_force_on_structure
+        active_points = contribution.active_points
+        potential = contribution.potential_energy
+        moment_evidence = contribution.assembly.surface_generalized_moment
+        if self.adapter.communicator.size > 1:
+            from mpi4py import MPI
+
+            comm = self.adapter.communicator
+            force = comm.allreduce(force, op=MPI.SUM)
+            active_points = comm.allreduce(active_points, op=MPI.SUM)
+            potential = comm.allreduce(potential, op=MPI.SUM)
+            if moment_evidence is not None:
+                moment_evidence = comm.allreduce(moment_evidence, op=MPI.SUM)
         coordinate = None
         if self.has_prescribed_motion:
             moment = contribution.surface_generalized_moment
@@ -1402,20 +1538,19 @@ class DolfinxImplicitRigidContact:
             self.pair,
             force=force,
             coordinate=coordinate,
-            resultant=contribution.contact_force_on_structure,
+            resultant=force[:3],
             distribution=distribution,
             role="contact_constraint",
             source="dolfinx_implicit_rigid_contact",
             diagnostics={
-                "active_point_count": contribution.active_points,
-                "contact_potential": contribution.potential_energy,
+                "active_point_count": active_points,
+                "contact_potential": potential,
                 "friction": (
                     None if contribution.friction_assembly is None
                     else contribution.friction_assembly.summary()
                 ),
                 "surface_generalized_moment": (
-                    None if contribution.assembly.surface_generalized_moment is None
-                    else contribution.assembly.surface_generalized_moment.tolist()
+                    None if moment_evidence is None else moment_evidence.tolist()
                 ),
                 "projection": (
                     "closed_concave_signed_distance_plus_exact_bvh"
@@ -1442,7 +1577,7 @@ class DolfinxImplicitRigidContact:
         summary = {
             "kind": "dolfinx_implicit_rigid_contact",
             "pair": self.pair.summary(),
-            "trace": self.adapter.summary(),
+            "trace": self._distributed_trace_summary or self.adapter.summary(),
             "contact_integration": self.contact_integration,
             "search": (
                 self.projector.summary() if self.projector is not None
@@ -1457,6 +1592,8 @@ class DolfinxImplicitRigidContact:
                 else "serial_frictionless_reference_area"
             ),
         }
+        if self.adapter.communicator.size > 1:
+            summary["execution_scope"] = "mpi_fixed_frictionless_plane_reference_area"
         if self.contact_integration == "radial_active_partition":
             summary["integration_policy"] = radial_partition_policy_summary()
         return summary

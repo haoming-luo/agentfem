@@ -46,7 +46,8 @@
       "requires_repository_checkout": false,
       "detect": {
         "platform": "Inspect host OS and current shell; Windows uses WSL2. Reuse working Linux/WSL environments.",
-        "channel": "Use the user's requested or recorded mirror choice; do not infer location from IP, language or VPN.",
+        "environment": "Before downloading AgentFEM, reuse a compatible FEniCSx environment if available; otherwise install AgentFEM and FEniCSx together using the selected conda channel.",
+        "channel": "Use the user's requested or recorded mirror choice; no mirror means ask before switching if conda-forge fails. Do not infer location from IP, language or VPN.",
         "unknown": "Ask only for the missing choice; do not guess installed platform state from a blocked probe."
       },
       "routes": {

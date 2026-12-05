@@ -149,6 +149,33 @@ def test_one_native_insertion_retains_legacy_duplicate_summation_order():
         np.testing.assert_array_equal(actual_values[segment], vals)
 
 
+@pytest.mark.parametrize("mapping", [[4, 0, 2], [0, 0, 2], [4, -1, 2], [4., 0., 2.]])
+def test_explicit_contact_identity_map_filters_local_constraints_before_mapping(mapping):
+    matrix = PETSc.Mat().createAIJ((5, 5), nnz=5, comm=MPI.COMM_SELF)
+    matrix.setOption(PETSc.Mat.Option.NEW_NONZERO_ALLOCATION_ERR, False)
+    ids = np.arange(5, dtype=PETSc.IntType)
+    try:
+        matrix.setValues(ids, ids, np.eye(5))
+        matrix.assemble()
+        arguments = dict(constrained_dofs=(1,), local_to_global=np.asarray(mapping))
+        if mapping != [4, 0, 2] or isinstance(mapping[0], float):
+            before = matrix.stateGet()
+            with pytest.raises(ValueError, match="rank 0"):
+                add_contact_coo_tangent(matrix, [0, 1, 2], [2, 0, 0], [3., 7., 5.],
+                                        **arguments)
+            assert matrix.stateGet() == before
+        else:
+            add_contact_coo_tangent(matrix, [0, 1, 2], [2, 0, 0], [3., 7., 5.],
+                                    **arguments)
+            matrix.assemble()
+            expected = np.eye(5)
+            expected[4, 2] += 3.
+            expected[2, 4] += 5.
+            np.testing.assert_array_equal(matrix.getValues(ids, ids), expected)
+    finally:
+        matrix.destroy()
+
+
 @pytest.mark.parametrize("width", [3, 4, 6, 9])
 @pytest.mark.parametrize("interleave", [False, True])
 @pytest.mark.parametrize("dimension", [2, 3])

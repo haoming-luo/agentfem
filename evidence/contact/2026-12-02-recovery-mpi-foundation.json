@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-02",
+  "revision": "cf10cf2a8a1bbb54718f4927c64dee767f6b0782",
+  "base_revision": "d5894d3b3c0293f3dbbf514ba6f4cfb1497eadea",
+  "scope": "Contact trial recovery, capability diagnostics and MPI operator groundwork",
+  "environment": {
+    "python": "3.11.15",
+    "dolfinx": "0.11.0",
+    "numpy": "2.4.6",
+    "petsc4py": "3.25.2",
+    "mpi4py": "4.1.2",
+    "variables": {"FI_PROVIDER": "tcp", "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
+  },
+  "regression": {
+    "passed": 413,
+    "skipped": 3,
+    "failed": 0,
+    "seconds": 85.65,
+    "junit_sha256": "246be556a23bde6c496823c77bd9abf1088c08b0278a01ca7419d6961e466dc5",
+    "command": "python -m pytest -q tests/test_finite_j2_facet_contact.py tests/test_finite_j2_multi_contact.py tests/test_finite_strain_plasticity.py tests/test_retained_material_trial.py tests/test_architecture_contract.py tests/test_contact_sparse_insertion.py tests/test_contact_face_operator_research.py tests/test_finite_j2_smooth_contact.py tests/test_implicit_smooth_contact.py tests/test_dolfinx_implicit_friction_contact.py tests/test_capability_views.py tests/test_finite_j2_surface_capability.py tests/test_coupled_step_provider.py tests/test_finite_hex_orthotropic_provider.py tests/test_structured_step_errors.py tests/test_model_review_workflow.py tests/test_model_settings.py",
+    "skip_reason": "Three existing model-review/settings tests require multiple ranks; this invocation was serial."
+  },
+  "mpi_checks": [
+    {
+      "driver": "tests/contact_rows_mpi_driver.py",
+      "ranks": [2, 4],
+      "status": "passed",
+      "checks": ["shared global rows", "local constraint identities", "empty contact ranks", "ghost reverse addition", "collective invalid input before mutation"]
+    },
+    {
+      "driver": "tests/contact_plane_operator_mpi_driver.py",
+      "ranks": [1, 2, 4],
+      "status": "passed",
+      "independent_reference": {"area": 1.0, "penetration": 0.01, "penalty": 500.0, "residual_resultant_x": 5.0, "potential_energy": 0.025, "translation_tangent_action_x": 500.0},
+      "tolerance": {"relative": 1e-12, "absolute": 1e-12},
+      "finding_fixed": "An empty owned-contact rank was incorrectly rejected by SurfaceGapDifferential."
+    },
+    {
+      "driver": "tests/test_finite_strain_j2_contact_mpi_boundary.py",
+      "ranks": [2],
+      "command": "mpiexec -n 2 python -m pytest -q tests/test_finite_strain_j2_contact_mpi_boundary.py",
+      "passed_per_rank": 13,
+      "status": "passed",
+      "scope": "Existing unsupported full-solver combinations remain rejected, including multiple rigid pairs."
+    }
+  ],
+  "recovery_checks": [
+    "Real sphere-center singularity retries alpha=0.5 without inventing a normal",
+    "Typed fault injection versus permanent errors, fixed and moving tools",
+    "Fixed and automatic retry exhaustion preserve accepted displacement, plasticity and energy",
+    "Continuation compared on identical accepted load partitions",
+    "Second friction pair failure followed by checkpoint/restart and history comparison",
+    "Accepted Newton residual is not recomputed",
+    "Initial invalid state fails without retries",
+    "Rejected trial diagnostics survive physical rollback"
+  ],
+  "other_checks": {"ruff": "passed", "diff_whitespace": "passed", "strict_documentation_build": "passed"},
+  "not_claimed": [
+    "Complete distributed J2/contact solve or distributed friction",
+    "Shell equilibrium, plastic shell sections or forming benchmark acceptance",
+    "Runtime acceleration or industrial certification",
+    "Commercial input files executed in Abaqus",
+    "Published release or updated user installation"
+  ]
+}

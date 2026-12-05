@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-02",
+  "scope": "Compatibility of recoverable line search with augmented normal contact and derived providers",
+  "failed_ci": "https://github.com/haoming-luo/agentfem/actions/runs/46881205512",
+  "failed_revision": "c503cbb0fc5360422ce6890ae5286776c1e76790",
+  "failure": {"passed": 8074, "failed": 75, "skipped": 488},
+  "causes": [
+    "Accepted-boundary contact snapshots were requested inside a frozen-multiplier AL inner solve",
+    "The ordinary provider adapter was accessed before the derived-provider fallback"
+  ],
+  "fix": "Keep accepted checkpoint guards unchanged; preserve only the AL trial projection during line search while its outer multiplier remains frozen. Select derived laws before ordinary adapter access.",
+  "regression": {
+    "passed": 260, "skipped": 1, "seconds": 111.74,
+    "serial_skip_executed": "distributed prediction admission passed on both ranks in 0.47 seconds",
+    "junit_sha256": "7622ac110856eae28d6aabb0b20e460f4c6a82aac1a5ff57a4d61d17781db635",
+    "families": ["affine residual", "normal augmentation", "increment prediction", "coaxial and spatial references", "contact energy", "multiplier acceleration", "translating plastic contact", "facet, multiple and smooth rigid contact"],
+    "new_test": "test_inner_line_search_recovers_without_checkpointing_outer_trial",
+    "new_test_checks": ["restart snapshot rejects active outer trial", "inner rejection does not change frozen multiplier", "accepted displacement, plastic history and multiplier match clean solve"]
+  },
+  "mpi_source_regression": [
+    {"ranks": 2, "passed": true, "maximum_displacement_error": 6.444497713253838e-16},
+    {"ranks": 4, "passed": true, "maximum_displacement_error": 6.314393452555578e-16}
+  ],
+  "lesson": "An accepted-increment restart boundary is not an inner nonlinear trial boundary. Contact recovery reviews must include augmented, moving and affine providers, not only penalty geometry.",
+  "status": "Local targeted regressions passed; replacement full CI required before merge. No release."
+}

@@ -63,6 +63,47 @@ left-nullspace treatment, not the optional symmetric-RHS check.
 
 ## Nonlinear convergence and failure information
 
+### Fixed-plane J2 contact on MPI
+
+The standard `model.step` workflow supports a single fixed, frictionless
+analytical `rigid_plane` in a `rigid_contact_pair` with scalar penalty, CG1
+tetrahedral solids, ordinary strong constraints and Gauss contact integration.
+Create the mesh on the runtime communicator and run the same project with
+`agentfem run --mpi 2`; no case-level contact assembly is needed.
+
+Each rank integrates its owned faces. The solver accumulates ghost-node force
+contributions onto their owners before imposing strong residual rows, and
+inserts the contact tangent with global scalar identities. This follows the
+[PETSc ghost accumulation contract](https://petsc.org/main/manualpages/Vec/VecGhostUpdateBegin/)
+and [DOLFINx 0.11 lifting ordering](https://docs.fenicsproject.org/dolfinx/v0.11.0/python/generated/dolfinx.fem.petsc.html).
+All ranks accept or reject the same increment. A typed temporary trial failure
+uses the existing backtracking policy; an unsupported error stops the solve.
+
+Save at an accepted increment and resume with the same contact partition and
+rank count. Standard displacement/material results and global force/energy
+diagnostics are available; raw contact-point export remains serial. Moving
+tools, friction, multiple pairs and affine MPC are outside this MPI route.
+
+**Reproduce the fixed-plane check.** From the source checkout, run
+`mpiexec -n 2 python tests/finite_j2_fixed_plane_mpi_driver.py` with that
+revision of AgentFEM installed. Repeat with 1 and 4 ranks. In the elastic
+unit cube the independent scalar balance is
+`1000 log(1+d)/(1+d) + 500 max(d−0.005,0) = 10`. Its extension is
+0.008403229204928472. The driver checks displacement and contact energy
+(relative tolerance 1e-8, absolute 1e-10). For plasticity and restart,
+the reference is a continuous serial run, not this elastic answer.
+See the [driver](https://github.com/haoming-luo/agentfem/blob/fd9158e8434d31d77167db4303ef58943f05eec3/tests/finite_j2_fixed_plane_mpi_driver.py)
+and [recorded checks](https://github.com/haoming-luo/agentfem/blob/fd9158e8434d31d77167db4303ef58943f05eec3/evidence/contact/2026-12-04-j2-rollback-refactor.md).
+
+For a separate **line-contact** comparison, [Abaqus: The Hertz contact
+problem](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEBMKRefMap/simabmk-c-hertzcontact.htm)
+provides cylinder geometry and reference pressure profiles;
+[Ansys VM191](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/ans_vm/Hlp_V_VM191TXT.html)
+provides the two-cylinder input listing. These are candidate comparisons,
+not runs used to accept the fixed-plane result above.
+
+### Trial acceptance
+
 In standard finite-strain J2, the normalized path coordinate remains in
 `[0, 1]`, while the resolved Step amplitude may reverse sign or exceed one.
 Ordinary strong reference values and natural loads use that amplitude. A
@@ -93,6 +134,21 @@ algorithm on continuation. Default backtracking identities are unchanged.
 The full-step interpretation follows
 [PETSc's basic line-search implementation](https://petsc.org/release/src/snes/linesearch/impls/basic/linesearchbasic.c.html);
 it does not imply that full Newton is preferable on an arbitrary contact path.
+
+Standard finite-strain J2 now retries explicitly classified temporary radial
+contact projection failures inside backtracking. It restores the previous
+iterate and accepted material/contact history before reducing the step length.
+If no trial is admissible, fixed incrementation reports failure; automatic
+incrementation uses its existing cutback limits. A domain failure at a new
+target configuration follows the same increment policy. No project-level
+solver patch is needed. Initial invalid geometry and unsupported contact
+features still report their original failure rather than retrying indefinitely.
+
+The existing execution trace retains `trial_rejected` events with the step
+length and projection cause, even when the increment is rolled back. Recovery
+does not publish a rejected state. For plastic continuation comparisons, use
+the same accepted load partition: automatic cutbacks can change the numerical
+loading path even though the committed history was correctly restored.
 
 Linear nonconvergence raises `diagnostics.ComputationalFailure`, retaining
 RuntimeError compatibility. `exception.as_dict()` includes a stable code,

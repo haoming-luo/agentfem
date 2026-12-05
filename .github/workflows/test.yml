@@ -639,6 +639,11 @@ jobs:
         if: needs.change-scope.outputs.level == 'release'
         run: mpirun -n 2 python tests/finite_strain_j2_mpi_driver.py
 
+      - name: Verify fixed-plane J2 contact and collective recovery
+        if: needs.change-scope.outputs.level == 'release'
+        timeout-minutes: 5
+        run: mpirun -n 2 python tests/finite_j2_fixed_plane_mpi_driver.py
+
       - name: Verify finite-strain J2 non-proportional path with two MPI ranks
         if: needs.change-scope.outputs.level == 'release'
         run: mpirun -n 2 python tests/finite_strain_j2_path_mpi_driver.py

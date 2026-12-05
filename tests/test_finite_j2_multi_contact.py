@@ -101,7 +101,10 @@ def test_opposing_moving_planes_keep_distinct_force_work_and_state(
     )
 
 
-def test_opposing_fixed_frictional_planes_keep_distinct_state_and_balance(tmp_path):
+@pytest.mark.parametrize("reject_second_pair_trial", (False, True))
+def test_opposing_fixed_frictional_planes_keep_distinct_state_and_balance(
+    tmp_path, monkeypatch, reject_second_pair_trial,
+):
     """Two spatially separate pairs share Newton but not accepted slip State."""
 
     def build():
@@ -168,7 +171,37 @@ def test_opposing_fixed_frictional_planes_keep_distinct_state_and_balance(tmp_pa
     assert all(accepted["pairs"][name] is not None for name in names)
 
     partial = build()
+    rejected = False
+    if reject_second_pair_trial:
+        from agentfem._trial_failures import RecoverableTrialError
+
+        second = partial.contact_provider.providers[1]
+        evaluate = second.evaluate
+        search = partial._line_search
+        in_search = False
+
+        def provisional_evaluate():
+            nonlocal rejected
+            if in_search and not rejected:
+                rejected = True
+                raise RecoverableTrialError(
+                    "second pair temporary domain failure", code="AFM-TEST-TRIAL",
+                    provider=second.name, status="singular_projection",
+                )
+            return evaluate()
+
+        def provisional_search(*args, **kwargs):
+            nonlocal in_search
+            in_search = True
+            try:
+                return search(*args, **kwargs)
+            finally:
+                in_search = False
+
+        monkeypatch.setattr(second, "evaluate", provisional_evaluate)
+        monkeypatch.setattr(partial, "_line_search", provisional_search)
     partial.solve(until=0.5)
+    assert rejected == reject_second_pair_trial
     saved = partial.save_checkpoint(tmp_path / "opposed_frictional_planes")
     resumed = build()
     resumed.load_checkpoint(saved)
@@ -177,7 +210,21 @@ def test_opposing_fixed_frictional_planes_keep_distinct_state_and_balance(tmp_pa
         resumed.solution.x.array, reference.solution.x.array,
         rtol=1e-8, atol=1e-9,
     )
-    assert resumed.contact_provider.snapshot_accepted_state() == accepted
+    recovered = resumed.contact_provider.snapshot_accepted_state()
+    if not reject_second_pair_trial:
+        assert recovered == accepted
+    else:
+        def compare_state(actual, expected):
+            if isinstance(expected, dict):
+                assert actual.keys() == expected.keys()
+                for key in expected:
+                    compare_state(actual[key], expected[key])
+            elif isinstance(expected, (list, float)):
+                np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=1e-10)
+            else:
+                assert actual == expected
+
+        compare_state(recovered, accepted)
     assert resumed.energy_history[-1].friction_dissipation == pytest.approx(
         reference.energy_history[-1].friction_dissipation,
     )

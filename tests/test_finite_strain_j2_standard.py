@@ -1168,6 +1168,37 @@ def test_standard_j2_loading_update_failure_is_atomic(monkeypatch):
     assert step.execution_events[-1].kind == "step_failed"
 
 
+def test_failed_resume_preserves_accepted_history_and_can_retry(monkeypatch):
+    _, _, _, reference = _standard_patch(incrementation=steps.fixed(2))
+    reference.solve()
+    _, _, _, step = _standard_patch(incrementation=steps.fixed(2))
+    step.solve(until=0.5)
+    accepted = step.solution.x.array.copy()
+    history = list(step.accepted_increments)
+    ledger = list(step.energy_history)
+    original = step.state_transaction.prepare_resume
+
+    def fail_resume():
+        original()
+        step.solution.x.array[:] = 123.
+        step.accepted_increments.clear()
+        step.energy_history.clear()
+        raise RuntimeError("injected resume failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(step.state_transaction, "prepare_resume", fail_resume)
+        with pytest.raises(RuntimeError, match="injected resume failure"):
+            step.solve()
+    np.testing.assert_array_equal(step.solution.x.array, accepted)
+    assert step.accepted_increments == history
+    assert step.energy_history == ledger
+    assert step.execution_events[-1].kind == "step_failed"
+    step.solve()
+    np.testing.assert_allclose(step.solution.x.array, reference.solution.x.array)
+    np.testing.assert_allclose(step.response.state.committed_state_vectors(),
+                               reference.response.state.committed_state_vectors())
+
+
 def test_standard_j2_serial_checkpoint_restore_is_atomic(monkeypatch, tmp_path):
     _, _, _, source = _standard_patch(incrementation=steps.fixed(2))
     source.solve(until=0.5)

@@ -30,6 +30,7 @@ from ..boundary_models.contact_face_path import (
     validate_contact_face_path as _validate_contact_face_path,
 )
 from ..events import SolveEvent
+from .._trial_failures import RecoverableTrialError
 from ..solvers import (
     NewtonSolverOptions,
     _attach_elasticity_rigid_near_nullspace,
@@ -1451,14 +1452,19 @@ class FiniteStrainJ2StandardProblem:
                 ),
             }
 
-    def _snapshot_contact_runtime(self):
+    def _snapshot_contact_runtime(self, *, line_search=False):
         provider = self.contact_provider
+        if line_search and hasattr(provider, "snapshot_line_search_state"):
+            return provider.snapshot_line_search_state()
         if provider is None or not hasattr(provider, "snapshot_runtime_state"):
             return None
         return provider.snapshot_runtime_state()
 
-    def _restore_contact_runtime(self, saved) -> None:
+    def _restore_contact_runtime(self, saved, *, line_search=False) -> None:
         provider = self.contact_provider
+        if line_search and hasattr(provider, "restore_line_search_state"):
+            provider.restore_line_search_state(saved)
+            return
         if provider is not None and hasattr(provider, "restore_runtime_state"):
             provider.restore_runtime_state(saved)
 
@@ -1584,22 +1590,27 @@ class FiniteStrainJ2StandardProblem:
         return result, self.state_transaction.last_maximum_plastic_increment
 
     def _correction_rhs(self):
-        residual = fem_petsc.assemble_vector(self.residual_form)
+        # Reject invalid geometry before allocating a PETSc residual. A failed
+        # trial must not retain the previous contact tangent or leak its vector.
+        self._rigid_contact_trial = None
         if self._uses_implicit_rigid_contact():
             self._rigid_contact_trial = self.contact_provider.evaluate()
+        residual = fem_petsc.assemble_vector(self.residual_form)
+        if self._uses_implicit_rigid_contact():
             self.contact_provider.add_residual(residual, self._rigid_contact_trial)
             if len(self.contact_constrained_dofs):
                 # DOLFINx lifts the UFL/material tangent below.  The native
                 # contact tangent must lift the same prescribed correction
                 # before constrained residual rows are replaced by set_bc.
-                bc_delta = np.zeros_like(residual.array)
+                bc_delta = np.zeros_like(self.solution.x.array)
                 for bc in self.bcs:
                     bc.set(bc_delta, x0=self.solution.x.array, alpha=1.0)
                 if np.any(bc_delta):
                     contact_lifting = self._rigid_contact_trial.tangent_action(
                         bc_delta.reshape(-1, 3)
                     )
-                    residual.array[:] += contact_lifting.reshape(-1)
+                    with residual.localForm() as local:
+                        local.array[:] += contact_lifting.reshape(-1)
         fem_petsc.apply_lifting(
             residual,
             [self.tangent_form],
@@ -1714,14 +1725,39 @@ class FiniteStrainJ2StandardProblem:
         if options.line_search in {None, "basic"}:
             self._assign_trial(base, direction, alpha)
             return alpha, None, None
+        contact_boundary = self._snapshot_contact_runtime(line_search=True)
         while alpha + 1.0e-15 >= options.minimum_step_length:
             self._line_search_trial_count += 1
             self._assign_trial(base, direction, alpha)
-            self._update_response(
-                start_factor=start_factor,
-                target_factor=target_factor,
-            )
-            rhs, trial_norm = self._correction_rhs()
+            try:
+                self._update_response(
+                    start_factor=start_factor,
+                    target_factor=target_factor,
+                )
+                rhs, trial_norm = self._correction_rhs()
+            except RecoverableTrialError as exc:
+                self.solution.x.array[:] = base
+                self.solution.x.scatter_forward()
+                self.response.rollback()
+                self._restore_contact_runtime(contact_boundary, line_search=True)
+                self._rigid_contact_trial = None
+                # Recompute from unchanged committed history only on failure;
+                # successful searches need no full quadrature/tangent copies.
+                self._update_response(
+                    start_factor=start_factor, target_factor=target_factor,
+                )
+                from ..diagnostics import SolveEventRecorder
+
+                SolveEventRecorder(self.execution_events).emit(SolveEvent(
+                    "trial_rejected", self.name, display=False,
+                    start_factor=start_factor, target_factor=target_factor,
+                    step_length=alpha,
+                    message=f"{exc.code}: {exc.provider}: {exc.status}: {exc}",
+                    metrics={"alpha": alpha,
+                             "trial_evaluation": float(self._line_search_trial_count)},
+                ))
+                alpha *= options.line_search_reduction
+                continue
             if np.isfinite(trial_norm) and trial_norm < base_norm:
                 # This is already the next Newton state. Retain its material
                 # trial and total residual instead of evaluating both again.
@@ -1731,6 +1767,8 @@ class FiniteStrainJ2StandardProblem:
         self.solution.x.array[:] = base
         self.solution.x.scatter_forward()
         self.response.rollback()
+        self._restore_contact_runtime(contact_boundary, line_search=True)
+        self._rigid_contact_trial = None
         return 0.0, None, None
 
     def _solve_increment(
@@ -1794,7 +1832,17 @@ class FiniteStrainJ2StandardProblem:
                 material_update_seconds += time.perf_counter() - stage_started
                 del result
                 stage_started = time.perf_counter()
-                rhs, norm = self._correction_rhs()
+                try:
+                    rhs, norm = self._correction_rhs()
+                except RecoverableTrialError as exc:
+                    # The accepted boundary was validated by solve(). A
+                    # target configuration (including a basic Newton trial)
+                    # can still leave the contact domain. Let the existing
+                    # increment controller restore and reduce this attempt.
+                    # Unsupported geometry still raises its original error.
+                    residual_assembly_seconds += time.perf_counter() - stage_started
+                    rejection_reason = str(exc)
+                    break
                 residual_assembly_seconds += time.perf_counter() - stage_started
             else:
                 rhs, norm = accepted_line_trial
@@ -1917,9 +1965,14 @@ class FiniteStrainJ2StandardProblem:
 
         reaction = _reaction_field(self.residual_form, self.solution, name=name)
         if self._uses_implicit_rigid_contact():
-            reaction.x.array[:] += (
-                self.contact_provider.evaluate().nodal_structural_residual.reshape(-1)
+            contact = fem.Function(self.solution.function_space)
+            self.contact_provider.add_residual(
+                contact.x.petsc_vec, self.contact_provider.evaluate(),
             )
+            contact.x.petsc_vec.ghostUpdate(
+                addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE,
+            )
+            reaction.x.array[:] += contact.x.array
             reaction.x.scatter_forward()
         return reaction
 
@@ -1938,7 +1991,8 @@ class FiniteStrainJ2StandardProblem:
 
     def _contact_potential(self) -> float:
         if self._uses_implicit_rigid_contact():
-            return self.contact_provider.evaluate().potential_energy
+            local = self.contact_provider.evaluate().potential_energy
+            return float(self.solution.function_space.mesh.comm.allreduce(local, op=MPI.SUM))
         if self.contact_energy_form is None:
             return 0.0
         local = float(fem.assemble_scalar(self.contact_energy_form))
@@ -2046,6 +2100,9 @@ class FiniteStrainJ2StandardProblem:
             # The bounded hard-normal route has no physical contact spring;
             # its signed numerical work is accounted separately below.
             contact_potential = 0.0 if has_normal_work else contact_contribution.potential_energy
+            contact_potential = float(self.solution.function_space.mesh.comm.allreduce(
+                contact_potential, op=MPI.SUM,
+            ))
             contact_parts = (
                 tuple(item for _, item in contact_contribution.pairs)
                 if hasattr(contact_contribution, "pairs")
@@ -2198,12 +2255,9 @@ class FiniteStrainJ2StandardProblem:
             previous_work = frame.normal_contact_work
             previous_open_work = frame.normal_contact_open_gap_work
 
-    def _snapshot_increment_boundary(self) -> dict[str, object]:
-        """Capture the accepted boundary before one provisional attempt."""
-
+    def _snapshot_path_records(self) -> dict[str, object]:
+        """Solver progress and published histories common to both rollback paths."""
         return {
-            "solution": self.solution.x.array.copy(),
-            "state": self.state_transaction.snapshot_accepted_boundary(),
             "accepted_load_factor": float(self.accepted_load_factor),
             "accepted_increments": list(self.accepted_increments),
             "attempted_increments": list(self.attempted_increments),
@@ -2217,16 +2271,9 @@ class FiniteStrainJ2StandardProblem:
             "contact_face_path": dict(self.contact_face_path),
             "contact_face_path_complete": bool(self.contact_face_path_complete),
             "next_increment_size": self.next_increment_size,
-            "loading": self._snapshot_loading_state(),
-            "contact_runtime_state": self._snapshot_contact_runtime(),
         }
 
-    def _restore_increment_boundary(self, boundary: dict[str, object]) -> None:
-        """Undo every mutable effect of one failed increment attempt."""
-
-        self.solution.x.array[:] = boundary["solution"]
-        self.solution.x.scatter_forward()
-        self.state_transaction.restore_accepted_boundary(boundary["state"])
+    def _restore_path_records(self, boundary: dict[str, object]) -> None:
         self.accepted_load_factor = float(boundary["accepted_load_factor"])
         self.accepted_increments[:] = boundary["accepted_increments"]
         self.attempted_increments[:] = boundary["attempted_increments"]
@@ -2242,8 +2289,28 @@ class FiniteStrainJ2StandardProblem:
         self.contact_face_path = dict(boundary["contact_face_path"])
         self.contact_face_path_complete = bool(boundary["contact_face_path_complete"])
         self.next_increment_size = boundary["next_increment_size"]
+
+    def _snapshot_increment_boundary(self) -> dict[str, object]:
+        """Capture the accepted boundary before one provisional attempt."""
+
+        return {
+            "solution": self.solution.x.array.copy(),
+            "state": self.state_transaction.snapshot_accepted_boundary(),
+            **self._snapshot_path_records(),
+            "loading": self._snapshot_loading_state(),
+            "contact_runtime_state": self._snapshot_contact_runtime(),
+        }
+
+    def _restore_increment_boundary(self, boundary: dict[str, object]) -> None:
+        """Undo every mutable effect of one failed increment attempt."""
+
+        self.solution.x.array[:] = boundary["solution"]
+        self.solution.x.scatter_forward()
+        self.state_transaction.restore_accepted_boundary(boundary["state"])
+        self._restore_path_records(boundary)
         self._restore_loading_state(boundary["loading"])
         self._restore_contact_runtime(boundary["contact_runtime_state"])
+        self._rigid_contact_trial = None
 
     def _record_failure(
         self,
@@ -2326,19 +2393,7 @@ class FiniteStrainJ2StandardProblem:
                 reporter.emit(event)
 
         accepted = self.accepted_load_factor
-        entry_solution = self.solution.x.array.copy()
-        entry_accepted_solution = self.accepted_solution.x.array.copy()
-        entry_runtime = self.state_transaction.snapshot_runtime_state()
-        entry_events = list(self.execution_events)
-        entry_snapshots = list(self.snapshots)
-        entry_energy_history = list(self.energy_history)
-        entry_energy_history_complete = bool(self.energy_history_complete)
-        entry_contact_feature_path = dict(self.contact_feature_path)
-        entry_contact_feature_path_complete = bool(self.contact_feature_path_complete)
-        entry_contact_face_path = dict(self.contact_face_path)
-        entry_contact_face_path_complete = bool(self.contact_face_path_complete)
-        entry_loading = self._snapshot_loading_state()
-        entry_contact_state = self._snapshot_contact_runtime()
+        entry = self._snapshot_runtime_boundary()
         try:
             self._apply_loading(accepted)
             if accepted <= 1.0e-12 and not self.accepted_increments:
@@ -2367,42 +2422,14 @@ class FiniteStrainJ2StandardProblem:
                 )
             )
         except Exception as exc:
-            self.solution.x.array[:] = entry_solution
-            self.solution.x.scatter_forward()
-            self.accepted_solution.x.array[:] = entry_accepted_solution
-            self.accepted_solution.x.scatter_forward()
-            self.state_transaction.restore_runtime_state(entry_runtime)
-            self.execution_events[:] = entry_events
-            self.snapshots[:] = entry_snapshots
-            self.energy_history[:] = entry_energy_history
-            self.energy_history_complete = entry_energy_history_complete
-            self.contact_feature_path = entry_contact_feature_path
-            self.contact_feature_path_complete = entry_contact_feature_path_complete
-            self.contact_face_path = entry_contact_face_path
-            self.contact_face_path_complete = entry_contact_face_path_complete
-            self._restore_loading_state(entry_loading)
-            self._restore_contact_runtime(entry_contact_state)
+            self._restore_runtime_boundary(entry)
             self._record_failure(
                 emit,
                 f"initialization failed: {type(exc).__name__}: {exc}",
                 target_factor=accepted,
             )
             raise
-        del (
-            entry_solution,
-            entry_accepted_solution,
-            entry_runtime,
-            entry_events,
-            entry_snapshots,
-            entry_energy_history,
-            entry_energy_history_complete,
-            entry_contact_feature_path,
-            entry_contact_feature_path_complete,
-            entry_contact_face_path,
-            entry_contact_face_path_complete,
-            entry_loading,
-            entry_contact_state,
-        )
+        del entry
         emit(
             SolveEvent(
                 "step_resumed" if accepted > 1.0e-12 else "step_started",
@@ -2467,7 +2494,7 @@ class FiniteStrainJ2StandardProblem:
             rollback_proposed = proposed
             rollback_cutbacks = cutbacks
             loading_problem = None
-            previous_displacement = self.solution.x.array.copy()
+            previous_displacement = boundary["solution"]
             previous_amplitude = float(self.amplitude(accepted))
             start_reaction_values = None
             start_external_force_values = None
@@ -2681,7 +2708,17 @@ class FiniteStrainJ2StandardProblem:
                     raise
                 continue
 
+            # Roll back physical/publication state, not the explanation of
+            # rejected provisional evaluations. Preserve only this attempt's
+            # diagnostics; accepted output events still follow the boundary.
+            previous_events = {id(event) for event in boundary["execution_events"]}
+            rejected_trials = tuple(
+                event for event in self.execution_events
+                if event.kind == "trial_rejected" and id(event) not in previous_events
+            )
             self._restore_increment_boundary(boundary)
+            for event in rejected_trials:
+                emit(event)
             self.attempted_increments.append(info)
             proposed = rollback_proposed
             cutbacks = rollback_cutbacks
@@ -2802,58 +2839,32 @@ class FiniteStrainJ2StandardProblem:
             identity["contact"] = self.contact_provider.summary()
         return identity
 
-    def _snapshot_checkpoint_restore_boundary(self) -> dict[str, object]:
-        """Capture all mutable state before reading an external checkpoint."""
+    def _snapshot_runtime_boundary(self) -> dict[str, object]:
+        """Capture the full runtime before initialization or checkpoint loading."""
 
         return {
             "solution": self.solution.x.array.copy(),
             "accepted_solution": self.accepted_solution.x.array.copy(),
             "transaction": self.state_transaction.snapshot_runtime_state(),
-            "accepted_load_factor": float(self.accepted_load_factor),
-            "accepted_increments": list(self.accepted_increments),
-            "attempted_increments": list(self.attempted_increments),
-            "next_increment_size": self.next_increment_size,
-            "execution_events": list(self.execution_events),
-            "energy_history": list(self.energy_history),
-            "energy_history_complete": bool(self.energy_history_complete),
-            "contact_feature_path": dict(self.contact_feature_path),
-            "contact_feature_path_complete": bool(self.contact_feature_path_complete),
-            "contact_face_path": dict(self.contact_face_path),
-            "contact_face_path_complete": bool(self.contact_face_path_complete),
+            **self._snapshot_path_records(),
             "last_solve_info": self.last_solve_info,
-            "snapshots": list(self.snapshots),
-            "checkpoints": list(self.checkpoints),
             "loading": self._snapshot_loading_state(),
             "contact_runtime_state": self._snapshot_contact_runtime(),
         }
 
-    def _restore_checkpoint_restore_boundary(
+    def _restore_runtime_boundary(
         self,
         boundary: dict[str, object],
     ) -> None:
-        """Undo a failed serial or portable checkpoint restore."""
+        """Restore the full runtime, including any trial state present on entry."""
 
         self.solution.x.array[:] = boundary["solution"]
         self.solution.x.scatter_forward()
         self.accepted_solution.x.array[:] = boundary["accepted_solution"]
         self.accepted_solution.x.scatter_forward()
         self.state_transaction.restore_runtime_state(boundary["transaction"])
-        self.accepted_load_factor = float(boundary["accepted_load_factor"])
-        self.accepted_increments[:] = boundary["accepted_increments"]
-        self.attempted_increments[:] = boundary["attempted_increments"]
-        self.next_increment_size = boundary["next_increment_size"]
-        self.execution_events[:] = boundary["execution_events"]
-        self.energy_history[:] = boundary["energy_history"]
-        self.energy_history_complete = bool(boundary["energy_history_complete"])
-        self.contact_feature_path = dict(boundary["contact_feature_path"])
-        self.contact_feature_path_complete = bool(
-            boundary["contact_feature_path_complete"]
-        )
-        self.contact_face_path = dict(boundary["contact_face_path"])
-        self.contact_face_path_complete = bool(boundary["contact_face_path_complete"])
+        self._restore_path_records(boundary)
         self.last_solve_info = boundary["last_solve_info"]
-        self.snapshots[:] = boundary["snapshots"]
-        self.checkpoints[:] = boundary["checkpoints"]
         self._restore_loading_state(boundary["loading"])
         self._restore_contact_runtime(boundary["contact_runtime_state"])
 
@@ -2910,7 +2921,9 @@ class FiniteStrainJ2StandardProblem:
             raise ValueError("Contact face path pair coverage differs.")
         selected_portable = comm.size != 1 if portable is None else bool(portable)
         if selected_portable:
-            if self.contact_provider is not None:
+            if self.contact_provider is not None and not getattr(
+                self.contact_provider, "distributed_checkpoint_supported", False,
+            ):
                 raise NotImplementedError(
                     "Portable restart of the combined J2/plane-contact Step "
                     "has not been validated; use a serial checkpoint."
@@ -2975,7 +2988,9 @@ class FiniteStrainJ2StandardProblem:
         selected = Path(path)
         comm = self.solution.function_space.mesh.comm
         if selected.suffix == ".json" or selected.name.endswith(".checkpoint.json"):
-            if self.contact_provider is not None:
+            if self.contact_provider is not None and not getattr(
+                self.contact_provider, "distributed_checkpoint_supported", False,
+            ):
                 raise NotImplementedError(
                     "Portable restart of the combined J2/plane-contact Step "
                     "has not been validated; use a serial checkpoint."
@@ -3128,7 +3143,7 @@ class FiniteStrainJ2StandardProblem:
             raise ValueError(
                 "A nonzero finite-strain J2 checkpoint requires accepted history."
             )
-        boundary = self._snapshot_checkpoint_restore_boundary()
+        boundary = self._snapshot_runtime_boundary()
         try:
             self.solution.x.array[:] = solution
             self.solution.x.scatter_forward()
@@ -3158,7 +3173,7 @@ class FiniteStrainJ2StandardProblem:
                 self.contact_provider.validate_accepted_configuration()
             self.state_transaction.prepare_resume()
         except Exception:
-            self._restore_checkpoint_restore_boundary(boundary)
+            self._restore_runtime_boundary(boundary)
             raise
         from ..results import CheckpointRecord
 
@@ -3350,7 +3365,7 @@ class FiniteStrainJ2StandardProblem:
             context="finite-strain J2 checkpoint history validation",
         )
 
-        boundary = self._snapshot_checkpoint_restore_boundary()
+        boundary = self._snapshot_runtime_boundary()
         try:
             load_problem = None
             try:
@@ -3409,7 +3424,7 @@ class FiniteStrainJ2StandardProblem:
             )
             self.state_transaction.prepare_resume()
         except Exception:
-            self._restore_checkpoint_restore_boundary(boundary)
+            self._restore_runtime_boundary(boundary)
             raise
 
         from ..results import CheckpointRecord
@@ -3541,7 +3556,9 @@ class FiniteStrainJ2StandardProblem:
                     result.add_quantity(
                         f"{dual.constraint_name}_contact_energy",
                         (
-                            provider.evaluate().potential_energy
+                            float(self.solution.function_space.mesh.comm.allreduce(
+                                provider.evaluate().potential_energy, op=MPI.SUM,
+                            ))
                             if self._uses_implicit_rigid_contact()
                             else self._contact_potential()
                         ),
@@ -4307,11 +4324,14 @@ def finite_strain_j2_standard_problem(
                 "Finite-strain J2 standard contact requires one reviewed "
                 "legacy plane or one or more rigid contact pairs."
             )
-        if domain.comm.size != 1:
+        from ..boundary_models.implicit_admission import fixed_plane_mpi_supported
+        if domain.comm.size != 1 and not fixed_plane_mpi_supported(
+            contact_items, solution.function_space, integration=contact_integration,
+        ):
             raise NotImplementedError(
-                "The combined finite-strain J2/rigid-plane contact Step is "
-                "currently serial; the standalone contact and J2 MPI results "
-                "do not certify their composition."
+                "AFM-J2-CONTACT-MPI: distributed rigid contact requires one "
+                "fixed frictionless analytical plane, scalar penalty, "
+                "CG1 tetrahedra and Gauss integration."
             )
         if len(contact_items) == 1 and isinstance(contact_items[0], RigidObstaclePenaltyContact):
             if contact_quadrature_degree is not None:

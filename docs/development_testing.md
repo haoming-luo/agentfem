@@ -1,5 +1,12 @@
 # Development and verification strategy
 
+When recording a numerical benchmark, link the original source (edition,
+case/table or input file), the runnable AgentFEM case at a fixed revision,
+and the result with its quantity, units and tolerance. Say whether the
+comparison was actually run, independently calculated, or is still planned.
+For an external data file used as input, record its source and checksum;
+link to the publisher when redistribution is not permitted.
+
 AgentFEM uses layered verification. The goal is fast feedback during an edit
 and broad evidence before shared code or a release changes—not blindly running
 the most expensive command after every keystroke.
