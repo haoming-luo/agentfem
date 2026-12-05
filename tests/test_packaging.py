@@ -398,13 +398,14 @@ def test_pypi_publication_requires_exact_wheel_foundation_audit():
     workflow = (PROJECT_ROOT / ".github/workflows/publish-pypi.yml").read_text(
         encoding="utf-8"
     )
-    assert "needs: [verify, foundation-verify, ml-verify, chaboche-release-verify]" in workflow
+    assert "needs: [foundation-audit, ml-verify, chaboche-release-verify]" in workflow
+    assert "needs: [verify, foundation-verify]" in workflow
     assert "foundation_gate.py" in workflow
     assert "extension_gate.py" in workflow
     assert "--target 0.4-foundation --require-complete" in workflow
     assert "--evidence-directory /tmp/agentfem-foundation-linux" in workflow
-    macos_job = workflow.split("  foundation-verify:", 1)[1].split("  ml-verify:", 1)[0]
-    assert "needs: verify" in macos_job
+    macos_job = workflow.split("  foundation-verify:", 1)[1].split("  foundation-audit:", 1)[0]
+    assert "needs: build" in macos_job
     assert "name: python-package-distributions" in macos_job
     assert "--require-platform macos" in macos_job
     assert "python -m build" not in macos_job
@@ -528,7 +529,8 @@ def test_publish_workflow_verifies_the_same_artifacts_it_builds_once():
     assert "--jq .head_sha" in workflow
     assert "--site-dir /tmp/agentfem-release-site" in workflow
     assert "python release_gate.py --dist dist --tag \"${RELEASE_TAG}\" --smoke" in workflow
-    assert "needs: [verify, foundation-verify, ml-verify, chaboche-release-verify]" in workflow
+    assert "needs: [foundation-audit, ml-verify, chaboche-release-verify]" in workflow
+    assert "needs: [verify, foundation-verify]" in workflow
     assert "Verify every published ratcheting cycle" in workflow
     assert "needs: attest" in workflow
 

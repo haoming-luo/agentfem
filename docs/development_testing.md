@@ -295,6 +295,96 @@ but queue time, compute, storage, and reviewer attention are still finite
 engineering resources. Cost control must not weaken a release claim; equally,
 repeated computation that proves no new claim is not verification.
 
+## Release efficiency: validate once, promote the verified bytes
+
+### Small release, necessary acceptance
+
+A **candidate** is simply the version being checked before publication. It is
+not an additional installer for users. Keep ordinary releases to the versioned
+source, release notes and Python distributions used by the existing installation
+routes. Users keep their normal install/upgrade commands; Windows keeps the WSL
+route.
+
+Cross-platform acceptance does not require a catalogue of public installers.
+The macOS wheel built in CI is an installed-use test artifact, not a requirement
+to attach another installer to every GitHub Release. Keep existing runtime
+installer previews manual and separate; do not add Windows EXE/MSI, macOS PKG/DMG
+or bundled Linux environments to the ordinary release workflow. Scientific
+evidence stays archived and linked, rather than becoming another user download.
+
+The 0.5.1 closure exposed three inexpensive faults late in expensive runs:
+missing result-reader dependencies, a post-tag checkout retaining the release
+version, and recovery evidence identifying the dispatch branch instead of
+the checked-out release tag. Treat these as pipeline defects, not a reason
+to relax numerical acceptance.
+
+### Implemented first slice
+
+- Run packaging/version and CI-contract tests before numerical regression.
+  Publication also imports the required reader/UI modules before solving.
+- Enforce identical reader dependency ranges in main CI and publication with
+  an executable contract. They remain optional application dependencies.
+- Start Linux and macOS verification from the same immutable source build in
+  parallel. Aggregate their candidate-bound reports in a separate audit job.
+  Attestation and upload require that audit plus the learning and Chaboche gates.
+- Retain macOS acceptance independently of the audit. A failed audit can be
+  retried without rebuilding both platforms when its implementation is unchanged.
+
+This shortens the dependency chain; it does not reduce the test obligations or
+claim a measured end-to-end speedup before a hosted candidate rehearsal.
+The additional audit environment has a cost: measure runner minutes as well
+as elapsed time, including queue and environment setup time.
+
+### Recovery rules
+
+For a diagnosed transient runner/network failure with unchanged code, environment
+policy and tests, rerun the failed job and its dependants, not the entire run:
+
+```bash
+gh run rerun RUN_ID --failed
+```
+
+GitHub retains the original event's SHA/ref on rerun and preserves outputs of
+unaffected jobs. Therefore this command **does not load a workflow fix from a
+new commit**. A changed test, dependency policy, workflow or scientific tolerance
+requires new evidence for affected gates. Never retry a numerical discrepancy
+until it happens to pass, and never change an immutable tag to repair CI.
+
+### Later improvement: reuse acceptance, not more packaging
+
+Keep the existing build/verify/attest/publish boundary. A future non-publishing
+validation mode can let an approved version proceed to upload without rebuilding
+or repeating qualification. This is not implemented by the parallelism change.
+Before enabling it, bind reports to the exact distribution hashes, source commit,
+validation policy, environment and trusted workflow. Reject missing, stale or
+mismatched evidence and rehearse interrupted uploads without production PyPI.
+Neither a matching version string nor a green run alone is sufficient.
+
+Use dependency caches to reduce setup, never as evidence that tests passed.
+Keep minimum permissions: tests do not receive publishing authority; the
+publication job alone receives the PyPI OIDC capability.
+
+Targets, not current performance claims: inexpensive faults detected within five
+minutes after dependencies are ready; an already accepted candidate published
+within ten minutes excluding external queue/outage time; one complete numerical
+qualification per unchanged candidate. Report median and tail latency and
+runner minutes over multiple releases before promising a publication SLA.
+
+### Sources and their application
+
+- [Continuous Delivery: deployment production line](https://continuousdelivery.com/wp-content/uploads/2011/04/deployment_production_line.pdf):
+  build once and promote the same binaries through stages; not a benchmark for
+  the duration of a finite-element validation suite.
+- [PyPA publication guide](https://packaging.python.org/en/latest/guides/publishing-package-distribution-releases-using-github-actions-ci-cd-workflows/):
+  separate building from publishing, carry distributions as artifacts and keep
+  trusted-publishing permission in the publication job.
+- [GitHub rerun semantics](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs):
+  failed-job/dependant recovery, original SHA/ref and preserved successful outputs.
+- [SLSA artifact verification](https://slsa.dev/spec/v1.2/verifying-artifacts):
+  verify digest, trusted builder, signature and expected provenance parameters.
+  Provenance authenticates origin; our independent scientific gates still decide
+  whether a simulation capability is verified.
+
 ## When the suite grows
 
 Introduce registered pytest markers only when runtime measurements justify

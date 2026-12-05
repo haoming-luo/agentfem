@@ -166,6 +166,11 @@ jobs:
           python -m pip install "mkdocs>=1.6,<2" "mkdocs-material>=9,<10" pymdown-extensions
           python -m pip install --no-deps --force-reinstall dist/*.whl
 
+      - name: Check release identity and reader dependencies first
+        run: |
+          python -c "import vtk, pyvista, trame, trame_vtk, trame_vuetify; assert hasattr(vtk, 'vtkXdmfReader')"
+          python -m pytest -q tests/test_packaging.py tests/test_ci_validation_scope.py
+
       - name: Exercise installed finite-J2 rigid-tool composition
         run: |
           cd "${RUNNER_TEMP}"
@@ -357,8 +362,8 @@ jobs:
           if-no-files-found: error
 
   foundation-verify:
-    name: Verify the same source on macOS and close the foundation audit
-    needs: verify
+    name: Verify the same immutable source on macOS
+    needs: build
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
@@ -383,12 +388,7 @@ jobs:
           name: python-package-distributions
           path: dist/
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-foundation-linux
-          path: /tmp/agentfem-foundation-linux
-
-      - name: Build the macOS native wheel from the Linux-tested source
+      - name: Build the macOS native wheel from the shared immutable source
         run: |
           python tools/build_platform_wheel.py --source-dir dist --output /tmp/agentfem-release-macos-dist
 
@@ -406,13 +406,68 @@ jobs:
             --platform-report /tmp/agentfem-macos-platform-acceptance.json \
             --require-platform macos
 
+      - name: Retain macOS installed acceptance independently
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-macos-acceptance
+          path: |
+            /tmp/agentfem-macos-agent-acceptance.json
+            /tmp/agentfem-macos-platform-acceptance.json
+          if-no-files-found: error
+
+      - name: Retain the separately tested macOS native distribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-macos-package-distributions
+          path: /tmp/agentfem-release-macos-dist/
+          if-no-files-found: error
+
+  foundation-audit:
+    name: Audit both platforms against the immutable candidate
+    needs: [verify, foundation-verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: conda-incubator/setup-miniconda@v4
+        with:
+          activate-environment: agentfem-release-audit
+          environment-file: environment.yml
+          miniforge-version: latest
+          use-mamba: true
+          channels: conda-forge
+          channel-priority: strict
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-package-distributions
+          path: dist/
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-foundation-linux
+          path: /tmp/agentfem-foundation-linux
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-macos-acceptance
+          path: /tmp/agentfem-foundation-macos
+
       - name: Require complete candidate-bound foundation evidence
         run: |
+          python -m pip install --no-deps --force-reinstall dist/*.whl
           GITHUB_SHA="$(git rev-parse HEAD)" \
           python promotion_gate.py --target 0.4-foundation --require-complete \
             --evidence-directory /tmp/agentfem-foundation-linux \
-            --evidence /tmp/agentfem-macos-agent-acceptance.json \
-            --evidence /tmp/agentfem-macos-platform-acceptance.json \
+            --evidence /tmp/agentfem-foundation-macos/agentfem-macos-agent-acceptance.json \
+            --evidence /tmp/agentfem-foundation-macos/agentfem-macos-platform-acceptance.json \
             --report /tmp/agentfem-platform-promotion.json
 
       - name: Upload the foundation release audit
@@ -421,16 +476,8 @@ jobs:
         with:
           name: release-foundation-promotion
           path: |
-            /tmp/agentfem-macos-agent-acceptance.json
-            /tmp/agentfem-macos-platform-acceptance.json
+            /tmp/agentfem-foundation-macos/*.json
             /tmp/agentfem-platform-promotion.json
-          if-no-files-found: error
-
-      - name: Retain the separately tested macOS native distribution
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-macos-package-distributions
-          path: /tmp/agentfem-release-macos-dist/
           if-no-files-found: error
 
   ml-verify:
@@ -532,7 +579,7 @@ jobs:
 
   attest:
     name: Attest the verified distributions
-    needs: [verify, foundation-verify, ml-verify, chaboche-release-verify]
+    needs: [foundation-audit, ml-verify, chaboche-release-verify]
     runs-on: ubuntu-latest
     permissions:
       contents: read
