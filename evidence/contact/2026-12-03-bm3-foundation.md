@@ -214,3 +214,22 @@ in serial or with two or four MPI ranks. At commit `b3308423`, the
 two-rank run also passed `test_rejected_global_increment_restores_fields_and_history`
 in the same invocation. This checks integration of a known
 contact boundary, not prediction of an unknown boundary in a forming solve.
+
+**Independent ring energy and restart checks (2026-12-05).**
+For the unit-width elastic slit ring with opposing end couples, the analytical
+strain energy is `(2πR) M²/(2EI)`. The serial result was 6.03078e-6 versus
+6.03186e-6 in consistent work units (0.018% error); internal energy also
+matched half the final external work pairing. The same assertions passed
+with four ranks. This is the prescribed-couple reference in
+`tests/test_shell_slit_lips.py::test_moment_release_of_restrained_circular_seam`,
+not the NIST measured opening.
+
+In `tests/test_plastic_shell_assembly.py`, the checkpoint and rejected-step
+tests now start from an accepted, plastically deformed shell and deliberately
+change the next trial. Both restore the accepted motion, layer history and
+physical time, without accepting the predictor (serial and four ranks).
+A separate two-rank check rejects a checkpoint with the wrong physical
+thickness even when path and displacement space match; the receiving state
+is unchanged. When only rank zero has the wrong thickness, all four ranks
+must reject the checkpoint before any rank starts the next collective;
+the same test passed with that asymmetric fault.

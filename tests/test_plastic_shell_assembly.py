@@ -349,6 +349,17 @@ def test_joint_shell_checkpoint(tmp_path):
     assembly.refresh(time=.2, dt=.1)
     path = comm.bcast(str(tmp_path/"joint.json") if comm.rank == 0 else None, root=0)
     assembly.save(path, path_identity="prescribed-patch")
+    # Same displacement space and path, wrong physical section. The vector
+    # bundle can be read before the layer reader notices the mismatch.
+    other = FlatPlasticShellAssembly(fem.Function(W), law,
+                                     thickness=.03 if comm.rank == 0 else .02, layers=3)
+    original_layers = other.section.snapshot()
+    with pytest.raises(ValueError, match="differs from the current analysis"):
+        other.load(path, path_identity="prescribed-patch")
+    assert other.accepted_time == 0.
+    np.testing.assert_array_equal(other.state.x.array, 0.)
+    for key, value in other.section.snapshot().items():
+        np.testing.assert_array_equal(value, original_layers[key])
     fresh = FlatPlasticShellAssembly(fem.Function(W), law, thickness=.02, layers=3)
     with pytest.raises(ValueError, match="identity"):
         fresh.load(path, path_identity="different-load-program")

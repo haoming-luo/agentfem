@@ -471,7 +471,8 @@ def load_portable_quadrature_state(path, state, *, material=None) -> None:
     current_identity = json.loads(
         json.dumps(_portable_state_identity(state, material), sort_keys=True)
     )
-    if stored_identity != current_identity:
+    # All ranks must take the same exit before the row-lookup collectives.
+    if not all(comm.allgather(stored_identity == current_identity)):
         raise ValueError(
             "Portable quadrature mesh, rule, material regions, state schema, "
             "or value layout differs from the current analysis."
