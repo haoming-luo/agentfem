@@ -340,6 +340,13 @@ def test_joint_shell_checkpoint(tmp_path):
     q.x.scatter_forward()
     assembly.refresh(time=.1, dt=.1)
     assembly._accept_current(.1)
+    accepted_q = q.x.array.copy()
+    accepted_layers = assembly.section.snapshot()
+    # A checkpoint taken while testing a predictor must represent one
+    # accepted increment, not a mix of old history and predicted motion.
+    q.x.array[:] *= 1.2
+    q.x.scatter_forward()
+    assembly.refresh(time=.2, dt=.1)
     path = comm.bcast(str(tmp_path/"joint.json") if comm.rank == 0 else None, root=0)
     assembly.save(path, path_identity="prescribed-patch")
     fresh = FlatPlasticShellAssembly(fem.Function(W), law, thickness=.02, layers=3)
@@ -347,7 +354,10 @@ def test_joint_shell_checkpoint(tmp_path):
         fresh.load(path, path_identity="different-load-program")
     fresh.load(path, path_identity="prescribed-patch")
     assert fresh.accepted_time == .1
-    np.testing.assert_allclose(q.x.array, fresh.state.x.array, atol=1e-13)
+    np.testing.assert_allclose(accepted_q, fresh.state.x.array, atol=1e-13)
+    for key, value in fresh.section.snapshot().items():
+        np.testing.assert_array_equal(value, accepted_layers[key])
+    q.x.array[:] = accepted_q
     for run in (assembly, fresh):
         run.state.x.array[:] *= .9
         run.state.x.scatter_forward()

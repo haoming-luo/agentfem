@@ -99,7 +99,7 @@ def test_moment_release_of_restrained_circular_seam(record_property):
     zero = fem.Function(W)
     def clamp(edges):
         return fem.dirichletbc(zero,fem.locate_dofs_topological(W,1,edges))
-    gaps = []
+    gaps, energies = [], []
     for held in (True,False):
         problem = LinearProblem(op.expression,work,bcs=[clamp(opposite)]+([clamp(seam)] if held else []),
             petsc_options_prefix="seam_release_",petsc_options={"ksp_type":"preonly",
@@ -108,11 +108,23 @@ def test_moment_release_of_restrained_circular_seam(record_property):
         assert problem.solver.getConvergedReason()>0
         y = ufl.split(u)[0][1]
         gaps.append(comm.allreduce(fem.assemble_scalar(fem.form(y*ds(1)-y*ds(2))),op=MPI.SUM))
+        # Opposite end couples bend the unit-width ring at constant moment.
+        # For proportional loading, work is half the final moment times
+        # the relative end rotation; compute internal energy independently.
+        def integral(form):
+            return comm.allreduce(fem.assemble_scalar(fem.form(form)), op=MPI.SUM)
+        energy = .5*integral(ufl.action(ufl.action(op.expression,u),u))
+        assert energy == pytest.approx(.5*integral(ufl.action(work,u)),rel=1e-7,abs=1e-12)
+        energies.append(energy)
     expected = 2*np.pi*R**2*M/(E*t**3/12)
     record_property("closed_open_beam_reference_mm",[gaps[0],gaps[1],expected])
     assert abs(gaps[0]) < 1e-12
     # Positive X couple at the +Y half moves its lip toward negative Y.
     assert gaps[1] == pytest.approx(-expected,rel=.02)
+    energy_reference = (2*np.pi*R)*M**2/(2*(E*t**3/12))
+    record_property("closed_open_energy_reference",[energies[0],energies[1],energy_reference])
+    assert abs(energies[0]) < 1e-12
+    assert energies[1] == pytest.approx(energy_reference,rel=.02)
     if comm.size == 1:
         # Release relative constraints, not grounded seam supports. Translate
         # the opposite support: the closed lips must follow it without a gap.
