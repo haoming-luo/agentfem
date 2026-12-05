@@ -275,6 +275,36 @@ def test_two_face_plane_open_close_cycle():
         previous_shift, previous_force = shift, force
 
 
+def test_two_sided_contact_under_reversing_force():
+    """The free normal displacement selects a face; no contact set is prescribed."""
+    comm = MPI.COMM_WORLD
+    domain, W, v, _ = roof(2, flat=True, comm=comm)
+    q = fem.Function(W)
+    shell = FlatPlasticShellAssembly(q, FiniteStrainJ2Logarithmic(
+        young=2000., poisson=.3, yield_stress=10., hardening_modulus=100.),
+        thickness=.1, layers=3)
+    locked = [np.asarray(W.sub(part).sub(axis).collapse()[1]).ravel()
+              for part, axis in ((0,0),(0,1),(1,0),(1,1),(1,2))]
+    bc = fem.dirichletbc(fem.Function(W), np.unique(np.concatenate(locked)).astype(np.int32))
+    z = ufl.split(q)[0][2]
+    load = fem.Constant(domain, 0.)
+    gaps = [.06-side*shell.face_position(signed_offset=side*.05)[2] for side in (-1,1)]
+    # A weak centering support makes equilibrium unique in the open gap.
+    energies = [.5*1000.*ufl.min_value(g, 0.)**2*ufl.dx for g in gaps]
+    work = (load-100.*z)*ufl.split(v)[0][2]*ufl.dx - ufl.derivative(sum(energies),q,v)
+    reactions = [fem.form(-1000.*ufl.min_value(g, 0.)*ufl.dx) for g in gaps]
+    options = {"snes_rtol":1e-10,"snes_atol":1e-11,"snes_max_it":12,
+               "ksp_type":"preonly","pc_type":"lu","pc_factor_mat_solver_type":"mumps"}
+    for i, force in enumerate((.5, 3., .5, -3., 0.), start=1):
+        load.value = force
+        shell.solve_increment(work,[bc],time=float(i),dt=1.,options=options)
+        # F = 100 z + sign(z) 1000 (|z|-0.01)_+ on the unit-area patch.
+        expected = force/100 if abs(force)<=1 else np.sign(force)*(abs(force)+10)/1100
+        np.testing.assert_allclose(q.sub(0).collapse().x.array.reshape(-1,3)[:,2],expected,atol=1e-11)
+        measured = [comm.allreduce(fem.assemble_scalar(form),op=MPI.SUM) for form in reactions]
+        np.testing.assert_allclose(measured,[1000*max(-expected-.01,0),1000*max(expected-.01,0)],atol=1e-10)
+
+
 def test_free_shell_on_normal_spring():
     """A free translation is supported solely by the external load tangent."""
     comm = MPI.COMM_WORLD

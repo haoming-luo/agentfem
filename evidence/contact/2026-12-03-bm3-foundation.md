@@ -233,3 +233,24 @@ thickness even when path and displacement space match; the receiving state
 is unchanged. When only rank zero has the wrong thickness, all four ranks
 must reject the checkpoint before any rank starts the next collective;
 the same test passed with that asymmetric fault.
+
+**Force-controlled two-plane check (2026-12-06).** In
+`test_two_sided_contact_under_reversing_force`, the normal displacement is
+unknown. On a unit-area patch, the centering spring has stiffness 100, each
+rigid plane has penalty stiffness 1000, and the clearance is 0.01 per face.
+At applied forces +0.5, +3, +0.5, −3, 0 the expected sequence is open,
+upper contact, open, lower contact, open. At ±3 the translation is ±13/1100
+and the active reaction magnitude is 20/11. Each face reaction and every
+nodal normal displacement matched the independent equilibrium law in serial
+and on four ranks. This verifies contact switching under force control, not
+a spatially varying contact patch or plastic forming.
+
+**Installed workflow.** A non-editable macOS arm64 wheel built from
+`7bfb84a6` was installed in a separate Python environment reusing FEniCSx.
+Outside the source tree the elastic roof example wrote XDMF and a result
+manifest. In the installed viewer, selecting SM → XX displayed the
+section-moment legend. The beam, plate and shell standard-field tests passed
+with the installed reader. Separately, the curved plastic shell restart
+driver wrote on one rank, restored on two, and reproduced the continuous
+run's subsequent unloading trial. These are separate gates, not yet a
+single public project that restarts and exports its layer histories.
