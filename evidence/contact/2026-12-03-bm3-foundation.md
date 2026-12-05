@@ -319,6 +319,18 @@ angles. The [independent analytical U-bending model](https://www.sciencedirect.c
 includes sidewall curl in the definition of its angles. Record the reference
 axis, measurement segment and unloaded profile before comparing degrees.
 
+**Reproduction trap in the published static deck.** The enabled punch step
+ends at 0.004; the full-stroke line is commented out. Integrating the deck's
+piecewise-linear velocity amplitude (peak speed 15 m/s at 0.00466667 s)
+gives 25.71 mm travel by the enabled stop, versus 70.00 mm for the full
+triangle. Do not compare a default-deck run against a full-stroke angle.
+The header's 2.45 kN is not the nodal holder force: the modeled strip uses
+175 N. The deck specifies 0.78 mm thickness, five section points, tabulated
+hardening and directional yield ratios, friction 0.144 and exponential
+normal contact. It removes all three contact pairs for release. These are
+inputs from the linked deck, not independently measured material properties
+or a result of our solver.
+
 **Reversing edge-tool work, private plastic shell.**
 `test_plastic_strip_between_reversing_edge_tools` translates both tools
 through 74 increments. Their signed force times tool travel is integrated
@@ -348,14 +360,19 @@ and partition independence on a fixed mesh, not contact-area convergence
 or agreement with a measured residual profile.
 
 Holding the 74 load increments, material, three section layers and penalty
-fixed, serial spatial refinement gave:
+fixed, spatial refinement gave (serial except where noted):
 
 | Subdivisions | Released tip | Lower / upper peak force | Maximum lower / upper active area | Work discrepancy |
 | ---: | ---: | ---: | ---: | ---: |
 | 4 | −0.0463733 | 0.0228129 / 0.0339609 | 0.289780 / 0.500000 | 0.0788% |
 | 8 | −0.0455965 | 0.0221689 / 0.0330492 | 0.305201 / 0.500000 | 0.0691% |
+| 16 (4 MPI ranks) | −0.0459310 | 0.0220277 / 0.0329476 | 0.302555 / 0.500000 | 0.0731% |
 
 The change from 4 to 8, relative to the finer result, was 1.70% in
 residual tip and up to 2.91% in peak force. The lower maximum active area
 changed by 5.05%; it is an integral of a discontinuous contact indicator.
 These are sensitivity measurements, not continuum error bounds.
+From 8 to 16 the residual tip change fell to 0.73%, the largest peak
+force change to 0.65%, and the lower active-area change to 0.88%.
+The tip change reverses sign between refinements, so no convergence
+order or extrapolated tip position is assigned.

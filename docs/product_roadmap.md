@@ -264,6 +264,24 @@ Elapsed workflow time was 52m33s (FEniCSx 45m40s; macOS 6m33s).
 The preceding failed run and one corrective rerun are retained; no intermediate
 beam/plate experiments restarted that frozen PR. No merge or release occurred.
 
+**0.5.3 shell handoff (PR #209).** The installed strip example now covers
+loading, saving at peak load, unloading after restart and viewing all five
+layers. The double-sided strip test checks changing contact area, support
+force and moment, tool work, and residual tip displacement in the same
+plastic solve. See the [benchmark evidence](https://github.com/haoming-luo/agentfem/blob/dda7f7e3/evidence/contact/2026-12-03-bm3-foundation.md)
+for mesh and MPI comparisons. These checks do not yet validate a measured
+forming profile. The next forming gate is to match one public experiment's
+tool geometry, holder force, material law and unloaded measurement locations
+before comparing its shape.
+
+The regional thermoelastic path now also has a fixed-end series-bar check.
+At 400 K the two materials expand differently: the free interface moves
+−0.000625 length units, while both sides carry the same axial stress
+(−3375 in the input stress units). The public material/step workflow
+matches the analytical displacement and stress on one, two and four ranks.
+This verifies prescribed temperature and elastic force transfer, not a
+multi-material plastic shell or a two-way heat solve.
+
 1. Improve real installation-to-result workflows from user evidence, retaining
    one public API and asking before optional follow-on simulations.
 2. Extend generic material/thermal combinations one verified scope at a time:
