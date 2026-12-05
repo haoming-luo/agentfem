@@ -329,8 +329,8 @@ Please cite the AgentFEM version used. GitHub's **Cite this repository** uses
   author  = {Luo, Haoming},
   title   = {AgentFEM},
   year    = {2026},
-  version = {0.5.1},
-  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.5.1}
+  version = {0.5.2},
+  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.5.2}
 }
 ```
 
