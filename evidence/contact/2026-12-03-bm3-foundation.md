@@ -294,3 +294,35 @@ against the integral of applied force and checks the zero-load residual
 displacement. The two-rank run passed (atol 1e-10, rtol 1e-8 for the face
 integrals). This test expects zero residual shape; permanent plastic
 springback is tested by the bent strip, not inferred from this patch.
+The same moving-patch test also passed at four MPI ranks (17.61 s).
+With `--peak peak` the installed strip comparator additionally checks
+every loading frame, including both copies of the peak. Across all 15
+stations the seven exported fields matched the continuous XDMF exactly
+on the tested machine.
+
+**Independent draw-bend comparison to pursue, not yet passed.**
+[Abaqus Example Problems: springback of two-dimensional draw bending](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm)
+provides public input decks, including the [static forming and release deck](https://docs.software.vt.edu/abaqusv2025/English/SIMAINPRefResources/springback_std_both.inp)
+whose header specifies mild steel and a 2.45 kN blank-holder force, for one
+NUMISHEET '93 configuration. This is a different geometry from the split
+ring. Compare the released outside flange angle relative to horizontal:
+the reported 22° and 17.1° are predictions from different numerical routes,
+not two experimental replicates or an acceptance interval. Before using
+the angle as evidence, match the material law, tool radii, friction, holder
+force and release configuration to the selected deck. A pair of edge tools
+on a cantilever does not reproduce this process.
+
+**Reversing edge-tool work, private plastic shell.**
+`test_plastic_strip_between_reversing_edge_tools` translates both tools
+through 74 increments. Their signed force times tool travel is integrated
+by the trapezoidal rule. Independently sum elastic strain energy, hardening,
+plastic dissipation, shell stabilization and contact penalty energy. On the
+serial run, the largest discrepancy at any station divided by the total
+absolute incremental tool work was 0.1065% (gate: 1%). The unloaded end
+displacement after reverse bending was −0.0216123 for a unit-length strip,
+with both contact forces zero. This is a measured numerical residual shape,
+not an experimental target. The support force and moment balance are
+checked separately from this work measure.
+Both this test and the original moment-loaded unloading/restart test
+also passed together on four ranks (85.21 s); they share only the
+through-thickness energy accounting helper.

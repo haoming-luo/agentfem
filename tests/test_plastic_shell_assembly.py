@@ -491,6 +491,102 @@ def test_moment_loaded_strip_unloading(tmp_path, record_property):
     _moment_strip(3, tmp_path, record_property)
 
 
+def _owned_j2_section_work(section,law,area,thickness_weights):
+    F = section.transaction.committed["F"].owned_values
+    energy = 0.
+    for j,layer in enumerate(section.layers):
+        old = layer.committed
+        Fe = F[:,j] @ np.linalg.inv(old["plastic_deformation_gradient"].owned_values)
+        logs = np.log(np.linalg.svd(Fe,compute_uv=False))
+        density = law.shear_modulus*np.sum((logs-logs.mean(axis=1,keepdims=True))**2,axis=1)
+        density += .5*law.bulk_modulus*logs.sum(axis=1)**2
+        density += .5*law.hardening_modulus*old["equivalent_plastic_strain"].owned_values**2
+        density += old["plastic_dissipation"].owned_values
+        energy += thickness_weights[j]*np.dot(area,density)
+    return energy
+
+
+def test_plastic_strip_between_reversing_edge_tools(record_property):
+    """Two frictionless line tools at the free edge; no prescribed tip motion."""
+    from dolfinx import mesh
+    comm = MPI.COMM_WORLD
+    domain,W,v,_ = roof(2,flat=True,comm=comm)
+    q = fem.Function(W)
+    E,t,Y = 1000.,.1,2.
+    law = FiniteStrainJ2Logarithmic(young=E,poisson=0.,yield_stress=Y,hardening_modulus=100.)
+    shell = FlatPlasticShellAssembly(q,law,thickness=t,layers=3)
+    left = mesh.locate_entities_boundary(domain,1,lambda x: np.isclose(x[0],0.))
+    right = mesh.locate_entities_boundary(domain,1,lambda x: np.isclose(x[0],1.))
+    locked = [fem.locate_dofs_topological(W,1,left)]
+    for part,axis in ((0,1),(1,0),(1,2)):
+        locked.append(np.asarray(W.sub(part).sub(axis).collapse()[1]).ravel())
+    bc = fem.dirichletbc(fem.Function(W),np.unique(np.concatenate(locked)).astype(np.int32))
+    tags = mesh.meshtags(domain,1,np.sort(right),np.ones(len(right),np.int32))
+    ds = ufl.Measure("ds",domain=domain,subdomain_data=tags)(1)
+    clearance,k = .025,10.
+    travel = fem.Constant(domain,0.)
+    potential = 0
+    probes = []
+    for side in (-1,1):
+        face = shell.face_position(signed_offset=side*t/2)
+        gap = clearance+t/2-side*(face[2]-travel)
+        pressure = -k*ufl.min_value(gap,0.)
+        potential += .5/k*pressure**2*ds
+        probes.extend((fem.form(pressure*ds),fem.form(face[0]*pressure*ds)))
+    work = -ufl.derivative(potential,q,v)
+    tip = fem.form(ufl.split(q)[0][2]*ds)
+    residual = shell.residual-work
+    support = fem.Function(W)
+    support.sub(0).interpolate(lambda x: np.broadcast_to([[0.],[0.],[1.]],x.shape))
+    mask = np.zeros(support.x.array.size,bool)
+    mask[locked[0]] = True
+    support.x.array[~mask] = 0.
+    support.x.scatter_forward()
+    reaction = fem.form(ufl.action(residual,support))
+    support_rotation = fem.Function(W)
+    support_rotation.sub(1).interpolate(lambda x: np.broadcast_to([[0.],[1.],[0.]],x.shape))
+    support_rotation.x.array[~mask] = 0.
+    support_rotation.x.scatter_forward()
+    root_moment = fem.form(ufl.action(residual,support_rotation))
+    opts = {"snes_linesearch_type":"bt","snes_atol":1e-10,"snes_rtol":1e-10,
+        "snes_max_it":40,"ksp_type":"preonly","pc_type":"lu","pc_factor_mat_solver_type":"mumps"}
+    def total(form):
+        return comm.allreduce(fem.assemble_scalar(form),op=MPI.SUM)
+    rows, errors = [], []
+    previous_d = previous_force = external = absolute_work = 0.
+    extra_energy = fem.form(shell.auxiliary_energy+potential)
+    area = shell.section.reference_field.owned_physical_weights()
+    weights = .5*t*np.polynomial.legendre.leggauss(3)[1]
+    travel_path = np.r_[np.linspace(0,.11,23)[1:],np.linspace(.11,-.09,41)[1:],
+                        np.linspace(-.09,-.03,13)[1:]]
+    for i,d in enumerate(travel_path,1):
+        travel.value = d
+        shell.solve_increment(work,[bc],time=float(i),dt=1.,options=opts)
+        lower,ml,upper,mu = [total(form) for form in probes]
+        assert abs(total(reaction)+lower-upper)<1e-8
+        # Clamp lies on the global Y axis: its force has no arm about Y.
+        # At the tools the arm is the *current* face position, not X=1.
+        np.testing.assert_allclose(total(root_moment),ml-mu,rtol=1e-4,atol=1e-8)
+        rows.append((d,total(tip),lower,upper,mu-ml))
+        force = lower-upper
+        increment = .5*(force+previous_force)*(d-previous_d)
+        external += increment
+        absolute_work += abs(increment)
+        previous_d,previous_force = d,force
+        internal = total(extra_energy) + comm.allreduce(
+            _owned_j2_section_work(shell.section,law,area,weights),op=MPI.SUM)
+        errors.append(abs(external-internal))
+    assert max(r[2] for r in rows)>1e-3 and max(r[3] for r in rows)>1e-3
+    assert max(r[2]*r[3] for r in rows)<1e-12
+    assert max(rows[-1][2:4])<1e-9 and abs(rows[-1][1])>1e-4
+    peak = max(np.max(layer.committed["equivalent_plastic_strain"].values,initial=0.)
+               for layer in shell.section.layers)
+    assert comm.allreduce(peak,op=MPI.MAX)>1e-4
+    record_property("tool_travel_tip_lower_upper_moment",rows)
+    record_property("max_work_gap_over_total_absolute_tool_work", max(errors)/absolute_work)
+    assert max(errors)/absolute_work < .01
+
+
 def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5):
     from dolfinx import mesh
     comm = MPI.COMM_WORLD
@@ -542,16 +638,7 @@ def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5):
         external += .5*(moment+previous_load)*(values[-1]-previous_tip)
         previous_tip, previous_load = values[-1], moment
         energy = fem.assemble_scalar(aux)
-        F = assembly.section.transaction.committed["F"].owned_values
-        for j, layer in enumerate(assembly.section.layers):
-            old = layer.committed
-            Fe = F[:, j] @ np.linalg.inv(old["plastic_deformation_gradient"].owned_values)
-            logs = np.log(np.linalg.svd(Fe, compute_uv=False))
-            density = law.shear_modulus*np.sum((logs-logs.mean(axis=1, keepdims=True))**2, axis=1)
-            density += .5*law.bulk_modulus*logs.sum(axis=1)**2
-            density += .5*law.hardening_modulus*old["equivalent_plastic_strain"].owned_values**2
-            density += old["plastic_dissipation"].owned_values
-            energy += thickness_weights[j]*np.dot(area, density)
+        energy += _owned_j2_section_work(assembly.section,law,area,thickness_weights)
         errors.append(abs(external-comm.allreduce(energy, op=MPI.SUM)))
         reactions.append(abs(comm.allreduce(fem.assemble_scalar(reaction), op=MPI.SUM)-moment)/peak)
         if factor == 1.:
