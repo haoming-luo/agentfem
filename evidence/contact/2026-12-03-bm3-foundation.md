@@ -342,6 +342,23 @@ normal contact. It removes all three contact pairs for release. These are
 inputs from the linked deck, not independently measured material properties
 or a result of our solver.
 
+**Frozen input and profile measurement.** The downloaded 2025 input file
+has SHA-256 `f272237f167b0f92e053cdf26f9a33ea293d98c97898fbf69fb8ed1d44924e27`.
+Activate the commented full-duration line and comment its short alternative;
+these are the only two changed lines. Integration of each active amplitude
+against the prescribed punch velocity yields 25.71429 and 70.00000 mm,
+respectively. The complete stroke is an input check, not a solved profile.
+For a released profile, export ordered current x,z stations on the outer
+straight flange (exclude the shoulder and side wall). Fix the stations
+before inspecting angles and use the same material locations across meshes.
+`python tools/measure_unloaded_flange.py flange.csv` reports the acute angle
+and RMS departure from a line, using arc-length weighting to avoid bias
+from nonuniform mesh spacing. This is our measurement convention; the
+published example identifies the flange and horizontal axis but does not
+specify an identical regression window. No physical profile has yet passed
+this comparison. In particular the strip's J2 law and frictionless planar
+tools do not match the benchmark's Hill yield surface and frictional radii.
+
 **Reversing edge-tool work, private plastic shell.**
 `test_plastic_strip_between_reversing_edge_tools` translates both tools
 through 74 increments. Their signed force times tool travel is integrated
