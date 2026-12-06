@@ -359,6 +359,21 @@ specify an identical regression window. No physical profile has yet passed
 this comparison. In particular the strip's J2 law and frictionless planar
 tools do not match the benchmark's Hill yield surface and frictional radii.
 
+**Component qualification (not a flange prediction).** Run
+`pytest -q tests/test_draw_bend_inputs.py`. The private Hill48 measure uses
+the deck ratios in material axes and the [documented shear normalization](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMATRefMap/simamat-c-anisoyield.htm).
+All six yield intercepts, all six directional derivatives, pressure
+invariance and the Mises limit pass. It is not a finite-strain return map.
+The actual analytical cylinder projection and normal penalty law on the
+5 mm punch corner reproduce the integrated quarter-circle reaction and
+moment about the origin. A separate two-pad force equilibrium test applies
+175 N, recovers 137.5 and 37.5 N, and releases both pads. That test uses
+linear penalty, not the forming deck's exponential contact law.
+Still required before interpreting a 70 mm solution: carry material axes
+and hardening through finite rotation, qualify the local update and tangent
+on reverse bending, and couple joined straight/rounded tool faces,
+sliding friction and the force-controlled holder to the same shell solve.
+
 **Reversing edge-tool work, private plastic shell.**
 `test_plastic_strip_between_reversing_edge_tools` translates both tools
 through 74 increments. Their signed force times tool travel is integrated
