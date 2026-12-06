@@ -439,8 +439,32 @@ the global y axis were −14.60704, 0, +14.62038 N mm (the symmetry
 constraint also carries moment). No load or moment was inferred from
 the target holder force.
 
-The optional later probes use normal contact only. They are diagnostics,
-not the frictional short-stroke gate. Before a 70 mm prediction: track
+Without `--slip-stiffness`, later probes use normal contact only. Set
+`--slip-stiffness 20` (MPa/mm, **numerical trial choice**, not measured)
+to use the deck's Coulomb coefficient 0.144 with an elastic tangential
+spring. Store signed shear on material quadrature points only after
+the holder-force search accepts. From the same deck, the frictional
+run reached 175 N at holder travel 0.333912 mm. At punch travel 0,
+0.3 and 0.65 mm the holder remained within 4e-10 N of target, but the
+punch reaction was **zero throughout**. Those stations are clearance
+travel, not evidence of sliding or bending.
+At 0.8 mm the punch first carried load among these sampled stations:
+vertical die/punch/holder forces on the blank were +175.309399,
+−0.309399 and −175.000000 N respectively. No previously loaded flat
+quadrature point had entered the die arc. Punch contact alone therefore
+does not pass the short-stroke gate either.
+
+Independent seating check: add `--seat-only --seating-increments 8`.
+The end-of-seating tool work from integrated reaction vs travel was
+0.001188094 N mm; the separately evaluated material, shell stabilization,
+normal/tangential contact storage and frictional loss totaled
+0.001178933 N mm. Difference relative to tool work: 0.77%
+(one increment: 33.2%). The final wrench imbalance including support
+reactions from the unmodified shell residual was below 4e-11 N and
+2e-10 N mm. This work check ends **before** the application of 175 N.
+Do not extrapolate it to the force ramp, punching or unloading.
+
+Before a 70 mm prediction: track
 the same material stations over the die shoulder with friction active;
 check the 175 N force, independently assembled support reactions and
 moments, tool work against stored and dissipated energy, and increment
