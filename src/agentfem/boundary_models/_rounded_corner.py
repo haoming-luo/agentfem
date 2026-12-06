@@ -5,6 +5,32 @@
 import numpy as np
 
 
+def rounded_corner_gap_form(a, b, radius, *, first_axis_backstop=None):
+    """UFL signed distance in outward-axis coordinates, with optional end face.
+
+    The end face closes the tool at a = -backstop, perpendicular to the
+    first axis. It meets the flat face b = radius in a sharp corner.
+    Only use the profile along the physical extent of its extruded faces.
+    """
+    import ufl
+    if not np.isfinite(radius) or radius <= 0:
+        raise ValueError("Expected a positive finite radius.")
+
+    def quadrant_distance(x, y):
+        # Evaluate sqrt only on the exterior branch. A Newton tangent on
+        # a flat face must never differentiate sqrt(0) on the unused branch.
+        xx, yy = ufl.max_value(x, 0), ufl.max_value(y, 0)
+        high = ufl.max_value(x, y)
+        return ufl.conditional(ufl.gt(high, 0), ufl.sqrt(xx*xx + yy*yy), high)
+
+    gap = quadrant_distance(a, b) - radius
+    if first_axis_backstop is None:
+        return gap
+    if not np.isfinite(first_axis_backstop) or first_axis_backstop <= 0:
+        raise ValueError("Expected a positive finite backstop distance.")
+    return quadrant_distance(-first_axis_backstop-a, gap)
+
+
 def rounded_corner_gap(points, *, center, outward_axes, radius):
     """Exterior-positive distance and normal in the supplied profile plane.
 

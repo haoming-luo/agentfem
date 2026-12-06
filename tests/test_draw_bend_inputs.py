@@ -257,3 +257,34 @@ def test_assembled_holder_follows_moving_supported_blank(interface):
     for name,value in shell.section.snapshot().items():
         np.testing.assert_array_equal(value,layers[name])
     assert shell.accepted_time == 2. and float(travel.value) == h
+
+
+def test_frozen_standard_deck_midsurface_gap_has_no_artificial_preload():
+    """Rigid, undeformed blank: a geometry check before applying holder force."""
+    from agentfem.boundary_models._rounded_corner import rounded_corner_gap
+    from agentfem.boundary_models._soft_pressure import exponential_pressure
+    # mm, MPa: shared flat footprint of holder and die. Positive clearance
+    # is measured from the shell reference location in this specific route.
+    blank = [[55.,0.]]
+    for center,axes in (([81.,5.39],[[1.,0.],[0.,-1.]]),
+                        ([31.,-5.39],[[-1.,0.],[0.,1.]])):
+        gap,_ = rounded_corner_gap(blank,center=center,outward_axes=axes,radius=5.)
+        np.testing.assert_allclose(gap,.39,atol=1e-14)
+        p = float(exponential_pressure(float(gap[0]),clearance=.39,pressure_at_touch=5.))
+        assert abs(p) < 1e-12
+    # Using a physical face offset here would instead apply 5 MPa before
+    # any tool motion: 1250 N over the flat 50 x 5 mm footprint alone.
+    assert float(exponential_pressure(0.,clearance=.39,pressure_at_touch=5.))*250 == pytest.approx(1250.)
+
+
+def test_holder_footprint_ends_and_outer_corner():
+    import ufl
+    from agentfem.boundary_models._rounded_corner import rounded_corner_gap_form
+    # At first touch one must not integrate pressure on the flat extension
+    # left of x=31. Check the sharp lip, outer arc and both straight faces.
+    for x,z,expected in [(0.,0.,np.hypot(31.,.39)),(30.7,-.01,.5),
+                         (31.,0.,.39),(55.,0.,.39),(30.,2.,1.),
+                         (81.,0.,.39),(84.,1.39,0.),(86.2,6.,.2)]:
+        gap = rounded_corner_gap_form(ufl.as_ufl(x-81.),ufl.as_ufl(5.39-z),5.,
+                                      first_axis_backstop=50.)
+        assert float(gap) == pytest.approx(expected,abs=1e-12)

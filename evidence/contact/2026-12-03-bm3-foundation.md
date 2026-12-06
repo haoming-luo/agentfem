@@ -413,6 +413,39 @@ on structural degrees of freedom, not a 50 mm contact footprint in the
 actual die. The manufactured support undergoes rigid translation, not
 plastic bending. No punch travel or experimental angle enters this test.
 
+**Avoid double-counting thickness.** In the selected Standard node-to-surface
+finite-sliding route, the shell still has its full structural thickness but
+the [contact calculation ignores the shell face offset](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-contpairsurfacesstd.htm).
+The unloaded blank midsurface is 0.39 mm from each flat tool; the exponential
+law gives zero pressure there. Applying the same law to the physical faces
+at ±0.39 mm would instead generate 5 MPa on each flat at zero travel:
+1250 N per side over the 50 × 5 mm footprint, before applying the specified
+175 N. The footprint forces oppose each other, so checking only net blank
+force would miss this error. This convention belongs to this deck; do not
+change the physical-face default for other shell applications.
+
+**Three-tool seating diagnostic (N, mm, MPa).** Run
+`python tools/verify_draw_bend_seating.py FULL_STROKE_DECK --seat-only`.
+The driver checks the SHA-256 of the deck, reads all 51 hardening
+points, and integrates a five-layer Hill section on the 175 × 5 mm half
+strip. The holder flat ends at x=31 mm; its back face and sharp lip must
+not be replaced by the infinite continuation of the flat. This coarse
+26-triangle model uses area quadrature, not the original solver's slave
+nodes. The three unloaded vertical forces are each below 2e-27 N.
+With the center free to move vertically and the holder moved down
+0.014 mm, the die/punch/holder vertical forces **on the blank** were
++0.251980475, 0, −0.251980473 N. Their corresponding moments about
+the global y axis were −14.60704, 0, +14.62038 N mm (the symmetry
+constraint also carries moment). No load or moment was inferred from
+the target holder force.
+
+The optional later probes use normal contact only. They are diagnostics,
+not the frictional short-stroke gate. Before a 70 mm prediction: track
+the same material stations over the die shoulder with friction active;
+check the 175 N force, independently assembled support reactions and
+moments, tool work against stored and dissipated energy, and increment
+and mesh sensitivity. Experimental angles are not solver inputs.
+
 **Reversing edge-tool work, private plastic shell.**
 `test_plastic_strip_between_reversing_edge_tools` translates both tools
 through 74 increments. Their signed force times tool travel is integrated
