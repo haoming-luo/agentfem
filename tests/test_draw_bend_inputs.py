@@ -89,6 +89,52 @@ def test_punch_corner_quarter_arc_force_and_moment():
                                np.cross(c,expected),atol=1e-12)
 
 
+def test_punch_flat_radius_flat_gap_and_sliding_work():
+    from agentfem.boundary_models._rounded_corner import rounded_corner_gap
+    c, R, over = np.array([.020,.006]), .005, 1e-5
+    theta = np.linspace(0.,np.pi/2,51)
+    arc_n = np.column_stack((np.cos(theta),-np.sin(theta)))
+    normal = np.vstack(([1.,0.],arc_n,[0.,-1.]))
+    r = R-over
+    stations = c+np.vstack(([r,.001],r*arc_n,[-.001,-r]))
+    gaps,n = rounded_corner_gap(stations,center=c,outward_axes=[[1,0],[0,-1]],radius=R)
+    np.testing.assert_allclose(gaps,-over,atol=1e-15)
+    np.testing.assert_allclose(n,normal,atol=1e-14)
+    # A constant normal pressure and fully sliding Coulomb traction give
+    # mu*p*distance per area. Trapezoidal integration on chords converges
+    # to the analytic sum of the two straight lengths and quarter-circle.
+    pressure = -1e9*gaps
+    traction = .144*pressure[:,None]*np.column_stack((-n[:,1],n[:,0]))
+    work = -np.sum(.5*(traction[:-1]+traction[1:])*np.diff(stations,axis=0))
+    np.testing.assert_allclose(work, .144*1e9*over*(.002+np.pi*r/2),rtol=2e-4)
+
+    from agentfem.boundary_models._rounded_corner import project_rounded_corner
+    from agentfem.boundary_models import penalty_coulomb_friction_law, tangential_contact_state
+    state = tangential_contact_state()
+    normal_law = frictionless_penalty_contact_law(1e9)
+    kt = 1e8
+    friction = penalty_coulomb_friction_law(.144,kt)
+    previous = stations[0]
+    length = 0.
+    for i,station in enumerate(stations):
+        proj = project_rounded_corner(station[None,:],center=c,outward_axes=[[1,0],[0,-1]],
+                                      radius=R,name="punch")
+        step = station-previous
+        response = friction.evaluate(point_ids=[1], normal_response=normal_law.evaluate(proj),
+            relative_displacement_increment=step[None,:],accepted=state.accepted)
+        state.begin(response)
+        state.commit()
+        # Integrate projected slip in the current contact tangent.
+        length += abs(step @ np.array([n[i,1],-n[i,0]]))
+        if i:
+            assert response.sliding[0]
+        previous = station
+    limit = .144*1e9*over
+    # One reversible tangential spring stays loaded, not dissipated slip.
+    np.testing.assert_allclose(state.accepted.cumulative_dissipation_densities,
+                               limit*(length-limit/kt),rtol=1e-10)
+
+
 def test_holder_load_control_and_complete_release():
     """Two-pad scalar equilibrium check, not the die/blank structural solve."""
     from scipy.optimize import brentq
@@ -131,3 +177,30 @@ def test_hill_shell_layer_plane_stress_and_condensed_tangent():
                  for s in (1,-1)]
         fd = ((up.first_piola-lo.first_piola)[:,:2]/2e-6).ravel()
         np.testing.assert_allclose(rev.tangent[:,2*r+c],fd,rtol=2e-5,atol=.02)
+
+
+def test_hill_bending_five_layers_have_distinct_reversed_histories():
+    from agentfem.constitutive._hill48 import HillPointMaterial
+    from agentfem.constitutive._surface_material import integrate_surface_section
+    from agentfem.constitutive.user_material import MaterialPointInput
+    law = HillPointMaterial(young=206000.,poisson=.3,
+        ratios=[1.,1.0402,1.24897,1.07895,1.,1.],
+        plastic_strain=[0.,.01,.02],yield_stress=[167.,194.1,219.13])
+    t = .78  # mm; curvature in inverse mm, stress in MPa
+    z = .5*t*np.polynomial.legendre.leggauss(5)[0]
+    old = [(np.eye(3),law.state_schema.initial_state()) for _ in z]
+    history = []
+    for station,k in enumerate((.02,-.02),1):
+        requests = [MaterialPointInput(f,np.diag([1+k*y,1.,1.]),station,1.,
+                    np.empty(0),s,state_schema=law.state_schema) for y,(f,s) in zip(z,old)]
+        section = integrate_surface_section(law,requests,thickness=t)
+        old = [(r.deformation_gradient,r.material_response.state_new)
+               for r in section.point_responses]
+        history.append(np.array([s[-1] for _,s in old]))
+        assert np.sign(section.resultants.reshape(2,3,2)[1,0,0]) == np.sign(k)
+        for response in section.point_responses:
+            np.testing.assert_allclose(response.first_piola[:,2],0.,atol=1e-5)
+    assert history[0][2] == history[1][2] == 0.
+    active = [0,1,3,4]
+    assert np.all(history[1][active] > history[0][active])
+    assert history[0][0] > history[0][1] > 0 and history[0][4] > history[0][3] > 0

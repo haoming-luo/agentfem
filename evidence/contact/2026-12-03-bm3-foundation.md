@@ -384,6 +384,16 @@ surface reduction also passes all six reduced tangent columns with
 zero transverse traction on a reverse-loaded layer (first three tabulated
 hardening entries). These are point/layer tests, not an assembled draw-bend run.
 
+A five-Gauss-layer 0.78 mm section was bent and reverse-bent at prescribed
+curvatures ±0.02/mm. The section moment changed sign; the mid-layer stayed
+elastic and the other four accumulated additional plastic strain. A separate
+2D profile projection follows a straight face, 5 mm arc and tangent exit face.
+Using the ordinary normal penalty and Coulomb history interfaces at μ=0.144,
+the prescribed sliding path retains its tangential spring across both joins.
+Accumulated dissipation matches projected sliding work less the elastic-slip
+correction; the analytical quarter-arc length checks the discretized work.
+Neither test prescribes nor predicts the free flange angle.
+
 **Reversing edge-tool work, private plastic shell.**
 `test_plastic_strip_between_reversing_edge_tools` translates both tools
 through 74 increments. Their signed force times tool travel is integrated
