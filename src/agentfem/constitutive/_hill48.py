@@ -1,4 +1,6 @@
-"""Hill's quadratic yield measure in orthonormal material axes (not a return map)."""
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Research Hill48 yield measure and finite-strain material-point reference."""
 import numpy as np
 
 
@@ -30,3 +32,111 @@ class Hill48:
             np.fill_diagonal(grad,n/v)
             grad[i,j] = grad[j,i] = self.shear*t/(2*v)
         return v, grad
+
+
+def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent=False):
+    """Private multiplicative, zero-plastic-spin backward exponential reference.
+
+    Fp maps reference material axes to the intermediate frame. Evaluate the
+    associated normal there from Mandel stress, not global Cauchy stress.
+    Returns nominal stress and trial state; never mutates the supplied history.
+    """
+    from scipy.optimize import least_squares
+
+    F, old = np.asarray(F, float), np.asarray(Fp_old, float)
+    if any(a.shape != (3,3) or not np.isfinite(a).all() or np.linalg.det(a) <= 0
+           for a in (F,old)):
+        raise ValueError("Expected orientation-preserving finite deformation gradients.")
+    if not np.isclose(np.linalg.det(old),1.,atol=1e-8,rtol=0):
+        raise ValueError("Plastic history must preserve volume.")
+    if not (np.isfinite(young) and young > 0 and -1 < poisson < .5 and np.isfinite(p_old) and p_old >= 0):
+        raise ValueError("Invalid elastic constants or accumulated plastic strain.")
+    mu, bulk = young/(2*(1+poisson)), young/(3*(1-2*poisson))
+    ident = np.eye(3)
+
+    def state(a,gradient):
+        D = np.array([[a[0],a[2],a[3]], [a[2],a[1],a[4]], [a[3],a[4],-a[0]-a[1]]])
+        lam,V = np.linalg.eigh(D)
+        fp = ((V*np.exp(lam)) @ V.T) @ old
+        fe = gradient @ np.linalg.inv(fp)
+        U,s,Vt = np.linalg.svd(fe)
+        log_s = np.log(s)
+        principal = 2*mu*(log_s-log_s.mean()) + bulk*log_s.sum()
+        mandel = (Vt.T*principal) @ Vt
+        q,n = law.response(.5*(mandel+mandel.T))
+        nominal = ((U*principal) @ U.T) @ np.linalg.inv(gradient).T
+        return nominal, fp, q, n
+
+    zero = np.zeros(5)
+    P,_,trial_q,_ = state(zero,F)
+    sy = float(strength(p_old))
+    if not np.isfinite(sy) or sy <= 0:
+        raise ValueError("Expected positive yield stress.")
+    if trial_q <= sy*(1+1e-12):
+        result = (P, old.copy(), p_old)
+        if tangent:
+            return (*result, _central_matrix(lambda f: state(zero,f.reshape(3,3))[0],F.ravel()))
+        return result
+
+    def residual(x,gradient=F):
+        _,_,q,n = state(x[:5],gradient)
+        normal = n[[0,1,0,0,1],[0,1,1,2,2]]
+        return np.r_[x[:5]-x[5]*normal,(q-strength(p_old+x[5]))/young]
+
+    solve = least_squares(residual, np.zeros(6), bounds=([-np.inf]*5+[0.],np.inf),
+                          ftol=None, xtol=1e-13, gtol=1e-13, max_nfev=120)
+    if not solve.success or np.max(np.abs(solve.fun)) > 1e-10:
+        raise RuntimeError("Hill material-point return did not converge.")
+    x = solve.x
+    P,fp,_,_ = state(x[:5],F)
+    result = (P,fp,p_old+x[5])
+    if not tangent:
+        return result
+    # Linearize the converged local equations at fixed OLD history. These
+    # numerical partial derivatives require no additional return solves.
+    Rx = _central_matrix(residual,x)
+    RF = _central_matrix(lambda f: residual(x,f.reshape(3,3)),F.ravel())
+    Px = _central_matrix(lambda y: state(y[:5],F)[0],x)
+    PF = _central_matrix(lambda f: state(x[:5],f.reshape(3,3))[0],F.ravel())
+    return (*result, PF - Px @ np.linalg.solve(Rx,RF))
+
+
+def _central_matrix(evaluate, at):
+    cols = []
+    for i in range(at.size):
+        step = np.zeros_like(at)
+        step[i] = 1e-7*max(1.,abs(at[i]))
+        cols.append(((evaluate(at+step)-evaluate(at-step))/(2*step[i])).ravel())
+    return np.column_stack(cols)
+
+
+class HillPointMaterial:
+    """Private table-driven provider for the existing surface reduction."""
+
+    name = "Hill48 logarithmic point reference"
+
+    def __init__(self, *, young, poisson, ratios, plastic_strain, yield_stress):
+        from .user_material import MaterialStateSchema, MaterialStateVariable, MaterialTangentConvention
+        self.young, self.poisson = young, poisson
+        self.law = Hill48(ratios)
+        ep, sy = np.asarray(plastic_strain,float), np.asarray(yield_stress,float)
+        if (ep.ndim != 1 or len(ep) < 2 or sy.shape != ep.shape or
+                not np.isfinite(ep).all() or not np.isfinite(sy).all() or
+                ep[0] != 0 or np.any(np.diff(ep)<=0) or np.any(np.diff(sy)<0) or sy[0]<=0):
+            raise ValueError("Expected ordered hardening data starting at zero plastic strain.")
+        self._ep, self._sy = ep.copy(), sy.copy()
+        self.state_schema = MaterialStateSchema("agentfem.hill48_point",(
+            MaterialStateVariable("plastic_deformation_gradient",shape=(3,3),
+                                  initial_value=tuple(map(tuple,np.eye(3))),output_name="FP"),
+            MaterialStateVariable("equivalent_plastic_strain",output_name="PEEQ")))
+        self.tangent_convention = MaterialTangentConvention.first_piola_deformation_gradient()
+
+    def update(self, point):
+        from .user_material import MaterialPointOutput
+        F,old = point.deformation_gradient_new,point.state_old
+        P,fp,p,A = hill_point_trial(F,old[:9].reshape(3,3),old[9],law=self.law,
+            young=self.young,poisson=self.poisson,strength=lambda x: np.interp(x,self._ep,self._sy),
+            tangent=True)
+        sigma = P @ F.T/np.linalg.det(F)
+        return MaterialPointOutput((sigma+sigma.T)/2,A,np.r_[fp.ravel(),p],
+            tangent_convention=self.tangent_convention,state_schema=self.state_schema)

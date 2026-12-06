@@ -374,6 +374,16 @@ and hardening through finite rotation, qualify the local update and tangent
 on reverse bending, and couple joined straight/rounded tool faces,
 sliding friction and the force-controlled holder to the same shell solve.
 
+**Finite-strain material-point follow-up.** The separate private point
+provider now advances isochoric plastic history with a backward exponential
+update in the intermediate material axes. A load/unload/reverse path
+preserves the old state and is invariant to a superposed rigid rotation.
+On both unloading and reverse yielding, all nine nominal-stress tangent
+columns were compared to independent perturbed returns. The existing
+surface reduction also passes all six reduced tangent columns with
+zero transverse traction on a reverse-loaded layer (first three tabulated
+hardening entries). These are point/layer tests, not an assembled draw-bend run.
+
 **Reversing edge-tool work, private plastic shell.**
 `test_plastic_strip_between_reversing_edge_tools` translates both tools
 through 74 increments. Their signed force times tool travel is integrated
