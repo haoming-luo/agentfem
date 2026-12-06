@@ -454,6 +454,30 @@ vertical die/punch/holder forces on the blank were +175.309399,
 quadrature point had entered the die arc. Punch contact alone therefore
 does not pass the short-stroke gate either.
 
+At 1.0, 1.25 and 1.5 mm, punch vertical reaction magnitudes rose to
+5.258951, 14.044339 and 22.355574 N. Holder force stayed at 175 N;
+at 1.5 mm the die returned 197.355574 N. No loaded flat-to-arc
+crossing was detected. The attempted 2 mm increment with the original
+0.014–0.39 mm holder bracket failed inside a trial equilibrium solve
+(25 Newton iterations, residual 3.71871). Its state is not a result.
+The diagnostic now probes near the accepted holder travel once forming
+starts. Using ±0.01 mm about the accepted travel reproduced the three
+forces at 1.5 mm but still failed on the 1.5-to-2 mm step (25 iterations,
+residual 5.69535). This rules out a wide bracket as the sole cause.
+At 1.5 mm the net support-plus-tool moment was below 2e-10 N mm.
+The one-increment holder force ramp already contributed a work discrepancy
+of 9.61 N mm before punch travel; its coarse trapezoidal work estimate
+must not be used to accept full-stroke energy balance.
+
+With the same bracket, friction, material and convergence tolerances,
+four increments of 0.125 mm instead of one 0.5 mm increment reached
+2 mm. Vertical forces on the blank (die, punch, holder) were
++208.529182, −33.529182 and −175.000000 N. The net tool-plus-support
+moment was −5.5e-11 N mm. Total integrated tool work was 50.352043 N mm,
+versus 40.640147 N mm stored and dissipated: the work gate is **not**
+met. No loaded flat-to-arc point crossing was detected. This is evidence
+for increment sensitivity, not evidence to proceed to a full stroke.
+
 Independent seating check: add `--seat-only --seating-increments 8`.
 The end-of-seating tool work from integrated reaction vs travel was
 0.001188094 N mm; the separately evaluated material, shell stabilization,

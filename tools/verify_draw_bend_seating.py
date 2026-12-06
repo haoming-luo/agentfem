@@ -173,8 +173,13 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
     ramp = [(0.,target) for target in np.linspace(-rows[2,1],175.,holder_increments+1)[1:]]
     for i,(travel,target) in enumerate(ramp+[(s,175.) for s in punch_stations],2):
         punch.value = travel
+        # After clamping, follow the loaded equilibrium branch. Probing the
+        # original near-unloaded position at each stroke changes the contact
+        # set drastically even when the actual holder travels only microns.
+        center = float(h.value)
+        bracket = (center-.01,center+.01) if travel > 0 else (.014,.39)
         shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=fem.form(-forces[2][2]*dx),
-            target=target,bracket=(.014,.39),force_atol=1e-5,time=float(i),dt=1.,options=opts)
+            target=target,bracket=bracket,force_atol=1e-5,time=float(i),dt=1.,options=opts)
         rows = record(f"punch {travel:g} mm")
         assert abs(rows[2,1]+target) < 1e-5 and abs(sum(rows[:,1])) < 1e-5
         accept_tools()
