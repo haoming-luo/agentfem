@@ -204,3 +204,56 @@ def test_hill_bending_five_layers_have_distinct_reversed_histories():
     active = [0,1,3,4]
     assert np.all(history[1][active] > history[0][active])
     assert history[0][0] > history[0][1] > 0 and history[0][4] > history[0][3] > 0
+
+
+@pytest.mark.parametrize("interface", ["linear", "exponential"])
+def test_assembled_holder_follows_moving_supported_blank(interface):
+    from dolfinx import fem
+    from mpi4py import MPI
+    import ufl
+    from test_linear_shell_foundation import roof
+    from agentfem.operators._plastic_shell import FlatPlasticShellAssembly
+    from agentfem.constitutive._hill48 import HillPointMaterial
+    domain,W,v,_ = roof(1,flat=True,comm=MPI.COMM_WORLD)
+    domain.geometry.x[:,0] *= 50.
+    domain.geometry.x[:,1] *= 5.
+    area = 250.  # verification footprint in mm², not an assumed active die area
+    q = fem.Function(W)
+    law = HillPointMaterial(young=206000.,poisson=.3,ratios=[1.,1.0402,1.24897,1.07895,1.,1.],
+        plastic_strain=[0.,.01,.02],yield_stress=[167.,194.1,219.13])
+    shell = FlatPlasticShellAssembly(q,law,thickness=.78,layers=5)
+    # Free vertical nodal motion; suppress rigid in-plane and rotational modes.
+    keep = [W.sub(0).sub(axis).collapse()[1] for axis in (0,1)] + [W.sub(1).collapse()[1]]
+    bc = fem.dirichletbc(fem.Function(W),np.unique(np.concatenate([np.asarray(a).ravel() for a in keep])).astype(np.int32))
+    travel,base = (fem.Constant(domain,0.) for _ in range(2))
+    z = shell.face_position(signed_offset=.39)[2]-.39
+    mid = ufl.split(q)[0][2]
+    k, support = 20000.,5000.
+    overlap = ufl.max_value(z+travel,0.)
+    measure = ufl.Measure("dx",domain=domain,metadata={"quadrature_degree":4})
+    if interface == "linear":
+        pressure = k*overlap
+        indentation = 175./(area*k)
+    else:
+        from agentfem.boundary_models._soft_pressure import exponential_pressure
+        from scipy.optimize import brentq
+        pressure = exponential_pressure(-z-travel,clearance=.39,pressure_at_touch=5.)
+        x = brentq(lambda x: x*np.expm1(x)-175./area*np.expm1(1)/5.,0.,1.)
+        indentation = .39*(x-1)
+    work = -(pressure*ufl.derivative(z,q,v) + support*(mid-base)*ufl.split(v)[0][2])*measure
+    opts = dict(snes_atol=1e-9,snes_rtol=1e-10,ksp_type="preonly",pc_type="lu",
+                pc_factor_mat_solver_type="mumps")
+    control = dict(external_work=work,bcs=[bc],travel=travel,reaction=fem.form(pressure*measure),
+                   target=175.,force_atol=1e-7,dt=1.,options=opts)
+    for station,b in enumerate((0.,-.01),1):
+        base.value = b
+        h = shell.solve_force_controlled_increment(**control,bracket=(-.45,.08),time=float(station))
+        np.testing.assert_allclose(h,indentation+175./(area*support)-b,atol=1e-10)
+    accepted = q.x.array.copy()
+    layers = shell.section.snapshot()
+    with pytest.raises(ValueError,match="different signs"):
+        shell.solve_force_controlled_increment(**control,bracket=(.09,.1),time=3.)
+    np.testing.assert_array_equal(q.x.array,accepted)
+    for name,value in shell.section.snapshot().items():
+        np.testing.assert_array_equal(value,layers[name])
+    assert shell.accepted_time == 2. and float(travel.value) == h

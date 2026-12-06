@@ -394,6 +394,25 @@ Accumulated dissipation matches projected sliding work less the elastic-slip
 correction; the analytical quarter-arc length checks the discretized work.
 Neither test prescribes nor predicts the free flange angle.
 
+**Force-controlled holder on an assembled blank.** The private shell
+driver brackets one scalar travel coordinate. At every trial position it
+solves the shell equilibrium from the same accepted increment and sums
+the contact reaction over MPI ranks; only the position that meets the
+requested force is accepted. Failure to bracket restores position,
+shell degrees of freedom, layer histories and physical time.
+`test_assembled_holder_follows_moving_supported_blank` applies 175 N
+to a 0.78 mm five-layer Hill shell on a translating elastic support.
+The test footprint is 50 × 5 mm, giving 0.7 MPa mean pressure. The
+support stiffness is 5000 MPa/mm; its 0.01 mm motion must change tool
+travel by 0.01 mm without changing the force. Two laws are checked:
+linear penalty, and the [exponential normal contact law](https://docs.software.vt.edu/abaqusv2026/English/SIMACAETHERefMap/simathe-c-contactpress.htm)
+using the frozen deck's 0.39 mm clearance and 5 MPa pressure at touch.
+Both have an independent scalar equilibrium; force tolerance is 1e−7 N
+and tool travel tolerance 1e−10 mm. This verifies the force controller
+on structural degrees of freedom, not a 50 mm contact footprint in the
+actual die. The manufactured support undergoes rigid translation, not
+plastic bending. No punch travel or experimental angle enters this test.
+
 **Reversing edge-tool work, private plastic shell.**
 `test_plastic_strip_between_reversing_edge_tools` translates both tools
 through 74 increments. Their signed force times tool travel is integrated

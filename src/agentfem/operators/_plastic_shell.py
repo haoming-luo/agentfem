@@ -249,6 +249,48 @@ class PlasticShellAssembly:
             problem.solver.setFunction(None)
             problem.solver.setJacobian(None)
 
+    def solve_force_controlled_increment(self, external_work, bcs, *, travel, reaction,
+                                         target, bracket, force_atol, time, dt, options):
+        """One translating tool; reaction is a local scalar form (compression positive).
+
+        The caller brackets one monotone branch. Every probe starts from
+        the same accepted shell and layer history; only the root survives.
+        """
+        from scipy.optimize import brentq
+        from mpi4py import MPI
+        from dolfinx import fem
+        lo, hi = bracket
+        if not np.isfinite([lo, hi, target, force_atol]).all() or not lo < hi or target <= 0 or force_atol <= 0:
+            raise ValueError("Expected finite ordered travel bounds, positive target and force tolerance.")
+        start = float(travel.value)
+        old = self._accepted_state.x.array.copy()
+        layers = self.section.snapshot()
+        t0 = self.accepted_time
+        last = None
+        def reset():
+            self.state.x.array[:] = self._accepted_state.x.array[:] = old
+            self.state.x.scatter_forward()
+            self.section.restore(layers)
+            self.accepted_time = t0
+            travel.value = start
+        def probe(position):
+            nonlocal last
+            reset()
+            travel.value = position
+            self.solve_increment(external_work,bcs,time=time,dt=dt,options=options)
+            force = self.section.domain.comm.allreduce(fem.assemble_scalar(reaction),op=MPI.SUM)
+            last = position, force-target
+            return last[1]
+        try:
+            root = brentq(probe,lo,hi)
+            mismatch = last[1] if last[0] == root else probe(root)
+            if abs(mismatch) > force_atol:
+                raise RuntimeError("Tool reaction did not reach the requested force tolerance.")
+            return root
+        except Exception:
+            reset()
+            raise
+
     def save(self, path, *, path_identity):
         from .. import checkpointing as cp
         path = Path(path)
