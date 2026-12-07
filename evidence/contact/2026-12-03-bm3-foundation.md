@@ -557,6 +557,32 @@ check the 175 N force, independently assembled support reactions and
 moments, tool work against stored and dissipated energy, and increment
 and mesh sensitivity. Experimental angles are not solver inputs.
 
+**Full-stroke comparison protocol, before computing a released angle.**
+Use original material coordinates (mm) to identify the outer flange:
+primary window x = 130–165, leaving 10 mm clear of the free tip. Report
+both strip edges separately, their line-fit RMS, and the complete ordered
+released profiles. Use x = 135–160 as a window-sensitivity check, not
+as an alternative chosen to improve agreement. Check that each window
+is still on the outer flange after forming; otherwise mark the angle
+comparison inconclusive. The short-stroke diagnostic has a single
+element interval from x = 86 to 175: subdivide this region for the
+full-stroke comparison. Require at least four element intervals in each
+fit window; interpolating more samples on one element is not refinement.
+These windows specify our reproducible measurement, not the locations
+of unpublished experimental measurements.
+
+**Release path smoke check.** On the coarse strip, using four clamp
+increments and punch stations 0.65, 0.875 and 1 mm, the final punch
+reaction magnitude was 5.25926 N with 175 N holder force. Removal
+ramps the frozen tool tractions to zero in ten increments with both
+center-end vertical displacements held. The residual support wrench
+after release was (−2.44e−10 N, 2.29e−12 N, 9.93e−11 N mm), the free
+residual norm was 4.89e−8, and both width-edge profiles were written.
+This checks release and extraction, not full-stroke springback.
+The full-stroke trial uses `--full-stroke --refine-shoulder
+--slip-stiffness 20 --holder-increments 16 --released-profile profile.csv`,
+0.125 mm punch increments and additional 5 mm material stations.
+
 **Reversing edge-tool work, private plastic shell.**
 `test_plastic_strip_between_reversing_edge_tools` translates both tools
 through 74 increments. Their signed force times tool travel is integrated

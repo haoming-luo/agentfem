@@ -20,7 +20,8 @@ from agentfem.operators._plastic_shell import PlasticShellAssembly
 
 
 def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
-        seating_increments=1, holder_increments=1, refine_shoulder=False):
+        seating_increments=1, holder_increments=1, refine_shoulder=False,
+        released_profile=None, full_stroke=False):
     raw = deck.read_bytes()
     if hashlib.sha256(raw).hexdigest() != "ed7d01e3739f8b0269b794c6a96cd02a3ffa5f4c059959c1fa29a683bbec4e64":
         raise ValueError("Expected the frozen full-stroke deck (see contact evidence).")
@@ -33,6 +34,13 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
     if refine_shoulder:
         stations = sorted(stations + [(a+b)/2 for a,b in zip(stations,stations[1:])
                                       if 20 <= a and b <= 33])
+    if full_stroke:
+        if released_profile is None or slip_stiffness != 20. or holder_increments != 16:
+            raise ValueError("Full stroke requires a released profile, slip stiffness 20 and 16 holder increments.")
+        # Resolve both preregistered flange windows and the material passing
+        # over the tools. No measured angle enters either schedule.
+        stations = sorted(set(stations) | set(range(0,176,5)))
+        punch_stations = np.arange(1,561,dtype=float)/8.
     coords = np.array([(x,y,0.) for x in stations for y in (0.,5.)])
     cells = np.array([tri for i in range(0,len(coords)-2,2)
                       for tri in ((i,i+2,i+1),(i+1,i+2,i+3))])
@@ -98,7 +106,16 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
     # support wrench from the unmodified equilibrium residual. Plane bending
     # only (all axial rotations are about y).
     ux,uz,ry = [np.ravel(W.sub(f).sub(c).collapse()[1]) for f,c in ((0,0),(0,2),(1,1))]
-    xref = W.sub(0).sub(2).collapse()[0].tabulate_dof_coordinates()[:,0]
+    X = W.sub(0).sub(2).collapse()[0].tabulate_dof_coordinates()
+    xref = X[:,0]
+    if released_profile is not None:
+        # The scalar-to-mixed map may be returned as a one-item list
+        # in DOLFINx. Use the flattened maps already used for reactions.
+        np.testing.assert_array_equal(W.sub(0).sub(0).collapse()[0].tabulate_dof_coordinates(),X)
+        assert ux.size == uz.size == len(X)
+        ends = np.isclose(xref,0.) & (np.isclose(X[:,1],0.) | np.isclose(X[:,1],5.))
+        anchors = np.sort(uz[ends]).astype(np.int32)
+        assert len(anchors) == 2
     import basix
     points,_ = basix.make_quadrature(domain.basix_cell(),4)
     die_locations = fem.Expression(ufl.as_vector((x,z,pressures[0])),points)
@@ -187,6 +204,41 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         assert abs(rows[2,1]+target) < 1e-5 and abs(sum(rows[:,1])) < 1e-5
         accept_tools()
 
+    if released_profile is not None:
+        # In the source deck only centerline end nodes 1 and 1001 hold
+        # their vertical positions during release, not the whole strip.
+        at_release = q.copy()
+        hold = fem.dirichletbc(at_release,anchors)
+        # Remove contact; ramp the *frozen last traction* down to zero.
+        # The removed tools no longer follow the blank or evolve friction.
+        factor = fem.Constant(domain,1.)
+        removal = sum(factor*ufl.dot(ufl.replace(f,{q:at_release}),ufl.split(v)[0])*dx for f in forces)
+        t0 = shell.accepted_time
+        for j in range(1,11):
+            factor.value = (10-j)/10.
+            time = t0+j/10.
+            shell.solve_increment(removal,[bc,hold],time=time,dt=time-shell.accepted_time,options=opts)
+        np.testing.assert_allclose(q.x.array[anchors],at_release.x.array[anchors],atol=1e-10,rtol=0)
+        # No tools remain. Reassemble the shell residual, rather than
+        # counting the zero removal factor as evidence of equilibrium.
+        r = fem.assemble_vector(fem.form(shell.residual)).array.copy()
+        held = np.union1d(constrained,anchors)
+        free = np.ones(r.size,dtype=bool)
+        free[held] = False
+        support = r.copy()
+        support[free] = 0.
+        wrench = [support[ux].sum(),support[uz].sum(),
+                  support[ux]@q.x.array[uz]-support[uz]@(xref+q.x.array[ux])+support[ry].sum()]
+        np.testing.assert_allclose(wrench[:2],0.,atol=1e-5)
+        np.testing.assert_allclose(wrench[2],0.,atol=1e-3)
+        print("released support [N,N,N mm]",wrench,"free residual norm",np.linalg.norm(r[free]),flush=True)
+        # Both width edges, full mid-surface profile, ordered by material x.
+        edge = np.flatnonzero(np.isclose(X[:,1],0.) | np.isclose(X[:,1],5.))
+        edge = edge[np.lexsort((X[edge,0],X[edge,1]))]
+        np.savetxt(released_profile,np.column_stack((X[edge,:2],X[edge,0]+q.x.array[ux[edge]],
+                   X[edge,2]+q.x.array[uz[edge]])),delimiter=",",header="reference_x,reference_y,x,z",
+                   comments="")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -197,7 +249,10 @@ if __name__ == "__main__":
     parser.add_argument("--seating-increments",type=int,default=1)
     parser.add_argument("--holder-increments",type=int,default=1)
     parser.add_argument("--refine-shoulder",action="store_true",help="Bisect strip intervals between x=20 and 33 mm for a mesh check.")
+    parser.add_argument("--released-profile",type=Path,help="Remove tools after the final station and save the released mid-surface edges (mm).")
+    parser.add_argument("--full-stroke",action="store_true",help="Use the 70 mm stroke and a mesh resolving the flange measurement windows.")
     args = parser.parse_args()
     run(args.deck,seat_only=args.seat_only,slip_stiffness=args.slip_stiffness,
         punch_stations=args.punch_stations,seating_increments=args.seating_increments,
-        holder_increments=args.holder_increments,refine_shoulder=args.refine_shoulder)
+        holder_increments=args.holder_increments,refine_shoulder=args.refine_shoulder,
+        released_profile=args.released_profile,full_stroke=args.full_stroke)
