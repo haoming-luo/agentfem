@@ -410,7 +410,14 @@ jobs:
             read -r -a selected <<< "${CHANGED_TESTS}"
             python -m pytest -q --durations=20 "${selected[@]}"
           else
-            python -m pytest --durations=20
+            # Full serial coverage, in two fresh Python/PETSc processes.
+            # Keep default discovery for everything outside the explicit
+            # second group (including new tests in subdirectories).
+            second=(tests/test_[n-z]*.py)
+            omit=()
+            for path in "${second[@]}"; do omit+=("--ignore=$path"); done
+            python -m pytest --durations=20 "${omit[@]}"
+            python -m pytest --durations=20 "${second[@]}"
           fi
 
       - name: Verify the optional stateless native kernels from an installed wheel
