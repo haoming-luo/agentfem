@@ -478,6 +478,35 @@ versus 40.640147 N mm stored and dissipated: the work gate is **not**
 met. No loaded flat-to-arc point crossing was detected. This is evidence
 for increment sensitivity, not evidence to proceed to a full stroke.
 
+Changing only the force ramp to 16 equal increments gives 18.555824 N mm
+of tool work versus 18.417188 N mm stored plus dissipated when the holder
+first reaches 175 N, before punch travel. The difference is 0.138636 N mm
+(0.75% of external work), versus 9.609681 N mm (34.28%) for one increment.
+The final holder position changes by only 0.00000128 mm. Thus accurate
+force equilibrium alone is a poor test of integrated work.
+At 2 mm with this refined force ramp, total external work was 40.874102
+N mm versus 40.633327 N mm stored plus dissipated (0.589% endpoint
+difference). The punch carried 33.529184 N, holder 175 N. Force and
+moment residuals were below 5e-11 N and 2e-10 N mm respectively.
+No loaded material quadrature point crossed the die's flat-to-arc join.
+
+In the extended run on the same coarse mesh the first sampled crossing
+occurred between 3.000 and 3.125 mm. Two quadrature points were loaded
+on the flat at the previous station and loaded on the arc at the next.
+At 3.125 mm the die/punch/holder vertical forces on the blank were
++229.092680, −54.092680 and −175.000000 N; the support-inclusive moment
+residual was −6.21e-11 N mm. Integrated external work was 90.656657
+N mm versus 90.455023 N mm stored plus dissipated (0.222% difference).
+These are computed material-point crossings, not measured slip distances
+or a mesh-converged onset stroke.
+The coarse 4 mm run completed: die/punch/holder vertical forces were
++240.687231, −65.687231, −175.000000 N. Net moment including support
+was 6.09e-9 N mm. Work was 142.743924 N mm versus 142.567474 N mm
+stored plus dissipated (0.124% difference). One point crossed the
+loaded join in the final interval. For a local resolution comparison,
+repeat with `--refine-shoulder`; this bisects only the six intervals
+between x=20 and 33 mm and leaves the punch stations unchanged.
+
 Independent seating check: add `--seat-only --seating-increments 8`.
 The end-of-seating tool work from integrated reaction vs travel was
 0.001188094 N mm; the separately evaluated material, shell stabilization,

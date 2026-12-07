@@ -20,7 +20,7 @@ from agentfem.operators._plastic_shell import PlasticShellAssembly
 
 
 def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
-        seating_increments=1, holder_increments=1):
+        seating_increments=1, holder_increments=1, refine_shoulder=False):
     raw = deck.read_bytes()
     if hashlib.sha256(raw).hexdigest() != "ed7d01e3739f8b0269b794c6a96cd02a3ffa5f4c059959c1fa29a683bbec4e64":
         raise ValueError("Expected the frozen full-stroke deck (see contact evidence).")
@@ -30,6 +30,9 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
     law = HillPointMaterial(young=206000., poisson=.3, ratios=[1.,1.0402,1.24897,1.07895,1.,1.],
                             plastic_strain=strain, yield_stress=stress/1e6)
     stations = [0,20,23,25,26,28,31,33,55,79,81,83,86,175]
+    if refine_shoulder:
+        stations = sorted(stations + [(a+b)/2 for a,b in zip(stations,stations[1:])
+                                      if 20 <= a and b <= 33])
     coords = np.array([(x,y,0.) for x in stations for y in (0.,5.)])
     cells = np.array([tri for i in range(0,len(coords)-2,2)
                       for tri in ((i,i+2,i+1),(i+1,i+2,i+3))])
@@ -193,7 +196,8 @@ if __name__ == "__main__":
     parser.add_argument("--punch-stations",type=float,nargs="+",default=[.3,.65],metavar="MM")
     parser.add_argument("--seating-increments",type=int,default=1)
     parser.add_argument("--holder-increments",type=int,default=1)
+    parser.add_argument("--refine-shoulder",action="store_true",help="Bisect strip intervals between x=20 and 33 mm for a mesh check.")
     args = parser.parse_args()
     run(args.deck,seat_only=args.seat_only,slip_stiffness=args.slip_stiffness,
         punch_stations=args.punch_stations,seating_increments=args.seating_increments,
-        holder_increments=args.holder_increments)
+        holder_increments=args.holder_increments,refine_shoulder=args.refine_shoulder)
