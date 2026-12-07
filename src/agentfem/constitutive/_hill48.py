@@ -83,11 +83,16 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
         normal = n[[0,1,0,0,1],[0,1,1,2,2]]
         return np.r_[x[:5]-x[5]*normal,(q-strength(p_old+x[5]))/young]
 
-    solve = least_squares(residual, np.zeros(6), bounds=([-np.inf]*5+[0.],np.inf),
+    # Scale the plastic unknowns with the elastic overstress. In unscaled
+    # units TRF nudges a zero multiplier off its lower bound by 1e-10
+    # even if the plastic correction required at first yield is smaller.
+    size = max((trial_q-sy)/young,np.finfo(float).eps)
+    solve = least_squares(lambda y: residual(size*y)/size, np.r_[np.zeros(5),1.],
+                          jac=lambda y: _central_matrix(residual,size*y), bounds=([-np.inf]*5+[0.],np.inf),
                           ftol=None, xtol=1e-13, gtol=1e-13, max_nfev=120)
-    if not solve.success or np.max(np.abs(solve.fun)) > 1e-10:
+    if not solve.success or np.max(np.abs(size*solve.fun)) > 1e-10:
         raise RuntimeError("Hill material-point return did not converge.")
-    x = solve.x
+    x = size*solve.x
     P,fp,_,_ = state(x[:5],F)
     result = (P,fp,p_old+x[5])
     if not tangent:

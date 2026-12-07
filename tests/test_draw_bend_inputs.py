@@ -206,6 +206,28 @@ def test_hill_bending_five_layers_have_distinct_reversed_histories():
     assert history[0][0] > history[0][1] > 0 and history[0][4] > history[0][3] > 0
 
 
+def test_refined_draw_bend_layer_repeated_equilibrium():
+    """First rejected layer at 1.90625 mm; no flange measurement is an input."""
+    from agentfem.constitutive._hill48 import HillPointMaterial
+    from agentfem.constitutive._surface_material import reduce_surface_material
+    from agentfem.constitutive.user_material import MaterialPointInput
+    old = np.array([[.9989895731064306,-4.615122980880074e-5,-.062067339626772355],
+                    [0.,1.,-2.7388580991934734e-5],
+                    [.06214971315175315,2.4581482220957932e-5,.9976655075817047]])
+    trial = old.copy()
+    trial[:,2] = [-.06209252883188163,-2.7399696283506786e-5,.9980703968721437]
+    state = np.array([1.0000350456111151,-9.493742446974958e-7,-6.615072942207888e-19,
+                      -9.493742446951769e-7,.999984628175114,-3.404265368673222e-18,
+                      -6.615072942212586e-19,-3.4042653685936e-18,.9999803271404165,
+                      3.6444846271274986e-5])
+    law = HillPointMaterial(young=206000.,poisson=.3,ratios=[1.,1.0402,1.24897,1.07895,1.,1.],
+                            plastic_strain=[0.,.01],yield_stress=[167.,194.1])
+    point = MaterialPointInput(old,trial,1.,.1,np.empty(0),state,state_schema=law.state_schema)
+    result = reduce_surface_material(law,point,relative_tolerance=1.e-13)
+    assert np.linalg.norm(result.first_piola[:,2]) < 6.25e-8
+    np.testing.assert_array_equal(result.deformation_gradient[:,:2],old[:,:2])
+
+
 @pytest.mark.parametrize("interface", ["linear", "exponential"])
 def test_assembled_holder_follows_moving_supported_blank(interface):
     from dolfinx import fem

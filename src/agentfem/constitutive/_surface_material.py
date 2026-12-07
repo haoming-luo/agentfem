@@ -74,7 +74,10 @@ def integrate_surface_section(material, requests, *, thickness, offset=0., relat
         raise ValueError("Section tangent gradients must be affine through reference thickness.")
     resultant, tangent, responses = np.zeros(12), np.zeros((12, 12)), []
     for j, (point, position, weight) in enumerate(zip(requests, z, weights)):
-        response = reduce_surface_material(material, point, relative_tolerance=relative_tolerance)
+        try:
+            response = reduce_surface_material(material, point, relative_tolerance=relative_tolerance)
+        except RuntimeError as exc:
+            raise RuntimeError(f"Section layer {j}: {exc}") from exc
         B = np.column_stack((np.eye(6), position*np.eye(6)))
         if maps is not None:
             B = np.kron(np.eye(3), np.linalg.inv(maps[j]).T) @ B
@@ -139,7 +142,9 @@ def reduce_surface_material(material, point, *, relative_tolerance=1e-11,
                 F, response, P = candidate, trial, nominal
                 break
         else:
-            raise RuntimeError("Surface line search failed; no state accepted.")
+            raise RuntimeError(f"Surface line search failed; no state accepted. "
+                               f"iteration={iteration}, transverse residual={norm:.8g}, "
+                               f"tolerance={tolerance:.8g}, correction norm={_norm(correction):.8g}")
     raise RuntimeError("Surface iterations exhausted; no state accepted.")
 
 

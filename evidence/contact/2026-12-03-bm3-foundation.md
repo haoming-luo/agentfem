@@ -506,6 +506,22 @@ stored plus dissipated (0.124% difference). One point crossed the
 loaded join in the final interval. For a local resolution comparison,
 repeat with `--refine-shoulder`; this bisects only the six intervals
 between x=20 and 33 mm and leaves the punch stations unchanged.
+With the locally refined shoulder, the last accepted station was 1.875 mm:
+punch force magnitude 30.885336 N versus 30.841513 N on the coarse mesh
+(0.14% difference), with holder force 175 N. At the 2 mm trial a section
+update in the nonlinear residual callback failed (PETSc error 101).
+No refined-mesh crossing or 4 mm result was obtained in this run.
+Splitting just the next increment into four also failed, at the first
+1.90625 mm probe. The initiating exception (before PETSc code 101)
+was the local plane-stress line search, not a failure of the global
+holder-force tolerance. Further cutbacks alone do not diagnose this.
+Replaying the rejected first layer in isolation reproduced a transverse
+residual of 6.46e-8 MPa against a 6.24e-8 MPa limit. Starting from
+the previously accepted thickness did not fix it. Scaling the local
+Hill return unknowns and residual by the elastic overstress divided
+by Young's modulus, with the Jacobian evaluated in physical variables,
+passes the captured-point regression at the original tolerance. This
+does not count as a completed refined-mesh forming simulation.
 
 Independent seating check: add `--seat-only --seating-increments 8`.
 The end-of-seating tool work from integrated reaction vs travel was
