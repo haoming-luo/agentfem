@@ -522,6 +522,24 @@ Hill return unknowns and residual by the elastic overstress divided
 by Young's modulus, with the Jacobian evaluated in physical variables,
 passes the captured-point regression at the original tolerance. This
 does not count as a completed refined-mesh forming simulation.
+The subsequent refined run accepted the formerly failing 1.90625 mm
+station. Two loaded material quadrature points crossed from flat to arc
+between 2.375 and 2.500 mm and one more crossing was detected in the
+following interval. At 2.500 mm, vertical die/punch/holder forces were
++217.786071, −42.786071 and −175.000000 N; net moment including support
+was −1.84e-10 N mm. External work was 59.958464 N mm versus 59.749494
+N mm stored plus dissipated. Both meshes show loaded crossing, but the
+first **sampled** crossing differs by 0.625 mm. It is not a converged
+physical onset: the meshes have different material quadrature stations.
+
+The refined run completed the 4 mm stroke. Die/punch/holder vertical
+forces on the blank were +239.912014, −64.912014 and −175.000000 N;
+the punch reaction magnitude changed by 1.19% relative to the refined
+value. Including supports, force imbalance was below 2e-10 N and
+moment imbalance below 6e-10 N mm at 4 mm. Integrated external work
+was 140.395274 N mm versus 140.233491 N mm stored plus dissipated
+(0.115% discrepancy relative to external work). These are short-stroke
+checks, not predictions of the released flange angle.
 
 Independent seating check: add `--seat-only --seating-increments 8`.
 The end-of-seating tool work from integrated reaction vs travel was

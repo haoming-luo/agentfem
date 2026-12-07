@@ -124,6 +124,7 @@ class HillPointMaterial:
         from .user_material import MaterialStateSchema, MaterialStateVariable, MaterialTangentConvention
         self.young, self.poisson = young, poisson
         self.law = Hill48(ratios)
+        self._ratios = tuple(map(float, ratios))
         ep, sy = np.asarray(plastic_strain,float), np.asarray(yield_stress,float)
         if (ep.ndim != 1 or len(ep) < 2 or sy.shape != ep.shape or
                 not np.isfinite(ep).all() or not np.isfinite(sy).all() or
@@ -135,6 +136,12 @@ class HillPointMaterial:
                                   initial_value=tuple(map(tuple,np.eye(3))),output_name="FP"),
             MaterialStateVariable("equivalent_plastic_strain",output_name="PEEQ")))
         self.tangent_convention = MaterialTangentConvention.first_piola_deformation_gradient()
+
+    def as_dict(self):
+        """Identify the frozen constitutive law when restoring layer history."""
+        return dict(model="hill48-logarithmic-point.v1", young=float(self.young),
+                    poisson=float(self.poisson), ratios=list(self._ratios),
+                    plastic_strain=self._ep.tolist(), yield_stress=self._sy.tolist())
 
     def update(self, point):
         from .user_material import MaterialPointOutput

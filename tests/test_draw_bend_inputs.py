@@ -153,6 +153,20 @@ def test_holder_load_control_and_complete_release():
     assert not contact(-gap).active.any()
 
 
+def test_hill_restart_identity_includes_direction_and_hardening():
+    import json
+    from agentfem.constitutive._hill48 import HillPointMaterial
+    from agentfem.constitutive.quadrature import _material_record
+    params = dict(young=206000., poisson=.3, ratios=[1.]*6,
+                  plastic_strain=[0., .01], yield_stress=[167., 194.1])
+    def record(**changes):
+        return _material_record(HillPointMaterial(**(params | changes)))
+    frozen = record()
+    assert json.loads(json.dumps(frozen, allow_nan=False)) == record()
+    assert record(ratios=[1., 1.01, 1., 1., 1., 1.]) != frozen
+    assert record(yield_stress=[167., 195.]) != frozen
+
+
 def test_hill_shell_layer_plane_stress_and_condensed_tangent():
     from dataclasses import replace
     from agentfem.constitutive._hill48 import HillPointMaterial
