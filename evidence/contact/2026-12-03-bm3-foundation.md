@@ -591,6 +591,29 @@ PETSc error 101 was downstream. Neither a released profile nor a flange
 angle was produced. The old exception recorded neither the trial state
 nor the local residual, so it does not identify the numerical cause.
 
+**Captured yield-boundary replay.** The repeat captured the same rejected
+layer: trial strength excess 1.87e-10 MPa at E = 206000 MPa, residual
+4.19e-17, 120 evaluations. Replaying that point alone reproduced the
+rejection. The elastic trial test now accounts for floating-point noise
+in O(1) elastic stretches mapped to stress by E. The regression uses the
+captured deformation and prior history in MPa and Pa, keeps history
+unchanged at the boundary, and checks that a distinct loading increment
+yields. The plastic solver's convergence criteria are unchanged.
+
+For the elastic branch only, differentiate the logarithmic elastic
+stress at fixed plastic history instead of evaluating 18 perturbed
+stresses. Compare all nine columns against stress differences for
+rotated, repeated and separated stretches after prior shear history.
+Local exploratory timing (single BLAS thread, 100 changing small shear
+states, forward/reverse order): reference 658/652 µs, analytic 77/75 µs
+per call. Not an end-to-end speedup. Use the same 3.375 mm checkpoint
+and `--timings` for structural checks: each holder search includes its
+sheet solves; each sheet solve includes its material updates. Do not add
+these inclusive times.
+The plastic tangent also reuses the nominal stress already computed for
+each residual perturbation, with unchanged perturbations, equations and
+state. Its benefit is not included in the elastic timings above.
+
 **Serial restart before release.** On the coarse strip, four holder
 increments and punch stations 0.65, 0.875, 1 and 1.125 mm, save at 1 mm
 with `--checkpoint-dir DIR`. Repeat with `--restart DIR/stroke-1`

@@ -34,6 +34,25 @@ class Hill48:
         return v, grad
 
 
+def _elastic_tangent(F, old, P, mu, bulk):
+    """Differentiate tau = mu log(Be) + lambda log(Je) I at fixed history."""
+    inv = np.linalg.inv(F)
+    fe = F @ np.linalg.inv(old)
+    U,s,_ = np.linalg.svd(fe)
+    b = s*s
+    gap = b[:,None]-b
+    # Coalescing principal stretches: the log divided difference tends
+    # to the reciprocal stretch squared, independent of the eigenbasis.
+    kernel = 2/(b[:,None]+b)
+    np.divide(np.log(b)[:,None]-np.log(b),gap,out=kernel,
+              where=np.abs(gap)>1e-6*np.maximum(b[:,None],b))
+    H = np.eye(9).reshape(9,3,3) @ inv
+    half = (U.T @ H @ U)*b
+    dtau = mu*(U @ (kernel*(half+half.transpose(0,2,1))) @ U.T)
+    dtau += (bulk-2*mu/3)*np.trace(H,axis1=1,axis2=2)[:,None,None]*np.eye(3)
+    return (dtau @ inv.T - P @ np.eye(9).reshape(9,3,3).transpose(0,2,1) @ inv.T).reshape(9,9).T
+
+
 def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent=False):
     """Private multiplicative, zero-plastic-spin backward exponential reference.
 
@@ -72,16 +91,21 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
     sy = float(strength(p_old))
     if not np.isfinite(sy) or sy <= 0:
         raise ValueError("Expected positive yield stress.")
-    if trial_q <= sy*(1+1e-12):
+    # The elastic stretches are O(1) even when their logarithms are tiny.
+    # Roundoff in those stretches is amplified by the elastic modulus
+    # before the trial stress is compared with yield (stress units).
+    elastic_noise = 16*np.finfo(float).eps*young
+    if trial_q-sy <= max(sy*1e-12,elastic_noise):
         result = (P, old.copy(), p_old)
         if tangent:
-            return (*result, _central_matrix(lambda f: state(zero,f.reshape(3,3))[0],F.ravel()))
+            return (*result, _elastic_tangent(F,old,P,mu,bulk))
         return result
 
-    def residual(x,gradient=F):
-        _,_,q,n = state(x[:5],gradient)
+    def residual(x,gradient=F,*,with_stress=False):
+        nominal,_,q,n = state(x[:5],gradient)
         normal = n[[0,1,0,0,1],[0,1,1,2,2]]
-        return np.r_[x[:5]-x[5]*normal,(q-strength(p_old+x[5]))/young]
+        r = np.r_[x[:5]-x[5]*normal,(q-strength(p_old+x[5]))/young]
+        return np.r_[r,nominal.ravel()] if with_stress else r
 
     # Scale the plastic unknowns with the elastic overstress. In unscaled
     # units TRF nudges a zero multiplier off its lower bound by 1e-10
@@ -105,10 +129,10 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
         return result
     # Linearize the converged local equations at fixed OLD history. These
     # numerical partial derivatives require no additional return solves.
-    Rx = _central_matrix(residual,x)
-    RF = _central_matrix(lambda f: residual(x,f.reshape(3,3)),F.ravel())
-    Px = _central_matrix(lambda y: state(y[:5],F)[0],x)
-    PF = _central_matrix(lambda f: state(x[:5],f.reshape(3,3))[0],F.ravel())
+    # Each perturbation gives both local equations and nominal stress.
+    # Use the same physical perturbations as the separate differences.
+    Rx,Px = np.split(_central_matrix(lambda y: residual(y,with_stress=True),x),[6])
+    RF,PF = np.split(_central_matrix(lambda f: residual(x,f.reshape(3,3),with_stress=True),F.ravel()),[6])
     return (*result, PF - Px @ np.linalg.solve(Rx,RF))
 
 

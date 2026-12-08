@@ -153,6 +153,41 @@ def test_holder_load_control_and_complete_release():
     assert not contact(-gap).active.any()
 
 
+@pytest.mark.parametrize("stretches",[(1.,1.,1.),(1.,1.+1e-9,1.),(.98,1.02,1.01)])
+def test_elastic_hill_tangent_rotated_with_history(stretches):
+    from agentfem.constitutive._hill48 import hill_point_trial
+    old = np.eye(3); old[0,1] = .018
+    rot = np.array([[0.,-1.,0.],[1.,0.,0.],[0.,0.,1.]])
+    F = rot @ np.diag(stretches) @ old
+    opts = dict(law=Hill48(np.ones(6)),young=206000.,poisson=.3,strength=lambda p: 1e6)
+    A = hill_point_trial(F,old,.02,tangent=True,**opts)[3]
+    for H in np.eye(9).reshape(9,3,3):
+        diff = (hill_point_trial(F+1e-6*H,old,.02,**opts)[0]-
+                hill_point_trial(F-1e-6*H,old,.02,**opts)[0])/2e-6
+        np.testing.assert_allclose(A@H.ravel(),diff.ravel(),rtol=2e-7,atol=1e-4)
+
+
+def test_hill_roundoff_at_first_yield_after_history():
+    from agentfem.constitutive._hill48 import hill_point_trial
+    F = np.array([[.9985050278545023,-4.1197376648701086e-7,-.02117249499018276],
+                  [0.,1.,-3.0676187397989426e-6],
+                  [.021131287913809957,3.0575137319728723e-6,1.000452162979879]])
+    old = np.array([[.9996311701919388,2.9321946657897656e-8,-8.748918435609744e-20],
+                    [2.9335074654778724e-8,1.0001401578654352,-3.9952355128957753e-16],
+                    [-8.753895211720469e-20,-3.995212816627459e-16,1.000228775963496]])
+    p = .00039299105142916375
+    for stress_unit in (1.,1e6):
+        opts = dict(law=Hill48([1.,1.0402,1.24897,1.07895,1.,1.]),
+                    young=206000.*stress_unit,poisson=.3,
+                    strength=lambda a: stress_unit*(167.+2710.*a))
+        P,fp,new,A = hill_point_trial(F,old,p,tangent=True,**opts)
+        np.testing.assert_array_equal(fp,old)
+        assert new == p and np.isfinite(A).all() and np.isfinite(P).all()
+        loaded = F.copy()
+        loaded[0,0] -= 1e-6
+        assert hill_point_trial(loaded,old,p,**opts)[2] > p
+
+
 def test_hill_restart_identity_includes_direction_and_hardening():
     import json
     from agentfem.constitutive._hill48 import HillPointMaterial

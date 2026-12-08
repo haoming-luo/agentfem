@@ -5,6 +5,7 @@ Pass the frozen full-stroke Standard deck. Units in the solve: N, mm, MPa.
 import argparse
 import hashlib
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 import ufl
@@ -21,7 +22,8 @@ from agentfem.operators._plastic_shell import PlasticShellAssembly
 
 def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         seating_increments=1, holder_increments=1, refine_shoulder=False,
-        released_profile=None, full_stroke=False, checkpoint_dir=None, restart=None):
+        released_profile=None, full_stroke=False, checkpoint_dir=None, restart=None, timings=False,
+        stop_after=None):
     raw = deck.read_bytes()
     if hashlib.sha256(raw).hexdigest() != "ed7d01e3739f8b0269b794c6a96cd02a3ffa5f4c059959c1fa29a683bbec4e64":
         raise ValueError("Expected the frozen full-stroke deck (see contact evidence).")
@@ -41,6 +43,8 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         # over the tools. No measured angle enters either schedule.
         stations = sorted(set(stations) | set(range(0,176,5)))
         punch_stations = np.arange(1,561,dtype=float)/8.
+    if stop_after is not None and (stop_after not in punch_stations or not full_stroke):
+        raise ValueError("Select a full-stroke station for the bounded timing probe.")
     coords = np.array([(x,y,0.) for x in stations for y in (0.,5.)])
     cells = np.array([tri for i in range(0,len(coords)-2,2)
                       for tri in ((i,i+2,i+1),(i+1,i+2,i+3))])
@@ -50,6 +54,26 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
                                                 element("CR","triangle",1,shape=(3,))]))
     q, v = fem.Function(W), ufl.TestFunction(W)
     shell = PlasticShellAssembly(q,law,thickness=.78,layers=5)
+    if timings:
+        point_update, sheet_solve = law.update, shell.solve_increment
+        point_calls = point_seconds = 0
+        def timed_point(*args,**kwargs):
+            nonlocal point_calls,point_seconds
+            start = perf_counter()
+            try:
+                return point_update(*args,**kwargs)
+            finally:
+                point_calls += 1
+                point_seconds += perf_counter()-start
+        def timed_sheet(*args,**kwargs):
+            start,calls,seconds = perf_counter(),point_calls,point_seconds
+            try:
+                return sheet_solve(*args,**kwargs)
+            finally:
+                print("sheet solve",kwargs["time"],"seconds",perf_counter()-start,
+                      "including material seconds",point_seconds-seconds,
+                      "point calls",point_calls-calls,flush=True)
+        law.update, shell.solve_increment = timed_point,timed_sheet
     facets = dm.locate_entities_boundary(domain,1,lambda x: np.isclose(x[0],0.))
     fixed = [W.sub(f).sub(c).collapse()[1] for f,c in ((0,1),(1,0),(1,2))]
     fixed += [fem.locate_dofs_topological(W.sub(f).sub(c),1,facets) for f,c in ((0,0),(1,1))]
@@ -219,12 +243,15 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         # set drastically even when the actual holder travels only microns.
         center = float(h.value)
         bracket = (center-.01,center+.01) if travel > 0 else (.014,.39)
+        start = perf_counter()
         shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=fem.form(-forces[2][2]*dx),
             target=target,bracket=bracket,force_atol=1e-5,time=float(i),dt=1.,options=opts)
+        if timings:
+            print("holder search",travel,"mm seconds",perf_counter()-start,flush=True)
         rows = record(f"punch {travel:g} mm")
         assert abs(rows[2,1]+target) < 1e-5 and abs(sum(rows[:,1])) < 1e-5
         accept_tools()
-        if checkpoint_dir is not None and travel > 0 and (float(travel).is_integer() or travel == 3.375):
+        if checkpoint_dir is not None and travel > 0 and (float(travel).is_integer() or travel in (3.375,stop_after)):
             # Publish shell layers and accepted friction/work together. Keep
             # earlier checkpoints readable if this generation is interrupted.
             from tempfile import mkdtemp
@@ -235,6 +262,8 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
                      friction_loss=friction_loss,flat_ids=np.asarray(sorted(flat_ids),dtype=int),
                      shear=np.array([history.values for history,_ in memories]),time=shell.accepted_time)
             stage.rename(checkpoint_dir/f"stroke-{travel:g}")
+        if travel == stop_after:
+            return  # No release or final profile is implied by a timing probe.
 
     if released_profile is not None:
         # In the source deck only centerline end nodes 1 and 1001 hold
@@ -283,6 +312,8 @@ if __name__ == "__main__":
     parser.add_argument("--refine-shoulder",action="store_true",help="Bisect strip intervals between x=20 and 33 mm for a mesh check.")
     parser.add_argument("--released-profile",type=Path,help="Remove tools after the final station and save the released mid-surface edges (mm).")
     parser.add_argument("--full-stroke",action="store_true",help="Use the 70 mm stroke and a mesh resolving the flange measurement windows.")
+    parser.add_argument("--timings",action="store_true",help="Report nested holder, shell and material wall times.")
+    parser.add_argument("--stop-after",type=float,help="End a full-stroke timing probe at this accepted station without unloading.")
     parser.add_argument("--checkpoint-dir",type=Path,help="New output directory for accepted shell and tool histories.")
     parser.add_argument("--restart",type=Path,help="Resume an accepted stroke checkpoint with the same inputs.")
     args = parser.parse_args()
@@ -290,4 +321,4 @@ if __name__ == "__main__":
         punch_stations=args.punch_stations,seating_increments=args.seating_increments,
         holder_increments=args.holder_increments,refine_shoulder=args.refine_shoulder,
         released_profile=args.released_profile,full_stroke=args.full_stroke,checkpoint_dir=args.checkpoint_dir,
-        restart=args.restart)
+        restart=args.restart,timings=args.timings,stop_after=args.stop_after)
