@@ -91,7 +91,13 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
                           jac=lambda y: _central_matrix(residual,size*y), bounds=([-np.inf]*5+[0.],np.inf),
                           ftol=None, xtol=1e-13, gtol=1e-13, max_nfev=120)
     if not solve.success or np.max(np.abs(size*solve.fun)) > 1e-10:
-        raise RuntimeError("Hill material-point return did not converge.")
+        import json
+        replay = dict(F=F.tolist(), Fp_old=old.tolist(), p_old=float(p_old),
+                      trial_q=float(trial_q), old_strength=float(sy),
+                      status=int(solve.status), nfev=int(solve.nfev),
+                      residual_inf=float(np.max(np.abs(size*solve.fun))))
+        raise RuntimeError("Hill material-point return did not converge. Replay: "
+                           + json.dumps(replay, separators=(",", ":")))
     x = size*solve.x
     P,fp,_,_ = state(x[:5],F)
     result = (P,fp,p_old+x[5])

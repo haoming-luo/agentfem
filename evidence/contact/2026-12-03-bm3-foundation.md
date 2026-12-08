@@ -583,6 +583,23 @@ The full-stroke trial uses `--full-stroke --refine-shoulder
 --slip-stiffness 20 --holder-increments 16 --released-profile profile.csv`,
 0.125 mm punch increments and additional 5 mm material stations.
 
+First full-stroke attempt (commit `d2a225c7`): last accepted stroke
+3.375 mm, vertical punch reaction magnitude 53.896667 N and holder
+force 175 N. On the next 3.500 mm trial a Hill material-point return
+was rejected at section layer index 4 during a force-control probe.
+PETSc error 101 was downstream. Neither a released profile nor a flange
+angle was produced. The old exception recorded neither the trial state
+nor the local residual, so it does not identify the numerical cause.
+
+**Serial restart before release.** On the coarse strip, four holder
+increments and punch stations 0.65, 0.875, 1 and 1.125 mm, save at 1 mm
+with `--checkpoint-dir DIR`. Repeat with `--restart DIR/stroke-1`
+and the same schedule. Continuous and restarted runs gave identical
+1.125 mm tool wrenches and cumulative work in the logs. After removal,
+both width-edge profile CSVs were byte-identical (SHA-256
+`9e8820f7e5975190cd755ee387c09a61c6fc57401e37ff9a80e809ae7fa8a7fb`).
+This tests restarting the frictional strip, not its 70 mm prediction.
+
 **Reversing edge-tool work, private plastic shell.**
 `test_plastic_strip_between_reversing_edge_tools` translates both tools
 through 74 increments. Their signed force times tool travel is integrated

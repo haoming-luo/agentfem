@@ -21,7 +21,7 @@ from agentfem.operators._plastic_shell import PlasticShellAssembly
 
 def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         seating_increments=1, holder_increments=1, refine_shoulder=False,
-        released_profile=None, full_stroke=False):
+        released_profile=None, full_stroke=False, checkpoint_dir=None, restart=None):
     raw = deck.read_bytes()
     if hashlib.sha256(raw).hexdigest() != "ed7d01e3739f8b0269b794c6a96cd02a3ffa5f4c059959c1fa29a683bbec4e64":
         raise ValueError("Expected the frozen full-stroke deck (see contact evidence).")
@@ -180,7 +180,9 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
     q.x.array[W.sub(0).sub(2).collapse()[1]] = -.007/seating_increments
     opts = dict(snes_atol=1e-7,snes_rtol=1e-10,snes_max_it=25,ksp_type="preonly",
                 pc_type="lu",pc_factor_mat_solver_type="mumps")
-    for step in range(1,seating_increments+1):
+    identity = hashlib.sha256(raw+coords.tobytes()+cells.tobytes()+
+        repr((slip_stiffness,seating_increments,holder_increments)).encode()).hexdigest()
+    for step in (range(1,seating_increments+1) if restart is None else ()):
         h.value = .014*step/seating_increments
         shell.solve_increment(work,[bc],time=step/seating_increments,dt=1./seating_increments,options=opts)
         rows = record("displacement seating")
@@ -190,8 +192,27 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         return
     if not np.isfinite(punch_stations).all() or np.any(np.diff((0.,*punch_stations))<=0.):
         raise ValueError("Expected increasing positive punch stations in mm.")
-    ramp = [(0.,target) for target in np.linspace(-rows[2,1],175.,holder_increments+1)[1:]]
-    for i,(travel,target) in enumerate(ramp+[(s,175.) for s in punch_stations],2):
+    if restart is None:
+        ramp = [(0.,target) for target in np.linspace(-rows[2,1],175.,holder_increments+1)[1:]]
+    else:
+        shell.load(restart/"shell.json",path_identity=identity)
+        with np.load(restart/"tools.npz",allow_pickle=False) as saved:
+            if float(saved["time"]) != shell.accepted_time:
+                raise ValueError("Shell and tool checkpoint times differ.")
+            last_load[:],last_down[:],tool_work[:] = saved["last_load"],saved["last_down"],saved["work"]
+            friction_loss = float(saved["friction_loss"])
+            flat_ids.update(saved["flat_ids"].tolist())
+            for (history,_),values in zip(memories,saved["shear"],strict=True):
+                history.assign(values)
+        previous.x.array[:] = q.x.array
+        _,p,h0 = last_down
+        punch.value = previous_p.value = float(p)
+        h.value = previous_h.value = float(h0)
+        if p not in punch_stations or shell.accepted_time != 2+holder_increments+list(punch_stations).index(p):
+            raise ValueError("Checkpoint does not match the requested punch schedule.")
+        punch_stations = [s for s in punch_stations if s > p]
+        ramp = []
+    for i,(travel,target) in enumerate(ramp+[(s,175.) for s in punch_stations],int(shell.accepted_time)+1):
         punch.value = travel
         # After clamping, follow the loaded equilibrium branch. Probing the
         # original near-unloaded position at each stroke changes the contact
@@ -203,6 +224,17 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         rows = record(f"punch {travel:g} mm")
         assert abs(rows[2,1]+target) < 1e-5 and abs(sum(rows[:,1])) < 1e-5
         accept_tools()
+        if checkpoint_dir is not None and travel > 0 and (float(travel).is_integer() or travel == 3.375):
+            # Publish shell layers and accepted friction/work together. Keep
+            # earlier checkpoints readable if this generation is interrupted.
+            from tempfile import mkdtemp
+            checkpoint_dir.mkdir(parents=True,exist_ok=True)
+            stage = Path(mkdtemp(prefix=".pending-",dir=checkpoint_dir))
+            shell.save(stage/"shell.json",path_identity=identity)
+            np.savez(stage/"tools.npz",last_load=last_load,last_down=last_down,work=tool_work,
+                     friction_loss=friction_loss,flat_ids=np.asarray(sorted(flat_ids),dtype=int),
+                     shear=np.array([history.values for history,_ in memories]),time=shell.accepted_time)
+            stage.rename(checkpoint_dir/f"stroke-{travel:g}")
 
     if released_profile is not None:
         # In the source deck only centerline end nodes 1 and 1001 hold
@@ -251,8 +283,11 @@ if __name__ == "__main__":
     parser.add_argument("--refine-shoulder",action="store_true",help="Bisect strip intervals between x=20 and 33 mm for a mesh check.")
     parser.add_argument("--released-profile",type=Path,help="Remove tools after the final station and save the released mid-surface edges (mm).")
     parser.add_argument("--full-stroke",action="store_true",help="Use the 70 mm stroke and a mesh resolving the flange measurement windows.")
+    parser.add_argument("--checkpoint-dir",type=Path,help="New output directory for accepted shell and tool histories.")
+    parser.add_argument("--restart",type=Path,help="Resume an accepted stroke checkpoint with the same inputs.")
     args = parser.parse_args()
     run(args.deck,seat_only=args.seat_only,slip_stiffness=args.slip_stiffness,
         punch_stations=args.punch_stations,seating_increments=args.seating_increments,
         holder_increments=args.holder_increments,refine_shoulder=args.refine_shoulder,
-        released_profile=args.released_profile,full_stroke=args.full_stroke)
+        released_profile=args.released_profile,full_stroke=args.full_stroke,checkpoint_dir=args.checkpoint_dir,
+        restart=args.restart)
