@@ -240,8 +240,9 @@ jobs:
     # restart checks and installed demos. Run 41218586594 passed 5909 serial
     # tests in 49m09s plus MPI and release demos, then hit the 60-minute job
     # limit while preparing the final fresh-agent trial artifact.
-    # Retain every gate and a bounded budget; print slow tests for diagnosis.
-    timeout-minutes: 90
+    # Run 47966138337 passed serial and MPI checks, then exhausted 90 min
+    # in the release demos. Keep those checks and bound the complete job.
+    timeout-minutes: 110
     concurrency:
       group: test-core-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
