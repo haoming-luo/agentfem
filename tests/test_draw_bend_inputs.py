@@ -278,7 +278,8 @@ def test_refined_draw_bend_layer_repeated_equilibrium():
 
 
 @pytest.mark.parametrize("interface", ["linear", "exponential"])
-def test_assembled_holder_follows_moving_supported_blank(interface):
+@pytest.mark.parametrize("local_search", [False, True])
+def test_assembled_holder_follows_moving_supported_blank(interface,local_search):
     from dolfinx import fem
     from mpi4py import MPI
     import ufl
@@ -315,7 +316,7 @@ def test_assembled_holder_follows_moving_supported_blank(interface):
     opts = dict(snes_atol=1e-9,snes_rtol=1e-10,ksp_type="preonly",pc_type="lu",
                 pc_factor_mat_solver_type="mumps")
     control = dict(external_work=work,bcs=[bc],travel=travel,reaction=fem.form(pressure*measure),
-                   target=175.,force_atol=1e-7,dt=1.,options=opts)
+                   target=175.,force_atol=1e-7,dt=1.,options=opts,local_search=local_search)
     for station,b in enumerate((0.,-.01),1):
         base.value = b
         h = shell.solve_force_controlled_increment(**control,bracket=(-.45,.08),time=float(station))

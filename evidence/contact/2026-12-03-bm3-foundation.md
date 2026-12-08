@@ -610,6 +610,45 @@ per call. Not an end-to-end speedup. Use the same 3.375 mm checkpoint
 and `--timings` for structural checks: each holder search includes its
 sheet solves; each sheet solve includes its material updates. Do not add
 these inclusive times.
+
+3.375 → 3.500 mm (same checkpoint, 0.125 mm punch advance, serial):
+the analytic elastic tangent required 8 sheet solves and 1180.87 s,
+versus 1457.73 s with the previous tangent in concurrent runs. The
+accepted holder travel was 0.33208024828 mm in both, holder compression
+175 N, punch reaction magnitude 55.62128833 N. Tool work was 106.69128
+N mm versus 106.57786 N mm stored plus dissipated. No flat-to-arc points
+were reported loaded yet. This is a short-stroke comparison only.
+
+The next bounded probe starts from the accepted 3.500 mm checkpoint and
+stops at 3.625 mm: reuse a section evaluation only for an exactly
+identical serial iterate within one sheet solve, and accept an equilibrated
+tool probe once its assembled reaction satisfies the original force gate.
+There is no cross-increment history cache or relaxation of sheet equilibrium.
+Ten seconds per 0.125 mm would require over 118× the measured throughput;
+it is not an estimate for these changes.
+
+**3.500 → 3.625 mm, same saved starting state.** Both bounded runs used
+the same equations, material, 5 layers, SNES and 1e-5 N force tolerance.
+Endpoint Brent search with the exact-iterate section cache and physical
+force stop: 5 sheet solves, 371.10 s, 224943 material calls. Safeguarded
+local secant probes with displacement/rotation warm starts: 4 sheet
+solves (74.24, 23.72, 23.29, 15.62 s), 137.17 s total, 77254 material
+calls. Restore committed history before every probe; use only the
+previous iterate as a guess. Concurrent serial runs, not isolated
+throughput measurements. Total here is the holder search through force
+acceptance, not startup, checkpoint I/O or unloading.
+
+Bracket vs local: holder compression 174.999999930 vs 175.000001400 N;
+punch reaction magnitude 57.348645382 vs 57.348645492 N. Largest tool
+moment difference below 0.00009 N mm. Local cumulative tool work
+113.685332351 N mm, stored plus dissipated 113.575627590 N mm (0.097%
+discrepancy). Total work differed by less than 2.4e-7 N mm between paths.
+Matched checkpoint cell keys: maximum absolute equivalent-plastic-strain
+differences for layers 0–4 were 4.38e-11, 2.70e-11, 0, 2.32e-11 and
+4.07e-11 (rounded upper bounds); largest plastic-gradient entry difference
+below 3.32e-11. 300 material locations per layer. No loaded flat-to-arc
+point yet. This demonstrates minutes for this increment, not later deep
+draw or a 10-second increment.
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.

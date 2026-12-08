@@ -245,7 +245,8 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         bracket = (center-.01,center+.01) if travel > 0 else (.014,.39)
         start = perf_counter()
         shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=fem.form(-forces[2][2]*dx),
-            target=target,bracket=bracket,force_atol=1e-5,time=float(i),dt=1.,options=opts)
+            target=target,bracket=bracket,force_atol=1e-5,time=float(i),dt=1.,options=opts,
+            local_search=travel > 0)
         if timings:
             print("holder search",travel,"mm seconds",perf_counter()-start,flush=True)
         rows = record(f"punch {travel:g} mm")

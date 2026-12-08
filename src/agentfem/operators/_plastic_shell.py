@@ -216,10 +216,22 @@ class PlasticShellAssembly:
         problem = fp.NonlinearProblem(residual_form, state, bcs=bcs,
             J=jacobian_form, petsc_options_prefix="afm_private_plastic_shell_",
             petsc_options=options)
+        previous_iterate = None
+        def refresh_section():
+            nonlocal previous_iterate
+            # Only within this solve: committed history, time, and loads are fixed.
+            # Parallel ranks must all enter the collective section update.
+            values = state.x.array
+            serial = self.section.domain.comm.size == 1
+            if serial and previous_iterate is not None and np.array_equal(values, previous_iterate):
+                return
+            self.refresh(time=time, dt=dt)
+            if serial:
+                previous_iterate = values.copy()
         def refresh(x):
             x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
             fp.assign(x, state)
-            self.refresh(time=time, dt=dt)
+            refresh_section()
         def residual(snes, x, b):
             refresh(x)
             fp.assemble_residual(snes, x, b, state, problem.F, problem.J, bcs)
@@ -235,7 +247,7 @@ class PlasticShellAssembly:
                 raise RuntimeError(f"Plastic shell increment rejected (SNES reason {reason}, "
                     f"time={time:g}, iterations={problem.solver.getIterationNumber()}, "
                     f"residual={problem.solver.getFunctionNorm():.6g}).")
-            self.refresh(time=time, dt=dt)
+            refresh_section()
             self._accept_current(time)
         except Exception:
             # The caller may have supplied a predictor as the starting iterate.
@@ -250,7 +262,8 @@ class PlasticShellAssembly:
             problem.solver.setJacobian(None)
 
     def solve_force_controlled_increment(self, external_work, bcs, *, travel, reaction,
-                                         target, bracket, force_atol, time, dt, options):
+                                         target, bracket, force_atol, time, dt, options,
+                                         local_search=False):
         """One translating tool; reaction is a local scalar form (compression positive).
 
         The caller brackets one monotone branch. Every probe starts from
@@ -267,26 +280,54 @@ class PlasticShellAssembly:
         layers = self.section.snapshot()
         t0 = self.accepted_time
         last = None
+        guess = None
         def reset():
             self.state.x.array[:] = self._accepted_state.x.array[:] = old
             self.state.x.scatter_forward()
             self.section.restore(layers)
             self.accepted_time = t0
             travel.value = start
+        class ForceReached(Exception):
+            """The current equilibrated trial already satisfies the force contract."""
         def probe(position):
-            nonlocal last
+            nonlocal last, guess
             reset()
             travel.value = position
-            self.solve_increment(external_work,bcs,time=time,dt=dt,options=options)
+            if local_search and guess is not None:
+                self.state.x.array[:] = guess
+            try:
+                self.solve_increment(external_work,bcs,time=time,dt=dt,options=options)
+            except (RuntimeError, ValueError):
+                if not local_search or guess is None:
+                    raise
+                reset()
+                travel.value = position
+                self.solve_increment(external_work,bcs,time=time,dt=dt,options=options)
+            if local_search:
+                guess = self.state.x.array.copy()  # iterate only; never copy trial layer history
             force = self.section.domain.comm.allreduce(fem.assemble_scalar(reaction),op=MPI.SUM)
             last = position, force-target
+            if abs(last[1]) <= force_atol:
+                raise ForceReached
             return last[1]
         try:
+            if local_search and lo < start < hi:
+                a, b = start, start + .05*(hi-start)
+                fa, fb = probe(a), probe(b)
+                for _ in range(3):
+                    if fb == fa:
+                        break
+                    c = b - fb*(b-a)/(fb-fa)
+                    if not lo < c < hi or c in (a,b):
+                        break
+                    a, fa, b, fb = b, fb, c, probe(c)
             root = brentq(probe,lo,hi)
             mismatch = last[1] if last[0] == root else probe(root)
             if abs(mismatch) > force_atol:
                 raise RuntimeError("Tool reaction did not reach the requested force tolerance.")
             return root
+        except ForceReached:
+            return last[0]
         except Exception:
             reset()
             raise
