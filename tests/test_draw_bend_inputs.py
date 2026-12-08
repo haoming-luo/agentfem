@@ -179,7 +179,7 @@ def test_hill_roundoff_at_first_yield_after_history():
     for stress_unit in (1.,1e6):
         opts = dict(law=Hill48([1.,1.0402,1.24897,1.07895,1.,1.]),
                     young=206000.*stress_unit,poisson=.3,
-                    strength=lambda a: stress_unit*(167.+2710.*a))
+                    strength=lambda a, unit=stress_unit: unit*(167.+2710.*a))
         P,fp,new,A = hill_point_trial(F,old,p,tangent=True,**opts)
         np.testing.assert_array_equal(fp,old)
         assert new == p and np.isfinite(A).all() and np.isfinite(P).all()
