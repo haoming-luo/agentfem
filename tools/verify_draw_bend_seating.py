@@ -55,15 +55,15 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
     q, v = fem.Function(W), ufl.TestFunction(W)
     shell = PlasticShellAssembly(q,law,thickness=.78,layers=5)
     if timings:
-        point_update, sheet_solve = law.update, shell.solve_increment
+        batch_update, sheet_solve = law.update_batch, shell.solve_increment
         point_calls = point_seconds = 0
-        def timed_point(*args,**kwargs):
+        def timed_batch(request):
             nonlocal point_calls,point_seconds
             start = perf_counter()
             try:
-                return point_update(*args,**kwargs)
+                return batch_update(request)
             finally:
-                point_calls += 1
+                point_calls += request.point_count
                 point_seconds += perf_counter()-start
         def timed_sheet(*args,**kwargs):
             start,calls,seconds = perf_counter(),point_calls,point_seconds
@@ -73,7 +73,7 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
                 print("sheet solve",kwargs["time"],"seconds",perf_counter()-start,
                       "including material seconds",point_seconds-seconds,
                       "point calls",point_calls-calls,flush=True)
-        law.update, shell.solve_increment = timed_point,timed_sheet
+        law.update_batch, shell.solve_increment = timed_batch,timed_sheet
     facets = dm.locate_entities_boundary(domain,1,lambda x: np.isclose(x[0],0.))
     fixed = [W.sub(f).sub(c).collapse()[1] for f,c in ((0,1),(1,0),(1,2))]
     fixed += [fem.locate_dofs_topological(W.sub(f).sub(c),1,facets) for f,c in ((0,0),(1,1))]

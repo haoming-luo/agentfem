@@ -244,3 +244,59 @@ class HillPointMaterial:
         sigma = P @ F.T/np.linalg.det(F)
         return MaterialPointOutput((sigma+sigma.T)/2,A,np.r_[fp.ravel(),p],
             tangent_convention=self.tangent_convention,state_schema=self.state_schema)
+
+    def update_batch(self, request):
+        """Ordered independent elastic and plastic lanes, with a bounded scalar fallback."""
+        from ._hill48_points import plastic_points
+        from .user_material import MaterialPointOutput
+        points = request.points
+        F = np.stack([p.deformation_gradient_new for p in points])
+        history = np.stack([p.state_old for p in points])
+        fp = history[:,:9].reshape(-1,3,3)
+        if (np.any(np.linalg.det(F)<=0) or np.any(np.abs(np.linalg.det(fp)-1)>1e-8)
+                or np.any(history[:,9]<0) or not np.isfinite([self.young,self.poisson]).all()
+                or not (self.young>0 and -1<self.poisson<.5)):
+            return tuple(self.update(p) for p in points)
+        mu,bulk = self.young/(2*(1+self.poisson)),self.young/(3*(1-2*self.poisson))
+        U,s,Vt = np.linalg.svd(F@np.linalg.inv(fp))
+        logs = np.log(s)
+        principal = 2*mu*(logs-logs.mean(axis=1,keepdims=True))+bulk*logs.sum(axis=1,keepdims=True)
+        M = (Vt.swapaxes(1,2)*principal[:,None,:])@Vt
+        d = M.diagonal(axis1=1,axis2=2)-M[:,2,2,None]
+        t = (.5*(M+M.swapaxes(1,2)))[:,[0,0,1],[1,2,2]]
+        q = np.sqrt(np.maximum(0.,(d*(d@self.law.normal.T)).sum(axis=1)+(t*t*self.law.shear).sum(axis=1)))
+        sy = np.interp(history[:,9],self._ep,self._sy)
+        # Conservatively send points within roundoff of the switch to the
+        # scalar classifier, not to a different yield tolerance.
+        elastic = q < sy-np.maximum(sy*1e-12,16*np.finfo(float).eps*self.young)
+        out = [None]*len(points)
+        yielded = np.flatnonzero(q > sy+2*np.maximum(sy*1e-12,16*np.finfo(float).eps*self.young))
+        if len(yielded):
+            for j,v in plastic_points(F[yielded],fp[yielded],history[yielded,9],self).items():
+                out[yielded[j]] = v
+        for i in (i for i in np.flatnonzero(~elastic) if out[i] is None):
+            out[i] = self.update(points[i])
+        ids = np.flatnonzero(elastic)
+        if len(ids):
+            u = U[ids]
+            b = s[ids]**2
+            invt = np.linalg.inv(F[ids]).swapaxes(1,2)
+            tau = (u*principal[ids,None,:])@u.swapaxes(1,2)
+            P = tau@invt
+            sigma = tau/np.linalg.det(F[ids])[:,None,None]
+            gap = b[:,:,None]-b[:,None,:]
+            kernel = 2/(b[:,:,None]+b[:,None,:])
+            lb = np.log(b)
+            np.divide(lb[:,:,None]-lb[:,None,:],gap,out=kernel,
+                      where=np.abs(gap)>1e-6*np.maximum(b[:,:,None],b[:,None,:]))
+            basis = np.eye(9).reshape(9,3,3)
+            H = basis@invt.swapaxes(1,2)[:,None]
+            ut,u = u.swapaxes(1,2)[:,None],u[:,None]
+            half = (ut@H@u)*b[:,None,None,:]
+            dtau = mu*(u@(kernel[:,None]*(half+half.swapaxes(2,3)))@ut)
+            dtau += (bulk-2*mu/3)*np.trace(H,axis1=2,axis2=3)[:,:,None,None]*np.eye(3)
+            A = ((dtau-P[:,None]@basis.swapaxes(1,2))@invt[:,None]).reshape(-1,9,9).swapaxes(1,2)
+            for j,i in enumerate(ids):
+                out[i] = MaterialPointOutput((sigma[j]+sigma[j].T)/2,A[j],history[i],
+                    tangent_convention=self.tangent_convention,state_schema=self.state_schema)
+        return tuple(out)

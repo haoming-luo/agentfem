@@ -12,7 +12,8 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from .user_material import MaterialTangentConvention, validated_material_update
+from .user_material import (MaterialTangentConvention, MaterialPointBatchInput,
+                            validated_material_batch_update, validated_material_update)
 from .plane_stress import _norm
 
 _TANGENT = np.array([0, 1, 3, 4, 6, 7])
@@ -38,7 +39,7 @@ class SurfaceSectionResponse:
 
 
 def integrate_surface_section(material, requests, *, thickness, offset=0., relative_tolerance=1e-11,
-                              reference_maps=None):
+                              reference_maps=None, _reduced=None):
     """Integrate 3D finite-strain layer requests into reference N and M.
 
     Requests follow ascending Gauss points. Their prescribed two tangent
@@ -75,7 +76,8 @@ def integrate_surface_section(material, requests, *, thickness, offset=0., relat
     resultant, tangent, responses = np.zeros(12), np.zeros((12, 12)), []
     for j, (point, position, weight) in enumerate(zip(requests, z, weights)):
         try:
-            response = reduce_surface_material(material, point, relative_tolerance=relative_tolerance)
+            response = (_reduced[j] if _reduced is not None else
+                        reduce_surface_material(material, point, relative_tolerance=relative_tolerance))
         except RuntimeError as exc:
             raise RuntimeError(f"Section layer {j}: {exc}") from exc
         B = np.column_stack((np.eye(6), position*np.eye(6)))
@@ -90,6 +92,37 @@ def integrate_surface_section(material, requests, *, thickness, offset=0., relat
 
 def reduce_surface_material(material, point, *, relative_tolerance=1e-11,
                             maximum_iterations=30):
+    """Solve for zero transverse traction and condense the fixed-old-state tangent."""
+    lane = _surface_iterations(material,point,relative_tolerance,maximum_iterations)
+    request = next(lane)
+    while True:
+        value = validated_material_update(material,request)
+        try:
+            request = lane.send(value)
+        except StopIteration as done:
+            return done.value
+
+
+def _reduce_batch(material, points, tolerance):
+    # Each point runs the very same Newton and backtracking rules as scalar.
+    # Gather only requests still active; preserve the original layer order.
+    lanes = [_surface_iterations(material,p,tolerance,30) for p in points]
+    active = [(i,next(lane)) for i,lane in enumerate(lanes)]
+    out = [None]*len(points)
+    while active:
+        batch = MaterialPointBatchInput(tuple(request for _,request in active))
+        values = validated_material_batch_update(material,batch).responses
+        pending = []
+        for (i,_),v in zip(active,values,strict=True):
+            try:
+                pending.append((i,lanes[i].send(v)))
+            except StopIteration as done:
+                out[i] = done.value
+        active = pending
+    return out
+
+
+def _surface_iterations(material, point, relative_tolerance, maximum_iterations):
     """Return a fixed-old-state 6x6 derivative for the two tangent columns.
 
     Finite rotation is retained in the full 3D update. Reference axes must
@@ -106,14 +139,14 @@ def reduce_surface_material(material, point, *, relative_tolerance=1e-11,
     def evaluate(F):
         # replace invokes MaterialPointInput validation and copies every old
         # array, so trial mutations cannot leak to the accepted request.
-        response = validated_material_update(material, replace(point, deformation_gradient_new=F))
+        response = yield replace(point, deformation_gradient_new=F)
         P = np.linalg.det(F)*response.cauchy_stress@np.linalg.inv(F).T
         if not np.isfinite(P).all():
             raise ValueError("Surface nominal stress must be finite.")
         return response, P
 
     F = point.deformation_gradient_new.copy()
-    response, P = evaluate(F)
+    response, P = yield from evaluate(F)
     scale = max(_norm(response.consistent_tangent), _norm(P), np.finfo(float).tiny)
     tolerance = relative_tolerance*scale
     if not np.isfinite(tolerance) or tolerance <= 0:
@@ -137,7 +170,7 @@ def reduce_surface_material(material, point, *, relative_tolerance=1e-11,
             candidate[:, 2] += .5**backtrack*correction
             if np.linalg.det(candidate) <= 0:
                 continue
-            trial, nominal = evaluate(candidate)
+            trial, nominal = yield from evaluate(candidate)
             if _norm(nominal[:, 2]) < norm:
                 F, response, P = candidate, trial, nominal
                 break

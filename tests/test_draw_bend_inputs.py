@@ -224,6 +224,33 @@ def test_hill_batched_tangent_matches_scalar_anisotropic_update():
         fp,p = candidate[1:3]
 
 
+def test_hill_mixed_point_batch_matches_independent_histories():
+    from agentfem.constitutive._hill48 import HillPointMaterial
+    from agentfem.constitutive.user_material import (MaterialPointBatchInput,MaterialPointInput,
+        validated_material_batch_update,validated_material_update)
+    law = HillPointMaterial(young=206000.,poisson=.3,ratios=[1.,1.0402,1.24897,1.07895,1.,1.],
+        plastic_strain=[0.,.01,.02],yield_stress=[167.,194.1,219.13])
+    rot = np.array([[0.,-1.,0.],[1.,0.,0.],[0.,0.,1.]])
+    points = []
+    for shear,angle in ((.0001,False),(.014,True),(0.,True),(-.01,False),(.0004,True)):
+        old = law.state_schema.initial_state()
+        old[1] = .009
+        old[9] = .02
+        ref = old[:9].reshape(3,3)
+        F = ref.copy()
+        F[1,0] += shear
+        points.append(MaterialPointInput(ref,rot@F if angle else F,1.,.1,np.empty(0),old,
+                                         state_schema=law.state_schema))
+    original = [p.state_old.copy() for p in points]
+    result = validated_material_batch_update(law,MaterialPointBatchInput(tuple(points)))
+    for i,(p,r) in enumerate(zip(points,result.responses,strict=True)):
+        other = validated_material_update(law,p)
+        np.testing.assert_allclose(r.cauchy_stress,other.cauchy_stress,rtol=1e-10,atol=1e-8)
+        np.testing.assert_allclose(r.consistent_tangent,other.consistent_tangent,rtol=1e-9,atol=1e-6)
+        np.testing.assert_array_equal(r.state_new,other.state_new)
+        np.testing.assert_array_equal(p.state_old,original[i])
+
+
 def test_hill_restart_identity_includes_direction_and_hardening():
     import json
     from agentfem.constitutive._hill48 import HillPointMaterial

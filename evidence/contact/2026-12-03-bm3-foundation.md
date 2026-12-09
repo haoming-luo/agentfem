@@ -720,6 +720,35 @@ total tool work 1600.054597346 N mm, vs 174.999999495 N, 162.414241507 N
 and 1600.054597510 N mm. Timings overlap other processes and one
 station does not establish a general speedup. The resumed main run
 accepted 17.125 and 17.250 mm.
+
+**Ordered material-point batching, same 16 mm restart.** No changes to the
+mesh, schedule, force gate or time integration. The surface reduction
+sends outstanding requests from independent points to the existing
+finite-strain batch provider; Newton, backtracking and condensation
+remain per point. Providers without the batch operation stay scalar.
+Hill48 batches elastic trials and independent plastic corrections; lanes
+near the yield switch or without a converged fast correction retain the
+existing bounded point solver. No point borrows another point's history.
+
+| Accepted holder search (s) | Scalar | Batch elastic only | Batch elastic and plastic |
+|---|---:|---:|---:|
+| 16.000 to 16.125 mm, cold predictor | 235.49 | 225.86 | 200.64 |
+| 16.125 to 16.250 mm, predictor available | 77.47 | 75.26 | 71.76 |
+
+Exploratory timings on the same host with overlapping jobs; no full-run
+speedup claim. At 16.25 mm scalar vs full batch: holder compression
+174.999998705669 vs 174.999998705670 N, punch magnitude
+162.414241216273 vs 162.414241216279 N, total tool work
+1600.054597345954 vs 1600.054597345956 N mm. Batched stored plus
+dissipated energy 1600.581737249665 N mm. Matched 100 cell keys, three
+points/cell on each of five layers: maximum absolute equivalent-plastic-
+strain differences by layer below 6.35e-14, 4.20e-14, 1.20e-14,
+3.38e-14 and 5.60e-14; maximum plastic-gradient entry difference
+4.80e-14. A separate logarithmic J2 loading/reversal regression compares
+each section coefficient with the scalar route; collective late failure
+tests confirm that no partial trial state survives. Neither result is a
+speed claim for other materials. The ongoing full-stroke job still uses
+the pre-batch build.
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.

@@ -5,7 +5,7 @@
 
 import numpy as np
 
-from ._surface_material import integrate_surface_section
+from ._surface_material import integrate_surface_section, _reduce_batch
 from .quadrature import (
     MaterialQuadratureState, QuadratureField, QuadratureTransaction,
     save_portable_quadrature_state, load_portable_quadrature_state,
@@ -83,14 +83,19 @@ class SurfaceSectionQuadrature:
                 raise ValueError("Section gradients must match visible points and thickness layers.")
             if reference_maps is not None and np.shape(reference_maps) != (count, layer_count, 2, 2):
                 raise ValueError("Section reference maps must match visible points and layers.")
-            for p in range(count):
-                requests = [MaterialPointInput(old_F[p, i], gradients[p, i], time, dt,
-                    np.asarray(parameters), old_states[i][p], state_schema=self.material.state_schema)
-                    for i in range(layer_count)]
-                responses.append(integrate_surface_section(self.material, requests,
-                    thickness=self.thickness, offset=self.offset,
-                    relative_tolerance=relative_tolerance,
-                    reference_maps=None if reference_maps is None else reference_maps[p]))
+            use_batch = callable(getattr(self.material,"update_batch",None))
+            chunk = max(1,128//layer_count) if use_batch else 1
+            for start in range(0,count,chunk):
+                requests = [MaterialPointInput(old_F[p,i],gradients[p,i],time,dt,
+                    np.asarray(parameters),old_states[i][p],state_schema=self.material.state_schema)
+                    for p in range(start,min(start+chunk,count)) for i in range(layer_count)]
+                reduced = _reduce_batch(self.material,requests,relative_tolerance) if use_batch else None
+                for k in range(0,len(requests),layer_count):
+                    p = start+k//layer_count
+                    responses.append(integrate_surface_section(self.material,requests[k:k+layer_count],
+                        thickness=self.thickness,offset=self.offset,relative_tolerance=relative_tolerance,
+                        _reduced=None if reduced is None else reduced[k:k+layer_count],
+                        reference_maps=None if reference_maps is None else reference_maps[p]))
         except Exception as exc:
             problem = f"{type(exc).__name__}: {exc}"
         failures = self.domain.comm.allgather(problem)
