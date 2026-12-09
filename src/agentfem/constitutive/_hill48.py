@@ -53,7 +53,8 @@ def _elastic_tangent(F, old, P, mu, bulk):
     return (dtau @ inv.T - P @ np.eye(9).reshape(9,3,3).transpose(0,2,1) @ inv.T).reshape(9,9).T
 
 
-def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent=False):
+def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent=False,
+                     _batch_jacobian=False):
     """Private multiplicative, zero-plastic-spin backward exponential reference.
 
     Fp maps reference material axes to the intermediate frame. Evaluate the
@@ -140,7 +141,9 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
         x,r = candidate,updated
     if not converged:
         solve = least_squares(lambda y: residual(size*y)/size, np.r_[np.zeros(5),1.],
-                          jac=lambda y: _central_matrix(residual,size*y), bounds=([-np.inf]*5+[0.],np.inf),
+                          jac=lambda y: (_hill_partials(size*y,F,old,p_old,law,mu,bulk,young,strength,with_stress=False)
+                                         if _batch_jacobian and type(law) is Hill48 else _central_matrix(residual,size*y)),
+                          bounds=([-np.inf]*5+[0.],np.inf),
                           ftol=None, xtol=1e-13, gtol=1e-13, max_nfev=120)
         x = size*solve.x
     if not converged and (not solve.success or np.max(np.abs(size*solve.fun)) > 1e-10):
@@ -160,42 +163,56 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
     # Each perturbation gives both local equations and nominal stress.
     # Use the same physical perturbations as the separate differences.
     if type(law) is Hill48:
-        # Same centered differences, evaluated together. Only 13 distinct
-        # plastic maps are needed for the 30 signed perturbations.
-        dx = 1e-7*np.maximum(1.,abs(x))
-        df = 1e-7*np.maximum(1.,abs(F.ravel()))
-        xx = np.vstack((x+np.diag(dx),x-np.diag(dx),x))
-        D = np.zeros((13,3,3))
-        D[:,0,0],D[:,1,1] = xx[:,0],xx[:,1]
-        D[:,2,2] = -xx[:,0]-xx[:,1]
-        D[:,0,1] = D[:,1,0] = xx[:,2]
-        D[:,0,2] = D[:,2,0] = xx[:,3]
-        D[:,1,2] = D[:,2,1] = xx[:,4]
-        lam,V = np.linalg.eigh(D)
-        invfp = np.linalg.inv(((V*np.exp(lam)[:,None,:])@V.swapaxes(1,2))@old)
-        indices = np.r_[np.arange(12),np.full(18,12)]
-        ff = np.concatenate((np.broadcast_to(F,(12,3,3)),
-            (F.ravel()+np.diag(df)).reshape(9,3,3),(F.ravel()-np.diag(df)).reshape(9,3,3)))
-        U,s,Vt = np.linalg.svd(ff@invfp[indices])
-        logs = np.log(s)
-        stress = 2*mu*(logs-logs.mean(axis=1,keepdims=True))+bulk*logs.sum(axis=1,keepdims=True)
-        M = (Vt.swapaxes(1,2)*stress[:,None,:])@Vt
-        d = M.diagonal(axis1=1,axis2=2)-M[:,2,2,None]
-        t = .5*(M+M.swapaxes(1,2))[:,[0,0,1],[1,2,2]]
-        normal = d@law.normal.T
-        equiv = np.sqrt(np.maximum(0.,(d*normal).sum(axis=1)+(t*t*law.shear).sum(axis=1)))
-        deriv = np.column_stack((normal[:,:2],.5*t*law.shear))
-        deriv = np.divide(deriv,equiv[:,None],out=np.zeros_like(deriv),where=equiv[:,None]!=0)
-        strengths = np.array([strength(p_old+p) for p in xx[:,5]])
-        rr = np.column_stack((xx[indices,:5]-xx[indices,5,None]*deriv,(equiv-strengths[indices])/young))
-        nominal = (U*stress[:,None,:])@U.swapaxes(1,2)@np.linalg.inv(ff).swapaxes(1,2)
-        out = np.column_stack((rr,nominal.reshape(-1,9)))
-        Rx,Px = np.split(((out[:6]-out[6:12])/(2*dx[:,None])).T,[6])
-        RF,PF = np.split(((out[12:21]-out[21:])/(2*df[:,None])).T,[6])
+        # Same centered differences, evaluated together.
+        dX,dF = _hill_partials(x,F,old,p_old,law,mu,bulk,young,strength,with_stress=True)
+        Rx,Px = np.split(dX,[6])
+        RF,PF = np.split(dF,[6])
     else:
         Rx,Px = np.split(_central_matrix(lambda y: residual(y,with_stress=True),x),[6])
         RF,PF = np.split(_central_matrix(lambda f: residual(x,f.reshape(3,3),with_stress=True),F.ravel()),[6])
     return (*result, PF - Px @ np.linalg.solve(Rx,RF))
+
+
+def _hill_partials(x,F,old,p_old,law,mu,bulk,young,strength,*,with_stress):
+    """Same centered differences for the bounded return and the algorithmic tangent."""
+    dx = 1e-7*np.maximum(1.,abs(x))
+    xx = np.vstack((x+np.diag(dx),x-np.diag(dx),x))
+    # The multiplier and the nine F components do not change Fp.
+    unique = [0,1,2,3,4,6,7,8,9,10,12]
+    xx_map = xx[unique]
+    D = np.zeros((11,3,3))
+    D[:,0,0],D[:,1,1] = xx_map[:,0],xx_map[:,1]
+    D[:,2,2] = -xx_map[:,0]-xx_map[:,1]
+    D[:,0,1] = D[:,1,0] = xx_map[:,2]
+    D[:,0,2] = D[:,2,0] = xx_map[:,3]
+    D[:,1,2] = D[:,2,1] = xx_map[:,4]
+    lam,V = np.linalg.eigh(D)
+    invfp = np.linalg.inv(((V*np.exp(lam)[:,None,:])@V.swapaxes(1,2))@old)
+    indices = np.r_[np.arange(12),np.full(18,12)] if with_stress else np.arange(12)
+    map_id = np.array([0,1,2,3,4,10,5,6,7,8,9,10,10])
+    ff = F[None]
+    if with_stress:
+        df = 1e-7*np.maximum(1.,abs(F.ravel()))
+        ff = np.concatenate((np.broadcast_to(F,(12,3,3)),
+            (F.ravel()+np.diag(df)).reshape(9,3,3),(F.ravel()-np.diag(df)).reshape(9,3,3)))
+    U,s,Vt = np.linalg.svd(ff@invfp[map_id[indices]])
+    logs = np.log(s)
+    stress = 2*mu*(logs-logs.mean(axis=1,keepdims=True))+bulk*logs.sum(axis=1,keepdims=True)
+    M = (Vt.swapaxes(1,2)*stress[:,None,:])@Vt
+    d = M.diagonal(axis1=1,axis2=2)-M[:,2,2,None]
+    t = .5*(M+M.swapaxes(1,2))[:,[0,0,1],[1,2,2]]
+    normal = d@law.normal.T
+    equiv = np.sqrt(np.maximum(0.,(d*normal).sum(axis=1)+(t*t*law.shear).sum(axis=1)))
+    deriv = np.column_stack((normal[:,:2],.5*t*law.shear))
+    deriv = np.divide(deriv,equiv[:,None],out=np.zeros_like(deriv),where=equiv[:,None]!=0)
+    strengths = np.full(13,float(strength(p_old+x[5])))
+    strengths[5],strengths[11] = strength(p_old+xx[5,5]),strength(p_old+xx[11,5])
+    rr = np.column_stack((xx[indices,:5]-xx[indices,5,None]*deriv,(equiv-strengths[indices])/young))
+    if not with_stress:
+        return ((rr[:6]-rr[6:12])/(2*dx[:,None])).T
+    nominal = (U*stress[:,None,:])@U.swapaxes(1,2)@np.linalg.inv(ff).swapaxes(1,2)
+    out = np.column_stack((rr,nominal.reshape(-1,9)))
+    return ((out[:6]-out[6:12])/(2*dx[:,None])).T, ((out[12:21]-out[21:])/(2*df[:,None])).T
 
 
 def _central_matrix(evaluate, at):
@@ -240,7 +257,7 @@ class HillPointMaterial:
         F,old = point.deformation_gradient_new,point.state_old
         P,fp,p,A = hill_point_trial(F,old[:9].reshape(3,3),old[9],law=self.law,
             young=self.young,poisson=self.poisson,strength=lambda x: np.interp(x,self._ep,self._sy),
-            tangent=True)
+            tangent=True,_batch_jacobian=True)
         sigma = P @ F.T/np.linalg.det(F)
         return MaterialPointOutput((sigma+sigma.T)/2,A,np.r_[fp.ravel(),p],
             tangent_convention=self.tangent_convention,state_schema=self.state_schema)

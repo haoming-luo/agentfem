@@ -267,6 +267,29 @@ def test_hill_mixed_point_batch_matches_independent_histories():
         np.testing.assert_array_equal(p.state_old,original[i])
 
 
+def test_bounded_hill_jacobian_matches_independent_scalar_residual_at_table_knot():
+    from agentfem.constitutive._hill48 import _central_matrix, _hill_partials
+    young,nu = 206000.,.3
+    mu,bulk = young/(2*(1+nu)),young/(3*(1-2*nu))
+    law = Hill48([1.,1.04,1.25,1.08,1.,1.])
+    def strength(p):
+        return np.interp(p,[0.,.01,.1],[167.,190.,240.])
+    F = np.array([[1.008,.01,0.],[.002,.995,.003],[0.,0.,1.]])
+    old = np.eye(3); old[1,2] = -.004
+    p = .009
+    x = np.array([.001,-.0003,.0005,0.,-.0002,.001])
+    def residual(v):
+        a,b,c,d,e,m = v
+        lam,V = np.linalg.eigh([[a,c,d],[c,b,e],[d,e,-a-b]])
+        _,s,Vt = np.linalg.svd(F@np.linalg.inv(((V*np.exp(lam))@V.T)@old))
+        h = np.log(s)
+        M = (Vt.T*(2*mu*(h-h.mean())+bulk*h.sum()))@Vt
+        q,n = law.response((M+M.T)/2)
+        return np.r_[v[:5]-m*n[[0,1,0,0,1],[0,1,1,2,2]],(q-strength(p+m))/young]
+    J = _hill_partials(x,F,old,p,law,mu,bulk,young,strength,with_stress=False)
+    np.testing.assert_allclose(J,_central_matrix(residual,x),rtol=2e-7,atol=1e-8)
+
+
 def test_hill_restart_identity_includes_direction_and_hardening():
     import json
     from agentfem.constitutive._hill48 import HillPointMaterial

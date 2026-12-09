@@ -36,9 +36,7 @@ def _evaluate(x,F,old,p,material):
     return r,fp,P
 
 
-def plastic_points(F,old,p,material):
-    """Return only converged lane indices; others use the original bounded solver."""
-    from .user_material import MaterialPointOutput
+def _plastic_return(F,old,p,material):
     x = np.zeros((len(p),6))
     _,q,n,_ = _state(x,F,old,material)
     sy = np.interp(p,material._ep,material._sy)
@@ -73,11 +71,11 @@ def plastic_points(F,old,p,material):
         diff = new-r[ids]-(J[ids]@step[:,:,None])[...,0]
         J[ids] += diff[:,:,None]*step[:,None,:]/(step*step).sum(axis=1)[:,None,None]
         r[ids] = new
-    if not done:
-        return {}
-    ids = np.asarray(done)
-    x,F,old,p = x[ids],F[ids],old[ids],p[ids]
-    _,fp,P = _evaluate(x,F,old,p,material)
+    ids = np.asarray(done,dtype=int)
+    return ids,x[ids]
+
+
+def _plastic_tangent(x,F,old,p,material):
     dx,df = 1e-7*np.maximum(1.,abs(x)),1e-7*np.maximum(1.,abs(F.reshape(-1,9)))
     xx = np.repeat(x[:,None,:],30,axis=1)
     ff = np.repeat(F[:,None,:,:],30,axis=1).reshape(-1,30,9)
@@ -89,7 +87,18 @@ def plastic_points(F,old,p,material):
     out = np.column_stack((rr,pp.reshape(-1,9))).reshape(-1,30,15)
     jx = ((out[:,:6]-out[:,6:12])/(2*dx[:,:,None])).swapaxes(1,2)
     jf = ((out[:,12:21]-out[:,21:])/(2*df[:,:,None])).swapaxes(1,2)
-    tangent = jf[:,6:]-jx[:,6:]@np.linalg.solve(jx[:,:6],jf[:,:6])
+    return jf[:,6:]-jx[:,6:]@np.linalg.solve(jx[:,:6],jf[:,:6])
+
+
+def plastic_points(F,old,p,material):
+    """Return only converged lane indices; others use the original bounded solver."""
+    from .user_material import MaterialPointOutput
+    ids,x = _plastic_return(F,old,p,material)
+    if not len(ids):
+        return {}
+    F,old,p = F[ids],old[ids],p[ids]
+    _,fp,P = _evaluate(x,F,old,p,material)
+    tangent = _plastic_tangent(x,F,old,p,material)
     sigma = P@F.swapaxes(1,2)/np.linalg.det(F)[:,None,None]
     return {i:MaterialPointOutput((sigma[j]+sigma[j].T)/2,tangent[j],
         np.r_[fp[j].ravel(),p[j]+x[j,5]],tangent_convention=material.tangent_convention,

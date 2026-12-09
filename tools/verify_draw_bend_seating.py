@@ -256,7 +256,7 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         start = perf_counter()
         if coupled_holder and (prior_motion is not None or audit_steps and advance>0):
             from agentfem.operators._coupled_shell_tool import coupled_tool_increment
-            from contextlib import nullcontext
+            from contextlib import ExitStack
             times = {} if timings else None
             if timings:
                 from unittest.mock import patch
@@ -272,7 +272,23 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
                         jit_seconds += perf_counter()-t
                 compile_timer = patch.object(jit,"_compile_objects",measured_compile)
                 points0,seconds0 = point_calls,point_seconds
-            with compile_timer if timings else nullcontext():
+            with ExitStack() as probes:
+                if timings:
+                    probes.enter_context(compile_timer)
+                    from agentfem.constitutive import _hill48_points as kernels
+                    from scipy import optimize
+                    from agentfem.constitutive import _hill48
+                    for obj,name in ((kernels,"_plastic_return"),(kernels,"_plastic_tangent"),
+                                     (law,"update"),(optimize,"least_squares"),(_hill48,"_hill_partials")):
+                        times[name] = 0.
+                        def measured(*args,_fn=getattr(obj,name),_key=name,_times=times,**kwargs):
+                            t = perf_counter()
+                            try:
+                                return _fn(*args,**kwargs)
+                            finally:
+                                key = "scalar_tangent" if kwargs.get("with_stress") else _key
+                                _times[key] = _times.get(key,0.)+perf_counter()-t
+                        probes.enter_context(patch.object(obj,name,measured))
                 iterations,evaluations = coupled_tool_increment(shell,work,[bc],travel=h,
                     reaction=-forces[2][2]*dx,target=target,bracket=bracket,predictor=pred,
                     force_atol=1e-5,sheet_atol=opts["snes_atol"],time=float(i),dt=1.,

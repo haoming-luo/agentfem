@@ -817,6 +817,35 @@ that reference the respective maximum differences over tools/layers were:
 These checks are numerical parity at forming stations, not validation
 of springback or the 70 mm stroke.
 
+**Bounded Hill return, same three checkpoints.** Repeating the above joint
+protocol (warm forms, single BLAS/OpenMP thread, independent long job
+running), the original *batched* return and tangent took only 0.09 and
+0.07 s at 16.500 mm. Reusing maps in that batch tangent alone did not
+improve the step and was not retained. Instead batch the twelve centered
+Jacobian probes of the bounded single-point fallback. Only eleven plastic
+maps and three hardening values are distinct. The table provider uses this
+in both scalar and batch dispatch; the general callable scalar reference
+is unchanged. Keep the bounded optimizer, perturbations and acceptance
+tests. A table-knot regression compares against independent scalar differences.
+
+| Stroke (mm) | Same-session original (s) | Reuse (s) | Repeat (s) | Repeat: bounded correction (s) | Repeat: batch + scalar plastic tangent partials (s) |
+|---:|---:|---:|---:|---:|---:|
+| 16.375 | 23.44 | 13.60 | 13.97 | 6.23 | 0.39 + 0.54 |
+| 16.500 | 13.48 | 6.68 | 7.26 | 3.95 | 0.09 + 0.34 |
+| 16.625 | 17.05 | 8.00 | 8.62 | 4.72 | 0.10 + 0.41 |
+
+The bounded correction timer includes the optimizer's residuals and
+Jacobian; it excludes preliminary secant iterations. Scalar tangent
+partials exclude the final 6-by-6 linear solve. No recompile, same Newton
+updates, section refreshes and material lane counts as above. Compared
+per station with the outer-force-search reference, tool force, moment and
+cumulative work differ by at most 1.15e-6 N, 5.46e-5 N mm and 1.56e-7
+N mm; compression differs from 175 N by less than 3e-12 N. At all
+300 points of each of five layers the maximum absolute differences in
+equivalent plastic strain and plastic gradient are 5.01e-11 and 3.77e-11.
+The original joint solve gives even closer agreement (both history errors
+below 1e-13). A restart without a motion predictor is still over ten seconds.
+
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.
