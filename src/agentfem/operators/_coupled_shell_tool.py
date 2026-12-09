@@ -7,6 +7,7 @@ from time import perf_counter
 import ufl
 from dolfinx import fem
 from scipy.sparse.linalg import splu
+from ._bordered_step import bordered_step
 
 
 def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predictor,
@@ -74,16 +75,10 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
             a = float(fem.assemble_scalar(diag))
             # One tangent factorization, two linear right-hand sides.
             t1 = perf_counter()
-            y,z = splu(Kmat).solve(np.column_stack((-r,c))).T
+            step_u,step_h = bordered_step(splu(Kmat).solve,r,c,b,a,g)
             if timers is not None:
                 timers["assembly"] += t1-t
                 timers["linear"] += perf_counter()-t1
-            coupling = b@z
-            slope = a-coupling
-            if not np.isfinite(slope) or abs(slope)<=64*np.finfo(float).eps*(abs(a)+abs(coupling)):
-                raise RuntimeError("Singular tool force/travel tangent.")
-            step_h = (-g-b@y)/slope
-            step_u = y-z*step_h
             u,h = state.x.array[free].copy(),float(travel.value)
             merit = np.hypot(np.linalg.norm(r),g)
             for cut in range(21):

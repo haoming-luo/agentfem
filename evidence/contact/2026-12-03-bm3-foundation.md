@@ -991,6 +991,54 @@ discrepancy on this prescribed path, **not** uncertainty in the chosen law,
 plane-stress kinematics, contact or mesh. Next inspect the recorded contact
 arc, slip and discrete curvature before changing either the model or mesh.
 
+**Commercial cross-check and runtime budget (2026-12-10).** Compare first
+against the full-stroke Standard node-to-surface deck above, not against
+the 22° Explicit result. The published Standard result is 17.1°; the
+current 2.43439° is a failed numerical comparison (−14.66561°).
+Matching thickness, hardening table, yield ratios, nominal friction, tool
+radii, holder force and stroke is necessary but insufficient:
+
+* Standard uses 175 S4R quadrilaterals along the half strip (1 mm pitch).
+  This mesh has 50 axial intervals, two triangles each and nonuniform spacing.
+* The deck sets five section points without overriding Simpson integration.
+  Our five Gauss–Legendre points are internal: outermost z = ±0.3534 mm,
+  versus ±0.3900 mm in the deck. Compare resultants or stresses at the
+  same physical depth, never section-point indices. See the
+  [Abaqus shell section reference](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEELMRefMap/simaelm-c-usingshellsection.htm).
+* Our tool traction acts on midsurface translations, integrated over
+  reference area; tangential slip stiffness is 20 MPa/mm. Equal friction
+  coefficients and normal pressure parameters do not prove equal pressure
+  arcs, tracking, slip or bending moments to the Standard contact pairs.
+* To localize the first divergence, retain the full-stroke Standard job
+  version, input hash and ODB. Request results at matched punch travel:
+  holder and punch reactions; contact pressure, separation and slip; sheet
+  draw-in; section moments and layer stresses with depth/axes/units;
+  loaded and released edge coordinates. Apply the same frozen window
+  measurement on both edges. Request all thickness points explicitly.
+  First reproduce the published angle with the commercial deck; only then
+  compare implementations at common stations. The published figure is not
+  a station-wise numerical oracle. No Abaqus ODB was used for this report.
+
+The 328 measured forming timers total 1439.78 s; the successful release
+log has 58.95 s of sheet solves **including its rejected trials**. For a
+budget, with early-stroke mean cost t seconds/increment, total solve
+minutes = (232t + 1439.78 + 58.95)/60: 44.3, 63.6, 102.3 min for t =
+5, 10, 20 s. Not a measured full-run time or statistical bounds;
+seating, setup, output and job overhead must be added. Measure from process
+start through final output on the same identified build before publishing
+an end-to-end performance figure.
+
+**Reusable optimization rule.** If one force-controlled scalar repeatedly
+triggers full equilibrium solves, attempt one coupled Newton correction.
+The internal `operators._bordered_step` accepts a factored field solve and
+independent row and column derivatives; one call handles two right-hand
+sides. It has no shell, contact or material dependency. Leave line search,
+acceptance, rejection and rollback in the owning procedure. Compare against
+the original at the same load stations (including failures) and measure
+wall time there before enabling a new consumer. Material batching remains
+provider-specific; neither the paired speedups nor serial support transfer
+automatically to other solvers.
+
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.
