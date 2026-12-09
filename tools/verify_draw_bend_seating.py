@@ -237,6 +237,7 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         punch_stations = [s for s in punch_stations if s > p]
         ramp = []
     prior_motion = None
+    holder_reaction = fem.form(-forces[2][2]*dx)
     for i,(travel,target) in enumerate(ramp+[(s,175.) for s in punch_stations],int(shell.accepted_time)+1):
         punch.value = travel
         # After clamping, follow the loaded equilibrium branch. Probing the
@@ -251,7 +252,7 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
             pred = center+dh*(advance/ds)
         bracket = (center-.01,center+.01) if travel > 0 else (.014,.39)
         start = perf_counter()
-        shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=fem.form(-forces[2][2]*dx),
+        shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=holder_reaction,
             target=target,bracket=bracket,force_atol=1e-5,time=float(i),dt=1.,options=opts,
             local_search=travel > 0,predicted_travel=pred)
         if timings:

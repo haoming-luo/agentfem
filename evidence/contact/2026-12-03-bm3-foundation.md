@@ -689,6 +689,37 @@ Compared with the original slow bracket reference, the maximum layer
 equivalent-strain differences at matched cell keys (0–4) are below
 1.33e-10, 8.20e-11, 1e-15, 7.15e-11 and 1.25e-10; maximum plastic
 gradient entry difference 1.02e-10. No full-stroke claim.
+
+**Continued drawing, 4 to 17 mm.** 104 accepted 0.125 mm advances,
+71.79 to 207.21 s per accepted holder search, mean 100.81 s. At 17 mm
+the punch reaction magnitude was 153.424344 N, holder compression
+174.999999966 N, tool work 1716.773855 N mm and stored plus dissipated
+1717.247823 N mm. The following station aborted in MPICH communicator
+duplication (0/2048 contexts available), not a rejected physical
+equilibrium. Restart uses the complete 17 mm shell/tool checkpoint.
+
+A callback held the DOLFINx nonlinear problem that owned its PETSc SNES;
+the problem destructor therefore could not reclaim the solver at scope
+exit. A weak-reference regression observes all problem owners following
+accepted and rejected holder probes: it fails on the previous method
+and passes when callbacks retain only the assembly forms. This fixes
+the observed ownership cycle; a full-length run remains a separate gate.
+Two MPI ranks also passed the four success/rollback cases. A serial
+stress check alternating local and bracketed force control completed
+605 nonlinear-problem lifetimes in one process (including rollback
+checks); no forced garbage collection or increase in MPI limits.
+
+Bounded speed probe from 16 mm: reuse the previous accepted station's
+observed force/travel slope only to propose the next travel for the same
+reaction form. Never accept on that prediction. Cold restart to 16.125
+mm took 235.49 s (no prior motion predictor); the original continuous
+run took 91.02 s there. For 16.125 to 16.250 mm, with predictor history
+available, 3 sheet trials / 77.47 s vs 4 / 138.41 s originally. New
+holder compression 174.999998706 N, punch magnitude 162.414241216 N,
+total tool work 1600.054597346 N mm, vs 174.999999495 N, 162.414241507 N
+and 1600.054597510 N mm. Timings overlap other processes and one
+station does not establish a general speedup. The resumed main run
+accepted 17.125 and 17.250 mm.
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.

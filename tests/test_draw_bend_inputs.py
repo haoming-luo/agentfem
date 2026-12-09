@@ -315,7 +315,9 @@ def test_refined_draw_bend_layer_repeated_equilibrium():
 
 @pytest.mark.parametrize("interface", ["linear", "exponential"])
 @pytest.mark.parametrize("local_search", [False, True])
-def test_assembled_holder_follows_moving_supported_blank(interface,local_search):
+def test_assembled_holder_follows_moving_supported_blank(interface,local_search,monkeypatch):
+    import weakref
+    from dolfinx.fem import petsc as fp
     from dolfinx import fem
     from mpi4py import MPI
     import ufl
@@ -353,6 +355,13 @@ def test_assembled_holder_follows_moving_supported_blank(interface,local_search)
                 pc_factor_mat_solver_type="mumps")
     control = dict(external_work=work,bcs=[bc],travel=travel,reaction=fem.form(pressure*measure),
                    target=175.,force_atol=1e-7,dt=1.,options=opts,local_search=local_search)
+    owners = []
+    create = fp.NonlinearProblem
+    def tracked(*args,**kwargs):
+        problem = create(*args,**kwargs)
+        owners.append(weakref.ref(problem))
+        return problem
+    monkeypatch.setattr(fp,"NonlinearProblem",tracked)
     for station,b in enumerate((0.,-.01),1):
         base.value = b
         h = shell.solve_force_controlled_increment(**control,bracket=(-.45,.08),time=float(station))
@@ -365,6 +374,7 @@ def test_assembled_holder_follows_moving_supported_blank(interface,local_search)
     for name,value in shell.section.snapshot().items():
         np.testing.assert_array_equal(value,layers[name])
     assert shell.accepted_time == 2. and float(travel.value) == h
+    assert owners and all(ref() is None for ref in owners)
 
 
 def test_frozen_standard_deck_midsurface_gap_has_no_artificial_preload():

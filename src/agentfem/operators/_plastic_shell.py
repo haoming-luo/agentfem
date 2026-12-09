@@ -216,6 +216,9 @@ class PlasticShellAssembly:
         problem = fp.NonlinearProblem(residual_form, state, bcs=bcs,
             J=jacobian_form, petsc_options_prefix="afm_private_plastic_shell_",
             petsc_options=options)
+        # SNES owns these callbacks. Capturing its owning NonlinearProblem
+        # here would keep the PETSc solver (and MPI contexts) alive.
+        F_form, J_form = problem.F, problem.J
         previous_iterate = None
         def refresh_section():
             nonlocal previous_iterate
@@ -234,10 +237,10 @@ class PlasticShellAssembly:
             refresh_section()
         def residual(snes, x, b):
             refresh(x)
-            fp.assemble_residual(snes, x, b, state, problem.F, problem.J, bcs)
+            fp.assemble_residual(snes, x, b, state, F_form, J_form, bcs)
         def jacobian(snes, x, A, P):
             refresh(x)
-            fp.assemble_jacobian(snes, x, A, P, state, problem.J, None, bcs)
+            fp.assemble_jacobian(snes, x, A, P, state, J_form, None, bcs)
         problem.solver.setFunction(residual, problem.b)
         problem.solver.setJacobian(jacobian, problem.A, problem.P_mat)
         try:
@@ -280,6 +283,7 @@ class PlasticShellAssembly:
         layers = self.section.snapshot()
         t0 = self.accepted_time
         last = None
+        slope = None
         guess = self.state.x.array.copy() if local_search and not np.array_equal(
             self.state.x.array,old) else None
         def reset():
@@ -291,7 +295,7 @@ class PlasticShellAssembly:
         class ForceReached(Exception):
             """The current equilibrated trial already satisfies the force contract."""
         def probe(position):
-            nonlocal last, guess
+            nonlocal last, guess, slope
             reset()
             travel.value = position
             if local_search and guess is not None:
@@ -307,6 +311,8 @@ class PlasticShellAssembly:
             if local_search:
                 guess = self.state.x.array.copy()  # iterate only; never copy trial layer history
             force = self.section.domain.comm.allreduce(fem.assemble_scalar(reaction),op=MPI.SUM)
+            if last is not None and position != last[0]:
+                slope = (force-target-last[1])/(position-last[0])
             last = position, force-target
             if abs(last[1]) <= force_atol:
                 raise ForceReached
@@ -315,7 +321,13 @@ class PlasticShellAssembly:
             if local_search and lo < start < hi:
                 a = predicted_travel if predicted_travel is not None and lo < predicted_travel < hi else start
                 b = a + .05*(hi-a)
-                fa, fb = probe(a), probe(b)
+                fa = probe(a)
+                prior = getattr(self,"_holder_slope",None)
+                if prior is not None and prior[0] is reaction and prior[1] == t0:
+                    corrected = a-fa/prior[2]
+                    if lo < corrected < hi and corrected != a:
+                        b = corrected
+                fb = probe(b)
                 for _ in range(3):
                     if fb == fa:
                         break
@@ -329,6 +341,8 @@ class PlasticShellAssembly:
                 raise RuntimeError("Tool reaction did not reach the requested force tolerance.")
             return root
         except ForceReached:
+            if local_search and slope and np.isfinite(slope):
+                self._holder_slope = reaction,time,slope
             return last[0]
         except Exception:
             reset()
