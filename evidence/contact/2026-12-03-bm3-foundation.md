@@ -846,6 +846,37 @@ equivalent plastic strain and plastic gradient are 5.01e-11 and 3.77e-11.
 The original joint solve gives even closer agreement (both history errors
 below 1e-13). A restart without a motion predictor is still over ten seconds.
 
+**Deep-stroke check before promoting the joint run.** Restart from the same
+accepted 28 mm state of the outer long run, with the same flags as the
+16.250 mm experiment, changing the stop to 28.375 mm. All three paths used
+one BLAS/OpenMP thread and warm forms. First step has no previous motion
+predictor; the next two reuse accepted motion. Times exclude checkpoint
+writes and coexist with the original long run.
+
+| mm | Outer, 27a6265b (s) | Joint, 27a6265b (s) | Joint, 6f81addb (s) | Joint Newton updates |
+|---:|---:|---:|---:|---:|
+| 28.125 | 43.42 | 14.86 | 7.90 | 8 |
+| 28.250 | 15.12 | 6.14 | 2.95 | 4 |
+| 28.375 | 12.24 | 6.14 | 2.94 | 4 |
+
+Against the old outer solution, maxima over three tools and all five
+layers (300 material points per layer), rounded upwards:
+
+| mm | Force (N) | Moment (N mm) | Cumulative work (N mm) | Equivalent plastic strain | Plastic gradient entry |
+|---:|---:|---:|---:|---:|---:|
+| 28.125 | 1.20e-8 | 5.75e-7 | 1.64e-9 | 1.20e-13 | 9.18e-14 |
+| 28.250 | 1.07e-5 | 5.14e-4 | 1.45e-6 | 1.10e-10 | 8.49e-11 |
+| 28.375 | 2.15e-6 | 1.04e-4 | 3.43e-7 | 2.77e-11 | 2.13e-11 |
+
+Both methods met the 1e-5 N holder target gate at each station; the new
+one differed from 175 N by less than 6e-13 N. Run
+`python tools/compare_draw_bend_stations.py OUTER JOINT 28.125 28.25 28.375`
+with the checkpoint roots and matching sibling log files. Repeating the
+comparison with the old joint solve isolates the material change: maximum
+absolute history difference below 1e-14. This supports using the new route
+for a separate 29–70 mm continuation and tool removal; these three
+stations alone do not verify full-stroke runtime or the released shape.
+
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.
