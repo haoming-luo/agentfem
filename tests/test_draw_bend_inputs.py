@@ -188,6 +188,42 @@ def test_hill_roundoff_at_first_yield_after_history():
         assert hill_point_trial(loaded,old,p,**opts)[2] > p
 
 
+def test_hill_small_positive_plastic_increment_at_draw_bend_shoulder():
+    from agentfem.constitutive._hill48 import hill_point_trial
+    F = np.array([[1.0013140454161997,3.5325470794681062e-6,-.012205204010502103],
+                  [0.,1.,5.2049987720550465e-6],
+                  [.012231571515798284,-5.166246103780091e-6,.9991555203761804]])
+    old = np.array([[1.0004821176206933,6.547246444396754e-7,8.770709923181316e-20],
+                    [6.547644158629378e-7,.9998250633275849,4.207082608878989e-17],
+                    [8.796181992993597e-20,4.2084747792510234e-17,.9996929976715759]])
+    p = .0005177359082696718
+    law = Hill48([1.,1.0402,1.24897,1.07895,1.,1.])
+    P,fp,new,A = hill_point_trial(F,old,p,law=law,young=206000.,poisson=.3,
+                                  strength=lambda a:167.+2710.*a,tangent=True)
+    fe = F@np.linalg.inv(fp)
+    mandel = fe.T@(P@F.T)@np.linalg.inv(fe.T)
+    assert new > p and np.isfinite(A).all()
+    np.testing.assert_allclose(np.linalg.det(fp),1.,rtol=0,atol=1e-12)
+    np.testing.assert_allclose(law.response(.5*(mandel+mandel.T))[0],167.+2710.*new,rtol=0,atol=1e-8)
+
+
+def test_hill_batched_tangent_matches_scalar_anisotropic_update():
+    from agentfem.constitutive._hill48 import hill_point_trial
+    class ScalarReference(Hill48):
+        pass
+    ratios = [1.,1.0402,1.24897,1.07895,1.05,.95]
+    opts = dict(young=206000.,poisson=.3,strength=lambda p:167.+2710.*p,tangent=True)
+    fp,p = np.eye(3),0.
+    for shear in (.013,-.008,.02):
+        F = np.array([[1.006,shear,.004],[0.,.997,.003],[.002,0.,1.]])
+        candidate = hill_point_trial(F,fp,p,law=Hill48(ratios),**opts)
+        reference = hill_point_trial(F,fp,p,law=ScalarReference(ratios),**opts)
+        for a,b in zip(candidate[:3],reference[:3],strict=True):
+            np.testing.assert_array_equal(a,b)
+        np.testing.assert_allclose(candidate[3],reference[3],rtol=2e-7,atol=.001)
+        fp,p = candidate[1:3]
+
+
 def test_hill_restart_identity_includes_direction_and_hardening():
     import json
     from agentfem.constitutive._hill48 import HillPointMaterial

@@ -649,6 +649,46 @@ differences for layers 0–4 were 4.38e-11, 2.70e-11, 0, 2.32e-11 and
 below 3.32e-11. 300 material locations per layer. No loaded flat-to-arc
 point yet. This demonstrates minutes for this increment, not later deep
 draw or a 10-second increment.
+
+Independent continuation of the old force-bracket path reached 4 mm.
+Accepted holder-search seconds at 3.625 / 3.750 / 3.875 / 4.000 mm
+were 1458.53 / 1360.84 / 1361.36 / 1198.96; local force search with
+iterate reuse gave 137.17 / 129.36 / 131.53 / 133.75. At 4 mm:
+old vs local punch force magnitudes 62.61625889 vs 62.61625901 N;
+holder compression 175.00000000 vs 175.00000140 N. Total tool work
+135.97570940 vs 135.97570966 N mm; local stored plus dissipated energy
+135.87918461 N mm. Same cell keys, maximum absolute equivalent plastic
+strain differences by layer (0–4), rounded up: 4.44e-11, 2.74e-11, 0,
+2.39e-11, 4.17e-11; maximum plastic-gradient entry difference 3.37e-11.
+Zero loaded flat-to-arc points at 4 mm: this comparison does not verify
+tool passage, 70 mm, or springback.
+
+The old path accepted 5.750 mm before a positive-overstress plastic
+return failed during the next station. Unlike the earlier first-yield
+roundoff case, this point must accumulate plastic strain: the excess
+is 0.00575354 MPa. A material-point regression checks positive plastic
+strain increment, volume preservation, finite tangent and a separate
+reconstruction of the final Mandel equivalent stress against hardening.
+
+Replay from the same 3.625 mm checkpoint, same three 0.125 mm increments.
+For 3.750 / 3.875 / 4.000 mm, accepted holder-search times in seconds:
+previous local path 129.36 / 131.53 / 133.75; secant material solve
+and previous-increment displacement/travel predictor 121.89 / 80.49 /
+75.27; adding batched centered plastic derivatives 84.69 / 62.30 /
+57.96. First station has no prior increment available to predict from.
+These are overlapping serial exploratory runs, not exclusive-machine
+or full-route speed claims. At 4 mm the new first probe took 26.78 s
+(21210 calls), followed by 15.61 and 15.56 s. The residual, tangent
+convention, load schedule and force gate are unchanged. An unsuccessful
+secant material guess falls back to the bounded local return solve.
+
+At 4 mm the final variant gives holder compression 174.9999957743 N,
+punch reaction magnitude 62.6162585245 N, cumulative tool work
+135.9757087815 N mm and stored plus dissipated 135.8791836983 N mm.
+Compared with the original slow bracket reference, the maximum layer
+equivalent-strain differences at matched cell keys (0–4) are below
+1.33e-10, 8.20e-11, 1e-15, 7.15e-11 and 1.25e-10; maximum plastic
+gradient entry difference 1.02e-10. No full-stroke claim.
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.

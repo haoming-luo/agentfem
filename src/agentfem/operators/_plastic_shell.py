@@ -263,7 +263,7 @@ class PlasticShellAssembly:
 
     def solve_force_controlled_increment(self, external_work, bcs, *, travel, reaction,
                                          target, bracket, force_atol, time, dt, options,
-                                         local_search=False):
+                                         local_search=False, predicted_travel=None):
         """One translating tool; reaction is a local scalar form (compression positive).
 
         The caller brackets one monotone branch. Every probe starts from
@@ -280,7 +280,8 @@ class PlasticShellAssembly:
         layers = self.section.snapshot()
         t0 = self.accepted_time
         last = None
-        guess = None
+        guess = self.state.x.array.copy() if local_search and not np.array_equal(
+            self.state.x.array,old) else None
         def reset():
             self.state.x.array[:] = self._accepted_state.x.array[:] = old
             self.state.x.scatter_forward()
@@ -312,7 +313,8 @@ class PlasticShellAssembly:
             return last[1]
         try:
             if local_search and lo < start < hi:
-                a, b = start, start + .05*(hi-start)
+                a = predicted_travel if predicted_travel is not None and lo < predicted_travel < hi else start
+                b = a + .05*(hi-a)
                 fa, fb = probe(a), probe(b)
                 for _ in range(3):
                     if fb == fa:

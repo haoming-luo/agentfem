@@ -71,7 +71,6 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
     if not (np.isfinite(young) and young > 0 and -1 < poisson < .5 and np.isfinite(p_old) and p_old >= 0):
         raise ValueError("Invalid elastic constants or accumulated plastic strain.")
     mu, bulk = young/(2*(1+poisson)), young/(3*(1-2*poisson))
-    ident = np.eye(3)
 
     def state(a,gradient):
         D = np.array([[a[0],a[2],a[3]], [a[2],a[1],a[4]], [a[3],a[4],-a[0]-a[1]]])
@@ -87,7 +86,7 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
         return nominal, fp, q, n
 
     zero = np.zeros(5)
-    P,_,trial_q,_ = state(zero,F)
+    P,_,trial_q,trial_normal = state(zero,F)
     sy = float(strength(p_old))
     if not np.isfinite(sy) or sy <= 0:
         raise ValueError("Expected positive yield stress.")
@@ -111,10 +110,40 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
     # units TRF nudges a zero multiplier off its lower bound by 1e-10
     # even if the plastic correction required at first yield is smaller.
     size = max((trial_q-sy)/young,np.finfo(float).eps)
-    solve = least_squares(lambda y: residual(size*y)/size, np.r_[np.zeros(5),1.],
+    # Start with the elastic directional stiffness. Update that small local
+    # matrix by secants; accept only the full constitutive residual. Near a
+    # corner or a noncontracting trial use the bounded reference solve.
+    n = trial_normal
+    J = np.eye(6)
+    J[:5,5] = -n[[0,1,0,0,1],[0,1,1,2,2]]
+    J[5,:5] = (-2*mu/young)*np.array([n[0,0]-n[2,2],n[1,1]-n[2,2],2*n[0,1],2*n[0,2],2*n[1,2]])
+    J[5,5] = -(strength(p_old+size)-sy)/(young*size)
+    x = np.zeros(6)
+    r = np.r_[np.zeros(5), (trial_q-sy)/young]
+    converged = False
+    for _ in range(8):
+        try:
+            step = np.linalg.solve(J,-r)
+        except np.linalg.LinAlgError:
+            break
+        if (not np.isfinite(step).all() or x[5]+step[5] <= 0
+                or np.max(np.abs(step)) > min(1.,64*size) or step@step == 0):
+            break
+        candidate = x+step
+        updated = residual(candidate)
+        if np.max(np.abs(updated)) <= 8*np.finfo(float).eps:
+            x,converged = candidate,True
+            break
+        if not np.linalg.norm(updated) < np.linalg.norm(r):
+            break
+        J += np.outer(updated-r-J@step,step)/(step@step)
+        x,r = candidate,updated
+    if not converged:
+        solve = least_squares(lambda y: residual(size*y)/size, np.r_[np.zeros(5),1.],
                           jac=lambda y: _central_matrix(residual,size*y), bounds=([-np.inf]*5+[0.],np.inf),
                           ftol=None, xtol=1e-13, gtol=1e-13, max_nfev=120)
-    if not solve.success or np.max(np.abs(size*solve.fun)) > 1e-10:
+        x = size*solve.x
+    if not converged and (not solve.success or np.max(np.abs(size*solve.fun)) > 1e-10):
         import json
         replay = dict(F=F.tolist(), Fp_old=old.tolist(), p_old=float(p_old),
                       trial_q=float(trial_q), old_strength=float(sy),
@@ -122,7 +151,6 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
                       residual_inf=float(np.max(np.abs(size*solve.fun))))
         raise RuntimeError("Hill material-point return did not converge. Replay: "
                            + json.dumps(replay, separators=(",", ":")))
-    x = size*solve.x
     P,fp,_,_ = state(x[:5],F)
     result = (P,fp,p_old+x[5])
     if not tangent:
@@ -131,8 +159,42 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
     # numerical partial derivatives require no additional return solves.
     # Each perturbation gives both local equations and nominal stress.
     # Use the same physical perturbations as the separate differences.
-    Rx,Px = np.split(_central_matrix(lambda y: residual(y,with_stress=True),x),[6])
-    RF,PF = np.split(_central_matrix(lambda f: residual(x,f.reshape(3,3),with_stress=True),F.ravel()),[6])
+    if type(law) is Hill48:
+        # Same centered differences, evaluated together. Only 13 distinct
+        # plastic maps are needed for the 30 signed perturbations.
+        dx = 1e-7*np.maximum(1.,abs(x))
+        df = 1e-7*np.maximum(1.,abs(F.ravel()))
+        xx = np.vstack((x+np.diag(dx),x-np.diag(dx),x))
+        D = np.zeros((13,3,3))
+        D[:,0,0],D[:,1,1] = xx[:,0],xx[:,1]
+        D[:,2,2] = -xx[:,0]-xx[:,1]
+        D[:,0,1] = D[:,1,0] = xx[:,2]
+        D[:,0,2] = D[:,2,0] = xx[:,3]
+        D[:,1,2] = D[:,2,1] = xx[:,4]
+        lam,V = np.linalg.eigh(D)
+        invfp = np.linalg.inv(((V*np.exp(lam)[:,None,:])@V.swapaxes(1,2))@old)
+        indices = np.r_[np.arange(12),np.full(18,12)]
+        ff = np.concatenate((np.broadcast_to(F,(12,3,3)),
+            (F.ravel()+np.diag(df)).reshape(9,3,3),(F.ravel()-np.diag(df)).reshape(9,3,3)))
+        U,s,Vt = np.linalg.svd(ff@invfp[indices])
+        logs = np.log(s)
+        stress = 2*mu*(logs-logs.mean(axis=1,keepdims=True))+bulk*logs.sum(axis=1,keepdims=True)
+        M = (Vt.swapaxes(1,2)*stress[:,None,:])@Vt
+        d = M.diagonal(axis1=1,axis2=2)-M[:,2,2,None]
+        t = .5*(M+M.swapaxes(1,2))[:,[0,0,1],[1,2,2]]
+        normal = d@law.normal.T
+        equiv = np.sqrt(np.maximum(0.,(d*normal).sum(axis=1)+(t*t*law.shear).sum(axis=1)))
+        deriv = np.column_stack((normal[:,:2],.5*t*law.shear))
+        deriv = np.divide(deriv,equiv[:,None],out=np.zeros_like(deriv),where=equiv[:,None]!=0)
+        strengths = np.array([strength(p_old+p) for p in xx[:,5]])
+        rr = np.column_stack((xx[indices,:5]-xx[indices,5,None]*deriv,(equiv-strengths[indices])/young))
+        nominal = (U*stress[:,None,:])@U.swapaxes(1,2)@np.linalg.inv(ff).swapaxes(1,2)
+        out = np.column_stack((rr,nominal.reshape(-1,9)))
+        Rx,Px = np.split(((out[:6]-out[6:12])/(2*dx[:,None])).T,[6])
+        RF,PF = np.split(((out[12:21]-out[21:])/(2*df[:,None])).T,[6])
+    else:
+        Rx,Px = np.split(_central_matrix(lambda y: residual(y,with_stress=True),x),[6])
+        RF,PF = np.split(_central_matrix(lambda f: residual(x,f.reshape(3,3),with_stress=True),F.ravel()),[6])
     return (*result, PF - Px @ np.linalg.solve(Rx,RF))
 
 

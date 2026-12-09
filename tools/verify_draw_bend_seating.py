@@ -236,21 +236,30 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
             raise ValueError("Checkpoint does not match the requested punch schedule.")
         punch_stations = [s for s in punch_stations if s > p]
         ramp = []
+    prior_motion = None
     for i,(travel,target) in enumerate(ramp+[(s,175.) for s in punch_stations],int(shell.accepted_time)+1):
         punch.value = travel
         # After clamping, follow the loaded equilibrium branch. Probing the
         # original near-unloaded position at each stroke changes the contact
         # set drastically even when the actual holder travels only microns.
         center = float(h.value)
+        pred = None
+        advance = travel-float(previous_p.value)
+        if advance > 0 and prior_motion is not None:
+            dq,dh,ds = prior_motion
+            q.x.array[:] += dq*(advance/ds)
+            pred = center+dh*(advance/ds)
         bracket = (center-.01,center+.01) if travel > 0 else (.014,.39)
         start = perf_counter()
         shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=fem.form(-forces[2][2]*dx),
             target=target,bracket=bracket,force_atol=1e-5,time=float(i),dt=1.,options=opts,
-            local_search=travel > 0)
+            local_search=travel > 0,predicted_travel=pred)
         if timings:
             print("holder search",travel,"mm seconds",perf_counter()-start,flush=True)
         rows = record(f"punch {travel:g} mm")
         assert abs(rows[2,1]+target) < 1e-5 and abs(sum(rows[:,1])) < 1e-5
+        if advance > 0:
+            prior_motion = q.x.array-previous.x.array,float(h.value)-center,advance
         accept_tools()
         if checkpoint_dir is not None and travel > 0 and (float(travel).is_integer() or travel in (3.375,stop_after)):
             # Publish shell layers and accepted friction/work together. Keep
