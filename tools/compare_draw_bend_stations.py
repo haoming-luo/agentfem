@@ -9,10 +9,10 @@ from pathlib import Path
 import numpy as np
 
 
-def read_station(root, station):
+def read_station(root, station, log=None):
     path = root / f"stroke-{station:g}"
     meta = json.loads((path / "shell.json").read_text())
-    lines = [line for line in root.with_name(root.name+".log").read_text().splitlines()
+    lines = [line for line in (log or root.with_name(root.name+".log")).read_text().splitlines()
              if line.startswith(f"punch {station:g} mm ")]
     if len(lines) != 1:
         raise ValueError(f"Expected one accepted station {station} in the log for {root}.")
@@ -29,8 +29,8 @@ def read_station(root, station):
     return (meta["path_identity"],meta["time"]),keys,wrench,work,layers
 
 
-def compare(reference,candidate,station):
-    a,b = [read_station(root,station) for root in (reference,candidate)]
+def compare(reference,candidate,station,reference_log=None):
+    a,b = read_station(reference,station,reference_log),read_station(candidate,station)
     if a[0] != b[0]:
         raise ValueError("The checkpoints have different load identities or times.")
     np.testing.assert_array_equal(a[1],b[1])
@@ -50,6 +50,7 @@ if __name__ == "__main__":
     parser.add_argument("reference",type=Path,help="Checkpoint directory beside its .log file.")
     parser.add_argument("candidate",type=Path)
     parser.add_argument("stations",type=float,nargs="+")
+    parser.add_argument("--reference-log",type=Path,help="Reference solve log if named separately.")
     args = parser.parse_args()
     for station in args.stations:
-        print(json.dumps(compare(args.reference,args.candidate,station)))
+        print(json.dumps(compare(args.reference,args.candidate,station,args.reference_log)))

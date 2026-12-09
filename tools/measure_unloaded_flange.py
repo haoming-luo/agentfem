@@ -31,9 +31,28 @@ def measure(points):
             "point_count": len(p)}
 
 
+def measure_draw_bend_edges(data):
+    """Use preregistered material coordinates, not a window picked on the released shape."""
+    result = {}
+    for y in (0.,5.):
+        edge = data[np.isclose(data["reference_y"],y,rtol=0,atol=1e-9)]
+        edge = np.sort(edge,order="reference_x")
+        for lo,hi in ((130.,165.),(135.,160.)):
+            pick = edge[(edge["reference_x"] >= lo-1e-9) & (edge["reference_x"] <= hi+1e-9)]
+            ref = pick["reference_x"]
+            if (len(ref)<5 or not np.isclose(ref[0],lo) or not np.isclose(ref[-1],hi)
+                    or np.any(np.diff(ref)<=0)):
+                raise ValueError("Released edge does not span the frozen measurement window in material order.")
+            result[f"edge_{y:g}_window_{lo:g}_{hi:g}"] = measure(np.column_stack((pick["x"],pick["z"])))
+    return result
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", help="Selected ordered flange stations, columns x,z")
+    parser.add_argument("--draw-bend-edges",action="store_true",
+                        help="Measure both frozen windows on both edges of the full released draw-bend profile.")
     args = parser.parse_args()
     data = np.genfromtxt(args.csv, delimiter=",", names=True, ndmin=1)
-    print(json.dumps(measure(np.column_stack((data["x"], data["z"]))), indent=2))
+    print(json.dumps(measure_draw_bend_edges(data) if args.draw_bend_edges else
+                     measure(np.column_stack((data["x"], data["z"]))), indent=2))

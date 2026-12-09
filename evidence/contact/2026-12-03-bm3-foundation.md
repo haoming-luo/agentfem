@@ -300,7 +300,8 @@ every loading frame, including both copies of the peak. Across all 15
 stations the seven exported fields matched the continuous XDMF exactly
 on the tested machine.
 
-**Independent draw-bend comparison to pursue, not yet passed.**
+**Independent draw-bend comparison: completed 70 mm and tool removal;
+the released angle is outside the experimental range (results below).**
 [Abaqus Example Problems: springback of two-dimensional draw bending](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm)
 provides public input decks, including the [static forming and release deck](https://docs.software.vt.edu/abaqusv2025/English/SIMAINPRefResources/springback_std_both.inp)
 whose header specifies mild steel and a 2.45 kN blank-holder force, for one
@@ -876,6 +877,52 @@ comparison with the old joint solve isolates the material change: maximum
 absolute history difference below 1e-14. This supports using the new route
 for a separate 29–70 mm continuation and tool removal; these three
 stations alone do not verify full-stroke runtime or the released shape.
+
+**Continuous joint forming from the old 29 mm checkpoint.** Unlike the
+28 mm restart screen, the histories here are from two independent
+continuations over many increments. Keep the existing comparison gates.
+For the older checkpoint naming scheme pass the original solve log via
+`tools/compare_draw_bend_stations.py ... --reference-log OLD_LOG`.
+
+| Punch (mm) | Old / joint solve (s) | Max force diff (N) | Max moment diff (N mm) | Max work diff (N mm) | Max equivalent plastic strain diff | Max plastic gradient diff |
+|---:|---:|---:|---:|---:|---:|---:|
+| 30 | 60.40 / 3.58 | 8.97e-6 | 4.49e-4 | 1.10e-6 | 1.28e-10 | 9.54e-11 |
+| 31 | 64.88 / 3.66 | 1.87e-7 | 5.34e-6 | 9.07e-7 | 1.53e-11 | 1.15e-11 |
+| 32 | 63.82 / 4.10 | 9.03e-7 | 4.29e-5 | 9.97e-7 | 2.04e-11 | 1.56e-11 |
+| 33 | 57.30 / 2.89 | 9.03e-6 | 4.36e-4 | 1.30e-6 | 9.00e-11 | 6.95e-11 |
+
+**70 mm reached; zero-tool release passed equilibrium but not the physical
+angle comparison.** In the 29–70 mm continuation (328 accepted 0.125 mm
+steps), median solve 4.07 s, 95th percentile 6.74 s, maximum 10.05 s at
+65.375 mm, 327/328 below 10 s. Sum 1439.78 s excludes checkpoint writes,
+output and unloading, and is not the time for 0–70 mm. At 70 mm the
+vertical die/punch/holder reactions were +330.57451/−155.57451/−175 N.
+Cumulative tool work was 9811.73792 N mm against 9810.77136 N mm stored
+plus dissipated. The older long run was not stopped to produce this result.
+
+The original ten-step removal reached 90% removal; the final step hit
+the 25-iteration limit with residual 2.49. Restarting only from the
+accepted 70 mm state, keep the same frozen tractions, two vertical
+anchors, terminal zero load and SNES tolerances. Bisections after rejection
+accepted 95%, 97.5%, 98.75%, then 100% removal. Final free residual norm
+8.81e-8; net support (Fx,Fz,My) = (−9.59e-14 N, −2.90e-10 N,
+−1.85e-9 N mm). No artificial force was retained to stabilize the shape.
+
+[Both released mid-surface edge profiles (mm)](numisheet93-full-stroke-released.csv)
+are tabulated in material order (101 points per edge). Run
+`python tools/measure_unloaded_flange.py evidence/contact/numisheet93-full-stroke-released.csv --draw-bend-edges`.
+The primary window contains seven 5 mm elements and 15 edge DOFs;
+the secondary has five elements and 11 DOFs. Both lie on the straight
+outboard flange, beyond the sidewall and die shoulder. Both edges and
+both windows yield 2.43439°; fitted line RMS below 1e-7 mm. This RMS
+measures straightness, not agreement with an experimental contour.
+On the y=0 edge, the tip moves from (111.633, 0.146) mm under the tools
+to (108.316, 2.874) mm released. The predicted flange remains nearly
+horizontal. Relative to the experimental mean, the angle error is −14.666°;
+it is 6.566° below the lowest reported experiment. The official Figure 6
+is a numerical profile illustration, not a table of measured x,z positions.
+No pointwise experimental contour error is claimed. Material, contact
+parameters and measurement windows were not changed to fit this result.
 
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and

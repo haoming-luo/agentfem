@@ -332,10 +332,21 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         factor = fem.Constant(domain,1.)
         removal = sum(factor*ufl.dot(ufl.replace(f,{q:at_release}),ufl.split(v)[0])*dx for f in forces)
         t0 = shell.accepted_time
-        for j in range(1,11):
-            factor.value = (10-j)/10.
-            time = t0+j/10.
-            shell.solve_increment(removal,[bc,hold],time=time,dt=time-shell.accepted_time,options=opts)
+        targets = [j/10. for j in range(10,0,-1)]
+        while targets:
+            end = targets.pop()
+            factor.value = 1.-end
+            time = t0+end
+            dt = time-shell.accepted_time
+            try:
+                shell.solve_increment(removal,[bc,hold],time=time,dt=dt,options=opts)
+            except RuntimeError as exc:
+                # The shell restores the last accepted sheet and all five layers.
+                # Subdivide only nonlinear nonconvergence, not material/IO errors.
+                if "Plastic shell increment rejected (SNES reason" not in str(exc) or dt < .1/128:
+                    raise
+                targets.extend((end,end-dt/2))
+                print("release cutback",end,"step",dt,flush=True)
         np.testing.assert_allclose(q.x.array[anchors],at_release.x.array[anchors],atol=1e-10,rtol=0)
         # No tools remain. Reassemble the shell residual, rather than
         # counting the zero removal factor as evidence of equilibrium.
@@ -352,7 +363,7 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         print("released support [N,N,N mm]",wrench,"free residual norm",np.linalg.norm(r[free]),flush=True)
         # Both width edges, full mid-surface profile, ordered by material x.
         edge = np.flatnonzero(np.isclose(X[:,1],0.) | np.isclose(X[:,1],5.))
-        edge = edge[np.lexsort((X[edge,0],X[edge,1]))]
+        edge = edge[np.lexsort((X[edge,0],np.isclose(X[edge,1],5.)))]
         np.savetxt(released_profile,np.column_stack((X[edge,:2],X[edge,0]+q.x.array[ux[edge]],
                    X[edge,2]+q.x.array[uz[edge]])),delimiter=",",header="reference_x,reference_y,x,z",
                    comments="")
