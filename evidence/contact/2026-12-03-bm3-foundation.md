@@ -1039,6 +1039,42 @@ wall time there before enabling a new consumer. Material batching remains
 provider-specific; neither the paired speedups nor serial support transfer
 automatically to other solvers.
 
+**Saved die contact history (2026-12-10)** — [358 stations, units in headers](numisheet93-die-contact-stations.csv).
+The [official example](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm)
+supplies input and an illustrated terminal shape, not material-labelled
+coordinate pairs or tool histories. No publicly retrievable ODB for the
+specified Standard full-stroke deck was found. A [separate LLNL report,
+Table 2](https://digital.library.unt.edu/ark:/67531/metadc1413779/m2/1/high_res_d/15007612.pdf)
+lists 17.20° isotropic and 17.57° kinematic for the mild-steel 2.45 kN
+case. These are corroborating terminal angles for other material models,
+not the Standard ODB or a measurement on our frozen window.
+
+Run `PYTHONPATH=src python tools/audit_draw_bend_contact.py EARLY_ROOT ... JOINT_ROOT`
+in the numerical environment. Source precedence for overlapping strokes was early
+outer, local 4 mm, batch, slope, joint. Values are stitched by accepted punch
+travel; do not difference friction histories across a change of run. P2
+coordinates are evaluated at the original six die quadrature points per
+triangle. Reconstructed loaded-flat point IDs reproduce the checkpoint list
+at each station, and saved shear stays within the reconstructed Coulomb cap.
+Arc angles are extrema of positive-pressure samples (from flat toward wall);
+they are not exact patch endpoints. Draw-in is the inward x displacement
+of the original 175 mm edge tip. Where consecutive checkpoints from one
+run exist, the die slip increment is tangential relative motion less change
+in stored shear divided by slip stiffness; the CSV reports its largest
+absolute value on the currently active fillet. Blank entries are unobserved,
+not zero. Moment denotes the 80–81 mm material band throughout.
+
+At the saved 10/11/15/17 mm stations the maximum active axial material
+pitch is 2/5/5/5 mm and 6/7/2/2 intervals support the loaded arc. At
+17 mm both intervals span 5 mm, versus the 5 mm tool radius. Reintegrating
+the unchanged P2 geometry at degrees 4, 16 and 28 isolates quadrature
+from geometry. The largest absolute relative changes vs degree 28 in the
+**whole die vertical normal force only** were 1.127% (degree 4, 13 mm)
+and 0.00770% (degree 16, 67.625 mm). Not a bound on local stress, slip
+or springback error. First investigate 10–17 mm resolution/contact history;
+do not infer Abaqus first diverges there. On this trajectory the later
+reverse-bending moment crosses zero between 61.250 and 61.375 mm.
+
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.
