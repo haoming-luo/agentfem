@@ -23,7 +23,7 @@ from agentfem.operators._plastic_shell import PlasticShellAssembly
 def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         seating_increments=1, holder_increments=1, refine_shoulder=False,
         released_profile=None, full_stroke=False, checkpoint_dir=None, restart=None, timings=False,
-        stop_after=None):
+        stop_after=None,coupled_holder=False):
     raw = deck.read_bytes()
     if hashlib.sha256(raw).hexdigest() != "ed7d01e3739f8b0269b794c6a96cd02a3ffa5f4c059959c1fa29a683bbec4e64":
         raise ValueError("Expected the frozen full-stroke deck (see contact evidence).")
@@ -252,9 +252,18 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
             pred = center+dh*(advance/ds)
         bracket = (center-.01,center+.01) if travel > 0 else (.014,.39)
         start = perf_counter()
-        shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=holder_reaction,
-            target=target,bracket=bracket,force_atol=1e-5,time=float(i),dt=1.,options=opts,
-            local_search=travel > 0,predicted_travel=pred)
+        if coupled_holder and prior_motion is not None:
+            from agentfem.operators._coupled_shell_tool import coupled_tool_increment
+            iterations,evaluations = coupled_tool_increment(shell,work,[bc],travel=h,
+                reaction=-forces[2][2]*dx,target=target,bracket=bracket,predictor=pred,
+                force_atol=1e-5,sheet_atol=opts["snes_atol"],time=float(i),dt=1.,
+                max_iterations=opts["snes_max_it"])
+            if timings:
+                print("joint Newton iterations",iterations,"material refreshes",evaluations,flush=True)
+        else:
+            shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=holder_reaction,
+                target=target,bracket=bracket,force_atol=1e-5,time=float(i),dt=1.,options=opts,
+                local_search=travel > 0,predicted_travel=pred)
         if timings:
             print("holder search",travel,"mm seconds",perf_counter()-start,flush=True)
         rows = record(f"punch {travel:g} mm")
@@ -324,6 +333,7 @@ if __name__ == "__main__":
     parser.add_argument("--released-profile",type=Path,help="Remove tools after the final station and save the released mid-surface edges (mm).")
     parser.add_argument("--full-stroke",action="store_true",help="Use the 70 mm stroke and a mesh resolving the flange measurement windows.")
     parser.add_argument("--timings",action="store_true",help="Report nested holder, shell and material wall times.")
+    parser.add_argument("--coupled-holder",action="store_true",help="Test a joint sheet/tool equilibrium after the first accepted advance.")
     parser.add_argument("--stop-after",type=float,help="End a full-stroke timing probe at this accepted station without unloading.")
     parser.add_argument("--checkpoint-dir",type=Path,help="New output directory for accepted shell and tool histories.")
     parser.add_argument("--restart",type=Path,help="Resume an accepted stroke checkpoint with the same inputs.")
@@ -332,4 +342,4 @@ if __name__ == "__main__":
         punch_stations=args.punch_stations,seating_increments=args.seating_increments,
         holder_increments=args.holder_increments,refine_shoulder=args.refine_shoulder,
         released_profile=args.released_profile,full_stroke=args.full_stroke,checkpoint_dir=args.checkpoint_dir,
-        restart=args.restart,timings=args.timings,stop_after=args.stop_after)
+        restart=args.restart,timings=args.timings,stop_after=args.stop_after,coupled_holder=args.coupled_holder)

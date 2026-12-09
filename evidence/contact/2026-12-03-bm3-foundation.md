@@ -749,6 +749,29 @@ each section coefficient with the scalar route; collective late failure
 tests confirm that no partial trial state survives. Neither result is a
 speed claim for other materials. The ongoing full-stroke job still uses
 the pre-batch build.
+
+**One coupled sheet/tool solve, 16.125 → 16.250 mm.** Both runs loaded
+the same 16 mm checkpoint, then used the same batched material and the
+same outer force search up to 16.125 mm; printed reactions, travel and
+work there agreed. Only the next increment changed. With the bounded
+outer search, three equilibrated sheet probes took 71.76 s. One coupled
+Newton solve took 35.36 s including first-use form compilation: five
+Newton updates, six section evaluations. Each update factors the free
+sheet tangent once and uses two linear right-hand sides to eliminate
+one scalar tool unknown. Residual and force equations retain separate
+absolute acceptance gates (1e-7, 1e-5 N). This serial SciPy sparse-LU
+prototype is opt-in; it is not a measured MPI or full-stroke speedup.
+
+Outer vs joint: holder compression 174.999998706 vs 175.000000000 N;
+punch magnitude 162.414241216 vs 162.414241693 N; total tool work
+1600.054597346 vs 1600.054597618 N mm; stored plus dissipated
+1600.581737250 vs 1600.581737550 N mm. The largest tool moment
+difference is below 0.00009 N mm. Matching all 300 point IDs per layer,
+maximum absolute equivalent plastic strain differences (0–4) below
+8.47e-11, 4.96e-11, 1.27e-11, 4.17e-11 and 7.14e-11; maximum plastic
+gradient entry difference below 6.67e-11. Two analytical supported-blank
+cases also check final travel and restoration of the tool, sheet and
+all layers after rejection. The independent long run was not interrupted.
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.

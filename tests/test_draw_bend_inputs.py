@@ -402,6 +402,20 @@ def test_assembled_holder_follows_moving_supported_blank(interface,local_search,
         np.testing.assert_array_equal(value,layers[name])
     assert shell.accepted_time == 2. and float(travel.value) == h
     assert owners and all(ref() is None for ref in owners)
+    if local_search and domain.comm.size == 1:
+        from agentfem.operators._coupled_shell_tool import coupled_tool_increment
+        base.value = -.01001
+        joint = dict(travel=travel,reaction=pressure*measure,target=175.,
+            predictor=h,force_atol=1e-7,sheet_atol=1e-8,time=3.,dt=1.,max_iterations=20)
+        with pytest.raises(RuntimeError):
+            coupled_tool_increment(shell,work,[bc],bracket=(h-1e-10,h+1e-10),**joint)
+        assert float(travel.value) == h and shell.accepted_time == 2.
+        np.testing.assert_array_equal(q.x.array,accepted)
+        for key,value in shell.section.snapshot().items():
+            np.testing.assert_array_equal(value,layers[key])
+        coupled_tool_increment(shell,work,[bc],bracket=(h-.01,h+.01),**joint)
+        np.testing.assert_allclose(float(travel.value),indentation+175./(area*support)+.01001,
+                                   rtol=0.,atol=1e-10)
 
 
 def test_frozen_standard_deck_midsurface_gap_has_no_artificial_preload():
