@@ -924,6 +924,44 @@ is a numerical profile illustration, not a table of measured x,z positions.
 No pointwise experimental contour error is claimed. Material, contact
 parameters and measurement windows were not changed to fit this result.
 
+**Why is the calculated flange almost horizontal?** In the primary window
+(reference x = 130–165 mm, y = 0), the same arc-length-weighted line fit
+gives +0.38936° under the tools and +2.43439° after release. The change
+during unloading is **+2.04503°**, not +2.43439°.
+
+Run `python tools/audit_draw_bend_section.py <checkpoint>/stroke-70`.
+Using only the saved total and plastic deformation gradients, this reconstructs
+the layer stresses and integrates the nominal membrane forces and bending
+moments. All components agree with the saved resultants at all section
+stations (rtol 1e-10, atol 1e-7 in the N/mm unit system). This is a check
+of stored-state consistency, not an independent test of the forming model.
+Following the **same material interval** (initial x = 80–81 mm) gives:
+
+| Stroke (mm) | Current midpoint x,z (mm) | Rolling-direction bending moment per reference width (N mm/mm) | Five rolling-direction Cauchy stresses, bottom to top (MPa) |
+| ---: | --- | ---: | --- |
+| 50 | 37.03, −0.10 | +10.81 | −86, −47, +10, +68, +107 |
+| 60 | 27.49, −1.88 | +25.32 | −135, −199, +86, +204, +156 |
+| 70 | 25.23, −11.20 | −59.17 | +441, +393, +125, −389, −433 |
+
+Thus the section bends and then reverse-bends across the die shoulder.
+At full stroke, the signed elastic rotation estimates over successive
+material spans 0–25, 25–60, 60–90 and 90–130 mm are −1.37°, +7.05°,
+−5.83°, +2.54°. Their unrounded sum is +2.386° up to the **start** of the
+measurement window. This uses the rolling-direction moment times reference
+interval length divided by plate rigidity E h³/[12(1−ν²)]; it is a first-order
+scale estimate, not a second nonlinear solution or an experimental prediction.
+Opposing moments account for a small net rotation in this calculation.
+
+Independent check: `tests/test_plastic_shell_assembly.py::test_moment_loaded_strip_unloading`
+(serial rerun, five-layer J2 strip, prescribed end moment) gives mean
+curvature recovery 0.374557 versus M/(EI) = 0.375000 (0.118% error;
+existing limit 2%). This checks elastic unloading from a plastic state,
+not anisotropic reverse yielding or the draw-bend contact history.
+The experimental angle gate remains open. Next discriminating check: replay
+the saved layer deformation path across the shoulder against an independent
+reverse-bending material-point reference, before attributing the error to
+the hardening law or changing any global solver behavior.
+
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.
