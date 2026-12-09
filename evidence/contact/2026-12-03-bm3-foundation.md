@@ -1075,6 +1075,84 @@ or springback error. First investigate 10–17 mm resolution/contact history;
 do not infer Abaqus first diverges there. On this trajectory the later
 reverse-bending moment crosses zero between 61.250 and 61.375 mm.
 
+**Local die shoulder experiment (no parent rerun).** Retain the full 5 mm
+width and the reference-material interval x=20–55 mm. Prescribe all P2
+translations and CR rotation on the two cut edges, retaining the original
+plane-strain restrictions. Prescribe all three tool motions from the parent;
+do *not* reapply the whole strip's 175 N to the cut patch. Leave interior
+DOFs free. A displacement predictor, when used, is an initial Newton
+iterate only. Same five-layer Hill law, thickness, rounded tools, pressure
+law, tangential stiffness, friction coefficient and integration degrees.
+On the fine mesh subdivide each original axial interval to at most 1 mm,
+retaining original station boundaries. This does not reproduce Abaqus S4R.
+
+Examples of recorded cut-edge midpoint motions (ux,uz in mm, rotation
+about y in rad); the [complete nonzero-component boundary trace](numisheet93-local-cut-motion.csv)
+includes all three P2 nodes across each cut, not only the midpoint:
+
+| Punch mm | x=20 | x=55 |
+| ---: | --- | --- |
+| 10 | −0.061739, −9.331254, −0.229461 | −3.866391, −0.160053, +0.001263 |
+| 17 | −0.039249, −16.205872, −0.201727 | −10.665048, −0.120007, +0.008329 |
+
+Only integer stations were saved throughout the 10–17 interval on the
+batch path. Interpolate recorded cut displacements, rotations and tool
+travel in stroke and take the original 0.125 mm increments. For an
+independent control, use the continuous 16.250–16.625 mm restart segment
+with a record at *every* increment: local original mesh vs parent gives
+identical active area at all three stations; at 16.375 mm the integral
+of absolute irreversible die slip over the active arc is 4.177906700 vs
+4.177906699 mm³ and the three band moments are −42.0311, +49.6989 and
++42.2070 N mm/mm in both. The final station likewise gives −43.9572,
++48.6286 and +43.3094. This checks extraction, state transfer and boundary
+driving independently of long-window interpolation.
+
+Same-mesh history transfer matches physical quadrature coordinates.
+For the refinement experiment only, seed each new quadrature point with
+the closest stored history in its containing parent triangle; keep all
+five plastic states and all three friction memories. This transfer is not
+an equilibrated general remeshing algorithm. A direct fine restart at
+16.250 mm without a predictor rejected the trial for nonpositive
+transverse stiffness; do not use this as a physical comparison. The
+report pairs accepted equilibrium states, compares moment averages over
+identical material bands and integrates absolute slip rather than comparing
+the maximum over different point sets.
+
+Reproduce with the original accepted-checkpoint directories in the
+numerical environment (the full strip mesh is reconstructed for point
+lookup only). Root arguments below identify saved data, not new full jobs:
+
+```sh
+python tools/local_draw_bend_mesh.py INTEGER_STATIONS --predict > coarse.jsonl
+python tools/local_draw_bend_mesh.py INTEGER_STATIONS --fine --predict > fine.jsonl
+python tools/compare_local_draw_bend.py INTEGER_STATIONS coarse.jsonl fine.jsonl
+python tools/local_draw_bend_mesh.py EXACT_STEPS --start 16.25 --stop 16.625 --predict
+python tools/local_draw_bend_mesh.py INTEGER_STATIONS --extra SHALLOW_START --start 1 --fine --predict > shallow.jsonl
+```
+
+The [paired station results](numisheet93-local-mesh-pair.csv) cover all
+seven intervals from 10 to 17 mm. At each endpoint the original-mesh
+replay recovers the archived active reference area to roundoff; its largest
+moment difference from the parent across the three material bands is
+0.657 N·mm/mm. At 17 mm refinement changes:
+
+| Die shoulder quantity | Original mesh | Refined mesh |
+| --- | ---: | ---: |
+| First–last active quadrature angle (degrees) | 7.99–70.81 | 1.15–76.61 |
+| Active reference area (mm²) | 31.92 | 34.73 |
+| Accumulated absolute irreversible slip × reference area, **10–17 mm** (mm³) | 229.62 | 234.79 |
+| Section moment, reference x=30–35 / 35–40 / 40–45 mm (N·mm/mm) | −47.09 / +45.29 / +44.76 | −49.65 / +23.48 / +42.89 |
+
+The sampled angle range is not an exact contact edge, and the slip integral
+is not a sliding distance. The 35–40 mm moment changes by 48.2%, whereas
+integrated slip changes by 2.25%. The effect is local, not a uniform
+reduction in bending. At stroke 12 mm in the 40–45 mm band the original
+and refined moments are +4.55 and +17.82; an independent refined run
+initialized earlier (stroke 1 mm) gives +18.10 at the same station.
+Prioritize a further local mesh refinement before changing the contact law.
+This comparison alone does not establish convergence or predict the
+unloaded flange angle.
+
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.

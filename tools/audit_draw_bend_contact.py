@@ -87,10 +87,14 @@ def read(path, mapping, prev):
         loss = float(t["friction_loss"])
     stroke = float(path.name.split("-")[1])
     slip = None
+    slip_area = None
+    qw_area = (area2[:, None] * rules[0][1]).ravel()
     if prev is not None and abs(stroke - prev[0] - 0.125) < 1e-8 and arc.any():
         # The die is fixed. Its oriented tangent is (b,a)/radius on the arc.
         du = ((x - prev[1]) * b + (z - prev[2]) * a)[arc] / rad[arc]
-        slip = float(np.max(abs(du - (shear - prev[3])[arc] / 20.0)))
+        local_slip = abs(du - (shear - prev[3])[arc] / 20.0)
+        slip = float(np.max(local_slip))
+        slip_area = float(qw_area[arc] @ local_slip)
     m = min(audit(path), key=lambda row: abs(row["left_mm"] - 80))["M_N"]
     active_cells = np.unique(np.flatnonzero(arc) // weights.shape[0])
     spans = np.unique(xy[ids[active_cells, :3], 0].min(axis=1))
@@ -112,6 +116,8 @@ def read(path, mapping, prev):
         stroke_mm=stroke,
         draw_in_mm=-dis[0][(xy[:, 1] == 0) & (xy[:, 0] == 175)].item(),
         arc_points=int(arc.sum()),
+        arc_area_mm2=float(qw_area[arc].sum()),
+        arc_slip_area_mm3=slip_area,
         arc_cells=len(active_cells),
         material_intervals=len(spans),
         min_pitch_mm=widths.min() if len(widths) else None,
