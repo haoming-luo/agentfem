@@ -23,7 +23,7 @@ from agentfem.operators._plastic_shell import PlasticShellAssembly
 def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         seating_increments=1, holder_increments=1, refine_shoulder=False,
         released_profile=None, full_stroke=False, checkpoint_dir=None, restart=None, timings=False,
-        stop_after=None,coupled_holder=False):
+        stop_after=None,coupled_holder=False,audit_steps=False,reference_normal=False):
     raw = deck.read_bytes()
     if hashlib.sha256(raw).hexdigest() != "ed7d01e3739f8b0269b794c6a96cd02a3ffa5f4c059959c1fa29a683bbec4e64":
         raise ValueError("Expected the frozen full-stroke deck (see contact evidence).")
@@ -32,6 +32,8 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
                                for line in table.strip().splitlines()]).T
     law = HillPointMaterial(young=206000., poisson=.3, ratios=[1.,1.0402,1.24897,1.07895,1.,1.],
                             plastic_strain=strain, yield_stress=stress/1e6)
+    if reference_normal:
+        law._surface_normal_guess = None  # Original trial column, for paired timing/physics checks.
     stations = [0,20,23,25,26,28,31,33,55,79,81,83,86,175]
     if refine_shoulder:
         stations = sorted(stations + [(a+b)/2 for a,b in zip(stations,stations[1:])
@@ -252,13 +254,32 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
             pred = center+dh*(advance/ds)
         bracket = (center-.01,center+.01) if travel > 0 else (.014,.39)
         start = perf_counter()
-        if coupled_holder and prior_motion is not None:
+        if coupled_holder and (prior_motion is not None or audit_steps and advance>0):
             from agentfem.operators._coupled_shell_tool import coupled_tool_increment
-            iterations,evaluations = coupled_tool_increment(shell,work,[bc],travel=h,
-                reaction=-forces[2][2]*dx,target=target,bracket=bracket,predictor=pred,
-                force_atol=1e-5,sheet_atol=opts["snes_atol"],time=float(i),dt=1.,
-                max_iterations=opts["snes_max_it"])
+            from contextlib import nullcontext
+            times = {} if timings else None
             if timings:
+                from unittest.mock import patch
+                from ffcx.codegeneration import jit
+                compile_objects = jit._compile_objects
+                jit_seconds = 0.
+                def measured_compile(*args,_compile=compile_objects,**kwargs):
+                    nonlocal jit_seconds
+                    t = perf_counter()
+                    try:
+                        return _compile(*args,**kwargs)
+                    finally:
+                        jit_seconds += perf_counter()-t
+                compile_timer = patch.object(jit,"_compile_objects",measured_compile)
+                points0,seconds0 = point_calls,point_seconds
+            with compile_timer if timings else nullcontext():
+                iterations,evaluations = coupled_tool_increment(shell,work,[bc],travel=h,
+                    reaction=-forces[2][2]*dx,target=target,bracket=bracket,predictor=pred,
+                    force_atol=1e-5,sheet_atol=opts["snes_atol"],time=float(i),dt=1.,
+                    max_iterations=opts["snes_max_it"],timers=times)
+            if timings:
+                print("joint timing",dict(times,jit=jit_seconds,provider=point_seconds-seconds0,
+                                          points=point_calls-points0),flush=True)
                 print("joint Newton iterations",iterations,"material refreshes",evaluations,flush=True)
         else:
             shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=holder_reaction,
@@ -271,7 +292,7 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         if advance > 0:
             prior_motion = q.x.array-previous.x.array,float(h.value)-center,advance
         accept_tools()
-        if checkpoint_dir is not None and travel > 0 and (float(travel).is_integer() or travel in (3.375,stop_after)):
+        if checkpoint_dir is not None and travel > 0 and (audit_steps or float(travel).is_integer() or travel in (3.375,stop_after)):
             # Publish shell layers and accepted friction/work together. Keep
             # earlier checkpoints readable if this generation is interrupted.
             from tempfile import mkdtemp
@@ -334,6 +355,8 @@ if __name__ == "__main__":
     parser.add_argument("--full-stroke",action="store_true",help="Use the 70 mm stroke and a mesh resolving the flange measurement windows.")
     parser.add_argument("--timings",action="store_true",help="Report nested holder, shell and material wall times.")
     parser.add_argument("--coupled-holder",action="store_true",help="Test a joint sheet/tool equilibrium after the first accepted advance.")
+    parser.add_argument("--audit-steps",action="store_true",help="Compare every stroke checkpoint, including the cold restart increment.")
+    parser.add_argument("--reference-normal",action="store_true",help="Use the original transverse initial guess for comparison.")
     parser.add_argument("--stop-after",type=float,help="End a full-stroke timing probe at this accepted station without unloading.")
     parser.add_argument("--checkpoint-dir",type=Path,help="New output directory for accepted shell and tool histories.")
     parser.add_argument("--restart",type=Path,help="Resume an accepted stroke checkpoint with the same inputs.")
@@ -342,4 +365,5 @@ if __name__ == "__main__":
         punch_stations=args.punch_stations,seating_increments=args.seating_increments,
         holder_increments=args.holder_increments,refine_shoulder=args.refine_shoulder,
         released_profile=args.released_profile,full_stroke=args.full_stroke,checkpoint_dir=args.checkpoint_dir,
-        restart=args.restart,timings=args.timings,stop_after=args.stop_after,coupled_holder=args.coupled_holder)
+        restart=args.restart,timings=args.timings,stop_after=args.stop_after,coupled_holder=args.coupled_holder,
+        audit_steps=args.audit_steps,reference_normal=args.reference_normal)

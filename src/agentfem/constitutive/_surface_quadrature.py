@@ -83,6 +83,13 @@ class SurfaceSectionQuadrature:
                 raise ValueError("Section gradients must match visible points and thickness layers.")
             if reference_maps is not None and np.shape(reference_maps) != (count, layer_count, 2, 2):
                 raise ValueError("Section reference maps must match visible points and layers.")
+            guess = getattr(self.material,"_surface_normal_guess",None)
+            if callable(guess) and count:
+                det = np.linalg.det(gradients)
+                if not np.isfinite(det).all() or np.any(det<=0):
+                    raise ValueError("Surface trial gradients must be finite and orientation preserving.")
+                gradients = gradients.copy()
+                gradients[...,2] = guess(gradients[...,:2],np.stack(old_states,axis=1))
             use_batch = callable(getattr(self.material,"update_batch",None))
             chunk = max(1,128//layer_count) if use_batch else 1
             for start in range(0,count,chunk):

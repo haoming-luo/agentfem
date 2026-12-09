@@ -245,6 +245,28 @@ class HillPointMaterial:
         return MaterialPointOutput((sigma+sigma.T)/2,A,np.r_[fp.ravel(),p],
             tangent_convention=self.tangent_convention,state_schema=self.state_schema)
 
+    def _surface_normal_guess(self,tangents,committed):
+        """Traction-free transverse column for the frozen plastic map.
+
+        Completing F=[T,c] so its elastic left stretch has the surface
+        normal as an eigenvector fixes the tangential part of c. Zero
+        transverse Hencky stress then fixes its normal component. Plastic
+        loading still requires the unchanged return and plane-stress solve.
+        """
+        fp = committed[...,:9].reshape(*committed.shape[:-1],3,3)
+        inv = np.linalg.inv(fp)
+        metric = inv@inv.swapaxes(-2,-1)
+        area_vector = np.cross(tangents[...,0],tangents[...,1])
+        area = np.linalg.norm(area_vector,axis=-1)
+        g = metric[...,2,2]
+        if np.any(area<=0) or not np.isfinite(area).all():
+            raise ValueError("Degenerate surface tangent columns.")
+        # lambda/(2mu+lambda)=nu/(1-nu).
+        ratio = self.poisson/(1-self.poisson)
+        height = np.exp(-.5*(1-ratio)*np.log(g)-ratio*np.log(area/np.linalg.det(fp)))
+        shear = (tangents@metric[...,:2,2,None])[...,0]/g[...,None]
+        return area_vector*(height/area)[...,None]-shear
+
     def update_batch(self, request):
         """Ordered independent elastic and plastic lanes, with a bounded scalar fallback."""
         from ._hill48_points import plastic_points

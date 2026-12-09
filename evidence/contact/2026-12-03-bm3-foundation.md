@@ -772,6 +772,51 @@ maximum absolute equivalent plastic strain differences (0–4) below
 gradient entry difference below 6.67e-11. Two analytical supported-blank
 cases also check final travel and restoration of the tool, sheet and
 all layers after rejection. The independent long run was not interrupted.
+
+**Three consecutive increments from one 16.250 mm checkpoint (serial).**
+Use the frozen full-stroke deck and the same checkpoint for all paths:
+`--full-stroke --refine-shoulder --slip-stiffness 20 --holder-increments 16
+--audit-steps --timings --stop-after 16.625`, with separate checkpoint
+directories and released-profile paths. The reference uses the outer force
+search and `--reference-normal`; the other paths use `--coupled-holder`
+with and without `--reference-normal`. The latter uses the exact elastic
+plane-stress trial normal for the committed plastic map. It is an initial
+guess only: no change to plastic correction, tangent, or acceptance gates.
+
+| Punch (mm) | Joint, old guess (s) | Joint, new guess (s) | New: material (s) | New: linear (s) | Material point calls, old → new |
+|---:|---:|---:|---:|---:|---:|
+| 16.375 | 106.48 | 34.36 | 30.66 | 0.0064 | 84,066 → 32,531 |
+| 16.500 | 35.34 | 17.11 | 15.96 | 0.0031 | 28,953 → 11,779 |
+| 16.625 | 42.69 | 18.85 | 17.61 | 0.0035 | 33,645 → 13,674 |
+
+For the first old-guess step, an empty cache gave 3.175 s inside FFCx
+compilation out of 4.873 s preparing joint forms. The new-guess run had a
+warm cache; only the last two rows compare warm runs. Both joint paths
+took 8/5/6 Newton updates and 17/6/7 section evaluations. Timings cover
+the increment solve, not verification output or checkpoint writes. Runs
+shared the machine with the full-stroke job; these are observations, not
+throughput guarantees. Material time is part of section time, not an
+additional cost. Linear time includes factorization and both right-hand sides.
+
+The new path gave punch reaction magnitudes 161.360896, 160.099488 and
+158.650010 N. Holder compression was within 3e-12 N of 175 N at all
+three stations. Cumulative punch work was 1611.124466, 1631.215740 and
+1651.137583 N mm; holder work was 8.638224, 8.172118 and 7.782581 N mm.
+Against the old joint path, maximum absolute differences across the three
+stations, all five layers and all 300 points per layer were 5.04e-12
+in equivalent plastic strain and 3.80e-12 in the plastic gradient.
+The separate outer force search took 288.21, 64.42 and 79.76 s. Against
+that reference the respective maximum differences over tools/layers were:
+
+| Punch (mm) | Force (N) | Moment (N mm) | Work (N mm) | Equivalent plastic strain | Plastic gradient entry |
+|---:|---:|---:|---:|---:|---:|
+| 16.375 | 7.45e-8 | 3.59e-6 | 1.01e-8 | 3.94e-12 | 2.96e-12 |
+| 16.500 | 7.60e-7 | 3.63e-5 | 1.02e-7 | 2.28e-11 | 1.77e-11 |
+| 16.625 | 1.15e-6 | 5.46e-5 | 1.56e-7 | 5.02e-11 | 3.77e-11 |
+
+These checks are numerical parity at forming stations, not validation
+of springback or the 70 mm stroke.
+
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.

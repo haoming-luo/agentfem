@@ -224,6 +224,22 @@ def test_hill_batched_tangent_matches_scalar_anisotropic_update():
         fp,p = candidate[1:3]
 
 
+@pytest.mark.parametrize("nu",[-.2,.0,.3,.48])
+def test_hencky_transverse_guess_elastic_traction_and_rotation(nu):
+    from agentfem.constitutive._hill48 import HillPointMaterial, hill_point_trial
+    law = HillPointMaterial(young=206000.,poisson=nu,ratios=[1.]*6,
+        plastic_strain=[0.,1.],yield_stress=[1e8,1e8])
+    fp = np.array([[1.,.05,-.08],[0.,1.,.03],[0.,0.,1.]])
+    old = np.r_[fp.ravel(),.1]
+    T = np.array([[1.02,-.05],[.07,.99],[-.03,.04]])
+    c = law._surface_normal_guess(T,old)
+    rot = np.array([[0.,0.,1.],[1.,0.,0.],[0.,1.,0.]])
+    np.testing.assert_allclose(law._surface_normal_guess(rot@T,old),rot@c,rtol=1e-13,atol=1e-14)
+    P,_,_ = hill_point_trial(np.column_stack((T,c)),fp,.1,law=law.law,young=law.young,
+                             poisson=nu,strength=lambda p:1e8)
+    np.testing.assert_allclose(P[:,2],0.,atol=1e-8)
+
+
 def test_hill_mixed_point_batch_matches_independent_histories():
     from agentfem.constitutive._hill48 import HillPointMaterial
     from agentfem.constitutive.user_material import (MaterialPointBatchInput,MaterialPointInput,
