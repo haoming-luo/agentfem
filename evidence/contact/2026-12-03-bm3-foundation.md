@@ -962,6 +962,35 @@ the saved layer deformation path across the shoulder against an independent
 reverse-bending material-point reference, before attributing the error to
 the hardening law or changing any global solver behavior.
 
+**Independent point replay (2026-12-10).** Run
+`python tools/replay_draw_bend_shoulder.py <joint-checkpoint-directory>`.
+Freeze the initial 80–81 mm material interval (original triangles 56,57);
+initialize once at 30 mm, then replay every accepted 0.125 mm increment to
+70 mm. Six in-plane quadrature points times five layers times 320 increments
+give 9,600 point updates. Only total layer gradients are prescribed; no
+intermediate plastic history is reset to the saved answer. The offline
+reference uses right elastic metric eigendecomposition, Hill's stress
+differences and a central-difference Newton solve. It does not import
+production material or shell routines. Material constants are read from
+the saved identity; no measured angle enters the calculation.
+
+| Layer (bottom to top) | Peak absolute Cauchy-component difference (MPa) | Peak absolute equivalent plastic strain difference |
+| ---: | ---: | ---: |
+| 1 | 1.41e-8 | 6.81e-14 |
+| 2 | 1.27e-9 | 4.28e-15 |
+| 3 | 6.52e-10 | 1.29e-15 |
+| 4 | 1.35e-9 | 5.72e-15 |
+| 5 | 1.50e-8 | 7.13e-14 |
+
+Each stress comparison is against the stress recovered from the corresponding
+saved plastic gradient. Integrating the replayed nominal stresses gives a
+maximum bending moment difference of 3.66e-10 N mm/mm against the stored
+resultant (all six components, all stations). Limits: 1e-3 MPa, 1e-8 strain
+and 1e-4 N mm/mm respectively. This rules out a significant material update
+discrepancy on this prescribed path, **not** uncertainty in the chosen law,
+plane-stress kinematics, contact or mesh. Next inspect the recorded contact
+arc, slip and discrete curvature before changing either the model or mesh.
+
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.
