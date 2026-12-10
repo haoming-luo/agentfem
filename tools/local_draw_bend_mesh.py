@@ -45,7 +45,9 @@ def qcoords(dom, degree):
     )[:, None] * 5 * w
 
 
-def run(root, fine, start, stop, extra, substeps, predict=False):
+def run(root, fine, start, stop, extra, substeps, predict=False, spacing=1.0):
+    if not np.isfinite(spacing) or spacing <= 0 or (not fine and spacing != 1.0):
+        raise ValueError("Use a positive axial spacing with --fine.")
     paths = {float(p.name[7:]): p for d in [root, *extra] for p in d.glob("stroke-*")}
     if start not in paths or stop not in paths or stop <= start or substeps <= 0:
         raise ValueError(
@@ -78,7 +80,7 @@ def run(root, fine, start, stop, extra, substeps, predict=False):
         stations = np.r_[
             np.concatenate(
                 [
-                    np.linspace(a, b, int(np.ceil(b - a)) + 1)[:-1]
+                    np.linspace(a, b, int(np.ceil((b - a) / spacing)) + 1)[:-1]
                     for a, b in zip(stations[:-1], stations[1:])
                 ]
             ),
@@ -264,6 +266,7 @@ def run(root, fine, start, stop, extra, substeps, predict=False):
             json.dumps(
                 dict(
                     mesh="fine" if fine else "parent",
+                    max_axial_spacing_mm=float(np.diff(stations).max()),
                     stroke=s,
                     arc_deg=[min(ang), max(ang)],
                     active_ref_area=float(np.sum(w.T * arc)),
@@ -284,7 +287,8 @@ if __name__ == "__main__":
     p.add_argument("--start", type=float, default=10)
     p.add_argument("--stop", type=float, default=17)
     p.add_argument("--fine", action="store_true")
+    p.add_argument("--spacing", type=float, default=1.0)
     p.add_argument("--substeps", type=int, default=8)
     p.add_argument("--predict", action="store_true")
     a = p.parse_args()
-    run(a.root, a.fine, a.start, a.stop, a.extra, a.substeps, a.predict)
+    run(a.root, a.fine, a.start, a.stop, a.extra, a.substeps, a.predict, a.spacing)

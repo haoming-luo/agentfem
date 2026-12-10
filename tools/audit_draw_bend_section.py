@@ -29,6 +29,8 @@ def audit(path):
     P = tau @ np.linalg.inv(F).swapaxes(-1, -2)
     z, w = np.polynomial.legendre.leggauss(5)
     z, w = z * h / 2, w * h / 2
+    normals = np.cross(F[..., :, 0], F[..., :, 1])
+    thickness = (np.linalg.det(F) / np.linalg.norm(normals, axis=-1)) @ w
     N, M = (np.einsum("l,cqlij->cqij", v, P[..., :2]) for v in (w, w * z))
     np.testing.assert_allclose(np.stack([N, M], axis=2), stored, atol=1e-7, rtol=1e-10)
     t = F[..., 0] / np.linalg.norm(F[..., 0], axis=-1, keepdims=True)
@@ -49,6 +51,7 @@ def audit(path):
             dict(
                 left_mm=left,
                 right_mm=right,
+                thickness_range_mm=[thickness[select].min(), thickness[select].max()],
                 M_N=m[select].mean(),
                 sigma_t_MPa=stress[select].mean(axis=(0, 1)).tolist(),
                 peeq=ep[select].mean(axis=(0, 1)).tolist(),

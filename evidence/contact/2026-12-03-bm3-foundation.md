@@ -1153,6 +1153,71 @@ Prioritize a further local mesh refinement before changing the contact law.
 This comparison alone does not establish convergence or predict the
 unloaded flange angle.
 
+**Early-start control and contact-law audit.** The 1 mm axial mesh
+initialized at stroke 1 mm reached 17 mm without resetting its plastic or
+friction history. At strokes 15, 16 and 17, its x=35–40 mm section moments
+were 41.733, 33.674 and 22.959 N·mm/mm, versus 41.915, 34.097 and
+23.476 from the 10 mm start. At 17 both give 34.725 mm² active reference
+area, and their last-interval slip integrals are 33.710 vs 33.560 mm³.
+This bounds observed start sensitivity on the 1 mm mesh, not uncertainty
+in the whole-sheet imposed cut motions.
+
+The released angle fails both the commercial comparison and the experimental
+range. There is a specific friction difference independent of the target
+angle. The public Standard deck specifies only the friction coefficient;
+the [Standard friction formulation](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-friction.htm)
+defaults to an allowable elastic slip of 0.005 times a characteristic
+contact dimension. The frozen local model instead uses a constant shear
+stiffness of 20 MPa/mm. At the original 17 mm peak arc pressure of
+14.593 MPa its elastic slip at the Coulomb limit is 0.1051 mm
+(0.144 × 14.593 / 20); this is a constitutive threshold, **not** a measured
+irreversible slip. Actual Standard characteristic length requires its
+printed contact-pair data; axial pitch is not a substitute. After the
+mesh check, isolate stick, forward sliding, reversal and separation on a
+known normal-pressure path before changing the benchmark contact law.
+Keep surface offsets/virtual work distinct from friction regularization.
+
+On the original mesh at 16.25→16.625 mm, reconstruct the die shear from
+the prior accepted traction and actual point motion with
+`tools/check_draw_bend_sliding.py EXACT_STEPS`. The maximum discrepancy
+across 1,800 point-increments is 4.42e−14 MPa; four samples shed a
+previously nonzero shear traction on separation. All 54 active rounded-arc
+samples are sliding (not an area fraction). This argues against an
+accidentally stuck die arc **at those stations**. It does not validate
+the pressure distribution, the hardening model or the commercial trajectory.
+The original 35–40 mm material band's integrated current normal thickness,
+recovered from the five accepted layer gradients, ranges from 0.7743 to
+0.7833 mm across 15–17 mm (nominal 0.7800 mm; rounded). No large local
+thickness collapse is evident; this test does not establish where the
+traction should act. The targeted draw-bend inputs, contact friction,
+implicit friction tangent and moment-loaded strip unloading suite passed
+49 tests independently of the local replay.
+
+Before observing the 0.5 mm results at strokes 15–17, define a local
+screen, not an industry tolerance: call the target band's moment
+insensitive at this resolution only if the 1→0.5 mm difference at
+**each** station is at most 5% of the absolute 1 mm value and is smaller
+than the original→1 mm difference. Report absolute differences as well;
+zero denominators do not pass a relative gate. Independently tabulate
+both arc endpoints, active area and slip integral. This screen is not
+an error bound on the released shape.
+
+**Result:** the predeclared local moment screen passed all three stations.
+For 1→0.5 mm the 35–40 mm moment differences are −0.1125, −0.0796
+and +0.0247 N·mm/mm (absolute relative changes 0.27%, 0.23%, 0.11%).
+The corresponding area changes are −0.03%, −1.27%, −2.42%; the two
+irreversible slip integrals over stroke 15→17 are 66.2011 and 66.1275 mm³.
+The maximum shift in either sampled arc endpoint over these stations is
+less than 0.48°. For all measurements and both start controls see
+[four-run station table](numisheet93-shoulder-refinement.csv).
+Reproduce with the same 10 mm initial state and `--fine --spacing 0.5 --predict`,
+then `python tools/summarize_draw_bend_refinement.py LOCAL_RESULTS`.
+Do not prioritize further axial refinement of this driven patch. Check
+the pressure/slip and section bending under a known wrap/slide load with
+independent forces first; separate midsurface/face traction moments from
+frictional stiffness. These local prescribed motions cannot correct the
+parent trajectory or predict a new terminal angle.
+
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.
