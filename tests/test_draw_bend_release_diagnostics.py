@@ -34,6 +34,18 @@ def test_signed_flange_keeps_order_and_quadrant():
         assert got["ordered_angle_deg"] == pytest.approx(sign * 45.0)
 
 
+def test_frozen_released_contours_distinguish_forming_meshes():
+    from pathlib import Path
+    from tools.measure_draw_bend_wall import measures
+
+    folder = Path(__file__).resolve().parents[1] / "evidence/contact"
+    for name, accepted in (("full-stroke", False), ("reference-pitch", True)):
+        data = np.genfromtxt(folder / f"numisheet93-{name}-released.csv",
+                             delimiter=",", names=True)
+        result = benchmark_gate(measures(data))
+        assert result["right_flange_in_experimental_envelope"] == accepted
+
+
 def test_wall_chord_and_radius():
     # The planar measurement is invariant to translation. Positive and
     # negative circular sections can have the same unsigned radius.

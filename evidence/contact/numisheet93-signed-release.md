@@ -4,6 +4,11 @@ Right half of the strip, material centre to free end, global X outward,
 Z upward; lengths in mm. Nothing below uses the experimental angle as
 an input. The original coarse 70 mm run is **not** an accepted springback prediction.
 
+**Corrected full-stroke result:** −16.5853° on both width edges after full
+tool removal, 0.5147° from the published Standard angle in the same
+orientation. The [released contour](numisheet93-reference-pitch-released.csv)
+is the FE output, not a shape reconstructed from layer histories.
+
 ## A sign matters
 
 The [Abaqus example and Figure 6](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm)
@@ -200,11 +205,8 @@ returns a failure if either width edge or either flange window is outside
 the signed experimental range. The old contour correctly fails. Being inside
 this range would not by itself establish agreement with Abaqus/Standard.
 
-Keep the material, contact law and angle windows frozen. The correction
-is not validated until an independent complete corrected **forming**
-history gives a released contour with the right orientation, magnitude and
-wall shape. Do not transplant coarse plastic history onto the fine mesh
-and call that a corrected full-stroke result.
+The full-stroke check below kept material, contact law and angle windows
+frozen. No coarse plastic history was transferred to the new mesh.
 
 ### Numerical accuracy on the fine strip
 
@@ -243,3 +245,33 @@ direct layer plastic dissipation from work minus friction. Our tool work at
 70 mm is 9.470 J and frictional loss 4.698 J; the published **Explicit**
 plot gives approximately 11.49 J and 4.80 J. Those are separate comparisons,
 not a Standard ODB or evidence that both forming histories are identical.
+
+### Zero-load result and reproduction
+
+The 70 mm checkpoint was unloaded with the two prescribed anchors and
+frozen final tool tractions reduced to zero. The secant predictor only
+seeds the next equilibrium. Final free residual: 3.26e−9 (limit 1e−7);
+net support [Fx, Fz, My]: [1.21e−11 N, 2.52e−13 N, −7.16e−10 N mm].
+
+| Right flange or wall | Original FE | Reference-pitch FE | Independent check |
+|---|---:|---:|---|
+| Signed flange, degrees | +2.4344 | −16.5853 | Standard −17.1 (orientation from Fig. 6); five-layer free-strip prediction −16.5859 |
+| Wall angle θ1, degrees | 85.165 | 98.941 | Mild-steel measurements near 99 (graphical); free-strip prediction 98.940 |
+| Sidewall radius, mm | 285.02 | 248.05 | Free-strip prediction 248.09 |
+
+Both edges and both preselected flange windows give −16.5853° (experimental
+range −23 to −9°). The wall also tilts the correct way: in three bands
+from bottom to top the predicted outward tilts are 6.76°, 10.02°, 13.57°
+vs approximately 6.59°, 9.51°, 12.73° from the published drawing.
+Do not treat raster slopes as ODB nodal data. The large signed error
+fell from 19.5344° to 0.5147° without fitting the unloading shape.
+
+To check without a solver, run `python tools/measure_draw_bend_wall.py
+evidence/contact/numisheet93-reference-pitch-released.csv --check-experiment`
+as one command. The CSV gives 351 ordered points per edge in mm.
+For a fresh calculation use `tools/verify_draw_bend_seating.py DECK
+--full-stroke --reference-pitch --coupled-holder --slip-stiffness 20
+--holder-increments 16 --audit-steps --checkpoint-dir STATES
+--released-profile PROFILE.csv` in the finite-element environment.
+The 560 checkpoints span 3 h 09 min from first to last, including
+the diagnostic interruption at 38.375 mm; median interval 17.0 s.

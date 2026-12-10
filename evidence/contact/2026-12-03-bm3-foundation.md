@@ -300,8 +300,11 @@ every loading frame, including both copies of the peak. Across all 15
 stations the seven exported fields matched the continuous XDMF exactly
 on the tested machine.
 
-**Independent draw-bend comparison: completed 70 mm and tool removal;
-the released angle is outside the experimental range (results below).**
+**Independent draw-bend comparison:** the original coarse run below missed
+the experimental range. The [corrected 1 mm run and released contour](numisheet93-signed-release.md)
+complete 70 mm and unload to −16.5853°, with both edges and both measurement
+windows inside the signed experimental range. The failed runs below are
+retained for diagnosis.
 [Abaqus Example Problems: springback of two-dimensional draw bending](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm)
 provides public input decks, including the [static forming and release deck](https://docs.software.vt.edu/abaqusv2025/English/SIMAINPRefResources/springback_std_both.inp)
 whose header specifies mild steel and a 2.45 kN blank-holder force, for one

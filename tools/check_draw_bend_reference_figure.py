@@ -33,7 +33,9 @@ def compare(image, data):
     y = np.array([80, 55, 29])
     x = 207 + np.argmin(gray[y, 207:230], axis=1)
     rise = 102.0 - y.astype(float)
-    a = np.sort(data[data["reference_y"] == 0], order="reference_x")
+    a = np.sort(data[np.isclose(data["reference_y"], 0., rtol=0., atol=1e-8)], order="reference_x")
+    if len(a) < 3:
+        raise ValueError("The profile has no usable edge at reference y=0 mm.")
     top = np.median(a["z"][a["reference_x"] >= 130])
     axis = a["z"][0] + (top - a["z"][0]) * rise / 102
     wall = a[(a["reference_x"] <= 90)]
