@@ -85,7 +85,7 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
     W = fem.functionspace(domain,mixed_element([element("P","triangle",2,shape=(3,)),
                                                 element("CR","triangle",1,shape=(3,))]))
     q, v = fem.Function(W), ufl.TestFunction(W)
-    shell = PlasticShellAssembly(q,law,thickness=.78,layers=5)
+    shell = PlasticShellAssembly(q,law,thickness=.78,layers=5,local_gradients=full_reference_mesh)
     if timings:
         batch_update, sheet_solve = law.update_batch, shell.solve_increment
         point_calls = point_seconds = 0
@@ -326,10 +326,22 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
                                 key = "scalar_tangent" if kwargs.get("with_stress") else _key
                                 _times[key] = _times.get(key,0.)+perf_counter()-t
                         probes.enter_context(patch.object(obj,name,measured))
-                iterations,evaluations = coupled_tool_increment(shell,work,[bc],travel=h,
-                    reaction=-forces[2][2]*dx,target=target,bracket=bracket,predictor=pred,
-                    force_atol=1e-5,sheet_atol=opts["snes_atol"],time=float(i),dt=1.,
-                    max_iterations=opts["snes_max_it"],timers=times)
+                try:
+                    iterations,evaluations = coupled_tool_increment(shell,work,[bc],travel=h,
+                        reaction=-forces[2][2]*dx,target=target,bracket=bracket,predictor=pred,
+                        force_atol=1e-5,sheet_atol=opts["snes_atol"],time=float(i),dt=1.,
+                        max_iterations=opts["snes_max_it"],timers=times)
+                except RuntimeError as exc:
+                    if not str(exc).startswith(("Joint tool line search failed","Joint tool equilibrium not converged")):
+                        raise
+                    # Joint solver has rolled the trial back. Try the same
+                    # load using the existing force-controlled sheet solve;
+                    # require absolute equilibrium, not a relative exit.
+                    print("retry same station by independent holder equilibrium",travel,str(exc),flush=True)
+                    shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=holder_reaction,
+                        target=target,bracket=bracket,force_atol=1e-5,time=float(i),dt=1.,
+                        options={**opts,"snes_rtol":0.,"snes_stol":0.},local_search=True)
+                    iterations=evaluations=None
             if timings:
                 print("joint timing",dict(times,jit=jit_seconds,provider=point_seconds-seconds0,
                                           points=point_calls-points0),flush=True)
@@ -369,21 +381,35 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         factor = fem.Constant(domain,1.)
         removal = sum(factor*ufl.dot(ufl.replace(f,{q:at_release}),ufl.split(v)[0])*dx for f in forces)
         t0 = shell.accepted_time
-        targets = [j/10. for j in range(10,0,-1)]
-        while targets:
-            end = targets.pop()
+        # Do not jump back to a 10% step immediately after a cutback.
+        # Follow the last converged direction; all state still comes from
+        # the accepted increment. No measured shape enters this predictor.
+        fraction,increment,last_change,last_size=0.,.1,None,None
+        while fraction<1.:
+            end=min(1.,fraction+increment)
+            if 1.-end<1e-12:
+                end=1.
+            old=q.x.array.copy()
+            if last_change is not None:
+                q.x.array[:]=old+last_change*((end-fraction)/last_size)
+                q.x.scatter_forward()
             factor.value = 1.-end
             time = t0+end
             dt = time-shell.accepted_time
             try:
-                shell.solve_increment(removal,[bc,hold],time=time,dt=dt,options=opts)
+                iterations=shell.solve_increment(removal,[bc,hold],time=time,dt=dt,options=opts)
             except RuntimeError as exc:
                 # The shell restores the last accepted sheet and all five layers.
                 # Subdivide only nonlinear nonconvergence, not material/IO errors.
                 if "Plastic shell increment rejected (SNES reason" not in str(exc) or dt < .1/128:
                     raise
-                targets.extend((end,end-dt/2))
-                print("release cutback",end,"step",dt,flush=True)
+                increment=(end-fraction)/2
+                print("release cutback",end,"step",dt,str(exc),flush=True)
+                continue
+            last_change,last_size=q.x.array-old,end-fraction
+            fraction=end
+            increment=min(.1,max(.1/128,last_size*(1.4 if iterations<=6 else .7 if iterations>=15 else 1.)))
+            print("accepted release fraction",end,"iterations",iterations,flush=True)
         np.testing.assert_allclose(q.x.array[anchors],at_release.x.array[anchors],atol=1e-10,rtol=0)
         # No tools remain. Reassemble the shell residual, rather than
         # counting the zero removal factor as evidence of equilibrium.

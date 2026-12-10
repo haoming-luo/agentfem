@@ -15,7 +15,8 @@ from ._linear_shell import linear_shell_operator
 class PlasticShellAssembly:
     """Evaluate one Newton candidate from committed thickness histories."""
 
-    def __init__(self, state, material, *, thickness, layers=5, degree=2, reference_surface=None):
+    def __init__(self, state, material, *, thickness, layers=5, degree=2, reference_surface=None,
+                 local_gradients=False):
         W = state.function_space
         domain = W.mesh
         du, test = ufl.TrialFunction(W), ufl.TestFunction(W)
@@ -88,7 +89,19 @@ class PlasticShellAssembly:
         self._reference_position = reference_surface
         self._reference_director = normal
         g = ufl.as_vector([a[i, j] for a in (mid, slope) for i in range(3) for j in range(2)])
-        self.evaluate = self.section.layers[0].compile_expression(g, value_shape=(12,))
+        self._local_translation=None
+        def stable(expr):
+            return expr
+        if local_gradients:
+            from ._shell_local_gradient import LocalTranslation
+            self._local_translation=LocalTranslation(state)
+            localized=ufl.as_vector([self._local_translation.field[i] for i in range(3)]
+                                    +[theta[i] for i in range(3)])
+            def stable(expr):
+                # Only internal terms: translations enter solely through
+                # their gradient. Absolute tool positions must be unchanged.
+                return ufl.replace(expr,{state:localized})
+        self.evaluate = self.section.layers[0].compile_expression(stable(g), value_shape=(12,))
         fields = self.section.transaction.trial
         residual, jacobian = section_internal_forms(state, g, fields["resultants"].function,
             fields["tangent"].function, self.section.measure)
@@ -103,10 +116,10 @@ class PlasticShellAssembly:
                  2*ufl.CellVolume(domain)*area)
         auxiliary = (.5*(5/6)*material.young/(2*(1+material.poisson))*thickness*ufl.dot(shear, shear)
             + .5*material.young*thickness**3/size2*drill**2)*area*self.section.measure
-        self.auxiliary_energy = auxiliary
+        self.auxiliary_energy = stable(auxiliary)
         extra = ufl.derivative(auxiliary, state, test)
-        self.residual = residual+extra
-        self.jacobian = jacobian+ufl.derivative(extra, state, du)
+        self.residual = stable(residual+extra)
+        self.jacobian = stable(jacobian+ufl.derivative(extra, state, du))
 
     def face_position(self, *, signed_offset):
         """Physical point on the same reference surface used for section integration."""
@@ -159,6 +172,8 @@ class PlasticShellAssembly:
 
     def _accept_current(self, time):
         self.section.commit()
+        if self._local_translation is not None:
+            self._local_translation.accepted_tail.x.array[:]=self._local_translation.tail.x.array
         self._accepted_state.x.array[:] = self.state.x.array
         self.accepted_time = float(time)
 
@@ -168,6 +183,8 @@ class PlasticShellAssembly:
         comm = self.section.domain.comm
         if not all(comm.allgather(self.accepted_time == 0. and parent.accepted_time > 0.)):
             raise ValueError("Expected a fresh child and an accepted parent increment.")
+        if parent._local_translation is not None and self._local_translation is None:
+            raise ValueError("A retained child must preserve the parent's compensated translations.")
         history = self.retained_section_snapshot(parent,cell_map)
         error = None
         try:
@@ -182,6 +199,9 @@ class PlasticShellAssembly:
         self.state.x.array[:] = values
         self.state.x.scatter_forward()
         self._accepted_state.x.array[:] = self.state.x.array
+        if self._local_translation is not None and parent._local_translation is not None:
+            self._local_translation.tail.x.array[:]=parent._local_translation.accepted_tail.x.array[ids]
+            self._local_translation.accepted_tail.x.array[:]=self._local_translation.tail.x.array
         self.accepted_time = parent.accepted_time
 
     def _equilibrium_forms(self, external_work):
@@ -191,6 +211,8 @@ class PlasticShellAssembly:
         return self.residual-external_work, self.jacobian-tangent
 
     def refresh(self, *, time, dt):
+        if self._local_translation is not None:
+            self._local_translation.update()
         g = self.evaluate.evaluate().reshape(-1, 2, 3, 2)
         columns = g[:, None, 0]+self.z[None, :, None, None]*g[:, None, 1]
         if self.reference_maps is not None:
@@ -220,11 +242,25 @@ class PlasticShellAssembly:
         # here would keep the PETSc solver (and MPI contexts) alive.
         F_form, J_form = problem.F, problem.J
         previous_iterate = None
+        local=self._local_translation
+        physical=None
+        if local is not None:
+            # SNES iterates relative to a fixed starting translation. A
+            # correction smaller than an ulp of the total displacement
+            # must still affect strain. The boundary and load callbacks
+            # continue to receive physical, not incremental, positions.
+            from ._shell_local_gradient import compensated_add
+            from dolfinx import fem
+            delta=fem.Function(state.function_space)
+            base=np.where(local.translation,self._accepted_state.x.array,0.)
+            delta.x.array[:]=(state.x.array-base)+local.tail.x.array
+            fp.assign(delta,problem.x)
+            physical=problem.x.duplicate()
         def refresh_section():
             nonlocal previous_iterate
             # Only within this solve: committed history, time, and loads are fixed.
             # Parallel ranks must all enter the collective section update.
-            values = state.x.array
+            values = state.x.array if local is None else delta.x.array
             serial = self.section.domain.comm.size == 1
             if serial and previous_iterate is not None and np.array_equal(values, previous_iterate):
                 return
@@ -233,18 +269,26 @@ class PlasticShellAssembly:
                 previous_iterate = values.copy()
         def refresh(x):
             x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
-            fp.assign(x, state)
+            if local is None:
+                fp.assign(x,state)
+            else:
+                fp.assign(x,delta)
+                state.x.array[:],local.tail.x.array[:]=compensated_add(base,delta.x.array)
+                fp.assign(state,physical)
             refresh_section()
+            return x if local is None else physical
         def residual(snes, x, b):
-            refresh(x)
-            fp.assemble_residual(snes, x, b, state, F_form, J_form, bcs)
+            fp.assemble_residual(snes, refresh(x), b, state, F_form, J_form, bcs)
         def jacobian(snes, x, A, P):
-            refresh(x)
-            fp.assemble_jacobian(snes, x, A, P, state, J_form, None, bcs)
+            fp.assemble_jacobian(snes, refresh(x), A, P, state, J_form, None, bcs)
         problem.solver.setFunction(residual, problem.b)
         problem.solver.setJacobian(jacobian, problem.A, problem.P_mat)
         try:
-            problem.solve()
+            if local is None:
+                problem.solve()
+            else:
+                problem.solver.solve(None,problem.x)
+                refresh(problem.x)
             reason = problem.solver.getConvergedReason()
             if reason <= 0:
                 raise RuntimeError(f"Plastic shell increment rejected (SNES reason {reason}, "
@@ -252,17 +296,22 @@ class PlasticShellAssembly:
                     f"residual={problem.solver.getFunctionNorm():.6g}).")
             refresh_section()
             self._accept_current(time)
+            return int(problem.solver.getIterationNumber())
         except Exception:
             # The caller may have supplied a predictor as the starting iterate.
             # Roll back to the same increment as the committed layer history.
             state.x.array[:] = self._accepted_state.x.array
             state.x.scatter_forward()
+            if local is not None:
+                local.tail.x.array[:]=local.accepted_tail.x.array
             self.section.restore(accepted_layers)
             raise
         finally:
             # Avoid retaining the Python callbacks and their PETSc problem.
             problem.solver.setFunction(None)
             problem.solver.setJacobian(None)
+            if physical is not None:
+                physical.destroy()
 
     def solve_force_controlled_increment(self, external_work, bcs, *, travel, reaction,
                                          target, bracket, force_atol, time, dt, options,
@@ -280,6 +329,8 @@ class PlasticShellAssembly:
             raise ValueError("Expected finite ordered travel bounds, positive target and force tolerance.")
         start = float(travel.value)
         old = self._accepted_state.x.array.copy()
+        local=self._local_translation
+        old_tail=None if local is None else local.accepted_tail.x.array.copy()
         layers = self.section.snapshot()
         t0 = self.accepted_time
         last = None
@@ -288,6 +339,8 @@ class PlasticShellAssembly:
             self.state.x.array,old) else None
         def reset():
             self.state.x.array[:] = self._accepted_state.x.array[:] = old
+            if local is not None:
+                local.tail.x.array[:]=local.accepted_tail.x.array[:]=old_tail
             self.state.x.scatter_forward()
             self.section.restore(layers)
             self.accepted_time = t0
@@ -352,7 +405,10 @@ class PlasticShellAssembly:
         from .. import checkpointing as cp
         path = Path(path)
         comm = self.section.domain.comm
-        bundle = cp.save_portable_state_bundle(path, state={"shell": self._accepted_state})
+        fields={"shell":self._accepted_state}
+        if self._local_translation is not None:
+            fields["shell_translation_tail"]=self._local_translation.accepted_tail
+        bundle = cp.save_portable_state_bundle(path, state=fields)
         layer_path = path.with_name(f"{path.stem}.{bundle['generation']}.section.npz")
         self.section.save(layer_path)
         error = None
@@ -362,6 +418,8 @@ class PlasticShellAssembly:
                               time=self.accepted_time, bundle=bundle, section=cp.checkpoint_file_record(layer_path))
                 if self._chart_signature is not None:
                     record.update(schema="private-chart-plastic-shell.v1", chart_signature=self._chart_signature)
+                if self._local_translation is not None:
+                    record["compensated_translations"]=True
                 cp.atomic_write_text(path, json.dumps(record, allow_nan=False))
             except Exception as exc:
                 error = str(exc)
@@ -389,15 +447,28 @@ class PlasticShellAssembly:
         if error is not None:
             raise ValueError(error)
         old = self.state.x.array.copy()
+        local=self._local_translation
+        old_tail=None if local is None else local.tail.x.array.copy()
         history = self.section.snapshot()
         try:
-            cp.load_portable_state_bundle(path, state={"shell": self.state},
+            fields={"shell":self.state}
+            if record.get("compensated_translations"):
+                if local is None:
+                    raise ValueError("Enable cell-relative gradients to resume this compensated shell.")
+                fields["shell_translation_tail"]=local.tail
+            elif local is not None:
+                local.tail.x.array[:]=0.
+            cp.load_portable_state_bundle(path, state=fields,
                 record=record["bundle"]["record"], identities=record["bundle"]["identities"])
             self.section.load(path.parent/record["section"]["path"])
             self._accepted_state.x.array[:] = self.state.x.array
+            if local is not None:
+                local.accepted_tail.x.array[:]=local.tail.x.array
             self.accepted_time = float(record["time"])
         except Exception:
             self.state.x.array[:] = old
+            if local is not None:
+                local.tail.x.array[:]=old_tail
             self.state.x.scatter_forward()
             self.section.restore(history)
             raise

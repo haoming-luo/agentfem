@@ -2,14 +2,14 @@
 
 Right half of the strip, material centre to free end, global X outward,
 Z upward; lengths in mm. Nothing below uses the experimental angle as
-an input. The 70 mm run is **not** an accepted springback prediction.
+an input. The original coarse 70 mm run is **not** an accepted springback prediction.
 
 ## A sign matters
 
 The [Abaqus example and Figure 6](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm)
 give an *unsigned* Standard flange angle of 17.1° (experimental range 9–23°).
 The [released right-hand contour](https://docs.software.vt.edu/abaqusv2025/English/SIMA3DXRefImages/exxdrawbend-blank-std.png)
-descends outwards. The AgentFEM right-hand contour rises. Thus −14.67°
+descends outwards. The original coarse AgentFEM contour rises. Thus −14.67°
 is the error in **magnitude**; the **signed** discrepancy is approximately
 +19.53°. A plotted outline establishes orientation, not nodal coordinates.
 The pinned raster gives a right-hand flange slope of −17.48°; over the
@@ -145,11 +145,17 @@ contact. Simply switching contact sampling does not recover the angle.
 In a longer traversing cut (X=45–105 mm, starting at 30 mm, driven by
 the recorded cut motions), the fine-minus-parent integral of M/D over
 that cut reaches **−2.57°, −4.69°, −7.28° and −9.26°** at 45, 50,
-55 and 60 mm respectively. Here D=Eh³/[12(1−ν²)], the elastic
+55 and 60 mm respectively, reaching **−11.61° at 70 mm** (−1885.00
+versus −70.46 N mm). Here D=Eh³/[12(1−ν²)], the elastic
 plane-strain bending stiffness per width. These are incremental evidence
 for a different moment history on a moving strip, not predictions of the
 entire flange angle. Reproduce using
 `tools/summarize_draw_bend_refinement.py LOCAL_JSONL --traverse CHECKPOINT_ROOTS...`.
+On the early X=20–55 mm cut, plastic work added from 11 to 17 mm
+is 0.3901 J with 1 mm spacing vs 0.4037 J on the original sheet.
+Improved resolution does not automatically increase dissipation.
+A separate 1 mm cut driven by the outboard wrench from 15 mm stopped
+after its accepted 38.625 mm station; it supplies **no** 40 mm result.
 Nor does suppressing within-interval membrane strain variations (+2.364°)
 or imposing mean channel membrane force (+2.386°) in the frozen fiber replay.
 
@@ -199,3 +205,41 @@ is not validated until an independent complete corrected **forming**
 history gives a released contour with the right orientation, magnitude and
 wall shape. Do not transplant coarse plastic history onto the fine mesh
 and call that a corrected full-stroke result.
+
+### Numerical accuracy on the fine strip
+
+At the 38.375→38.5 mm increment the joint solve stalled at a sheet residual
+of 1.22e−7, with holder error below 1e−12 N; a separate nested force solve
+also stalled (1.28e−7). The frozen absolute limit is 1e−7. Merely changing
+how the tool force is solved did not resolve it. The opt-in accurate shell
+path subtracts a rigid translation **within each cell** before evaluating
+the internal displacement gradient, and retains the low bits lost when a
+Newton correction is added to a large total translation (TwoSum). The
+external contact geometry is still in the physical frame. Tail values
+are committed, rolled back and checkpointed with the displacement.
+The material, penalty, friction, increment and convergence criteria do
+not change. The same checkpoint then crossed 38.5 mm. Tests compare
+internal work, tangent and energy under rigid translation, and compare
+continuous and restarted moment-loaded strips against elastic recovery.
+
+At 45 mm, material intervals 40–45, 45–50 and 50–55 mm have free turns
+of +0.31°, +2.31°, +0.88° in the coarse global run and −1.43°, −1.07°,
+−1.13° in the 1 mm global run. These are whole-sheet solutions, measured
+on matching material coordinates; they are not three measurements of
+the final flange angle.
+
+### Full forming ledger (reference pitch)
+
+All 560 forming increments of 0.125 mm reached equilibrium through 70 mm.
+Maximum absolute deviations across those increments: holder force from
+175 N, 4.2e−11 N; vertical force balance, 5.8e−8 N; moment balance,
+1.5e−6 N mm. The largest work discrepancy was 0.000477 J.
+At 70 mm the five saved layer histories, independently released as a free
+strip, predict a signed flange of −16.586° and wall angle 98.940°.
+This reconstruction does not solve the unloaded structural equilibrium.
+
+[Energy at common strokes](numisheet93-reference-pitch-energy.csv) separates
+direct layer plastic dissipation from work minus friction. Our tool work at
+70 mm is 9.470 J and frictional loss 4.698 J; the published **Explicit**
+plot gives approximately 11.49 J and 4.80 J. Those are separate comparisons,
+not a Standard ODB or evidence that both forming histories are identical.

@@ -11,6 +11,46 @@ from agentfem.operators._plastic_shell import FlatPlasticShellAssembly
 from test_linear_shell_foundation import roof
 
 
+def test_sub_ulp_translation_increment_is_not_lost_at_checkpoint(tmp_path):
+    from agentfem.operators._shell_local_gradient import compensated_add
+    mesh,W,_,_=roof(2,flat=True,comm=MPI.COMM_SELF)
+    def build():
+        law=FiniteStrainJ2Logarithmic(young=2000.,poisson=.3,yield_stress=10.,hardening_modulus=100.)
+        return FlatPlasticShellAssembly(fem.Function(W),law,thickness=.12,layers=3,local_gradients=True)
+    a=build(); local=a._local_translation
+    a.state.x.array[local.translation]=64.
+    ids=np.unique(local.src[:,:,0])
+    tiny=np.linspace(0.,1.e-15,len(ids))
+    a.state.x.array[ids],local.tail.x.array[ids]=compensated_add(a.state.x.array[ids],tiny)
+    np.testing.assert_array_equal(a.state.x.array[ids],64.)
+    a.refresh(time=1.,dt=1.)
+    assert np.max(abs(local.field.x.array))>0.
+    a._accept_current(1.)
+    path=tmp_path/"shell.json";a.save(path,path_identity="translated")
+    b=build();b.load(path,path_identity="translated")
+    np.testing.assert_array_equal(b._local_translation.tail.x.array,local.tail.x.array)
+    b._local_translation.update()
+    np.testing.assert_array_equal(b._local_translation.field.x.array,local.field.x.array)
+
+
+def test_cell_relative_shell_gradient_preserves_work_and_rigid_translation():
+    mesh, W, _, _ = roof(2, flat=True, comm=MPI.COMM_SELF)
+    v = fem.Function(W)
+    v.sub(0).interpolate(lambda x: np.array([x[0]**2, .2*x[1], .4*x[0]]))
+    snapshots=[]
+    for relative, shift in [(False,0.),(True,0.),(True,2**16)]:
+        q=fem.Function(W)
+        q.sub(0).interpolate(lambda x: np.array([.011*x[0]+shift,-.005*x[1],.008*x[0]+shift]))
+        q.sub(1).interpolate(lambda x: np.array([0*x[0],.01*x[0],0*x[0]]))
+        mat=FiniteStrainJ2Logarithmic(young=2000.,poisson=.3,yield_stress=10.,hardening_modulus=100.)
+        shell=FlatPlasticShellAssembly(q,mat,thickness=.12,layers=3,local_gradients=relative)
+        shell.refresh(time=1.,dt=1.)
+        snapshots.append([fem.assemble_scalar(fem.form(a)) for a in (
+            shell.auxiliary_energy,ufl.action(shell.residual,v),ufl.action(ufl.action(shell.jacobian,v),v))])
+    np.testing.assert_allclose(snapshots[0],snapshots[1],rtol=1e-9,atol=1e-11)
+    np.testing.assert_allclose(snapshots[0],snapshots[2],rtol=1e-7,atol=1e-9)
+
+
 def test_curved_reference_rigid_motion_and_plastic_tangent(tmp_path):
     from scipy.spatial.transform import Rotation
     domain, W, _, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
@@ -462,13 +502,14 @@ def test_joint_shell_checkpoint(tmp_path):
                                    fresh.section.transaction.trial[key].values, atol=1e-12)
 
 
-def test_rejected_global_increment_restores_fields_and_history():
+@pytest.mark.parametrize("local_gradients",[False,True])
+def test_rejected_global_increment_restores_fields_and_history(local_gradients):
     comm = MPI.COMM_WORLD
     _, W, v, _ = roof(3, flat=True, comm=comm)
     q = fem.Function(W)
     law = FiniteStrainJ2Logarithmic(young=1000., poisson=.3, yield_stress=5.,
                                    hardening_modulus=100.)
-    assembly = FlatPlasticShellAssembly(q, law, thickness=.02, layers=3)
+    assembly = FlatPlasticShellAssembly(q, law, thickness=.02, layers=3,local_gradients=local_gradients)
     q.sub(0).interpolate(lambda x: np.array([.03*x[0], .01*x[1], .02*x[0]**2]))
     q.sub(1).interpolate(lambda x: np.array([0.*x[0], -.04*x[0], 0.*x[1]]))
     q.x.scatter_forward()
@@ -487,8 +528,9 @@ def test_rejected_global_increment_restores_fields_and_history():
         np.testing.assert_array_equal(assembly.section.transaction.committed[key].values, value)
 
 
-def test_moment_loaded_strip_unloading(tmp_path, record_property):
-    _moment_strip(3, tmp_path, record_property)
+@pytest.mark.parametrize("local_gradients",[False,True])
+def test_moment_loaded_strip_unloading(tmp_path, record_property,local_gradients):
+    _moment_strip(3, tmp_path, record_property, local_gradients=local_gradients)
 
 
 def _owned_j2_section_work(section,law,area,thickness_weights):
@@ -608,7 +650,7 @@ def _reversing_tool_strip(record_property, tool_surface, *, subdivisions):
     assert max(errors)/absolute_work < .01
 
 
-def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5):
+def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5,local_gradients=False):
     from dolfinx import mesh
     comm = MPI.COMM_WORLD
     domain, W, v, _ = roof(subdivisions, flat=True, comm=comm)
@@ -625,7 +667,7 @@ def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5):
     ds = ufl.Measure("ds", domain=domain, subdomain_data=tags)(1)
     E, t, Y = 1000., .1, 15.
     law = FiniteStrainJ2Logarithmic(young=E, poisson=0., yield_stress=Y, hardening_modulus=200.)
-    assembly = FlatPlasticShellAssembly(q, law, thickness=t, layers=layers)
+    assembly = FlatPlasticShellAssembly(q, law, thickness=t, layers=layers,local_gradients=local_gradients)
     load = fem.Constant(domain, 0.)
     work = -load*ufl.split(v)[1][1]*ds
     tip = fem.form(-ufl.split(q)[1][1]*ds)
@@ -680,7 +722,7 @@ def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5):
     assert abs((values[9]-values[-1])/recovery-1) < .02, values
     expected = q.x.array.copy()
     history = assembly.section.snapshot()
-    fresh = FlatPlasticShellAssembly(fem.Function(W), law, thickness=t, layers=layers)
+    fresh = FlatPlasticShellAssembly(fem.Function(W), law, thickness=t, layers=layers,local_gradients=local_gradients)
     fresh.load(checkpoint, path_identity="unit-strip-end-moment-v1")
     assert fresh.accepted_time == 10.
     for i, factor in enumerate(path[10:], 10):

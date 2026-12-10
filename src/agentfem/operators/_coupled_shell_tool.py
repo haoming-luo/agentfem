@@ -47,6 +47,10 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
     free = np.ones(len(state.x.array),dtype=bool)
     for bc in bcs:
         free[bc.dof_indices()[0]] = False
+    local=getattr(shell,"_local_translation",None)
+    if local is not None:
+        from ._shell_local_gradient import compensated_add
+        trans=local.translation[free]
     def evaluate():
         t = perf_counter()
         shell.refresh(time=time,dt=dt)
@@ -80,13 +84,19 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
                 timers["assembly"] += t1-t
                 timers["linear"] += perf_counter()-t1
             u,h = state.x.array[free].copy(),float(travel.value)
+            tail=None if local is None else local.tail.x.array[free].copy()
             merit = np.hypot(np.linalg.norm(r),g)
             for cut in range(21):
                 alpha = .5**cut
                 trial_h = h+alpha*step_h
                 if not lo<=trial_h<=hi:
                     continue
-                state.x.array[free] = u+alpha*step_u
+                if tail is None:
+                    state.x.array[free] = u+alpha*step_u
+                else:
+                    leading, remainder=compensated_add(u,alpha*step_u+tail)
+                    state.x.array[free]=leading
+                    local.tail.x.array[free]=np.where(trans,remainder,0.)
                 travel.value = trial_h
                 rt,gt = evaluate()
                 evaluations += 1
@@ -95,11 +105,15 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
                     r,g = rt,gt
                     break
             else:
-                raise RuntimeError("Joint tool line search failed; increment rejected.")
-        raise RuntimeError("Joint tool equilibrium not converged; increment rejected.")
+                raise RuntimeError(f"Joint tool line search failed; increment rejected "
+                                   f"(iteration={it}, sheet={np.linalg.norm(r):.9g}, tool={g:.9g}).")
+        raise RuntimeError(f"Joint tool equilibrium not converged; increment rejected "
+                           f"(sheet={np.linalg.norm(r):.9g}, tool={g:.9g}).")
     except Exception:
         travel.value = h0
         state.x.array[:] = shell._accepted_state.x.array
         state.x.scatter_forward()
+        if local is not None:
+            local.tail.x.array[:]=local.accepted_tail.x.array
         shell.section.restore(history)
         raise
