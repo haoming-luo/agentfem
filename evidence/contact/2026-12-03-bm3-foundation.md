@@ -1218,6 +1218,59 @@ independent forces first; separate midsurface/face traction moments from
 frictional stiffness. These local prescribed motions cannot correct the
 parent trajectory or predict a new terminal angle.
 
+**Capstan and shell force-arm isolation, 2026-12-10.**
+Run `python tools/verify_capstan.py`. For a flexible belt at steady sliding
+the [belt equilibrium derivation](https://engineeringstatics.org/pdf/statics.pdf#page=351)
+gives T=T_in exp(±μθ), p=T/(bR), |τ|=μp. With R=b=5 mm, θ=π/2,
+T_in=100 N and μ=0.144, solve vector force balance on 32 sectors for each
+unknown contact indentation and downstream tension using the library's rigid
+cylinder projection, linear normal penalty and Coulomb return, then compare
+to the analytical field. This is a membrane equilibrium fixture with known
+wrap, not a free-contact-boundary shell solve or the case's exponential law.
+
+| Sliding direction | Outlet (N) | Signed resistance integral (N) | μ from outlet/inlet | Max pressure error |
+| --- | ---: | ---: | ---: | ---: |
+| Forward | 125.38779 | 25.38014 | 0.1440295 | 0.00935% |
+| Reverse | 79.75258 | −20.24132 | 0.1440295 | 0.01398% |
+
+Pressure, signed shear, integrated resistance and inferred μ meet 0.1%
+relative tolerance in both directions. The inversion is closure on computed
+reactions, not an independent identification on experimental data. At fixed
+p=5 MPa and k_t=20 MPa/mm the reversible slip limit is 0.036 mm.
+The separate forward-stick/slide, reverse, separation and recontact path
+returned signed shear −0.40, −0.72, −0.32, +0.72, 0, 0 MPa, with the
+expected elastic slips. This checks the implemented constant-stiffness law,
+not equivalence to Standard's pressure-dependent default.
+
+In `tests/test_capstan_shell_work.py`, integrate a prescribed capstan
+traction against the variation of the actual shell-face position under a
+unit director rotation. Midplane tangential torque is zero; ±0.39 mm offsets
+give equal and opposite moments, ±0.39×100×expm1(0.144π/2) N·mm; radial
+pressure contributes zero in this aligned test. Both force arms and the
+midplane meet 1e−9 N·mm absolute tolerance.
+
+In the frozen forming case all tractions act on translational test functions.
+Reconstruct the lower-face lever from saved CR rotations and keep the saved
+tractions and reference quadrant weights fixed:
+`python tools/audit_draw_bend_face_arm.py CHECKPOINT ...`. Difference in
+die-arc torque about y, lower face minus midplane (N·mm for the 5 mm strip):
+
+| Stroke (mm) | Pressure contribution | Friction contribution |
+| ---: | ---: | ---: |
+| 15 | +0.530 | −11.728 |
+| 16 | +0.256 | −13.887 |
+| 17 | +0.737 | −14.429 |
+| 70 | +0.792 | −11.156 |
+
+These are integrated external torque differences, not internal section
+moments per unit width. The core can transfer face work; the case does not
+use it. This distinguishes a modeling choice from an observed failure of
+the common primitives. It does **not** establish that this choice explains
+the terminal angle or that Standard's softened node-to-surface deck uses
+the physical-face model. Do not switch just the load arm in production:
+compare two consistent local routes (gap, surface motion, work, offset and
+pressure onset together); no double counting of half thickness as clearance.
+
 The plastic tangent also reuses the nominal stress already computed for
 each residual perturbation, with unchanged perturbations, equations and
 state. Its benefit is not included in the elastic timings above.
