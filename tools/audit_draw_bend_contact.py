@@ -13,7 +13,10 @@ from basix.ufl import element
 from mpi4py import MPI
 
 from agentfem import mesh
-from audit_draw_bend_section import audit
+if __package__:
+    from .audit_draw_bend_section import audit
+else:
+    from audit_draw_bend_section import audit
 
 
 def read(path, mapping, prev):
@@ -135,10 +138,61 @@ def read(path, mapping, prev):
     return out, mapping, (stroke, x, z, shear)
 
 
+def punch_wall(path, mapping, current, previous, interval):
+    """Fixed material band on the *straight* punch face; force in N, slip in mm."""
+    ids, basis, xy, area2, rules = mapping
+    stroke, x, z, _ = current
+    qw = (area2[:, None] * rules[0][1]).ravel()
+    X = (xy[ids, 0] @ basis.T).ravel()
+    with np.load(path / "tools.npz") as f:
+        shear = f["shear"][1].ravel()
+    v = np.maximum(1 - (x - 25.0) / 0.39, 0.0)
+    region = (
+        (X >= interval[0])
+        & (X < interval[1])
+        & (z >= 6.0 - stroke)
+        & (z <= -5.39)
+        & (v > 0)
+        & (x >= 20.0)
+    )
+    weight = qw[region]
+    # Evaluate only on the prescribed straight segment: the continuation
+    # of its plane inside the punch is not another contact surface.
+    cap = 0.144 * 5.0 / np.expm1(1.0) * v[region] * np.expm1(v[region])
+    tau = shear[region]
+    if np.any(abs(tau) > cap + 1.0e-6):
+        raise ValueError("Saved straight-wall shear exceeds the local Coulomb limit.")
+    sliding = abs(tau) >= cap - 1.0e-7
+    row = dict(
+        stroke_mm=stroke,
+        lo_mm=interval[0],
+        hi_mm=interval[1],
+        loaded_area_mm2=float(weight.sum()),
+        normal_force_N=float(weight @ (cap / 0.144)),
+        shear_force_downward_on_tool_N=float(weight @ tau),
+        slip_limit_area_mm2=float(weight[sliding].sum()),
+        continuous_wall_slip_area_mm3=None,
+    )
+    if previous is not None and np.isclose(stroke - previous[0], 0.125):
+        common = region & previous[3]
+        ds = -(z[common] - previous[1][common] + stroke - previous[0])
+        row["continuous_wall_slip_area_mm3"] = float(
+            qw[common] @ abs(ds - (shear[common] - previous[2][common]) / 20.0)
+        )
+    return row, (stroke, z, shear, region)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "roots", type=Path, nargs="+", help="Later roots override overlapping strokes"
+    )
+    p.add_argument(
+        "--punch-wall",
+        type=float,
+        nargs=2,
+        metavar=("LEFT", "RIGHT"),
+        help="Report straight-wall exposure and shear of one reference interval.",
     )
     args = p.parse_args()
     states = {
@@ -149,11 +203,16 @@ if __name__ == "__main__":
     }
     if not states:
         p.error("No accepted checkpoints")
-    mapping = prev = writer = old_root = None
+    mapping = prev = writer = old_root = previous_wall = None
     for s, path in sorted(states.items()):
         if prev is not None and old_root != path.parent:
             prev = None
+            previous_wall = None
         row, mapping, prev = read(path, mapping, prev)
+        if args.punch_wall:
+            row, previous_wall = punch_wall(
+                path, mapping, prev, previous_wall, args.punch_wall
+            )
         if writer is None:
             writer = csv.DictWriter(sys.stdout, row.keys())
             writer.writeheader()

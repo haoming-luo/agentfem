@@ -1,0 +1,213 @@
+import numpy as np
+import pytest
+
+from tools.audit_draw_bend_free_section import free_from_plastic, natural_section
+from tools.audit_draw_bend_quadrature import quadrature, step
+from tools.measure_draw_bend_wall import benchmark_gate, measure_wall
+from tools.measure_unloaded_flange import measure
+
+
+def test_full_stroke_defaults_to_reference_pitch_without_reinterpreting_restart():
+    from tools.verify_draw_bend_seating import full_mesh, path_identity, strip_mesh
+
+    raw = b"frozen"
+    controls = (20.0, 1, 16)
+    legacy = [0.0, 35.0, 175.0]
+    coords, cells = full_mesh(legacy, raw, controls)
+    np.testing.assert_allclose(np.diff(np.unique(coords[:, 0])), 1.0)
+    assert cells.shape == (350, 3)
+    old = strip_mesh(legacy)
+    identity = path_identity(raw, *old, controls)
+    for actual, wanted in zip(
+        full_mesh(legacy, raw, controls, checkpoint_identity=identity), old, strict=True
+    ):
+        np.testing.assert_array_equal(actual, wanted)
+    with pytest.raises(ValueError, match="cannot change mesh"):
+        full_mesh(legacy, raw, controls, True, identity)
+
+
+def test_signed_flange_keeps_order_and_quadrant():
+    for sign in (-1.0, 1.0):
+        p = np.array([[3.0, 4.0], [4.0, 4.0 + sign], [5.0, 4.0 + 2 * sign]])
+        got = measure(p)
+        assert got["angle_to_horizontal_deg"] == pytest.approx(45.0)
+        assert got["ordered_angle_deg"] == pytest.approx(sign * 45.0)
+
+
+def test_wall_chord_and_radius():
+    # The planar measurement is invariant to translation. Positive and
+    # negative circular sections can have the same unsigned radius.
+    for side in (-1.0, 1.0):
+        alpha = np.linspace(0, 0.5, 1001)
+        x = side * 200 * (1 - np.cos(alpha))
+        z = 200 * np.sin(alpha)
+        got = measure_wall(np.column_stack((x + 21, z - 67)))
+        assert got["radius_mm"] == pytest.approx(200.0, rel=2e-4)
+        assert np.sign(got["signed_curvature_per_mm"]) == -side
+    assert (
+        measure_wall(np.array([[0.0, 0.0], [0.0, 25.0], [0.0, 60.0]]))["radius_mm"]
+        is None
+    )
+
+
+def test_right_magnitude_wrong_direction_is_not_an_experimental_pass():
+    for angle, passed in (
+        (17.1, False),
+        (-17.1, True),
+        (-8.99, False),
+        (-23.01, False),
+    ):
+        g = benchmark_gate(
+            {
+                k: {"outer_flange_deg": angle, "inner_window_flange_deg": angle}
+                for k in ("edge_0", "edge_5")
+            }
+        )
+        assert g["right_flange_in_experimental_envelope"] == passed
+
+
+def test_benchmark_gate_cannot_pass_a_missing_or_contradictory_window():
+    row = {"outer_flange_deg": -17.1, "inner_window_flange_deg": -17.1}
+    with pytest.raises(ValueError, match="both width edges"):
+        benchmark_gate({"edge_0": row})
+    assert not benchmark_gate(
+        {"edge_0": row, "edge_5": {**row, "inner_window_flange_deg": 17.1}}
+    )["right_flange_in_experimental_envelope"]
+
+
+def test_frozen_full_stroke_does_not_pass_by_running_to_completion():
+    from pathlib import Path
+    from tools.measure_draw_bend_wall import measures
+
+    profile = (
+        Path(__file__).resolve().parents[1]
+        / "evidence/contact/numisheet93-full-stroke-released.csv"
+    )
+    rows = measures(np.genfromtxt(profile, delimiter=",", names=True))
+    assert not benchmark_gate(rows)["right_flange_in_experimental_envelope"]
+    for row in rows.values():
+        assert row["outer_flange_deg"] == pytest.approx(2.4344, abs=0.001)
+
+
+@pytest.mark.parametrize("method", ["gauss5", "simpson5"])
+def test_free_laminate_with_known_natural_stretch_and_curvature(method):
+    z, w = quadrature(method)
+    z *= 0.39
+    w *= 0.39
+    prescribed = np.array([[1.0, 0.0], [1.015, -0.2], [0.998, 0.12]])
+    eigenstrain = np.log(prescribed @ np.stack([np.ones_like(z), z]))
+    got = natural_section(eigenstrain, z, w, modulus=206000.0 / 0.91)
+    np.testing.assert_allclose(got, prescribed, atol=1.0e-11, rtol=0.0)
+
+
+def test_independent_fiber_return_yields_and_elastic_unload_preserves_history():
+    # Diagonal metric and Poisson=0 give a uniaxial, perfectly plastic oracle.
+    C = 200000.0 * np.eye(2)
+    A = np.eye(2)
+    plastic = np.zeros((2, 2))
+    eq = np.zeros(2)
+    trial = step(np.array([0.01, -0.01]), plastic, eq, C, A, [0.0, 1.0], [200.0, 200.0])
+    np.testing.assert_allclose(trial, [200.0, -200.0], atol=1e-7)
+    np.testing.assert_allclose(eq, 0.009, atol=1e-12)
+    old = eq.copy()
+    out = step(
+        np.array([0.0095, -0.0095]), plastic, eq, C, A, [0.0, 1.0], [200.0, 200.0]
+    )
+    np.testing.assert_allclose(out, [100.0, -100.0], atol=1e-7)
+    np.testing.assert_array_equal(eq, old)
+
+
+@pytest.mark.parametrize("vertices_only,n", [(False, 6), (True, 3)])
+def test_lumped_contact_integrates_rigid_work(vertices_only, n):
+    from tools.local_draw_bend_mesh import contact_nodes
+
+    pts, w = contact_nodes(vertices_only=vertices_only)
+    assert pts.shape == (n, 2) and np.all(w > 0)
+    np.testing.assert_allclose(w.sum(), 0.5)
+    np.testing.assert_allclose(w @ pts, [1 / 6, 1 / 6])
+    # Constant force and virtual rigid rotation: independent analytic moment.
+    np.testing.assert_allclose(w @ (3.0 * pts[:, 0] - 2.0 * pts[:, 1]), 1 / 6)
+
+
+def test_explicit_reference_time_is_not_linear_punch_travel():
+    from tools.compare_draw_bend_energy_figure import travel_mm
+
+    assert [travel_mm(t) for t in [0.0, 0.001, 0.015, 0.029, 0.1]] == pytest.approx(
+        [0, 0, 35, 70, 70]
+    )
+    for t in np.linspace(0.001, 0.015, 15):
+        assert travel_mm(t) + travel_mm(0.030 - t) == pytest.approx(70.0)
+    # Independent integration of quintic smooth-step velocity, peak 5 m/s.
+    t = np.linspace(0.001, 0.008, 1001)
+    u = (t - 0.001) / 0.014
+    velocity = 5000 * u**3 * (10 - 15 * u + 6 * u**2)
+    assert travel_mm(t[-1]) == pytest.approx(np.trapezoid(velocity, t), rel=2e-6)
+
+
+def test_layer_plastic_work_includes_piecewise_hardening_and_plateau():
+    from tools.compare_draw_bend_energy_figure import plastic_work_density
+
+    eq = np.array([0, 0.005, 0.01, 0.02, 0.03])
+    np.testing.assert_allclose(
+        plastic_work_density(eq, [0, 0.01, 0.02], [100, 200, 220]),
+        [0, 0.625, 1.5, 3.6, 5.8],
+    )
+
+
+def test_free_section_uses_plastic_metric_not_arbitrary_intermediate_rotation():
+    z = 0.39 * np.polynomial.legendre.leggauss(5)[0]
+    p = np.array([np.diag([1.01 + 0.12 * s, 1.0, 1.0 / (1.01 + 0.12 * s)]) for s in z])
+    mat = {"young": 206000.0, "poisson": 0.3}
+    rot = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    a = free_from_plastic(p, mat, 0.78)[0]
+    b = free_from_plastic(rot @ p, mat, 0.78)[0]
+    np.testing.assert_allclose(a, [1.01, 0.12], atol=1e-11, rtol=0)
+    np.testing.assert_allclose(a, b, atol=1e-11, rtol=0)
+
+
+def test_patch_membrane_projection_preserves_mean_and_all_layer_differences():
+    from tools.isolate_draw_bend_reverse import mean_membrane_stretch
+
+    l = np.linspace(0.94, 1.06, 60).reshape(4, 3, 5)
+    v = mean_membrane_stretch(l)
+    np.testing.assert_allclose(np.diff(l, axis=2), np.diff(v, axis=2), atol=3e-16)
+    np.testing.assert_allclose(
+        v[..., 2].reshape(-1, 6).mean(1), l[..., 2].reshape(-1, 6).mean(1)
+    )
+    np.testing.assert_allclose(np.ptp(v[..., 2].reshape(-1, 6), axis=1), 0, atol=1e-15)
+
+
+def test_contact_cut_wrench_changes_origin_by_force_lever_only():
+    from tools.audit_draw_bend_cut_wrench import normals, wrench
+
+    # Midpoint of the straight faces, outside the upper holder end.
+    x = np.array([25.0, 26.0])
+    z = np.array([-12.0, -12.0])
+    w = np.ones(2)
+    die, punch, _ = normals(x, z, 0.0, 40.0)
+    np.testing.assert_allclose([die[0][1], die[1][1], die[2][1]], [0, -1, 0])
+    np.testing.assert_allclose([punch[0][0], punch[1][0], punch[2][0]], [0, 1, 0])
+    f = np.array([5.0, 3.0])
+    g = np.array([-1.0, 2.0])
+    old = wrench(x, z, f, g, w, [0, 0])
+    new = wrench(x, z, f, g, w, [3, -2])
+    np.testing.assert_allclose(new, old + [0, 0, 2 * old[0] + 3 * old[1]])
+
+
+def test_section_force_replay_preserves_bend_and_committed_plastic_history():
+    from tools.isolate_draw_bend_reverse import membrane_control
+
+    z, w = np.polynomial.legendre.leggauss(5)
+    w *= 0.39
+    C = np.eye(2) * 200000.0
+    A = np.eye(2)
+    l = np.array([1.0 + 0.008 * z, 1.0 - 0.004 * z])
+    expected = l + np.array([0.002, -0.001])[:, None]
+    p = np.zeros((*l.shape, 2))
+    eq = np.zeros_like(l)
+    tau = step(np.log(expected), p.copy(), eq.copy(), C, A, [0.0, 1.0], [200.0, 450.0])
+    got = membrane_control(
+        l, (tau / expected) @ w, w, p, eq, C, A, [0.0, 1.0], [200.0, 450.0]
+    )
+    np.testing.assert_allclose(got, expected, atol=1e-9, rtol=0.0)
+    assert not np.any(p) and not np.any(eq)

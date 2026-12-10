@@ -4,6 +4,7 @@ Pass the frozen full-stroke Standard deck. Units in the solve: N, mm, MPa.
 """
 import argparse
 import hashlib
+import json
 from pathlib import Path
 from time import perf_counter
 
@@ -20,10 +21,34 @@ from agentfem.constitutive._hill48 import HillPointMaterial
 from agentfem.operators._plastic_shell import PlasticShellAssembly
 
 
+def strip_mesh(stations):
+    coords = np.array([(x,y,0.) for x in stations for y in (0.,5.)])
+    cells = np.array([tri for i in range(0,len(coords)-2,2)
+                      for tri in ((i,i+2,i+1),(i+1,i+2,i+3))])
+    return coords,cells
+
+
+def path_identity(raw,coords,cells,controls):
+    return hashlib.sha256(raw+coords.tobytes()+cells.tobytes()+repr(controls).encode()).hexdigest()
+
+
+def full_mesh(legacy,raw,controls,reference_pitch=None,checkpoint_identity=None):
+    """New comparisons use the deck pitch; a restart may only reuse its original mesh."""
+    reference=list(range(176))
+    choices=([reference,legacy] if reference_pitch is None else
+             [reference] if reference_pitch else [legacy])
+    for stations in choices:
+        coords,cells=strip_mesh(stations)
+        if checkpoint_identity is None or path_identity(raw,coords,cells,controls)==checkpoint_identity:
+            return coords,cells
+    raise ValueError("No matching full-stroke mesh and controls for this checkpoint; cannot change mesh on restart.")
+
+
 def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         seating_increments=1, holder_increments=1, refine_shoulder=False,
         released_profile=None, full_stroke=False, checkpoint_dir=None, restart=None, timings=False,
-        stop_after=None,coupled_holder=False,audit_steps=False,reference_normal=False):
+        stop_after=None,coupled_holder=False,audit_steps=False,reference_normal=False,
+        reference_pitch=None):
     raw = deck.read_bytes()
     if hashlib.sha256(raw).hexdigest() != "ed7d01e3739f8b0269b794c6a96cd02a3ffa5f4c059959c1fa29a683bbec4e64":
         raise ValueError("Expected the frozen full-stroke deck (see contact evidence).")
@@ -44,12 +69,17 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         # Resolve both preregistered flange windows and the material passing
         # over the tools. No measured angle enters either schedule.
         stations = sorted(set(stations) | set(range(0,176,5)))
+        prior=None if restart is None else json.loads((restart/"shell.json").read_text())["path_identity"]
+        coords,cells=full_mesh(stations,raw,(slip_stiffness,seating_increments,holder_increments),
+                               reference_pitch,prior)
         punch_stations = np.arange(1,561,dtype=float)/8.
+    else:
+        if reference_pitch is not None:
+            raise ValueError("Mesh comparison options require the frozen full-stroke case.")
+        coords,cells=strip_mesh(stations)
+    full_reference_mesh=full_stroke and np.array_equal(np.unique(coords[:,0]),np.arange(176))
     if stop_after is not None and (stop_after not in punch_stations or not full_stroke):
         raise ValueError("Select a full-stroke station for the bounded timing probe.")
-    coords = np.array([(x,y,0.) for x in stations for y in (0.,5.)])
-    cells = np.array([tri for i in range(0,len(coords)-2,2)
-                      for tri in ((i,i+2,i+1),(i+1,i+2,i+3))])
     domain = mesh.from_arrays(cells=cells,coordinates=coords,
         coordinate_element=ufl.Mesh(element("Lagrange","triangle",1,shape=(3,))),comm=MPI.COMM_SELF)
     W = fem.functionspace(domain,mixed_element([element("P","triangle",2,shape=(3,)),
@@ -206,11 +236,14 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
     q.x.array[W.sub(0).sub(2).collapse()[1]] = -.007/seating_increments
     opts = dict(snes_atol=1e-7,snes_rtol=1e-10,snes_max_it=25,ksp_type="preonly",
                 pc_type="lu",pc_factor_mat_solver_type="mumps")
-    identity = hashlib.sha256(raw+coords.tobytes()+cells.tobytes()+
-        repr((slip_stiffness,seating_increments,holder_increments)).encode()).hexdigest()
+    identity=path_identity(raw,coords,cells,(slip_stiffness,seating_increments,holder_increments))
     for step in (range(1,seating_increments+1) if restart is None else ()):
         h.value = .014*step/seating_increments
-        shell.solve_increment(work,[bc],time=step/seating_increments,dt=1./seating_increments,options=opts)
+        # At first touch almost the entire sheet has zero normal stiffness.
+        # Fine meshes take more Newton iterations to settle; keep precisely
+        # the same residual criterion, path and all subsequent solve options.
+        shell.solve_increment(work,[bc],time=step/seating_increments,dt=1./seating_increments,
+                              options={**opts,"snes_max_it":80})
         rows = record("displacement seating")
         assert abs(sum(rows[:,1])) < 1e-5 and rows[2,1] < 0.
         accept_tools()
@@ -254,7 +287,11 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
             pred = center+dh*(advance/ds)
         bracket = (center-.01,center+.01) if travel > 0 else (.014,.39)
         start = perf_counter()
-        if coupled_holder and (prior_motion is not None or audit_steps and advance>0):
+        # The reference-pitch strip has already been seated. For its
+        # force ramp start at that equilibrium, not at the far bracket
+        # endpoint (which would transiently press an unclamped strip).
+        if coupled_holder and (prior_motion is not None or audit_steps and advance>0
+                               or full_reference_mesh and travel==0):
             from agentfem.operators._coupled_shell_tool import coupled_tool_increment
             from contextlib import ExitStack
             times = {} if timings else None
@@ -360,13 +397,26 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
                   support[ux]@q.x.array[uz]-support[uz]@(xref+q.x.array[ux])+support[ry].sum()]
         np.testing.assert_allclose(wrench[:2],0.,atol=1e-5)
         np.testing.assert_allclose(wrench[2],0.,atol=1e-3)
-        print("released support [N,N,N mm]",wrench,"free residual norm",np.linalg.norm(r[free]),flush=True)
+        free_norm=float(np.linalg.norm(r[free]))
+        if not np.isfinite(free_norm) or free_norm>opts["snes_atol"]:
+            raise RuntimeError(f"Released free residual {free_norm:g} exceeds the absolute equilibrium tolerance.")
+        print("released support [N,N,N mm]",wrench,"free residual norm",free_norm,flush=True)
         # Both width edges, full mid-surface profile, ordered by material x.
         edge = np.flatnonzero(np.isclose(X[:,1],0.) | np.isclose(X[:,1],5.))
         edge = edge[np.lexsort((X[edge,0],np.isclose(X[edge,1],5.)))]
         np.savetxt(released_profile,np.column_stack((X[edge,:2],X[edge,0]+q.x.array[ux[edge]],
                    X[edge,2]+q.x.array[uz[edge]])),delimiter=",",header="reference_x,reference_y,x,z",
                    comments="")
+        if full_stroke:
+            if __package__:
+                from .measure_draw_bend_wall import benchmark_gate,measures
+            else:
+                from measure_draw_bend_wall import benchmark_gate,measures
+            # Always retain the observed shape, even when the comparison fails.
+            comparison=benchmark_gate(measures(np.genfromtxt(released_profile,delimiter=",",names=True)))
+            print("signed released-flange comparison",json.dumps(comparison),flush=True)
+            if not comparison["right_flange_in_experimental_envelope"]:
+                raise RuntimeError("Full stroke completed; signed flange outside the experimental envelope. Profile retained.")
 
 
 if __name__ == "__main__":
@@ -380,6 +430,10 @@ if __name__ == "__main__":
     parser.add_argument("--refine-shoulder",action="store_true",help="Bisect strip intervals between x=20 and 33 mm for a mesh check.")
     parser.add_argument("--released-profile",type=Path,help="Remove tools after the final station and save the released mid-surface edges (mm).")
     parser.add_argument("--full-stroke",action="store_true",help="Use the 70 mm stroke and a mesh resolving the flange measurement windows.")
+    pitches=parser.add_mutually_exclusive_group()
+    pitches.add_argument("--reference-pitch",dest="reference_pitch",action="store_true",help="Use the source deck's uniform 1 mm pitch (default on a fresh full-stroke case).")
+    pitches.add_argument("--legacy-mesh",dest="reference_pitch",action="store_false",help="Reproduce the historical coarse mesh instead of the source pitch.")
+    parser.set_defaults(reference_pitch=None)
     parser.add_argument("--timings",action="store_true",help="Report nested holder, shell and material wall times.")
     parser.add_argument("--coupled-holder",action="store_true",help="Test a joint sheet/tool equilibrium after the first accepted advance.")
     parser.add_argument("--audit-steps",action="store_true",help="Compare every stroke checkpoint, including the cold restart increment.")
@@ -393,4 +447,4 @@ if __name__ == "__main__":
         holder_increments=args.holder_increments,refine_shoulder=args.refine_shoulder,
         released_profile=args.released_profile,full_stroke=args.full_stroke,checkpoint_dir=args.checkpoint_dir,
         restart=args.restart,timings=args.timings,stop_after=args.stop_after,coupled_holder=args.coupled_holder,
-        audit_steps=args.audit_steps,reference_normal=args.reference_normal)
+        audit_steps=args.audit_steps,reference_normal=args.reference_normal,reference_pitch=args.reference_pitch)

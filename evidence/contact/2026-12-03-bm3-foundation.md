@@ -995,6 +995,8 @@ arc, slip and discrete curvature before changing either the model or mesh.
 against the full-stroke Standard node-to-surface deck above, not against
 the 22° Explicit result. The published Standard result is 17.1°; the
 current 2.43439° is a failed numerical comparison (−14.66561°).
+This is a magnitude-only comparison: the right flange moves in the
+opposite direction. See the [signed contour and independent unload](numisheet93-signed-release.md).
 Matching thickness, hardening table, yield ratios, nominal friction, tool
 radii, holder force and stroke is necessary but insufficient:
 

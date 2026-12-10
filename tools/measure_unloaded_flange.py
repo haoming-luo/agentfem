@@ -25,8 +25,12 @@ def measure(points):
     val, vec = np.linalg.eigh(cov)
     if val[1]-val[0] <= 1e-12*val[1]:
         raise ValueError("The selected profile has no unique line direction.")
-    x,z = abs(vec[:, 1])
+    direction = vec[:, 1]
+    if direction @ (p[-1] - p[0]) < 0:
+        direction = -direction
+    x,z = abs(direction)
     return {"angle_to_horizontal_deg": float(np.degrees(np.arctan2(z,x))),
+            "ordered_angle_deg": float(np.degrees(np.arctan2(direction[1],direction[0]))),
             "rms_distance_in_coordinate_units": float(np.sqrt(max(0.,val[0]))),
             "point_count": len(p)}
 

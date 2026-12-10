@@ -1,0 +1,201 @@
+# Where the draw-bend comparison first goes wrong
+
+Right half of the strip, material centre to free end, global X outward,
+Z upward; lengths in mm. Nothing below uses the experimental angle as
+an input. The 70 mm run is **not** an accepted springback prediction.
+
+## A sign matters
+
+The [Abaqus example and Figure 6](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm)
+give an *unsigned* Standard flange angle of 17.1° (experimental range 9–23°).
+The [released right-hand contour](https://docs.software.vt.edu/abaqusv2025/English/SIMA3DXRefImages/exxdrawbend-blank-std.png)
+descends outwards. The AgentFEM right-hand contour rises. Thus −14.67°
+is the error in **magnitude**; the **signed** discrepancy is approximately
++19.53°. A plotted outline establishes orientation, not nodal coordinates.
+The pinned raster gives a right-hand flange slope of −17.48°; over the
+middle wall its horizontal change per vertical rise is +0.157 vs −0.086
+in our contour. Moving each raster endpoint by one pixel changes the
+first slope ratio by at most 0.040 if the sampled rows are fixed.
+
+The independent construction in [Flores & Oñate (2006), Fig. 12b,d](https://doi.org/10.1016/j.cma.2005.08.021)
+also distinguishes wall and flange tilt. From the centre height, go up
+15 mm to A; follow the profile to B, chord AB = 35 mm. Take C on the
+profile equidistant from A and B. Compute the circle through A,C,B.
+Use our preregistered 130–165 mm material window for the outer flange;
+do **not** identify it with the paper's E–F construction in general.
+Graphical experimental values are not an extra precision target.
+
+| Right half, edge y=0 | Loaded, 70 mm | Released FE | Independent unloaded strip |
+|---|---:|---:|---:|
+| Wall angle θ1 (degrees) | 89.606 | 85.165 | 85.211 |
+| Sidewall radius (mm) | 731.98 | 285.02 | 286.87 |
+| Signed outer flange (degrees) | — | +2.4344 | +2.4112 |
+
+The y=5 edge gives 85.1654° and +2.4344° after release. The mild-steel
+experiments in Fig. 12d place θ1 near 99°, on the *other* side of 90°.
+
+## Independent unloading, no contact or Newton solve on the sheet
+
+Read the five plastic deformation gradients at the accepted 70 mm station.
+Use the plastic log stretch, half the matrix log of FpᵀFp, to obtain axial
+and transverse plastic strains. In each independent plane-strain section
+find the axial stretch and director gradient for which axial force and
+bending moment both vanish. Integrate the resulting natural curvature
+and length from the centre to recover the contour. This is an independent
+reduced strip model: plastic history is frozen, transverse shear neglected,
+and strain through the thickness follows unsheared director kinematics.
+It does not read the released contour, fit a rotation, apply a tool or
+reuse the FE unloading solver. A manufactured laminate with prescribed
+natural stretch/curvature tests the inverse calculation.
+
+The agreement above places the wrong sign in the **formed layer histories**.
+Changing just the global unloading iterations or angle convention will not
+recover the benchmark. This does not establish whether all forming errors
+are due to contact or all are due to a particular shell element.
+
+## Follow material, not a fixed position on the die
+
+For material initially at 45–50 mm, the free curvature (positive =
+counterclockwise from centre to edge) is −0.139/mm at 30 mm punch travel,
+−0.004/mm at 36 mm, **+0.008/mm at 38 mm**, and +0.007/mm at 70 mm.
+At the sign change the material has already left the die fillet:
+the edge band centre is about 10–12 mm below the original sheet. The same
+sign reversal occurs for 35–40 and 55–60 mm, not for all of the outer strip.
+This identifies the **straightening and reverse bending at the entrance to
+the punch/die channel** as the place to compare, rather than the peak of
+the initial bend or the free tip after unloading. The commercial deck
+does not supply layer histories at these stations.
+
+Use the saved edge director (not the mesh normal) and the nominal 0.78 mm
+thickness to reconstruct the punch-side face. Its clearance to the
+straight punch wall for the 45–50 mm band is −0.341, −0.189 and −0.080 mm
+at strokes 33, 36 and 38 mm; negative means geometric overlap. The original
+zero-thickness softened contact **allows** this. It is not evidence that
+the Coulomb law leaked or that the commercial result has zero overlap.
+
+**Kinematic ablation.** Replay the same 358 records in an independent
+plane-strain Hill fiber update. For the control use all five saved axial
+stretches. In the second replay, only after a material interval has
+visited the die arc and while it is between the two vertical tangent
+stations, replace a *positive* bend by the actual mid-layer stretch at
+all five depths. Keep the membrane stretch and preceding negative bend.
+The calculated free flange changes from **+2.373° to −35.331°**.
+This isolates a 37.70° sensitivity to reverse bending and restores the
+direction but **overshoots** the reference. Never clip curvature in the
+solver, choose a fraction of this correction, or call it a validated
+solution. The necessary next discrimination is how much reverse bending
+tool contact and the moving mesh physically permit. Reproduce with
+`tools/isolate_draw_bend_reverse.py CHECKPOINT_ROOTS...`.
+Requiring an upstream flat *before* visiting the die arc, hence excluding
+intervals that started on the die corner, gives **−24.634°** for the
+same ablation. The direction finding survives this stricter selection.
+
+## Discriminating controls
+
+* Holding the saved forming kinematics fixed, independently replaying 358
+  stations and integrating the estimated elastic rotation ∫M/D dS gives
+  2.352° (Gauss 5), 1.327° (Simpson 5), 1.711° (Gauss 15) and 1.682°
+  (Gauss 31); the checkpoint resultant gives 2.386°. This is a section
+  sensitivity on a prescribed path, **not** four global solutions.
+* With the same local cut motions, 1 mm mesh and 10→17 mm stroke, applying
+  gap, slip and virtual work at fixed physical faces rather than at the
+  midsurface changes the 35–40 mm band moment from 23.476 to 23.506 N
+  at 17 mm. Arc slip over the last mm changes from 33.56 to 30.94 mm³.
+  No double counting of half-thickness in the flat pressure law. This is
+  not identical to the Standard zero-thickness contact deck.
+* On the 55–105 mm material cut, last 40 increments from 65→70 mm,
+  original vs 1 mm mesh: integrated moment at the terminal station is
+  −376.96 vs −420.69 N mm. The difference amounts to −0.28° in the elastic
+  rotation estimate on this cut only. Refining *after* plastic history
+  has formed is not equivalent to forming on the refined mesh.
+* Holding the 1 mm mesh and initial cut history fixed, changing the
+  tangential penalty from constant 20 MPa/mm to an elastic slip limit
+  of 0.01118 mm gives 23.462 rather than 23.476 N in the 35–40 mm band
+  at 17 mm. The diagnostic length is 0.005√(1 mm × 5 mm); it is not
+  asserted to be Abaqus's internal characteristic length. The signed
+  traction limit remains µp under both laws.
+
+Reproduce with `tools/measure_draw_bend_wall.py PROFILE.csv`,
+`tools/audit_draw_bend_free_section.py CHECKPOINT`,
+`tools/audit_draw_bend_quadrature.py CHECKPOINT_ROOTS...` and
+`tools/trace_draw_bend_free_curvature.py CHECKPOINT_ROOTS... --interval 45 50`.
+Use the reference path, checkpoint precedence and original material inputs
+recorded in [the benchmark log](2026-12-03-bm3-foundation.md).
+
+## Which changes move the answer?
+
+The [local comparisons](numisheet93-channel-reversal.csv) report *free turn of
+a fixed material interval*, not a flange angle. Replay the 25 mm material
+cut X=35–60 from 30 to 40 mm punch travel with measured end motion. At
+40 mm the 45–50 mm band's free turn is +2.252° on the parent mesh. Halving
+the punch increment gives +2.255°; using pressure-dependent elastic slip
+gives +2.254°. An independently balanced outboard wrench in place of the
+right displacement (midsurface contact) gives +2.237°. A trial stiffer
+channel wall (300 MPa/mm) gives **+10.201°**, further in the wrong direction.
+It is not a proposed pressure law.
+
+At the same stroke the 1 mm physical-face cut gives +1.046° on X=45–50
+but **−5.322° instead of +0.297°** on X=40–45. Across the entire cut
+the free turn changes from −46.544° to −50.235°. Mesh/history is a
+demonstrable contributor, not a demonstrated explanation for 19.53°.
+Sampling only triangle vertices on the same fine contact surface gives
++1.065° on X=45–50. In the separate 10→30 mm midsurface cut the X=35–40
+band gives +1.413° with area integration and +1.420° with P2 lumped
+contact. Simply switching contact sampling does not recover the angle.
+In a longer traversing cut (X=45–105 mm, starting at 30 mm, driven by
+the recorded cut motions), the fine-minus-parent integral of M/D over
+that cut reaches **−2.57°, −4.69°, −7.28° and −9.26°** at 45, 50,
+55 and 60 mm respectively. Here D=Eh³/[12(1−ν²)], the elastic
+plane-strain bending stiffness per width. These are incremental evidence
+for a different moment history on a moving strip, not predictions of the
+entire flange angle. Reproduce using
+`tools/summarize_draw_bend_refinement.py LOCAL_JSONL --traverse CHECKPOINT_ROOTS...`.
+Nor does suppressing within-interval membrane strain variations (+2.364°)
+or imposing mean channel membrane force (+2.386°) in the frozen fiber replay.
+
+## Independent forming work, before release
+
+The [5 m/s Abaqus energy figure](https://docs.software.vt.edu/abaqusv2025/English/SIMA3DXRefImages/exxdrawbend-energy-5.png)
+belongs to **Explicit, hard contact**, not the Standard softened-contact
+run. The source deck has the same strip width, Hill table, 175 N holder and
+0.144 friction coefficient. The first millisecond applies the holder;
+the next 28 ms follow a smooth velocity pulse. Integrate that pulse before
+comparing curves at a common punch travel. The [seven-station data](numisheet93-forming-energy.csv)
+contain whole-model work, friction, reference internal energy and directly
+integrated FE layer energy. Plot resolution is about 0.037 J per vertical
+pixel; do not interpret the last decimal places as source precision.
+
+| Travel | External work, reference / FE | Friction loss, reference / FE | Internal energy (reference) / work less friction (FE) |
+|---|---:|---:|---:|
+| 10 mm | 0.93 / 0.72 J | 0.32 / 0.25 J | 0.58 / 0.46 J |
+| 30 mm | 4.37 / 3.68 J | 1.78 / 1.74 J | 2.53 / 1.94 J |
+| 70 mm | 11.49 / 9.81 J | 4.80 / 4.82 J | 6.65 / 4.99 J |
+
+These are **different observables**, not estimates of a single unknown
+plastic dissipation. In the last FE column the directly integrated plastic
+and elastic parts are 4.868 and 0.051 J at 70 mm. The plot establishes
+that the forming-work deficit grows well before tool removal, while terminal
+friction loss is within one plot pixel. It does not establish pointwise
+traction agreement, identify an erroneous constitutive coefficient, or
+provide a Standard ODB. Reproduce with
+`tools/compare_draw_bend_energy_figure.py FIGURE CHECKPOINT_ROOTS...`.
+
+## Fixed comparison and remaining acceptance
+
+Fresh full-stroke comparisons now use the source's **1 mm longitudinal mesh
+pitch everywhere**. The elements are still triangles, not S4Rs. The old
+mesh may be explicitly selected for reproduction; a restart must match its
+saved mesh and controls. The fine strip's first contact seating passes the
+same residual tolerance (opposed reactions 0.2528515 N). Only its Newton
+iteration limit was raised. Restarting the old 70 mm state **without further
+forming** gives a released free residual of 8.81e−8 and reproduces all 202
+profile coordinates within 2.8e−10 mm. The code writes the contour, then
+returns a failure if either width edge or either flange window is outside
+the signed experimental range. The old contour correctly fails. Being inside
+this range would not by itself establish agreement with Abaqus/Standard.
+
+Keep the material, contact law and angle windows frozen. The correction
+is not validated until an independent complete corrected **forming**
+history gives a released contour with the right orientation, magnitude and
+wall shape. Do not transplant coarse plastic history onto the fine mesh
+and call that a corrected full-stroke result.
