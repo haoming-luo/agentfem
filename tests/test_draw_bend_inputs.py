@@ -290,6 +290,31 @@ def test_bounded_hill_jacobian_matches_independent_scalar_residual_at_table_knot
     np.testing.assert_allclose(J,_central_matrix(residual,x),rtol=2e-7,atol=1e-8)
 
 
+def test_refined_hill_lanes_match_scalar_return_and_directional_derivative():
+    from agentfem.constitutive import _hill48_points as kernels
+    from agentfem.constitutive._hill48 import HillPointMaterial, hill_point_trial
+    material = HillPointMaterial(young=206000.,poisson=.3,ratios=[1.,1.04,1.25,1.08,1.,1.],
+                                plastic_strain=[0.,.02,.1],yield_stress=[167.,210.,310.])
+    F = np.array([[1.003,.002,0.],[0.,.999,.001],[0.,0.,1.]])
+    old = np.eye(3)
+    ids,x = kernels._refine_returns(np.stack([F,F]),np.stack([old,old]),np.array([.001,.1]),material)
+    np.testing.assert_array_equal(ids,[0])
+    args = dict(law=material.law,young=material.young,poisson=material.poisson,
+                strength=lambda p:np.interp(p,material._ep,material._sy))
+    def reference(g):
+        return hill_point_trial(g,old,.001,**args)
+    _,fp,P = kernels._evaluate(x,F[None],old[None],np.array([.001]),material)
+    stress,history,plastic = reference(F)
+    np.testing.assert_allclose(P[0],stress,rtol=0,atol=1e-7)
+    np.testing.assert_allclose(fp[0],history,rtol=0,atol=1e-12)
+    assert abs(.001+x[0,5]-plastic)<1e-12
+    direction = np.array([[.3,.2,0.],[-.1,-.2,.3],[0.,0.,.1]])
+    h = 1e-6
+    difference = (reference(F+h*direction)[0]-reference(F-h*direction)[0])/(2*h)
+    A = kernels._plastic_tangent(x,F[None],old[None],np.array([.001]),material)[0]
+    np.testing.assert_allclose((A@direction.ravel()).reshape(3,3),difference,rtol=1e-5,atol=.002)
+
+
 def test_hill_restart_identity_includes_direction_and_hardening():
     import json
     from agentfem.constitutive._hill48 import HillPointMaterial

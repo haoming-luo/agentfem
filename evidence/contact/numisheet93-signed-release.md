@@ -340,3 +340,46 @@ time (including startup, restore and three writes). The candidate ran first
 in 47.92 s, followed by the baseline in 53.08 s (9.7% less in this pair).
 Both used one BLAS/OpenMP thread. No single increment reached ten seconds
 in the instrumented comparison. Neither timing is a full-run speed claim.
+
+### Steady deep stroke: independent plastic returns and fewer equilibrium trials
+
+Baseline: `25e99173`. Restore the accepted 60 mm reference-pitch checkpoint
+with the same five layers, 175 N clamp, 0.125 mm increments and friction law.
+Discard the first increment (60.125 mm) in every timing below. No experimental
+angle enters the solver. No full forming or unloading rerun.
+
+| End stroke (mm) | Original solve (s) | Revised solve (s) | Original → revised section evaluations |
+|---:|---:|---:|---:|
+| 60.250 | 14.84 | 8.91 | 10 → 9 |
+| 60.375 | 12.04 | 6.63 | 8 → 7 |
+| 60.500 | 13.29 | 8.54 | 9 → 9 |
+| 60.625 | 20.64 | 9.26 | 14 → 10 |
+
+* Material change alone (same 246,939 point evaluations): attempt a batched
+  Newton correction on unresolved smooth hardening segments. Keep positive
+  multipliers and the original eight-epsilon residual test. Route corner
+  crossings, table extrapolation and stalled lanes to the bounded scalar
+  solver. Its inclusive time fell **32.04 → 14.23 s**; total provider time
+  **50.35 → 29.63 s**. Whole solves at this stage: 60.80 → 40.41 s.
+* The guarded residual line search and larger quadrature batches took the
+  sum to 33.47 s. A rejected full step supplies a quadratic estimate of the
+  next step size; every trial must still pass the original merit test. No
+  stress, tangent or accepted history is reused across Newton iterates.
+* Reuse the 11 plastic-gradient inverses and 19 total-gradient inverses in
+  the 30 tangent probes. At the same 210,859 evaluations, batch tangent time
+  went **1.44 → 1.15 s**. Final four-solve total **33.35 s** (45.2% less).
+  Differences of tenths of a second in whole-run timings alone are not
+  enough to establish the benefit of the derivative kernel.
+* Compare all five checkpoints using `tools/compare_draw_bend_stations.py`.
+  The largest discrepancies in tool force, moment and work are below
+  3.5e-11 N, 1.3e-9 N mm and 1e-11 N mm respectively. Five-layer PEEQ
+  and plastic-gradient component differences are below 2.5e-13. The mixed
+  rotated-history test remains in place. A separate material-point test
+  checks the new return against the scalar solution and checks its tangent
+  against centered differences of independently solved stresses.
+* Cross-check without timing probes: run revised then original, one
+  BLAS/OpenMP thread, comparing elapsed time between consecutive completed
+  tool checkpoint writes. Four steady intervals: **62.31 → 32.98 s**
+  (47.1% less, including result recording and checkpoint writes).
+  Revised intervals were 8.87, 6.55, 8.44 and 9.13 s. This is evidence
+  for this deep-stroke window, not a 70 mm performance extrapolation.

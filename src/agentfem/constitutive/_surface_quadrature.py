@@ -91,7 +91,7 @@ class SurfaceSectionQuadrature:
                 gradients = gradients.copy()
                 gradients[...,2] = guess(gradients[...,:2],np.stack(old_states,axis=1))
             use_batch = callable(getattr(self.material,"update_batch",None))
-            chunk = max(1,128//layer_count) if use_batch else 1
+            chunk = max(1,512//layer_count) if use_batch else 1
             for start in range(0,count,chunk):
                 requests = [MaterialPointInput(old_F[p,i],gradients[p,i],time,dt,
                     np.asarray(parameters),old_states[i][p],state_schema=self.material.state_schema)

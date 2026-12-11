@@ -95,10 +95,11 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
             u,h = state.x.array[free].copy(),float(travel.value)
             tail=None if local is None else local.tail.x.array[free].copy()
             merit = np.hypot(np.linalg.norm(r),g)
+            alpha = 1.
             for cut in range(21):
-                alpha = .5**cut
                 trial_h = h+alpha*step_h
                 if not lo<=trial_h<=hi:
+                    alpha *= .5
                     continue
                 if tail is None:
                     state.x.array[free] = u+alpha*step_u
@@ -113,6 +114,13 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
                 if (norm<=sheet_atol and abs(gt)<=force_atol) or np.hypot(norm,gt)<merit:
                     r,g = rt,gt
                     break
+                # The exact Newton direction has initial slope -2 for
+                # squared residual normalized by its starting value.
+                # Interpolate only rejected trials; safeguard a bad fit.
+                ratio = np.hypot(norm,gt)/merit
+                factor = (alpha/(ratio**2-1+2*alpha) if np.isfinite(ratio)
+                          and ratio<1e150 else .5)
+                alpha *= np.clip(factor,.2,.5)
             else:
                 raise RuntimeError(f"Joint tool line search failed; increment rejected "
                                    f"(iteration={it}, sheet={np.linalg.norm(r):.9g}, tool={g:.9g}).")
