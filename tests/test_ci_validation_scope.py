@@ -180,7 +180,7 @@ def test_fast_identity_checks_precede_expensive_suites_and_dependencies_match():
 
     release = _publication_jobs()["verify"]
     main = (ROOT / ".github/workflows/test.yml").read_text()
-    fast = "python -m pytest -q tests/test_attribution.py tests/test_packaging.py tests/test_ci_validation_scope.py"
+    fast = "python -m pytest -q tests/test_attribution.py tests/test_packaging.py tests/test_ci_validation_scope.py tests/test_release_goldens.py::test_bundled_cases_use_the_canonical_model_language"
     assert release.index(fast) < release.index("- name: Run the complete serial suite")
     assert main.index(fast) < main.index("- name: Run unit and interface tests")
     assert "import vtk, pyvista, trame, trame_vtk, trame_vuetify" in release

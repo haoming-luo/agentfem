@@ -34,7 +34,7 @@ def simulate(output=None, *, pressure=1.e6, comm=MPI.COMM_WORLD):
     model.fix(u, on=mesh.face(domain, axis="x", value=0., tag=1), component="x")
     model.fix(u, on=mesh.face(domain, axis="y", value=0., tag=2), component="y")
     model.fix(u, on=mesh.boundary_region(domain, on_rim, name="outer rim", tag=3), components=("x", "y"))
-    model.fix(u, location=lambda x: on_rim(x) & np.isclose(x[2], thickness/2), component="z")
+    model.fix(u, on=lambda x: on_rim(x) & np.isclose(x[2], thickness/2), component="z")
     model.traction((0., 0., -pressure), on=mesh.face(domain, axis="z", value=thickness, tag=4))
     result = model.step(target=u).solve_result(output=output, strict_output=output is not None)
 

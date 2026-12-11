@@ -294,7 +294,7 @@ jobs:
           python -m pip install --no-deps --force-reinstall dist/*.whl
 
       - name: Check release identity before numerical regression
-        run: python -m pytest -q tests/test_attribution.py tests/test_packaging.py tests/test_ci_validation_scope.py
+        run: python -m pytest -q tests/test_attribution.py tests/test_packaging.py tests/test_ci_validation_scope.py tests/test_release_goldens.py::test_bundled_cases_use_the_canonical_model_language
 
       - name: Exercise installed finite-J2 rigid-tool composition
         run: |
