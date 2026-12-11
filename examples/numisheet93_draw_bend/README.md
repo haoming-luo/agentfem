@@ -1,6 +1,6 @@
 # NUMISHEET ’93 · 钢板冲压与回弹
 
-打开 `case.py` 就能看到钢材表、板厚、厚度层数、压边力、冲程和卸载设置。本例复现固定的物理问题，单位为 N、mm、MPa。分发包中 `reference/` 是已完成的历史结果，不参与求解。
+打开 `case.py` 就能看到钢材表、板厚、厚度层数、压边力、冲程和卸载设置。材料、板料网格、圆角工具、接触、约束和三个加载步骤均由项目直接定义；改动它们就是另一个模型。默认设置对应基准，单位为 N、mm、MPa。分发包中 `reference/` 是已完成的历史结果，不参与求解。
 
 **准备一次。** 需要带编译工具、PETSc/MUMPS 的 FEniCSx 0.11 环境（推荐 Python 3.11；Windows 用 WSL2）。在该环境中进入解压目录；为避免更改原环境，用独立环境安装随包附带的 #209 开发版：
 
@@ -38,6 +38,6 @@ agentfem verify
 agentfem-view outputs
 ```
 
-在查看器中选择运行和 `results.xdmf`。可看节点位移（mm）和五个厚度层各自的等效塑性应变（单元平均）。动画的横坐标为加载路径，不是秒。完整卸载后还可在 `forming/` 找到两边缘的轮廓 CSV 和测角比较 JSON。短跑只发布已完成的成形状态，不给出回弹角。
+在查看器中选择运行和 `results.xdmf`。可看节点位移（mm）和五个厚度层各自的等效塑性应变（单元平均）。动画的横坐标为加载路径，不是秒。完整卸载后还可在 `forming/` 找到两边缘的轮廓 CSV；实验测角比较独立于求解。短跑只发布已完成的成形状态，不给出回弹角。
 
 [Abaqus 公开案例](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm) · [原基准的测角方法和独立对照](https://github.com/haoming-luo/agentfem/blob/a90148d3/evidence/contact/numisheet93-signed-release.md)
