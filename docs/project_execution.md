@@ -190,7 +190,9 @@ do not remove restart guards to make old archives load.
 
 `requires_api` optionally names public AgentFEM attributes. It catches missing
 interfaces in older builds that share a development version, before executing
-`case.py`. It imports the named AgentFEM modules but does not call the attributes.
+`case.py`. For an ordinary public function or constructor the check reads the
+installed source signature without starting the solver. Dynamic bindings and
+already-loaded modules are checked live; the check never calls the attribute.
 The optional `(keyword)` suffix requires an explicitly named keyword-capable
 parameter in the callable's signature. It is a declaration, never evaluated
 Python: defaults, calls and multiple arguments are not accepted. A generic

@@ -35,6 +35,13 @@ now show their ordinary Steps and pass their frozen analytical limits; the
 user-edit checks change actual field/energy histories. See the
 [measured results](reference/benchmark_architecture.md#cylinder-teaching-projects-model-inputs-drive-the-solve).
 
+The local installed-package gate now covers all 23 ordinary example projects:
+each ran and verified, and the viewer reader opened all 93 saved frames.
+The scope, wheel hash and per-project checks are in
+`evidence/installed_projects/2026-12-11-macos.json`. This includes a short
+forming run; the deep forming/release comparison is separate. Independent
+first-use feedback and the latest remote platform checks are separate gates.
+
 **[0.5.2 is published](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.2):** contact trial recovery and fixed-plane solid
 J2 MPI (M1/M2), together with the installation guide and release checks.
 See the [fixed-plane workflow and reproducible check](guide/incremental_numerical_controls.md#fixed-plane-j2-contact-on-mpi).

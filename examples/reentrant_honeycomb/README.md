@@ -1,6 +1,7 @@
 # Periodic cell and connected finite honeycomb
 
-Run `python case.py` with optional Gmsh and dolfinx_mpc installed. Geometry
+Run `agentfem run` in this directory with Gmsh and dolfinx_mpc installed.
+Use `agentfem inspect` for the result and its file location. Geometry
 construction, static solving and strain measurement use separate public APIs.
 The native solid constituent has E=1000 and positive nu=0.3.
 
