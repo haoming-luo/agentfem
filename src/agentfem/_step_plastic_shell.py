@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Proportional reference loading on a history-bearing shell section."""
 
+import json
 import math
 
 import ufl
@@ -73,6 +74,7 @@ class ShellLoadStep:
         contributions = [self.scale * term for term in terms]
         self.time_controls = []
         self.contacts = {}
+        self._force_tool = None
         for boundary in model.boundary_models:
             if boundary.name in self.contacts:
                 raise ValueError("Give each active shell contact a distinct name.")
@@ -84,6 +86,14 @@ class ShellLoadStep:
                 factor = fem.Constant(model.domain,float(schedule.factor_at(shell.accepted_time)))
                 self.time_controls.append((factor,schedule.factor_at))
                 motion = tuple(d*factor for d in schedule.motion.translation)
+            control = boundary.force_control
+            if control is not None:
+                if self._force_tool is not None or model.domain.comm.size != 1:
+                    raise ValueError("Joint tool equilibrium supports one force-controlled tool on one MPI rank.")
+                if not isinstance(self.incrementation,steps.FixedIncrementation):
+                    raise ValueError("Use fixed increments for a force-controlled shell tool.")
+                travel = fem.Constant(model.domain,float(control.initial_travel))
+                motion = tuple(d*travel for d in control.direction)
             face = shell.face_position(signed_offset=boundary.signed_offset)
             frame = boundary.frame(face,translation=motion)
             pressure = boundary.law.pressure(frame.gap)
@@ -91,6 +101,12 @@ class ShellLoadStep:
             variation = ufl.derivative(face,shell.state,test)
             contributions.append(ufl.dot(pressure*frame.normal,variation)*measure)
             self.contacts[boundary.name] = (frame,pressure,measure)
+            if control is not None:
+                i,j = boundary.axes
+                axis_normal = control.direction[0]*frame.normal[i]+control.direction[1]*frame.normal[j]
+                key = json.dumps((boundary.body.scientific_identity,boundary.axes,control.direction,
+                                  boundary.signed_offset))
+                self._force_tool = (control,travel,pressure*axis_normal*measure,boundary.name,key)
         self.work = sum(contributions)
 
     def summary(self):
@@ -98,8 +114,26 @@ class ShellLoadStep:
                 "loads": self.load_names, "boundaries":tuple(self.contacts), "duration": self.duration,
                 "amplitude": self.amplitude.summary(), "incrementation": self.incrementation.summary()}
 
+    @property
+    def tool_travel(self):
+        """Travel along the force axis. Read in an accepted callback or after solve."""
+        return None if self._force_tool is None else float(self._force_tool[1].value)
+
     def solve(self, *, accepted=None):
+        def solve_tool(work,bcs,*,time,dt,options):
+            control, travel, reaction, name, key = self._force_tool
+            old = self.shell._tool_travels.get(name)
+            if old is not None:
+                if old["frame"] != key:
+                    raise ValueError("Cannot reuse tool travel on a different profile or travel axis.")
+                travel.value = old["travel"]
+            iterations,_ = self.shell.solve_coupled_tool_increment(work,bcs,travel=travel,
+                reaction=reaction,target=control.target(time),bracket=control.travel_bounds,
+                force_atol=control.force_atol,time=time,dt=dt,options=options)
+            self.shell._tool_travels[name] = {"frame":key,"travel":float(travel.value)}
+            return iterations
         self.shell.solve_load_path(self.work, self.bcs, coefficient=self.scale,
             amplitude=self.amplitude, incrementation=self.incrementation, duration=self.duration,
-            options=self.options, accepted=accepted, time_controls=self.time_controls)
+            options=self.options, accepted=accepted, time_controls=self.time_controls,
+            increment_solver=solve_tool if self._force_tool is not None else None)
         return self.shell.state

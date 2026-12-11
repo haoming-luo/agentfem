@@ -45,6 +45,7 @@ class PlasticShellAssembly:
         self.state = state
         self._accepted_state = state.copy()
         self.accepted_time = 0.
+        self._tool_travels = {}  # accepted translational coordinates, keyed by boundary name
         u, theta = ufl.split(state)
         self.reference_maps = None
         self._chart_signature = None
@@ -363,7 +364,8 @@ class PlasticShellAssembly:
                 physical.destroy()
 
     def solve_load_path(self, external_work, bcs, *, coefficient, amplitude,
-                        incrementation, duration, options, accepted=None, time_controls=()):
+                        incrementation, duration, options, accepted=None, time_controls=(),
+                        increment_solver=None):
         """Advance a scalar load on an existing shell without rebuilding its history.
 
         The amplitude is evaluated at the normalized stage coordinate (0 to 1).
@@ -408,7 +410,8 @@ class PlasticShellAssembly:
                     delta, previous_size = previous_increment
                     self.state.x.array[:] = old + delta*((end-fraction)/previous_size)
                     self.state.x.scatter_forward()
-                iterations = self.solve_increment(external_work,bcs,time=time,
+                solve = self.solve_increment if increment_solver is None else increment_solver
+                iterations = solve(external_work,bcs,time=time,
                                                   dt=time-self.accepted_time,options=options)
             except Exception as exc:
                 coefficient.value = old_value
@@ -574,6 +577,8 @@ class PlasticShellAssembly:
                     record.update(schema="private-chart-plastic-shell.v1", chart_signature=self._chart_signature)
                 if self._local_translation is not None:
                     record["compensated_translations"]=True
+                if self._tool_travels:
+                    record["tool_travels"] = self._tool_travels
                 cp.atomic_write_text(path, json.dumps(record, allow_nan=False))
             except Exception as exc:
                 error = str(exc)
@@ -595,6 +600,13 @@ class PlasticShellAssembly:
                         or record["path_identity"] != path_identity or not np.isfinite(record["time"])):
                     raise ValueError("Incompatible shell checkpoint identity or time.")
                 cp.validate_checkpoint_record(path.parent, record["section"])
+                travels = record.get("tool_travels",{})
+                if not isinstance(travels,dict) or any(
+                        not isinstance(key,str) or not isinstance(item,dict)
+                        or not isinstance(item.get("frame"),str)
+                        or not isinstance(item.get("travel"),(int,float)) or not np.isfinite(item["travel"])
+                        for key,item in travels.items()):
+                    raise ValueError("Invalid shell tool travel checkpoint.")
             except Exception as exc:
                 error = str(exc)
         record, error = comm.bcast((record, error), root=0)
@@ -619,6 +631,7 @@ class PlasticShellAssembly:
             if local is not None:
                 local.accepted_tail.x.array[:]=local.tail.x.array
             self.accepted_time = float(record["time"])
+            self._tool_travels = record.get("tool_travels",{})
         except Exception:
             self.state.x.array[:] = old
             if local is not None:

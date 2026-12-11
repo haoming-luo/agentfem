@@ -205,7 +205,17 @@ Changing a stage does not delete boundary definitions from the model.
 The translated profile frame is shared by the global drawing model and
 the cut-boundary replay; point projection provides an independent check for
 the gap and normal. The standard shell Step supports normal contact on a
-flat reference surface, not arbitrary 3D friction or force-controlled motion.
+flat reference surface. For one translating tool, set
+`force_control=ForceControlledTranslation(direction=(0., -1.), target=175.,
+travel_bounds=(lo, hi), initial_travel=h0, force_atol=tol)` on its contact
+instead of prescribing its motion. The target is positive compression;
+use an amplitude evaluated in physical time for a changing force. The
+standard Step admits fixed increments and a single rank for this mode.
+The same parallel-plane fixture checks the inverse problem: demand 10 and
+20 force units, compare the tool and sheet travel with the two spring
+deflections, and restore the halfway checkpoint before repeating the final
+increment. Tool position is saved with the shell and named frame, not in a
+project sidecar. Arbitrary 3D friction is not covered by this check.
 The forming controller still owns accepted shear history. Joint force control
 and its safeguarded fallback belong to the shell assembly; two supported
 flat-tool tests check the independent analytic displacement, including retry.

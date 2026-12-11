@@ -2,11 +2,47 @@
 # SPDX-License-Identifier: Apache-2.0
 """Weak contact frame for a translated profile extruded normal to its plane."""
 from dataclasses import dataclass
-from math import isfinite
+from math import hypot, isclose, isfinite
 
 import ufl
 
 from .rigid_body import RigidBody
+from .. import amplitudes
+
+
+@dataclass(frozen=True)
+class ForceControlledTranslation:
+    """Positive force on the sheet along a planar tool axis, in physical time.
+
+    Travel is measured from the body's original position. The bounds select
+    a single monotone branch; initial_travel is an initial guess on that branch.
+    """
+    direction: tuple[float,float]
+    target: float | amplitudes.Amplitude
+    travel_bounds: tuple[float,float]
+    initial_travel: float
+    force_atol: float
+
+    def __post_init__(self):
+        direction = tuple(map(float,self.direction))
+        bounds = tuple(map(float,self.travel_bounds))
+        if len(direction)!=2 or not isclose(hypot(*direction),1.,abs_tol=1.e-12):
+            raise ValueError("Tool direction must be a unit vector in the profile plane.")
+        if (len(bounds)!=2 or not all(map(isfinite,bounds)) or bounds[0]>=bounds[1]
+                or not bounds[0]<=self.initial_travel<=bounds[1]):
+            raise ValueError("Initial tool travel must lie inside finite ordered bounds.")
+        if not isfinite(self.force_atol) or self.force_atol<=0:
+            raise ValueError("Tool force tolerance must be positive and finite.")
+        if not isinstance(self.target,amplitudes.Amplitude) and (
+                not isfinite(self.target) or self.target<=0):
+            raise ValueError("Tool force target must be positive and finite.")
+        object.__setattr__(self,"direction",direction)
+        object.__setattr__(self,"travel_bounds",bounds)
+        object.__setattr__(self,"target",amplitudes.as_amplitude(self.target))
+
+    def summary(self):
+        return dict(direction=self.direction,target=self.target.summary(),travel_bounds=self.travel_bounds,
+                    initial_travel=self.initial_travel,force_atol=self.force_atol)
 
 
 @dataclass(frozen=True)
@@ -22,6 +58,7 @@ class ShellProfileContact:
     axes: tuple[int,int]
     signed_offset: float
     name: str
+    force_control: ForceControlledTranslation | None = None
 
     def __post_init__(self):
         if not isinstance(self.body,RigidBody) or self.body.dimension != 2:
@@ -37,6 +74,10 @@ class ShellProfileContact:
             raise ValueError("Choose two different coordinate axes in 3D.")
         object.__setattr__(self,"axes",axes)
         schedule = self.body.motion_schedule
+        if self.force_control is not None and not isinstance(self.force_control,ForceControlledTranslation):
+            raise TypeError("Expected ForceControlledTranslation.")
+        if self.force_control is not None and schedule is not None:
+            raise ValueError("Choose prescribed motion or tool force, not both.")
         if schedule is not None and any(schedule.motion.rotation):
             raise NotImplementedError("Shell profile contact supports rigid translation, not tool rotation.")
 
@@ -47,6 +88,7 @@ class ShellProfileContact:
         describe = getattr(self.law,"summary",None)
         return dict(kind="shell_profile_contact",name=self.name,axes=self.axes,
                     signed_offset=self.signed_offset,body=self.body.summary(),
+                    force_control=self.force_control.summary() if self.force_control else None,
                     normal_law=describe() if callable(describe) else {"type":type(self.law).__name__})
 
 

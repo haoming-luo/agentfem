@@ -1462,7 +1462,7 @@ register_step_provider(StepProvider(
     name="plastic_shell_load",
     analyses=("nonlinear_static",), procedure="standard/newton",
     accepts=_accept_shell_load, lower=_lower_shell_load, priority=180,
-    description="Finite-rotation plastic shell with reference loads and frictionless flat-reference face contact against fixed or translating planar profiles.",
+    description="Finite-rotation plastic shell with reference loads and frictionless flat-reference face contact. Planar tools may be fixed or prescribed; one force-controlled translation supports serial fixed increments.",
     option_contract=StepOptionContract(
         accepted=("K", "F", "constraints", "solver_options", "name", "amplitude", "incrementation", "duration"),
         required=("amplitude", "incrementation", "duration")),

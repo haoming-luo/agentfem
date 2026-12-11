@@ -63,7 +63,8 @@ def test_permanent_error_restores_load_without_retry():
     assert not history and len(attempts)==1 and factor.value==0. and tool.value==.3
 
 
-def test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier():
+@pytest.mark.parametrize("force_controlled",[False,True])
+def test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier(force_controlled,tmp_path):
     from mpi4py import MPI
     from dolfinx import fem
     from agentfem import boundary_models as bm
@@ -78,24 +79,44 @@ def test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier()
     model.fix(shell.state.sub(0),on=everywhere,components=("x","y"))
     model.fix(shell.state.sub(1),on=everywhere,components=("x","y","z"))
     for side,name in ((-1.,"bottom"),(1.,"top")):
-        surface = bm.rigid_plane(point=(0.,side*.1),normal=(0.,-side))
-        schedule = None if side<0 else bm.PrescribedRigidMotionSchedule(
+        # Start on the closed branch for the force-controlled test. No
+        # angle, fitted stiffness or forming project enters the oracle.
+        bottom_shift = .005 if force_controlled and side<0 else 0.
+        surface = bm.rigid_plane(point=(0.,side*.1+bottom_shift),normal=(0.,-side))
+        schedule = None if side<0 or force_controlled else bm.PrescribedRigidMotionSchedule(
             bm.prescribed_rigid_motion(translation=(0.,-.02)),0.,2.)
+        control = bm.ForceControlledTranslation((0.,-1.),amplitudes.as_amplitude(lambda t:10*t),
+            (0.,.05),.005,1.e-8) if force_controlled and side>0 else None
         model.add_boundary_model(bm.ShellProfileContact(
             body=bm.rigid_body(surface,motion_schedule=schedule),
-            law=bm.frictionless_penalty_contact_law(1000.),axes=(0,2),signed_offset=side*.1,name=name))
+            law=bm.frictionless_penalty_contact_law(1000.),axes=(0,2),signed_offset=side*.1,
+            name=name,force_control=control))
     # No applied reference load. A zero load factor must NOT turn off contact.
     load = model.step(kind="nonlinear_static",target=shell,amplitude=amplitudes.constant(0.),
                       duration=2.,incrementation=steps.fixed(2))
     rows = []
     def accepted(s,f):
         displacement = s.state.sub(0).sub(2).collapse().x.array
-        np.testing.assert_allclose(displacement,-.01*f,rtol=0.,atol=1e-10)
+        np.testing.assert_allclose(displacement,(.005 if force_controlled else 0.)-.01*f,rtol=0.,atol=1e-10)
+        if force_controlled:
+            assert load.tool_travel == pytest.approx(.02*f-.005,abs=1.e-10)
         forces = [fem.assemble_scalar(fem.form(p*dx)) for _,p,dx in load.contacts.values()]
         np.testing.assert_allclose(forces,[20.*f]*2,atol=1e-8,rtol=0.)
         rows.append((s.accepted_time,f))
+        if force_controlled and f==.5:
+            s.save(tmp_path/"half.json",path_identity="compression")
     load.solve(accepted=accepted)
     assert rows == [(1.,.5),(2.,1.)]
+    if force_controlled:
+        full = shell._accepted_state.x.array.copy()
+        shell.load(tmp_path/"half.json",path_identity="compression")
+        assert shell.accepted_time == 1.
+        assert shell._tool_travels["top"]["travel"] == pytest.approx(.005)
+        continuation = model.step(kind="nonlinear_static",target=shell,amplitude=amplitudes.constant(0.),
+                                  duration=1.,incrementation=steps.fixed(1))
+        continuation.solve()
+        np.testing.assert_allclose(shell.state.x.array,full,rtol=0.,atol=1.e-10)
+        assert continuation.tool_travel == pytest.approx(.015)
 
 
 def test_stage_selection_and_failed_lowering_do_not_mutate_registered_steps():
