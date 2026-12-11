@@ -143,8 +143,8 @@ class StripForming:
         return identity,strain,stress
 
     def solve(self,context,*,plastic_strain_layers=None,until_mm=None,resume=None):
-        from ._strip_draw_bend import run
-        from ._strip_output import strip_result
+        from ._draw_bend_replay import run
+        from ._draw_bend_output import strip_result
         out=context.artifact("forming")
         checkpoint=None if resume is None else Path(resume)
         if checkpoint is not None and until_mm is not None:

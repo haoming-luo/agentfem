@@ -33,7 +33,10 @@ def test_backend_imports_are_confined_to_declared_formulation_references():
     # Thermoelastic coupling deliberately compares against a raw mixed UFL solve.
     # Thermal cylinder uses UFL only for independent analytical fields and L2
     # comparisons. Both heat and solid are ordinary public model.step solves.
-    exceptions = {"lefm.py": {"ufl"}, "thermal_cylinder.py": {"ufl"},
+    # Frozen pre-release diagnostics replay old tool checkpoints. Do not
+    # import this path from a model, a teaching project, or the mechanics core.
+    exceptions = {"_draw_bend_replay.py":{"basix","ufl","dolfinx"},
+                  "lefm.py": {"ufl"}, "thermal_cylinder.py": {"ufl"},
                   "thermoelastic_coupling.py": {"ufl", "basix", "dolfinx", "petsc4py"}}
     failures = []
     for path in sorted(ROOT.rglob("*.py")):

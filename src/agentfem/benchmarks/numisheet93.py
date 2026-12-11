@@ -39,7 +39,7 @@ def run_draw_bend(material_table, output, *, until_mm=None, resume=None,
                   accepted_frame=None, holder_force=175., stroke_mm=70., thickness=.78,
                   layers=5, unload=True):
     """Form and release; an explicit stop saves a forming checkpoint instead."""
-    from ..mechanics._strip_draw_bend import run
+    from ._draw_bend_replay import run
 
     table, out = Path(material_table).resolve(strict=True), Path(output)
     checkpoint = None if resume is None else Path(resume).resolve(strict=True)
@@ -69,7 +69,7 @@ def run_draw_bend(material_table, output, *, until_mm=None, resume=None,
 def solve_draw_bend(run, *, steel_table, thickness_mm, layers, holder_force_N,
                     stroke_mm, unload, until_mm=None, resume=None):
     """Solve in a managed project run and return its standard scientific result."""
-    from ..mechanics._strip_output import strip_result
+    from ._draw_bend_output import strip_result
 
     def advance(frame):
         return run_draw_bend(steel_table,run.artifact("forming"),until_mm=until_mm,resume=resume,

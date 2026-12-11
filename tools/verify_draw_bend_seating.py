@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 from agentfem.benchmarks.numisheet93 import _check_profile, _hardening_input
-from agentfem.mechanics._strip_draw_bend import full_mesh, path_identity, run as _advance, strip_mesh
+from agentfem.benchmarks._draw_bend_replay import full_mesh, path_identity, run as _advance, strip_mesh
 
 
 def run(deck, **options):

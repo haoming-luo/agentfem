@@ -25,6 +25,15 @@ disposable treatment of historical results, or default full-plate reruns.
 The numerical kernel remains FEniCSx/DOLFINx/PETSc/MPI. Keep a single source
 of truth for what a person edits, what an agent inspects and what executes.
 
+Current implementation (not release authorization): the repository inventory
+and branch delta are recorded. The draw-bend project now declares the model
+and its four phases directly; early installed restart, five shell layers and
+tool-work comparisons have passed. Complete the migrated project's deep
+station/unloading comparison before closing gate 2. Both cylinder projects
+now show their ordinary Steps and pass their frozen analytical limits; the
+user-edit checks change actual field/energy histories. See the
+[measured results](reference/benchmark_architecture.md#cylinder-teaching-projects-model-inputs-drive-the-solve).
+
 **[0.5.2 is published](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.2):** contact trial recovery and fixed-plane solid
 J2 MPI (M1/M2), together with the installation guide and release checks.
 See the [fixed-plane workflow and reproducible check](guide/incremental_numerical_controls.md#fixed-plane-j2-contact-on-mpi).

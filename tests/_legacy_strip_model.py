@@ -3,7 +3,7 @@ import numpy as np
 
 from agentfem import amplitudes, constitutive, steps
 from agentfem.boundary_models import ExponentialPressureOverclosure, RoundedCorner, penalty_coulomb_friction_law
-from agentfem.mechanics.strip_forming import (
+from agentfem.benchmarks._legacy_strip_model import (
     Clamp, Draw, Release, ShellStrip, StripForming,
 )
 
