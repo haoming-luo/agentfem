@@ -48,10 +48,15 @@ def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0.):
     W = q.function_space
     support = face(domain, axis="x", value=clamp_x, name="clamped end")
     loaded = face(domain, axis="x", value=1.-clamp_x, name="loaded end")
-    locked = [fem.locate_dofs_topological(W,1,support.facets)]
-    for part, axis in ((0,1),(1,0),(1,2)):
-        locked.append(np.asarray(W.sub(part).sub(axis).collapse()[1]).ravel())
-    bc = fem.dirichletbc(fem.Function(W), np.unique(np.concatenate(locked)).astype(np.int32))
+    displacement, rotation = q.sub(0), q.sub(1)
+    everywhere = lambda x: np.ones(x.shape[1], dtype=bool)
+    supports = (
+        model.fix(displacement, on=support),
+        model.fix(rotation, on=support),
+        model.fix(displacement, on=everywhere, component="y"),
+        model.fix(rotation, on=everywhere, components=("x", "z")),
+    )
+    bcs = [bc for support_set in supports for bc in support_set.bcs]
     moment = fem.Constant(domain,0.)
     work = -moment*ufl.split(ufl.TestFunction(W))[1][1]*loaded.measure
     stations = (*np.linspace(.1,1.,10),.75,.5,.25,0.)
@@ -79,7 +84,7 @@ def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0.):
         metadata = write(writer)
         for i in range(int(shell.accepted_time)+1, (10 if stop_at_peak else len(stations))+1):
             moment.value = (1.25*15*.1**2/6)*stations[i-1]
-            shell.solve_increment(work,[bc],time=float(i),dt=1.,options={
+            shell.solve_increment(work,bcs,time=float(i),dt=1.,options={
                 "snes_linesearch_type":"bt","snes_atol":1e-10,"snes_rtol":1e-10,
                 "snes_max_it":60,"ksp_type":"preonly","pc_type":"lu","pc_factor_mat_solver_type":"mumps"})
             metadata = write(writer)

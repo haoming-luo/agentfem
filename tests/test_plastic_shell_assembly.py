@@ -519,8 +519,13 @@ def test_rejected_global_increment_restores_fields_and_history(local_gradients):
     old = assembly.section.snapshot()
     q.x.array[:] *= 1.1  # Predict the next iterate without accepting it.
     force = ufl.split(v)[0][0]*ufl.dx
-    with pytest.raises(RuntimeError, match="increment rejected"):
+    from agentfem.diagnostics import ComputationalFailure
+    with pytest.raises(ComputationalFailure, match="increment rejected") as failure:
         assembly.solve_increment(force, [], time=.2, dt=.1, options={"snes_max_it": 0})
+    report = failure.value.as_dict()
+    assert report["code"] == "AF-SHELL-NONLINEAR-DIVERGENCE"
+    assert report["stage"] == "nonlinear_solve" and report["reason"] < 0
+    assert report["time"] == .2 and report["iterations"] == 0
     assert assembly.accepted_time == .1
     np.testing.assert_array_equal(q.x.array, accepted)
     for key, value in old.items():

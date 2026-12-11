@@ -31,6 +31,15 @@ def test_invalid_grid_is_rejected_before_backend(axes, cell_type, degree):
         mesh.mapped_grid(axes=axes, cell_type=cell_type,geometry_degree=degree,comm=MPI.COMM_SELF)
 
 
+@pytest.mark.parametrize("cell_type,degree", [("triangle",1), ("quadrilateral",1), ("quadrilateral",2)])
+def test_embedded_surface_has_correct_area(cell_type, degree):
+    axis = np.linspace(0., 1., 2*degree+1)
+    domain = mesh.mapped_grid(axes=(axis,axis), cell_type=cell_type, geometry_degree=degree,
+        mapping=lambda p: np.vstack((p, 2*p[0]-3*p[1])), comm=MPI.COMM_WORLD)
+    assert (domain.topology.dim, domain.geometry.dim) == (2,3)
+    assert results.integral(1., measure=mesh.cell_measure(domain), comm=MPI.COMM_WORLD) == pytest.approx(np.sqrt(14.))
+
+
 def test_from_arrays_checks_geometry_width():
     with pytest.raises(ValueError, match="width"):
         mesh.from_arrays(cells=np.array([[0,1,2]]), coordinates=np.array([[0.,0.],[1.,0.],[0.,1.]]),

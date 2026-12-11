@@ -31,8 +31,10 @@ def _grid_arrays(axes, mapping, cell_type, degree):
     # Axis 0 varies fastest, matching the tensor-product/Basix convention.
     parameters = np.asarray([tuple(reversed(p)) for p in product(*reversed(axes))]).T
     points = parameters if mapping is None else np.asarray(mapping(parameters), dtype=float)
-    if points.shape != parameters.shape or not np.all(np.isfinite(points)):
-        raise ValueError("mapping must return finite coordinates with shape (dimension, points).")
+    if (points.ndim != 2 or not dimension <= points.shape[0] <= 3
+            or points.shape[1] != parameters.shape[1] or not np.all(np.isfinite(points))):
+        raise ValueError("mapping must return finite coordinates for every point, "
+                         "with at least as many physical axes as parameter axes (at most 3).")
     sizes = np.asarray([len(axis) for axis in axes], dtype=np.int64)
     strides = np.concatenate(([1], np.cumprod(sizes[:-1])))
     counts = (sizes - 1) // degree
@@ -60,7 +62,8 @@ def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1
     """Map a structured parameter grid into a 2D/3D physical domain.
 
     ``axes`` specify geometry nodes (degree*cells+1 per axis), not only cell
-    corners. ``mapping`` receives/returns arrays shaped (dimension, points).
+    corners. ``mapping`` receives (parameter axes, points) and returns
+    (physical axes, points); a two-parameter surface can be embedded in 3D.
     The case owns this physical map; this routine owns connectivity, quadratic
     node ordering and MPI distribution. Root rank supplies axes and mapping.
     Supports Q1/Q2 quads/hexes and fixed Q1 triangle/tetrahedron subdivisions.

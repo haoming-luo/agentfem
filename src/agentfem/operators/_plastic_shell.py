@@ -305,9 +305,16 @@ class PlasticShellAssembly:
                 refresh(problem.x)
             reason = problem.solver.getConvergedReason()
             if reason <= 0:
-                raise RuntimeError(f"Plastic shell increment rejected (SNES reason {reason}, "
-                    f"time={time:g}, iterations={problem.solver.getIterationNumber()}, "
-                    f"residual={problem.solver.getFunctionNorm():.6g}).")
+                from ..diagnostics import ComputationalFailure
+                iterations = problem.solver.getIterationNumber()
+                residual_norm = problem.solver.getFunctionNorm()
+                raise ComputationalFailure(dict(code="AF-SHELL-NONLINEAR-DIVERGENCE",
+                    stage="nonlinear_solve", reason=int(reason), time=float(time),
+                    iterations=int(iterations), residual_norm=float(residual_norm)
+                    if np.isfinite(residual_norm) else None,
+                    suggestions=["Inspect the last accepted state and the requested increment."]),
+                    f"Plastic shell increment rejected (SNES reason {reason}, time={time:g}, "
+                    f"iterations={iterations}, residual={residual_norm:.6g}).")
             refresh_section()
             self._accept_current(time)
             return int(problem.solver.getIterationNumber())

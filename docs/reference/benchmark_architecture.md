@@ -21,6 +21,39 @@ does not establish that every scientific benchmark has passed on this revision.
 | Static elasticity, transient heat, hot-wall creep and the reference-material extension use a golden record *after* building the model. | Keep this dependency: using a reference for a check is not using the answer as input. |
 | Analytical references, released-profile measurements, benchmark registry, evidence records and the independent mixed thermoelastic formulation have different jobs from a user model. | Keep their independence. The later additions to the historical inventory below are `thermal_cylinder`, `numisheet93`, `_draw_bend_flange` and `_draw_bend_wall`. Import guards now also inspect subdirectories. |
 
+### First-pass inventory outside the benchmark package
+
+Scope is the tracked tree on the #209 lineage at `3848f78a`, not downloaded
+evidence, build products or other developers' working copies. This is a
+triage record: an entry here is not a claim of numerical acceptance.
+
+| Surface / consumer | Disposition | Check before changing or removing it |
+| --- | --- | --- |
+| Seven built-in project templates; CLI used by people and agents | Keep one installed route. Check template and example imports separately: templates ship inside the distribution. | From an empty directory, use the installed CLI to create, check and run. Use the original installed artifact as the comparison. |
+| Two shipped skill guides, MCP guide and machine-readable capabilities | Keep the CLI contracts authoritative; update examples in the skill and MCP guide only when the public behavior changes. | Compare the same action, failure reason and suggested next command. The MCP server has a separate repository and release cycle. |
+| Viewer and XDMF/HDF output | Preserve field association, units, component names, shell layer and frame identity. No case-specific XML repairs. | Open an old result and a newly written one with the installed viewer; inspect a component and a layer, not just the file names. |
+| Eight workflow definitions | Keep scoped tests on edits, full solver and installed-artifact gates on milestones. Don't add installers to prove a model. | Verify the head SHA of each relevant job. A cancelled or missing job is not a pass. |
+| Historical branches and evidence | Ancestry alone does not justify deletion. Keep independent experiments apart from production. | Compare patches against their merge base, check the actual consumer and record a replacement before archival. |
+
+Branch triage against local `origin/main` at `b88d97bb`: the creep precision
+branch had no unique commits; that makes it an archival **candidate**. The J2
+promotion, native Windows, unified output, viewer fit and P92 research branches
+each had unique commits: inspect the patch before considering a transplant.
+Keep #209 as the shell integration branch. No branch deletion is required.
+
+Repeatable scientific baselines for shell work:
+
+- Frozen steel: `examples/numisheet93_draw_bend/steel.csv`, SHA-256
+  `31ae10af9cd0f0709923487746bfa6b4f9a03b9b4440a23de7f375c116e175d2`.
+- Released reference-pitch profile: `evidence/contact/numisheet93-reference-pitch-released.csv`,
+  SHA-256 `b3b83c806c3b089865d70e1dfa8e468ed0fcffc3437e111b087ca201baaa49f6`.
+  See `evidence/contact/numisheet93-signed-release.md` for the measurement
+  convention. Keep the reference independent of the project declaration.
+- For a behavior-preserving change, first compare the short 0.125 mm stop and
+  the resumed 0.25 mm state against the previous implementation: shell DOFs,
+  five layers, force, moment and work. The old checkpoint must remain
+  loadable; matching only a final flange angle does not pass this gate.
+
 Next acceptance gates, in order:
 
 1. Use the same public shell modeling route for an end moment with no tools
@@ -59,6 +92,13 @@ Still open: replace the three-tool sequencing object with ordinary contact
 assignments and steps, exercise installed distribution parity, and migrate
 the two cylinder teaching paths. Sharing the shell operator is not evidence
 that arbitrary tool arrangements or multi-material sections already work.
+
+Follow-up: both the end-moment project and the forming procedure use
+`model.fix` on the displacement and rotation subfields. The 0.125 → 0.25 mm
+restart against the preserved project reproduced all 26 numeric checkpoint
+arrays exactly (7 tool/work, 15 section, 4 portable shell). The case still
+needs to own its stage sequence. The end-moment example also completed a
+continuous loading and unloading run after this change.
 
 ## Historical module audit (2026-11-06)
 

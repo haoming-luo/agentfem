@@ -69,6 +69,15 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
             timers["section"] += t1-t
             timers["assembly"] += perf_counter()-t1
         return result
+    def rejected(message, code, iteration, sheet, tool):
+        from ..diagnostics import ComputationalFailure
+        norm = float(np.linalg.norm(sheet))
+        return ComputationalFailure(dict(code=code, stage="joint_tool_equilibrium",
+            time=float(time), iterations=int(iteration),
+            sheet_residual=norm if np.isfinite(norm) else None,
+            tool_residual=float(tool) if np.isfinite(tool) else None,
+            suggestions=["Check sheet equilibrium and the tool-force residual separately."]),
+            f"{message}; increment rejected (iteration={iteration}, sheet={norm:.9g}, tool={tool:.9g}).")
     try:
         for bc in bcs:
             bc.set(state.x.array)
@@ -122,10 +131,8 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
                           and ratio<1e150 else .5)
                 alpha *= np.clip(factor,.2,.5)
             else:
-                raise RuntimeError(f"Joint tool line search failed; increment rejected "
-                                   f"(iteration={it}, sheet={np.linalg.norm(r):.9g}, tool={g:.9g}).")
-        raise RuntimeError(f"Joint tool equilibrium not converged; increment rejected "
-                           f"(sheet={np.linalg.norm(r):.9g}, tool={g:.9g}).")
+                raise rejected("Joint tool line search failed","AF-TOOL-LINE-SEARCH",it,r,g)
+        raise rejected("Joint tool equilibrium not converged","AF-TOOL-ITERATION-LIMIT",max_iterations,r,g)
     except Exception:
         travel.value = h0
         state.x.array[:] = shell._accepted_state.x.array

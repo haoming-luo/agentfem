@@ -18,8 +18,9 @@ from dolfinx import fem
 from mpi4py import MPI
 
 from agentfem import mesh
+from agentfem.diagnostics import ComputationalFailure
 from agentfem.boundary_models._rounded_corner import rounded_corner_gap_form
-from agentfem.boundary_models._soft_pressure import exponential_pressure
+from agentfem.boundary_models._soft_pressure import exponential_normal_energy, exponential_pressure
 from agentfem.constitutive._hill48 import HillPointMaterial
 
 
@@ -117,12 +118,21 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
     facets = support.facets
     if not len(facets):
         raise ValueError(f'No shell facets on {support.name}.')
-    components = {key:(i,j) for i,keys in enumerate((('Ux','Uy','Uz'),('Rx','Ry','Rz'))) for j,key in enumerate(keys)}
-    everywhere = ((0,1),(1,0),(1,2)) if model is None else [components[k] for k in model.fixed_everywhere]
-    symmetry = ((0,0),(1,1)) if model is None else [components[k] for k in model.fixed_on_support]
-    fixed = [W.sub(f).sub(c).collapse()[1] for f,c in everywhere]
-    fixed += [fem.locate_dofs_topological(W.sub(f).sub(c),1,facets) for f,c in symmetry]
-    constrained = np.unique(np.concatenate([np.ravel(d) for d in fixed])).astype(np.int32)
+    everywhere = lambda x: np.ones(x.shape[1], dtype=bool)
+    fixed = []
+    for location, names in (
+        (everywhere, ("Uy","Rx","Rz") if model is None else model.fixed_everywhere),
+        (support, ("Ux","Ry") if model is None else model.fixed_on_support),
+    ):
+        for prefix, target in (("U",q.sub(0)), ("R",q.sub(1))):
+            components = tuple(name[1:] for name in names if name.startswith(prefix))
+            if components:
+                fixed.extend(structure.fix(target,on=location,components=components).bcs)
+        if any(name not in {"Ux","Uy","Uz","Rx","Ry","Rz"} for name in names):
+            raise ValueError("Unknown translation or rotation component.")
+    # Flatten the registered homogeneous constraints once. The residual,
+    # joint equilibrium and released-state audit use exactly the same DOFs.
+    constrained = np.unique(np.concatenate([item.dof_indices()[0] for item in fixed])).astype(np.int32)
     bc = fem.dirichletbc(fem.Function(W),constrained)
     h, punch = (fem.Constant(domain,0.) for _ in range(2))
     mid = ufl.variable(ufl.SpatialCoordinate(domain)+ufl.split(q)[0])
@@ -137,12 +147,8 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
     normals = [ufl.diff(g,mid) for g in gaps]
     pressures = [exponential_pressure(g,clearance=clearance,pressure_at_touch=p0) for g in gaps]
     forces = [p*n for p,n in zip(pressures,normals)]
-    # Primitive of the exponential pressure with respect to indentation.
-    normal_store = 0.
-    for g in gaps:
-        a = ufl.max_value(1-g/clearance,0.)
-        normal_store += clearance*p0/np.expm1(1.)*((a-1)*ufl.exp(a)+1-a*a/2)
-    normal_store = fem.form(normal_store*dx)
+    normal_store = fem.form(sum(exponential_normal_energy(g,clearance=clearance,
+                                pressure_at_touch=p0) for g in gaps)*dx)
     auxiliary = fem.form(shell.auxiliary_energy)
     slip_store, slip_loss = [], []
     previous, previous_h, previous_p = q.copy(),fem.Constant(domain,0.),fem.Constant(domain,0.)
@@ -351,8 +357,8 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
                         reaction=holder_balance,target=target,bracket=bracket,predictor=pred,
                         force_atol=1e-5,sheet_atol=opts["snes_atol"],time=float(i),dt=1.,
                         max_iterations=opts["snes_max_it"],timers=times)
-                except RuntimeError as exc:
-                    if not str(exc).startswith(("Joint tool line search failed","Joint tool equilibrium not converged")):
+                except ComputationalFailure as exc:
+                    if exc.diagnostic["code"] not in {"AF-TOOL-LINE-SEARCH","AF-TOOL-ITERATION-LIMIT"}:
                         raise
                     # Joint solver has rolled the trial back. Try the same
                     # load using the existing force-controlled sheet solve;
@@ -420,10 +426,10 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
             dt = time-shell.accepted_time
             try:
                 iterations=shell.solve_increment(removal,[bc,hold],time=time,dt=dt,options=opts)
-            except RuntimeError as exc:
+            except ComputationalFailure as exc:
                 # The shell restores the last accepted sheet and all five layers.
                 # Subdivide only nonlinear nonconvergence, not material/IO errors.
-                if "Plastic shell increment rejected (SNES reason" not in str(exc) or dt < .1/128:
+                if exc.diagnostic["code"] != "AF-SHELL-NONLINEAR-DIVERGENCE" or dt < .1/128:
                     raise
                 increment=(end-fraction)/2
                 print("release cutback",end,"step",dt,str(exc),flush=True)

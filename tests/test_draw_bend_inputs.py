@@ -471,8 +471,10 @@ def test_assembled_holder_follows_moving_supported_blank(interface,local_search,
         base.value = -.01001
         joint = dict(travel=travel,reaction=pressure*measure,target=175.,
             predictor=h,force_atol=1e-7,sheet_atol=1e-8,time=3.,dt=1.,max_iterations=20)
-        with pytest.raises(RuntimeError):
+        from agentfem.diagnostics import ComputationalFailure
+        with pytest.raises(ComputationalFailure) as failure:
             coupled_tool_increment(shell,work,[bc],bracket=(h-1e-10,h+1e-10),**joint)
+        assert failure.value.as_dict()["code"] == "AF-TOOL-LINE-SEARCH"
         binding = shell._tool_form_binding
         assert float(travel.value) == h and shell.accepted_time == 2.
         np.testing.assert_array_equal(q.x.array,accepted)
