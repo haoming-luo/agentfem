@@ -464,6 +464,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `time_dependent_scalar_dirichlet(target, marker = None, value = None, *, amplitude = None, location = None, on = None, name: str = 'time_dependent_dirichlet') -> TimeDependentDirichlet` | Create a scalar Dirichlet constraint driven by an amplitude. |
 | function | `apply_dirichlet_bcs(function, bcs) -> None` | Apply strong Dirichlet boundary conditions to a function vector. |
 | function | `fixed(target, *, location = None, on = None, value = 0.0, components: int \| tuple[int, ...] \| list[int] \| None = None, name: str \| None = None) -> 'ConstraintSet'` | Create fixed-value Dirichlet constraints for an application field. |
+| function | `hold_current(target, *, on, components = None, name = 'hold_current')` | Capture the current nodal values on a support, for example at tool removal. |
 | function | `fixed_component(target, component: int, *, location = None, on = None, value = 0.0, name: str \| None = None)` | Create a fixed-value constraint for one vector component. |
 | function | `symmetry(target, *, on = None, location = None, normal_axis: int \| str, value = 0.0, name: str \| None = None) -> 'ConstraintSet'` | Apply an axis-aligned solid-mechanics symmetry condition. |
 | function | `roller(target, *, on = None, location = None, normal_axis: int \| str, value = 0.0, name: str \| None = None) -> 'ConstraintSet'` | Alias for an axis-aligned frictionless roller/support condition. |
@@ -526,6 +527,8 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `CentrifugalLoad` | Rotating-frame body force ``rho omega x (omega x r)`` outward. |
 | class | `BoundaryLoad` | Boundary flux/traction term for a weak form. |
 | class | `ShellEdgeMoment` | Dead generalized moment per reference edge length, conjugate to shell rotation. |
+| class | `ShellFaceTraction` | Dead global traction per unit reference area on an offset shell face. |
+| function | `shell_face_traction(value, *, signed_offset, domain, measure = ufl.dx, name = 'face_traction')` | Apply global force per reference area; the face offset transfers moment. |
 | function | `shell_edge_moment(value, *, on, name = 'edge_moment')` | Apply a reference-edge couple to the global shell rotation parameters. |
 | class | `PressureLoad` | Pressure load pulled back to a reference boundary measure. |
 | class | `HydrostaticPressureLoad` | Pressure varying with elevation from a reference free surface. |
@@ -877,7 +880,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `RoundedCorner` | Two orthogonal faces joined by a circular fillet in a 2D profile plane. |
 | class | `ExponentialPressureOverclosure` | Soft contact: zero pressure at clearance and prescribed pressure at zero gap. |
 | class | `ForceControlledTranslation` | Positive force on the sheet along a planar tool axis, in physical time. |
-| class | `ShellProfileContact` | Normal contact on a shell face against a fixed or translating 2D rigid profile. |
+| class | `ShellProfileContact` | Contact on a shell face against a fixed or translating 2D rigid profile. |
 | class | `DistributedTriangleSearchDiagnostics` | Communication and local-work evidence for the reference MPI search. |
 | class | `DistributedTriangleSearchOutcome` | Distributed projection paired with explicit communication evidence. |
 | class | `DistributedTriangleSurfaceBVH(partition: TriangleSurfacePartition, comm)` | Correctness-first collective search over partitioned triangle facets. |

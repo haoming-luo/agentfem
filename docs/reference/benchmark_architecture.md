@@ -216,11 +216,35 @@ The same parallel-plane fixture checks the inverse problem: demand 10 and
 deflections, and restore the halfway checkpoint before repeating the final
 increment. Tool position is saved with the shell and named frame, not in a
 project sidecar. Arbitrary 3D friction is not covered by this check.
-The forming controller still owns accepted shear history. Joint force control
+The standard Step stores planar shear at contact integration points and
+saves it with the accepted shell. In the sliding-plane test a pressure of
+10, friction coefficient 0.25, and slip stiffness 50 give shear 2 after
+0.04 relative travel and 2.5 after 0.08. The halfway restart reaches the
+same cap; a failed face update leaves the displacement and every layer
+unchanged. For the rectangle of area 2, the accepted force is (5,0,-20);
+the independently checked moment uses its centroid (0.5,1,0.1), not the
+midsurface. A frozen traction does not change if the shell is rewound.
+The legacy drawing route uses the same planar friction expression while
+retaining its old checkpoint reader. Joint force control
 and its safeguarded fallback belong to the shell assembly; two supported
 flat-tool tests check the independent analytic displacement, including retry.
 Profiling hooks specific to Hill48 and FFCx are confined to the diagnostic
 tool (`verify_draw_bend_seating.py --timings`), outside the installed solve.
+
+The standard Step was exercised directly on the full-size strip without
+running the full stroke: seat by 0.014 mm, ramp the holder over 16 accepted
+increments, then draw 0.125 mm. The holder reached 175.000000000009 N;
+its travel was 0.333940286673 mm. Against the original checkpoint at
+load coordinate 18, the maximum nodal-value difference was 1.5e-14 and
+all five equivalent plastic strains and plastic gradients agreed exactly.
+This early station is primarily elastic; it does not validate deep drawing
+or unloading with the migrated project. The separate 70 mm restart checks
+the history on the plastically deformed mesh.
+
+For unloading, `constraints.hold_current` fixes the individual solved
+values on a support, including high-order edge nodes, without pinning
+them to zero. Releasing from the frozen 70 mm state with this support
+gave a free residual norm of 3.44e-9 and right flange angle −16.585345°.
 
 ## Historical module audit (2026-11-06)
 

@@ -42,6 +42,15 @@ def locate_component_dofs(V, component: int, marker):
     return parent_dofs
 
 
+def locate_paired_dofs(space,collapsed,location):
+    """Find matching boundary DOFs in a subspace and its standalone copy."""
+    spaces = (space,collapsed)
+    tagged = _tagged_location(location)
+    if tagged is not None:
+        return fem.locate_dofs_topological(spaces,*tagged)
+    return fem.locate_dofs_geometrical(spaces,getattr(location,"marker",location))
+
+
 def owned_size(function: fem.Function) -> int:
     """Number of owned scalar entries in a DOLFINx function vector."""
 

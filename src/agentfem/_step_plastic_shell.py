@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Proportional reference loading on a history-bearing shell section."""
 
-import json
 import math
 
 import ufl
@@ -48,6 +47,11 @@ class ShellLoadStep:
         translation, _ = ufl.split(test)
         terms = []
         for load in model.loads:
+            if isinstance(load,loads.ShellFaceTraction):
+                if shell._reference_position is not None or load.measure.ufl_domain()!=model.domain.ufl_domain():
+                    raise ValueError("Shell face traction requires the same flat reference surface.")
+                terms.append(load.form(shell,test))
+                continue
             if isinstance(load, loads.BodyLoad):
                 if (load.value.ufl_shape != (3,) or load.measure.integral_type() != "cell"
                         or load.measure.ufl_domain() not in (None, model.domain.ufl_domain())
@@ -71,43 +75,10 @@ class ShellLoadStep:
         self.name = request.option("name") or "shell_load"
         self.load_names = tuple(load.name for load in model.loads)
         self.scale = fem.Constant(model.domain, float(self.amplitude(0.)))
-        contributions = [self.scale * term for term in terms]
-        self.time_controls = []
-        self.contacts = {}
-        self._force_tool = None
-        for boundary in model.boundary_models:
-            if boundary.name in self.contacts:
-                raise ValueError("Give each active shell contact a distinct name.")
-            if shell._reference_position is not None:
-                raise NotImplementedError("Shell profile contact requires a flat reference surface measure.")
-            schedule = boundary.body.motion_schedule
-            motion = (0.,0.)
-            if schedule is not None:
-                factor = fem.Constant(model.domain,float(schedule.factor_at(shell.accepted_time)))
-                self.time_controls.append((factor,schedule.factor_at))
-                motion = tuple(d*factor for d in schedule.motion.translation)
-            control = boundary.force_control
-            if control is not None:
-                if self._force_tool is not None or model.domain.comm.size != 1:
-                    raise ValueError("Joint tool equilibrium supports one force-controlled tool on one MPI rank.")
-                if not isinstance(self.incrementation,steps.FixedIncrementation):
-                    raise ValueError("Use fixed increments for a force-controlled shell tool.")
-                travel = fem.Constant(model.domain,float(control.initial_travel))
-                motion = tuple(d*travel for d in control.direction)
-            face = shell.face_position(signed_offset=boundary.signed_offset)
-            frame = boundary.frame(face,translation=motion)
-            pressure = boundary.law.pressure(frame.gap)
-            measure = ufl.Measure("dx",domain=model.domain,metadata={"quadrature_degree":4})
-            variation = ufl.derivative(face,shell.state,test)
-            contributions.append(ufl.dot(pressure*frame.normal,variation)*measure)
-            self.contacts[boundary.name] = (frame,pressure,measure)
-            if control is not None:
-                i,j = boundary.axes
-                axis_normal = control.direction[0]*frame.normal[i]+control.direction[1]*frame.normal[j]
-                key = json.dumps((boundary.body.scientific_identity,boundary.axes,control.direction,
-                                  boundary.signed_offset))
-                self._force_tool = (control,travel,pressure*axis_normal*measure,boundary.name,key)
-        self.work = sum(contributions)
+        from .operators._shell_contact_state import ShellFaceEquilibrium
+        self._faces = ShellFaceEquilibrium(shell,model.boundary_models,test,self.incrementation)
+        self.contacts = self._faces.contacts
+        self.work = sum((self.scale*term for term in terms),self._faces.work)
 
     def summary(self):
         return {"name": self.name, "kind": "plastic_shell_load",
@@ -116,24 +87,17 @@ class ShellLoadStep:
 
     @property
     def tool_travel(self):
-        """Travel along the force axis. Read in an accepted callback or after solve."""
-        return None if self._force_tool is None else float(self._force_tool[1].value)
+        return self._faces.tool_travel
+
+    def contact_resultant(self,name,*,about=(0.,0.,0.)):
+        return self._faces.contact_resultant(name,about=about)
+
+    def frozen_contact_load(self,name):
+        return self._faces.frozen_contact_load(name)
 
     def solve(self, *, accepted=None):
-        def solve_tool(work,bcs,*,time,dt,options):
-            control, travel, reaction, name, key = self._force_tool
-            old = self.shell._tool_travels.get(name)
-            if old is not None:
-                if old["frame"] != key:
-                    raise ValueError("Cannot reuse tool travel on a different profile or travel axis.")
-                travel.value = old["travel"]
-            iterations,_ = self.shell.solve_coupled_tool_increment(work,bcs,travel=travel,
-                reaction=reaction,target=control.target(time),bracket=control.travel_bounds,
-                force_atol=control.force_atol,time=time,dt=dt,options=options)
-            self.shell._tool_travels[name] = {"frame":key,"travel":float(travel.value)}
-            return iterations
         self.shell.solve_load_path(self.work, self.bcs, coefficient=self.scale,
             amplitude=self.amplitude, incrementation=self.incrementation, duration=self.duration,
-            options=self.options, accepted=accepted, time_controls=self.time_controls,
-            increment_solver=solve_tool if self._force_tool is not None else None)
+            options=self.options, accepted=accepted, time_controls=self._faces.time_controls,
+            increment_solver=self._faces.advance)
         return self.shell.state

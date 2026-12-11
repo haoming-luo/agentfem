@@ -248,16 +248,28 @@ def test_completed_frame_storage_survives_exit_between_frames(tmp_path):
 
 
 def test_partial_index_removed_only_after_successful_publication(tmp_path):
-    from agentfem.results import UnifiedXDMFTimeSeries
+    from agentfem.results import SimulationResult,UnifiedXDMFTimeSeries
 
     _, u, damage = fields()
     path = tmp_path / "frames.xdmf"
+    result = SimulationResult("written fields")
     with UnifiedXDMFTimeSeries(path) as writer:
         writer.write_fields(0., u, damage)
         assert writer.partial_path.is_file()
         assert not path.exists()
+        with pytest.raises(ValueError,match="complete"):
+            writer.attach_to(result)
     assert path.is_file()
     assert not writer.partial_path.exists()
+    with pytest.raises(ValueError,match="metadata"):
+        writer.attach_to(result,units={"missing":"1"})
+    assert not result.fields and not result.artifacts
+    writer.attach_to(result,units={"damage":"1"})
+    assert result.fields["damage"].location=="cells" and result.fields["damage"].unit=="1"
+    assert result.fields["UMAG"].location=="nodes"
+    assert result.metadata["field_output"]["frame_times"]==[0.]
+    with pytest.raises(ValueError,match="already"):
+        writer.attach_to(result)
 
 
 def test_existing_partial_index_is_not_overwritten(tmp_path):

@@ -7,6 +7,7 @@ from math import hypot, isclose, isfinite
 import ufl
 
 from .rigid_body import RigidBody
+from .contact_friction import PenaltyCoulombFrictionLaw
 from .. import amplitudes
 
 
@@ -47,11 +48,12 @@ class ForceControlledTranslation:
 
 @dataclass(frozen=True)
 class ShellProfileContact:
-    """Normal contact on a shell face against a fixed or translating 2D rigid profile.
+    """Contact on a shell face against a fixed or translating 2D rigid profile.
 
     signed_offset locates the face relative to the oriented midsurface. The
     law measures its gap there: do not include half the thickness twice.
-    The tool's own rigid-body schedule is evaluated in physical time.
+    Prescribed motion and force targets use physical time. Optional Coulomb
+    shear acts along the profile tangent, not along the extrusion direction.
     """
     body: RigidBody
     law: object
@@ -59,6 +61,7 @@ class ShellProfileContact:
     signed_offset: float
     name: str
     force_control: ForceControlledTranslation | None = None
+    friction: PenaltyCoulombFrictionLaw | None = None
 
     def __post_init__(self):
         if not isinstance(self.body,RigidBody) or self.body.dimension != 2:
@@ -74,6 +77,8 @@ class ShellProfileContact:
             raise ValueError("Choose two different coordinate axes in 3D.")
         object.__setattr__(self,"axes",axes)
         schedule = self.body.motion_schedule
+        if self.friction is not None and not isinstance(self.friction,PenaltyCoulombFrictionLaw):
+            raise TypeError("Expected a penalty Coulomb friction law.")
         if self.force_control is not None and not isinstance(self.force_control,ForceControlledTranslation):
             raise TypeError("Expected ForceControlledTranslation.")
         if self.force_control is not None and schedule is not None:
@@ -89,6 +94,7 @@ class ShellProfileContact:
         return dict(kind="shell_profile_contact",name=self.name,axes=self.axes,
                     signed_offset=self.signed_offset,body=self.body.summary(),
                     force_control=self.force_control.summary() if self.force_control else None,
+                    friction=self.friction.summary() if self.friction else None,
                     normal_law=describe() if callable(describe) else {"type":type(self.law).__name__})
 
 
@@ -97,6 +103,24 @@ class ProfileContactFrame:
     gap: object
     normal: object
     tangent: object
+
+
+class _ProfileFrictionHistory:
+    """Accepted scalar shear in a transported tangent; no mutation during assembly."""
+
+    def __init__(self,domain,*,degree=4):
+        from ..constitutive.quadrature import MaterialQuadratureState
+        from ..constitutive.user_material import MaterialStateSchema, MaterialStateVariable
+        schema = MaterialStateSchema("profile_friction", (MaterialStateVariable("shear"),))
+        self.state = MaterialQuadratureState.create(domain,schema,degree=degree)
+
+    def bind(self,law,frame,pressure,relative_increment):
+        from ..constitutive.quadrature import _QuadratureExpressionEvaluator
+        field = self.state.committed["shear"]
+        response = law.planar_trial(accepted_shear=field.function,pressure=pressure,
+            tangential_increment=ufl.dot(frame.tangent,relative_increment))
+        evaluator = _QuadratureExpressionEvaluator.create(response.shear,field,value_shape=())
+        return pressure*frame.normal-response.shear*frame.tangent,response,evaluator
 
 
 def translated_profile_frame(surface, position, *, axes, translation=(0.,0.)):

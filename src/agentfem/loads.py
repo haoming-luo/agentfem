@@ -160,6 +160,35 @@ class ShellEdgeMoment:
                 "value": describe_value(self.value)}
 
 
+@dataclass(frozen=True)
+class ShellFaceTraction:
+    """Dead global traction per unit reference area on an offset shell face."""
+    value: object
+    signed_offset: float
+    measure: object
+    name: str
+
+    def form(self, shell, test):
+        face = shell.face_position(signed_offset=self.signed_offset)
+        variation = ufl.derivative(face,shell.state,test)
+        return ufl.dot(self.value,variation)*self.measure
+
+    def summary(self):
+        return dict(kind="shell_face_traction",name=self.name,signed_offset=self.signed_offset,
+                    value=describe_value(self.value))
+
+
+def shell_face_traction(value, *, signed_offset, domain, measure=ufl.dx, name="face_traction"):
+    """Apply global force per reference area; the face offset transfers moment."""
+    vector = _as_constant(value,domain=domain)
+    if (vector.ufl_shape!=(3,) or not np.isfinite(signed_offset) or domain.geometry.dim!=3
+            or domain.topology.dim!=2 or measure.integral_type()!="cell"
+            or measure.ufl_domain() not in (None,domain.ufl_domain())
+            or any(d!=domain.ufl_domain() for d in ufl.domain.extract_domains(vector))):
+        raise ValueError("Shell face traction needs three global components on the selected surface mesh.")
+    return ShellFaceTraction(vector,float(signed_offset),measure(domain=domain),name)
+
+
 def shell_edge_moment(value, *, on, name="edge_moment"):
     """Apply a reference-edge couple to the global shell rotation parameters."""
     from .mesh import BoundaryRegion

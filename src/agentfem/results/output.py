@@ -445,6 +445,7 @@ class UnifiedXDMFTimeSeries:
         self._root = None
         self._temporal = None
         self._frame_count = 0
+        self._published = False
         self._field_contract = None
         self._last_time = None
         self._write_failed = False
@@ -486,10 +487,37 @@ class UnifiedXDMFTimeSeries:
             if self._frame_count == 0:
                 raise ValueError("UnifiedXDMFTimeSeries wrote no result frames.")
             self._publish_index(self.path, partial=False)
+            self._published = True
             if self._partial_owned:
                 self.partial_path.unlink(missing_ok=True)
                 self._partial_owned = False
         return False
+
+    def attach_to(self,result,*,units=None,processing=None):
+        """Attach a successfully closed series without rereading its heavy data.
+
+        Names, associations and frame coordinates come from the actual output.
+        Supply units and recovery information only where known.
+        """
+        if not self._published or self._close_error is not None:
+            raise ValueError("Close the complete field series before attaching it to a result.")
+        units,processing = dict(units or {}),dict(processing or {})
+        names = {name for name,_,_ in self._field_contract}
+        if (units.keys() | processing.keys())-names:
+            raise ValueError("Field metadata must refer to fields written in this series.")
+        if names & result.fields.keys() or {"fields_xdmf","fields_hdf5"} & result.artifacts.keys():
+            raise ValueError("A field or primary field artifact is already registered in this result.")
+        times = [float(grid.find("Time").get("Value")) for grid in self._temporal.findall("Grid")]
+        info = dict(frame_times=times,frame_count=len(times),
+                    geometry="reference" if self._effective_scale==0. else "deformed")
+        for name,center,_ in self._field_contract:
+            result.add_field(name,unit=units.get(name),location="nodes" if center=="Node" else "cells",
+                             artifact=self.path.name,processing=processing.get(name))
+        result.add_artifact("fields_xdmf",self.path)
+        result.add_artifact("fields_hdf5",self.h5_path)
+        result.metadata.setdefault("visualization",{}).update(primary_artifact="fields_xdmf")
+        result.metadata.setdefault("field_output",{}).update(info)
+        return result
 
     def _publish_index(self, path: Path, *, partial: bool) -> None:
         from ..checkpointing import atomic_write_text

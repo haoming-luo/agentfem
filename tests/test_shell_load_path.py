@@ -119,6 +119,71 @@ def test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier(f
         assert continuation.tool_travel == pytest.approx(.015)
 
 
+def test_moving_plane_friction_sticks_slides_and_restarts(tmp_path,monkeypatch):
+    """An imposed planar slip has an exact elastic-stick/Coulomb-cap history."""
+    from mpi4py import MPI
+    from agentfem import boundary_models as bm
+    from agentfem import constitutive, mesh, models, operators, studies
+    domain = mesh.mapped_grid(axes=([0.,1.],[0.,2.]),cell_type="triangle",
+        mapping=lambda p:np.vstack((p,0*p[0])),comm=MPI.COMM_SELF)
+    model = models.create(study=studies.static_solid(dimension=3,assumption="shell"),mesh=domain)
+    model.material(constitutive.FiniteStrainJ2Logarithmic(young=1000.,poisson=.3,yield_stress=20.))
+    shell = operators.plastic_shell(model,thickness=.2,layers=3)
+    for sub in (0,1):
+        model.fix(shell.state.sub(sub),on=lambda x:np.full(x.shape[1],True),components=("x","y","z"))
+    surface = bm.rigid_plane(point=(0.,.09),normal=(0.,-1.))
+    slide = bm.PrescribedRigidMotionSchedule(bm.prescribed_rigid_motion(translation=(.08,0.)),0.,2.)
+    model.add_boundary_model(bm.ShellProfileContact(body=bm.rigid_body(surface,motion_schedule=slide),
+        law=bm.frictionless_penalty_contact_law(1000.),axes=(0,2),signed_offset=.1,name="slider",
+        friction=bm.penalty_coulomb_friction_law(.25,50.)))
+    def step(n):
+        return model.step(kind="nonlinear_static",target=shell,amplitude=amplitudes.constant(0.),
+                          duration=float(n),incrementation=steps.fixed(n))
+    first,second = step(2),step(1)
+    def check(s,f):
+        shear = s._contact_history.rows["slider"][1].state.committed["shear"].values
+        np.testing.assert_allclose(shear,min(2.*s.accepted_time,2.5),rtol=0.,atol=2.e-12)
+        if s.accepted_time==1.:
+            s.save(tmp_path/"sliding.json",path_identity="elastic-stick")
+    first.solve(accepted=check)
+    # The 2-area rectangle is centred at (0.5, 1, 0.1). Both shear and
+    # pressure act on its upper face, not at the shell midsurface.
+    resultant = first.contact_resultant("slider")
+    force,moment = resultant.force,resultant.moment
+    assert resultant.measure==pytest.approx(2.)
+    np.testing.assert_allclose(force,[5.,0.,-20.],atol=1.e-10)
+    np.testing.assert_allclose(moment,np.cross([.5,1.,.1],force),atol=1.e-10)
+    frozen = first.frozen_contact_load("slider")
+    assert frozen.signed_offset==.1
+    from dolfinx import fem
+    import ufl
+    stored = fem.form(ufl.dot(frozen.value,ufl.as_vector((1.,0.,0.)))*frozen.measure)
+    assert fem.assemble_scalar(stored)==pytest.approx(5.)
+    shell.load(tmp_path/"sliding.json",path_identity="elastic-stick")
+    assert fem.assemble_scalar(stored)==pytest.approx(5.)  # snapshot did not revert
+    with pytest.raises(ValueError,match="accepted"):
+        first.contact_resultant("slider")
+    check(shell,.5)
+    second.solve(accepted=check)
+    assert shell.accepted_time==2.
+    # Inject a failed local face update after global equilibrium, before
+    # publishing any of the section, displacement or friction histories.
+    third = step(1)
+    evaluator = third._faces._friction["slider"][1]
+    original = type(evaluator).evaluate
+    monkeypatch.setattr(type(evaluator),"evaluate",
+        lambda obj:np.array([np.nan]) if obj is evaluator else original(obj))
+    saved_section = shell.section.snapshot()
+    saved_state = shell.state.x.array.copy()
+    with pytest.raises(ValueError,match="Nonfinite shell face friction"):
+        third.solve()
+    assert shell.accepted_time==2.
+    np.testing.assert_array_equal(shell.state.x.array,saved_state)
+    for name,value in saved_section.items():
+        np.testing.assert_array_equal(shell.section.snapshot()[name],value)
+    check(shell,1.)
+
+
 def test_stage_selection_and_failed_lowering_do_not_mutate_registered_steps():
     from mpi4py import MPI
     from agentfem import constitutive, loads, mesh, models, operators, studies
@@ -128,6 +193,16 @@ def test_stage_selection_and_failed_lowering_do_not_mutate_registered_steps():
     model.material(constitutive.FiniteStrainJ2Logarithmic(young=1000., poisson=.3,
         yield_stress=10., hardening_modulus=100.))
     shell = operators.plastic_shell(model, thickness=.1, layers=3)
+    # Retain both end values and the quadratic edge midpoint.
+    from agentfem import constraints
+    u = shell.state.sub(0)
+    u.interpolate(lambda x:np.vstack((0*x[0],0*x[0],1.+x[1])))
+    anchors = constraints.hold_current(u,on=lambda x:np.isclose(x[0],0.),components="z")
+    shell.state.x.array[:]=0.
+    captured = np.zeros_like(shell.state.x.array)
+    for cond in anchors.bcs:
+        cond.set(captured)
+    np.testing.assert_array_equal(np.sort(captured[captured!=0.]),[1.,1.5,2.])
     edge = mesh.face(domain, axis="x", value=1., name="loaded end")
     moment = model.load(loads.shell_edge_moment((0.,-1.,0.), on=edge))
     force = model.traction((1.,0.,0.), on=edge)

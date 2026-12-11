@@ -46,6 +46,8 @@ class PlasticShellAssembly:
         self._accepted_state = state.copy()
         self.accepted_time = 0.
         self._tool_travels = {}  # accepted translational coordinates, keyed by boundary name
+        from ._shell_contact_state import ShellContactHistory
+        self._contact_history = ShellContactHistory(domain)
         u, theta = ufl.split(state)
         self.reference_maps = None
         self._chart_signature = None
@@ -186,6 +188,8 @@ class PlasticShellAssembly:
         return {name: values[gather] for name,values in source.snapshot().items()}
 
     def _accept_current(self, time):
+        if getattr(self,"_stage_face_history",None) is not None:
+            self._stage_face_history()
         self.section.commit()
         if self._local_translation is not None:
             self._local_translation.accepted_tail.x.array[:]=self._local_translation.tail.x.array
@@ -568,6 +572,7 @@ class PlasticShellAssembly:
         bundle = cp.save_portable_state_bundle(path, state=fields)
         layer_path = path.with_name(f"{path.stem}.{bundle['generation']}.section.npz")
         self.section.save(layer_path)
+        shear = self._contact_history.save(path,bundle["generation"])
         error = None
         if comm.rank == 0:
             try:
@@ -579,6 +584,8 @@ class PlasticShellAssembly:
                     record["compensated_translations"]=True
                 if self._tool_travels:
                     record["tool_travels"] = self._tool_travels
+                if shear:
+                    record["profile_friction"] = shear
                 cp.atomic_write_text(path, json.dumps(record, allow_nan=False))
             except Exception as exc:
                 error = str(exc)
@@ -605,6 +612,8 @@ class PlasticShellAssembly:
                         not isinstance(key,str) or not isinstance(item,dict)
                         or not isinstance(item.get("frame"),str)
                         or not isinstance(item.get("travel"),(int,float)) or not np.isfinite(item["travel"])
+                        or ("position" in item and (np.shape(item["position"])!=(2,)
+                            or not np.isfinite(item["position"]).all()))
                         for key,item in travels.items()):
                     raise ValueError("Invalid shell tool travel checkpoint.")
             except Exception as exc:
@@ -616,6 +625,7 @@ class PlasticShellAssembly:
         local=self._local_translation
         old_tail=None if local is None else local.tail.x.array.copy()
         history = self.section.snapshot()
+        restored_contact = self._contact_history.read(path,record.get("profile_friction",{}))
         try:
             fields={"shell":self.state}
             if record.get("compensated_translations"):
@@ -627,6 +637,7 @@ class PlasticShellAssembly:
             cp.load_portable_state_bundle(path, state=fields,
                 record=record["bundle"]["record"], identities=record["bundle"]["identities"])
             self.section.load(path.parent/record["section"]["path"])
+            self._contact_history.restore(restored_contact)
             self._accepted_state.x.array[:] = self.state.x.array
             if local is not None:
                 local.accepted_tail.x.array[:]=local.tail.x.array

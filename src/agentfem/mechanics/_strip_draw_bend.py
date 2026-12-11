@@ -20,7 +20,7 @@ from mpi4py import MPI
 
 from agentfem import mesh
 from agentfem.boundary_models import ExponentialPressureOverclosure, RoundedCorner
-from agentfem.boundary_models._profile_contact import translated_profile_frame
+from agentfem.boundary_models._profile_contact import _ProfileFrictionHistory, translated_profile_frame
 from agentfem.constitutive._hill48 import HillPointMaterial
 
 
@@ -137,23 +137,18 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
     memories = []
     if slip_stiffness is not None:
         from agentfem.boundary_models import penalty_coulomb_friction_law
-        from agentfem.constitutive.quadrature import QuadratureField
         friction = penalty_coulomb_friction_law(.144, slip_stiffness) if model is None else model.friction
         du = ufl.split(q)[0]-ufl.split(previous)[0]
         for i,(frame,p,down) in enumerate(zip(frames,pressures,(0.,punch-previous_p,h-previous_h),strict=True)):
-            t = frame.tangent
-            history = QuadratureField.create(domain,name=f"shear_{i}",degree=4)
-            response = friction.planar_trial(accepted_shear=history.function, pressure=p,
-                tangential_increment=ufl.dot(t,du+ufl.as_vector((0.,0.,down))))
-            forces[i] = forces[i]-response.shear*t
+            history = _ProfileFrictionHistory(domain)
+            forces[i],response,evaluator = history.bind(friction,frame,p,du+ufl.as_vector((0.,0.,down)))
             slip_store.append(fem.form(response.recoverable_energy*dx))
             slip_loss.append(fem.form(response.dissipation_increment*dx))
-            memories.append((history,fem.Expression(response.shear,history.points)))
+            memories.append((history.state.committed["shear"],evaluator))
 
     def accept_tools():
         # No updates inside the Newton iteration or the holder-force search.
-        indices = np.arange(len(cells),dtype=np.int32)  # serial diagnostic
-        values = [expr.eval(domain,indices).ravel() for _,expr in memories]
+        values = [expr.evaluate() for _,expr in memories]
         for (history,_),vnew in zip(memories,values):
             history.assign(vnew)
         previous.x.array[:] = q.x.array
@@ -340,7 +335,6 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
         # In the source deck only centerline end nodes 1 and 1001 hold
         # their vertical positions during release, not the whole strip.
         at_release = q.copy()
-        hold = fem.dirichletbc(at_release,anchors)
         # Remove contact; ramp the *frozen last traction* down to zero.
         # The removed tools no longer follow the blank or evolve friction.
         from agentfem import amplitudes, constraints, loads, solvers, steps
@@ -356,7 +350,12 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
                 accepted_frame(assembly,assembly.state)
             print("accepted release fraction",fraction,flush=True)
         release = structure.stage("Release tools")
-        release.activate_constraint(constraints.DirichletConstraint(hold,name="retain vertical anchors"))
+        support_points = ((0.,0.),(0.,width)) if model is None else model.release.hold_z_at
+        keep_vertical = constraints.hold_current(q.sub(0),components="z",name="retain vertical anchors",
+            on=lambda x:np.logical_or.reduce([np.isclose(x[0],px)&np.isclose(x[1],py)
+                                              for px,py in support_points]))
+        for anchor in constraints.constraint_assets(keep_vertical):
+            release.activate_constraint(anchor)
         for name,force in zip(("die","punch","holder"),forces,strict=True):
             release.activate_load(loads.body_load(ufl.replace(force,{q:at_release}),dx,
                 domain=domain,name=f"last {name} traction"))
