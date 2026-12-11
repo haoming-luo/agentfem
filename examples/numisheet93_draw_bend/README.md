@@ -1,16 +1,16 @@
 # NUMISHEET ’93 · 钢板冲压与回弹
 
-打开 `case.py` 就能看到钢材表、板厚、厚度层数、压边力、冲程和卸载设置。材料、板料网格、圆角工具、接触、约束和三个加载步骤均由项目直接定义；改动它们就是另一个模型。默认设置对应基准，单位为 N、mm、MPa。分发包中 `reference/` 是已完成的历史结果，不参与求解。
+打开 `case.py` 就能看到钢材表、板厚、厚度层数、压边力和冲程。项目描述四个阶段：模具就位、施加压边力、冲压、卸载回弹。单位为 N、mm、MPa。ZIP 里只有项目说明、`agentfem.toml`、`case.py` 和 `steel.csv`，运行时才生成结果。
 
-**准备一次。** 需要带编译工具、PETSc/MUMPS 的 FEniCSx 0.11 环境（推荐 Python 3.11；Windows 用 WSL2）。在该环境中进入解压目录；为避免更改原环境，用独立环境安装随包附带的 #209 开发版：
+**准备一次。** 在已安装 #209 梁壳功能的 AgentFEM 环境中，进入解压目录即可运行。已发布的 0.5.2 没有这些壳步骤。如果已有 FEniCSx 0.11、PETSc/MUMPS 和编译工具，可在其环境中另建一个环境，从已验证的提交安装，不覆盖原环境：
 
 ```sh
 python -m venv --system-site-packages ../draw-bend-env
 source ../draw-bend-env/bin/activate
-python -m pip install --no-index --no-deps --ignore-installed wheels/*.whl
+python -m pip install --no-deps --ignore-installed "agentfem @ https://github.com/haoming-luo/agentfem/archive/0b6c703b0e63cd93c1a1bf546b7a388f5a720faf.tar.gz"
 ```
 
-已在同一提交环境运行源码示例时，无需上述安装。查看器另需 AgentFEM viewer 依赖。在没有 FEniCSx 的机器上，应先按 AgentFEM 安装指南建立求解环境。
+若拿到与当前系统和 Python 匹配的开发版 wheel，可把最后一行的网址参数换成该 wheel 的本地路径。查看器另需 AgentFEM viewer 依赖。没有求解环境时先按 [AgentFEM 安装指南](https://github.com/haoming-luo/agentfem/blob/0b6c703b/INSTALL.md) 建立环境，Windows 走 WSL2。
 
 **完整运行：**
 

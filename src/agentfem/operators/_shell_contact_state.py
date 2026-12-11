@@ -17,6 +17,9 @@ class ShellContactHistory:
     def __init__(self, domain):
         self.domain = domain
         self.rows = {}
+        # Lowering a future step can allocate forms before the tool is active.
+        # Only accepted, currently active histories belong in a checkpoint.
+        self.active = set()
 
     def bind(self,name,identity):
         if name not in self.rows:
@@ -29,7 +32,8 @@ class ShellContactHistory:
     def save(self,path,generation):
         from .. import checkpointing as cp
         records = {}
-        for i,(name,(identity,history)) in enumerate(sorted(self.rows.items())):
+        for i,name in enumerate(sorted(self.active)):
+            identity,history = self.rows[name]
             dest = path.with_name(f"{path.stem}.{generation}.shear{i}.npz")
             history.state.save(dest)
             if self.domain.comm.rank==0:
@@ -58,10 +62,12 @@ class ShellContactHistory:
         self.release_except(pending.rows)
 
     def release_except(self,active):
-        for name,(_,history) in self.rows.items():
-            if name not in active:
-                field = history.state.committed["shear"]
-                history.state.restore({"shear":np.zeros(field.point_count)})
+        active = set(active)
+        for name in self.active-active:
+            _,history = self.rows[name]
+            field = history.state.committed["shear"]
+            history.state.restore({"shear":np.zeros(field.point_count)})
+        self.active = active
 
 class ShellFaceEquilibrium:
     """Bind contact virtual work once, advance shear only at accepted equilibria."""

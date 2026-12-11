@@ -341,18 +341,17 @@ class MaterialPointInput:
         if self.time_increment <= 0.0:
             raise ValueError("Material-point time_increment must be positive.")
         for name in ("properties", "state_old"):
+            if name == "state_old" and self.state_schema is not None:
+                if not isinstance(self.state_schema, MaterialStateSchema):
+                    raise TypeError("state_schema must be a MaterialStateSchema.")
+                # validate already checks real, finite values and owns a copy.
+                value = self.state_schema.validate(self.state_old, label=name)
+                object.__setattr__(self, name, value)
+                continue
             value = _real_material_array(getattr(self, name), label=name).reshape(-1)
             if not np.all(np.isfinite(value)):
                 raise ValueError(f"{name} must contain finite values.")
             object.__setattr__(self, name, value.copy())
-        if self.state_schema is not None:
-            if not isinstance(self.state_schema, MaterialStateSchema):
-                raise TypeError("state_schema must be a MaterialStateSchema.")
-            object.__setattr__(
-                self,
-                "state_old",
-                self.state_schema.validate(self.state_old, label="state_old"),
-            )
         for name in ("temperature", "temperature_increment"):
             value = getattr(self, name)
             if value is not None:

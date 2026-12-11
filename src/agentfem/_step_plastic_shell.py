@@ -76,7 +76,13 @@ class ShellLoadStep:
         self.load_names = tuple(load.name for load in model.loads)
         self.scale = fem.Constant(model.domain, float(self.amplitude(0.)))
         from .operators._shell_contact_state import ShellFaceEquilibrium
-        self._faces = ShellFaceEquilibrium(shell,model.boundary_models,test,self.incrementation)
+        bindings = shell._contact_history.rows.copy()
+        try:
+            self._faces = ShellFaceEquilibrium(shell,model.boundary_models,test,self.incrementation)
+        except Exception:
+            # A later invalid boundary must not reserve an earlier tool name.
+            shell._contact_history.rows = bindings
+            raise
         self.contacts = self._faces.contacts
         self.work = sum((self.scale*term for term in terms),self._faces.work)
 

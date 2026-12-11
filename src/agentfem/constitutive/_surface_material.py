@@ -73,7 +73,9 @@ def integrate_surface_section(material, requests, *, thickness, offset=0., relat
     if not np.isfinite([thickness, offset]).all() or thickness <= 0:
         raise ValueError("Section thickness must be positive and offset finite.")
     z, weights, bases = _section_rule(len(requests), float(thickness), float(offset))
-    tangents = np.array([point.deformation_gradient_new[:, :2] for point in requests])
+    tangents = (np.array([point.deformation_gradient_new[:, :2] for point in requests])
+                if _reduced is None else
+                np.array([r.deformation_gradient[:, :2] for r in _reduced]))
     maps = None
     if reference_maps is not None:
         # Columns of the reference layer's chart tangents in an orthonormal
@@ -118,23 +120,41 @@ def reduce_surface_material(material, point, *, relative_tolerance=1e-11,
             return done.value
 
 
-def _reduce_batch(material, points, tolerance):
+def _reduce_batch(material, points, tolerance, *, fresh_point=None, gradients=None):
     # Each point runs the very same Newton and backtracking rules as scalar.
     # Gather only requests still active; preserve the original layer order.
-    lanes = [_surface_iterations(material,p,tolerance,30) for p in points]
-    active = [(i,next(lane)) for i,lane in enumerate(lanes)]
+    if not points:
+        return []
+    _check_surface_options(material,tolerance,30)
+    # Quadrature can reconstruct pristine requests from committed arrays. Give
+    # the provider the disposable first requests, never those arrays. Only
+    # points needing another trial require a private Newton lane.
+    if fresh_point is None:
+        first_requests = tuple(replace(p) for p in points)
+        fresh_point = points.__getitem__
+    else:
+        first_requests = tuple(points)
+        if gradients is None:
+            raise ValueError("Owned surface requests require independent gradients.")
+    values = validated_material_batch_update(material,MaterialPointBatchInput(first_requests)).responses
+    finished = _initial_equilibria(points,values,tolerance,gradients=gradients)
     out = [None]*len(points)
-    first = True
+    lanes, active = {}, []
+    for i,value in enumerate(values):
+        if i in finished:
+            out[i] = finished[i]
+            continue
+        lane = _surface_iterations(material,fresh_point(i),tolerance,30,initial=value)
+        lanes[i] = lane
+        try:
+            active.append((i,next(lane)))
+        except StopIteration as done:
+            out[i] = done.value
     while active:
         batch = MaterialPointBatchInput(tuple(request for _,request in active))
         values = validated_material_batch_update(material,batch).responses
-        finished = _initial_equilibria(points, values, tolerance) if first else {}
-        first = False
         pending = []
         for (i,_),v in zip(active,values,strict=True):
-            if i in finished:
-                out[i] = finished[i]
-                continue
             try:
                 pending.append((i,lanes[i].send(v)))
             except StopIteration as done:
@@ -143,14 +163,15 @@ def _reduce_batch(material, points, tolerance):
     return out
 
 
-def _initial_equilibria(points, values, tolerance):
+def _initial_equilibria(points, values, tolerance, *, gradients=None):
     """Condense unambiguously equilibrated first trials together.
 
     For 9x9 A, max(abs(A)) <= ||A||_F <= 9 max(abs(A)).
     Conservative bounds admit only points that pass the scalar tests; near
     either threshold the primed lane receives its original material response.
     """
-    f = np.stack([p.deformation_gradient_new for p in points])
+    f = (np.stack([p.deformation_gradient_new for p in points])
+         if gradients is None else gradients)
     a = np.stack([v.consistent_tangent for v in values])
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
         p = (np.linalg.det(f)[:,None,None]*np.stack([v.cauchy_stress for v in values])
@@ -176,13 +197,7 @@ def _initial_equilibria(points, values, tolerance):
             for i,tangent in zip(ids,reduced,strict=True)}
 
 
-def _surface_iterations(material, point, relative_tolerance, maximum_iterations):
-    """Return a fixed-old-state 6x6 derivative for the two tangent columns.
-
-    Finite rotation is retained in the full 3D update. Reference axes must
-    have their third direction normal to the undeformed surface. The caller
-    owns that frame and thickness quadrature; no material history is accepted.
-    """
+def _check_surface_options(material, relative_tolerance, maximum_iterations):
     if material.tangent_convention != _FULL_TANGENT:
         raise ValueError("Surface reduction requires the full reference 9x9 dP/dF tangent.")
     if isinstance(relative_tolerance, (bool, np.bool_)) or not np.isfinite(relative_tolerance) or relative_tolerance <= 0:
@@ -190,17 +205,22 @@ def _surface_iterations(material, point, relative_tolerance, maximum_iterations)
     if isinstance(maximum_iterations, bool) or not isinstance(maximum_iterations, int) or maximum_iterations < 1:
         raise ValueError("Surface iteration count must be a positive integer.")
 
-    def evaluate(F):
+def _surface_iterations(material, point, relative_tolerance, maximum_iterations, *, initial=None):
+    """Iterate from the original accepted history; optionally reuse its first trial."""
+    _check_surface_options(material,relative_tolerance,maximum_iterations)
+
+    def evaluate(F, response=None):
         # replace invokes MaterialPointInput validation and copies every old
         # array, so trial mutations cannot leak to the accepted request.
-        response = yield replace(point, deformation_gradient_new=F)
+        if response is None:
+            response = yield replace(point, deformation_gradient_new=F)
         P = np.linalg.det(F)*response.cauchy_stress@np.linalg.inv(F).T
         if not np.isfinite(P).all():
             raise ValueError("Surface nominal stress must be finite.")
         return response, P
 
     F = point.deformation_gradient_new.copy()
-    response, P = yield from evaluate(F)
+    response, P = yield from evaluate(F, initial)
     initial_tangent_norm = _norm(response.consistent_tangent)
     scale = max(initial_tangent_norm, _norm(P), np.finfo(float).tiny)
     tolerance = relative_tolerance*scale

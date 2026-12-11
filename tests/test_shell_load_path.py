@@ -139,7 +139,21 @@ def test_moving_plane_friction_sticks_slides_and_restarts(tmp_path,monkeypatch):
     def step(n):
         return model.step(kind="nonlinear_static",target=shell,amplitude=amplitudes.constant(0.),
                           duration=float(n),incrementation=steps.fixed(n))
+    from agentfem.operators._shell_contact_state import ShellFaceEquilibrium
+    bind = ShellFaceEquilibrium.__init__
+    def reject_after_bind(*args):
+        bind(*args)
+        assert "slider" in shell._contact_history.rows
+        raise ValueError("later face rejected")
+    with monkeypatch.context() as scoped:
+        scoped.setattr(ShellFaceEquilibrium,"__init__",reject_after_bind)
+        with pytest.raises(ValueError,match="later face rejected"):
+            step(2)
+    assert not shell._contact_history.rows
     first,second = step(2),step(1)
+    import json
+    shell.save(tmp_path/"initial.json",path_identity="elastic-stick")
+    assert "profile_friction" not in json.loads((tmp_path/"initial.json").read_text())
     def check(s,f):
         shear = s._contact_history.rows["slider"][1].state.committed["shear"].values
         np.testing.assert_allclose(shear,min(2.*s.accepted_time,2.5),rtol=0.,atol=2.e-12)
@@ -147,6 +161,7 @@ def test_moving_plane_friction_sticks_slides_and_restarts(tmp_path,monkeypatch):
             s.save(tmp_path/"sliding.json",path_identity="elastic-stick")
     first.solve(accepted=check)
     assert first.contact_work("slider")==pytest.approx(.26)
+    assert set(json.loads((tmp_path/"sliding.json").read_text())["profile_friction"])=={"slider"}
     # The 2-area rectangle is centred at (0.5, 1, 0.1). Both shear and
     # pressure act on its upper face, not at the shell midsurface.
     resultant = first.contact_resultant("slider")
@@ -189,6 +204,10 @@ def test_moving_plane_friction_sticks_slides_and_restarts(tmp_path,monkeypatch):
     for name,value in saved_section.items():
         np.testing.assert_array_equal(shell.section.snapshot()[name],value)
     check(shell,1.)
+    shell.load(tmp_path/"initial.json",path_identity="elastic-stick")
+    shell.save(tmp_path/"rewound.json",path_identity="elastic-stick")
+    assert "profile_friction" not in json.loads((tmp_path/"rewound.json").read_text())
+    np.testing.assert_array_equal(shell._contact_history.rows["slider"][1].state.committed["shear"].values,0.)
 
 
 def test_stage_selection_and_failed_lowering_do_not_mutate_registered_steps():

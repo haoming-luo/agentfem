@@ -7,6 +7,51 @@ replacing the whole case with one opaque call is not the objective.
 
 ## Architecture review (2026-12-11, #209)
 
+### Material batching and deep-increment measurements
+
+The section driver gives the material its own first-trial inputs and builds a
+Newton lane only for a point that still has transverse traction. Retried lanes
+recreate the request from committed arrays. A test material deliberately
+overwrites its inputs: the old history, corrected gradient, stress and tangent
+must still agree with the scalar reference. Nothing depends on the specimen or
+the Hill law.
+
+Measured on the same macOS host, serial, one BLAS/OpenMP thread, from the
+same 69.5 mm checkpoint without changing the project, material table, tool
+law or increments. Both processes used a warm form cache and a fresh process.
+The values below measure accepted equilibrium, excluding file output and the
+comparison probes. The first column includes the first solve after restore.
+
+| Implementation | 69.625 mm | 69.750 mm | 69.875 mm | Process including project output and capture |
+| --- | ---: | ---: | ---: | ---: |
+| Installed reference, before input reuse | 13.01 s | 13.22 s | 14.10 s | 41.21 s |
+| Deferred surface trials | 11.57 s | 11.76 s | 12.52 s | 36.83 s |
+
+All three updates took 11 Newton iterations. At each station, all 20
+captured arrays matched exactly: shell degrees of freedom; three tool forces,
+moments and works; and five layers each of equivalent plastic strain and
+plastic deformation gradient. The compressive holder force remained 175 N.
+An instrumented second pair identified the batch plastic correction and
+tangent (about 0.3 s and 0.64–0.69 s respectively) as only parts of section
+refresh. The three-increment sum fell by about 11%; this is not a ten-second
+result, a cold-compilation test or a whole-forming speed claim.
+Use `tools/profile_shell_project.py --capture NEW_DIR CASE --resume CHECKPOINT
+--until 69.875` on both installations; `--profile` enables nested timings.
+
+An installed viewer also opened the unzipped project's two-frame continuation
+and the 72-frame final-increment/unload replay: both reached the last frame,
+read all 350 cells and exposed UR_CELL and SP1–SP5 without editing XML.
+A process-level lifecycle check opens two local WebSocket clients, disconnects
+one, waits longer than the configured three-second idle limit, then disconnects
+the other. The same viewer stays alive for the second client and exits normally
+after it leaves; HTTP requests and mouse inactivity are not the test signal.
+
+The affected material, shell load, LE10, inelastic cylinder, fracture,
+delamination, cyclic plasticity and external contact serial group passed 132
+tests. Its one distributed sliding-contact test was separately run with two
+ranks; both ranks passed and the launcher returned zero. The reduced-integration
+creep benchmark emitted its existing hourglass warning, not a suppressed skip.
+
 Scope: all 21 tracked Python modules in `src/agentfem/benchmarks`, the 22
 example project manifests, and a source-level scan of Python entry points in
 `examples/` and the built-in templates. The legacy Abaqus Python 2 ODB

@@ -88,6 +88,35 @@ def test_surface_batch_never_approves_nonpositive_normal_stiffness():
     assert not _initial_equilibria([point], [bad], 1e-11)
 
 
+def test_owned_first_trial_cannot_change_gradients_or_history_on_retry():
+    from agentfem.constitutive._surface_material import _reduce_batch
+
+    law, flat = request(np.eye(3))
+    bent = replace(flat, deformation_gradient_new=np.diag([1.02, 1.005, 1.]))
+    original = [flat, bent]
+    expected = [reduce_surface_material(law, p) for p in original]
+    class ScribblesOnInputs:
+        name, state_schema, tangent_convention = law.name, law.state_schema, law.tangent_convention
+        def update(self, point):
+            result = law.update(point)
+            point.deformation_gradient_new[:] = 0.
+            point.state_old[:] = -123.
+            return result
+        def update_batch(self, batch):
+            return tuple(self.update(p) for p in batch.points)
+    restored = []
+    def fresh(i):
+        restored.append(i)
+        return replace(original[i])
+    got = _reduce_batch(ScribblesOnInputs(), [replace(p) for p in original], 1e-11,
+        fresh_point=fresh, gradients=np.stack([p.deformation_gradient_new for p in original]))
+    assert restored == [1]
+    for result, reference in zip(got, expected, strict=True):
+        np.testing.assert_allclose(result.first_piola, reference.first_piola, atol=1e-11)
+        np.testing.assert_allclose(result.tangent, reference.tangent, atol=1e-11)
+        np.testing.assert_array_equal(result.material_response.state_new,reference.material_response.state_new)
+
+
 def test_failure_preserves_old_request():
     law, point = request(np.diag([1.2, 1.1, .8]))
     old = point.state_old.copy()

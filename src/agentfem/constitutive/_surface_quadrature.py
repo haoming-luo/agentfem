@@ -92,11 +92,16 @@ class SurfaceSectionQuadrature:
                 gradients[...,2] = guess(gradients[...,:2],np.stack(old_states,axis=1))
             use_batch = callable(getattr(self.material,"update_batch",None))
             chunk = max(1,512//layer_count) if use_batch else 1
+            def make_point(p,i):
+                return MaterialPointInput(old_F[p,i],gradients[p,i],time,dt,
+                    parameters,old_states[i][p],state_schema=self.material.state_schema)
+
             for start in range(0,count,chunk):
-                requests = [MaterialPointInput(old_F[p,i],gradients[p,i],time,dt,
-                    np.asarray(parameters),old_states[i][p],state_schema=self.material.state_schema)
-                    for p in range(start,min(start+chunk,count)) for i in range(layer_count)]
-                reduced = _reduce_batch(self.material,requests,relative_tolerance) if use_batch else None
+                stop = min(start+chunk,count)
+                requests = [make_point(p,i) for p in range(start,stop) for i in range(layer_count)]
+                reduced = (_reduce_batch(self.material,requests,relative_tolerance,
+                    fresh_point=lambda j,base=start: make_point(base+j//layer_count,j%layer_count),
+                    gradients=gradients[start:stop].reshape(-1,3,3)) if use_batch else None)
                 for k in range(0,len(requests),layer_count):
                     p = start+k//layer_count
                     responses.append(integrate_surface_section(self.material,requests[k:k+layer_count],

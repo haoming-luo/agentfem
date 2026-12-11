@@ -6,6 +6,18 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+- Define a steel-strip draw and springback directly in a standard project:
+  select the shell section and material, seat the holder, apply its force,
+  move the punch, then release the tools. The serial frictional case saves
+  tool position and work, displacement, rotation and five layers of material
+  history; the same project can resume and open its saved results.
+- The hot cylinder and the pressurized creep cylinder now show both physical
+  steps in `case.py`. The independent analytical checks remain separate.
+  Force, length and time can be declared together so creep histories carry
+  the correct work and time units without extra postprocessing.
+- Field-series manifests record the shape before display padding and list
+  the real heavy-data files for both single-file and live, per-frame output.
+
 ## [0.5.2] - 2026-12-05
 
 - First-time installations reuse a working FEniCSx environment or install
