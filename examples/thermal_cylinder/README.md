@@ -17,6 +17,10 @@ and stress fields, solved temperature and physical stored-energy density
 (`SENER`); the benchmark evidence is in `result.json` metadata. The separately
 labelled algebraic work identity is not a thermal energy balance.
 
+With both walls at the stress-free temperature, the exact stress is zero.
+For this case the project reports absolute RMS errors in K and Pa instead
+of dividing by a zero stress.
+
 Source: Cardiff and Batistić,
 [solids4foam hotCylinder](https://www.solids4foam.com/tutorials/more-tutorials/solid-mechanics/thermoelasticity/hotCylinder.html),
 citing Timoshenko and Goodier (1970). This is comparison with analytical

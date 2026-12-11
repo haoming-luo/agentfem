@@ -32,6 +32,15 @@
     "final_profile_points": 702,
     "max_final_profile_coordinate_difference_mm": 1.76e-12
   },
+  "installed_cold_and_warm_confirmation": {
+    "revision": "e0a9ade4", "wheel_sha256": "b6a3456f859811be422443783ab3fdb9f6c4c23bdf028e12b56979052a08e199",
+    "method": "Fresh XDG_CACHE_HOME for the first process; same directory for a second process. Identical checkpoint, capture and stop.",
+    "empty_cache_accepted_seconds": [13.687, 8.253, 8.744],
+    "warm_cache_accepted_seconds": [8.132, 8.209, 8.759],
+    "empty_cache_project_seconds": 46.984, "warm_cache_project_seconds": 25.545,
+    "iterations_per_increment_for_both": [11, 11, 11],
+    "array_comparisons_against_reference": 120, "exact_equal": true
+  },
   "reproduce": "tools/profile_shell_project.py --capture NEW_DIR CASE --resume CHECKPOINT --until 69.875",
   "limits": "Step timers exclude capture and file output. Same-host implementation comparison, not cold compile time, a full-run speed claim, or experimental validation."
 }

@@ -510,6 +510,9 @@ class ProjectConfig:
         if self.requires_api:
             import importlib
             import inspect
+            import sys
+            from ._api_source import source_callable
+            signatures = {}
             for requirement in self.requires_api:
                 try:
                     match = _API_REQUIREMENT.fullmatch(requirement)
@@ -517,11 +520,24 @@ class ProjectConfig:
                         raise ValueError("invalid public API requirement")
                     path, keyword = match.groups()
                     parts = path.split('.')
-                    value = importlib.import_module('agentfem.' + parts[0])
-                    for name in parts[1:]:
-                        value = getattr(value, name)
+                    module_name = 'agentfem.' + parts[0]
+                    signature = None
+                    if len(parts) == 2 and module_name not in sys.modules:
+                        if path not in signatures:
+                            try:
+                                info = source_callable(*parts)
+                            except LookupError:
+                                info = None  # Unlisted and dynamic bindings keep their live check.
+                            signatures[path] = info[0] if info is not None else None
+                        signature = signatures[path]
+                    if signature is None:
+                        value = importlib.import_module(module_name)
+                        for name in parts[1:]:
+                            value = getattr(value, name)
+                        if keyword is not None:
+                            signature = inspect.signature(value)
                     if keyword is not None:
-                        parameter = inspect.signature(value).parameters.get(keyword)
+                        parameter = signature.parameters.get(keyword)
                         if parameter is None or parameter.kind not in (
                                 inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY):
                             raise ValueError(f"{path} does not explicitly accept keyword {keyword!r}")

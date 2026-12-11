@@ -22,6 +22,19 @@ def test_cylinder_wall_temperatures_change_fields(tmp_path):
         np.testing.assert_allclose(new,ratio*ref,atol=1.e-8*np.max(ref),rtol=1.e-6)
 
 
+def test_uniform_stress_free_temperature_uses_absolute_errors():
+    from mpi4py import MPI
+    from examples.thermal_cylinder.case import simulate
+
+    result = simulate(None, inner_temperature=325., outer_temperature=325.,
+                      radial_cells=3, angular_cells=6, comm=MPI.COMM_SELF)
+    report = result.metadata["thermal_cylinder_reference"]
+    assert report["acceptable"]
+    assert set(report["quantities"]) == {"temperature_rms_error_K", "stress_rms_Pa"}
+    assert report["quantities"]["temperature_rms_error_K"] < 1.e-8
+    assert report["quantities"]["stress_rms_Pa"] < 0.07
+
+
 def test_cylinder_hold_changes_accepted_creep_and_energy(tmp_path):
     from agentfem import results
     from examples.nafems_creep_cylinder.case import simulate

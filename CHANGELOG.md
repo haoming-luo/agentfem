@@ -17,6 +17,21 @@ experimental formulation to a validated one.
   the correct work and time units without extra postprocessing.
 - Field-series manifests record the shape before display padding and list
   the real heavy-data files for both single-file and live, per-frame output.
+- Serial continuous nodal fields above degree two on quadrilaterals and
+  hexahedra can be opened as linear display cells through the original
+  solver nodes. Cell values stay with their parent cell; the display mesh
+  does not change the solve.
+- An editable thick elliptical plate project shows the curved mesh, rim
+  supports, pressure and surface stress probe used to compare with NAFEMS
+  LE10. Split-line interfaces can keep specified front nodes shared; this
+  also fixes a scale-dependent duplicated crack tip in the LEFM example.
+- Flat plastic shell sections reuse batched J2 and Hill material updates.
+  A force-controlled shell load can publish displacement, rotation and
+  selected thickness layers through the standard result workflow. An
+  invalid layer selection is rejected before a resumed stage advances.
+- Ordinary project checks can verify declared public API signatures from
+  the installed source without starting MPI. Already loaded or dynamic
+  interfaces retain their live checks.
 
 ## [0.5.2] - 2026-12-05
 

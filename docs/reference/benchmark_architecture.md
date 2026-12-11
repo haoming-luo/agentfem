@@ -50,6 +50,21 @@ Use `tools/profile_shell_project.py --capture NEW_DIR CASE --resume CHECKPOINT
 The [machine-readable comparison](https://github.com/haoming-luo/agentfem/blob/feat/elastic-beam-foundation/evidence/performance/2026-12-11-shell-flat-section.json)
 records input hashes, step timings and exact comparison fields.
 
+On the installed `e0a9ade4` wheel a fresh form cache took **46.98 s** for
+the same three-step project, versus **25.55 s** when a second process reused
+that cache. The first accepted step took 13.69 s cold versus 8.13 s warm;
+the next two took 8.25/8.74 s and 8.21/8.76 s respectively. In both runs
+every one of the 20 arrays per increment exactly matched the original path.
+The cold cost is real; it is not part of the steady-step speed claim.
+
+For the separate 16-increment history/output experiment, matching outputs
+matters as much as matching work. At 16 frames, reusing preparation reduced
+the two-pair mean from 1.397 to 1.121 s for the viscoelastic example and
+from 1.304 to 1.004 s for damage. At four frames the gains were smaller:
+1.151 to 1.075 s and 1.048 to 0.969 s. Frame counts, output bytes, final
+state vectors, forces and accepted-increment records matched for each pair.
+Raw measurements and exclusions: `evidence/history_output_cadence/2026-12-11-equal-output.json`.
+
 An installed viewer also opened the unzipped project's two-frame continuation
 and the 72-frame final-increment/unload replay: both reached the last frame,
 read all 350 cells and exposed UR_CELL and SP1–SP5 without editing XML.

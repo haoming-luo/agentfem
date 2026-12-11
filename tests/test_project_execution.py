@@ -115,6 +115,33 @@ def test_project_required_api_preflight(tmp_path):
         project.ProjectConfig.load(path)
 
 
+def test_project_source_requirements_do_not_start_solver_or_run_case(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    (tmp_path / "case.py").write_text("raise RuntimeError('not executed')")
+    manifest = tmp_path / "agentfem.toml"
+    manifest.write_text('[project]\nname="offline"\nrequires_api=['
+        '"mechanics.FiniteStrainMaterialStep(checkpoint)", '
+        '"mechanics.FiniteStrainMaterialStep(duration)", "constitutive.PlaneStressReduction", '
+        '"mechanics.small_strain_material_step(duration)", "results.material_point"]\n')
+    # New process to distinguish source inspection from a previously loaded backend.
+    code = """
+import sys
+class NoSolver:
+    def find_spec(self, name, *args):
+        if name.split('.')[0] in {'dolfinx', 'mpi4py', 'petsc4py'}:
+            raise AssertionError('static project check imported ' + name)
+sys.meta_path.insert(0, NoSolver())
+from agentfem.project import ProjectConfig
+assert not ProjectConfig.load(sys.argv[1]).check()
+"""
+    env = {**os.environ, "PYTHONPATH": str(Path(project.__file__).resolve().parents[1])}
+    subprocess.run([sys.executable, "-c", code, str(manifest)], cwd=tmp_path, check=True, env=env)
+
+
 def test_project_runtime_requirement(tmp_path):
     (tmp_path / "case.py").write_text("raise RuntimeError('not executed')")
     path = tmp_path / "agentfem.toml"

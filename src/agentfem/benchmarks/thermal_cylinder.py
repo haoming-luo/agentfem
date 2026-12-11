@@ -80,8 +80,8 @@ def assess_thermal_cylinder(model, u, temperature, material, *, radii, temperatu
     ri, ro = radii
     inner, outer = temperatures
     delta = inner-outer
-    if delta == 0 or outer != material.reference_temperature:
-        raise ValueError("The thermal-stress reference requires a gradient and a stress-free outer temperature.")
+    if outer != material.reference_temperature:
+        raise ValueError("The thermal-stress reference requires a stress-free outer temperature.")
     x = ufl.SpatialCoordinate(domain)
     r = ufl.sqrt(x[0]**2+x[1]**2)
     er = ufl.as_vector((x[0]/r, x[1]/r, 0.))
@@ -97,6 +97,19 @@ def assess_thermal_cylinder(model, u, temperature, material, *, radii, temperatu
     dx = ufl.Measure('dx', domain=domain, metadata={'quadrature_degree': metric_degree})
     def norm(value):
         return results.l2_norm(value, measure=dx, comm=comm)
+    if delta == 0.:
+        # The analytical stress is exactly zero: relative error is undefined.
+        # Use dimensional RMS errors, with an independent 1e-8 K numerical
+        # budget propagated through the constrained thermoelastic modulus.
+        volume_root = norm(ufl.as_ufl(1.))
+        temperature_budget = 1.e-8
+        return Elasticity3DBenchmark('thermal_cylinder', REFERENCE, comm.size, {
+            'temperature_rms_error_K': norm(temperature.value-outer)/volume_root,
+            'stress_rms_Pa': norm(sigma)/volume_root,
+        }, {'temperature_rms_error_K': temperature_budget,
+            'stress_rms_Pa': np.sqrt(3.)*young*abs(expansion)*temperature_budget/(1.-2.*poisson)},
+            dict(kind='isothermal stress-free null test', radial_cells=radial_cells,
+                 angular_cells=angular_cells, metric_degree=metric_degree))
     quantities = {
         'temperature_relative_l2': norm(temperature.value-exact_temperature)/norm(ufl.as_ufl(delta)),
         'radial_stress_relative_l2': norm(ufl.dot(er, sigma*er)-radial)/norm(radial),
