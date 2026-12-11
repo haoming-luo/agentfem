@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+"""A user edit must reach the actual solve, not just its description."""
+import numpy as np
+import pytest
+
+
+def test_cylinder_inner_temperature_changes_fields(tmp_path):
+    from agentfem import results
+    from examples.thermal_cylinder.case import simulate
+    grids = []
+    for temperature in (400.,350.):
+        path = tmp_path/f"thermal-{temperature}.xdmf"
+        result = simulate(path,inner_temperature=temperature)
+        assert result.metadata["thermal_cylinder_reference"]["acceptable"]
+        grids.append(results.read_visualization_frame(path))
+    original, half = grids
+    for name, ratio in (("MISES",.5),("SENER",.25)):
+        ref, new = original.cell_data[name], half.cell_data[name]
+        assert np.max(ref)>0.
+        np.testing.assert_allclose(new,ratio*ref,atol=1.e-8*np.max(ref),rtol=1.e-6)
+
+
+def test_cylinder_hold_changes_accepted_creep_and_energy():
+    from examples.nafems_creep_cylinder.case import simulate
+    short, full = simulate(hold_hours=1.), simulate()
+    assert full.metadata["benchmark"]["acceptable"]
+    assert short.quantity("maximum_equivalent_creep_strain") < full.quantity("maximum_equivalent_creep_strain")
+    for result, hours in ((short,1.),(full,1000.)):
+        h = result.histories["creep_dissipation"]
+        assert h.abscissa[-1]==pytest.approx(hours)
+        assert h.values[-1]>0.

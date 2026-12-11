@@ -1,8 +1,10 @@
 # NAFEMS R0027 Test 7 assessment
 
-Run `agentfem run --name baseline`. This small project calls the existing
-public cylinder benchmark and publishes its assessment as a standard result.
-It does not duplicate a solver or currently export a field visualization.
+Run `agentfem run --name baseline`. In `case.py`, the first step applies
+internal pressure elastically; the second holds that pressure while the wall
+creeps. Change the hold time to study redistribution. The steady analytical
+stress is a comparison for the long hold, not a target for every time.
+The result includes the accepted energy and dissipation histories.
 
 Reference: https://docs.software.vt.edu/abaqusv2025/English/SIMACAEBMKRefMap/simabmk-c-creeptest7.htm
 

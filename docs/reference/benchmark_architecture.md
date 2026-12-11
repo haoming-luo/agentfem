@@ -260,6 +260,24 @@ translations, 2.9e-13 for stored shear and 5.8e-10 for section resultants.
 The analytical moving-plane test covers nonzero tangential work in sticking
 and sliding independently of this mainly elastic early station.
 
+### Cylinder teaching projects: model inputs drive the solve
+
+Both cylinder projects now declare their mesh, material, constraints and
+two physical steps. Only the independent post-solve comparison is imported
+from the benchmark catalog. In the hot cylinder the original relative L2
+errors (temperature, radial and hoop stress) are 3.32e-7, 0.005954 and
+0.000272 respectively; the limit is 0.01. Reducing the inner wall
+temperature from 400 to 350 K at a 300 K outer wall halves the exported
+Mises stress and quarters the exported stored-energy density.
+
+The NAFEMS cylinder first pressurizes elastically and then holds the
+pressure. At 1000 h the relative L2 stress errors (radial, hoop, axial) are
+0.000157, 0.0000683 and 0.000180; the limit is 0.005. Equivalent creep
+strain changes from 0.061225 at 1 h to 59.546864 at 1000 h. This historical
+small-strain benchmark tests an equation, not the physical applicability
+of small-strain theory at that deformation. Reproduce the two input
+changes with `pytest tests/test_cylinder_teaching_projects.py`.
+
 For unloading, `constraints.hold_current` fixes the individual solved
 values on a support, including high-order edge nodes, without pinning
 them to zero. Releasing from the frozen 70 mm state with this support

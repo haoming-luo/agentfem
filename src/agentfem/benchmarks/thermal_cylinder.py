@@ -66,23 +66,39 @@ def thermal_cylinder_benchmark(*, radial_cells=16, angular_cells=64,
         if output is not None:
             results.complete_result(step, result, output=output, strict_output=True)
 
+    evidence = assess_thermal_cylinder(solid,u,target_temperature,material,radii=(ri,ro),
+        temperatures=(400.,300.),expansion=alpha,young=young,poisson=nu,radial_cells=radial_cells,
+        angular_cells=angular_cells,metric_degree=metric_degree)
+    result.metadata['thermal_cylinder_reference'] = evidence.as_dict()
+    return evidence, result
+
+
+def assess_thermal_cylinder(model, u, temperature, material, *, radii, temperatures,
+                            expansion, young, poisson, radial_cells, angular_cells, metric_degree=6):
+    """Compare already-solved fields, without constructing or advancing a model."""
+    domain, study, comm = model.mesh, model.study, model.mesh.comm
+    ri, ro = radii
+    inner, outer = temperatures
+    delta = inner-outer
+    if delta == 0 or outer != material.reference_temperature:
+        raise ValueError("The thermal-stress reference requires a gradient and a stress-free outer temperature.")
     x = ufl.SpatialCoordinate(domain)
     r = ufl.sqrt(x[0]**2+x[1]**2)
     er = ufl.as_vector((x[0]/r, x[1]/r, 0.))
     et = ufl.as_vector((-x[1]/r, x[0]/r, 0.))
     sigma = (elasticity.stress(u, material, study=study)
-             - elasticity.thermal_expansion_stress(target_temperature, material, study=study))
+             - elasticity.thermal_expansion_stress(temperature, material, study=study))
     logarithm = np.log(ro/ri)
-    factor = alpha*young*100./(2.*(1.-nu)*logarithm)
+    factor = expansion*young*delta/(2.*(1.-poisson)*logarithm)
     common = ri**2/(ro**2-ri**2)*logarithm
     radial = factor*(-ufl.ln(ro/r)-common*(1.-ro**2/r**2))
     hoop = factor*(1.-ufl.ln(ro/r)-common*(1.+ro**2/r**2))
-    exact_temperature = 300.+100.*ufl.ln(ro/r)/logarithm
+    exact_temperature = outer+delta*ufl.ln(ro/r)/logarithm
     dx = ufl.Measure('dx', domain=domain, metadata={'quadrature_degree': metric_degree})
     def norm(value):
         return results.l2_norm(value, measure=dx, comm=comm)
     quantities = {
-        'temperature_relative_l2': norm(target_temperature.value-exact_temperature)/norm(ufl.as_ufl(100.)),
+        'temperature_relative_l2': norm(temperature.value-exact_temperature)/norm(ufl.as_ufl(delta)),
         'radial_stress_relative_l2': norm(ufl.dot(er, sigma*er)-radial)/norm(radial),
         'hoop_stress_relative_l2': norm(ufl.dot(et, sigma*et)-hoop)/norm(hoop),
     }
@@ -90,6 +106,5 @@ def thermal_cylinder_benchmark(*, radial_cells=16, angular_cells=64,
         {name: .01 for name in quantities},
         dict(kind='unsmoothed volume L2', radial_cells=radial_cells, angular_cells=angular_cells,
              geometry_degree=2, field_degree=2, metric_degree=metric_degree,
-             temperature_reference='300+100*log(ro/r)/log(ro/ri) K', axial_condition='plane strain'))
-    result.metadata['thermal_cylinder_reference'] = evidence.as_dict()
-    return evidence, result
+             temperature_reference='T_outer+(T_inner-T_outer)*log(ro/r)/log(ro/ri)', axial_condition='plane strain'))
+    return evidence

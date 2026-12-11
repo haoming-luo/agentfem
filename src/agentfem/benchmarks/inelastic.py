@@ -575,6 +575,21 @@ def creep_thick_cylinder_benchmark(
         observations.append(step.energy_history[-1])
     result = step.solve_result()
 
+    return assess_creep_cylinder(step,result,domain=domain,radii=(inner_radius,outer_radius),
+        pressure=pressure,exponent=exponent,formulation=normalized_formulation,
+        displacement_degree=displacement_degree,minimum_increment_hours=selected_minimum,
+        strain_error_tolerance=selected_creep_tolerance,observations=observations)
+
+
+def assess_creep_cylinder(step,result,*,domain,radii,pressure,exponent,formulation,
+                          displacement_degree,minimum_increment_hours,strain_error_tolerance,
+                          observations=()):
+    """Compare the solved stress at material points with the steady Norton cylinder."""
+    inner_radius,outer_radius = radii
+    normalized_formulation = formulation
+    selected_minimum,selected_creep_tolerance = minimum_increment_hours,strain_error_tolerance
+    comm = domain.comm
+
     # Compare the constitutive evidence where it actually lives.  A DG0 cell
     # average evaluated at the cell midpoint is useful for visualization but
     # adds a recovery error to a material-point verification problem.  The
