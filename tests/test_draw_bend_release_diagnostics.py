@@ -7,6 +7,24 @@ from tools.measure_draw_bend_wall import benchmark_gate, measure_wall
 from tools.measure_unloaded_flange import measure
 
 
+def test_portable_draw_bend_table_and_stop_guards(tmp_path):
+    from pathlib import Path
+    from agentfem.benchmarks._draw_bend_driver import _hardening_input
+    from agentfem.benchmarks.numisheet93 import run_draw_bend
+
+    table = Path(__file__).resolve().parents[1]/"examples/numisheet93_draw_bend/steel.csv"
+    _, strain, stress = _hardening_input(table)
+    np.testing.assert_allclose(strain,np.arange(51)/100)
+    np.testing.assert_allclose(stress[[0,1,-1]],[167.,194.1,474.29])
+    edited = tmp_path/"steel.csv"
+    edited.write_bytes(table.read_bytes().replace(b"167.00",b"267.00"))
+    with pytest.raises(ValueError,match="frozen"):
+        _hardening_input(edited)
+    with pytest.raises(ValueError,match="0.125"):
+        run_draw_bend(table,tmp_path/"out",until_mm=.13)
+    assert not (tmp_path/"out").exists()
+
+
 def test_full_stroke_defaults_to_reference_pitch_without_reinterpreting_restart():
     from tools.verify_draw_bend_seating import full_mesh, path_identity, strip_mesh
 
@@ -24,6 +42,43 @@ def test_full_stroke_defaults_to_reference_pitch_without_reinterpreting_restart(
         np.testing.assert_array_equal(actual, wanted)
     with pytest.raises(ValueError, match="cannot change mesh"):
         full_mesh(legacy, raw, controls, True, identity)
+
+
+def test_draw_bend_project_publishes_viewable_layer_frames(tmp_path, monkeypatch):
+    """Exercise the result boundary without repeating a full forming solve."""
+    import json
+    import xml.etree.ElementTree as ET
+    from types import SimpleNamespace
+    from mpi4py import MPI
+    from dolfinx import fem, mesh
+    from agentfem import project
+    from agentfem.benchmarks import numisheet93
+
+    domain = mesh.create_unit_square(MPI.COMM_SELF,1,1)
+    u = fem.Function(fem.functionspace(domain,("Lagrange",1,(3,))))
+    def reduced(name, *, point):
+        field = fem.Function(fem.functionspace(domain,("DG",0)),name=f"{name}_SP{point}")
+        field.x.array[:] = point
+        return field, {}
+    shell = SimpleNamespace(accepted_time=0.,section=SimpleNamespace(accepted_section_field=reduced))
+    state = SimpleNamespace(function_space=u.function_space,sub=lambda _:u)
+    def solve(table,out,*,accepted_frame,**options):
+        out.mkdir()
+        accepted_frame(shell,state)
+        shell.accepted_time = 1.
+        accepted_frame(shell,state)
+        return out
+    monkeypatch.setattr(numisheet93,"run_draw_bend",solve)
+    ctx = project.current_run(project_root=tmp_path)
+    result = numisheet93.solve_draw_bend(ctx,steel_table="steel.csv",thickness_mm=.78,
+        layers=5,holder_force_N=175.,stroke_mm=70.,unload=True,until_mm=.125)
+    record = json.loads(ctx.publish(result).read_text())
+    assert record["metadata"]["field_output"]["frame_times"] == [0.,1.]
+    assert record["metadata"]["stage"] == "formed"
+    for grid in ET.parse(ctx.artifact("results.xdmf")).findall(".//Grid[@GridType='Uniform']"):
+        attrs = {a.get("Name"):a.get("Center") for a in grid.findall("Attribute")}
+        assert attrs["U"] == "Node"
+        assert all(attrs[f"equivalent_plastic_strain_SP{i}"] == "Cell" for i in range(1,6))
 
 
 def test_signed_flange_keeps_order_and_quadrant():

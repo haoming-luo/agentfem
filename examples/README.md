@@ -146,3 +146,5 @@ portable NumPy surrogate artifact beneath
 - Advanced examples may expose time-integration formulas, projections, and
   boundary-model internals, but should keep reusable operations in AgentFEM
   modules.
+
+NUMISHEET ’93 steel draw-bend: [run the 70 mm forming and springback case](numisheet93_draw_bend/README.md).
