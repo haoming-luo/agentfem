@@ -120,6 +120,7 @@ from .rigid import (
     check_surface_gap_differential,
 )
 from .rigid_body import RigidBody, rigid_body
+from ._rounded_corner import RoundedCorner
 from .search import (
     DistributedTriangleSearchDiagnostics,
     DistributedTriangleSearchOutcome,
@@ -181,6 +182,7 @@ __all__ = [
     "RigidCylinderSurface",
     "RigidBody",
     "RigidPlaneSurface",
+    "RoundedCorner",
     "RigidSphereSurface",
     "RigidSurface",
     "SmoothRigidSurface",

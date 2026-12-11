@@ -7,6 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
+from ..boundary_models import RoundedCorner
+
 
 @dataclass(frozen=True)
 class ShellStrip:
@@ -15,22 +17,6 @@ class ShellStrip:
     pitch: float
     thickness: float
     layers: int
-
-
-@dataclass(frozen=True)
-class RoundedTool:
-    center_xz: tuple
-    outward_xz: tuple
-    radius: float
-    backstop: float | None = None
-
-    def gap(self,x,z,down):
-        from ..boundary_models._rounded_corner import rounded_corner_gap_form
-        cx,cz = self.center_xz
-        sx,sz = self.outward_xz
-        return rounded_corner_gap_form((x-cx if sx>0 else cx-x),
-                                       (z+down-cz if sz>0 else cz-down-z),self.radius,
-                                       first_axis_backstop=self.backstop)
 
 
 @dataclass(frozen=True)
@@ -50,22 +36,48 @@ class Clamp:
 
 @dataclass(frozen=True)
 class Draw:
-    stroke: float
-    increment: float
+    travel: object
+    holder_force: object
+    incrementation: object
+
+    @property
+    def stroke(self):
+        return float(self.travel(1.))
+
+    def stations(self):
+        """Sample prescribed travel and holder force on the same stage coordinates."""
+        from ..steps import FixedIncrementation
+        if not isinstance(self.incrementation, FixedIncrementation):
+            raise TypeError("Prescribe forming stations with steps.fixed or steps.at.")
+        factors = self.incrementation.load_factors
+        travel = np.array([self.travel(f) for f in factors],dtype=float)
+        force = np.array([self.holder_force(f) for f in factors],dtype=float)
+        if (self.travel(0.) != 0. or not np.isfinite(travel).all() or
+                not np.all(np.diff(np.r_[0.,travel])>0.) or not np.isfinite(force).all() or
+                not np.all(force>0.)):
+            raise ValueError("Expected increasing punch travel from zero and positive holder forces.")
+        # A uniform linear ramp should hit its declared stations exactly as
+        # on the historical grid, including at 0.125 mm checkpoint boundaries.
+        uniform = np.linspace(0., self.stroke, len(factors)+1)[1:]
+        if np.all(np.abs(travel-uniform) <= 2*np.spacing(uniform)):
+            travel = uniform
+        return travel,force
 
 
 @dataclass(frozen=True)
 class Release:
     hold_z_at: tuple
+    traction_factor: object
+    incrementation: object
 
 
 @dataclass(frozen=True)
 class StripForming:
     sheet: ShellStrip
     material: object
-    die: RoundedTool
-    punch: RoundedTool
-    holder: RoundedTool
+    die: RoundedCorner
+    punch: RoundedCorner
+    holder: RoundedCorner
     contact: Contact
     fixed_everywhere: tuple
     support_face: dict
@@ -77,26 +89,42 @@ class StripForming:
 
     def inputs(self):
         s,m,c = self.sheet,self.material,self.contact
+        travel,force = self.draw.stations()
         positive = [s.length,s.width,s.pitch,s.thickness,c.clearance,c.pressure_at_touch,
                     c.slip_stiffness,self.clamp.seating,self.clamp.force,self.draw.stroke,
-                    self.draw.increment,*(t.radius for t in (self.die,self.punch,self.holder))]
+                    *(t.radius for t in (self.die,self.punch,self.holder))]
         if not np.isfinite(positive).all() or min(positive)<=0 or not np.isfinite(c.friction) or c.friction<0:
             raise ValueError("Invalid strip, contact or loading dimensions.")
         if type(s.layers) is not int or s.layers<2 or type(self.clamp.increments) is not int or self.clamp.increments<1:
             raise ValueError("Expected multiple thickness layers and positive clamp increment count.")
-        for tool in (self.die,self.punch,self.holder):
-            if len(tool.center_xz)!=2 or not np.isfinite(tool.center_xz).all() or tool.outward_xz not in ((1,1),(-1,1),(1,-1),(-1,-1)):
-                raise ValueError("Expected finite x,z corner centre and two signed axes.")
-        ratios = (s.length/s.pitch,self.draw.stroke/self.draw.increment)
-        if any(round(v)<1 or not np.isclose(v,round(v),atol=1e-10,rtol=0) for v in ratios):
-            raise ValueError("Mesh pitch and stroke increment must divide the respective lengths.")
+        ratio = s.length/s.pitch
+        if round(ratio)<1 or not np.isclose(ratio,round(ratio),atol=1e-10,rtol=0):
+            raise ValueError("Mesh pitch must divide the strip length.")
         raw = self.hardening_source.replace(b"\r\n",b"\n")
         law = m.as_dict()
         data = {}
         for f in fields(self):
             if f.name not in ("material","hardening_source"):
                 value = getattr(self,f.name)
-                data[f.name] = asdict(value) if hasattr(value,"__dataclass_fields__") else value
+                # Only forming checkpoints are written. Future release controls
+                # do not alter the accepted forming history; preserve its old key.
+                if f.name == "release":
+                    data[f.name] = dict(hold_z_at=value.hold_z_at)
+                elif isinstance(value,RoundedCorner):
+                    basis = np.array(value.outward_axes)
+                    if np.array_equal(basis,np.diag(np.diag(basis))) and np.all(np.abs(basis.diagonal()) == 1):
+                        data[f.name] = dict(center_xz=value.center,outward_xz=tuple(map(int,basis.diagonal())),
+                                            radius=value.radius,backstop=value.backstop)
+                    else:
+                        data[f.name] = value.summary()
+                elif f.name == "draw":
+                    uniform = np.linspace(0.,self.draw.stroke,len(travel)+1)[1:]
+                    if np.array_equal(travel,uniform) and np.all(force==self.clamp.force):
+                        data[f.name] = dict(stroke=self.draw.stroke,increment=self.draw.stroke/len(travel))
+                    else:
+                        data[f.name] = dict(travel=travel.tolist(),holder_force=force.tolist())
+                else:
+                    data[f.name] = asdict(value) if hasattr(value,"__dataclass_fields__") else value
         if law.get("model") == "hill48-logarithmic-point.v1":
             strain,stress = np.asarray(law["plastic_strain"]),np.asarray(law["yield_stress"])
             data["material"] = dict(young=law["young"],poisson=law["poisson"],yield_ratios=law["ratios"])

@@ -334,6 +334,71 @@ class PlasticShellAssembly:
             if physical is not None:
                 physical.destroy()
 
+    def solve_load_path(self, external_work, bcs, *, coefficient, amplitude,
+                        incrementation, duration, options, accepted=None):
+        """Advance a scalar load on an existing shell without rebuilding its history.
+
+        The amplitude is evaluated at the normalized stage coordinate (0 to 1).
+        The material receives the elapsed time on the assembly clock. A callback
+        sees only accepted increments; it may checkpoint or publish a frame.
+        """
+        from ..steps import AutomaticIncrementation, FixedIncrementation
+        from ..diagnostics import ComputationalFailure
+        if not np.isfinite(duration) or duration <= 0:
+            raise ValueError("Expected a positive finite stage duration.")
+        adaptive = isinstance(incrementation, AutomaticIncrementation)
+        if not adaptive and not isinstance(incrementation, FixedIncrementation):
+            raise TypeError("Use steps.fixed, steps.at or steps.automatic for a shell load path.")
+        if adaptive and incrementation.maximum_inelastic_increment is not None:
+            raise ValueError("Shell load paths do not yet measure the inelastic increment limit.")
+        start = self.accepted_time
+        points = None if adaptive else iter(incrementation.load_factors)
+        size = incrementation.initial if adaptive else None
+        fraction = 0.
+        committed_count = cuts = 0
+        previous_delta = None
+        while fraction < 1.:
+            if adaptive and committed_count >= incrementation.max_increments:
+                raise RuntimeError("Shell load path exhausted the accepted increment budget.")
+            end = min(1.,fraction+size) if adaptive else next(points)
+            if (adaptive and 1.-end <= 1.e-12) or (not adaptive and end == incrementation.load_factors[-1]):
+                end = 1.
+            value = float(amplitude(end))
+            if not np.isfinite(value):
+                raise ValueError("Shell load amplitude must be finite.")
+            old_value = float(coefficient.value)
+            old = self.state.x.array.copy() if adaptive else None
+            coefficient.value = value
+            time = start+duration*end
+            try:
+                if previous_delta is not None:
+                    self.state.x.array[:] = old + previous_delta*((end-fraction)/previous_size)
+                    self.state.x.scatter_forward()
+                iterations = self.solve_increment(external_work,bcs,time=time,
+                                                  dt=time-self.accepted_time,options=options)
+            except Exception as exc:
+                coefficient.value = old_value
+                if old is not None:
+                    self.state.x.array[:] = old
+                    self.state.x.scatter_forward()
+                if not (adaptive and isinstance(exc, ComputationalFailure)
+                        and exc.diagnostic["code"] == "AF-SHELL-NONLINEAR-DIVERGENCE"):
+                    raise
+                size = incrementation.after_failure(end-fraction)
+                cuts += 1
+                if size < incrementation.minimum or cuts > incrementation.max_cutbacks:
+                    raise
+                continue
+            if adaptive:
+                previous_delta,previous_size = self.state.x.array-old,end-fraction
+                size = incrementation.after_convergence(previous_size,iterations)
+            fraction = end
+            committed_count += 1
+            cuts = 0
+            if accepted is not None:
+                accepted(self,fraction)
+        return committed_count
+
     def solve_force_controlled_increment(self, external_work, bcs, *, travel, reaction,
                                          target, bracket, force_atol, time, dt, options,
                                          local_search=False, predicted_travel=None):

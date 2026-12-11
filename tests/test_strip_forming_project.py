@@ -30,13 +30,22 @@ def test_model_identity_follows_physics_not_install_path(tmp_path):
 
 
 def test_declared_tools_have_zero_preload_at_flat_blank():
-    import ufl
     model = run_path(str(PROJECT / "case.py"))["build_model"](PROJECT)
-    x, z = map(ufl.as_ufl, (55., 0.))
     for tool in (model.die, model.holder):
-        assert float(tool.gap(x, z, 0.)) == pytest.approx(model.contact.clearance)
+        assert tool.project((55.,0.)).signed_gaps[0] == pytest.approx(model.contact.clearance)
     with pytest.raises(ValueError, match="divide"):
-        replace(model, draw=replace(model.draw, increment=.33)).inputs()
+        replace(model, sheet=replace(model.sheet, pitch=.33)).inputs()
+
+
+def test_draw_path_uses_project_loads_at_requested_stations():
+    from agentfem import amplitudes, steps
+    model = run_path(str(PROJECT / "case.py"))["build_model"](PROJECT)
+    draw = replace(model.draw, travel=amplitudes.ramp(0.,10.),
+                   holder_force=amplitudes.ramp(175.,150.), incrementation=steps.at(.25,.75,1.))
+    stroke, force = draw.stations()
+    np.testing.assert_allclose(stroke,[2.5,7.5,10.])
+    np.testing.assert_allclose(force,[168.75,156.25,150.])
+    assert replace(model, draw=draw).inputs()[0] != model.inputs()[0]
 
 
 def test_plastic_work_follows_the_registered_hardening_law():

@@ -19,7 +19,7 @@ from mpi4py import MPI
 
 from agentfem import mesh
 from agentfem.diagnostics import ComputationalFailure
-from agentfem.boundary_models._rounded_corner import rounded_corner_gap_form
+from agentfem.boundary_models._rounded_corner import rounded_corner_gap_form, profile_gap_form
 from agentfem.boundary_models._soft_pressure import exponential_normal_energy, exponential_pressure
 from agentfem.constitutive._hill48 import HillPointMaterial
 
@@ -67,7 +67,7 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
     if model is not None:
         stations=np.linspace(0,model.sheet.length,1+round(model.sheet.length/model.sheet.pitch))
         coords,cells=strip_mesh(stations,width)
-        punch_stations=np.linspace(0,stroke_mm,1+round(stroke_mm/model.draw.increment))[1:]
+        punch_stations, target_forces = model.draw.stations()
     elif full_stroke:
         if released_profile is None or slip_stiffness != 20. or holder_increments != 16:
             raise ValueError("Full stroke requires a released profile, slip stiffness 20 and 16 holder increments.")
@@ -141,7 +141,8 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
             rounded_corner_gap_form(x-20,6-punch-z,5.),
             rounded_corner_gap_form(x-81,5.39-h-z,5.,first_axis_backstop=50.))
     if model is not None:
-        gaps=tuple(tool.gap(x,z,d) for tool,d in zip((model.die,model.punch,model.holder),(0.,punch,h)))
+        gaps=tuple(profile_gap_form(tool,(x,z),translation=(0.,-d))
+                   for tool,d in zip((model.die,model.punch,model.holder),(0.,punch,h)))
     clearance,p0,mu = (.39,5.,.144) if model is None else (model.contact.clearance,model.contact.pressure_at_touch,model.contact.friction)
     dx = ufl.Measure("dx",domain=domain,metadata={"quadrature_degree":4})
     normals = [ufl.diff(g,mid) for g in gaps]
@@ -232,9 +233,10 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
         locations = die_locations.eval(domain,cell_ids).reshape(-1,3)
         xx,zz,pr = locations.T
         active = pr > 1e-8
-        cx,cz=(31.,-5.39) if model is None else model.die.center_xz
-        sx,sz=(-1,1) if model is None else model.die.outward_xz
-        arc=set(np.flatnonzero(active & (sx*(xx-cx)>0) & (sz*(zz-cz)>0)))
+        center=(31.,-5.39) if model is None else model.die.center
+        axes=((-1.,0.),(0.,1.)) if model is None else model.die.outward_axes
+        a,b=((np.column_stack((xx,zz))-center)@np.asarray(axes).T).T
+        arc=set(np.flatnonzero(active & (a>0) & (b>0)))
         down = np.array([0.,float(punch.value),float(h.value)])
         tool_work[:] -= .5*(last_load+rows[:,1])*(down-last_down)
         friction_loss += sum(fem.assemble_scalar(form) for form in slip_loss)
@@ -248,7 +250,7 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
         np.testing.assert_allclose(imbalance[:2],0.,atol=1e-5,err_msg="Tool/support force imbalance (N)")
         np.testing.assert_allclose(imbalance[2],0.,atol=1e-3,err_msg="Tool/support moment imbalance (N mm)")
         flat_ids.clear()
-        flat_ids.update(np.flatnonzero(active & (sx*(xx-cx)<=0)))
+        flat_ids.update(np.flatnonzero(active & (a<=0)))
         return rows
 
     assert np.max(np.abs(record("unloaded"))) < 1e-8
@@ -274,6 +276,8 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
         return
     if not np.isfinite(punch_stations).all() or np.any(np.diff((0.,*punch_stations))<=0.):
         raise ValueError("Expected increasing positive punch stations in mm.")
+    drawing = list(zip(punch_stations,target_forces,strict=True)) if model is not None else [
+        (travel,holder_force) for travel in punch_stations]
     if restart is None:
         ramp = [(0.,target) for target in np.linspace(-rows[2,1],holder_force,holder_increments+1)[1:]]
     else:
@@ -292,14 +296,14 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
         h.value = previous_h.value = float(h0)
         if p not in punch_stations or shell.accepted_time != 2+holder_increments+list(punch_stations).index(p):
             raise ValueError("Checkpoint does not match the requested punch schedule.")
-        punch_stations = [s for s in punch_stations if s > p]
+        drawing = [(s,force) for s,force in drawing if s > p]
         ramp = []
     prior_motion = None
     if accepted_frame is not None:
         accepted_frame(shell,q)
     holder_balance = -forces[2][2]*dx
     holder_reaction = fem.form(holder_balance)
-    for i,(travel,target) in enumerate(ramp+[(s,holder_force) for s in punch_stations],int(shell.accepted_time)+1):
+    for i,(travel,target) in enumerate(ramp+drawing,int(shell.accepted_time)+1):
         punch.value = travel
         # After clamping, follow the loaded equilibrium branch. Probing the
         # original near-unloaded position at each stroke changes the contact
@@ -408,38 +412,20 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
         # The removed tools no longer follow the blank or evolve friction.
         factor = fem.Constant(domain,1.)
         removal = sum(factor*ufl.dot(ufl.replace(f,{q:at_release}),ufl.split(v)[0])*dx for f in forces)
-        t0 = shell.accepted_time
-        # Do not jump back to a 10% step immediately after a cutback.
-        # Follow the last converged direction; all state still comes from
-        # the accepted increment. No measured shape enters this predictor.
-        fraction,increment,last_change,last_size=0.,.1,None,None
-        while fraction<1.:
-            end=min(1.,fraction+increment)
-            if 1.-end<1e-12:
-                end=1.
-            old=q.x.array.copy()
-            if last_change is not None:
-                q.x.array[:]=old+last_change*((end-fraction)/last_size)
-                q.x.scatter_forward()
-            factor.value = 1.-end
-            time = t0+end
-            dt = time-shell.accepted_time
-            try:
-                iterations=shell.solve_increment(removal,[bc,hold],time=time,dt=dt,options=opts)
-            except ComputationalFailure as exc:
-                # The shell restores the last accepted sheet and all five layers.
-                # Subdivide only nonlinear nonconvergence, not material/IO errors.
-                if exc.diagnostic["code"] != "AF-SHELL-NONLINEAR-DIVERGENCE" or dt < .1/128:
-                    raise
-                increment=(end-fraction)/2
-                print("release cutback",end,"step",dt,str(exc),flush=True)
-                continue
-            last_change,last_size=q.x.array-old,end-fraction
-            fraction=end
+        from agentfem import amplitudes, steps
+        amplitude = amplitudes.ramp(1.,0.) if model is None else model.release.traction_factor
+        policy = (steps.automatic(initial=.1, maximum=.1, minimum=.1/128,
+            cutback_factor=.5, growth_factor=1.4, fast_iterations=6,
+            slow_iterations=15, max_increments=1280, max_cutbacks=7)
+            if model is None else model.release.incrementation)
+        if amplitude(0.) != 1. or amplitude(1.) != 0.:
+            raise ValueError("Tool release must start at full traction and end at zero.")
+        def publish(assembly,fraction):
             if accepted_frame is not None:
-                accepted_frame(shell,q)
-            increment=min(.1,max(.1/128,last_size*(1.4 if iterations<=6 else .7 if iterations>=15 else 1.)))
-            print("accepted release fraction",end,"iterations",iterations,flush=True)
+                accepted_frame(assembly,assembly.state)
+            print("accepted release fraction",fraction,flush=True)
+        shell.solve_load_path(removal,[bc,hold],coefficient=factor,amplitude=amplitude,
+            incrementation=policy,duration=1.,options=opts,accepted=publish)
         np.testing.assert_allclose(q.x.array[anchors],at_release.x.array[anchors],atol=1e-10,rtol=0)
         # No tools remain. Reassemble the shell residual, rather than
         # counting the zero removal factor as evidence of equilibrium.

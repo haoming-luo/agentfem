@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import ufl
 from basix.ufl import element
-from agentfem import models, operators, studies
+from agentfem import amplitudes, models, operators, steps, studies
 from agentfem.mesh import face
 from dolfinx import fem
 from mpi4py import MPI
@@ -59,7 +59,7 @@ def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0.):
     bcs = [bc for support_set in supports for bc in support_set.bcs]
     moment = fem.Constant(domain,0.)
     work = -moment*ufl.split(ufl.TestFunction(W))[1][1]*loaded.measure
-    stations = (*np.linspace(.1,1.,10),.75,.5,.25,0.)
+    peak_moment = 1.25*15*.1**2/6
     identity = "unit-strip-end-moment-v1" if clamp_x == 0. else "unit-strip-end-moment-v1:right-clamp"
     if resume:
         shell.load(resume,path_identity=identity)
@@ -82,14 +82,18 @@ def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0.):
         return {field.name:meta for field,meta in layers}
     with ResultWriter(output/"results.xdmf",domain) as writer:
         metadata = write(writer)
-        for i in range(int(shell.accepted_time)+1, (10 if stop_at_peak else len(stations))+1):
-            moment.value = (1.25*15*.1**2/6)*stations[i-1]
-            shell.solve_increment(work,bcs,time=float(i),dt=1.,options={
-                "snes_linesearch_type":"bt","snes_atol":1e-10,"snes_rtol":1e-10,
-                "snes_max_it":60,"ksp_type":"preonly","pc_type":"lu","pc_factor_mat_solver_type":"mumps"})
-            metadata = write(writer)
-            if i == 10:
-                shell.save(output/"peak.json",path_identity=identity)
+        options = {"snes_linesearch_type":"bt","snes_atol":1e-10,"snes_rtol":1e-10,
+                   "snes_max_it":60,"ksp_type":"preonly","pc_type":"lu","pc_factor_mat_solver_type":"mumps"}
+        def publish_frame(assembly, fraction):
+            write(writer)
+        if not resume:
+            shell.solve_load_path(work,bcs,coefficient=moment,amplitude=amplitudes.ramp(0.,peak_moment),
+                incrementation=steps.fixed(10),duration=10.,options=options,accepted=publish_frame)
+            shell.save(output/"peak.json",path_identity=identity)
+        if not stop_at_peak:
+            moment.value = peak_moment
+            shell.solve_load_path(work,bcs,coefficient=moment,amplitude=amplitudes.ramp(peak_moment,0.),
+                incrementation=steps.fixed(4),duration=4.,options=options,accepted=publish_frame)
     if comm.rank == 0:
         atomic_write_text(output/"section-points.json",json.dumps({"times":times,"fields":metadata},indent=2))
 

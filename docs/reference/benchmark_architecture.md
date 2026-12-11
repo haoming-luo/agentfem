@@ -100,6 +100,22 @@ arrays exactly (7 tool/work, 15 section, 4 portable shell). The case still
 needs to own its stage sequence. The end-moment example also completed a
 continuous loading and unloading run after this change.
 
+The project declares punch travel and holder force as amplitude histories,
+sampled on the same fixed increment schedule, and the release traction as a
+ramp from one to zero. End bending and tool unloading now use the same shell
+load-path driver. Only accepted frames are published. A changed forming
+history changes the restart identity; an unchanged uniform schedule still
+reads the earlier checkpoints. An optional change to future release controls
+does not rewrite a forming checkpoint.
+
+From the preserved full-stroke deck checkpoint (no new draw), the common
+driver completed release with a free residual norm of 3.36e-9 or less.
+All 702 frozen edge stations matched by reference coordinates. Maximum
+post-release position difference was 2.58e-11 mm; the outer flange angle was
+−16.585344879° on the first edge, unchanged to the shown digits.
+This verifies the migration against an earlier solution, not a new
+calibration or a claim that all contact/section combinations are supported.
+
 ## Historical module audit (2026-11-06)
 
 All 17 Python modules in `agentfem.benchmarks` were reviewed. The following
