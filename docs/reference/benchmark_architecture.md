@@ -47,6 +47,9 @@ compilation or an extrapolation to a complete forming run.
 Use `tools/profile_shell_project.py --capture NEW_DIR CASE --resume CHECKPOINT
 --until 69.875` on both installations; `--profile` enables nested timings.
 
+The [machine-readable comparison](https://github.com/haoming-luo/agentfem/blob/feat/elastic-beam-foundation/evidence/performance/2026-12-11-shell-flat-section.json)
+records input hashes, step timings and exact comparison fields.
+
 An installed viewer also opened the unzipped project's two-frame continuation
 and the 72-frame final-increment/unload replay: both reached the last frame,
 read all 350 cells and exposed UR_CELL and SP1–SP5 without editing XML.
@@ -83,6 +86,28 @@ The unchanged seven-tool MCP server also read the extracted project using
 the installed non-editable wheel: project inspection returned its validation
 and recent runs, and result inspection reported `completed` / `computed`
 with fields and quantities. Inspection did not start another solve.
+
+### Finite crack tips
+
+The centre-crack mesh now uses the existing conforming-interface splitter.
+Endpoints are selected by node identity, not by a strict inequality against a
+floating-point coordinate. At half-length 1 the coordinates and connectivity
+are byte-identical to the previous mesh. At half-length 0.7 the old fixture
+duplicated one tip; the repaired model has the same connectivity as the unit
+case. At fixed aspect ratio and remote stress the two computed mode-I factors
+are 1.75306833 and 1.46672219, scaling as the square root of crack length.
+The infinite-plate references are 1.77245385 and 1.48294129. No tolerances
+or applied loads were changed.
+
+### Editable solid plate
+
+The inventory below predates the addition of `examples/elliptic_plate`.
+Its project gives the ellipse map, edge supports, mid-thickness support,
+top pressure and measurement point directly in `case.py`. The older LE10
+runner remains a separate verification entry. At 1 MPa the new project
+passes the 1% check against −5.38 MPa at D. Halving the pressure halves
+stress and displacement and quarters strain energy; the reported surface
+stress is a continuous recovery, not an overwritten cell value.
 
 ### Inventory and decisions
 

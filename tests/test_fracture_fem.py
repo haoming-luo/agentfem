@@ -114,9 +114,30 @@ def test_standard_fem_center_crack_recovers_mode_i_reference():
     assert evidence.status == "accepted"
 
 
+@pytest.mark.parametrize("a", [1., .7, .37])
+def test_center_crack_keeps_both_tips_shared_for_nonbinary_lengths(a):
+    domain = benchmarks.center_crack_lefm_mesh(half_crack_length=a, half_width=12*a,
+                                                half_height=10*a, comm=MPI.COMM_SELF)
+    xy = domain.geometry.x[:, :2]
+    line = xy[np.isclose(xy[:, 1], 0., atol=1.e-12*a), 0]
+    for tip in (-a, a):
+        assert np.count_nonzero(np.isclose(line, tip, rtol=0., atol=1.e-12*a)) == 1
+    assert np.count_nonzero(np.isclose(line, 0., atol=1.e-12*a)) == 2
+
+
 def test_center_crack_benchmark_rejects_non_tensile_loading_before_solve():
     with pytest.raises(ValueError, match="tensile"):
         benchmarks.center_crack_mode_i_benchmark(remote_strain=0.0)
+
+
+def test_rescaling_a_split_plate_follows_sqrt_crack_length():
+    normalized = []
+    for a in (1., .7):
+        record = benchmarks.center_crack_mode_i_benchmark(
+            half_crack_length=a, half_width=12*a, half_height=10*a)
+        assert record.status == "accepted"
+        normalized.append(np.array([record.stress_intensity.k_i, record.stress_intensity.k_ii])/np.sqrt(a))
+    np.testing.assert_allclose(normalized[1], normalized[0], atol=1.e-8, rtol=1.e-7)
 
 
 def test_global_integral_accepts_a_rank_without_local_annulus(monkeypatch):
