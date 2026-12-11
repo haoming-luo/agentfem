@@ -55,6 +55,14 @@ def _section_rule(layers, thickness, offset):
     return z, weights, bases
 
 
+def _check_affine_tangents(tangents,z):
+    """Each section must describe a single midsurface gradient and director slope."""
+    slope = (tangents[...,-1,:]-tangents[...,0,:])/(z[-1]-z[0])
+    affine = tangents[...,:1,:]+(z-z[0])[:,None]*slope[...,None,:]
+    if not np.allclose(tangents,affine,rtol=1e-12,atol=1e-13):
+        raise ValueError("Section tangent gradients must be affine through reference thickness.")
+
+
 def integrate_surface_section(material, requests, *, thickness, offset=0., relative_tolerance=1e-11,
                               reference_maps=None, _reduced=None):
     """Integrate 3D finite-strain layer requests into reference N and M.
@@ -87,10 +95,7 @@ def integrate_surface_section(material, requests, *, thickness, offset=0., relat
         tangents = tangents @ maps
         weights = weights*np.linalg.det(maps)
     tangents = tangents.reshape(len(z), 6)
-    slope = (tangents[-1]-tangents[0])/(z[-1]-z[0])
-    affine = tangents[0] + (z-z[0])[:, None]*slope
-    if not np.allclose(tangents, affine, rtol=1e-12, atol=1e-13):
-        raise ValueError("Section tangent gradients must be affine through reference thickness.")
+    _check_affine_tangents(tangents,z)
     resultant, tangent, responses = np.zeros(12), np.zeros((12, 12)), []
     for j, (point, B, weight) in enumerate(zip(requests, bases, weights)):
         try:
@@ -150,6 +155,11 @@ def _reduce_batch(material, points, tolerance, *, fresh_point=None, gradients=No
             active.append((i,next(lane)))
         except StopIteration as done:
             out[i] = done.value
+    _finish_surface_lanes(material,active,lanes,out)
+    return out
+
+
+def _finish_surface_lanes(material,active,lanes,out):
     while active:
         batch = MaterialPointBatchInput(tuple(request for _,request in active))
         values = validated_material_batch_update(material,batch).responses
@@ -160,7 +170,6 @@ def _reduce_batch(material, points, tolerance, *, fresh_point=None, gradients=No
             except StopIteration as done:
                 out[i] = done.value
         active = pending
-    return out
 
 
 def _initial_equilibria(points, values, tolerance, *, gradients=None):
@@ -173,8 +182,14 @@ def _initial_equilibria(points, values, tolerance, *, gradients=None):
     f = (np.stack([p.deformation_gradient_new for p in points])
          if gradients is None else gradients)
     a = np.stack([v.consistent_tangent for v in values])
+    ids,p,reduced = _condense_equilibrated(f,a,np.stack([v.cauchy_stress for v in values]),tolerance)
+    return {i: SurfaceMaterialResponse(f[i], p[i], tangent, values[i], 0)
+            for i,tangent in zip(ids,reduced,strict=True)}
+
+
+def _condense_equilibrated(f,a,stress,tolerance):
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-        p = (np.linalg.det(f)[:,None,None]*np.stack([v.cauchy_stress for v in values])
+        p = (np.linalg.det(f)[:,None,None]*stress
              @ np.linalg.inv(f).swapaxes(1,2))
         scale = np.abs(a).max(axis=(1,2))
         normal = a[:,_NORMAL[:,None],_NORMAL]
@@ -189,12 +204,11 @@ def _initial_equilibria(points, values, tolerance, *, gradients=None):
         ids = ids[np.linalg.eigvalsh(.5*(n+n.swapaxes(1,2)))[:,0]
                   > (640*np.finfo(float).eps)*scale[ids]]
     if not ids.size:
-        return {}
+        return ids,p,np.empty((0,6,6))
     selected = a[ids]
     reduced = (selected[:,_TANGENT[:,None],_TANGENT] - selected[:,_TANGENT[:,None],_NORMAL]
                @ np.linalg.solve(normal[ids], selected[:,_NORMAL[:,None],_TANGENT]))
-    return {i: SurfaceMaterialResponse(f[i], p[i], tangent, values[i], 0)
-            for i,tangent in zip(ids,reduced,strict=True)}
+    return ids,p,reduced
 
 
 def _check_surface_options(material, relative_tolerance, maximum_iterations):
@@ -204,6 +218,46 @@ def _check_surface_options(material, relative_tolerance, maximum_iterations):
         raise ValueError("Surface tolerance must be finite and positive.")
     if isinstance(maximum_iterations, bool) or not isinstance(maximum_iterations, int) or maximum_iterations < 1:
         raise ValueError("Surface iteration count must be a positive integer.")
+
+
+def _flat_array_sections(material,request,layers,thickness,offset,tolerance):
+    """Integrate flat, ordered surface sections through the standard array transport."""
+    from .material_array_batch import validated_material_array_batch_update
+    _check_surface_options(material,tolerance,30)
+    first = validated_material_array_batch_update(material,request)
+    f = request.deformation_gradient_new.copy()
+    ids,p,reduced = _condense_equilibrated(f,first.consistent_tangent,first.cauchy_stress,tolerance)
+    a = np.empty((len(f),6,6))
+    a[ids] = reduced
+    states = first.state_new.copy()
+    missing = np.ones(len(f),dtype=bool)
+    missing[ids] = False
+    pending,lanes,out = [],{},{}
+    for i in np.flatnonzero(missing):
+        lane = _surface_iterations(material,request._scalar_point(i),tolerance,30,
+                                   initial=first._scalar_response(i))
+        lanes[i] = lane
+        try:
+            pending.append((i,next(lane)))
+        except StopIteration as done:
+            out[i] = done.value
+    _finish_surface_lanes(material,pending,lanes,out)
+    for i,r in out.items():
+        f[i],p[i],a[i],states[i] = r.deformation_gradient,r.first_piola,r.tangent,r.material_response.state_new
+
+    count = len(f)//layers
+    f = f.reshape(count,layers,3,3)
+    prescribed = f[...,:2].reshape(count,layers,6)
+    z,weights,bases = _section_rule(layers,float(thickness),float(offset))
+    _check_affine_tangents(prescribed,z)
+    p = p[...,:2].reshape(count,layers,6,1)
+    a = a.reshape(count,layers,6,6)
+    resultants,tangents = np.zeros((count,12)),np.zeros((count,12,12))
+    for j,(basis,weight) in enumerate(zip(bases,weights,strict=True)):
+        resultants += ((weight*basis.T) @ p[:,j])[...,0]
+        tangents += (weight*basis.T) @ a[:,j] @ basis
+    return f,resultants,tangents,states.reshape(count,layers,material.state_schema.size)
+
 
 def _surface_iterations(material, point, relative_tolerance, maximum_iterations, *, initial=None):
     """Iterate from the original accepted history; optionally reuse its first trial."""

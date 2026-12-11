@@ -88,6 +88,34 @@ def test_surface_batch_never_approves_nonpositive_normal_stiffness():
     assert not _initial_equilibria([point], [bad], 1e-11)
 
 
+def test_flat_array_sections_match_individual_sections_and_reject_nonaffine_layers():
+    from agentfem.constitutive._surface_material import _flat_array_sections
+    from agentfem.constitutive.material_array_batch import MaterialPointArrayBatchInput
+    material,flat = request(np.eye(3))
+    layers,thickness,offset = 5,.2,.01
+    z = offset+np.polynomial.legendre.leggauss(layers)[0]*thickness/2
+    # One initially stress-free section; the other yields, bends and rotates.
+    f = np.tile(np.eye(3),(2,layers,1,1))
+    f[1,:,0,0] += .02+z*.03
+    f[1,:,1,0] += .008
+    f[1] = Rotation.from_rotvec([.4,-.3,.15]).as_matrix()@f[1]
+    req = MaterialPointArrayBatchInput(np.tile(np.eye(3),(2*layers,1,1)),f.reshape(-1,3,3),
+        np.tile(flat.state_old,(2*layers,1)),material.state_schema,1.,.1)
+    corrected,nm,stiffness,states = _flat_array_sections(material,req,layers,thickness,offset,1e-11)
+    for row in range(2):
+        ref = integrate_surface_section(material,[req._scalar_point(row*layers+j) for j in range(layers)],
+                                       thickness=thickness,offset=offset)
+        np.testing.assert_allclose(nm[row],ref.resultants.ravel(),rtol=2e-9,atol=5e-8)
+        np.testing.assert_allclose(stiffness[row],ref.tangent,rtol=2e-8,atol=5e-6)
+        for j,r in enumerate(ref.point_responses):
+            np.testing.assert_allclose(corrected[row,j],r.deformation_gradient,rtol=0.,atol=5e-11)
+            np.testing.assert_allclose(states[row,j],r.material_response.state_new,rtol=1e-9,atol=1e-10)
+    f[0,2,0,0] += .003
+    with pytest.raises(ValueError,match="affine"):
+        _flat_array_sections(material,replace(req,deformation_gradient_new=f.reshape(-1,3,3)),
+                             layers,thickness,offset,1e-11)
+
+
 def test_owned_first_trial_cannot_change_gradients_or_history_on_retry():
     from agentfem.constitutive._surface_material import _reduce_batch
 

@@ -308,16 +308,34 @@ class HillPointMaterial:
 
     def update_batch(self, request):
         """Ordered independent elastic and plastic lanes, with a bounded scalar fallback."""
-        from ._hill48_points import plastic_points
         from .user_material import MaterialPointOutput
         points = request.points
         F = np.stack([p.deformation_gradient_new for p in points])
         history = np.stack([p.state_old for p in points])
+        stress,tangent,state = self._batch_fields(F,history,points.__getitem__)
+        return tuple(MaterialPointOutput(s,a,z,tangent_convention=self.tangent_convention,
+            state_schema=self.state_schema) for s,a,z in zip(stress,tangent,state,strict=True))
+
+    def update_array_batch(self, request):
+        """The same return mapping, transported through the existing array contract."""
+        from .material_array_batch import MaterialPointArrayBatchOutput
+        stress,tangent,state = self._batch_fields(request.deformation_gradient_new,request.state_old,
+                                                 request._scalar_point)
+        return MaterialPointArrayBatchOutput(stress,tangent,state,self.tangent_convention,self.state_schema)
+
+    def _batch_fields(self,F,history,point):
+        from ._hill48_points import plastic_points
+        count = len(F)
+        stress,tangent,states = np.empty((count,3,3)),np.empty((count,9,9)),history.copy()
+        def insert(i,value):
+            stress[i],tangent[i],states[i] = value.cauchy_stress,value.consistent_tangent,value.state_new
         fp = history[:,:9].reshape(-1,3,3)
         if (np.any(np.linalg.det(F)<=0) or np.any(np.abs(np.linalg.det(fp)-1)>1e-8)
                 or np.any(history[:,9]<0) or not np.isfinite([self.young,self.poisson]).all()
                 or not (self.young>0 and -1<self.poisson<.5)):
-            return tuple(self.update(p) for p in points)
+            for i in range(count):
+                insert(i,self.update(point(i)))
+            return stress,tangent,states
         mu,bulk = self.young/(2*(1+self.poisson)),self.young/(3*(1-2*self.poisson))
         U,s,Vt = np.linalg.svd(F@np.linalg.inv(fp))
         logs = np.log(s)
@@ -330,13 +348,15 @@ class HillPointMaterial:
         # Conservatively send points within roundoff of the switch to the
         # scalar classifier, not to a different yield tolerance.
         elastic = q < sy-np.maximum(sy*1e-12,16*np.finfo(float).eps*self.young)
-        out = [None]*len(points)
+        pending = ~elastic
         yielded = np.flatnonzero(q > sy+2*np.maximum(sy*1e-12,16*np.finfo(float).eps*self.young))
         if len(yielded):
             for j,v in plastic_points(F[yielded],fp[yielded],history[yielded,9],self).items():
-                out[yielded[j]] = v
-        for i in (i for i in np.flatnonzero(~elastic) if out[i] is None):
-            out[i] = self.update(points[i])
+                i = yielded[j]
+                insert(i,v)
+                pending[i] = False
+        for i in np.flatnonzero(pending):
+            insert(i,self.update(point(i)))
         ids = np.flatnonzero(elastic)
         if len(ids):
             u = U[ids]
@@ -357,7 +377,5 @@ class HillPointMaterial:
             dtau = mu*(u@(kernel[:,None]*(half+half.swapaxes(2,3)))@ut)
             dtau += (bulk-2*mu/3)*np.trace(H,axis1=2,axis2=3)[:,:,None,None]*np.eye(3)
             A = ((dtau-P[:,None]@basis.swapaxes(1,2))@invt[:,None]).reshape(-1,9,9).swapaxes(1,2)
-            for j,i in enumerate(ids):
-                out[i] = MaterialPointOutput((sigma[j]+sigma[j].T)/2,A[j],history[i],
-                    tangent_convention=self.tangent_convention,state_schema=self.state_schema)
-        return tuple(out)
+            stress[ids],tangent[ids] = .5*(sigma+sigma.swapaxes(1,2)),A
+        return stress,tangent,states

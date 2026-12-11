@@ -21,6 +21,8 @@ except ImportError:
 from .._orientation import positive_finite_determinants
 
 from .user_material import (
+    MaterialPointInput,
+    MaterialPointOutput,
     MaterialStateSchema,
     MaterialTangentConvention,
     UserMaterial,
@@ -129,6 +131,14 @@ class MaterialPointArrayBatchInput:
     def point_count(self):
         return len(self.deformation_gradient_new)
 
+    def _scalar_point(self,index):
+        """Detached ordinary request for a lane that needs the scalar fallback."""
+        def at(values):
+            return None if values is None else values[index]
+        return MaterialPointInput(self.deformation_gradient_old[index],self.deformation_gradient_new[index],
+            self.time,self.time_increment,self.properties,self.state_old[index],self.state_schema,
+            at(self.temperature),at(self.temperature_increment),at(self.field_variables))
+
 
 @dataclass(frozen=True)
 class MaterialPointArrayBatchOutput:
@@ -214,6 +224,17 @@ class MaterialPointArrayBatchOutput:
     def point_count(self):
         return len(self.cauchy_stress)
 
+    def _scalar_response(self,index):
+        """Preserve optional physical channels when one lane needs another trial."""
+        def at(values):
+            return None if values is None else values[index]
+        return MaterialPointOutput(self.cauchy_stress[index],self.consistent_tangent[index],
+            self.state_new[index],tangent_convention=self.tangent_convention,state_schema=self.state_schema,
+            strain_energy_density=at(self.strain_energy_density),
+            suggested_time_scale=self.suggested_time_scale[index],
+            dissipation_density_increment=at(self.dissipation_density_increment),
+            stored_energy_density_components={k:v[index] for k,v in self.stored_energy_density_components.items()})
+
 
 def validated_material_array_batch_update(
     material: UserMaterial, request: MaterialPointArrayBatchInput
@@ -227,7 +248,10 @@ def validated_material_array_batch_update(
         raise TypeError("request must be a MaterialPointArrayBatchInput.")
     if request.state_schema != material.state_schema:
         raise ValueError("Array batch state schema does not match the material.")
-    result = material.update_array_batch(request)
+    # Data buffers are immutable; ndarray metadata (shape/dtype) is not.
+    # A provider may reshape its own views without altering the caller's next
+    # line-search request or the expected number of returned points.
+    result = material.update_array_batch(replace(request))
     if not isinstance(result, MaterialPointArrayBatchOutput):
         raise TypeError("update_array_batch must return MaterialPointArrayBatchOutput.")
     # Revalidate at the boundary even if provider code modified its result.

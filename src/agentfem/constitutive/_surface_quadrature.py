@@ -5,12 +5,12 @@
 
 import numpy as np
 
-from ._surface_material import integrate_surface_section, _reduce_batch
+from ._surface_material import integrate_surface_section, _reduce_batch, _flat_array_sections
 from .quadrature import (
     MaterialQuadratureState, QuadratureField, QuadratureTransaction,
     save_portable_quadrature_state, load_portable_quadrature_state,
 )
-from .user_material import MaterialPointInput
+from .user_material import MaterialPointInput, _real_material_array
 
 
 class SurfaceSectionQuadrature:
@@ -76,9 +76,9 @@ class SurfaceSectionQuadrature:
         count, layer_count = self.reference_field.point_count, len(self.layers)
         old_F = self.transaction.committed["F"].values
         old_states = [layer.committed_state_vectors() for layer in self.layers]
-        responses, problem = [], None
+        problem = None
         try:
-            gradients = np.asarray(gradients, dtype=float)
+            gradients = _real_material_array(gradients,label="section gradients")
             if gradients.shape != (count, layer_count, 3, 3):
                 raise ValueError("Section gradients must match visible points and thickness layers.")
             if reference_maps is not None and np.shape(reference_maps) != (count, layer_count, 2, 2):
@@ -91,23 +91,42 @@ class SurfaceSectionQuadrature:
                 gradients = gradients.copy()
                 gradients[...,2] = guess(gradients[...,:2],np.stack(old_states,axis=1))
             use_batch = callable(getattr(self.material,"update_batch",None))
-            chunk = max(1,512//layer_count) if use_batch else 1
+            use_arrays = reference_maps is None and callable(getattr(self.material,"update_array_batch",None))
+            chunk = max(1,512//layer_count) if use_batch or use_arrays else 1
+            corrected = np.empty_like(gradients)
+            resultants = np.empty((count,12))
+            tangents = np.empty((count,12,12))
+            states = np.empty((count,layer_count,self.material.state_schema.size))
             def make_point(p,i):
                 return MaterialPointInput(old_F[p,i],gradients[p,i],time,dt,
                     parameters,old_states[i][p],state_schema=self.material.state_schema)
 
             for start in range(0,count,chunk):
                 stop = min(start+chunk,count)
+                if use_arrays:
+                    from .material_array_batch import MaterialPointArrayBatchInput
+                    history = np.stack([s[start:stop] for s in old_states],axis=1)
+                    request = MaterialPointArrayBatchInput(old_F[start:stop].reshape(-1,3,3),
+                        gradients[start:stop].reshape(-1,3,3),
+                        history.reshape((stop-start)*layer_count,self.material.state_schema.size),
+                        self.material.state_schema,time,dt,properties=parameters)
+                    (corrected[start:stop],resultants[start:stop],tangents[start:stop],
+                     states[start:stop]) = _flat_array_sections(self.material,request,layer_count,
+                        self.thickness,self.offset,relative_tolerance)
+                    continue
                 requests = [make_point(p,i) for p in range(start,stop) for i in range(layer_count)]
                 reduced = (_reduce_batch(self.material,requests,relative_tolerance,
                     fresh_point=lambda j,base=start: make_point(base+j//layer_count,j%layer_count),
                     gradients=gradients[start:stop].reshape(-1,3,3)) if use_batch else None)
                 for k in range(0,len(requests),layer_count):
                     p = start+k//layer_count
-                    responses.append(integrate_surface_section(self.material,requests[k:k+layer_count],
+                    section = integrate_surface_section(self.material,requests[k:k+layer_count],
                         thickness=self.thickness,offset=self.offset,relative_tolerance=relative_tolerance,
                         _reduced=None if reduced is None else reduced[k:k+layer_count],
-                        reference_maps=None if reference_maps is None else reference_maps[p]))
+                        reference_maps=None if reference_maps is None else reference_maps[p])
+                    resultants[p],tangents[p] = section.resultants.ravel(),section.tangent
+                    for i,point in enumerate(section.point_responses):
+                        corrected[p,i],states[p,i] = point.deformation_gradient,point.material_response.state_new
         except Exception as exc:
             problem = f"{type(exc).__name__}: {exc}"
         failures = self.domain.comm.allgather(problem)
@@ -115,14 +134,10 @@ class SurfaceSectionQuadrature:
             self.rollback()
             raise RuntimeError("Section update rejected collectively: " +
                                "; ".join(f"rank {i}: {x}" for i, x in enumerate(failures) if x))
-        for i, layer in enumerate(self.layers):
-            values = np.array([r.point_responses[i].material_response.state_new for r in responses])
-            layer.assign_trial_state_vectors(values.reshape(count, self.material.state_schema.size))
-        self.transaction.trial["F"].assign(np.array([
-            [p.deformation_gradient for p in r.point_responses] for r in responses
-        ]).reshape(count, layer_count, 3, 3))
-        self.transaction.trial["resultants"].assign(np.array([r.resultants for r in responses]).reshape(count, 12))
-        self.transaction.trial["tangent"].assign(np.array([r.tangent for r in responses]).reshape(count, 12, 12))
+        for i,layer in enumerate(self.layers):
+            layer.assign_trial_state_vectors(states[:,i])
+        for name,values in (("F",corrected),("resultants",resultants),("tangent",tangents)):
+            self.transaction.trial[name].assign(values)
 
     def commit(self):
         self.transaction.commit()

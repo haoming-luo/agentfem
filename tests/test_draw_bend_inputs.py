@@ -259,8 +259,15 @@ def test_hill_mixed_point_batch_matches_independent_histories():
                                          state_schema=law.state_schema))
     original = [p.state_old.copy() for p in points]
     result = validated_material_batch_update(law,MaterialPointBatchInput(tuple(points)))
+    from agentfem.constitutive.material_array_batch import (
+        MaterialPointArrayBatchInput, validated_material_array_batch_update)
+    request = MaterialPointArrayBatchInput(np.stack([p.deformation_gradient_old for p in points]),
+        np.stack([p.deformation_gradient_new for p in points]),np.stack(original),law.state_schema,1.,.1)
+    arrays = validated_material_array_batch_update(law,request)
     for i,(p,r) in enumerate(zip(points,result.responses,strict=True)):
         other = validated_material_update(law,p)
+        for field in ("cauchy_stress","consistent_tangent","state_new"):
+            np.testing.assert_array_equal(getattr(arrays,field)[i],getattr(r,field))
         np.testing.assert_allclose(r.cauchy_stress,other.cauchy_stress,rtol=1e-10,atol=1e-8)
         np.testing.assert_allclose(r.consistent_tangent,other.consistent_tangent,rtol=1e-9,atol=1e-6)
         np.testing.assert_array_equal(r.state_new,other.state_new)

@@ -97,6 +97,10 @@ def main():
             inserted_entries = 0
             def selected(*a, _implementation=implementation, **kw):
                 nonlocal insertion_calls, insertion_seconds, inserted_entries
+                if _implementation is legacy:
+                    mapping = kw.pop("local_to_global",None)
+                    if mapping is not None and not np.array_equal(mapping,np.arange(len(mapping))):
+                        raise ValueError("Frozen rowwise reference requires identity serial numbering.")
                 began = perf_counter()
                 try:
                     return _implementation(*a, **kw)

@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from mpi4py import MPI
 
-from agentfem import fields, mesh, models, project, studies
+from agentfem import fields, mesh, models, project, studies, units
 from agentfem.constitutive import elasticity
 
 
@@ -27,7 +27,8 @@ def main():
         comm=MPI.COMM_WORLD,
         cell_type="quadrilateral",
     )
-    model = models.create(study=study, mesh=domain, name="cantilever")
+    # The planar integral represents a 1 m slice in the out-of-plane direction.
+    model = models.create(study=study, mesh=domain, name="cantilever", units=units.si())
     displacement = model.field(fields.displacement(domain, degree=1))
     model.material(
         elasticity.isotropic_elastic(

@@ -26,6 +26,7 @@ comparison probes. The first column includes the first solve after restore.
 | --- | ---: | ---: | ---: | ---: |
 | Installed reference, before input reuse | 13.01 s | 13.22 s | 14.10 s | 41.21 s |
 | Deferred surface trials | 11.57 s | 11.76 s | 12.52 s | 36.83 s |
+| Existing array transport for flat sections, final confirmation | 8.42 s | 8.51 s | 9.06 s | 26.96 s |
 
 All three updates took 11 Newton iterations. At each station, all 20
 captured arrays matched exactly: shell degrees of freedom; three tool forces,
@@ -33,8 +34,16 @@ moments and works; and five layers each of equivalent plastic strain and
 plastic deformation gradient. The compressive holder force remained 175 N.
 An instrumented second pair identified the batch plastic correction and
 tangent (about 0.3 s and 0.64–0.69 s respectively) as only parts of section
-refresh. The three-increment sum fell by about 11%; this is not a ten-second
-result, a cold-compilation test or a whole-forming speed claim.
+refresh. The first change cut the three-step sum by about 11%. The second
+uses the existing material array contract for both J2 and Hill: responses and
+section resultants can be collected without constructing one Python object
+per equilibrated layer. Non-equilibrated points follow the original Newton and
+line search. Curved charts keep their original reference-map integration path.
+With the final validation in place the sum fell from 40.33 to 26.00 seconds
+(about 36%). All 20 arrays again matched exactly, at every station. A prior
+development run was slightly faster at 8.12/8.17/8.64 s; the final run above,
+not that minimum, is the comparison. These are three deep steps, not cold
+compilation or an extrapolation to a complete forming run.
 Use `tools/profile_shell_project.py --capture NEW_DIR CASE --resume CHECKPOINT
 --until 69.875` on both installations; `--profile` enables nested timings.
 
@@ -51,6 +60,26 @@ delamination, cyclic plasticity and external contact serial group passed 132
 tests. Its one distributed sliding-contact test was separately run with two
 ranks; both ranks passed and the launcher returned zero. The reduced-integration
 creep benchmark emitted its existing hourglass warning, not a suppressed skip.
+
+From the same 69.875 mm checkpoint, the new path ran the final increment
+and unloaded: all five layer plastic-strain fields matched the installed
+reference exactly on every one of 72 saved frames. All 578 HDF5 datasets
+were compared. The largest displacement difference was 1.79e-11 mm, the
+largest rotation difference 1.98e-13 rad, and the final x/z coordinates at
+all 702 profile points differed by less than 1.76e-12 mm. The published
+quantity records were identical. This compares two implementations of the
+same frozen problem, not a new independent experiment.
+
+### Installation compatibility
+
+An isolated install of the official 0.5.2 wheel generated and ran its beam
+project. The same environment was upgraded to the development wheel without
+changing the project or the first output. Re-running it produced identical
+quantity records and identical arrays in all seven HDF5 datasets. New beam
+and heat projects explicitly declare SI for the fields and quantities;
+existing results without a unit declaration are not relabeled.
+
+### Inventory and decisions
 
 Scope: all 21 tracked Python modules in `src/agentfem/benchmarks`, the 22
 example project manifests, and a source-level scan of Python entry points in
