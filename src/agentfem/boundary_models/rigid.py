@@ -622,6 +622,13 @@ class RigidPlaneSurface(SmoothRigidSurface):
             np.asarray(self.normal, dtype="<f8"),
         )
 
+    def signed_gap_form(self, point, *, translation=None):
+        """Signed distance from a point to the translated plane, without rotation."""
+        if translation is None:
+            translation = (0.,) * self.dimension
+        return sum(n * (x - t - p) for n, x, t, p in
+                   zip(self.normal, point, translation, self.point, strict=True))
+
     def transformed(
         self,
         motion: PrescribedRigidMotion | None,

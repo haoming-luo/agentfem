@@ -49,6 +49,10 @@ class RoundedCorner(RigidSurface):
         return dict(kind="rounded_corner",name=self.name,dimension=2,center=self.center,
                     outward_axes=self.outward_axes,radius=self.radius,backstop=self.backstop)
 
+    def signed_gap_form(self, point, *, translation=(0.,0.)):
+        """Exterior-positive gap for numeric or symbolic point and translation."""
+        return profile_gap_form(self, point, translation=translation)
+
     def project(self, points, *, motion=None, factor=0., maximum_distance=None):
         query = np.asarray(points,float)
         if query.ndim == 1:

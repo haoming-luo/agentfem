@@ -159,6 +159,27 @@ layers, plastic strain and plastic deformation gradient differed by less than
 70 --reference-log OLD_LOG`. This comparison tests the numerical migration,
 not additional forming accuracy or speed.
 
+Prescribed tool motion is now tested independently of force-controlled forming.
+In `test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier`,
+two parallel planes touch opposite faces of a shell with area 2. Their equal
+normal stiffness is 1000 per unit area. Moving the top plane down by 0.02
+must move the free sheet down by 0.01 and give equal 20-unit forces. Both the
+intermediate and final stations pass using an ordinary nonlinear static Step;
+the external load multiplier is deliberately zero. A separate steady-heat
+test removes and restores convection by stage: the insulated body is 400 K;
+restoring the boundary recovers the 328.5714286 K cold-end temperature.
+Changing a stage does not delete boundary definitions from the model.
+
+The translated profile frame is shared by the global drawing model and
+the cut-boundary replay; point projection provides an independent check for
+the gap and normal. The standard shell Step supports normal contact on a
+flat reference surface, not arbitrary 3D friction or force-controlled motion.
+The forming controller still owns accepted shear history. Joint force control
+and its safeguarded fallback belong to the shell assembly; two supported
+flat-tool tests check the independent analytic displacement, including retry.
+Profiling hooks specific to Hill48 and FFCx are confined to the diagnostic
+tool (`verify_draw_bend_seating.py --timings`), outside the installed solve.
+
 ## Historical module audit (2026-11-06)
 
 All 17 Python modules in `agentfem.benchmarks` were reviewed. The following

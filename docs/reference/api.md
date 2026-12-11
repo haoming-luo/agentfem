@@ -739,7 +739,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `MonotonicTargetAdvance` | Accepted internal path used to reach one requested physical target. |
 | function | `advance_monotonic_targets(targets: Iterable[float], *, try_accept: Callable[[float], object \| None], initial_coordinate: float = 0.0, minimum_increment: float, maximum_cutbacks: int, coordinate_name: str = 'load', failure_message: Callable[[], str] \| None = None) -> tuple[MonotonicTargetAdvance, ...]` | Reach requested monotonic targets with transactional bisection. |
 | class | `EngineeringStep` | Named inherited activation state, separate from solver controls. |
-| function | `engineering_step(name: str, *, previous: EngineeringStep \| None = None, inherit_model_loads: bool = False, inherit_model_constraints: bool = True)` | Public AgentFEM object. |
+| function | `engineering_step(name: str, *, previous: EngineeringStep \| None = None, inherit_model_loads: bool = False, inherit_model_constraints: bool = True, inherit_model_boundaries: bool = True)` | Public AgentFEM object. |
 
 ## `agentfem.units`
 
@@ -876,6 +876,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `rigid_body(surface: RigidSurface, *, motion_schedule: PrescribedRigidMotionSchedule \| None = None, reference_point = None, name: str = 'rigid_body') -> RigidBody` | Create a fixed or prescribed-kinematics rigid-body asset. |
 | class | `RoundedCorner` | Two orthogonal faces joined by a circular fillet in a 2D profile plane. |
 | class | `ExponentialPressureOverclosure` | Soft contact: zero pressure at clearance and prescribed pressure at zero gap. |
+| class | `ShellProfileContact` | Normal contact on a shell face against a fixed or translating 2D rigid profile. |
 | class | `DistributedTriangleSearchDiagnostics` | Communication and local-work evidence for the reference MPI search. |
 | class | `DistributedTriangleSearchOutcome` | Distributed projection paired with explicit communication evidence. |
 | class | `DistributedTriangleSurfaceBVH(partition: TriangleSurfacePartition, comm)` | Correctness-first collective search over partitioned triangle facets. |

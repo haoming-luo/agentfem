@@ -205,6 +205,17 @@ class FrictionlessPenaltyContactLaw:
             float(raw) if raw.ndim == 0 else _readonly_array(raw.reshape(-1)),
         )
 
+    def pressure(self, gap):
+        """Pressure expression for a scalar stiffness and exterior-positive gap."""
+        import ufl
+        if np.ndim(self.penalty) != 0:
+            raise ValueError("A surface weak form requires a scalar penalty.")
+        return self.penalty * ufl.max_value(-gap,0.)
+
+    def stored_energy(self, gap):
+        """Recoverable energy per reference area for the scalar weak form."""
+        return .5 * self.pressure(gap)**2 / self.penalty
+
     def evaluate(
         self,
         projection: SurfaceProjection,

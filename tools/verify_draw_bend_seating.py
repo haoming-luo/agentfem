@@ -6,6 +6,13 @@ from agentfem.mechanics._strip_draw_bend import full_mesh, path_identity, run as
 
 
 def run(deck, **options):
+    if options.pop("timings",False):
+        if __package__:
+            from ._draw_bend_profile import DrawBendProfile
+        else:
+            from _draw_bend_profile import DrawBendProfile
+        with DrawBendProfile() as probe:
+            return _advance(_hardening_input(deck),timing_probe=probe,**options)
     return _advance(_hardening_input(deck), **options)
 
 __all__ = ["full_mesh","path_identity","run","strip_mesh"]

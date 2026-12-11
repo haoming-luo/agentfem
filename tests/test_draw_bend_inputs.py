@@ -480,11 +480,29 @@ def test_assembled_holder_follows_moving_supported_blank(interface,local_search,
         np.testing.assert_array_equal(q.x.array,accepted)
         for key,value in shell.section.snapshot().items():
             np.testing.assert_array_equal(value,layers[key])
-        coupled_tool_increment(shell,work,[bc],bracket=(h-.01,h+.01),**joint)
+        coupled = dict(travel=travel, reaction=joint["reaction"], target=175.,
+                       force_atol=1e-7, dt=1., options={**opts, "snes_atol":1e-8})
+        shell.solve_coupled_tool_increment(work,[bc],bracket=(h-.01,h+.01),
+                                           time=3.,predicted_travel=h,**coupled)
         assert shell._tool_form_binding is binding
         from agentfem.operators._coupled_shell_tool import _tool_forms
         assert _tool_forms(shell, work, travel, 2*pressure*measure) is not binding[1]
         np.testing.assert_allclose(float(travel.value),indentation+175./(area*support)+.01001,
+                                   rtol=0.,atol=1e-10)
+        # Force the joint iteration budget to zero progress by rejecting at
+        # the public boundary. The fallback must solve the *new* base motion,
+        # using the same target, not publish the previous accepted position.
+        from agentfem.operators import _coupled_shell_tool
+        def reject(*args,**kwargs):
+            raise ComputationalFailure({"code":"AF-TOOL-ITERATION-LIMIT","suggestions":[]}, "injected rejection")
+        monkeypatch.setattr(_coupled_shell_tool,"coupled_tool_increment",reject)
+        base.value = -.01002
+        timers = {}
+        assert shell.solve_coupled_tool_increment(work,[bc],bracket=(h-.01,h+.01),
+            time=4.,timers=timers,**coupled) == (None,None)
+        assert timers["fallback_reason"] == "AF-TOOL-ITERATION-LIMIT"
+        assert shell.accepted_time == 4.
+        np.testing.assert_allclose(float(travel.value),indentation+175./(area*support)+.01002,
                                    rtol=0.,atol=1e-10)
 
 

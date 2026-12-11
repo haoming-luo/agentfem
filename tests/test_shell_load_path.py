@@ -9,7 +9,7 @@ from agentfem.diagnostics import ComputationalFailure
 from agentfem.operators._plastic_shell import PlasticShellAssembly
 
 
-def advance(control, *, fail=None, duration=4.):
+def advance(control, *, fail=None, duration=4., time_controls=()):
     factor = SimpleNamespace(value=0.)
     field = SimpleNamespace(x=SimpleNamespace(array=np.array([0.]),scatter_forward=lambda: None))
     assembly = SimpleNamespace(accepted_time=3., state=field)
@@ -28,7 +28,8 @@ def advance(control, *, fail=None, duration=4.):
     def run():
         return PlasticShellAssembly.solve_load_path(assembly,None,(),coefficient=factor,
             amplitude=amplitudes.ramp(0.,10.),incrementation=control,duration=duration,
-            options={},accepted=lambda shell,f: history.append((f,shell.accepted_time,factor.value)))
+            options={},accepted=lambda shell,f: history.append((f,shell.accepted_time,factor.value)),
+            time_controls=time_controls)
     return run,history,attempts,factor
 
 
@@ -52,12 +53,49 @@ def test_failed_equilibrium_is_subdivided_and_not_published():
 
 
 def test_permanent_error_restores_load_without_retry():
+    tool = SimpleNamespace(value=.3)
     def fail(t,dt):
+        assert tool.value == pytest.approx(t/10)
         raise ValueError("invalid material")
-    run,history,attempts,factor = advance(steps.automatic(),fail=fail)
+    run,history,attempts,factor = advance(steps.automatic(),fail=fail,time_controls=[(tool,lambda t:t/10)])
     with pytest.raises(ValueError,match="invalid material"):
         run()
-    assert not history and len(attempts)==1 and factor.value==0.
+    assert not history and len(attempts)==1 and factor.value==0. and tool.value==.3
+
+
+def test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier():
+    from mpi4py import MPI
+    from dolfinx import fem
+    from agentfem import boundary_models as bm
+    from agentfem import constitutive, mesh, models, operators, studies
+
+    domain = mesh.mapped_grid(axes=([0.,1.],[0.,2.]),cell_type="triangle",
+        mapping=lambda p:np.vstack((p,0*p[0])),comm=MPI.COMM_SELF)
+    model = models.create(study=studies.static_solid(dimension=3,assumption="shell"),mesh=domain)
+    model.material(constitutive.FiniteStrainJ2Logarithmic(young=1000.,poisson=.3,yield_stress=20.))
+    shell = operators.plastic_shell(model,thickness=.2,layers=3)
+    everywhere = lambda x:np.full(x.shape[1],True)
+    model.fix(shell.state.sub(0),on=everywhere,components=("x","y"))
+    model.fix(shell.state.sub(1),on=everywhere,components=("x","y","z"))
+    for side,name in ((-1.,"bottom"),(1.,"top")):
+        surface = bm.rigid_plane(point=(0.,side*.1),normal=(0.,-side))
+        schedule = None if side<0 else bm.PrescribedRigidMotionSchedule(
+            bm.prescribed_rigid_motion(translation=(0.,-.02)),0.,2.)
+        model.add_boundary_model(bm.ShellProfileContact(
+            body=bm.rigid_body(surface,motion_schedule=schedule),
+            law=bm.frictionless_penalty_contact_law(1000.),axes=(0,2),signed_offset=side*.1,name=name))
+    # No applied reference load. A zero load factor must NOT turn off contact.
+    load = model.step(kind="nonlinear_static",target=shell,amplitude=amplitudes.constant(0.),
+                      duration=2.,incrementation=steps.fixed(2))
+    rows = []
+    def accepted(s,f):
+        displacement = s.state.sub(0).sub(2).collapse().x.array
+        np.testing.assert_allclose(displacement,-.01*f,rtol=0.,atol=1e-10)
+        forces = [fem.assemble_scalar(fem.form(p*dx)) for _,p,dx in load.contacts.values()]
+        np.testing.assert_allclose(forces,[20.*f]*2,atol=1e-8,rtol=0.)
+        rows.append((s.accepted_time,f))
+    load.solve(accepted=accepted)
+    assert rows == [(1.,.5),(2.,1.)]
 
 
 def test_stage_selection_and_failed_lowering_do_not_mutate_registered_steps():

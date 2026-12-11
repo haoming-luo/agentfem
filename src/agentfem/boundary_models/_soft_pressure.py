@@ -24,6 +24,10 @@ class ExponentialPressureOverclosure:
     def stored_energy(self, gap):
         return exponential_normal_energy(gap,clearance=self.clearance,pressure_at_touch=self.pressure_at_touch)
 
+    def summary(self):
+        return dict(kind="exponential_pressure_overclosure",clearance=self.clearance,
+                    pressure_at_touch=self.pressure_at_touch)
+
 
 def _penetration(gap, clearance, pressure_at_touch):
     if not all(isfinite(a) and a > 0 for a in (clearance,pressure_at_touch)):

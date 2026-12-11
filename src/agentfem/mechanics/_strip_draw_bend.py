@@ -7,6 +7,7 @@ Pass the frozen full-stroke Standard deck. Units in the solve: N, mm, MPa.
 """
 import hashlib
 import json
+from contextlib import nullcontext
 from pathlib import Path
 from time import perf_counter
 
@@ -18,9 +19,8 @@ from dolfinx import fem
 from mpi4py import MPI
 
 from agentfem import mesh
-from agentfem.diagnostics import ComputationalFailure
-from agentfem.boundary_models._rounded_corner import rounded_corner_gap_form, profile_gap_form
-from agentfem.boundary_models import ExponentialPressureOverclosure
+from agentfem.boundary_models import ExponentialPressureOverclosure, RoundedCorner
+from agentfem.boundary_models._profile_contact import translated_profile_frame
 from agentfem.constitutive._hill48 import HillPointMaterial
 
 
@@ -48,7 +48,7 @@ def full_mesh(legacy,raw,controls,reference_pitch=None,checkpoint_identity=None)
 
 def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         seating_increments=1, holder_increments=1, refine_shoulder=False,
-        released_profile=None, full_stroke=False, checkpoint_dir=None, restart=None, timings=False,
+        released_profile=None, full_stroke=False, checkpoint_dir=None, restart=None, timing_probe=None,
         stop_after=None,coupled_holder=False,audit_steps=False,reference_normal=False,
         reference_pitch=None, accepted_frame=None, holder_force=175., stroke_mm=70.,
         thickness=.78, layers=5, unload=True, check_profile=None, model=None):
@@ -92,26 +92,8 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
     q = shell.state
     W = q.function_space
     v = ufl.TestFunction(W)
-    if timings:
-        batch_update, sheet_solve = law.update_batch, shell.solve_increment
-        point_calls = point_seconds = 0
-        def timed_batch(request):
-            nonlocal point_calls,point_seconds
-            start = perf_counter()
-            try:
-                return batch_update(request)
-            finally:
-                point_calls += request.point_count
-                point_seconds += perf_counter()-start
-        def timed_sheet(*args,**kwargs):
-            start,calls,seconds = perf_counter(),point_calls,point_seconds
-            try:
-                return sheet_solve(*args,**kwargs)
-            finally:
-                print("sheet solve",kwargs["time"],"seconds",perf_counter()-start,
-                      "including material seconds",point_seconds-seconds,
-                      "point calls",point_calls-calls,flush=True)
-        law.update_batch, shell.solve_increment = timed_batch,timed_sheet
+    if timing_probe is not None:
+        timing_probe.attach(shell,law)
     support = mesh.face(domain, axis='x', value=0., name='centreline') if model is None else mesh.face(domain, **model.support_face)
     structure.add_region(support)
     facets = support.facets
@@ -134,17 +116,18 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
     constrained = np.unique(np.concatenate([item.dof_indices()[0] for item in fixed])).astype(np.int32)
     bc = fem.dirichletbc(fem.Function(W),constrained)
     h, punch = (fem.Constant(domain,0.) for _ in range(2))
-    mid = ufl.variable(ufl.SpatialCoordinate(domain)+ufl.split(q)[0])
+    mid = ufl.SpatialCoordinate(domain)+ufl.split(q)[0]
     x,z = mid[0],mid[2]
-    gaps = (rounded_corner_gap_form(31-x,z+5.39,5.),
-            rounded_corner_gap_form(x-20,6-punch-z,5.),
-            rounded_corner_gap_form(x-81,5.39-h-z,5.,first_axis_backstop=50.))
-    if model is not None:
-        gaps=tuple(profile_gap_form(tool,(x,z),translation=(0.,-d))
-                   for tool,d in zip((model.die,model.punch,model.holder),(0.,punch,h)))
+    profiles = ((RoundedCorner((31.,-5.39),((-1,0),(0,1)),5.),
+                 RoundedCorner((20.,6.),((1,0),(0,-1)),5.),
+                 RoundedCorner((81.,5.39),((1,0),(0,-1)),5.,backstop=50.))
+                if model is None else (model.die,model.punch,model.holder))
+    frames = tuple(translated_profile_frame(tool,mid,axes=(0,2),translation=(0.,-d))
+                   for tool,d in zip(profiles,(0.,punch,h),strict=True))
+    gaps = [f.gap for f in frames]
     normal_law = ExponentialPressureOverclosure(.39,5.) if model is None else model.normal_contact
     dx = ufl.Measure("dx",domain=domain,metadata={"quadrature_degree":4})
-    normals = [ufl.diff(g,mid) for g in gaps]
+    normals = [f.normal for f in frames]
     pressures = [normal_law.pressure(g) for g in gaps]
     forces = [p*n for p,n in zip(pressures,normals)]
     normal_store = fem.form(sum(normal_law.stored_energy(g) for g in gaps)*dx)
@@ -157,8 +140,8 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
         from agentfem.constitutive.quadrature import QuadratureField
         friction = penalty_coulomb_friction_law(.144, slip_stiffness) if model is None else model.friction
         du = ufl.split(q)[0]-ufl.split(previous)[0]
-        for i,(n,p,down) in enumerate(zip(normals,pressures,(0.,punch-previous_p,h-previous_h))):
-            t = ufl.as_vector((n[2],0.,-n[0]))
+        for i,(frame,p,down) in enumerate(zip(frames,pressures,(0.,punch-previous_p,h-previous_h),strict=True)):
+            t = frame.tangent
             history = QuadratureField.create(domain,name=f"shear_{i}",degree=4)
             response = friction.planar_trial(accepted_shear=history.function, pressure=p,
                 tangential_increment=ufl.dot(t,du+ufl.as_vector((0.,0.,down))))
@@ -230,8 +213,7 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
         locations = die_locations.eval(domain,cell_ids).reshape(-1,3)
         xx,zz,pr = locations.T
         active = pr > 1e-8
-        center=(31.,-5.39) if model is None else model.die.center
-        axes=((-1.,0.),(0.,1.)) if model is None else model.die.outward_axes
+        center,axes = profiles[0].center,profiles[0].outward_axes
         a,b=((np.column_stack((xx,zz))-center)@np.asarray(axes).T).T
         arc=set(np.flatnonzero(active & (a>0) & (b>0)))
         down = np.array([0.,float(punch.value),float(h.value)])
@@ -319,65 +301,18 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
         # endpoint (which would transiently press an unclamped strip).
         if coupled_holder and (prior_motion is not None or audit_steps and advance>0
                                or full_reference_mesh and travel==0):
-            from agentfem.operators._coupled_shell_tool import coupled_tool_increment
-            from contextlib import ExitStack
-            times = {} if timings else None
-            if timings:
-                from unittest.mock import patch
-                from ffcx.codegeneration import jit
-                compile_objects = jit._compile_objects
-                jit_seconds = 0.
-                def measured_compile(*args,_compile=compile_objects,**kwargs):
-                    nonlocal jit_seconds
-                    t = perf_counter()
-                    try:
-                        return _compile(*args,**kwargs)
-                    finally:
-                        jit_seconds += perf_counter()-t
-                compile_timer = patch.object(jit,"_compile_objects",measured_compile)
-                points0,seconds0 = point_calls,point_seconds
-            with ExitStack() as probes:
-                if timings:
-                    probes.enter_context(compile_timer)
-                    from agentfem.constitutive import _hill48_points as kernels
-                    from scipy import optimize
-                    from agentfem.constitutive import _hill48
-                    for obj,name in ((kernels,"_plastic_return"),(kernels,"_plastic_tangent"),
-                                     (law,"update"),(optimize,"least_squares"),(_hill48,"_hill_partials")):
-                        times[name] = 0.
-                        def measured(*args,_fn=getattr(obj,name),_key=name,_times=times,**kwargs):
-                            t = perf_counter()
-                            try:
-                                return _fn(*args,**kwargs)
-                            finally:
-                                key = "scalar_tangent" if kwargs.get("with_stress") else _key
-                                _times[key] = _times.get(key,0.)+perf_counter()-t
-                        probes.enter_context(patch.object(obj,name,measured))
-                try:
-                    iterations,evaluations = coupled_tool_increment(shell,work,[bc],travel=h,
-                        reaction=holder_balance,target=target,bracket=bracket,predictor=pred,
-                        force_atol=1e-5,sheet_atol=opts["snes_atol"],time=float(i),dt=1.,
-                        max_iterations=opts["snes_max_it"],timers=times)
-                except ComputationalFailure as exc:
-                    if exc.diagnostic["code"] not in {"AF-TOOL-LINE-SEARCH","AF-TOOL-ITERATION-LIMIT"}:
-                        raise
-                    # Joint solver has rolled the trial back. Try the same
-                    # load using the existing force-controlled sheet solve;
-                    # require absolute equilibrium, not a relative exit.
-                    print("retry same station by independent holder equilibrium",travel,str(exc),flush=True)
-                    shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=holder_reaction,
-                        target=target,bracket=bracket,force_atol=1e-5,time=float(i),dt=1.,
-                        options={**opts,"snes_rtol":0.,"snes_stol":0.},local_search=True)
-                    iterations=evaluations=None
-            if timings:
-                print("joint timing",dict(times,jit=jit_seconds,provider=point_seconds-seconds0,
-                                          points=point_calls-points0),flush=True)
+            with (timing_probe.joint(law) if timing_probe is not None else nullcontext()) as times:
+                iterations,evaluations = shell.solve_coupled_tool_increment(work,[bc],travel=h,
+                    reaction=holder_balance,target=target,bracket=bracket,predicted_travel=pred,
+                    force_atol=1e-5,time=float(i),dt=1.,options=opts,timers=times)
+            if timing_probe is not None:
+                print("joint timing",times,flush=True)
                 print("joint Newton iterations",iterations,"material refreshes",evaluations,flush=True)
         else:
             shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=holder_reaction,
                 target=target,bracket=bracket,force_atol=1e-5,time=float(i),dt=1.,options=opts,
                 local_search=travel > 0,predicted_travel=pred)
-        if timings:
+        if timing_probe is not None:
             print("holder search",travel,"mm seconds",perf_counter()-start,flush=True)
         rows = record(f"punch {travel:g} mm")
         assert abs(rows[2,1]+target) < 1e-5 and abs(sum(rows[:,1])) < 1e-5

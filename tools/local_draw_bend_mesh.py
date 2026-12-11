@@ -16,7 +16,8 @@ from agentfem import mesh
 from agentfem.operators._plastic_shell import PlasticShellAssembly
 from agentfem.constitutive._hill48 import HillPointMaterial
 from agentfem.constitutive.quadrature import QuadratureField
-from agentfem.boundary_models._rounded_corner import rounded_corner_gap_form
+from agentfem.boundary_models import RoundedCorner
+from agentfem.boundary_models._profile_contact import translated_profile_frame
 from agentfem.boundary_models._soft_pressure import exponential_pressure
 
 if __package__:
@@ -244,7 +245,7 @@ def run(
     q.x.array[:] = old.x.array[:] = shell._accepted_state.x.array[:] = initial
     shell.accepted_time = doc["time"]
     bc = fem.dirichletbc(target, np.unique(fixed).astype(np.int32))
-    mid = ufl.variable(ufl.SpatialCoordinate(d) + ufl.split(q)[0])
+    mid = ufl.SpatialCoordinate(d) + ufl.split(q)[0]
     punch, h, dp, dh = [fem.Constant(d, 0.0) for _ in range(4)]
     wall_fraction = fem.Constant(d, 0.0 if wall_ramp else 1.0)
     punch.value, h.value = down[1], down[2]
@@ -287,27 +288,21 @@ def run(
             else {"quadrature_degree": 4}
         ),
     )
+    profiles = (RoundedCorner((31.,-5.39),((-1,0),(0,1)),5.),
+                RoundedCorner((20.,6.),((1,0),(0,-1)),5.),
+                RoundedCorner((81.,5.39),((1,0),(0,-1)),5.,backstop=50.))
     for i, ds in enumerate((0.0, dp, dh)):
         point = mid
         du = ufl.split(q)[0] - ufl.split(old)[0]
         test = ufl.split(ufl.TestFunction(W))[0]
         if face:
             placement = shell.face_position(signed_offset=-0.39 if i == 0 else 0.39)
-            point = ufl.variable(placement)
+            point = placement
             du = placement - ufl.replace(placement, {q: old})
             test = ufl.derivative(placement, q, ufl.TestFunction(W))
         x, z = point[0], point[2]
-        gap = (
-            rounded_corner_gap_form(31 - x, z + 5.39, 5.0)
-            if i == 0
-            else rounded_corner_gap_form(x - 20, 6 - punch - z, 5.0)
-            if i == 1
-            else rounded_corner_gap_form(
-                x - 81, 5.39 - h - z, 5.0, first_axis_backstop=50.0
-            )
-        )
-        n = ufl.diff(gap, point)
-        t = ufl.as_vector((n[2], 0.0, -n[0]))
+        frame = translated_profile_frame(profiles[i],point,axes=(0,2),translation=(0.,-(0.,punch,h)[i]))
+        gap,n,t = frame.gap,frame.normal,frame.tangent
         # Keep the aligned flat's force-opening law identical. Do not count
         # the half thickness twice by applying a midsurface onset to a face.
         p = exponential_pressure(

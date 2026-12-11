@@ -363,7 +363,7 @@ class PlasticShellAssembly:
                 physical.destroy()
 
     def solve_load_path(self, external_work, bcs, *, coefficient, amplitude,
-                        incrementation, duration, options, accepted=None):
+                        incrementation, duration, options, accepted=None, time_controls=()):
         """Advance a scalar load on an existing shell without rebuilding its history.
 
         The amplitude is evaluated at the normalized stage coordinate (0 to 1).
@@ -396,8 +396,13 @@ class PlasticShellAssembly:
                 raise ValueError("Shell load amplitude must be finite.")
             old_value = float(coefficient.value)
             old = self.state.x.array.copy() if adaptive else None
-            coefficient.value = value
             time = start+duration*end
+            controls = [(c,float(c.value),float(history(time))) for c,history in time_controls]
+            if any(not np.isfinite(new) for _,_,new in controls):
+                raise ValueError("Prescribed shell tool motion must be finite.")
+            coefficient.value = value
+            for c,_,new in controls:
+                c.value = new
             try:
                 if previous_increment is not None:
                     delta, previous_size = previous_increment
@@ -407,6 +412,8 @@ class PlasticShellAssembly:
                                                   dt=time-self.accepted_time,options=options)
             except Exception as exc:
                 coefficient.value = old_value
+                for c,previous,_ in controls:
+                    c.value = previous
                 if old is not None:
                     self.state.x.array[:] = old
                     self.state.x.scatter_forward()
@@ -427,6 +434,38 @@ class PlasticShellAssembly:
             if accepted is not None:
                 accepted(self,fraction)
         return committed_count
+
+    def solve_coupled_tool_increment(self, external_work, bcs, *, travel, reaction,
+                                     target, bracket, force_atol, time, dt, options,
+                                     predicted_travel=None, timers=None):
+        """Equilibrate one translating tool and the sheet at the same time.
+
+        Supply the work on the sheet and the scalar reaction form with the
+        target sign convention. On a rejected joint Newton step only, reuse
+        the last accepted state and solve the same positive force target by
+        bracketed equilibrium. Both paths enforce absolute equilibrium.
+        Returns (Newton iterations, evaluations), or (None, None) on fallback.
+        """
+        from ..diagnostics import ComputationalFailure
+        from ._coupled_shell_tool import coupled_tool_increment
+        if not np.isfinite(target) or target <= 0:
+            raise ValueError("Force-controlled tool requires a positive compression target.")
+        try:
+            return coupled_tool_increment(self, external_work, bcs, travel=travel,
+                reaction=reaction, target=target, bracket=bracket, predictor=predicted_travel,
+                force_atol=force_atol, sheet_atol=options["snes_atol"], time=time, dt=dt,
+                max_iterations=options.get("snes_max_it", 50), timers=timers)
+        except ComputationalFailure as exc:
+            code = exc.diagnostic["code"]
+            if code not in {"AF-TOOL-LINE-SEARCH","AF-TOOL-ITERATION-LIMIT"}:
+                raise
+            if timers is not None:
+                timers["fallback_reason"] = code
+        from dolfinx import fem
+        self.solve_force_controlled_increment(external_work,bcs,travel=travel,
+            reaction=fem.form(reaction),target=target,bracket=bracket,force_atol=force_atol,
+            time=time,dt=dt,options={**options,"snes_rtol":0.,"snes_stol":0.},local_search=True)
+        return None, None
 
     def solve_force_controlled_increment(self, external_work, bcs, *, travel, reaction,
                                          target, bracket, force_atol, time, dt, options,

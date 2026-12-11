@@ -8,6 +8,7 @@ import ufl
 from dolfinx import fem
 
 from . import amplitudes, constraints, loads, solvers, steps
+from .boundary_models import ShellProfileContact
 
 
 class ShellLoadStep:
@@ -17,8 +18,9 @@ class ShellLoadStep:
                 or model.materials[0].item is not shell.section.material
                 or model.materials[0].region is not None):
             raise ValueError("Shell step requires its assembly's mesh and whole-domain material.")
-        if model.eigenstrains or model.boundary_models or model.study.assumption != "shell":
-            raise ValueError("This shell step supports fixed constraints and prescribed reference loads only.")
+        if (model.eigenstrains or model.study.assumption != "shell"
+                or any(not isinstance(b,ShellProfileContact) for b in model.boundary_models)):
+            raise ValueError("Expected shell reference loads, fixed constraints and supported profile contact.")
         if any(request.option(key) is not None for key in ("K", "F")):
             raise ValueError("Shell load steps assemble registered loads and section stiffness.")
         selected = request.option("constraints")
@@ -62,21 +64,42 @@ class ShellLoadStep:
                     load.measure.integral_type() != "exterior_facet" or load.value.ufl_shape != (3,)):
                 raise ValueError("Shell edge tractions require a boundary measure and three global components.")
             terms.append(load.form(test if isinstance(load, loads.ShellEdgeMoment) else translation))
-        if not terms:
-            raise ValueError("Activate a shell load; use a decreasing amplitude for unloading.")
+        if not terms and not model.boundary_models:
+            raise ValueError("Activate a shell load or profile contact.")
         self.shell = shell
         self.name = request.option("name") or "shell_load"
         self.load_names = tuple(load.name for load in model.loads)
         self.scale = fem.Constant(model.domain, float(self.amplitude(0.)))
-        self.work = self.scale * sum(terms)
+        contributions = [self.scale * term for term in terms]
+        self.time_controls = []
+        self.contacts = {}
+        for boundary in model.boundary_models:
+            if boundary.name in self.contacts:
+                raise ValueError("Give each active shell contact a distinct name.")
+            if shell._reference_position is not None:
+                raise NotImplementedError("Shell profile contact requires a flat reference surface measure.")
+            schedule = boundary.body.motion_schedule
+            motion = (0.,0.)
+            if schedule is not None:
+                factor = fem.Constant(model.domain,float(schedule.factor_at(shell.accepted_time)))
+                self.time_controls.append((factor,schedule.factor_at))
+                motion = tuple(d*factor for d in schedule.motion.translation)
+            face = shell.face_position(signed_offset=boundary.signed_offset)
+            frame = boundary.frame(face,translation=motion)
+            pressure = boundary.law.pressure(frame.gap)
+            measure = ufl.Measure("dx",domain=model.domain,metadata={"quadrature_degree":4})
+            variation = ufl.derivative(face,shell.state,test)
+            contributions.append(ufl.dot(pressure*frame.normal,variation)*measure)
+            self.contacts[boundary.name] = (frame,pressure,measure)
+        self.work = sum(contributions)
 
     def summary(self):
         return {"name": self.name, "kind": "plastic_shell_load",
-                "loads": self.load_names, "duration": self.duration,
+                "loads": self.load_names, "boundaries":tuple(self.contacts), "duration": self.duration,
                 "amplitude": self.amplitude.summary(), "incrementation": self.incrementation.summary()}
 
     def solve(self, *, accepted=None):
         self.shell.solve_load_path(self.work, self.bcs, coefficient=self.scale,
             amplitude=self.amplitude, incrementation=self.incrementation, duration=self.duration,
-            options=self.options, accepted=accepted)
+            options=self.options, accepted=accepted, time_controls=self.time_controls)
         return self.shell.state

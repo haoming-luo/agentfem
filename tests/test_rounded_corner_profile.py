@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 import ufl
 
-from agentfem.boundary_models import RoundedCorner, prescribed_rigid_motion, rigid_body
+from agentfem.boundary_models import RoundedCorner, prescribed_rigid_motion, rigid_body, rigid_plane
 from agentfem.boundary_models._rounded_corner import profile_gap_form
 
 
@@ -30,3 +30,36 @@ def test_rigid_motion_rotates_surface_and_normals():
     projected = profile.project((4.,4.),motion=motion,factor=1.)
     np.testing.assert_allclose(projected.signed_gaps,[1.])
     np.testing.assert_allclose(projected.normals,[[0.,1.]],atol=1e-12)
+
+
+@pytest.mark.parametrize("surface", [
+    rigid_plane(point=(2.,-1.),normal=(.6,.8)),
+    RoundedCorner((3.,-2.),((.6,.8),(-.8,.6)),1.5),
+    rigid_plane(point=(1.,-2.,3.),normal=(0.,.6,.8)),
+])
+def test_translated_gap_and_virtual_normal_match_exact_point_projection(surface):
+    from ufl.algorithms import expand_derivatives
+
+    dim = surface.dimension
+    dx = (.5, -.125, .2)[:dim]
+    x = (5., 3., 8.)[:dim]
+    point = ufl.variable(ufl.as_vector(x))
+    gap = surface.signed_gap_form(point, translation=dx)
+    normal = expand_derivatives(ufl.diff(gap,point))
+    exact = surface.project(x,motion=prescribed_rigid_motion(translation=dx),factor=1.)
+    assert float(gap) == pytest.approx(exact.signed_gaps[0])
+    np.testing.assert_allclose([float(normal[j]) for j in range(dim)],exact.normals[0],atol=1e-12)
+
+
+@pytest.mark.parametrize("axes",[(0,2),(2,1),(1,0)])
+def test_extruded_plane_has_no_force_or_slip_along_extrusion(axes):
+    from ufl.algorithms import expand_derivatives
+    from agentfem.boundary_models._profile_contact import translated_profile_frame
+    surface = rigid_plane(point=(1.,2.),normal=(.6,.8))
+    p = np.array([3.,4.,5.])
+    frame = translated_profile_frame(surface,ufl.as_vector(p),axes=axes,translation=(.1,.2))
+    basis = np.eye(3)[list(axes)]
+    assert float(frame.gap) == pytest.approx((p[list(axes)]-[1.1,2.2])@surface.normal)
+    for expr,values in ((frame.normal,[.6,.8]),(frame.tangent,[.8,-.6])):
+        field = expand_derivatives(expr)
+        np.testing.assert_allclose([float(field[j]) for j in range(3)], values@basis, atol=1e-12)
