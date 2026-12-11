@@ -267,9 +267,24 @@ def test_partial_index_removed_only_after_successful_publication(tmp_path):
     writer.attach_to(result,units={"damage":"1"})
     assert result.fields["damage"].location=="cells" and result.fields["damage"].unit=="1"
     assert result.fields["UMAG"].location=="nodes"
+    assert result.fields["U"].as_dict()["value_shape"]==(3,)
+    assert result.fields["damage"].as_dict()["value_shape"]==()
     assert result.metadata["field_output"]["frame_times"]==[0.]
     with pytest.raises(ValueError,match="already"):
         writer.attach_to(result)
+
+
+def test_closed_live_series_registers_only_real_published_files(tmp_path):
+    from agentfem.results import SimulationResult
+    from agentfem.results._live_xdmf import LiveXDMFTimeSeries
+    _,u,d = fields()
+    path = tmp_path/"results.xdmf"
+    with LiveXDMFTimeSeries(path) as series:
+        series.write_fields(0.,u,d)
+        series.write_fields(1.,u,d)
+    result = series.attach_to(SimulationResult("live"))
+    assert set(result.artifacts.values())=={path,*path.with_name("results-data").glob("*.h5")}
+    assert len(result.artifacts)==4 and all(p.is_file() for p in result.artifacts.values())
 
 
 def test_existing_partial_index_is_not_overwritten(tmp_path):

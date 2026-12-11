@@ -502,22 +502,27 @@ class UnifiedXDMFTimeSeries:
         if not self._published or self._close_error is not None:
             raise ValueError("Close the complete field series before attaching it to a result.")
         units,processing = dict(units or {}),dict(processing or {})
-        names = {name for name,_,_ in self._field_contract}
+        names = {entry[0] for entry in self._field_contract}
         if (units.keys() | processing.keys())-names:
             raise ValueError("Field metadata must refer to fields written in this series.")
-        if names & result.fields.keys() or {"fields_xdmf","fields_hdf5"} & result.artifacts.keys():
+        artifacts = self._series_artifacts()
+        if names & result.fields.keys() or artifacts.keys() & result.artifacts.keys():
             raise ValueError("A field or primary field artifact is already registered in this result.")
         times = [float(grid.find("Time").get("Value")) for grid in self._temporal.findall("Grid")]
         info = dict(frame_times=times,frame_count=len(times),
                     geometry="reference" if self._effective_scale==0. else "deformed")
-        for name,center,_ in self._field_contract:
+        for name,center,_,physical_shape in self._field_contract:
             result.add_field(name,unit=units.get(name),location="nodes" if center=="Node" else "cells",
-                             artifact=self.path.name,processing=processing.get(name))
-        result.add_artifact("fields_xdmf",self.path)
-        result.add_artifact("fields_hdf5",self.h5_path)
+                             artifact=self.path.name,processing=processing.get(name),
+                             artifact_value_shape=physical_shape)
+        for name,path in artifacts.items():
+            result.add_artifact(name,path)
         result.metadata.setdefault("visualization",{}).update(primary_artifact="fields_xdmf")
         result.metadata.setdefault("field_output",{}).update(info)
         return result
+
+    def _series_artifacts(self):
+        return {"fields_xdmf":self.path,"fields_hdf5":self.h5_path}
 
     def _publish_index(self, path: Path, *, partial: bool) -> None:
         from ..checkpointing import atomic_write_text
@@ -724,6 +729,7 @@ class UnifiedXDMFTimeSeries:
 
         stored_primary = displacement if self._vector_primary else primary_values[:, 0]
         attributes = [(self._primary_name, "Node", stored_primary)]
+        physical_shapes = {self._primary_name:tuple(self._primary_shape)}
         component_metadata = {self._primary_name: (
             int(self._primary_shape[0]) if self._vector_primary else 1,
             self._geometry_dimension if self._vector_primary else 1)}
@@ -732,6 +738,7 @@ class UnifiedXDMFTimeSeries:
                 raise ValueError("UMAG is reserved for the generated displacement magnitude.")
             magnitude = np.linalg.norm(primary_values, axis=1)
             attributes.append(("UMAG", "Node", magnitude))
+            physical_shapes["UMAG"] = ()
 
         for field in auxiliary:
             name = str(getattr(field, "name", "Field"))
@@ -752,6 +759,7 @@ class UnifiedXDMFTimeSeries:
                 components=self._geometry_dimension,
             )
             field_shape = tuple(getattr(field, "ufl_shape", ()))
+            physical_shapes[name] = field_shape
             if len(field_shape) == 1:
                 component_metadata[name] = (int(field_shape[0]), int(np.asarray(shaped).shape[-1]))
             from ._xdmf_arrays import visualization_values
@@ -759,7 +767,7 @@ class UnifiedXDMFTimeSeries:
             attributes.append((name, center, shaped))
 
         contract = tuple(
-            (name, center, tuple(np.asarray(values).shape[1:]))
+            (name, center, tuple(np.asarray(values).shape[1:]), physical_shapes[name])
             for name, center, values in attributes
         )
         if self._field_contract is not None and contract != self._field_contract:
