@@ -127,6 +127,15 @@ and five layer fields at the starting frame and all four unloading increments
 (relative tolerance 1e-11, absolute 1e-13). Replay:
 `pytest tests/test_strip_forming_project.py tests/test_shell_load_path.py`.
 
+End bending and flat-strip forming publish the same accepted-field layout:
+nodal U, cell-centre rotation UR_CELL (radians), and selected Gauss layers
+with their signed reference offsets. In a project restart at 0.125 → 0.25 mm
+the VTK reader opened both frames (352 points, 350 cells each). Topology,
+geometry and all pre-existing point and cell arrays were bit-for-bit equal
+to the previous project result. The added rotation has shape (350, 3).
+The published result seal verified. A curved reference chart is not silently
+exported as a flat physical surface.
+
 ## Historical module audit (2026-11-06)
 
 All 17 Python modules in `agentfem.benchmarks` were reviewed. The following

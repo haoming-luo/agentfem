@@ -13,7 +13,6 @@ import ufl
 from basix.ufl import element
 from agentfem import amplitudes, loads, models, operators, solvers, steps, studies
 from agentfem.mesh import face
-from dolfinx import fem
 from mpi4py import MPI
 
 from agentfem.mesh import from_arrays
@@ -64,17 +63,12 @@ def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0.):
     output.mkdir(parents=True, exist_ok=True)
     if any(comm.allgather(any(output.iterdir()))):
         raise FileExistsError("Choose an empty output directory.")
-    U = fem.Function(fem.functionspace(domain,("Lagrange",1,(3,))),name="U")
-    UR = fem.Function(fem.functionspace(domain,("DG",0,(3,))),name="UR_CELL")
     times = []
     def write(writer):
-        U.interpolate(q.sub(0))
-        UR.interpolate(q.sub(1))
-        layers = [shell.section.accepted_section_field("equivalent_plastic_strain",point=i)
-                  for i in range(1,6)]
-        writer.write(shell.accepted_time,U,UR,*(field for field,_ in layers))
+        metadata = shell.write_accepted_fields(writer.write,
+            section_fields={"equivalent_plastic_strain":range(1,6)})
         times.append(shell.accepted_time)
-        return {field.name:meta for field,meta in layers}
+        return metadata
     with ResultWriter(output/"results.xdmf",domain) as writer:
         metadata = write(writer)
         options = solvers.NonlinearSolverOptions(rtol=1e-10, atol=1e-10, max_it=60,

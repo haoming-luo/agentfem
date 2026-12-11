@@ -7,21 +7,15 @@ def strip_result(run,advance,*,name,layers,stroke_mm,until_mm,output_layers=None
     selected = tuple(range(1,layers+1)) if output_layers is None else tuple(output_layers)
     if len(set(selected))!=len(selected) or any(type(i) is not int or not 1<=i<=layers for i in selected):
         raise ValueError('Invalid thickness output layers.')
-    from agentfem import fields
     from agentfem.results import SimulationResult, UnifiedXDMFTimeSeries
 
     path = run.artifact("results.xdmf")
-    displacement = None
+    layer_metadata = {}
     frame_coordinates = []
     with UnifiedXDMFTimeSeries(path,primary_name="U",primary_semantic_name="Displacement") as writer:
         def frame(shell,q):
-            nonlocal displacement
-            if displacement is None:
-                displacement = fields.displacement(q.function_space.mesh,degree=1,dim=3).value
-            displacement.interpolate(q.sub(0))
-            peeq = [shell.section.accepted_section_field("equivalent_plastic_strain",point=i)[0]
-                    for i in selected]
-            writer.write_fields(shell.accepted_time,displacement,*peeq)
+            layer_metadata.update(shell.write_accepted_fields(writer.write_fields,
+                section_fields={"equivalent_plastic_strain": selected}))
             frame_coordinates.append(float(shell.accepted_time))
 
         out = advance(frame)
@@ -37,9 +31,11 @@ def strip_result(run,advance,*,name,layers,stroke_mm,until_mm,output_layers=None
                                        "frame_times":frame_coordinates}
     result.add_field("U",unit="mm",location="nodes",artifact=path.name,
                      description="Displacement on the reference mesh")
-    for i in selected:
-        result.add_field(f"equivalent_plastic_strain_SP{i}",unit="1",location="cells",artifact=path.name,
-                         description=f"Cell average at thickness Gauss point {i} of {layers}")
+    result.add_field("UR_CELL",unit="rad",location="cells",artifact=path.name,
+                     description="Global rotation vector at the cell centre")
+    for field, info in layer_metadata.items():
+        result.add_field(field,unit="1",location="cells",artifact=path.name,processing=info,
+                         description=f"Cell average at thickness Gauss point {info['section_point']} of {layers}")
     for name in ("comparison.json","released-profile.csv"):
         if (out/name).is_file():
             result.add_artifact(Path(name).stem,out/name)

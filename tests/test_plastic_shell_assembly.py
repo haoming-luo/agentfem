@@ -11,6 +11,25 @@ from agentfem.operators._plastic_shell import FlatPlasticShellAssembly
 from test_linear_shell_foundation import roof
 
 
+def test_shell_frame_reads_only_accepted_kinematics_and_named_layers():
+    domain, W, _, _ = roof(2, flat=True, comm=MPI.COMM_SELF)
+    law = FiniteStrainJ2Logarithmic(young=2000., poisson=.3, yield_stress=10., hardening_modulus=100.)
+    shell = FlatPlasticShellAssembly(fem.Function(W), law, thickness=.12, layers=3)
+    shell.state.x.array[:] = 42.  # Deliberately unaccepted Newton iterate.
+    frames = []
+    def capture(time, *fields):
+        frames.append((time, {f.name: f.x.array.copy() for f in fields}))
+    info = shell.write_accepted_fields(capture, section_fields={"equivalent_plastic_strain": [1, 3]})
+    time, fields = frames[0]
+    assert time == 0. and set(fields) == {"U","UR_CELL","equivalent_plastic_strain_SP1","equivalent_plastic_strain_SP3"}
+    assert all(np.all(v == 0.) for v in fields.values())
+    assert info["equivalent_plastic_strain_SP1"]["reference_offset"] < 0.
+    assert info["equivalent_plastic_strain_SP3"]["reference_offset"] > 0.
+    with pytest.raises(ValueError, match="Duplicate shell output"):
+        shell.write_accepted_fields(capture, section_fields={"equivalent_plastic_strain": [1, 1]})
+    assert len(frames) == 1
+
+
 def test_sub_ulp_translation_increment_is_not_lost_at_checkpoint(tmp_path):
     from agentfem.operators._shell_local_gradient import compensated_add
     mesh,W,_,_=roof(2,flat=True,comm=MPI.COMM_SELF)

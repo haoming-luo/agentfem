@@ -218,6 +218,34 @@ class PlasticShellAssembly:
             self._local_translation.accepted_tail.x.array[:]=self._local_translation.tail.x.array
         self.accepted_time = parent.accepted_time
 
+    def write_accepted_fields(self, write_fields, *, section_fields=None):
+        """Write committed U, cell-centre rotation and requested thickness fields.
+
+        Pass a standard writer's frame method. The mapping selects one-based
+        Gauss points per material variable; returned metadata describes their
+        locations and recovery. The reference mesh is not deformed.
+        """
+        from dolfinx import fem
+        if self._reference_position is not None:
+            raise NotImplementedError("A curved reference chart needs physical output geometry.")
+        selected = {} if section_fields is None else section_fields
+        fields, metadata = [], {}
+        for variable, points in selected.items():
+            for point in points:
+                field, info = self.section.accepted_section_field(variable, point=point)
+                if field.name in metadata:
+                    raise ValueError(f"Duplicate shell output field {field.name}.")
+                fields.append(field)
+                metadata[field.name] = info
+        if not hasattr(self, "_display_kinematics"):
+            self._display_kinematics = tuple(fem.Function(
+                fem.functionspace(self.section.domain, (family, degree, (3,))), name=name)
+                for family, degree, name in (("Lagrange", 1, "U"), ("DG", 0, "UR_CELL")))
+        for i, field in enumerate(self._display_kinematics):
+            field.interpolate(self._accepted_state.sub(i))
+        write_fields(self.accepted_time, *self._display_kinematics, *fields)
+        return metadata
+
     def _equilibrium_forms(self, external_work):
         # External virtual work need not be a dead load: e.g. a traction
         # acting at a rotating offset has a geometric load tangent.
