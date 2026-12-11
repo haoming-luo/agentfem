@@ -198,6 +198,13 @@ def test_section_offset_changes_moment_origin_not_layer_response():
     for a, b in zip(base.point_responses, shifted.point_responses):
         np.testing.assert_array_equal(a.material_response.state_new, b.material_response.state_new)
 
+    # Returned coordinates belong to the caller, not to the shared rule.
+    expected_z, expected_w = base.z.copy(), base.weights.copy()
+    base.z[:] = base.weights[:] = 0.
+    fresh = integrate_surface_section(law, requests, thickness=.2)
+    np.testing.assert_array_equal(fresh.z, expected_z)
+    np.testing.assert_array_equal(fresh.weights, expected_w)
+
 
 def test_reduced_tangent_transforms_with_spatial_rotation():
     law, point = request(np.array([[1.02, .002, 0], [.003, 1.005, 0], [0, 0, 1.]]))

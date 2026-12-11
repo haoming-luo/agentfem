@@ -272,7 +272,8 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         punch_stations = [s for s in punch_stations if s > p]
         ramp = []
     prior_motion = None
-    holder_reaction = fem.form(-forces[2][2]*dx)
+    holder_balance = -forces[2][2]*dx
+    holder_reaction = fem.form(holder_balance)
     for i,(travel,target) in enumerate(ramp+[(s,175.) for s in punch_stations],int(shell.accepted_time)+1):
         punch.value = travel
         # After clamping, follow the loaded equilibrium branch. Probing the
@@ -328,7 +329,7 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
                         probes.enter_context(patch.object(obj,name,measured))
                 try:
                     iterations,evaluations = coupled_tool_increment(shell,work,[bc],travel=h,
-                        reaction=-forces[2][2]*dx,target=target,bracket=bracket,predictor=pred,
+                        reaction=holder_balance,target=target,bracket=bracket,predictor=pred,
                         force_atol=1e-5,sheet_atol=opts["snes_atol"],time=float(i),dt=1.,
                         max_iterations=opts["snes_max_it"],timers=times)
                 except RuntimeError as exc:

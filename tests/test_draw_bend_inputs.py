@@ -448,11 +448,15 @@ def test_assembled_holder_follows_moving_supported_blank(interface,local_search,
             predictor=h,force_atol=1e-7,sheet_atol=1e-8,time=3.,dt=1.,max_iterations=20)
         with pytest.raises(RuntimeError):
             coupled_tool_increment(shell,work,[bc],bracket=(h-1e-10,h+1e-10),**joint)
+        binding = shell._tool_form_binding
         assert float(travel.value) == h and shell.accepted_time == 2.
         np.testing.assert_array_equal(q.x.array,accepted)
         for key,value in shell.section.snapshot().items():
             np.testing.assert_array_equal(value,layers[key])
         coupled_tool_increment(shell,work,[bc],bracket=(h-.01,h+.01),**joint)
+        assert shell._tool_form_binding is binding
+        from agentfem.operators._coupled_shell_tool import _tool_forms
+        assert _tool_forms(shell, work, travel, 2*pressure*measure) is not binding[1]
         np.testing.assert_allclose(float(travel.value),indentation+175./(area*support)+.01001,
                                    rtol=0.,atol=1e-10)
 

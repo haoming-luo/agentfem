@@ -4,7 +4,7 @@
 import numpy as np
 
 
-def _state(x,F,old,material):
+def _state(x,F,old,material,*,with_stress=True):
     mu = material.young/(2*(1+material.poisson))
     bulk = material.young/(3*(1-2*material.poisson))
     D = np.zeros((len(x),3,3))
@@ -25,12 +25,13 @@ def _state(x,F,old,material):
     q = np.sqrt(np.maximum(0.,(dev*n).sum(axis=1)+(t*t*material.law.shear).sum(axis=1)))
     normal = np.column_stack((n,.5*t*material.law.shear))
     normal = np.divide(normal,q[:,None],out=np.zeros_like(normal),where=q[:,None]!=0)
-    P = (U*principal[:,None,:])@U.swapaxes(1,2)@np.linalg.inv(F).swapaxes(1,2)
+    P = ((U*principal[:,None,:])@U.swapaxes(1,2)@np.linalg.inv(F).swapaxes(1,2)
+         if with_stress else None)
     return fp,q,normal,P
 
 
-def _evaluate(x,F,old,p,material):
-    fp,q,n,P = _state(x,F,old,material)
+def _evaluate(x,F,old,p,material,*,with_stress=True):
+    fp,q,n,P = _state(x,F,old,material,with_stress=with_stress)
     sy = np.interp(p+x[:,5],material._ep,material._sy)
     r = np.column_stack((x[:,:5]-x[:,5,None]*n[:,[0,1,3,4,5]],(q-sy)/material.young))
     return r,fp,P
@@ -38,7 +39,7 @@ def _evaluate(x,F,old,p,material):
 
 def _plastic_return(F,old,p,material):
     x = np.zeros((len(p),6))
-    _,q,n,_ = _state(x,F,old,material)
+    _,q,n,_ = _state(x,F,old,material,with_stress=False)
     sy = np.interp(p,material._ep,material._sy)
     size = np.maximum((q-sy)/material.young,np.finfo(float).eps)
     J = np.broadcast_to(np.eye(6),(len(p),6,6)).copy()
@@ -62,7 +63,7 @@ def _plastic_return(F,old,p,material):
         if not len(ids):
             break
         trial = x[ids]+step
-        new,_,_ = _evaluate(trial,F[ids],old[ids],p[ids],material)
+        new,_,_ = _evaluate(trial,F[ids],old[ids],p[ids],material,with_stress=False)
         accepted = abs(new).max(axis=1)<=8*np.finfo(float).eps
         done.extend(ids[accepted])
         x[ids] = trial

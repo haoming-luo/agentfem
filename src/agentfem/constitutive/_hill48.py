@@ -3,6 +3,8 @@
 """Research Hill48 yield measure and finite-strain material-point reference."""
 import numpy as np
 
+_SHEAR_I, _SHEAR_J = np.triu_indices(3, 1)
+
 
 class Hill48:
     def __init__(self, ratios):
@@ -23,7 +25,7 @@ class Hill48:
         if s.shape != (3,3) or not np.isfinite(s).all() or not np.array_equal(s,s.T):
             raise ValueError("Expected a finite symmetric 3x3 stress in material axes.")
         d = s.diagonal() - s[2,2]  # remove the hydrostatic null mode first
-        i,j = np.triu_indices(3,1)
+        i,j = _SHEAR_I, _SHEAR_J
         t = s[i,j]
         n = self.normal @ d
         v = np.sqrt(max(0., d @ n + (t*self.shear) @ t))
@@ -73,7 +75,7 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
         raise ValueError("Invalid elastic constants or accumulated plastic strain.")
     mu, bulk = young/(2*(1+poisson)), young/(3*(1-2*poisson))
 
-    def state(a,gradient):
+    def state(a,gradient,*,with_stress=True):
         D = np.array([[a[0],a[2],a[3]], [a[2],a[1],a[4]], [a[3],a[4],-a[0]-a[1]]])
         lam,V = np.linalg.eigh(D)
         fp = ((V*np.exp(lam)) @ V.T) @ old
@@ -83,7 +85,8 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
         principal = 2*mu*(log_s-log_s.mean()) + bulk*log_s.sum()
         mandel = (Vt.T*principal) @ Vt
         q,n = law.response(.5*(mandel+mandel.T))
-        nominal = ((U*principal) @ U.T) @ np.linalg.inv(gradient).T
+        nominal = (((U*principal) @ U.T) @ np.linalg.inv(gradient).T
+                   if with_stress else None)
         return nominal, fp, q, n
 
     zero = np.zeros(5)
@@ -102,7 +105,7 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
         return result
 
     def residual(x,gradient=F,*,with_stress=False):
-        nominal,_,q,n = state(x[:5],gradient)
+        nominal,_,q,n = state(x[:5],gradient,with_stress=with_stress)
         normal = n[[0,1,0,0,1],[0,1,1,2,2]]
         r = np.r_[x[:5]-x[5]*normal,(q-strength(p_old+x[5]))/young]
         return np.r_[r,nominal.ravel()] if with_stress else r

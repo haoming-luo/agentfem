@@ -275,3 +275,37 @@ For a fresh calculation use `tools/verify_draw_bend_seating.py DECK
 --released-profile PROFILE.csv` in the finite-element environment.
 The 560 checkpoints span 3 h 09 min from first to last, including
 the diagnostic interruption at 38.375 mm; median interval 17.0 s.
+
+### Same-state performance check: material and section reuse
+
+On the 1 mm mesh, restart from the accepted 39.75 mm checkpoint. Run this
+driver with the same controls above, adding `--restart STATES/stroke-39.75
+--timings --stop-after 40.125` and a **new** checkpoint directory. Serial
+fenicsx-env, one BLAS/OpenMP thread, warmed FFCx cache. Baseline d8a6a3a0;
+same machine, same diagnostic timers, consecutive independent processes.
+
+| End stroke (mm) | Baseline equilibrium (s) | Retained implementation (s) | Newton iterations / material refreshes, both |
+|---:|---:|---:|---:|
+| 39.875 (first after restart) | 30.06 | 27.13 | 10 / 21 |
+| 40.000 | 15.23 | 13.51 | 5 / 8 |
+| 40.125 | 22.23 | 19.70 | 6 / 12 |
+
+The timed intervals include the coupled solve but exclude process startup
+and checkpoint publication. The total is 67.52 vs 60.34 s (10.6% lower in
+this probe); no claim about the full 70 mm runtime. At all three stations
+all 84 arrays in the section, portable field and tool archives matched
+elementwise. Measured wrenches, cumulative work and all five layer histories
+also matched; the holder remained at 175 N.
+
+* Keep constitutive iteration and tangent conventions unchanged. On residual-only
+  probes Hill48 needs the Mandel stress, not the nominal stress; defer the
+  latter until actually requested, on both single-point and batched paths.
+* Reuse thickness quadrature and basis matrices across integration points.
+  These depend on thickness, offset and layer count, not material or strain;
+  callers still own their returned coordinates. Never cache mutable trial history.
+* Reuse the bound forms for one shell and the same tool/work/reaction objects.
+  Reassemble their **values** at each trial; changing a form rebinds it.
+* Rejected experiment: a batched Newton retry before the bounded single-point
+  solver improved these three timings and matched the global reactions, but
+  failed the existing rotated mixed-point tangent comparison (maximum absolute
+  difference about 5.5e−4 among violating entries). It was not retained.

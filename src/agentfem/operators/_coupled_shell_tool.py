@@ -10,6 +10,24 @@ from scipy.sparse.linalg import splu
 from ._bordered_step import bordered_step
 
 
+def _tool_forms(shell, work, travel, reaction):
+    """Bind once per problem; never cache assembled values or tangents."""
+    key = (shell.state, shell.residual, shell.jacobian, work, travel, reaction)
+    previous = getattr(shell, "_tool_form_binding", None)
+    if previous is not None and all(a is b for a, b in zip(key, previous[0])):
+        return previous[1]
+    marker = ufl.variable(travel)
+
+    def dh(form):
+        return ufl.diff(ufl.replace(form, {travel: marker}), marker)
+
+    r, k = shell._equilibrium_forms(work)
+    row = ufl.derivative(reaction, shell.state, ufl.TestFunction(shell.state.function_space))
+    forms = tuple(fem.form(f) for f in (r, k, -dh(work), row, dh(reaction), reaction))
+    shell._tool_form_binding = key, forms
+    return forms
+
+
 def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predictor,
                            force_atol,sheet_atol,time,dt,max_iterations,timers=None):
     """Eliminate one tool unknown by a Schur complement, not a force-only search.
@@ -31,16 +49,7 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
     if not lo<=initial_h<=hi:
         raise ValueError("Joint solve requires a starting tool position inside the travel bounds.")
     stamp = perf_counter()
-    marker = ufl.variable(travel)
-    def dh(form):
-        return ufl.diff(ufl.replace(form,{travel:marker}),marker)
-    R,K = shell._equilibrium_forms(work)
-    rform,kform = fem.form(R),fem.form(K)
-    # Only external work depends explicitly on travel. The scalar reaction
-    # may depend on both sheet position and tool position.
-    col,row,diag = (fem.form(f) for f in
-        (-dh(work),ufl.derivative(reaction,state,ufl.TestFunction(state.function_space)),dh(reaction)))
-    gform = fem.form(reaction)
+    rform,kform,col,row,diag,gform = _tool_forms(shell,work,travel,reaction)
     if timers is not None:
         timers.update(forms=perf_counter()-stamp,section=0.,assembly=0.,linear=0.)
     history = shell.section.snapshot()
