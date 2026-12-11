@@ -3,6 +3,7 @@
 """Proportional reference loading on a history-bearing shell section."""
 
 import math
+from os import PathLike
 
 import ufl
 from dolfinx import fem
@@ -29,6 +30,9 @@ def _accepted_face_resultant(faces,name,*,about=(0.,0.,0.)):
 class ShellLoadStep:
     def __init__(self, model, request):
         shell = request.target
+        self.model = model
+        self._output = request.option("output")
+        self._check_output(self._output)
         if (model.domain is not shell.section.domain or len(model.materials) != 1
                 or model.materials[0].item is not shell.section.material
                 or model.materials[0].region is not None):
@@ -126,3 +130,39 @@ class ShellLoadStep:
             options=self.options, accepted=accepted, time_controls=self._faces.time_controls,
             increment_solver=self._faces.advance)
         return self.shell.state
+
+    @staticmethod
+    def _check_output(output):
+        if output is not None and not isinstance(output, (str, PathLike)):
+            raise TypeError("Shell final-field output expects a file path, not an OutputPlan.")
+
+    def solve_result(self, *, output=None, section_fields=None, metadata=None, strict_output=False):
+        """Solve the stage and return its accepted displacement, rotation and selected layers."""
+        from . import results
+
+        selected = self._output if output is None else output
+        self._check_output(selected)
+        if self.shell._reference_position is not None:
+            raise NotImplementedError("A curved reference chart needs physical output geometry.")
+        self.solve()
+        fields, layer_info = self.shell._accepted_display_fields(section_fields)
+        result = results.SimulationResult(self.name)
+        result.metadata["step"] = self.summary()
+        units = self.model.unit_system
+        for field in fields:
+            name = field.name
+            if name in layer_info:
+                info = layer_info[name]
+                unit = "1" if info["variable"] == "equivalent_plastic_strain" else None
+                result.add_field(name, field, location="cells", unit=unit, processing=info)
+            else:
+                # The assembly recycles the two display buffers between steps.
+                owned = field.copy()
+                owned.name = name
+                displacement = name == "U"
+                result.add_field(name, owned, location="nodes" if displacement else "cells",
+                    unit=(units.length if units is not None else None) if displacement else "rad",
+                    processing={"method": "nodal_interpolation" if displacement else "cell_centre_interpolation",
+                                "source_field": "displacement" if displacement else "rotation"})
+        return results.complete_result(self, result, output=selected, metadata=metadata,
+            strict_output=strict_output, time=self.shell.accepted_time)

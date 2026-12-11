@@ -1464,7 +1464,7 @@ register_step_provider(StepProvider(
     accepts=_accept_shell_load, lower=_lower_shell_load, priority=180,
     description="Finite-rotation plastic shell with reference loads and planar tools on a flat reference surface. Optional profile-tangent friction is serial; one force-controlled translation supports serial fixed increments.",
     option_contract=StepOptionContract(
-        accepted=("K", "F", "constraints", "solver_options", "name", "amplitude", "incrementation", "duration"),
+        accepted=("K", "F", "constraints", "solver_options", "name", "amplitude", "incrementation", "duration", "output"),
         required=("amplitude", "incrementation", "duration")),
 ))
 

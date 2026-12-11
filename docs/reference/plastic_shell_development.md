@@ -1,6 +1,22 @@
 # Nonlinear shell development
 
-The next gate reuses existing material updates, UFL assembly, PETSc solvers,
+For a flat plastic shell created with `operators.plastic_shell`, a load
+stage can publish its last accepted result through the ordinary Step:
+
+```python
+bend = model.step(kind="nonlinear_static", target=shell, amplitude=loading,
+                  incrementation=increments, duration=duration, output="bent.xdmf")
+result = bend.solve_result(section_fields={"equivalent_plastic_strain": (1, 3)},
+                           strict_output=True)
+```
+
+This writes the accepted displacement, cell-centre rotation and requested
+Gauss layers. Use the stage's actual layer numbers. A curved chart requires
+its physical reference geometry and is not exported by this route. A plain
+`solve()` still returns the underlying solved field. For a history across
+several named stages use one accepted-frame writer, as in the draw-bend project.
+
+The original development gate reused existing material updates, UFL assembly, PETSc solvers,
 state transactions and Result publication. The two private candidates below
 are separately verified before coupling; they do not add a public solver.
 

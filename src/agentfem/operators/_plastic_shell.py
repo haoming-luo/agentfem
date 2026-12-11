@@ -233,6 +233,11 @@ class PlasticShellAssembly:
         Gauss points per material variable; returned metadata describes their
         locations and recovery. The reference mesh is not deformed.
         """
+        display, metadata = self._accepted_display_fields(section_fields)
+        write_fields(self.accepted_time, *display)
+        return metadata
+
+    def _accepted_display_fields(self, section_fields):
         from dolfinx import fem
         if self._reference_position is not None:
             raise NotImplementedError("A curved reference chart needs physical output geometry.")
@@ -251,8 +256,7 @@ class PlasticShellAssembly:
                 for family, degree, name in (("Lagrange", 1, "U"), ("DG", 0, "UR_CELL")))
         for i, field in enumerate(self._display_kinematics):
             field.interpolate(self._accepted_state.sub(i))
-        write_fields(self.accepted_time, *self._display_kinematics, *fields)
-        return metadata
+        return (*self._display_kinematics, *fields), metadata
 
     def _equilibrium_forms(self, external_work):
         # External virtual work need not be a dead load: e.g. a traction
