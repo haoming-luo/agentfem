@@ -607,3 +607,32 @@ boundary conditions also reuse their existing owners. No public API changed.
 The four-rank fixed-plane J2 test included two ranks with no contact points.
 It recovered from a single-rank rejection, round-tripped the checkpoint and
 XDMF/HDF data, and matched the independent displacement within 4.47e-16.
+
+### Project handoff
+
+At `c4d16752`, the ordinary installation ran all 23 example projects.
+There were no differences in 633 HDF5 arrays or in their reported quantities
+against the frozen baseline. The reference-material example uses its own
+installed provider: without it `check` reports the missing extension.
+
+For both the legacy absolute-link format and new relative-link format, copy
+each solved project to a different folder and leave the original in place.
+`inspect`, `show --files`, `verify` and verification through the copied
+`execution.json` selected the copy. Each cohort contained 78 registered
+artifacts, 93 saved frame coordinates and 654 XDMF references into HDF5.
+Changing one copied field in the regression invalidated the copy, not the
+original. This does not promise relocation of separately stored external data.
+
+A damage-plate project moved between installations resumed from its original
+checkpoint. Across 16 coordinates, 136 mesh/field arrays (including both
+copies of the restart endpoint) exactly matched uninterrupted calculation.
+In the draw-bend ZIP, an existing 69.875 mm checkpoint copied to a different
+path completed the last forming increment and unloaded. Across 72 frames
+the installed VTK reader retained five plastic-strain layers; the deformed
+points changed in all 71 transitions. The maximum difference from the saved
+reference contour was 3.52e−11 mm over 702 points. This was not a full rerun.
+
+The unit audit also found a missing label on the primary displacement of
+user-material solids. Small- and finite-strain output now uses the model's
+declared length unit; with no declaration the unit remains unknown. This
+only labels new results; no displacement, old record or restart is converted.

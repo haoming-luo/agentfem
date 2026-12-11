@@ -1,6 +1,6 @@
 # AgentFEM product roadmap
 
-Updated 2026-12-11. This page owns current priorities, not historical run logs.
+Updated 2026-12-12. This page owns current priorities, not historical run logs.
 
 ## Ordered whole-repository program: 0.5.3, then an optional 0.5.4
 
@@ -11,7 +11,7 @@ design gate fails; continue independent diagnostics, documentation and tests.
 
 | Order / planning window | Deliverable | Exit evidence |
 | --- | --- | --- |
-| 1 / weeks 1–2 | Inventory public API, projects, scientific modules, references, CLI/MCP/skills, viewer, distribution jobs and branches. Classify as keep, consolidate, migrate, deprecate or investigate. Freeze representative baselines and recovery points. | Each finding has an affected consumer, check and rollback. [Benchmark audit](reference/benchmark_architecture.md) covers 21 modules and 22 project manifests, not the entire repository. |
+| 1 / weeks 1–2 | Inventory public API, projects, scientific modules, references, CLI/MCP/skills, viewer, distribution jobs and branches. Classify as keep, consolidate, migrate, deprecate or investigate. Freeze representative baselines and recovery points. | Each finding has an affected consumer, check and rollback. The [audit](reference/benchmark_architecture.md) distinguishes inventory of 3,133 tracked paths from detailed review of 21 benchmark modules; the installed-project count is below. |
 | 2 / weeks 3–4 | Expose both end bending and forming through common material, shell, region, load and step capabilities. Keep the physical stages in the project. | Remove the project's dependency on the strip-forming recipe, not just its spelling. Change material and move a support without editing the solver. Check force, moment, work, thickness history, failure and restart. |
 | 3 / weeks 5–6 | Make heat-to-stress and pressure-to-creep histories readable in both cylinder projects; keep independent solutions separate. | Modified temperatures/hold times actually change the solve; frozen defaults meet analytical gates. Installed workflow and upstream shell gates determine the first release window, **0.5.3**. |
 | 4 / weeks 7–8 | Review remaining LE10, fracture, contact, cyclic material and delamination paths; connect admitted elements to standard fields, units, component names and section positions. | Review disposition for every entry; paired results on changed routes. Open composite damage, multicomponent history and shell layers without XML edits. |
@@ -41,6 +41,13 @@ The scope, wheel hash and per-project checks are in
 `evidence/installed_projects/2026-12-11-macos.json`. This includes a short
 forming run; the deep forming/release comparison is separate. Independent
 first-use feedback and the latest remote platform checks are separate gates.
+
+Handoff check: copies of all 23 projects from both pointer formats were
+inspected and verified locally. Moving the run no longer redirects a reader
+to the original project. All 633 HDF5 arrays and reported quantities matched
+the baseline in the 23 installed runs. See the [handoff and restart
+record](reference/benchmark_architecture.md#project-handoff). These results
+do not substitute for a blind first-use trial or native WSL2 acceptance.
 
 **[0.5.2 is published](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.2):** contact trial recovery and fixed-plane solid
 J2 MPI (M1/M2), together with the installation guide and release checks.

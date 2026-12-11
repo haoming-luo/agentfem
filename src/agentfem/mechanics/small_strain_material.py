@@ -872,6 +872,7 @@ class SmallStrainMaterialStep:
         result = from_solution(
             solution,
             name=self.name,
+            unit=getattr(self.unit_system, "length", None),
             metadata={
                 "step": self.summary(),
                 "solve": self.last_solve_info.as_dict(),

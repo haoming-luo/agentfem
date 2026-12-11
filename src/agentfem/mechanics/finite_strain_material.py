@@ -1233,6 +1233,7 @@ class FiniteStrainMaterialStep:
         result = results.from_solution(
             self.solution,
             name=self.name,
+            unit=getattr(self.unit_system, "length", None),
             metadata={"step": self.summary(), **(metadata or {})},
         )
         complete = self.accepted_load_factor == 1.0

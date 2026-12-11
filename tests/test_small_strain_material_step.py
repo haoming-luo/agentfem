@@ -213,6 +213,7 @@ def test_material_output_units_survive_cell_recovery():
     result = step.solve_result()
     for name in ("S", "S_CELL"):
         assert result.fields[name].unit == system.stress
+    assert result.fields[displacement.value.name].unit == "mm"
     for name in ("history", "history_CELL"):
         assert result.fields[name].unit == "1"
     assert result.fields["RF"].unit == system.force

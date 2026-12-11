@@ -243,6 +243,7 @@ def build(
     duration=2.0,
     material=None,
     incrementation=None,
+    unit_system=None,
     **options,
 ):
     domain = (
@@ -255,7 +256,7 @@ def build(
         nonlinear=True,
         **({"assumption": "plane_strain"} if dimension == 2 else {}),
     )
-    model = models.create(study=study, mesh=domain)
+    model = models.create(study=study, mesh=domain, units=unit_system)
     u = model.field(fields.displacement(domain, degree=degree))
     material = material or HistoryMaterial(mechanism=mechanism)
     model.material(material)
@@ -277,6 +278,19 @@ def build(
         **options,
     )
     return step, material
+
+
+@pytest.mark.parametrize("length", [None, "m", "mm"])
+def test_primary_displacement_keeps_only_the_declared_model_unit(tmp_path, length):
+    from agentfem import units
+
+    system = {"m": units.si(), "mm": units.n_mm_mpa()}.get(length)
+    step, _ = build(unit_system=system)
+    result = step.solve_result(until=0.5)
+    manifest = result.write_manifest(tmp_path / "result.json")
+    primary = next(item for item in json.loads(manifest.read_text())["field_records"]
+                   if item["name"] == step.solution.name)
+    assert primary["unit"] == length
 
 
 @pytest.mark.parametrize("change", ["increment_policy", "prescribed_target"])
