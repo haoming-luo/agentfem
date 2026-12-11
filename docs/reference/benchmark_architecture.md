@@ -592,3 +592,18 @@ The installed viewer and recovery group passed 253 serial tests; the skipped
 contact redistribution test then passed on two ranks, alongside two thermal
 rollback tests. These are local candidate checks, not a blind agent trial or
 a native Windows result.
+
+The follow-up whole-tree function comparison found the same Newton right-hand
+side in four material procedures. Assembly now owns the shared operation used
+by those four routes, the finite-strain user material and finite-strain J2.
+The equation and sign are unchanged: assemble, add any native contact terms,
+lift prescribed corrections, sum ghost values, negate and set constrained
+rows. The caller owns a successful vector; assembly releases a failed one.
+Interrupting native contact after allocation now releases the vector and
+discards the tangent without changing accepted plastic history. The material
+law still owns its update. The matching progress reporters and zero harmonic
+boundary conditions also reuse their existing owners. No public API changed.
+
+The four-rank fixed-plane J2 test included two ranks with no contact points.
+It recovered from a single-rank rejection, round-tripped the checkpoint and
+XDMF/HDF data, and matched the independent displacement within 4.47e-16.

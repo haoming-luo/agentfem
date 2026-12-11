@@ -31,6 +31,31 @@ def _state(problem):
     return problem.response.state.committed_state_vectors().copy()
 
 
+@pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt])
+def test_native_contact_rhs_failure_releases_vector_and_discards_tangent(monkeypatch, failure):
+    _, problem = _problem()
+    accepted = _state(problem)
+    collected = []
+
+    def fail_after_allocation(residual, trial):
+        assert trial is problem._rigid_contact_trial
+        collected.append(residual)
+        raise failure("contact correction interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(problem.contact_provider, "add_residual", fail_after_allocation)
+        with pytest.raises(failure, match="correction interrupted"):
+            problem._correction_rhs()
+    assert len(collected) == 1 and collected[0].handle == 0
+    assert problem._rigid_contact_trial is None
+    np.testing.assert_array_equal(_state(problem), accepted)
+    rhs, norm = problem._correction_rhs()
+    try:
+        assert np.isfinite(norm)
+    finally:
+        rhs.destroy()
+
+
 def test_inner_line_search_recovers_without_checkpointing_outer_trial(monkeypatch):
     from agentfem._trial_failures import RecoverableTrialError
 

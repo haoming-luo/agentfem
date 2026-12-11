@@ -24,6 +24,7 @@ from .. import amplitudes
 from .. import checkpointing
 from .. import procedures
 from .. import steps as step_controls
+from ..assembly import _assemble_newton_rhs
 from ..constitutive import elasticity
 from ..constitutive.creep import IsotropicCreepMaterial
 from ..constitutive._creep_plasticity import CreepPlasticityMaterial
@@ -33,12 +34,7 @@ from ..constitutive.quadrature import (
     QuadratureField,
     QuadratureMaterialMap,
 )
-from ..diagnostics import (
-    SolveEventRecorder,
-    StandardRunReporter,
-    comm_of,
-    compose_reporters,
-)
+from ..diagnostics import _step_reporter
 from ..events import SolveEvent
 from ..solvers import NewtonSolverOptions, newton, solve_matrix_system, create_ksp
 from ._incremental_runtime import (
@@ -1114,30 +1110,7 @@ class ImplicitCreepStep:
         self.solution.x.scatter_forward()
 
     def _correction_rhs(self):
-        residual = fem_petsc.assemble_vector(self.residual_form)
-        try:
-            fem_petsc.apply_lifting(
-                residual,
-                [self.tangent_form],
-                [self.bcs],
-                x0=[self.solution.x.petsc_vec],
-                alpha=-1.0,
-            )
-            residual.ghostUpdate(
-                addv=PETSc.InsertMode.ADD,
-                mode=PETSc.ScatterMode.REVERSE,
-            )
-            residual.scale(-1.0)
-            fem_petsc.set_bc(
-                residual,
-                self.bcs,
-                x0=self.solution.x.petsc_vec,
-                alpha=1.0,
-            )
-            return residual, float(residual.norm())
-        except BaseException:
-            residual.destroy()
-            raise
+        return _assemble_newton_rhs(self.residual_form, self.tangent_form, self.bcs, self.solution)
 
     def _apply_loading(self, physical_time: float) -> None:
         validate_temperature_time_unit(self.temperature, self.time_unit)
@@ -2161,15 +2134,7 @@ class ImplicitCreepStep:
         }
 
     def _reporter(self):
-        recorder = SolveEventRecorder(self.execution_events)
-        if self.progress is True:
-            return compose_reporters(
-                recorder,
-                StandardRunReporter(comm_of(self.solution), status_file=self.status_file),
-            )
-        if self.progress in (False, None):
-            return recorder
-        return compose_reporters(recorder, self.progress)
+        return _step_reporter(self.execution_events, self.progress, self.solution, status_file=self.status_file)
 
     def _update_solve_info(self):
         self.last_solve_info = CreepPathInfo(

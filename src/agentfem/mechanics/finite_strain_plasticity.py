@@ -22,6 +22,7 @@ from mpi4py import MPI
 from .. import amplitudes
 from .. import checkpointing
 from .. import steps as step_controls
+from ..assembly import _assemble_newton_rhs
 from ..constitutive import FiniteStrainJ2Logarithmic
 from ..constitutive import MaterialQuadratureResponse
 from ..constitutive.quadrature import QuadratureField, QuadratureMaterialMap
@@ -1590,46 +1591,35 @@ class FiniteStrainJ2StandardProblem:
         return result, self.state_transaction.last_maximum_plastic_increment
 
     def _correction_rhs(self):
-        # Reject invalid geometry before allocating a PETSc residual. A failed
-        # trial must not retain the previous contact tangent or leak its vector.
         self._rigid_contact_trial = None
+        add_local = None
         if self._uses_implicit_rigid_contact():
+            # Evaluate before allocating an RHS. A rejected geometry has no tangent.
             self._rigid_contact_trial = self.contact_provider.evaluate()
-        residual = fem_petsc.assemble_vector(self.residual_form)
-        if self._uses_implicit_rigid_contact():
-            self.contact_provider.add_residual(residual, self._rigid_contact_trial)
-            if len(self.contact_constrained_dofs):
-                # DOLFINx lifts the UFL/material tangent below.  The native
-                # contact tangent must lift the same prescribed correction
-                # before constrained residual rows are replaced by set_bc.
-                bc_delta = np.zeros_like(self.solution.x.array)
-                for bc in self.bcs:
-                    bc.set(bc_delta, x0=self.solution.x.array, alpha=1.0)
-                if np.any(bc_delta):
-                    contact_lifting = self._rigid_contact_trial.tangent_action(
-                        bc_delta.reshape(-1, 3)
-                    )
-                    with residual.localForm() as local:
-                        local.array[:] += contact_lifting.reshape(-1)
-        fem_petsc.apply_lifting(
-            residual,
-            [self.tangent_form],
-            [self.bcs],
-            x0=[self.solution.x.petsc_vec],
-            alpha=-1.0,
-        )
-        residual.ghostUpdate(
-            addv=PETSc.InsertMode.ADD,
-            mode=PETSc.ScatterMode.REVERSE,
-        )
-        residual.scale(-1.0)
-        fem_petsc.set_bc(
-            residual,
-            self.bcs,
-            x0=self.solution.x.petsc_vec,
-            alpha=1.0,
-        )
-        return residual, float(residual.norm())
+            add_local = self._add_contact_correction
+        try:
+            return _assemble_newton_rhs(
+                self.residual_form, self.tangent_form, self.bcs, self.solution, add_local=add_local,
+            )
+        except BaseException:
+            self._rigid_contact_trial = None
+            raise
+
+    def _add_contact_correction(self, residual):
+        self.contact_provider.add_residual(residual, self._rigid_contact_trial)
+        if len(self.contact_constrained_dofs):
+            # DOLFINx lifts the UFL/material tangent below.  The native
+            # contact tangent must lift the same prescribed correction
+            # before constrained residual rows are replaced by set_bc.
+            bc_delta = np.zeros_like(self.solution.x.array)
+            for bc in self.bcs:
+                bc.set(bc_delta, x0=self.solution.x.array, alpha=1.0)
+            if np.any(bc_delta):
+                contact_lifting = self._rigid_contact_trial.tangent_action(
+                    bc_delta.reshape(-1, 3)
+                )
+                with residual.localForm() as local:
+                    local.array[:] += contact_lifting.reshape(-1)
 
     def _assemble_tangent(self):
         """Assemble into one persistent matrix and reuse one configured KSP."""

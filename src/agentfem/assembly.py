@@ -13,6 +13,27 @@ from petsc4py import PETSc
 import dolfinx.fem.petsc as fem_petsc
 
 
+def _assemble_newton_rhs(residual_form, tangent_form, bcs, solution, *, add_local=None):
+    """Return the lifted negative residual and its norm; the caller owns the Vec.
+
+    Native contact contributions must enter before lifting and reverse scatter.
+    If any operation fails, no partially assembled vector escapes.
+    """
+    residual = fem_petsc.assemble_vector(residual_form)
+    try:
+        if add_local is not None:
+            add_local(residual)
+        x0 = solution.x.petsc_vec
+        fem_petsc.apply_lifting(residual, [tangent_form], [bcs], x0=[x0], alpha=-1.0)
+        residual.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+        residual.scale(-1.0)
+        fem_petsc.set_bc(residual, bcs, x0=x0, alpha=1.0)
+        return residual, float(residual.norm())
+    except BaseException:
+        residual.destroy()
+        raise
+
+
 def make_form(ufl_form):
     """Compile a UFL form for assembly."""
 

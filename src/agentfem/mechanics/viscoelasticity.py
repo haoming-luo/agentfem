@@ -26,6 +26,7 @@ from .. import amplitudes
 from .. import checkpointing
 from .. import procedures
 from .. import steps as step_controls
+from ..assembly import _assemble_newton_rhs
 from ..backends._harmonic import PreparedHarmonicLinearProblem
 from ..constitutive import elasticity
 from ..constitutive.quadrature import (
@@ -34,12 +35,7 @@ from ..constitutive.quadrature import (
     QuadratureMaterialMap,
 )
 from ..constitutive.viscoelasticity import IsotropicGeneralizedMaxwell
-from ..diagnostics import (
-    SolveEventRecorder,
-    StandardRunReporter,
-    comm_of,
-    compose_reporters,
-)
+from ..diagnostics import _step_reporter
 from ..events import SolveEvent
 from ..solvers import NewtonSolverOptions, newton, solve_matrix_system
 from ..solvers import LinearSolveInfo, LinearSolverOptions
@@ -1766,30 +1762,7 @@ class QuasistaticViscoelasticStep:
         )
 
     def _correction_rhs(self):
-        residual = fem_petsc.assemble_vector(self.residual_form)
-        try:
-            fem_petsc.apply_lifting(
-                residual,
-                [self.tangent_form],
-                [self.bcs],
-                x0=[self.solution.x.petsc_vec],
-                alpha=-1.0,
-            )
-            residual.ghostUpdate(
-                addv=PETSc.InsertMode.ADD,
-                mode=PETSc.ScatterMode.REVERSE,
-            )
-            residual.scale(-1.0)
-            fem_petsc.set_bc(
-                residual,
-                self.bcs,
-                x0=self.solution.x.petsc_vec,
-                alpha=1.0,
-            )
-            return residual, float(residual.norm())
-        except BaseException:
-            residual.destroy()
-            raise
+        return _assemble_newton_rhs(self.residual_form, self.tangent_form, self.bcs, self.solution)
 
     def _apply_loading(self, time: float) -> None:
         validate_temperature_time_unit(self.temperature, self.time_unit)
@@ -2597,17 +2570,7 @@ class QuasistaticViscoelasticStep:
         }
 
     def _reporter(self):
-        recorder = SolveEventRecorder(self.execution_events)
-        if self.progress is True:
-            return compose_reporters(
-                recorder,
-                StandardRunReporter(
-                    comm_of(self.solution), status_file=self.status_file
-                ),
-            )
-        if self.progress in (False, None):
-            return recorder
-        return compose_reporters(recorder, self.progress)
+        return _step_reporter(self.execution_events, self.progress, self.solution, status_file=self.status_file)
 
     def _emit(self, reporter, event) -> None:
         from .._mpi_collectives import object_allgather
@@ -2893,7 +2856,9 @@ def harmonic_viscoelastic_step(
     imaginary_factor = fem.Constant(domain, PETSc.ScalarType(np.sin(phase)))
     real_load = real_factor * real_load
     imaginary_load = imaginary_factor * imaginary_load
-    imaginary_bcs = _clone_zero_harmonic_bcs(
+    from .harmonic import clone_zero_harmonic_bcs
+
+    imaginary_bcs = clone_zero_harmonic_bcs(
         real_space,
         imaginary_space,
         selected_bcs,
@@ -2977,42 +2942,6 @@ def _require_homogeneous_harmonic_bcs(solution, bcs) -> None:
             "Direct harmonic viscoelasticity currently requires homogeneous "
             "strong constraints. Express harmonic excitation as a load phasor."
         )
-
-
-def _clone_zero_harmonic_bcs(source_space, target_space, bcs) -> tuple[object, ...]:
-    """Mirror constrained parent dofs onto a distinct imaginary space."""
-
-    if not bcs:
-        return ()
-    cloned = []
-    value_size = int(np.prod(source_space.element.value_shape or (1,)))
-    for bc in bcs:
-        dofs, _owned = bc.dof_indices()
-        selected_dofs = np.asarray(dofs, dtype=np.int32).reshape(-1)
-        component = next(
-            (
-                index
-                for index in range(value_size)
-                if source_space.sub(index)._cpp_object.contains(bc.function_space)
-            ),
-            None,
-        )
-        if component is None:
-            zero = fem.Function(target_space)
-            cloned.append(fem.dirichletbc(zero, selected_dofs))
-        else:
-            zero = fem.Constant(
-                target_space.mesh,
-                PETSc.ScalarType(0.0),
-            )
-            cloned.append(
-                fem.dirichletbc(
-                    zero,
-                    selected_dofs,
-                    target_space.sub(component),
-                )
-            )
-    return tuple(cloned)
 
 
 __all__ = [
