@@ -83,3 +83,27 @@ def test_same_hill_material_can_bend_without_tools_on_either_end(tmp_path):
     np.testing.assert_allclose(*peaks, rtol=1e-6)
     with pytest.raises(ValueError, match="identity"):
         run(tmp_path/"wrong-support", material=material, clamp_x=0., resume=folder/"peak.json")
+
+
+def test_shell_model_steps_resume_to_the_same_unloaded_fields(tmp_path):
+    import h5py
+    from mpi4py import MPI
+    if MPI.COMM_WORLD.size != 1:
+        pytest.skip("Serial project file comparison.")
+    run = run_path(str(PROJECT.parent / "plastic_shell_strip.py"))["run"]
+    continuous = tmp_path / "continuous"
+    resumed = tmp_path / "resumed"
+    run(continuous)
+    run(resumed, resume=continuous/"peak.json")
+    with h5py.File(continuous/"results.h5") as left, h5py.File(resumed/"results.h5") as right:
+        # Four unload increments, including the starting committed state.
+        assert len(right["Frames"]) == 5
+        for offset in range(5):
+            old = left[f"Frames/{10 + offset:04d}"]
+            new = right[f"Frames/{offset:04d}"]
+            for association in ("Point", "Cell"):
+                assert set(old[association]) == set(new[association])
+                for name in old[association]:
+                    np.testing.assert_allclose(new[association][name][:], old[association][name][:],
+                                               rtol=1e-11, atol=1e-13)
+            assert len(old["Cell"]) >= 6  # Rotation and all five thickness layers.

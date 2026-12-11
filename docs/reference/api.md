@@ -524,6 +524,8 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `GravityLoad` | Gravity body force ``rho g`` over a material domain. |
 | class | `CentrifugalLoad` | Rotating-frame body force ``rho omega x (omega x r)`` outward. |
 | class | `BoundaryLoad` | Boundary flux/traction term for a weak form. |
+| class | `ShellEdgeMoment` | Dead generalized moment per reference edge length, conjugate to shell rotation. |
+| function | `shell_edge_moment(value, *, on, name = 'edge_moment')` | Apply a reference-edge couple to the global shell rotation parameters. |
 | class | `PressureLoad` | Pressure load pulled back to a reference boundary measure. |
 | class | `HydrostaticPressureLoad` | Pressure varying with elevation from a reference free surface. |
 | class | `SurfaceResultantLoad` | A requested total force uniformly distributed over a reference boundary. |

@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import ufl
 from basix.ufl import element
-from agentfem import amplitudes, models, operators, steps, studies
+from agentfem import amplitudes, loads, models, operators, solvers, steps, studies
 from agentfem.mesh import face
 from dolfinx import fem
 from mpi4py import MPI
@@ -45,21 +45,16 @@ def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0.):
                                             hardening_modulus=200.) if material is None else material)
     shell = operators.plastic_shell(model, thickness=.1, layers=5)
     q = shell.state
-    W = q.function_space
     support = face(domain, axis="x", value=clamp_x, name="clamped end")
     loaded = face(domain, axis="x", value=1.-clamp_x, name="loaded end")
     displacement, rotation = q.sub(0), q.sub(1)
     everywhere = lambda x: np.ones(x.shape[1], dtype=bool)
-    supports = (
-        model.fix(displacement, on=support),
-        model.fix(rotation, on=support),
-        model.fix(displacement, on=everywhere, component="y"),
-        model.fix(rotation, on=everywhere, components=("x", "z")),
-    )
-    bcs = [bc for support_set in supports for bc in support_set.bcs]
-    moment = fem.Constant(domain,0.)
-    work = -moment*ufl.split(ufl.TestFunction(W))[1][1]*loaded.measure
+    model.fix(displacement, on=support)
+    model.fix(rotation, on=support)
+    model.fix(displacement, on=everywhere, component="y")
+    model.fix(rotation, on=everywhere, components=("x", "z"))
     peak_moment = 1.25*15*.1**2/6
+    model.load(loads.shell_edge_moment((0., -peak_moment, 0.), on=loaded))
     identity = "unit-strip-end-moment-v1" if clamp_x == 0. else "unit-strip-end-moment-v1:right-clamp"
     if resume:
         shell.load(resume,path_identity=identity)
@@ -82,18 +77,21 @@ def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0.):
         return {field.name:meta for field,meta in layers}
     with ResultWriter(output/"results.xdmf",domain) as writer:
         metadata = write(writer)
-        options = {"snes_linesearch_type":"bt","snes_atol":1e-10,"snes_rtol":1e-10,
-                   "snes_max_it":60,"ksp_type":"preonly","pc_type":"lu","pc_factor_mat_solver_type":"mumps"}
+        options = solvers.NonlinearSolverOptions(rtol=1e-10, atol=1e-10, max_it=60,
+                                                 factor_solver_type="mumps")
         def publish_frame(assembly, fraction):
             write(writer)
         if not resume:
-            shell.solve_load_path(work,bcs,coefficient=moment,amplitude=amplitudes.ramp(0.,peak_moment),
-                incrementation=steps.fixed(10),duration=10.,options=options,accepted=publish_frame)
+            loading = model.step(kind="nonlinear_static", target=shell, name="Bend",
+                amplitude=amplitudes.ramp(0.,1.), incrementation=steps.fixed(10),
+                duration=10., solver_options=options)
+            loading.solve(accepted=publish_frame)
             shell.save(output/"peak.json",path_identity=identity)
         if not stop_at_peak:
-            moment.value = peak_moment
-            shell.solve_load_path(work,bcs,coefficient=moment,amplitude=amplitudes.ramp(peak_moment,0.),
-                incrementation=steps.fixed(4),duration=4.,options=options,accepted=publish_frame)
+            unloading = model.step(kind="nonlinear_static", target=shell, name="Unload",
+                amplitude=amplitudes.ramp(1.,0.), incrementation=steps.fixed(4),
+                duration=4., solver_options=options)
+            unloading.solve(accepted=publish_frame)
     if comm.rank == 0:
         atomic_write_text(output/"section-points.json",json.dumps({"times":times,"fields":metadata},indent=2))
 

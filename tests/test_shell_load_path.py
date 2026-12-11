@@ -58,3 +58,32 @@ def test_permanent_error_restores_load_without_retry():
     with pytest.raises(ValueError,match="invalid material"):
         run()
     assert not history and len(attempts)==1 and factor.value==0.
+
+
+def test_stage_selection_and_failed_lowering_do_not_mutate_registered_steps():
+    from mpi4py import MPI
+    from agentfem import constitutive, loads, mesh, models, operators, studies
+    domain = mesh.mapped_grid(axes=([0.,1.], [0.,1.]), cell_type="triangle",
+        mapping=lambda p: np.vstack((p, 0*p[0])), comm=MPI.COMM_SELF)
+    model = models.create(study=studies.static_solid(dimension=3, assumption="shell"), mesh=domain)
+    model.material(constitutive.FiniteStrainJ2Logarithmic(young=1000., poisson=.3,
+        yield_stress=10., hardening_modulus=100.))
+    shell = operators.plastic_shell(model, thickness=.1, layers=3)
+    edge = mesh.face(domain, axis="x", value=1., name="loaded end")
+    moment = model.load(loads.shell_edge_moment((0.,-1.,0.), on=edge))
+    force = model.traction((1.,0.,0.), on=edge)
+    stage = model.stage("moments only")
+    stage.activate_load(moment)
+    kw = dict(kind="nonlinear_static", target=shell, duration=1., incrementation=steps.fixed(2),
+              amplitude=amplitudes.ramp(0.,1.))
+    only = model.step(**kw, configuration=stage)
+    both = model.step(**kw)
+    assert only.summary()["loads"] == (moment.name,)
+    assert both.summary()["loads"] == (moment.name, force.name)
+    with pytest.raises(ValueError, match="three"):
+        loads.shell_edge_moment(1., on=edge)
+    with pytest.raises(ValueError, match="registered"):
+        model.step(**kw, F=42)
+    with pytest.raises(TypeError, match="fixed Dirichlet"):
+        model.step(**kw, constraints=[object()])
+    assert model.steps == [only,both]

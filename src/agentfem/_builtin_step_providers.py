@@ -39,6 +39,18 @@ from .step_providers import (
 )
 
 
+def _accept_shell_load(model, request):
+    if getattr(getattr(model, "study", None), "assumption", None) != "shell":
+        return False
+    from .operators._plastic_shell import PlasticShellAssembly
+    return isinstance(request.target, PlasticShellAssembly) and _procedure_method(model, request) == "newton"
+
+
+def _lower_shell_load(model, request):
+    from ._step_plastic_shell import ShellLoadStep
+    return model.add_step(ShellLoadStep(model, request))
+
+
 def _accept_elastic_interface(model, request: StepRequest) -> bool:
     from ._nonmatching_force import NonmatchingCohesiveForce
     return (getattr(getattr(model, "study", None), "physics", None) == "solid_mechanics"
@@ -1445,6 +1457,16 @@ def _option_contract(
         inelastic_increment_feedback=inelastic_increment_feedback,
     )
 
+
+register_step_provider(StepProvider(
+    name="plastic_shell_reference_edge_load",
+    analyses=("nonlinear_static",), procedure="standard/newton",
+    accepts=_accept_shell_load, lower=_lower_shell_load, priority=180,
+    description="Finite-rotation plastic shell with prescribed reference-edge loads and one stage amplitude.",
+    option_contract=StepOptionContract(
+        accepted=("K", "F", "constraints", "solver_options", "name", "amplitude", "incrementation", "duration"),
+        required=("amplitude", "incrementation", "duration")),
+))
 
 register_step_provider(StepProvider(
     name="elastic_nonmatching_interface",

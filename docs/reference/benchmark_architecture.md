@@ -116,6 +116,17 @@ post-release position difference was 2.58e-11 mm; the outer flange angle was
 This verifies the migration against an earlier solution, not a new
 calibration or a claim that all contact/section combinations are supported.
 
+The end-bending example declares the edge moment per unit reference length
+and uses ordinary `model.step(kind="nonlinear_static", target=shell, ...)`
+for both loading and unloading. Its one stage amplitude multiplies the active
+reference-edge tractions and generalized moments; the latter act on rotation
+parameters, not translations. The existing engineering stage selects named
+loads. No contact or follower-moment capability is implied by this provider.
+On the unit strip, restarting at peak moment reproduced translation, rotation
+and five layer fields at the starting frame and all four unloading increments
+(relative tolerance 1e-11, absolute 1e-13). Replay:
+`pytest tests/test_strip_forming_project.py tests/test_shell_load_path.py`.
+
 ## Historical module audit (2026-11-06)
 
 All 17 Python modules in `agentfem.benchmarks` were reviewed. The following

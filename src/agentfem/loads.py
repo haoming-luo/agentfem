@@ -141,6 +141,37 @@ class BoundaryLoad:
 
 
 @dataclass(frozen=True)
+class ShellEdgeMoment:
+    """Dead generalized moment per reference edge length, conjugate to shell rotation."""
+
+    value: object
+    location: object
+    name: str
+
+    def form(self, test_function):
+        displacement, rotation = ufl.split(test_function)
+        if displacement.ufl_shape != (3,) or rotation.ufl_shape != (3,):
+            raise ValueError("Shell edge moments require translation and rotation vector fields.")
+        return forms.boundary_flux_virtual_work(self.value, rotation, self.location.measure)
+
+    def summary(self):
+        return {"kind": "shell_edge_moment", "name": self.name, "frame": "global",
+                "distribution": "per_reference_edge_length", "location": self.location.name,
+                "value": describe_value(self.value)}
+
+
+def shell_edge_moment(value, *, on, name="edge_moment"):
+    """Apply a reference-edge couple to the global shell rotation parameters."""
+    from .mesh import BoundaryRegion
+    if not isinstance(on, BoundaryRegion) or on.domain.topology.dim != 2 or on.domain.geometry.dim != 3:
+        raise ValueError("Shell edge moments require a surface mesh embedded in 3D.")
+    vector = _as_constant(value, location=on)
+    if vector.ufl_shape != (3,):
+        raise ValueError("Specify three global moment components per reference edge length.")
+    return ShellEdgeMoment(vector, on, name)
+
+
+@dataclass(frozen=True)
 class PressureLoad:
     """Pressure load pulled back to a reference boundary measure."""
 
