@@ -578,3 +578,17 @@ study. Public API generation, focused Ruff and diff checks also pass. Existing
 before/after reference evidence above is retained; no new full-composite speed
 or scientific accuracy claim is made. Remote macOS acceptance remains required
 before merge.
+
+### Candidate cross-check (2026-12-12)
+
+At `9c2efe6e`, the three-level NAFEMS Test 5H refinement ran rather than
+using only saved values: all 11 tests passed in 367 s. The independent target,
+50-point frequency axis and error limits were unchanged. On a clean checkout,
+the macOS arm64 wheel passed the distribution gate (seven templates and a
+two-rank solve). Installed viscoelastic and damage projects each reproduced
+all 16 frames after restart, all four sparse frames and the final state.
+An independent VTK reader warped each frame without losing stress or history.
+The installed viewer and recovery group passed 253 serial tests; the skipped
+contact redistribution test then passed on two ranks, alongside two thermal
+rollback tests. These are local candidate checks, not a blind agent trial or
+a native Windows result.

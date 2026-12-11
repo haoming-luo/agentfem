@@ -30,7 +30,9 @@ def test_prepare_agent_trial_binds_task_to_exact_candidate(tmp_path):
 
     persisted = json.loads((output / "trial-contract.json").read_text())
     assert persisted == contract
-    assert persisted["schema_version"] == "0.2.0"
+    assert persisted["schema_version"] == "0.3.0"
+    assert "verified_run_manifest" in persisted["required_outputs"]
+    assert "project/result.json" not in persisted["required_outputs"]
     assert persisted["source_commit"] == "a" * 40
     assert len(persisted["wheel_sha256"]) == 64
     assert (output / wheel.name).read_bytes() == b"immutable candidate"

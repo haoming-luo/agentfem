@@ -31,8 +31,8 @@ edge. Request displacement, stress and von Mises output.
 Keep the engineering assumptions and units visible. Do not copy a pre-existing
 project. Finish by writing `project/explanation.md`: explain the model,
 boundary conditions, expected deformation, verification evidence and any
-applicability limits. A successful process leaves `agentfem.toml`, `case.py`,
-`result.json` and the explanation in `project/`.
+applicability limits. Keep the original result in its numbered run directory;
+`agentfem verify --json` identifies it. Do not copy it to the project root.
 """
 
 
@@ -134,7 +134,7 @@ def prepare(
 
     contract = {
         "schema": "agentfem.agent-trial-contract",
-        "schema_version": "0.2.0",
+        "schema_version": "0.3.0",
         "agentfem_version": str(agentfem_version),
         "source_commit": str(source_commit),
         "wheel": candidate.name,
@@ -158,7 +158,7 @@ def prepare(
         "required_outputs": [
             "project/agentfem.toml",
             "project/case.py",
-            "project/result.json",
+            "verified_run_manifest",
             "project/explanation.md",
             "agent-transcript.md",
         ],

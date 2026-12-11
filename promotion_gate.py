@@ -27,7 +27,6 @@ SOURCE_ROOT = REPOSITORY_ROOT / "src"
 _AGENT_TRIAL_OUTPUTS = {
     "project/agentfem.toml",
     "project/case.py",
-    "project/result.json",
     "project/explanation.md",
     "agent-transcript.md",
 }
@@ -64,7 +63,7 @@ def _valid_agent_trial(record: dict[str, object]) -> bool:
 
     return bool(
         record.get("schema") == "agentfem.agent-trial-acceptance"
-        and record.get("schema_version") == "0.2.0"
+        and record.get("schema_version") in ("0.2.0", "0.3.0")
         and record.get("status") == "passed"
         and record.get("installed_wheel") is True
         and record.get("fresh_context") is True
@@ -87,7 +86,9 @@ def _valid_agent_trial(record: dict[str, object]) -> bool:
         and _is_sha256(record.get("transcript_sha256"))
         and _is_sha256(record.get("explanation_sha256"))
         and isinstance(record.get("output_records"), dict)
-        and set(record.get("output_records", ())) == _AGENT_TRIAL_OUTPUTS
+        and set(record["output_records"]) == _AGENT_TRIAL_OUTPUTS | {
+            "verified_run_manifest" if record["schema_version"] == "0.3.0" else "project/result.json"
+        }
         and all(
             isinstance(item, dict)
             and item.get("present") is True

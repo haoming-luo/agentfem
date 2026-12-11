@@ -57,6 +57,17 @@ def _agent_trial(*, version: str, commit: str, agent: str = "fresh-test-agent"):
     }
 
 
+def test_verified_run_manifest_contract_is_versioned_and_cannot_drop_an_output():
+    record = _agent_trial(version="0.5.3.dev0", commit="a" * 40)
+    record["schema_version"] = "0.3.0"
+    assert not promotion_gate._valid_agent_trial(record)
+    outputs = record["output_records"]
+    outputs["verified_run_manifest"] = outputs.pop("project/result.json")
+    assert promotion_gate._valid_agent_trial(record)
+    del outputs["project/case.py"]
+    assert not promotion_gate._valid_agent_trial(record)
+
+
 def test_candidate_identity_is_bound_to_the_current_checkout():
     version, commit = promotion_gate._candidate_identity()
 
