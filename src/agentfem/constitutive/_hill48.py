@@ -4,6 +4,13 @@
 import numpy as np
 
 _SHEAR_I, _SHEAR_J = np.triu_indices(3, 1)
+_FLOW_I = np.array([0,1,0,0,1])
+_FLOW_J = np.array([0,1,1,2,2])
+# Central-difference layout: +/- six local unknowns, then +/- nine F entries.
+_LOCAL_ROWS = np.arange(12)
+_ALL_ROWS = np.r_[_LOCAL_ROWS,np.full(18,12)]
+_PLASTIC_ROWS = np.array([0,1,2,3,4,6,7,8,9,10,12])
+_PLASTIC_MAP = np.array([0,1,2,3,4,10,5,6,7,8,9,10,10])
 
 
 class Hill48:
@@ -106,9 +113,12 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
 
     def residual(x,gradient=F,*,with_stress=False):
         nominal,_,q,n = state(x[:5],gradient,with_stress=with_stress)
-        normal = n[[0,1,0,0,1],[0,1,1,2,2]]
-        r = np.r_[x[:5]-x[5]*normal,(q-strength(p_old+x[5]))/young]
-        return np.r_[r,nominal.ravel()] if with_stress else r
+        r = np.empty(15 if with_stress else 6)
+        r[:5] = x[:5]-x[5]*n[_FLOW_I,_FLOW_J]
+        r[5] = (q-strength(p_old+x[5]))/young
+        if with_stress:
+            r[6:] = nominal.ravel()
+        return r
 
     # Scale the plastic unknowns with the elastic overstress. In unscaled
     # units TRF nudges a zero multiplier off its lower bound by 1e-10
@@ -181,8 +191,7 @@ def _hill_partials(x,F,old,p_old,law,mu,bulk,young,strength,*,with_stress):
     dx = 1e-7*np.maximum(1.,abs(x))
     xx = np.vstack((x+np.diag(dx),x-np.diag(dx),x))
     # The multiplier and the nine F components do not change Fp.
-    unique = [0,1,2,3,4,6,7,8,9,10,12]
-    xx_map = xx[unique]
+    xx_map = xx[_PLASTIC_ROWS]
     D = np.zeros((11,3,3))
     D[:,0,0],D[:,1,1] = xx_map[:,0],xx_map[:,1]
     D[:,2,2] = -xx_map[:,0]-xx_map[:,1]
@@ -191,14 +200,13 @@ def _hill_partials(x,F,old,p_old,law,mu,bulk,young,strength,*,with_stress):
     D[:,1,2] = D[:,2,1] = xx_map[:,4]
     lam,V = np.linalg.eigh(D)
     invfp = np.linalg.inv(((V*np.exp(lam)[:,None,:])@V.swapaxes(1,2))@old)
-    indices = np.r_[np.arange(12),np.full(18,12)] if with_stress else np.arange(12)
-    map_id = np.array([0,1,2,3,4,10,5,6,7,8,9,10,10])
+    indices = _ALL_ROWS if with_stress else _LOCAL_ROWS
     ff = F[None]
     if with_stress:
         df = 1e-7*np.maximum(1.,abs(F.ravel()))
         ff = np.concatenate((np.broadcast_to(F,(12,3,3)),
             (F.ravel()+np.diag(df)).reshape(9,3,3),(F.ravel()-np.diag(df)).reshape(9,3,3)))
-    U,s,Vt = np.linalg.svd(ff@invfp[map_id[indices]])
+    U,s,Vt = np.linalg.svd(ff@invfp[_PLASTIC_MAP[indices]])
     logs = np.log(s)
     stress = 2*mu*(logs-logs.mean(axis=1,keepdims=True))+bulk*logs.sum(axis=1,keepdims=True)
     M = (Vt.swapaxes(1,2)*stress[:,None,:])@Vt

@@ -62,6 +62,32 @@ def test_unit_scaling_does_not_change_reduced_deformation():
     np.testing.assert_allclose(a.first_piola*1e-6, b.first_piola, rtol=1e-8, atol=1e-11)
 
 
+def test_surface_batch_keeps_first_trial_and_iterated_lanes_in_order():
+    from agentfem.constitutive._surface_material import _reduce_batch
+
+    law, flat = request(np.eye(3))
+    bent = replace(flat, deformation_gradient_new=np.diag([1.02, 1.005, 1.]))
+    points = [flat, bent, flat]
+    batch = _reduce_batch(law, points, 1e-11)
+    assert batch[0].iterations == batch[2].iterations == 0 < batch[1].iterations
+    for point, actual in zip(points, batch, strict=True):
+        expected = reduce_surface_material(law, point)
+        for name in ("deformation_gradient", "first_piola", "tangent"):
+            np.testing.assert_allclose(getattr(actual,name),getattr(expected,name),
+                                       rtol=1e-12,atol=1e-11)
+        np.testing.assert_array_equal(actual.material_response.state_new,
+                                      expected.material_response.state_new)
+
+
+def test_surface_batch_never_approves_nonpositive_normal_stiffness():
+    from agentfem.constitutive._surface_material import _initial_equilibria
+
+    law, point = request(np.eye(3))
+    value = law.update(point)
+    bad = replace(value, consistent_tangent=-value.consistent_tangent)
+    assert not _initial_equilibria([point], [bad], 1e-11)
+
+
 def test_failure_preserves_old_request():
     law, point = request(np.diag([1.2, 1.1, .8]))
     old = point.state_old.copy()

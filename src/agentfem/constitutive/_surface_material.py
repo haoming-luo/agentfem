@@ -124,17 +124,56 @@ def _reduce_batch(material, points, tolerance):
     lanes = [_surface_iterations(material,p,tolerance,30) for p in points]
     active = [(i,next(lane)) for i,lane in enumerate(lanes)]
     out = [None]*len(points)
+    first = True
     while active:
         batch = MaterialPointBatchInput(tuple(request for _,request in active))
         values = validated_material_batch_update(material,batch).responses
+        finished = _initial_equilibria(points, values, tolerance) if first else {}
+        first = False
         pending = []
         for (i,_),v in zip(active,values,strict=True):
+            if i in finished:
+                out[i] = finished[i]
+                continue
             try:
                 pending.append((i,lanes[i].send(v)))
             except StopIteration as done:
                 out[i] = done.value
         active = pending
     return out
+
+
+def _initial_equilibria(points, values, tolerance):
+    """Condense unambiguously equilibrated first trials together.
+
+    For 9x9 A, max(abs(A)) <= ||A||_F <= 9 max(abs(A)).
+    Conservative bounds admit only points that pass the scalar tests; near
+    either threshold the primed lane receives its original material response.
+    """
+    f = np.stack([p.deformation_gradient_new for p in points])
+    a = np.stack([v.consistent_tangent for v in values])
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        p = (np.linalg.det(f)[:,None,None]*np.stack([v.cauchy_stress for v in values])
+             @ np.linalg.inv(f).swapaxes(1,2))
+        scale = np.abs(a).max(axis=(1,2))
+        normal = a[:,_NORMAL[:,None],_NORMAL]
+        # Stay away from marginal residuals, singular stiffness and scales
+        # where the scalar norm or tolerance might not be representable.
+        upper = 10*np.maximum(scale, np.abs(p).max(axis=(1,2)))
+        bound = tolerance*scale
+        ok = ((2*np.abs(p[:,:,2]).max(axis=1) < bound) & (bound>0)
+              & np.isfinite(upper) & np.isfinite(tolerance*upper))
+        ids = np.flatnonzero(ok)
+        n = normal[ids]
+        ids = ids[np.linalg.eigvalsh(.5*(n+n.swapaxes(1,2)))[:,0]
+                  > (640*np.finfo(float).eps)*scale[ids]]
+    if not ids.size:
+        return {}
+    selected = a[ids]
+    reduced = (selected[:,_TANGENT[:,None],_TANGENT] - selected[:,_TANGENT[:,None],_NORMAL]
+               @ np.linalg.solve(normal[ids], selected[:,_NORMAL[:,None],_TANGENT]))
+    return {i: SurfaceMaterialResponse(f[i], p[i], tangent, values[i], 0)
+            for i,tangent in zip(ids,reduced,strict=True)}
 
 
 def _surface_iterations(material, point, relative_tolerance, maximum_iterations):

@@ -309,3 +309,34 @@ also matched; the holder remained at 175 N.
   solver improved these three timings and matched the global reactions, but
   failed the existing rotated mixed-point tangent comparison (maximum absolute
   difference about 5.5e−4 among violating entries). It was not retained.
+
+### Deep-stroke check: equilibrated surface points
+
+Repeat the same three-increment protocol at **60→60.375 mm**, baseline
+9a73ecff. The material point law, bounded return, plane-stress tolerance,
+Newton predictor and friction history are unchanged. The section now
+condenses first trials in batches when conservative bounds prove the
+normal traction is small and transverse stiffness is positive. All other
+lanes resume the original scalar iteration with the already evaluated
+response. This is not a frozen tangent or reuse of stress across increments.
+
+| Stroke (mm) | Baseline solve (s) | Candidate solve (s) | Newton / section evaluations |
+|---:|---:|---:|---:|
+| 60.125 (restart) | 20.53 | 19.36 | 8 / 17 |
+| 60.250 | 16.11 | 15.21 | 7 / 10 |
+| 60.375 | 13.16 | 12.57 | 5 / 8 |
+
+Instrumented solve total: 49.81→47.14 s. The inclusive section update
+fell from 49.34 to 46.68 s; its nested material provider took 37.27 vs
+37.77 s. The measured saving is **outside the constitutive return**, not
+an observed improvement to that return. The bounded single-point least
+squares still accounts for around 23 s across the three increments.
+Identical iteration counts at each station; tool forces, moments, work and
+five-layer histories agree elementwise, as do all 84 arrays of the three
+checkpoint pairs. No full-forming or springback recomputation for this check.
+
+A reverse-order check removed `--timings` and used external process wall
+time (including startup, restore and three writes). The candidate ran first
+in 47.92 s, followed by the baseline in 53.08 s (9.7% less in this pair).
+Both used one BLAS/OpenMP thread. No single increment reached ten seconds
+in the instrumented comparison. Neither timing is a full-run speed claim.

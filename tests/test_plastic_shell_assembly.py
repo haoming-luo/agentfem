@@ -40,7 +40,7 @@ def test_cell_relative_shell_gradient_preserves_work_and_rigid_translation():
     snapshots=[]
     for relative, shift in [(False,0.),(True,0.),(True,2**16)]:
         q=fem.Function(W)
-        q.sub(0).interpolate(lambda x: np.array([.011*x[0]+shift,-.005*x[1],.008*x[0]+shift]))
+        q.sub(0).interpolate(lambda x, shift=shift: np.array([.011*x[0]+shift,-.005*x[1],.008*x[0]+shift]))
         q.sub(1).interpolate(lambda x: np.array([0*x[0],.01*x[0],0*x[0]]))
         mat=FiniteStrainJ2Logarithmic(young=2000.,poisson=.3,yield_stress=10.,hardening_modulus=100.)
         shell=FlatPlasticShellAssembly(q,mat,thickness=.12,layers=3,local_gradients=relative)
