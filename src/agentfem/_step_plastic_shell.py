@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Proportional reference-edge loading on a history-bearing shell section."""
+"""Proportional reference loading on a history-bearing shell section."""
 
 import math
 
@@ -18,7 +18,7 @@ class ShellLoadStep:
                 or model.materials[0].region is not None):
             raise ValueError("Shell step requires its assembly's mesh and whole-domain material.")
         if model.eigenstrains or model.boundary_models or model.study.assumption != "shell":
-            raise ValueError("This shell load step accepts reference-edge loads and fixed supports only.")
+            raise ValueError("This shell step supports fixed constraints and prescribed reference loads only.")
         if any(request.option(key) is not None for key in ("K", "F")):
             raise ValueError("Shell load steps assemble registered loads and section stiffness.")
         selected = request.option("constraints")
@@ -45,8 +45,17 @@ class ShellLoadStep:
         translation, _ = ufl.split(test)
         terms = []
         for load in model.loads:
+            if isinstance(load, loads.BodyLoad):
+                if (load.value.ufl_shape != (3,) or load.measure.integral_type() != "cell"
+                        or load.measure.ufl_domain() not in (None, model.domain.ufl_domain())
+                        or any(d != model.domain.ufl_domain() for d in ufl.domain.extract_domains(load.value))):
+                    raise ValueError("Shell distributed loads require three force components per reference mesh area.")
+                if shell._reference_position is not None:
+                    raise NotImplementedError("Shell area loading requires the physical surface measure, not chart area.")
+                terms.append(load.form(translation))
+                continue
             if not isinstance(load, (loads.ShellEdgeMoment, loads.BoundaryLoad)):
-                raise TypeError("Expected an edge moment or reference edge traction with one stage amplitude.")
+                raise TypeError("Expected a shell edge moment, edge traction or distributed reference-area load.")
             if getattr(load.location, "domain", None) is not model.domain:
                 raise ValueError("Shell edge load belongs to a different mesh or has no edge location.")
             if isinstance(load, loads.BoundaryLoad) and (
@@ -54,7 +63,7 @@ class ShellLoadStep:
                 raise ValueError("Shell edge tractions require a boundary measure and three global components.")
             terms.append(load.form(test if isinstance(load, loads.ShellEdgeMoment) else translation))
         if not terms:
-            raise ValueError("Activate a shell edge load; use a decreasing amplitude for unloading.")
+            raise ValueError("Activate a shell load; use a decreasing amplitude for unloading.")
         self.shell = shell
         self.name = request.option("name") or "shell_load"
         self.load_names = tuple(load.name for load in model.loads)
@@ -62,7 +71,7 @@ class ShellLoadStep:
         self.work = self.scale * sum(terms)
 
     def summary(self):
-        return {"name": self.name, "kind": "plastic_shell_reference_edge_load",
+        return {"name": self.name, "kind": "plastic_shell_load",
                 "loads": self.load_names, "duration": self.duration,
                 "amplitude": self.amplitude.summary(), "incrementation": self.incrementation.summary()}
 

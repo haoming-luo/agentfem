@@ -1459,10 +1459,10 @@ def _option_contract(
 
 
 register_step_provider(StepProvider(
-    name="plastic_shell_reference_edge_load",
+    name="plastic_shell_load",
     analyses=("nonlinear_static",), procedure="standard/newton",
     accepts=_accept_shell_load, lower=_lower_shell_load, priority=180,
-    description="Finite-rotation plastic shell with prescribed reference-edge loads and one stage amplitude.",
+    description="Finite-rotation plastic shell with reference edge loads or forces per flat reference area and one stage amplitude.",
     option_contract=StepOptionContract(
         accepted=("K", "F", "constraints", "solver_options", "name", "amplitude", "incrementation", "duration"),
         required=("amplitude", "incrementation", "duration")),

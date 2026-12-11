@@ -8,6 +8,31 @@ import numpy as np
 from mpi4py import MPI
 
 
+def _split_quad(a, b, c, d, diagonal):
+    if diagonal == "00-11":
+        return ((a,b,d), (a,d,c))
+    if diagonal == "10-01":
+        return ((a,b,c), (c,b,d))
+    raise ValueError("Choose the grid diagonal '00-11' or '10-01'.")
+
+
+def triangle_grid_connectivity(shape, *, diagonal="00-11"):
+    """Connect a structured vertex array [i,j] in its NumPy (C) order.
+
+    Vertices need not be evenly spaced or coplanar. Cells are oriented from
+    increasing i toward increasing j. The diagonal joins opposite corners of
+    each quad, e.g. 10-01 joins [i+1,j] and [i,j+1]. Coordinates stay with
+    the project; pass the resulting indices and vertices to mesh.from_arrays.
+    """
+    shape = tuple(shape)
+    if len(shape) != 2 or any(isinstance(v,bool) or not isinstance(v,(int,np.integer)) or v < 2 for v in shape):
+        raise ValueError("Expected two grid vertex counts of at least two.")
+    indices = np.arange(int(shape[0])*int(shape[1]), dtype=np.int64).reshape(shape)
+    corners = (indices[:-1,:-1],indices[1:,:-1],indices[:-1,1:],indices[1:,1:])
+    triangles = _split_quad(*corners, diagonal)
+    return np.stack([np.stack(t,axis=-1) for t in triangles],axis=-2).reshape(-1,3)
+
+
 def _grid_arrays(axes, mapping, cell_type, degree):
     axes = tuple(np.asarray(axis, dtype=float) for axis in axes)
     dimension = len(axes)
@@ -49,7 +74,7 @@ def _grid_arrays(axes, mapping, cell_type, degree):
             cells.append(nodes)
         elif dimension == 2:
             a, b, c, d = nodes
-            cells.extend(((a, b, d), (a, d, c)))
+            cells.extend(_split_quad(a,b,c,d,"00-11"))
         else:
             a, b, c, d, e, f, g, h = nodes
             cells.extend(((a, b, d, h), (a, d, c, h), (a, c, g, h),

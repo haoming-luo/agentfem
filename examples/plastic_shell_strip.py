@@ -9,10 +9,8 @@ import json
 from pathlib import Path
 
 import numpy as np
-import ufl
-from basix.ufl import element
 from agentfem import amplitudes, loads, models, operators, solvers, steps, studies
-from agentfem.mesh import face
+from agentfem.mesh import face, triangle_grid_connectivity
 from mpi4py import MPI
 
 from agentfem.mesh import from_arrays
@@ -29,16 +27,12 @@ def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0.):
     comm = MPI.COMM_WORLD
     n = 3
     vertices = [(i/n, j/n, 0.) for i in range(n+1) for j in range(n+1)]
-    cells = []
-    for i in range(n):
-        for j in range(n):
-            p = i*(n+1)+j
-            cells.extend(((p,p+n+1,p+1),(p+1,p+n+1,p+n+2)))
-    cells, vertices = np.asarray(cells, dtype=np.int64), np.asarray(vertices)
+    cells = triangle_grid_connectivity((n+1,n+1), diagonal="10-01")
+    vertices = np.asarray(vertices)
     if comm.rank:
         cells, vertices = cells[:0], vertices[:0]
     domain = from_arrays(cells=cells, coordinates=vertices, comm=comm,
-        coordinate_element=ufl.Mesh(element("Lagrange","triangle",1,shape=(3,))))
+        cell_type="triangle")
     model = models.create(study=studies.static_solid(dimension=3, assumption="shell"), mesh=domain)
     model.material(FiniteStrainJ2Logarithmic(young=1000., poisson=0., yield_stress=15.,
                                             hardening_modulus=200.) if material is None else material)

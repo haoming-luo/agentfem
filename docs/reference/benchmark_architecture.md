@@ -136,6 +136,16 @@ to the previous project result. The added rotation has shape (350, 3).
 The published result seal verified. A curved reference chart is not silently
 exported as a flat physical surface.
 
+The tool-release stage now uses the same public nonlinear shell Step as
+end bending. It activates the three *last accepted* tractions as reference
+area forces, adds the two retained vertical supports and ramps those forces
+to zero. It does not keep the tools in contact during springback.
+From the frozen 70 mm checkpoint the 702 positions matched the reference CSV
+within 1.13e-11 mm; final free residual 3.32e-9 or less, force imbalance
+below 9e-11 N, moment imbalance below 6.2e-9 N mm. The forming stage itself
+still uses a strip-specific controller; this release-stage check is not a
+claim that the full project migration is complete.
+
 ## Historical module audit (2026-11-06)
 
 All 17 Python modules in `agentfem.benchmarks` were reviewed. The following

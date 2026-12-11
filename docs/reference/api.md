@@ -103,6 +103,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `nodal_selection(**kwargs)` | Select unique physical nodes by source labels or exact coordinates. |
 | function | `split_tetrahedral_seam(*args, **kwargs)` | Split a complete matching Tet4/Tet10 interface without a finite gap. |
 | function | `mapped_grid(*, axes, mapping = None, cell_type = 'hexahedron', geometry_degree = 1, comm = MPI.COMM_WORLD)` | Map a structured parameter grid into a 2D/3D physical domain. |
+| function | `triangle_grid_connectivity(shape, *, diagonal = '00-11')` | Connect a structured vertex array [i,j] in its NumPy (C) order. |
 | function | `reentrant_honeycomb(*, angle = -30.0, ligament = 1.0, vertical = 1.5, thickness = 0.12, repeats = (1, 1), mesh_size = 0.06, comm = MPI.COMM_WORLD, connected_specimen = False)` | Mesh a rectangular cut of a periodic rounded-joint honeycomb. |
 | class | `CellCompatibility` | One meshio-style source cell mapped to an AgentFEM solver topology. |
 | class | `TopologyCapability` | One narrowly scoped, evidence-bearing runtime topology capability. |

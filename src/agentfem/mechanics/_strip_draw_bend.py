@@ -26,8 +26,7 @@ from agentfem.constitutive._hill48 import HillPointMaterial
 
 def strip_mesh(stations,width=5.):
     coords = np.array([(x,y,0.) for x in stations for y in (0.,width)])
-    cells = np.array([tri for i in range(0,len(coords)-2,2)
-                      for tri in ((i,i+2,i+1),(i+1,i+2,i+3))])
+    cells = mesh.triangle_grid_connectivity((len(stations),2), diagonal="10-01")
     return coords,cells
 
 
@@ -410,9 +409,7 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
         hold = fem.dirichletbc(at_release,anchors)
         # Remove contact; ramp the *frozen last traction* down to zero.
         # The removed tools no longer follow the blank or evolve friction.
-        factor = fem.Constant(domain,1.)
-        removal = sum(factor*ufl.dot(ufl.replace(f,{q:at_release}),ufl.split(v)[0])*dx for f in forces)
-        from agentfem import amplitudes, steps
+        from agentfem import amplitudes, constraints, loads, solvers, steps
         amplitude = amplitudes.ramp(1.,0.) if model is None else model.release.traction_factor
         policy = (steps.automatic(initial=.1, maximum=.1, minimum=.1/128,
             cutback_factor=.5, growth_factor=1.4, fast_iterations=6,
@@ -424,8 +421,16 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
             if accepted_frame is not None:
                 accepted_frame(assembly,assembly.state)
             print("accepted release fraction",fraction,flush=True)
-        shell.solve_load_path(removal,[bc,hold],coefficient=factor,amplitude=amplitude,
-            incrementation=policy,duration=1.,options=opts,accepted=publish)
+        release = structure.stage("Release tools")
+        release.activate_constraint(constraints.DirichletConstraint(hold,name="retain vertical anchors"))
+        for name,force in zip(("die","punch","holder"),forces,strict=True):
+            release.activate_load(loads.body_load(ufl.replace(force,{q:at_release}),dx,
+                domain=domain,name=f"last {name} traction"))
+        unloading = structure.step(kind="nonlinear_static",target=shell,name="Springback",
+            configuration=release,amplitude=amplitude,incrementation=policy,duration=1.,
+            solver_options=solvers.NonlinearSolverOptions(atol=opts["snes_atol"],
+                rtol=opts["snes_rtol"],max_it=opts["snes_max_it"],factor_solver_type="mumps"))
+        unloading.solve(accepted=publish)
         np.testing.assert_allclose(q.x.array[anchors],at_release.x.array[anchors],atol=1e-10,rtol=0)
         # No tools remain. Reassemble the shell residual, rather than
         # counting the zero removal factor as evidence of equilibrium.

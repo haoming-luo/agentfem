@@ -48,25 +48,22 @@ def test_draw_bend_project_publishes_viewable_layer_frames(tmp_path, monkeypatch
     """Exercise the result boundary without repeating a full forming solve."""
     import json
     import xml.etree.ElementTree as ET
-    from types import SimpleNamespace
     from mpi4py import MPI
-    from dolfinx import fem, mesh
-    from agentfem import project
+    from agentfem import constitutive, mesh, models, operators, project, studies
     from agentfem.benchmarks import numisheet93
 
-    domain = mesh.create_unit_square(MPI.COMM_SELF,1,1)
-    u = fem.Function(fem.functionspace(domain,("Lagrange",1,(3,))))
-    def reduced(name, *, point):
-        field = fem.Function(fem.functionspace(domain,("DG",0)),name=f"{name}_SP{point}")
-        field.x.array[:] = point
-        return field, {}
-    shell = SimpleNamespace(accepted_time=0.,section=SimpleNamespace(accepted_section_field=reduced))
-    state = SimpleNamespace(function_space=u.function_space,sub=lambda _:u)
+    domain = mesh.mapped_grid(axes=([0.,1.],[0.,1.]), mapping=lambda p:np.vstack((p,0*p[0])),
+                              cell_type="triangle",comm=MPI.COMM_SELF)
+    model = models.create(study=studies.static_solid(dimension=3, assumption="shell"), mesh=domain)
+    model.material(constitutive.FiniteStrainJ2Logarithmic(young=1000.,poisson=.3,
+                                                         yield_stress=10.,hardening_modulus=100.))
+    shell = operators.plastic_shell(model,thickness=.78,layers=5)
     def solve(table,out,*,accepted_frame,**options):
         out.mkdir()
-        accepted_frame(shell,state)
-        shell.accepted_time = 1.
-        accepted_frame(shell,state)
+        accepted_frame(shell,shell.state)
+        shell.refresh(time=1.,dt=1.)
+        shell._accept_current(1.)
+        accepted_frame(shell,shell.state)
         return out
     monkeypatch.setattr(numisheet93,"run_draw_bend",solve)
     ctx = project.current_run(project_root=tmp_path)
@@ -78,6 +75,7 @@ def test_draw_bend_project_publishes_viewable_layer_frames(tmp_path, monkeypatch
     for grid in ET.parse(ctx.artifact("results.xdmf")).findall(".//Grid[@GridType='Uniform']"):
         attrs = {a.get("Name"):a.get("Center") for a in grid.findall("Attribute")}
         assert attrs["U"] == "Node"
+        assert attrs["UR_CELL"] == "Cell"
         assert all(attrs[f"equivalent_plastic_strain_SP{i}"] == "Cell" for i in range(1,6))
 
 

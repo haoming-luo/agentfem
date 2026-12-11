@@ -18,7 +18,7 @@ from mpi4py import MPI
 
 from agentfem import dependencies
 
-from .mapped import mapped_grid
+from .mapped import mapped_grid, triangle_grid_connectivity
 from .honeycomb import reentrant_honeycomb
 from . import formats
 from . import quality

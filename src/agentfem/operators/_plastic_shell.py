@@ -384,7 +384,7 @@ class PlasticShellAssembly:
         size = incrementation.initial if adaptive else None
         fraction = 0.
         committed_count = cuts = 0
-        previous_delta = None
+        previous_increment = None
         while fraction < 1.:
             if adaptive and committed_count >= incrementation.max_increments:
                 raise RuntimeError("Shell load path exhausted the accepted increment budget.")
@@ -399,8 +399,9 @@ class PlasticShellAssembly:
             coefficient.value = value
             time = start+duration*end
             try:
-                if previous_delta is not None:
-                    self.state.x.array[:] = old + previous_delta*((end-fraction)/previous_size)
+                if previous_increment is not None:
+                    delta, previous_size = previous_increment
+                    self.state.x.array[:] = old + delta*((end-fraction)/previous_size)
                     self.state.x.scatter_forward()
                 iterations = self.solve_increment(external_work,bcs,time=time,
                                                   dt=time-self.accepted_time,options=options)
@@ -418,8 +419,8 @@ class PlasticShellAssembly:
                     raise
                 continue
             if adaptive:
-                previous_delta,previous_size = self.state.x.array-old,end-fraction
-                size = incrementation.after_convergence(previous_size,iterations)
+                previous_increment = self.state.x.array-old,end-fraction
+                size = incrementation.after_convergence(end-fraction,iterations)
             fraction = end
             committed_count += 1
             cuts = 0

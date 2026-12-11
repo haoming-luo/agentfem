@@ -38,6 +38,6 @@ agentfem verify
 agentfem-view outputs
 ```
 
-在查看器中选择运行和 `results.xdmf`。可看节点位移（mm）和五个厚度层各自的等效塑性应变（单元平均）。动画的横坐标为加载路径，不是秒。完整卸载后还可在 `forming/` 找到两边缘的轮廓 CSV；实验测角比较独立于求解。短跑只发布已完成的成形状态，不给出回弹角。
+在查看器中选择运行和 `results.xdmf`。可看节点位移 `U`（mm）、单元中心转角 `UR_CELL`（rad），以及五个厚度层各自的等效塑性应变（单元平均）。层号从负法向侧到正法向侧；各 Gauss 点离中面的距离见 `result.json` 的 `processing.reference_offset`。动画横坐标是加载路径，不是秒。完整卸载后还可在 `forming/` 找到两边缘的轮廓 CSV；短跑只发布已完成的成形状态，不给出回弹角。
 
 [Abaqus 公开案例](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm) · [原基准的测角方法和独立对照](https://github.com/haoming-luo/agentfem/blob/a90148d3/evidence/contact/numisheet93-signed-release.md)

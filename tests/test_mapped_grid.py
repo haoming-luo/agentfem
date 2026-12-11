@@ -5,6 +5,19 @@ from mpi4py import MPI
 from agentfem import mesh, results
 
 
+@pytest.mark.parametrize("diagonal,first", [
+    ("00-11", [[0,3,4], [0,4,1]]), ("10-01", [[0,3,1], [1,3,4]])])
+def test_triangle_grid_connectivity_preserves_orientation_and_vertex_numbers(diagonal, first):
+    xy = np.array([(x,y) for x in [0.,.1,1.,3.] for y in [0.,1.,5.]])
+    cells = mesh.triangle_grid_connectivity((4,3), diagonal=diagonal)
+    np.testing.assert_array_equal(cells[:2],first)
+    tri = xy[cells]
+    a,b = tri[:,1]-tri[:,0], tri[:,2]-tri[:,0]
+    signed_area = (a[:,0]*b[:,1]-a[:,1]*b[:,0])/2
+    assert (signed_area>0).all() and signed_area.sum() == pytest.approx(15.)
+    np.testing.assert_array_equal(np.unique(cells),np.arange(12))
+
+
 @pytest.mark.parametrize("dimension,cell_type,degree", [(2,"triangle",1), (2,"quadrilateral",1),
     (2,"quadrilateral",2), (3,"tetrahedron",1), (3,"hexahedron",1), (3,"hexahedron",2)])
 def test_mapped_grid_recovers_affine_volume_and_centroid(dimension, cell_type, degree):

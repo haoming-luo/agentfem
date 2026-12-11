@@ -87,3 +87,16 @@ def test_stage_selection_and_failed_lowering_do_not_mutate_registered_steps():
     with pytest.raises(TypeError, match="fixed Dirichlet"):
         model.step(**kw, constraints=[object()])
     assert model.steps == [only,both]
+
+    # A reference-area load does work on translation only. Supply the
+    # independent constant virtual field rather than solving for a displacement.
+    import ufl
+    from dolfinx import fem
+    area_load = model.stage("area load")
+    area_load.activate_load(loads.body_force((0.,0.,7.),domain=domain))
+    distributed = model.step(configuration=area_load,**kw)
+    virtual = fem.Function(shell.state.function_space)
+    virtual.sub(0).interpolate(lambda x:np.vstack((0*x[0],0*x[0],2.+0*x[0])))
+    virtual.sub(1).interpolate(lambda x:np.full((3,x.shape[1]),5.))
+    distributed.scale.value = .5
+    assert fem.assemble_scalar(fem.form(ufl.action(distributed.work,virtual))) == pytest.approx(7.)
