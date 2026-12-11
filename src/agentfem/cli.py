@@ -325,6 +325,9 @@ def _rank_error(exc: BaseException | None, *, rank: int) -> dict[str, object] | 
     }
     if isinstance(exc, SystemExit):
         record["exit_code"] = exc.code if isinstance(exc.code, int) else 1
+    if isinstance(exc, KeyboardInterrupt):
+        record.update(code="AFM-RUN-INTERRUPTED", message="Run interrupted before completion.")
+        return record
     from .step_providers import StepCapabilityError, StepOptionError
 
     if isinstance(exc, StepCapabilityError):

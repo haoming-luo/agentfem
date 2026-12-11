@@ -636,3 +636,11 @@ The unit audit also found a missing label on the primary displacement of
 user-material solids. Small- and finite-strain output now uses the model's
 declared length unit; with no declaration the unit remains unknown. This
 only labels new results; no displacement, old record or restart is converted.
+
+A separate handoff test sent Ctrl-C to the test CLI immediately after the
+accepted 70 mm checkpoint was published. The two-frame partial XDMF remained
+readable and no final result was claimed. After moving the interrupted project,
+the installed CLI resumed from that checkpoint and completed the 71-frame
+unload. All 702 final contour points were identical to the uninterrupted tail.
+Diagnosis distinguishes this user stop from a material or convergence error;
+it does not promise a restart if the project never saved a checkpoint.

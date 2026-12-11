@@ -167,3 +167,14 @@ def test_project_run_persists_unsupported_capability(tmp_path, capsys):
     diagnosis = feedback.diagnose(execution_path)
     assert "rejection reasons" in diagnosis["suggestions"][0]
     assert not any("agentfem check" in item for item in diagnosis["suggestions"])
+
+
+def test_user_interrupt_is_identified_without_a_solver_error():
+    from agentfem.feedback import _support_suggestions
+
+    record = _rank_error(KeyboardInterrupt(), rank=0)
+    assert record["code"] == "AFM-RUN-INTERRUPTED"
+    assert record["message"] and record["stage"] == "case_execution"
+    for error in (record, {"type": "builtins.KeyboardInterrupt"}):
+        suggestions = _support_suggestions(error)
+        assert len(suggestions) == 1 and "if one exists" in suggestions[0]

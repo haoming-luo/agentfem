@@ -537,6 +537,7 @@ def _safe_error_kind(value: object) -> str:
         "ImportError",
         "IndexError",
         "KeyError",
+        "KeyboardInterrupt",
         "MemoryError",
         "ModuleNotFoundError",
         "OSError",
@@ -1015,6 +1016,11 @@ def _support_suggestions(error: Mapping[str, object] | None) -> tuple[str, ...]:
     code = str(error.get("code") or "")
     stage = str(error.get("stage") or "")
     kind = _safe_error_kind(error.get("type"))
+    if kind == "KeyboardInterrupt" or code == "AFM-RUN-INTERRUPTED":
+        return (
+            "You can view any saved frames. To continue, use the project's restart "
+            "option with an accepted checkpoint if one exists.",
+        )
     suggestions = []
     if code.startswith("AFM-STEP-OPTION") or stage == "step_options":
         suggestions.append(
