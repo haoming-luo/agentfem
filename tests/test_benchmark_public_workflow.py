@@ -7,6 +7,33 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1] / "src/agentfem/benchmarks"
 
 
+def test_catalog_discovery_without_a_solver_install(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    subprocess.run([sys.executable, "-S", "-c", """
+from agentfem import benchmarks
+import sys
+records = benchmarks.list_benchmarks()
+assert records and benchmarks.benchmark(records[0].identifier) == records[0]
+assert 'nafems_le10_3d_benchmark' in dir(benchmarks)
+assert not {'numpy', 'dolfinx', 'petsc4py', 'mpi4py'}.intersection(sys.modules)
+"""], cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(ROOT.parents[1])},
+                   check=True, timeout=20)
+
+
+def test_benchmark_exports_resolve_to_their_original_objects():
+    from agentfem import benchmarks
+    from importlib import import_module
+
+    for name in benchmarks.__all__:
+        value = getattr(benchmarks, name)
+        assert getattr(import_module(value.__module__), name) is value
+    assert "power_law_creep_cylinder_stress" not in benchmarks.__all__
+    assert benchmarks.power_law_creep_cylinder_stress is benchmarks.inelastic.power_law_creep_cylinder_stress
+
+
 def test_reusable_physics_does_not_import_benchmark_recipes_or_answers():
     # The CLI can discover benchmarks. A constitutive law, contact operator or
     # solver must still work when that catalog and its reference data are absent.
