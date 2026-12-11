@@ -260,6 +260,22 @@ translations, 2.9e-13 for stored shear and 5.8e-10 for section resultants.
 The analytical moving-plane test covers nonzero tangential work in sticking
 and sliding independently of this mainly elastic early station.
 
+**Deep station and unloading:** the same installed case resumed at 69.875 mm,
+advanced one increment under 175 N, released the tools and exported 72 frames.
+Use `python -m tools.replay_frozen_draw_station --help` for the verification-only
+adapter. It authenticates the original deck and public project, compares full
+material/DOF identities except the equivalent degree-one triangle node variant,
+checks every physical DOF key and validates the mapping of old local shear rows
+against the independently run short station. The originals are read-only;
+the adapter writes the input hashes beside its new checkpoint.
+`tools.compare_draw_bend_stations.compare_released_project` checks the
+independently computed outputs. At 70 mm: max force difference 8.63e-11 N,
+moment 2.87e-9 N mm, tool work 3.64e-12 N mm, all five PEEQ/Fp layers
+within 4.02e-13. After unloading, both edges (702 material positions)
+agreed within 3.69e-11 mm; the ordered flange angle is −16.585345°,
+0.514655° from the existing −17.1° comparison. No new full-stroke solve
+or change to the reference angle, measurement window or numerical tolerances.
+
 ### Cylinder teaching projects: model inputs drive the solve
 
 Both cylinder projects now declare their mesh, material, constraints and

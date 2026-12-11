@@ -28,8 +28,9 @@ of truth for what a person edits, what an agent inspects and what executes.
 Current implementation (not release authorization): the repository inventory
 and branch delta are recorded. The draw-bend project now declares the model
 and its four phases directly; early installed restart, five shell layers and
-tool-work comparisons have passed. Complete the migrated project's deep
-station/unloading comparison before closing gate 2. Both cylinder projects
+tool-work comparisons have passed. From the frozen 69.875 mm state the
+installed public project reproduced the last increment and full unloading;
+all 702 edge positions agreed within 3.7e-11 mm. Both cylinder projects
 now show their ordinary Steps and pass their frozen analytical limits; the
 user-edit checks change actual field/energy histories. See the
 [measured results](reference/benchmark_architecture.md#cylinder-teaching-projects-model-inputs-drive-the-solve).
