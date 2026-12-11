@@ -8,12 +8,13 @@ from runpy import run_path
 import numpy as np
 import pytest
 
+LEGACY_CASE = Path(__file__).with_name("_legacy_strip_model.py")
 PROJECT = Path(__file__).resolve().parents[1] / "examples/numisheet93_draw_bend"
 
 
 def test_model_identity_follows_physics_not_install_path(tmp_path):
-    model = run_path(str(PROJECT / "case.py"))["build_model"](PROJECT)
-    build = run_path(str(PROJECT / 'case.py'))['build_model']
+    model = run_path(str(LEGACY_CASE))["build_model"](PROJECT)
+    build = run_path(str(LEGACY_CASE))['build_model']
     table = tmp_path / 'steel.csv'
     table.write_bytes((PROJECT / 'steel.csv').read_bytes())
     other = build(tmp_path)
@@ -30,7 +31,7 @@ def test_model_identity_follows_physics_not_install_path(tmp_path):
 
 
 def test_declared_tools_have_zero_preload_at_flat_blank():
-    model = run_path(str(PROJECT / "case.py"))["build_model"](PROJECT)
+    model = run_path(str(LEGACY_CASE))["build_model"](PROJECT)
     for tool in (model.die, model.holder):
         assert tool.project((55.,0.)).signed_gaps[0] == pytest.approx(model.normal_contact.clearance)
     with pytest.raises(ValueError, match="divide"):
@@ -39,7 +40,7 @@ def test_declared_tools_have_zero_preload_at_flat_blank():
 
 def test_draw_path_uses_project_loads_at_requested_stations():
     from agentfem import amplitudes, steps
-    model = run_path(str(PROJECT / "case.py"))["build_model"](PROJECT)
+    model = run_path(str(LEGACY_CASE))["build_model"](PROJECT)
     draw = replace(model.draw, travel=amplitudes.ramp(0.,10.),
                    holder_force=amplitudes.ramp(175.,150.), incrementation=steps.at(.25,.75,1.))
     stroke, force = draw.stations()
@@ -69,7 +70,7 @@ def test_same_hill_material_can_bend_without_tools_on_either_end(tmp_path):
     if MPI.COMM_WORLD.size != 1:
         pytest.skip("Project file workflow uses one output directory per serial case.")
     run = run_path(str(PROJECT.parent / "plastic_shell_strip.py"))["run"]
-    material = run_path(str(PROJECT / "case.py"))["build_model"](PROJECT).material
+    material = run_path(str(PROJECT / "case.py"))["steel"](PROJECT/"steel.csv")
     peaks = []
     for end in (0., 1.):
         folder = tmp_path / str(end)

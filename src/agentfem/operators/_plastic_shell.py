@@ -45,6 +45,7 @@ class PlasticShellAssembly:
         self.state = state
         self._accepted_state = state.copy()
         self.accepted_time = 0.
+        self._revision = 0
         self._tool_travels = {}  # accepted translational coordinates, keyed by boundary name
         from ._shell_contact_state import ShellContactHistory
         self._contact_history = ShellContactHistory(domain)
@@ -195,6 +196,7 @@ class PlasticShellAssembly:
             self._local_translation.accepted_tail.x.array[:]=self._local_translation.tail.x.array
         self._accepted_state.x.array[:] = self.state.x.array
         self.accepted_time = float(time)
+        self._revision += 1
 
     def inherit_retained_state(self, parent, cell_map):
         """Initialize an unused child from a parent's last accepted increment."""
@@ -222,6 +224,7 @@ class PlasticShellAssembly:
             self._local_translation.tail.x.array[:]=parent._local_translation.accepted_tail.x.array[ids]
             self._local_translation.accepted_tail.x.array[:]=self._local_translation.tail.x.array
         self.accepted_time = parent.accepted_time
+        self._revision += 1
 
     def write_accepted_fields(self, write_fields, *, section_fields=None):
         """Write committed U, cell-centre rotation and requested thickness fields.
@@ -494,6 +497,7 @@ class PlasticShellAssembly:
         old_tail=None if local is None else local.accepted_tail.x.array.copy()
         layers = self.section.snapshot()
         t0 = self.accepted_time
+        revision = self._revision
         last = None
         slope = None
         guess = self.state.x.array.copy() if local_search and not np.array_equal(
@@ -505,6 +509,7 @@ class PlasticShellAssembly:
             self.state.x.scatter_forward()
             self.section.restore(layers)
             self.accepted_time = t0
+            self._revision = revision
             travel.value = start
         class ForceReached(Exception):
             """The current equilibrated trial already satisfies the force contract."""
@@ -614,6 +619,8 @@ class PlasticShellAssembly:
                         or not isinstance(item.get("travel"),(int,float)) or not np.isfinite(item["travel"])
                         or ("position" in item and (np.shape(item["position"])!=(2,)
                             or not np.isfinite(item["position"]).all()))
+                        or ("work" in item and (not np.isfinite(item["work"]) or
+                            np.shape(item.get("planar_force"))!=(2,) or not np.isfinite(item["planar_force"]).all()))
                         for key,item in travels.items()):
                     raise ValueError("Invalid shell tool travel checkpoint.")
             except Exception as exc:
@@ -642,6 +649,7 @@ class PlasticShellAssembly:
             if local is not None:
                 local.accepted_tail.x.array[:]=local.tail.x.array
             self.accepted_time = float(record["time"])
+            self._revision += 1
             self._tool_travels = record.get("tool_travels",{})
         except Exception:
             self.state.x.array[:] = old

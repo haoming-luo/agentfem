@@ -358,11 +358,8 @@ class PrescribedContactWorkState:
     def _integrated_work(stations) -> float:
         value = 0.0
         for previous, current in zip(stations[:-1], stations[1:]):
-            average_force = 0.5 * (
-                previous.generalized_force + current.generalized_force
-            )
-            increment = current.generalized_coordinate - previous.generalized_coordinate
-            value += float(np.dot(average_force, increment))
+            value += _translation_work(previous.generalized_force,current.generalized_force,
+                previous.generalized_coordinate,current.generalized_coordinate)
         return value
 
     @property
@@ -600,6 +597,11 @@ def _numeric_stations(columns):
         }
         for i in range(count)
     )
+
+
+def _translation_work(force0,force1,coordinate0,coordinate1):
+    """Trapezoidal generalized work between two accepted coordinate stations."""
+    return float(np.dot(.5*(np.asarray(force0)+force1),np.asarray(coordinate1)-coordinate0))
 
 
 def prescribed_contact_work_state(*, identity: str) -> PrescribedContactWorkState:

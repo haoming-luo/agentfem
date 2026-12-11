@@ -76,7 +76,9 @@ class ShellFaceEquilibrium:
         self._friction = {}
         self._previous = None
         self._face_tractions = {}
-        self._last_accepted_time = None
+        self._revision = None
+        self._identities = {}
+        self._work_probes = {}
         self._prescribed_axes = {}
         for boundary in boundaries:
             if boundary.name in self.contacts:
@@ -84,6 +86,10 @@ class ShellFaceEquilibrium:
             if shell._reference_position is not None:
                 raise NotImplementedError("Shell profile contact requires a flat reference surface measure.")
             schedule = boundary.body.motion_schedule
+            self._identities[boundary.name] = json.dumps((
+                boundary.axes,boundary.signed_offset,boundary.body.surface.summary(),
+                boundary.law.summary() if callable(getattr(boundary.law,"summary",None)) else None,
+                boundary.friction.summary() if boundary.friction else None),sort_keys=True)
             motion = (0.,0.)
             if schedule is not None:
                 factor = fem.Constant(domain,float(schedule.factor_at(shell.accepted_time)))
@@ -120,8 +126,7 @@ class ShellFaceEquilibrium:
                 old_motion = fem.Constant(domain,np.zeros(2))
                 delta = [0.,0.,0.]
                 delta[i],delta[j] = motion[0]-old_motion[0],motion[1]-old_motion[1]
-                key = json.dumps((boundary.axes,boundary.signed_offset,boundary.body.surface.summary(),
-                                  boundary.law.summary(),boundary.friction.summary()),sort_keys=True)
+                key = self._identities[boundary.name]
                 history = shell._contact_history.bind(boundary.name,key)
                 traction,_,eval_shear = history.bind(boundary.friction,frame,pressure,
                     face-old_face-ufl.as_vector(delta))
@@ -130,6 +135,10 @@ class ShellFaceEquilibrium:
             if boundary.friction is not None:
                 accepted_traction -= history.state.committed["shear"].function*frame.tangent
             self._face_tractions[boundary.name] = (face,accepted_traction,boundary.signed_offset,measure)
+            if boundary.track_work:
+                source = factor if schedule is not None else travel if control is not None else None
+                probe = _ToolWorkProbe(shell,boundary,measure,traction,accepted_traction,source)
+                self._work_probes[boundary.name] = probe
             contributions.append(ufl.dot(traction,variation)*measure)
             self.contacts[boundary.name] = (frame,pressure,measure)
             if control is not None:
@@ -140,6 +149,27 @@ class ShellFaceEquilibrium:
                                                     control.direction,boundary.signed_offset))
                 self._force_tool = (control,travel,axis_force*measure,boundary.name,key)
         self.work = sum(contributions)
+        self._bind_checkpoint_pose()
+
+    def _bind_checkpoint_pose(self):
+        """Opening the same contact step at a checkpoint needs no dummy increment."""
+        saved = self.shell._tool_travels
+        if not saved or set(saved)!=set(self.contacts) or any(
+                saved[n].get("identity")!=key for n,key in self._identities.items()):
+            return
+        for name,(_,axis,length,schedule) in self._prescribed_axes.items():
+            position = np.asarray(axis)*(length*schedule.factor_at(self.shell.accepted_time))
+            if not np.allclose(saved[name]["position"],position,atol=1.e-12,rtol=1.e-12):
+                return
+        controlled = self._force_tool[3] if self._force_tool else None
+        if any(np.any(saved[n]["position"]) for n in saved.keys()-self._prescribed_axes.keys()-{controlled}):
+            return
+        if self._force_tool is not None:
+            _,travel,_,name,key = self._force_tool
+            if saved[name]["frame"]!=key:
+                return
+            travel.value = saved[name]["travel"]
+        self._revision = self.shell._revision
 
     @staticmethod
     def _axis_key(boundary,axis):
@@ -154,7 +184,7 @@ class ShellFaceEquilibrium:
         return None if self._force_tool is None else float(self._force_tool[1].value)
 
     def _accepted_face(self,name):
-        if self._last_accepted_time!=self.shell.accepted_time:
+        if self._revision!=self.shell._revision:
             raise ValueError("Read face loads from the step that accepted the current state.")
         return self._face_tractions[name]
 
@@ -187,9 +217,13 @@ class ShellFaceEquilibrium:
         control, travel, reaction, name, key = self._force_tool
         old = self.shell._tool_travels.get(name)
         if old is not None:
-            if old["frame"] not in (key,self._legacy_axis_key):
+            if (old.get("identity",self._identities[name])!=self._identities[name] or
+                    old["frame"] not in (key,self._legacy_axis_key,"fixed")):
                 raise ValueError("Cannot reuse tool travel on a different profile or travel axis.")
-            travel.value = old["travel"]
+            if control.travel_bounds[0]<=old["travel"]<=control.travel_bounds[1]:
+                travel.value = old["travel"]
+            else:
+                travel.value = float(control.initial_travel)
         iterations,_ = self.shell.solve_coupled_tool_increment(work,bcs,travel=travel,
             reaction=reaction,target=control.target(time),bracket=control.travel_bounds,
             force_atol=control.force_atol,time=time,dt=dt,options=options)
@@ -215,7 +249,15 @@ class ShellFaceEquilibrium:
                     old_motion.value = np.asarray(schedule.motion.translation)*schedule.factor_at(shell.accepted_time)
                 elif control is not None:
                     old_motion.value = np.asarray(control.direction)*shell._tool_travels.get(name,{}).get("travel",0.)
-            shell._stage_face_history = self._prepare_shear
+        previous = {n:p.previous(shell._tool_travels.get(n),shell.accepted_time)
+                    for n,p in self._work_probes.items()}
+        updates = {}
+        if self._friction or self._work_probes:
+            def prepare():
+                self._prepare_shear()
+                for n,p in self._work_probes.items():
+                    updates[n] = p.advance(previous[n])
+            shell._stage_face_history = prepare
         try:
             iterations = solve(work,bcs,time=time,dt=dt,options=options)
         finally:
@@ -228,6 +270,66 @@ class ShellFaceEquilibrium:
         if self._force_tool is not None:
             control,travel,_,name,_ = self._force_tool
             shell._tool_travels[name]["position"] = [d*float(travel.value) for d in control.direction]
+        moving = self._prescribed_axes.keys() | ({self._force_tool[3]} if self._force_tool else set())
+        for name in self.contacts.keys()-moving:
+            shell._tool_travels[name] = dict(frame="fixed",position=[0.,0.],travel=0.)
+        for name in shell._tool_travels.keys()-self.contacts.keys():
+            del shell._tool_travels[name]
+        for name,key in self._identities.items():
+            shell._tool_travels[name]["identity"] = key
+        for name,data in updates.items():
+            shell._tool_travels[name].update(data)
         shell._contact_history.release_except(self._friction)
-        self._last_accepted_time = time
+        self._revision = shell._revision
         return iterations
+
+    def contact_work(self,name):
+        self._accepted_face(name)
+        if name not in self._work_probes:
+            raise ValueError("Select track_work on the contact before solving.")
+        record = self.shell._tool_travels[name]
+        if "work" not in record:
+            raise ValueError("This checkpoint has no recorded work for this tool.")
+        return record["work"]
+
+
+class _ToolWorkProbe:
+    """Only two force components and one scalar total per tracked translating profile."""
+    def __init__(self,shell,boundary,measure,traction,accepted,source):
+        self.domain = shell.section.domain
+        self.schedule = boundary.body.motion_schedule
+        self.source = source
+        self.axis = np.asarray(self.schedule.motion.translation if self.schedule else
+            boundary.force_control.direction if boundary.force_control else (0.,0.))
+        self.start = fem.Constant(self.domain,0.)
+        replacement = {shell.state:shell._accepted_state}
+        if source is not None:
+            replacement[source] = self.start
+        initial_force = ufl.replace(accepted,replacement)
+        self.forms = tuple(fem.form(traction[i]*measure) for i in boundary.axes)
+        self.initial_forms = tuple(fem.form(initial_force[i]*measure) for i in boundary.axes)
+
+    def _force(self,forms):
+        from mpi4py import MPI
+        local = np.array([fem.assemble_scalar(form) for form in forms],dtype=float)
+        self.domain.comm.Allreduce(MPI.IN_PLACE,local,op=MPI.SUM)
+        return local
+
+    def previous(self,record,time):
+        if record and "work" in record:
+            return record["work"],record["planar_force"],record["position"]
+        coordinate = self.schedule.factor_at(time) if self.schedule else 0.
+        if record and self.source is not None and self.schedule is None:
+            coordinate=record["travel"]
+        self.start.value = float(coordinate)
+        return 0.,self._force(self.initial_forms),self.axis*coordinate
+
+    def advance(self,previous):
+        from ..boundary_models.contact_work import _translation_work
+        total,old_force,old_position = previous
+        force = self._force(self.forms)
+        position = self.axis*(float(self.source.value) if self.source is not None else 0.)
+        total += _translation_work(old_force,force,old_position,position)
+        if not np.isfinite(total) or not np.isfinite(force).all():
+            raise ValueError("Nonfinite tool work; increment rejected.")
+        return {"work":total,"planar_force":force.tolist()}

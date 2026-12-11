@@ -62,6 +62,7 @@ class ShellProfileContact:
     name: str
     force_control: ForceControlledTranslation | None = None
     friction: PenaltyCoulombFrictionLaw | None = None
+    track_work: bool = False
 
     def __post_init__(self):
         if not isinstance(self.body,RigidBody) or self.body.dimension != 2:
@@ -77,6 +78,8 @@ class ShellProfileContact:
             raise ValueError("Choose two different coordinate axes in 3D.")
         object.__setattr__(self,"axes",axes)
         schedule = self.body.motion_schedule
+        if type(self.track_work) is not bool:
+            raise TypeError("track_work must be a boolean.")
         if self.friction is not None and not isinstance(self.friction,PenaltyCoulombFrictionLaw):
             raise TypeError("Expected a penalty Coulomb friction law.")
         if self.force_control is not None and not isinstance(self.force_control,ForceControlledTranslation):
@@ -95,6 +98,7 @@ class ShellProfileContact:
                     signed_offset=self.signed_offset,body=self.body.summary(),
                     force_control=self.force_control.summary() if self.force_control else None,
                     friction=self.friction.summary() if self.friction else None,
+                    track_work=self.track_work,
                     normal_law=describe() if callable(describe) else {"type":type(self.law).__name__})
 
 

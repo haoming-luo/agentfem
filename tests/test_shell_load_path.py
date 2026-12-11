@@ -135,7 +135,7 @@ def test_moving_plane_friction_sticks_slides_and_restarts(tmp_path,monkeypatch):
     slide = bm.PrescribedRigidMotionSchedule(bm.prescribed_rigid_motion(translation=(.08,0.)),0.,2.)
     model.add_boundary_model(bm.ShellProfileContact(body=bm.rigid_body(surface,motion_schedule=slide),
         law=bm.frictionless_penalty_contact_law(1000.),axes=(0,2),signed_offset=.1,name="slider",
-        friction=bm.penalty_coulomb_friction_law(.25,50.)))
+        friction=bm.penalty_coulomb_friction_law(.25,50.),track_work=True))
     def step(n):
         return model.step(kind="nonlinear_static",target=shell,amplitude=amplitudes.constant(0.),
                           duration=float(n),incrementation=steps.fixed(n))
@@ -146,6 +146,7 @@ def test_moving_plane_friction_sticks_slides_and_restarts(tmp_path,monkeypatch):
         if s.accepted_time==1.:
             s.save(tmp_path/"sliding.json",path_identity="elastic-stick")
     first.solve(accepted=check)
+    assert first.contact_work("slider")==pytest.approx(.26)
     # The 2-area rectangle is centred at (0.5, 1, 0.1). Both shear and
     # pressure act on its upper face, not at the shell midsurface.
     resultant = first.contact_resultant("slider")
@@ -164,7 +165,13 @@ def test_moving_plane_friction_sticks_slides_and_restarts(tmp_path,monkeypatch):
     with pytest.raises(ValueError,match="accepted"):
         first.contact_resultant("slider")
     check(shell,.5)
+    at_checkpoint = step(1)
+    assert at_checkpoint.contact_work("slider")==pytest.approx(.08)
+    restored = at_checkpoint.contact_resultant("slider")
+    np.testing.assert_allclose(restored.force,[4.,0.,-20.],atol=1.e-10)
+    assert shell.accepted_time==1.
     second.solve(accepted=check)
+    assert second.contact_work("slider")==pytest.approx(.26)
     assert shell.accepted_time==2.
     # Inject a failed local face update after global equilibrium, before
     # publishing any of the section, displacement or friction histories.

@@ -95,6 +95,10 @@ class ShellLoadStep:
     def frozen_contact_load(self,name):
         return self._faces.frozen_contact_load(name)
 
+    def contact_work(self,name):
+        """Work on the sheet along the accepted tool path, in model force × length units."""
+        return self._faces.contact_work(name)
+
     def solve(self, *, accepted=None):
         self.shell.solve_load_path(self.work, self.bcs, coefficient=self.scale,
             amplitude=self.amplitude, incrementation=self.incrementation, duration=self.duration,

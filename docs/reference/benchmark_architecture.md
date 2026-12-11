@@ -241,6 +241,25 @@ This early station is primarily elastic; it does not validate deep drawing
 or unloading with the migrated project. The separate 70 mm restart checks
 the history on the plastically deformed mesh.
 
+The teaching project now constructs public mesh, material, constraints,
+planar tool contacts and engineering stages in `case.py`. It imports no
+benchmark or forming recipe. In an isolated venv using installed wheel
+475066ed…f07f, CLI check/run/inspect/verify and restart were exercised.
+At 0.25 mm, uninterrupted and restarted forming gave identical tool poses
+and **28 bit-identical numeric checkpoint arrays** (including the three
+friction fields). The viewer loaded both restarted frames, each with 350
+cells, U, UMAG, UR_CELL and five distinct section-point strain fields.
+This checks installed behavior without claiming a new full-stroke timing.
+
+The separate installed candidate b74bf488…211b adds optional tool-work
+tracking. At 0.25 mm, the uninterrupted, restarted and frozen baseline paths
+agree in accumulated tool work within 6.1e-14 N mm (holder 18.56182742 N mm;
+die and punch zero). The installed run reports field units and five layers;
+the checkpoint differences on restart were below 1.8e-13 for nodal
+translations, 2.9e-13 for stored shear and 5.8e-10 for section resultants.
+The analytical moving-plane test covers nonzero tangential work in sticking
+and sliding independently of this mainly elastic early station.
+
 For unloading, `constraints.hold_current` fixes the individual solved
 values on a support, including high-order edge nodes, without pinning
 them to zero. Releasing from the frozen 70 mm state with this support
