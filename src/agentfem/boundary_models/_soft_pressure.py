@@ -1,9 +1,28 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 """Normal pressure and recoverable energy per area for exponential contact."""
+from dataclasses import dataclass
 from math import expm1, isfinite
 
 import ufl
+
+
+@dataclass(frozen=True)
+class ExponentialPressureOverclosure:
+    """Soft contact: zero pressure at clearance and prescribed pressure at zero gap."""
+
+    clearance: float
+    pressure_at_touch: float
+
+    def __post_init__(self):
+        if not all(isfinite(a) and a > 0 for a in (self.clearance,self.pressure_at_touch)):
+            raise ValueError("Expected positive finite clearance and pressure at touch.")
+
+    def pressure(self, gap):
+        return exponential_pressure(gap,clearance=self.clearance,pressure_at_touch=self.pressure_at_touch)
+
+    def stored_energy(self, gap):
+        return exponential_normal_energy(gap,clearance=self.clearance,pressure_at_touch=self.pressure_at_touch)
 
 
 def _penetration(gap, clearance, pressure_at_touch):

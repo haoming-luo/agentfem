@@ -7,6 +7,33 @@ from tools.measure_draw_bend_wall import benchmark_gate, measure_wall
 from tools.measure_unloaded_flange import measure
 
 
+def test_station_wrench_is_self_contained_and_checks_legacy_log(tmp_path):
+    import json
+    from tools.compare_draw_bend_stations import read_station
+
+    root = tmp_path / "states"
+    station = root / "stroke-2"
+    station.mkdir(parents=True)
+    wrench = np.arange(9.).reshape(3, 3)
+    tools = dict(time=2., last_down=[0., 2., 0.], last_load=wrench[:, 1], work=[0.]*3)
+    section = {f"layer_{i}_{key}": [0.] for i in range(5)
+               for key in ("equivalent_plastic_strain", "plastic_deformation_gradient")}
+    np.savez(station / "section.npz", cell_keys=[1], **section)
+    (station / "shell.json").write_text(json.dumps(dict(time=2., path_identity="a",
+                                                        section=dict(path="section.npz"))))
+    log = tmp_path / "solve.log"
+    log.write_text(f"punch 2 mm die/punch/holder [Fx,Fz,My] {wrench.tolist()} support\n")
+    np.savez(station / "tools.npz", **tools)
+    with pytest.raises(ValueError, match="supply its solve log"):
+        read_station(root, 2.)
+    np.testing.assert_array_equal(read_station(root, 2., log)[2], wrench)
+    np.savez(station / "tools.npz", **tools, tool_wrench_x_z_my=wrench)
+    np.testing.assert_array_equal(read_station(root, 2.)[2], wrench)
+    log.write_text(f"punch 2 mm [Fx,Fz,My] {(wrench + 1.).tolist()} support\n")
+    with pytest.raises(AssertionError):
+        read_station(root, 2., log)
+
+
 def test_portable_draw_bend_table_and_stop_guards(tmp_path):
     from pathlib import Path
     from agentfem.benchmarks.numisheet93 import _hardening_input

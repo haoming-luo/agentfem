@@ -20,7 +20,7 @@ from mpi4py import MPI
 from agentfem import mesh
 from agentfem.diagnostics import ComputationalFailure
 from agentfem.boundary_models._rounded_corner import rounded_corner_gap_form, profile_gap_form
-from agentfem.boundary_models._soft_pressure import exponential_normal_energy, exponential_pressure
+from agentfem.boundary_models import ExponentialPressureOverclosure
 from agentfem.constitutive._hill48 import HillPointMaterial
 
 
@@ -142,32 +142,30 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
     if model is not None:
         gaps=tuple(profile_gap_form(tool,(x,z),translation=(0.,-d))
                    for tool,d in zip((model.die,model.punch,model.holder),(0.,punch,h)))
-    clearance,p0,mu = (.39,5.,.144) if model is None else (model.contact.clearance,model.contact.pressure_at_touch,model.contact.friction)
+    normal_law = ExponentialPressureOverclosure(.39,5.) if model is None else model.normal_contact
     dx = ufl.Measure("dx",domain=domain,metadata={"quadrature_degree":4})
     normals = [ufl.diff(g,mid) for g in gaps]
-    pressures = [exponential_pressure(g,clearance=clearance,pressure_at_touch=p0) for g in gaps]
+    pressures = [normal_law.pressure(g) for g in gaps]
     forces = [p*n for p,n in zip(pressures,normals)]
-    normal_store = fem.form(sum(exponential_normal_energy(g,clearance=clearance,
-                                pressure_at_touch=p0) for g in gaps)*dx)
+    normal_store = fem.form(sum(normal_law.stored_energy(g) for g in gaps)*dx)
     auxiliary = fem.form(shell.auxiliary_energy)
     slip_store, slip_loss = [], []
     previous, previous_h, previous_p = q.copy(),fem.Constant(domain,0.),fem.Constant(domain,0.)
     memories = []
     if slip_stiffness is not None:
+        from agentfem.boundary_models import penalty_coulomb_friction_law
         from agentfem.constitutive.quadrature import QuadratureField
-        if not np.isfinite(slip_stiffness) or slip_stiffness <= 0.:
-            raise ValueError("Expected positive tangential stiffness in MPa/mm.")
+        friction = penalty_coulomb_friction_law(.144, slip_stiffness) if model is None else model.friction
         du = ufl.split(q)[0]-ufl.split(previous)[0]
         for i,(n,p,down) in enumerate(zip(normals,pressures,(0.,punch-previous_p,h-previous_h))):
             t = ufl.as_vector((n[2],0.,-n[0]))
             history = QuadratureField.create(domain,name=f"shear_{i}",degree=4)
-            trial = history.function + slip_stiffness*ufl.dot(t,du+ufl.as_vector((0.,0.,down)))
-            limit = mu*p
-            shear = ufl.max_value(-limit,ufl.min_value(trial,limit))
-            forces[i] = forces[i]-shear*t
-            slip_store.append(fem.form(.5*shear**2/slip_stiffness*dx))
-            slip_loss.append(fem.form(shear*(trial-shear)/slip_stiffness*dx))
-            memories.append((history,fem.Expression(shear,history.points)))
+            response = friction.planar_trial(accepted_shear=history.function, pressure=p,
+                tangential_increment=ufl.dot(t,du+ufl.as_vector((0.,0.,down))))
+            forces[i] = forces[i]-response.shear*t
+            slip_store.append(fem.form(response.recoverable_energy*dx))
+            slip_loss.append(fem.form(response.dissipation_increment*dx))
+            memories.append((history,fem.Expression(response.shear,history.points)))
 
     def accept_tools():
         # No updates inside the Newton iteration or the holder-force search.
@@ -314,7 +312,7 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
             dq,dh,ds = prior_motion
             q.x.array[:] += dq*(advance/ds)
             pred = center+dh*(advance/ds)
-        bracket = (center-.01,center+.01) if travel > 0 else (seating,clearance)
+        bracket = (center-.01,center+.01) if travel > 0 else (seating,normal_law.clearance)
         start = perf_counter()
         # The reference-pitch strip has already been seated. For its
         # force ramp start at that equilibrium, not at the far bracket
@@ -394,6 +392,7 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
             stage = Path(mkdtemp(prefix=".pending-",dir=checkpoint_dir))
             shell.save(stage/"shell.json",path_identity=identity)
             np.savez(stage/"tools.npz",last_load=last_load,last_down=last_down,work=tool_work,
+                     tool_wrench_x_z_my=rows,
                      friction_loss=friction_loss,flat_ids=np.asarray(sorted(flat_ids),dtype=int),
                      shear=np.array([history.values for history,_ in memories]),time=shell.accepted_time)
             stage.rename(checkpoint_dir/f"stroke-{travel:g}")

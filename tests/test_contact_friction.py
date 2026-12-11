@@ -96,6 +96,23 @@ def test_friction_state_is_transactional_and_restartable():
         restored.restore(corrupted)
 
 
+def test_profile_weak_form_agrees_with_vector_return_through_slip_reversal_and_opening():
+    law = boundary_models.penalty_coulomb_friction_law(0.3,50.)
+    accepted = None
+    previous_shear = 0.
+    for height, dx in [(-.1,.02),(-.1,.1),(-.1,-.2),(-.03,.004),(.01,.08),(-.1,.02)]:
+        normal = _normal_response(((0.,height),))
+        numerical = law.evaluate(point_ids=(1,), normal_response=normal,
+            relative_displacement_increment=((dx,0.),), accepted=accepted)
+        symbolic = law.planar_trial(accepted_shear=previous_shear,
+            tangential_increment=dx,pressure=float(normal.pressures[0]))
+        np.testing.assert_allclose([float(symbolic.shear),float(symbolic.recoverable_energy),
+            float(symbolic.dissipation_increment),float(symbolic.separation_release)],
+            [numerical.structural_residual_tractions[0,0],numerical.recoverable_penalty_energy_densities[0],
+             numerical.dissipation_increment_densities[0],numerical.separation_release_densities[0]],atol=1e-13)
+        previous_shear, accepted = float(symbolic.shear), numerical.record
+
+
 def test_tangential_history_follows_rotating_surface_normal_without_energy_loss():
     first_normal = _normal_response(
         ((-0.1, 0.0),),

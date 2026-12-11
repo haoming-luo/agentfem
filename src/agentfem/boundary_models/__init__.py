@@ -121,6 +121,7 @@ from .rigid import (
 )
 from .rigid_body import RigidBody, rigid_body
 from ._rounded_corner import RoundedCorner
+from ._soft_pressure import ExponentialPressureOverclosure
 from .search import (
     DistributedTriangleSearchDiagnostics,
     DistributedTriangleSearchOutcome,
@@ -183,6 +184,7 @@ __all__ = [
     "RigidBody",
     "RigidPlaneSurface",
     "RoundedCorner",
+    "ExponentialPressureOverclosure",
     "RigidSphereSurface",
     "RigidSurface",
     "SmoothRigidSurface",

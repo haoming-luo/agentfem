@@ -12,12 +12,21 @@ import numpy as np
 def read_station(root, station, log=None):
     path = root / f"stroke-{station:g}"
     meta = json.loads((path / "shell.json").read_text())
-    lines = [line for line in (log or root.with_name(root.name+".log")).read_text().splitlines()
-             if line.startswith(f"punch {station:g} mm ")]
-    if len(lines) != 1:
-        raise ValueError(f"Expected one accepted station {station} in the log for {root}.")
-    wrench = np.asarray(ast.literal_eval(lines[0].split("[Fx,Fz,My] ")[1].split(" support")[0]))
     with np.load(path / "tools.npz") as tools:
+        wrench = tools.get("tool_wrench_x_z_my")
+        if wrench is None or log is not None:
+            transcript = log or root.with_name(root.name+".log")
+            if not transcript.is_file():
+                raise ValueError(f"Legacy checkpoint has no complete tool wrenches; supply its solve log: {path}")
+            lines = [line for line in transcript.read_text().splitlines() if line.startswith(f"punch {station:g} mm ")]
+            if len(lines) != 1:
+                raise ValueError(f"Expected one accepted station {station} in the log for {root}.")
+            logged = np.asarray(ast.literal_eval(lines[0].split("[Fx,Fz,My] ")[1].split(" support")[0]))
+            if wrench is not None:
+                np.testing.assert_allclose(wrench,logged,rtol=0.,atol=1e-10)
+            wrench = logged
+        if wrench.shape != (3,3) or not np.isfinite(wrench).all():
+            raise ValueError(f"Invalid tool wrenches at {path}.")
         if float(tools["time"]) != meta["time"] or tools["last_down"][1] != station:
             raise ValueError(f"Inconsistent tool and section checkpoint at {path}.")
         np.testing.assert_allclose(wrench[:,1],tools["last_load"],rtol=0,atol=1e-10)

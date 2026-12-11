@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 
 from agentfem import amplitudes, constitutive, project, steps
-from agentfem.boundary_models import RoundedCorner
+from agentfem.boundary_models import ExponentialPressureOverclosure, RoundedCorner, penalty_coulomb_friction_law
 from agentfem.mechanics.strip_forming import (
-    Clamp, Contact, Draw, Release, ShellStrip, StripForming,
+    Clamp, Draw, Release, ShellStrip, StripForming,
 )
 
 
@@ -33,10 +33,12 @@ def build_model(directory):
     punch = RoundedCorner(center=(20., 6.), radius=5., outward_axes=((1,0),(0,-1)), name="punch")
     holder = RoundedCorner(center=(81., 5.39), radius=5., outward_axes=((1,0),(0,-1)),
                            backstop=50., name="holder")
-    contact = Contact(clearance=0.39, pressure_at_touch=5., friction=0.144, slip_stiffness=20.)
+    normal = ExponentialPressureOverclosure(clearance=0.39, pressure_at_touch=5.)
+    friction = penalty_coulomb_friction_law(coefficient=0.144, tangential_penalty=20.)
 
     return StripForming(
-        sheet=blank, material=steel, hardening_source=source, die=die, punch=punch, holder=holder, contact=contact,
+        sheet=blank, material=steel, hardening_source=source, die=die, punch=punch, holder=holder,
+        normal_contact=normal, friction=friction,
         fixed_everywhere=("Uy", "Rx", "Rz"),  # plane bending in x-z
         support_face=dict(name="centreline", axis="x", value=0.),
         fixed_on_support=("Ux", "Ry"),            # symmetry at the centreline

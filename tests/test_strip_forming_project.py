@@ -20,7 +20,7 @@ def test_model_identity_follows_physics_not_install_path(tmp_path):
     identity, strain, stress = model.inputs()
     assert other.inputs()[0] == identity
     assert replace(model, clamp=replace(model.clamp, force=150.)).inputs()[0] != identity
-    assert replace(model, contact=replace(model.contact, friction=0.1)).inputs()[0] != identity
+    assert replace(model, friction=replace(model.friction, coefficient=0.1)).inputs()[0] != identity
     np.savetxt(table, np.c_[strain, stress*1.1], delimiter=",", comments="",
                header="plastic_strain,yield_stress_MPa")
     assert replace(model, support_face=dict(name='free end',axis='x',value=175.)).inputs()[0] != identity
@@ -32,7 +32,7 @@ def test_model_identity_follows_physics_not_install_path(tmp_path):
 def test_declared_tools_have_zero_preload_at_flat_blank():
     model = run_path(str(PROJECT / "case.py"))["build_model"](PROJECT)
     for tool in (model.die, model.holder):
-        assert tool.project((55.,0.)).signed_gaps[0] == pytest.approx(model.contact.clearance)
+        assert tool.project((55.,0.)).signed_gaps[0] == pytest.approx(model.normal_contact.clearance)
     with pytest.raises(ValueError, match="divide"):
         replace(model, sheet=replace(model.sheet, pitch=.33)).inputs()
 

@@ -146,6 +146,19 @@ below 9e-11 N, moment imbalance below 6.2e-9 N mm. The forming stage itself
 still uses a strip-specific controller; this release-stage check is not a
 claim that the full project migration is complete.
 
+Normal pressure and planar Coulomb friction now use the contact laws declared
+in the project. A material-point comparison covers sticking, reversal, sliding,
+opening and reclosure. For the old 0.125 → 0.25 mm restart, all 26 existing
+numeric arrays matched exactly. New tool checkpoints also store Fx, Fz and My
+for each tool, so an independent reader no longer needs the solver transcript.
+At 69.875 → 70 mm the new result gave 175.00000000000028 N holder force.
+Against the earlier full-stroke run, maximum differences were 9.16e-11 N
+in force, 2.64e-9 N mm in moment and 3.64e-12 N mm in work. Across five
+layers, plastic strain and plastic deformation gradient differed by less than
+4.1e-13. Replay with `tools/compare_draw_bend_stations.py REFERENCE CANDIDATE
+70 --reference-log OLD_LOG`. This comparison tests the numerical migration,
+not additional forming accuracy or speed.
+
 ## Historical module audit (2026-11-06)
 
 All 17 Python modules in `agentfem.benchmarks` were reviewed. The following

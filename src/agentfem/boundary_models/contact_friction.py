@@ -561,6 +561,16 @@ class PenaltyCoulombFrictionResponse:
 
 
 @dataclass(frozen=True, eq=False)
+class PlanarFrictionTrial:
+    """Weak-form expressions per reference contact area; no state is committed."""
+
+    shear: object
+    recoverable_energy: object
+    dissipation_increment: object
+    separation_release: object
+
+
+@dataclass(frozen=True, eq=False)
 class PenaltyCoulombFrictionLaw:
     """Elastic-stick/return-to-Coulomb-cap point law for explicit contact."""
 
@@ -586,6 +596,27 @@ class PenaltyCoulombFrictionLaw:
             float(raw) if raw.ndim == 0 else _readonly_array(raw.reshape(-1)),
         )
         object.__setattr__(self, "name", str(self.name))
+
+    def planar_trial(self, *, accepted_shear, tangential_increment, pressure):
+        """Return scalar stick/slip expressions on an oriented profile tangent.
+
+        Pressure is positive in compression and zero when open. Accepted
+        shear is signed in the transported tangent direction. Only the
+        caller commits the trial after global equilibrium. Use the vector
+        point response for sliding in two independent tangent directions.
+        """
+        import ufl
+        if np.ndim(self.tangential_penalty) != 0:
+            raise ValueError("A profile weak form needs a scalar tangential penalty.")
+        old, slip, p = map(ufl.as_ufl, (accepted_shear, tangential_increment, pressure))
+        if any(v.ufl_shape != () for v in (old,slip,p)):
+            raise ValueError("Profile shear, signed slip increment and pressure must be scalar.")
+        k = self.tangential_penalty
+        trial = old + k*slip
+        limit = self.coefficient*ufl.max_value(p,0.)
+        shear = ufl.max_value(-limit,ufl.min_value(trial,limit))
+        return PlanarFrictionTrial(shear, .5*shear**2/k, shear*(trial-shear)/k,
+                                   ufl.conditional(ufl.le(p,0.),.5*old**2/k,0.))
 
     def evaluate(
         self,

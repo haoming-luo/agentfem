@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..boundary_models import RoundedCorner
+from ..boundary_models import ExponentialPressureOverclosure, PenaltyCoulombFrictionLaw, RoundedCorner
 
 
 @dataclass(frozen=True)
@@ -17,14 +17,6 @@ class ShellStrip:
     pitch: float
     thickness: float
     layers: int
-
-
-@dataclass(frozen=True)
-class Contact:
-    clearance: float
-    pressure_at_touch: float
-    friction: float
-    slip_stiffness: float
 
 
 @dataclass(frozen=True)
@@ -78,7 +70,8 @@ class StripForming:
     die: RoundedCorner
     punch: RoundedCorner
     holder: RoundedCorner
-    contact: Contact
+    normal_contact: ExponentialPressureOverclosure
+    friction: PenaltyCoulombFrictionLaw
     fixed_everywhere: tuple
     support_face: dict
     fixed_on_support: tuple
@@ -88,12 +81,13 @@ class StripForming:
     hardening_source: bytes = b""  # optional identity for existing tabular checkpoints
 
     def inputs(self):
-        s,m,c = self.sheet,self.material,self.contact
+        s,m = self.sheet,self.material
         travel,force = self.draw.stations()
-        positive = [s.length,s.width,s.pitch,s.thickness,c.clearance,c.pressure_at_touch,
-                    c.slip_stiffness,self.clamp.seating,self.clamp.force,self.draw.stroke,
+        if np.ndim(self.friction.tangential_penalty) != 0:
+            raise ValueError("The forming profile requires a scalar tangential stiffness.")
+        positive = [s.length,s.width,s.pitch,s.thickness,self.clamp.seating,self.clamp.force,self.draw.stroke,
                     *(t.radius for t in (self.die,self.punch,self.holder))]
-        if not np.isfinite(positive).all() or min(positive)<=0 or not np.isfinite(c.friction) or c.friction<0:
+        if not np.isfinite(positive).all() or min(positive)<=0:
             raise ValueError("Invalid strip, contact or loading dimensions.")
         if type(s.layers) is not int or s.layers<2 or type(self.clamp.increments) is not int or self.clamp.increments<1:
             raise ValueError("Expected multiple thickness layers and positive clamp increment count.")
@@ -102,9 +96,14 @@ class StripForming:
             raise ValueError("Mesh pitch must divide the strip length.")
         raw = self.hardening_source.replace(b"\r\n",b"\n")
         law = m.as_dict()
-        data = {}
+        # Retain accepted checkpoint identities across the split into ordinary
+        # normal and tangential laws. Their scientific values, not their names,
+        # distinguish two contact definitions.
+        data = {"contact": dict(clearance=self.normal_contact.clearance,
+                pressure_at_touch=self.normal_contact.pressure_at_touch,
+                friction=self.friction.coefficient,slip_stiffness=self.friction.tangential_penalty)}
         for f in fields(self):
-            if f.name not in ("material","hardening_source"):
+            if f.name not in ("material","hardening_source","normal_contact","friction"):
                 value = getattr(self,f.name)
                 # Only forming checkpoints are written. Future release controls
                 # do not alter the accepted forming history; preserve its old key.
@@ -156,7 +155,7 @@ class StripForming:
         def advance(frame):
             run(self.inputs(),model=self,full_stroke=True,reference_pitch=True,
                 coupled_holder=True,audit_steps=True,accepted_frame=frame,
-                slip_stiffness=self.contact.slip_stiffness,holder_force=self.clamp.force,
+                slip_stiffness=self.friction.tangential_penalty,holder_force=self.clamp.force,
                 holder_increments=self.clamp.increments,stroke_mm=self.draw.stroke,
                 thickness=self.sheet.thickness,layers=self.sheet.layers,stop_after=until_mm,
                 restart=checkpoint,checkpoint_dir=out/"states",released_profile=out/"released-profile.csv")
