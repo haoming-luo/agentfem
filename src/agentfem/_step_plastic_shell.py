@@ -11,6 +11,21 @@ from . import amplitudes, constraints, loads, solvers, steps
 from .boundary_models import ShellProfileContact
 
 
+def _accepted_face_resultant(faces,name,*,about=(0.,0.,0.)):
+    """Report a global wrench without making the assembly depend on reporting."""
+    import numpy as np
+    from .results.quantities import ForceMomentResultant, integral
+    face,traction,_,measure = faces._accepted_face(name)
+    origin = np.asarray(about,dtype=float)
+    if origin.shape!=(3,) or not np.isfinite(origin).all():
+        raise ValueError("Expected a finite three-component moment origin.")
+    moment = ufl.cross(face-ufl.as_vector(origin.tolist()),traction)
+    def integrate(expr):
+        return integral(expr,measure=measure,comm=faces.shell.section.domain.comm)
+    return ForceMomentResultant(integrate(traction),integrate(moment),origin,
+                                integrate(ufl.as_ufl(1.)),"shell_profile_reference_area")
+
+
 class ShellLoadStep:
     def __init__(self, model, request):
         shell = request.target
@@ -96,7 +111,7 @@ class ShellLoadStep:
         return self._faces.tool_travel
 
     def contact_resultant(self,name,*,about=(0.,0.,0.)):
-        return self._faces.contact_resultant(name,about=about)
+        return _accepted_face_resultant(self._faces,name,about=about)
 
     def frozen_contact_load(self,name):
         return self._faces.frozen_contact_load(name)

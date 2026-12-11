@@ -43,7 +43,11 @@ def main():
                 raise ValueError("This timing capture compares serial projects only.")
             arrays = {"shell":self.shell.state.x.array}
             for name in sorted(self.contacts):
-                wrench = self.contact_resultant(name)
+                if hasattr(self,"contact_resultant"):  # also measure the baseline wheel
+                    wrench = self.contact_resultant(name)
+                else:
+                    from agentfem._step_plastic_shell import _accepted_face_resultant
+                    wrench = _accepted_face_resultant(self,name)
                 arrays[name+"_force"] = wrench.force
                 arrays[name+"_moment"] = wrench.moment
                 if name in self._work_probes:

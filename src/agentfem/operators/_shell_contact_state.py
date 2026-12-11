@@ -194,19 +194,6 @@ class ShellFaceEquilibrium:
             raise ValueError("Read face loads from the step that accepted the current state.")
         return self._face_tractions[name]
 
-    def contact_resultant(self,name,*,about=(0.,0.,0.)):
-        """Global force and moment on the sheet about a fixed physical point."""
-        from ..results.quantities import ForceMomentResultant,integral
-        face,traction,_,measure = self._accepted_face(name)
-        origin = np.asarray(about,dtype=float)
-        if origin.shape!=(3,) or not np.isfinite(origin).all():
-            raise ValueError("Expected a finite three-component moment origin.")
-        moment = ufl.cross(face-ufl.as_vector(origin.tolist()),traction)
-        comm = self.shell.section.domain.comm
-        def integrate(expr):
-            return integral(expr,measure=measure,comm=comm)
-        return ForceMomentResultant(integrate(traction),integrate(moment),origin,
-                                    integrate(ufl.as_ufl(1.)),"shell_profile_reference_area")
 
     def frozen_contact_load(self,name):
         """Snapshot the accepted tool traction for a subsequent tool-removal step."""
