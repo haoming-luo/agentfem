@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Coarse three-tool seating and optional frictional short-stroke diagnostic.
 
 Pass the frozen full-stroke Standard deck. Units in the solve: N, mm, MPa.
@@ -64,7 +67,7 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         released_profile=None, full_stroke=False, checkpoint_dir=None, restart=None, timings=False,
         stop_after=None,coupled_holder=False,audit_steps=False,reference_normal=False,
         reference_pitch=None, accepted_frame=None, holder_force=175., stroke_mm=70.,
-        thickness=.78, layers=5, unload=True):
+        thickness=.78, layers=5, unload=True, check_profile=None):
     raw, strain, sy = _hardening_input(deck)
     law = HillPointMaterial(young=206000., poisson=.3, ratios=[1.,1.0402,1.24897,1.07895,1.,1.],
                             plastic_strain=strain, yield_stress=sy)
@@ -450,11 +453,5 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         np.savetxt(released_profile,np.column_stack((X[edge,:2],X[edge,0]+q.x.array[ux[edge]],
                    X[edge,2]+q.x.array[uz[edge]])),delimiter=",",header="reference_x,reference_y,x,z",
                    comments="")
-        if full_stroke:
-            from ._draw_bend_wall import benchmark_gate, measures
-            # Always retain the observed shape, even when the comparison fails.
-            comparison=benchmark_gate(measures(np.genfromtxt(released_profile,delimiter=",",names=True)))
-            print("signed released-flange comparison",json.dumps(comparison),flush=True)
-            if not comparison["right_flange_in_experimental_envelope"]:
-                raise RuntimeError("Full stroke completed; signed flange outside the experimental envelope. Profile retained.")
-            return comparison
+        if full_stroke and check_profile is not None:
+            return check_profile(released_profile)

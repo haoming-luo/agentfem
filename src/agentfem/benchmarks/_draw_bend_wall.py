@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Measure a released half-strip with Fig. 12b of Flores & Oñate (2006).
 
 Report the ordered flange on the existing material window; it is not the

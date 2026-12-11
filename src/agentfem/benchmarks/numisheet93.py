@@ -1,13 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Run the frozen NUMISHEET '93 half-strip benchmark (N, mm, MPa)."""
 import json
 from pathlib import Path
+
+
+def _check_profile(path):
+    import numpy as np
+    from ._draw_bend_wall import benchmark_gate, measures
+    comparison = benchmark_gate(measures(np.genfromtxt(path, delimiter=",", names=True)))
+    print("signed released-flange comparison", json.dumps(comparison), flush=True)
+    if not comparison["right_flange_in_experimental_envelope"]:
+        raise RuntimeError("Full stroke completed; signed flange outside the experimental envelope. Profile retained.")
+    return comparison
 
 
 def run_draw_bend(material_table, output, *, until_mm=None, resume=None,
                   accepted_frame=None, holder_force=175., stroke_mm=70., thickness=.78,
                   layers=5, unload=True):
     """Form and release; an explicit stop saves a forming checkpoint instead."""
-    from ._draw_bend_driver import run
+    from ..mechanics._strip_draw_bend import run
 
     table, out = Path(material_table).resolve(strict=True), Path(output)
     checkpoint = None if resume is None else Path(resume).resolve(strict=True)
@@ -27,7 +40,7 @@ def run_draw_bend(material_table, output, *, until_mm=None, resume=None,
                      slip_stiffness=20., holder_increments=16, audit_steps=True,
                      stop_after=until_mm, restart=checkpoint,
                      accepted_frame=accepted_frame, holder_force=holder_force, stroke_mm=stroke_mm,
-                     thickness=thickness, layers=layers, unload=unload,
+                     thickness=thickness, layers=layers, unload=unload, check_profile=_check_profile,
                      checkpoint_dir=out/"states", released_profile=out/"released-profile.csv")
     if comparison is not None:
         (out/"comparison.json").write_text(json.dumps(comparison, indent=2, allow_nan=False)+"\n")
@@ -37,7 +50,7 @@ def run_draw_bend(material_table, output, *, until_mm=None, resume=None,
 def solve_draw_bend(run, *, steel_table, thickness_mm, layers, holder_force_N,
                     stroke_mm, unload, until_mm=None, resume=None):
     """Solve in a managed project run and return its standard scientific result."""
-    from dolfinx import fem
+    from agentfem import fields
     from agentfem.results import SimulationResult, UnifiedXDMFTimeSeries
 
     path = run.artifact("results.xdmf")
@@ -47,8 +60,7 @@ def solve_draw_bend(run, *, steel_table, thickness_mm, layers, holder_force_N,
         def frame(shell,q):
             nonlocal displacement
             if displacement is None:
-                space = fem.functionspace(q.function_space.mesh,("Lagrange",1,(3,)))
-                displacement = fem.Function(space,name="U")
+                displacement = fields.displacement(q.function_space.mesh,degree=1,dim=3).value
             displacement.interpolate(q.sub(0))
             peeq = [shell.section.accepted_section_field("equivalent_plastic_strain",point=i)[0]
                     for i in range(1,layers+1)]

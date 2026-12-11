@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Measure one straight flange from ordered, unloaded x,z coordinates (CSV).
 
 Select the same physical stations before comparing meshes. No target angle is

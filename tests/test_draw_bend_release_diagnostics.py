@@ -9,7 +9,7 @@ from tools.measure_unloaded_flange import measure
 
 def test_portable_draw_bend_table_and_stop_guards(tmp_path):
     from pathlib import Path
-    from agentfem.benchmarks._draw_bend_driver import _hardening_input
+    from agentfem.mechanics._strip_draw_bend import _hardening_input
     from agentfem.benchmarks.numisheet93 import run_draw_bend
 
     table = Path(__file__).resolve().parents[1]/"examples/numisheet93_draw_bend/steel.csv"

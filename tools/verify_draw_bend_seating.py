@@ -1,7 +1,8 @@
 """Command-line entry for the installed draw_bend_driver benchmark."""
 import argparse
 from pathlib import Path
-from agentfem.benchmarks._draw_bend_driver import full_mesh, path_identity, run, strip_mesh
+from agentfem.benchmarks.numisheet93 import _check_profile
+from agentfem.mechanics._strip_draw_bend import full_mesh, path_identity, run, strip_mesh
 
 __all__ = ["full_mesh","path_identity","run","strip_mesh"]
 
@@ -28,7 +29,7 @@ if __name__ == "__main__":
     parser.add_argument("--checkpoint-dir",type=Path,help="New output directory for accepted shell and tool histories.")
     parser.add_argument("--restart",type=Path,help="Resume an accepted stroke checkpoint with the same inputs.")
     args = parser.parse_args()
-    run(args.deck,seat_only=args.seat_only,slip_stiffness=args.slip_stiffness,
+    run(args.deck,check_profile=_check_profile,seat_only=args.seat_only,slip_stiffness=args.slip_stiffness,
         punch_stations=args.punch_stations,seating_increments=args.seating_increments,
         holder_increments=args.holder_increments,refine_shoulder=args.refine_shoulder,
         released_profile=args.released_profile,full_stroke=args.full_stroke,checkpoint_dir=args.checkpoint_dir,
