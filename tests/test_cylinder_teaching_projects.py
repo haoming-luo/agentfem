@@ -4,15 +4,17 @@ import numpy as np
 import pytest
 
 
-def test_cylinder_inner_temperature_changes_fields(tmp_path):
+def test_cylinder_wall_temperatures_change_fields(tmp_path):
     from agentfem import results
     from examples.thermal_cylinder.case import simulate
     grids = []
-    for temperature in (400.,350.):
-        path = tmp_path/f"thermal-{temperature}.xdmf"
-        result = simulate(path,inner_temperature=temperature)
+    for inner, outer in ((400., 300.), (375., 325.)):
+        path = tmp_path/f"thermal-{inner}-{outer}.xdmf"
+        result = simulate(path, inner_temperature=inner, outer_temperature=outer)
         assert result.metadata["thermal_cylinder_reference"]["acceptable"]
         grids.append(results.read_visualization_frame(path))
+        values = grids[-1].point_data[results.field_variable("TEMP").name]
+        np.testing.assert_allclose([values.min(), values.max()], [outer, inner], atol=1.e-6, rtol=0.)
     original, half = grids
     for name, ratio in (("MISES",.5),("SENER",.25)):
         ref, new = original.cell_data[name], half.cell_data[name]

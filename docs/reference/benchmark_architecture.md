@@ -79,6 +79,11 @@ quantity records and identical arrays in all seven HDF5 datasets. New beam
 and heat projects explicitly declare SI for the fields and quantities;
 existing results without a unit declaration are not relabeled.
 
+The unchanged seven-tool MCP server also read the extracted project using
+the installed non-editable wheel: project inspection returned its validation
+and recent runs, and result inspection reported `completed` / `computed`
+with fields and quantities. Inspection did not start another solve.
+
 ### Inventory and decisions
 
 Scope: all 21 tracked Python modules in `src/agentfem/benchmarks`, the 22
@@ -160,7 +165,7 @@ Repeatable scientific baselines for shell work:
   five layers, force, moment and work. The old checkpoint must remain
   loadable; matching only a final flange angle does not pass this gate.
 
-Next acceptance gates, in order:
+Original acceptance sequence (implementation and results follow):
 
 1. Use the same public shell modeling route for an end moment with no tools
    and for draw bending. A project selects its material law, section, named
@@ -194,9 +199,10 @@ its existing 0.125 mm checkpoint to 0.25 mm: holder load magnitude
 175.00000000001 N; numerical shell, tool/work and five-layer state arrays
 matched the earlier checkpoint at rtol=atol=1e-8. No full plate rerun.
 
-Still open: replace the three-tool sequencing object with ordinary contact
-assignments and steps, exercise installed distribution parity, and migrate
-the two cylinder teaching paths. Sharing the shell operator is not evidence
+At this first implementation those three items were still open: the three-tool
+sequencing object, installed distribution parity, and the two cylinder teaching
+paths. See the later implementation and acceptance records on this page.
+Sharing the shell operator is not evidence
 that arbitrary tool arrangements or multi-material sections already work.
 
 Follow-up: both the end-moment project and the forming procedure use

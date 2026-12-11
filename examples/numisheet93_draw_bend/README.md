@@ -7,7 +7,7 @@
 ```sh
 python -m venv --system-site-packages ../draw-bend-env
 source ../draw-bend-env/bin/activate
-python -m pip install --no-deps --ignore-installed "agentfem @ https://github.com/haoming-luo/agentfem/archive/0b6c703b0e63cd93c1a1bf546b7a388f5a720faf.tar.gz"
+python -m pip install --no-deps --ignore-installed "agentfem @ https://github.com/haoming-luo/agentfem/archive/a20c4e3bb39b0ab23054a50852c7e655521ddd68.tar.gz"
 ```
 
 若拿到与当前系统和 Python 匹配的开发版 wheel，可把最后一行的网址参数换成该 wheel 的本地路径。查看器另需 AgentFEM viewer 依赖。没有求解环境时先按 [AgentFEM 安装指南](https://github.com/haoming-luo/agentfem/blob/0b6c703b/INSTALL.md) 建立环境，Windows 走 WSL2。
