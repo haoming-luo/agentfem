@@ -16,6 +16,14 @@ its physical reference geometry and is not exported by this route. A plain
 `solve()` still returns the underlying solved field. For a history across
 several named stages use one accepted-frame writer, as in the draw-bend project.
 
+On the smooth initial-chart test route, distributed dead loads are defined
+per physical reference area or edge length. The map
+`X(s,t)=(2s+t,3 sin(t),3(1-cos(t)))` on a unit square has area 6 and
+edge lengths 2 and √10. Three independent unit virtual motions recover
+area-force work 12, edge-force work 5√10 and edge-couple work 14. A chart
+edge length of one would give the wrong force. This check does not qualify
+a follower pressure or curved-face tool contact.
+
 The original development gate reused existing material updates, UFL assembly, PETSc solvers,
 state transactions and Result publication. The two private candidates below
 are separately verified before coupling; they do not add a public solver.

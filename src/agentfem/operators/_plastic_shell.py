@@ -105,6 +105,7 @@ class PlasticShellAssembly:
             slope = frame.T*pair(d.dx(0), d.dx(1))
             F = mid*ufl.inv(jm)
         self._reference_position = reference_surface
+        self._reference_area_ratio = area
         self._reference_director = normal
         g = ufl.as_vector([a[i, j] for a in (mid, slope) for i in range(3) for j in range(2)])
         self._local_translation=None

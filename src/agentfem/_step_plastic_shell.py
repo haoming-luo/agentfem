@@ -76,9 +76,8 @@ class ShellLoadStep:
                         or load.measure.ufl_domain() not in (None, model.domain.ufl_domain())
                         or any(d != model.domain.ufl_domain() for d in ufl.domain.extract_domains(load.value))):
                     raise ValueError("Shell distributed loads require three force components per reference mesh area.")
-                if shell._reference_position is not None:
-                    raise NotImplementedError("Shell area loading requires the physical surface measure, not chart area.")
-                terms.append(load.form(translation))
+                terms.append(load.form(translation if shell._reference_position is None
+                                       else shell._reference_area_ratio*translation))
                 continue
             if not isinstance(load, (loads.ShellEdgeMoment, loads.BoundaryLoad)):
                 raise TypeError("Expected a shell edge moment, edge traction or distributed reference-area load.")
@@ -87,6 +86,14 @@ class ShellLoadStep:
             if isinstance(load, loads.BoundaryLoad) and (
                     load.measure.integral_type() != "exterior_facet" or load.value.ufl_shape != (3,)):
                 raise ValueError("Shell edge tractions require a boundary measure and three global components.")
+            if shell._reference_position is not None:
+                from dataclasses import replace
+                X = shell._reference_position
+                n = ufl.FacetNormal(model.domain)
+                # The parameter mesh is in XY. A chart unit tangent is
+                # (-ny, nx); its image gives physical length per chart length.
+                tangent = -n[1]*X.dx(0) + n[0]*X.dx(1)
+                load = replace(load, value=ufl.sqrt(ufl.dot(tangent, tangent))*load.value)
             terms.append(load.form(test if isinstance(load, loads.ShellEdgeMoment) else translation))
         if not terms and not model.boundary_models:
             raise ValueError("Activate a shell load or profile contact.")

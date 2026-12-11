@@ -51,7 +51,7 @@ def simulate(output=None, *, pressure=1.e6, comm=MPI.COMM_WORLD):
 def main():
     run = project.current_run()
     result = simulate(output=run.artifact("results.xdmf"))
-    run.publish(result)
+    run.publish(result, comm=MPI.COMM_WORLD)
     return result
 
 

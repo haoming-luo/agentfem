@@ -41,6 +41,37 @@ def test_fixed_path_preserves_requested_station_close_to_endpoint():
     assert history[-1] == (1.,7.,10.)
 
 
+def test_curved_shell_distributed_loads_use_physical_lengths_and_area():
+    """A skew cylinder chart has area 6, and edge lengths sqrt(10) and 2."""
+    from mpi4py import MPI
+    from dolfinx import fem
+    import ufl
+    from agentfem import constitutive, mesh, models, studies, spaces, loads
+    from agentfem.operators._plastic_shell import PlasticShellAssembly
+
+    domain = mesh.mapped_grid(axes=([0., .5, 1.], [0., .5, 1.]), cell_type="triangle",
+        mapping=lambda p: np.vstack((p, 0*p[0])), comm=MPI.COMM_SELF)
+    model = models.create(study=studies.static_solid(dimension=3, assumption="shell"), mesh=domain)
+    law = constitutive.FiniteStrainJ2Logarithmic(young=1000., poisson=.3, yield_stress=20.)
+    model.material(law)
+    s, t, _ = ufl.SpatialCoordinate(domain)
+    X = ufl.as_vector((2*s+t, 3*ufl.sin(t), 3*(1-ufl.cos(t))))
+    space = spaces.triangular_shell_space(domain)
+    shell = PlasticShellAssembly(fem.Function(space), law, thickness=.1, layers=3, reference_surface=X)
+    model.body_force((0., 0., 2.))
+    edges = mesh.partition_boundaries(domain, right=lambda x: np.isclose(x[0], 1.),
+                                      top=lambda x: np.isclose(x[1], 1.))
+    model.traction((5., 0., 0.), on=edges["right"])
+    model.load(loads.shell_edge_moment((0., 7., 0.), on=edges["top"]))
+    stage = model.step(kind="nonlinear_static", target=shell, amplitude=amplitudes.constant(1.),
+                       duration=1., incrementation=steps.fixed(1))
+    for sub, component, expected in ((0, 2, 12.), (0, 0, 5*np.sqrt(10)), (1, 1, 14.)):
+        virtual = fem.Function(space)
+        virtual.sub(sub).sub(component).interpolate(lambda x: np.ones(x.shape[1]))
+        work = fem.assemble_scalar(fem.form(ufl.action(stage.work, virtual)))
+        assert work == pytest.approx(expected, rel=1.e-11)
+
+
 def test_failed_equilibrium_is_subdivided_and_not_published():
     def fail(t,dt):
         if dt>1.:

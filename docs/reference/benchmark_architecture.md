@@ -124,6 +124,22 @@ passes the 1% check against −5.38 MPa at D. Halving the pressure halves
 stress and displacement and quarters strain energy; the reported surface
 stress is a continuous recovery, not an overwritten cell value.
 
+With 1, 2 and 4 ranks the installed project gave −5.39876983 MPa at D,
+vertical displacement −9.89161961e−5 m and energy 171.09745008 J. The
+recommended output contained 96 cells in all three cases; parallel VTK
+pieces carry their own partition-boundary nodes. Maximum relative force
+imbalance was 2.57e−14. The MPI examples publish through the collective
+manifest contract, not by letting every rank write the same JSON.
+
+### Viewer display cost
+
+On a saved 255,041-cell composite frame, copying only geometry, field
+metadata and the selected scalar reduced the median of ten warmed
+cell-to-point color updates from 9.65 to 7.59 ms. On a four-cell model
+with multicomponent history it took 0.18 rather than 0.36 ms. Input
+arrays, output topology and averaged values had identical hashes before
+and after. These are filter timings, not end-to-end animation rates.
+
 ### Inventory and decisions
 
 Scope: all 21 tracked Python modules in `src/agentfem/benchmarks`, the 22
