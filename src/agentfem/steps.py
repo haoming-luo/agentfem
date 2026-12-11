@@ -650,25 +650,29 @@ class EngineeringStep:
         }
 
     def _resolve(self, base, attribute):
+        return tuple(item for _,item in self._resolved_entries(base, attribute))
+
+    def _resolved_entries(self, base, attribute):
         if self.previous is not None:
-            source = self.previous._resolve(base, attribute)
-        elif attribute == "load_changes":
-            source = base if self.inherit_model_loads else ()
+            entries = self.previous._resolved_entries(base, attribute)
         else:
-            source = base if self.inherit_model_constraints else ()
-        # Model helpers may return unnamed ConstraintSets. Preserve inherited
-        # assets unchanged; only explicit activation/deactivation needs a name.
-        resolved = {
-            ((item if isinstance(item, str) else getattr(item, "name", None))
-             or ("inherited", index)): item
-            for index, item in enumerate(source)
-        }
+            inherit = self.inherit_model_loads if attribute == "load_changes" else self.inherit_model_constraints
+            entries = [(item if isinstance(item, str) else getattr(item, "name", None), item)
+                       for item in base] if inherit else []
+        # Default asset names can repeat, e.g. traction on two different
+        # edges. Inheriting a stage must not silently remove either load.
         for name, item in getattr(self, attribute).items():
-            if item is None:
-                resolved.pop(name, None)
-            else:
-                resolved[name] = item
-        return tuple(resolved.values())
+            matches = [i for i,(key,_) in enumerate(entries) if key == name]
+            if len(matches) > 1:
+                raise ValueError(f"Ambiguous inherited asset {name!r}; name the assets separately before changing one.")
+            if matches:
+                if item is None:
+                    entries.pop(matches[0])
+                else:
+                    entries[matches[0]] = (name,item)
+            elif item is not None:
+                entries.append((name,item))
+        return entries
 
     def _resolved_predefined(self):
         values = {} if self.previous is None else self.previous._resolved_predefined()
