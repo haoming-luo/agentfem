@@ -41,6 +41,38 @@ promotion, native Windows, unified output, viewer fit and P92 research branches
 each had unique commits: inspect the patch before considering a transplant.
 Keep #209 as the shell integration branch. No branch deletion is required.
 
+Tracked-tree inventory at `0a862df6` (`git ls-files`, 3,133 paths):
+
+| Paths | Count | Owner, decision and recovery check |
+| --- | ---: | --- |
+| src | 778 | Numerical runtime, installed templates, scientific records and historical release metadata. Keep the layer contract executable. Numerical implementations must not import benchmark code, even inside a function. Use a prior installed wheel and frozen checkpoints for rollback. |
+| tests, validation, evidence | 664 / 122 / 706 | Independent tests, comparison drivers and retained measurements are different artifacts. Preserve raw references and failures. Re-run the affected comparison before replacing its derived report. Never regenerate an expected value from the code under test. |
+| examples, tools | 134 / 154 | Keep editable engineering data in projects. Keep one-off audits and opt-in instrumentation in tools. Require two consumers and a physical comparison before promoting a numerical helper. |
+| docs, site, skills | 309 / 170 / 13 | Edit source documentation and shipped skill references; Pages builds the site from source. Do not hand-fix HTML or delete historical pages as a shortcut. Verify generated sources and navigation; restore the source change to roll back. |
+| packaging, .github, services | 26 / 12 / 9 | Runtime preparation, CI, and optional reliability reporting have distinct users. Keep WSL setup independent of a solve; keep collection out of the default solve. Run installed/upgrade checks and the service's isolated tests, respectively. No service deployment in a numerical PR. |
+| Root files, logo, overrides, licenses | remainder | Preserve provenance, citation and licensing. Root build and promotion scripts own artifact checks; do not move those checks into the CLI solve path. |
+
+This is coverage of tracked *paths*, not a claim of source-line review or a
+scientific pass for every entry. The existing architecture audit inspects
+the package AST; its explicit owners cover stable interfaces, not all tools.
+Only the static import guard, not source scanning in general, is regression evidence.
+
+For branch triage, compare both patch history and actual blobs. For each
+topic, take added/modified paths since its merge base with `origin/main`
+and compare the topic tip's blobs to this integration commit:
+
+| Local remote-tracking topic | Same bytes / changed paths | Decision |
+| --- | ---: | --- |
+| evidence/j2-promotion-complete | 0 / 29 | Related candidate evidence exists here, but 19 paths are absent. Keep the original promotion record. Do not promote its scientific claim on directory names alone. |
+| feat/native-windows-runtime | 0 / 84 | 11 paths absent. A different installation route needs an independent native runtime gate; do not import it into supported WSL onboarding. |
+| feat/unified-result-output | 0 / 29 | 16 paths absent. Compare accepted-frame behavior against current XDMF/reader tests; don't restore the old writer wholesale. |
+| fix/creep-small-increment-precision | no unique commits | Archive candidate; no code transplant. |
+| fix/viewer-fit-padding | 265 / 300 | All changed paths exist here; remaining differences include creep verification. The branch name is not a reliable guide to its patch. No blanket cherry-pick. |
+| science/p92-recovery-discriminator | 0 / 423 | 413 paths absent, largely scientific research. Keep separate, with no new fitting or deletion. |
+
+These counts describe particular local refs, not live PR status. Missing
+and byte-different files are not by themselves evidence of a missing feature.
+
 Repeatable scientific baselines for shell work:
 
 - Frozen steel: `examples/numisheet93_draw_bend/steel.csv`, SHA-256
