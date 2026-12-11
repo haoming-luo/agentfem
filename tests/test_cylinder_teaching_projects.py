@@ -29,3 +29,6 @@ def test_cylinder_hold_changes_accepted_creep_and_energy():
         h = result.histories["creep_dissipation"]
         assert h.abscissa[-1]==pytest.approx(hours)
         assert h.values[-1]>0.
+        assert result.quantities["analysis_time"].unit=="h"
+        assert all(result.histories[n].unit=="N mm" and result.histories[n].abscissa_unit=="h"
+                   for n in ("creep_dissipation","internal_energy","elastic_strain_energy","external_work"))

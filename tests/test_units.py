@@ -1,4 +1,13 @@
 from agentfem import models, studies, units
+import pytest
+
+
+def test_force_length_and_hours_define_consistent_creep_units():
+    u = units.consistent(length="mm",time="h",force="N")
+    assert (u.force,u.stress,u.energy,u.mass)==("N","N/mm^2","N mm","N*h^2/mm")
+    assert not u.summary()["automatic_conversion"]
+    with pytest.raises(ValueError,match="exactly one"):
+        units.consistent(length="mm",time="h",force="N",mass="kg")
 
 
 def test_unit_system_records_consistent_base_and_derived_contracts():

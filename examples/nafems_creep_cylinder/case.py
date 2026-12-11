@@ -6,7 +6,7 @@ is the long-time solution; it is not an expected answer for a short hold.
 """
 from mpi4py import MPI
 
-from agentfem import constitutive, constraints, fields, mesh, models, project, solvers, steps, studies
+from agentfem import constitutive, constraints, fields, mesh, models, project, solvers, steps, studies, units
 from agentfem.benchmarks.inelastic import assess_creep_cylinder
 
 
@@ -23,7 +23,7 @@ def simulate(*, pressure=200., hold_hours=1000., comm=MPI.COMM_WORLD):
     # A meridian section represents the full cylinder. Axial strain is fixed;
     # radial expansion is free. Both steps use the same displacement field.
     def cylinder(study):
-        model = models.create(study=study,mesh=domain)
+        model = models.create(study=study,mesh=domain,units=units.consistent(length="mm",force="N",time="h"))
         model.field(displacement)
         model.material(steel)
         model.constraint(constraints.axisymmetric_plane_strain(displacement))
@@ -48,10 +48,8 @@ def simulate(*, pressure=200., hold_hours=1000., comm=MPI.COMM_WORLD):
         exponent=exponent,formulation="axisymmetric",displacement_degree=degree,
         minimum_increment_hours=minimum_hours,strain_error_tolerance=strain_tolerance)
     record = report.as_dict()
-    histories = record.pop("histories")
+    record.pop("histories")
     result.metadata.update(benchmark=record,units={"length":"mm","stress":"MPa","time":"h"})
-    for name in ("elastic_strain_energy","creep_dissipation"):
-        result.add_history(name,histories["time_hour"],histories[f"{name}_N_mm"],unit="N mm",abscissa_unit="h")
     if (pressure,hold_hours)==(200.,1000.) and not report.acceptable:
         raise RuntimeError(f"The frozen NAFEMS reference failed: {record}")
     return result

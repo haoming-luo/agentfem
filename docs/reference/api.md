@@ -749,7 +749,7 @@ and evidence remain in the linked guides and scientific function reference.
 | Kind | Public object | Purpose |
 | --- | --- | --- |
 | class | `UnitSystem` | Named consistent base-unit contract attached to a model. |
-| function | `consistent(*, length, mass, time, temperature = 'K', name = 'consistent_units')` | Declare the base units used consistently by all model inputs. |
+| function | `consistent(*, length, time, mass = None, force = None, temperature = 'K', name = 'consistent_units')` | Declare length, time and either mass or force. No numbers are converted. |
 | function | `si(*, temperature = 'K') -> UnitSystem` | Return the SI ``m-kg-s`` engineering contract. |
 | function | `n_mm_mpa(*, temperature = 'K') -> UnitSystem` | Return the common ``mm-N-s-MPa`` consistent system. |
 
