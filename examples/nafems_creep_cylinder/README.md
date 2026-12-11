@@ -4,7 +4,11 @@ Run `agentfem run --name baseline`. In `case.py`, the first step applies
 internal pressure elastically; the second holds that pressure while the wall
 creeps. Change the hold time to study redistribution. The steady analytical
 stress is a comparison for the long hold, not a target for every time.
-The result includes the accepted energy and dissipation histories.
+The result includes the accepted energy and dissipation histories. Open
+`results.xdmf` in the run directory to see the last accepted displacement,
+stress and creep strain. These are final fields, not a 207-frame movie.
+The 8 degree-six elements appear as 288 linear display cells: each keeps
+the value of its parent element. This does not refine the solve.
 
 Reference: https://docs.software.vt.edu/abaqusv2025/English/SIMACAEBMKRefMap/simabmk-c-creeptest7.htm
 

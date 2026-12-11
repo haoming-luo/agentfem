@@ -544,7 +544,22 @@ class UnifiedXDMFTimeSeries:
                 "Unified compressed XDMF is a serial writer. Under MPI use "
                 "ParaViewTimeSeries, which keeps one dataset per saved time."
             )
-        topology, cell_types, coordinates = _unified_vtk_mesh(primary)
+        from ._tensor_grid import tensor_display_mesh
+        from ..elements.tet15_mass import is_tet15_space
+        space = primary.function_space
+        is_tet15 = is_tet15_space(space)
+        subdivided = None if is_tet15 else tensor_display_mesh(space)
+        self._visualization_parent_cells = None
+        if subdivided is not None:
+            (topology, cell_types, coordinates), self._visualization_parent_cells = subdivided
+            self._source_element = f"{domain.topology.cell_type.name}_P{_element_degree(space)}"
+            self._display_interpolation = "linear subcells through native nodes; cell fields retain parent values"
+        else:
+            topology, cell_types, coordinates = _unified_vtk_mesh(primary)
+            if is_tet15:
+                self._visualization_parent_cells = np.repeat(np.arange(len(space.dofmap.list)),24)
+                self._source_element = "tet15_mass_lumped_P2_face_interior_bubbles"
+                self._display_interpolation = "24 linear sub-tetrahedra; all native nodal values retained"
         nodes_per_cell = int(topology[0])
         connectivity = np.asarray(topology).reshape(-1, nodes_per_cell + 1)[:, 1:]
         unique_cell_types = np.unique(cell_types)
@@ -575,10 +590,6 @@ class UnifiedXDMFTimeSeries:
         self._primary_semantic_name = primary_semantic_name
         self._nodes_per_cell = nodes_per_cell
         self._cell_count = len(cell_types)
-        from ..elements.tet15_mass import is_tet15_space
-        self._visualization_parent_cells = None
-        if is_tet15_space(primary.function_space):
-            self._visualization_parent_cells = np.repeat(np.arange(len(primary.function_space.dofmap.list)),24)
         self._point_count = coordinates.shape[0]
         self._geometry_dimension = int(coordinates.shape[1])
         self._physical_model_dimension = int(domain.geometry.dim)
@@ -597,8 +608,8 @@ class UnifiedXDMFTimeSeries:
         self._root = ET.Element("Xdmf", Version="3.0")
         xml_domain = ET.SubElement(self._root, "Domain")
         if self._visualization_parent_cells is not None:
-            ET.SubElement(xml_domain,"Information",Name="solver_element",Value="tet15_mass_lumped")
-            ET.SubElement(xml_domain,"Information",Name="visualization_interpolation",Value="24 linear sub-tetrahedra; native nodal coefficients and source cell DOFs in HDF5")
+            ET.SubElement(xml_domain,"Information",Name="solver_element",Value="tet15_mass_lumped" if is_tet15 else self._source_element)
+            ET.SubElement(xml_domain,"Information",Name="visualization_interpolation",Value=self._display_interpolation)
         self._temporal = ET.SubElement(
             xml_domain,
             "Grid",
@@ -637,8 +648,8 @@ class UnifiedXDMFTimeSeries:
         mesh_group = self._h5.create_group("Mesh")
         mesh_group.create_dataset("Topology", data=self._connectivity, **self._h5_options)
         if self._visualization_parent_cells is not None:
-            self._h5.attrs["solver_element"] = "tet15_mass_lumped_P2_face_interior_bubbles"
-            self._h5.attrs["visualization_interpolation"] = "24 linear sub-tetrahedra; all native nodal values retained"
+            self._h5.attrs["solver_element"] = self._source_element
+            self._h5.attrs["visualization_interpolation"] = self._display_interpolation
             mesh_group.create_dataset("SourceCellDofs",data=np.asarray(self._primary_space.dofmap.list))
             mesh_group.create_dataset("VisualizationParentCell",data=self._visualization_parent_cells)
         if self.store_reference_geometry:

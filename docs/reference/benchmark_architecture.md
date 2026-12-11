@@ -364,7 +364,10 @@ from the benchmark catalog. In the hot cylinder the original relative L2
 errors (temperature, radial and hoop stress) are 3.32e-7, 0.005954 and
 0.000272 respectively; the limit is 0.01. Reducing the inner wall
 temperature from 400 to 350 K at a 300 K outer wall halves the exported
-Mises stress and quarters the exported stored-energy density.
+Mises stress and quarters the exported stored-energy density. The regression
+now edits **both** walls from 400/300 to 375/325 K, measures both endpoints
+from the written field and independently checks the same one-half and
+one-quarter responses. This caught a hardcoded outer boundary.
 
 The NAFEMS cylinder first pressurizes elastically and then holds the
 pressure. At 1000 h the relative L2 stress errors (radial, hoop, axial) are
@@ -373,6 +376,13 @@ strain changes from 0.061225 at 1 h to 59.546864 at 1000 h. This historical
 small-strain benchmark tests an equation, not the physical applicability
 of small-strain theory at that deformation. Reproduce the two input
 changes with `pytest tests/test_cylinder_teaching_projects.py`.
+
+The creep project also writes its final 1000 h fields using the common
+serial writer. All 343 original displacement nodes are retained; the eight
+degree-six quads are displayed as 288 quads. The independent VTK reader
+checks nodal values, parent orientation, measures and discontinuous tags on
+both a degree-six quad and a degree-three hex. Existing linear/quadratic
+XDMF paths are unchanged.
 
 For unloading, `constraints.hold_current` fixes the individual solved
 values on a support, including high-order edge nodes, without pinning

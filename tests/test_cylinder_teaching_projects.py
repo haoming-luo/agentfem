@@ -22,9 +22,15 @@ def test_cylinder_wall_temperatures_change_fields(tmp_path):
         np.testing.assert_allclose(new,ratio*ref,atol=1.e-8*np.max(ref),rtol=1.e-6)
 
 
-def test_cylinder_hold_changes_accepted_creep_and_energy():
+def test_cylinder_hold_changes_accepted_creep_and_energy(tmp_path):
+    from agentfem import results
     from examples.nafems_creep_cylinder.case import simulate
-    short, full = simulate(hold_hours=1.), simulate()
+    output = tmp_path / "results.xdmf"
+    short, full = simulate(hold_hours=1.), simulate(output=output)
+    grid = results.read_visualization_frame(output)
+    assert grid.n_cells == 8 * 6**2
+    assert {"S_CELL", "CE_CELL", "CEEQ_CELL"} <= set(grid.cell_data)
+    assert full.metadata["field_output"]["frame_times"] == [1000.]
     assert full.metadata["benchmark"]["acceptable"]
     assert short.quantity("maximum_equivalent_creep_strain") < full.quantity("maximum_equivalent_creep_strain")
     for result, hours in ((short,1.),(full,1000.)):

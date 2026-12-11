@@ -31,6 +31,14 @@ corresponding methods follow the same route. Their returned fields retain the
 same element degree and physical value shape; coefficient ordering is not a
 public interchange format.
 
+For serial XDMF output, continuous tensor-product Lagrange quadrilaterals
+and hexahedra above degree two are displayed as linear subcells through the
+original interpolation nodes. A degree-six quadrilateral becomes 36 display
+quads. No nodal samples are discarded; a cell field remains constant across
+its parent's display cells. The HDF5 mesh records the original cell DOFs and
+the parent of every display cell. Use the solver fields, not this piecewise
+display interpolation, for integration or convergence measurements.
+
 In a polygon-hole Stokes development replay, creating boundary and output
 fields through raw collapsed mixed spaces produced approximately 3% error
 with a fourth-order velocity element. Independent spaces with explicit field

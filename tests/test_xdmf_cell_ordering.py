@@ -12,6 +12,51 @@ from mpi4py import MPI
 from agentfem import results
 
 
+@pytest.mark.parametrize(("dim", "degree"), [(2, 6), (3, 3)])
+def test_tensor_subcells_keep_solver_nodes_and_cell_jumps(tmp_path, dim, degree):
+    import h5py
+    vtk = pytest.importorskip("vtk")
+    from vtk.util.numpy_support import vtk_to_numpy
+
+    domain = (mesh.create_unit_square(MPI.COMM_SELF, 2, 1, cell_type=mesh.CellType.quadrilateral)
+              if dim == 2 else mesh.create_unit_cube(MPI.COMM_SELF, 2, 1, 1, cell_type=mesh.CellType.hexahedron))
+    primary = fem.Function(fem.functionspace(domain, ("Lagrange", degree)), name="scalar")
+    primary.interpolate(lambda x: x[0]**3 + x[1] + x[2])
+    tag = fem.Function(fem.functionspace(domain, ("DG", 0)), name="Tag")
+    tag.interpolate(lambda x: np.where(x[0] < .5, 2., 7.))
+    path = results.write_unified_xdmf_series(tmp_path / "series.xdmf",
+        (SimpleNamespace(solution=primary, load_factor=1.),), ((tag,),), deformation_scale=0.)
+    reader = vtk.vtkXdmfReader()
+    reader.SetFileName(str(path))
+    reader.Update()
+    grid = reader.GetOutput()
+    xyz = vtk_to_numpy(grid.GetPoints().GetData())
+    assert len(xyz) == primary.x.array.size
+    np.testing.assert_allclose(vtk_to_numpy(grid.GetPointData().GetArray("scalar")),
+                               xyz[:, 0]**3 + xyz[:, 1] + xyz[:, 2], atol=1.e-6)
+    assert grid.GetNumberOfCells() == 2 * degree**dim
+    values = vtk_to_numpy(grid.GetCellData().GetArray("Tag"))
+    # DOLFINx can parameterize an XY quad with normal -Z. Preserve the
+    # orientation of its native reference axes, not an assumed screen normal.
+    parent_points = domain.geometry.x[domain.geometry.dofmaps[0]]
+    axes = [1, 2] if dim == 2 else [1, 2, 4]
+    parent_sign = np.sign(np.linalg.det(np.stack(
+        [parent_points[:, j, :dim]-parent_points[:, 0, :dim] for j in axes], axis=1)))
+    measure = 0.
+    for i in range(grid.GetNumberOfCells()):
+        cell = grid.GetCell(i)
+        coords = vtk_to_numpy(cell.GetPoints().GetData())
+        edges = [coords[j]-coords[0] for j in ([1, 3] if dim == 2 else [1, 3, 4])]
+        determinant = np.linalg.det(np.asarray(edges)[:, :dim])
+        assert determinant * parent_sign[i // degree**dim] > 0.
+        measure += abs(determinant)
+        assert values[i] == (2. if coords[:, 0].mean() < .5 else 7.)
+    assert measure == pytest.approx(1., abs=1.e-6)
+    with h5py.File(path.with_suffix(".h5")) as data:
+        assert data["Mesh/SourceCellDofs"].shape == (2, (degree+1)**dim)
+        np.testing.assert_array_equal(np.bincount(data["Mesh/VisualizationParentCell"][:]), [degree**dim]*2)
+
+
 @pytest.mark.parametrize("cell_name", ["hexahedron", "tetrahedron"])
 @pytest.mark.parametrize("degree", [1, 2])
 def test_external_xdmf_reader_preserves_volume_cell_interpolation(tmp_path, cell_name, degree):

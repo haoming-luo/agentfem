@@ -10,7 +10,7 @@ from agentfem import constitutive, constraints, fields, mesh, models, project, s
 from agentfem.benchmarks.inelastic import assess_creep_cylinder
 
 
-def simulate(*, pressure=200., hold_hours=1000., comm=MPI.COMM_WORLD):
+def simulate(*, pressure=200., hold_hours=1000., output=None, comm=MPI.COMM_WORLD):
     inner, outer, height = 100., 200., 10.
     degree, exponent, strain_tolerance, minimum_hours = 6, 5., 5.e-4, 5.e-4
     if hold_hours < minimum_hours or pressure <= 0.:
@@ -43,7 +43,7 @@ def simulate(*, pressure=200., hold_hours=1000., comm=MPI.COMM_WORLD):
         quadrature_degree=None,creep_strain_error_tolerance=strain_tolerance,
         solver_options=solvers.newton(relative_tolerance=1.e-8,absolute_tolerance=1.e-3,
             maximum_iterations=30,line_search="backtracking",linear_solver=linear))
-    result = hold.solve_result()
+    result = hold.solve_result(output=output, strict_output=output is not None)
     report = assess_creep_cylinder(hold,result,domain=domain,radii=(inner,outer),pressure=pressure,
         exponent=exponent,formulation="axisymmetric",displacement_degree=degree,
         minimum_increment_hours=minimum_hours,strain_error_tolerance=strain_tolerance)
@@ -57,7 +57,7 @@ def simulate(*, pressure=200., hold_hours=1000., comm=MPI.COMM_WORLD):
 
 def main():
     run = project.current_run()
-    result = simulate()
+    result = simulate(output=run.artifact("results.xdmf"))
     run.publish(result)
     return result
 
