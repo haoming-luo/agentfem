@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 """Piecewise-linear display of a nodal tensor grid without dropping solver nodes."""
 
