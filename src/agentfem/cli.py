@@ -31,6 +31,8 @@ from .project import (
     RUN_SCHEMA,
     ProjectConfig,
     RunContext,
+    _latest_pointer,
+    _record_target,
     discover,
     new_run_id,
     protect_workspace,
@@ -134,16 +136,6 @@ def _copy_template(template: str, target: Path, name: str, *, force: bool) -> No
 
 def _project(value: str | None) -> ProjectConfig:
     return discover(value)
-
-
-def _latest_pointer(project: ProjectConfig) -> Path:
-    """Return the current pointer while recognizing the pre-0.3 layout."""
-
-    candidates = (
-        project.output_directory / "latest.json",
-        project.output_directory / project.name / "latest.json",
-    )
-    return next((path for path in candidates if path.is_file()), candidates[0])
 
 
 def _record_path(value: str | None, project_path: str | None) -> Path:
@@ -607,9 +599,7 @@ def _load_record(value, project_path=None):
         raise ValueError("AFM-RECORD-FORMAT: expected a JSON object")
     if record.get("schema") == "agentfem.latest-run":
         latest = record
-        target = Path(str(record.get("result_manifest", ""))).expanduser()
-        if not target.is_absolute():
-            target = (selected.parent / target).resolve()
+        target = _record_target(selected, record, "result_manifest")
         if target.is_file():
             selected = target
             record = json.loads(target.read_text(encoding="utf-8"))
@@ -870,12 +860,7 @@ def _result_manifest_path(path: str | None, project_path: str | None) -> Path:
             raise ValueError(
                 f"{selected} is not an AgentFEM result manifest or result pointer."
             )
-        candidate = Path(str(target)).expanduser()
-        selected = (
-            candidate.resolve()
-            if candidate.is_absolute()
-            else (selected.parent / candidate).resolve()
-        )
+        selected = _record_target(selected, record, "result_manifest")
     raise ValueError("AgentFEM result pointer chain is unexpectedly deep.")
 
 

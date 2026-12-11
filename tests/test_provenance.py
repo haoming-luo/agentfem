@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from copy import deepcopy
 from functools import partial
 from pathlib import Path
@@ -185,6 +186,45 @@ def test_cli_verify_follows_project_latest_pointer(tmp_path, capsys):
     assert cli.main(["verify", "--project", str(project_root), "--json"]) == 0
     record = json.loads(capsys.readouterr().out)
     assert record["status"] == "verified"
+
+
+@pytest.mark.parametrize("links", ["relative", "legacy", "legacy-windows"])
+def test_copied_project_reads_and_verifies_its_own_run(tmp_path, capsys, links):
+    from pathlib import PureWindowsPath
+    from agentfem import feedback, project
+
+    original = tmp_path / "original"
+    original.mkdir()
+    (original / "case.py").write_text("pass\n")
+    (original / "agentfem.toml").write_text(
+        "[project]\nname='copy-test'\nentrypoint='case.py'\n[run]\noutput_directory='outputs'\n"
+    )
+    run = project.RunContext.create(project.discover(original), human_layout=True).prepare()
+    run.artifact("field.bin").write_bytes(b"published field")
+    result = results.SimulationResult("portable field")
+    result.add_artifact("field", "field.bin")
+    run.publish(result)
+    pointer = original / "outputs" / "latest.json"
+    if links != "relative":
+        meta = json.loads(pointer.read_text())
+        folder = (run.output_directory if links == "legacy" else
+                  PureWindowsPath("C:/previous/project/outputs") / run.output_directory.name)
+        for key, filename in (("execution_record", "execution.json"), ("result_manifest", "result.json")):
+            meta[key] = str(folder / filename)
+        pointer.write_text(json.dumps(meta))
+    moved = tmp_path / "项目 copy"
+    shutil.copytree(original, moved)
+    local = moved / run.output_directory.relative_to(original)
+    for args in (["--project", str(moved)], [str(local / "execution.json")]):
+        assert cli.main(["verify", *args, "--json"]) == 0
+        assert Path(json.loads(capsys.readouterr().out)["path"]) == local / "result.json"
+    assert cli.main(["inspect", "--project", str(moved), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["run_id"] == run.run_id
+    assert feedback._resolve_execution(project=moved) == local / "execution.json"
+    (local / "field.bin").write_bytes(b"changed after copy")
+    assert cli.main(["verify", "--project", str(moved), "--json"]) == 2
+    assert not json.loads(capsys.readouterr().out)["verified"]
+    assert provenance.verify_manifest(run.manifest_path).verified
 
 
 def test_unsealed_legacy_manifest_remains_readable_but_not_verified(tmp_path):

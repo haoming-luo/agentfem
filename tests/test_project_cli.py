@@ -96,6 +96,8 @@ output_directory = "outputs"
     assert execution["project_storage"]["protected_from_distribution_removal"]
     assert execution["output_storage"]["protected_from_distribution_removal"]
     assert latest["run_id"] == "test-run"
+    assert latest["result_manifest"] == "test-run/result.json"
+    assert latest["execution_record"] == "test-run/execution.json"
 
 
 def test_human_run_layout_separates_readable_directory_from_machine_identity(

@@ -876,18 +876,7 @@ def _success_sample_allowed(now: datetime | None = None) -> bool:
 
 def _load_execution_for_project(project: str | Path | None) -> dict[str, object] | None:
     try:
-        from .project import discover
-
-        selected = discover(project)
-        candidates = (
-            selected.output_directory / "latest.json",
-            selected.output_directory / selected.name / "latest.json",
-        )
-        pointer = next((path for path in candidates if path.is_file()), candidates[0])
-        latest = json.loads(pointer.read_text(encoding="utf-8"))
-        execution = Path(str(latest["execution_record"])).expanduser()
-        if not execution.is_absolute():
-            execution = (pointer.parent / execution).resolve()
+        execution = _resolve_execution(project=project)
         return json.loads(execution.read_text(encoding="utf-8"))
     except (FileNotFoundError, KeyError, OSError, ValueError, json.JSONDecodeError):
         return None
@@ -995,15 +984,10 @@ def record_failure(error: Mapping[str, object], *, command: str = "run") -> dict
 
 
 def _resolve_execution(path: str | Path | None = None, *, project: str | Path | None = None) -> Path:
-    if path is None:
-        from .project import discover
+    from .project import _latest_pointer, _record_target, discover
 
-        selected = discover(project)
-        candidates = (
-            selected.output_directory / "latest.json",
-            selected.output_directory / selected.name / "latest.json",
-        )
-        candidate = next((path for path in candidates if path.is_file()), candidates[0])
+    if path is None:
+        candidate = _latest_pointer(discover(project))
     else:
         candidate = Path(path).expanduser().resolve()
     if candidate.is_dir():
@@ -1021,8 +1005,7 @@ def _resolve_execution(path: str | Path | None = None, *, project: str | Path | 
             if sibling.is_file():
                 return sibling
             raise ValueError(f"{candidate} does not reference an AgentFEM execution record.")
-        selected = Path(str(target)).expanduser()
-        candidate = selected.resolve() if selected.is_absolute() else (candidate.parent / selected).resolve()
+        candidate = _record_target(candidate, record, "execution_record")
     raise ValueError("AgentFEM execution pointer chain is unexpectedly deep.")
 
 
