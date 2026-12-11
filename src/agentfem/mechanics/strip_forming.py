@@ -1,19 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 """Definitions for the serial plane-bending half-strip procedure (N, mm, MPa)."""
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 import json
 from pathlib import Path
 
 import numpy as np
-
-
-@dataclass(frozen=True)
-class Hill48Steel:
-    young: float
-    poisson: float
-    yield_ratios: tuple
-    hardening_table: Path
 
 
 @dataclass(frozen=True)
@@ -70,16 +62,18 @@ class Release:
 @dataclass(frozen=True)
 class StripForming:
     sheet: ShellStrip
-    material: Hill48Steel
+    material: object
     die: RoundedTool
     punch: RoundedTool
     holder: RoundedTool
     contact: Contact
     fixed_everywhere: tuple
-    fixed_at_x0: tuple
+    support_face: dict
+    fixed_on_support: tuple
     clamp: Clamp
     draw: Draw
     release: Release
+    hardening_source: bytes = b""  # optional identity for existing tabular checkpoints
 
     def inputs(self):
         s,m,c = self.sheet,self.material,self.contact
@@ -96,12 +90,28 @@ class StripForming:
         ratios = (s.length/s.pitch,self.draw.stroke/self.draw.increment)
         if any(round(v)<1 or not np.isclose(v,round(v),atol=1e-10,rtol=0) for v in ratios):
             raise ValueError("Mesh pitch and stroke increment must divide the respective lengths.")
-        raw = Path(m.hardening_table).read_bytes().replace(b"\r\n",b"\n")
-        if raw.splitlines()[0] != b"plastic_strain,yield_stress_MPa":
-            raise ValueError("Expected columns plastic_strain,yield_stress_MPa.")
-        strain,stress = np.loadtxt(raw.splitlines(),delimiter=",",skiprows=1,ndmin=2).T
-        data=asdict(self)
-        del data["material"]["hardening_table"]
+        raw = self.hardening_source.replace(b"\r\n",b"\n")
+        law = m.as_dict()
+        data = {}
+        for f in fields(self):
+            if f.name not in ("material","hardening_source"):
+                value = getattr(self,f.name)
+                data[f.name] = asdict(value) if hasattr(value,"__dataclass_fields__") else value
+        if law.get("model") == "hill48-logarithmic-point.v1":
+            strain,stress = np.asarray(law["plastic_strain"]),np.asarray(law["yield_stress"])
+            data["material"] = dict(young=law["young"],poisson=law["poisson"],yield_ratios=law["ratios"])
+            source_table=np.loadtxt(raw.splitlines(),delimiter=",",skiprows=1,ndmin=2) if raw else None
+            if not np.array_equal(source_table,np.column_stack((strain,stress))):
+                data["material"]["hardening"] = [strain.tolist(),stress.tolist()]
+        elif law.get("kind") == "finite_strain_j2_logarithmic":
+            raw = b""
+            strain = stress = None
+            data["material"] = law
+        else:
+            raise ValueError("The forming energy audit supports logarithmic J2 and Hill48 plasticity.")
+        if self.support_face.get("axis") == "x" and self.support_face.get("value") == 0. and set(self.support_face)<= {"axis","value","name"}:
+            del data["support_face"]
+            data["fixed_at_x0"] = data.pop("fixed_on_support")
         identity=json.dumps(data,sort_keys=True,allow_nan=False).encode()+b"\0"+raw
         return identity,strain,stress
 
@@ -116,7 +126,7 @@ class StripForming:
                     raise ValueError("Stop after the restored stroke.")
         out.mkdir(exist_ok=False)
         def advance(frame):
-            run(self.material.hardening_table,model=self,full_stroke=True,reference_pitch=True,
+            run(self.inputs(),model=self,full_stroke=True,reference_pitch=True,
                 coupled_holder=True,audit_steps=True,accepted_frame=frame,
                 slip_stiffness=self.contact.slip_stiffness,holder_force=self.clamp.force,
                 holder_increments=self.clamp.increments,stroke_mm=self.draw.stroke,

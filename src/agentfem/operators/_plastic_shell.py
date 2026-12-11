@@ -12,6 +12,20 @@ from ._finite_shell import rotation_matrix, section_internal_forms, shell_face_p
 from ._linear_shell import linear_shell_operator
 
 
+def plastic_shell(model, *, thickness, layers=5, local_gradients=False):
+    """Whole-domain finite-rotation triangular shell with one registered history material."""
+    from dolfinx import fem
+    from ..spaces import triangular_shell_space
+    if model.study.assumption != "shell" or model.study.dimension != 3:
+        raise ValueError("Expected a three-dimensional shell study.")
+    if len(model.materials) != 1 or model.materials[0].region is not None:
+        raise ValueError("Expected one material assigned to the whole shell.")
+    material = model.materials[0].item
+    state = fem.Function(triangular_shell_space(model.domain))
+    return PlasticShellAssembly(state, material, thickness=thickness, layers=layers,
+                                local_gradients=local_gradients)
+
+
 class PlasticShellAssembly:
     """Evaluate one Newton candidate from committed thickness histories."""
 

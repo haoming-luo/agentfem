@@ -6,9 +6,11 @@ z upwards. Tool travel is positive downwards. Only the symmetric half is meshed.
 import argparse
 from pathlib import Path
 
-from agentfem import project
+import numpy as np
+
+from agentfem import constitutive, project
 from agentfem.mechanics.strip_forming import (
-    Clamp, Contact, Draw, Hill48Steel, Release, RoundedTool, ShellStrip, StripForming,
+    Clamp, Contact, Draw, Release, RoundedTool, ShellStrip, StripForming,
 )
 
 
@@ -16,9 +18,12 @@ def build_model(directory):
     # Blank and mesh: one strip of triangles across the width; five Gauss
     # points through the thickness track the bending and unbending history.
     blank = ShellStrip(length=175., width=5., thickness=0.78, pitch=1., layers=5)
-    steel = Hill48Steel(
-        young=206_000., poisson=0.30, hardening_table=directory / "steel.csv",
-        yield_ratios=(1., 1.0402, 1.24897, 1.07895, 1., 1.),  # 11,22,33,12,13,23
+    source = (directory / "steel.csv").read_bytes()
+    table = np.genfromtxt(source.splitlines(), delimiter=",", names=True)
+    steel = constitutive.Hill48Plasticity(
+        young=206_000., poisson=0.30,
+        plastic_strain=table["plastic_strain"], yield_stress=table["yield_stress_MPa"],
+        ratios=(1., 1.0402, 1.24897, 1.07895, 1., 1.),  # 11,22,33,12,13,23
     )
 
     # Each tool has two tangent faces joined by a circular corner.
@@ -29,9 +34,10 @@ def build_model(directory):
     contact = Contact(clearance=0.39, pressure_at_touch=5., friction=0.144, slip_stiffness=20.)
 
     return StripForming(
-        sheet=blank, material=steel, die=die, punch=punch, holder=holder, contact=contact,
+        sheet=blank, material=steel, hardening_source=source, die=die, punch=punch, holder=holder, contact=contact,
         fixed_everywhere=("Uy", "Rx", "Rz"),  # plane bending in x-z
-        fixed_at_x0=("Ux", "Ry"),            # symmetry at the centreline
+        support_face=dict(name="centreline", axis="x", value=0.),
+        fixed_on_support=("Ux", "Ry"),            # symmetry at the centreline
         # 1. Seat the holder, then raise its force to 175 N.
         clamp=Clamp(seating=0.014, force=175., increments=16),
         # 2. Keep that force and hold the die fixed while the punch descends.

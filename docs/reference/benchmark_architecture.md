@@ -5,7 +5,62 @@ It should not implement a second mesh engine, state manager or solver. Small
 functions that express a physical map, loading history or observable are useful;
 replacing the whole case with one opaque call is not the objective.
 
-## Module audit (2026-11-06)
+## Architecture review (2026-12-11, #209)
+
+Scope: all 21 tracked Python modules in `src/agentfem/benchmarks`, the 22
+example project manifests, and a source-level scan of Python entry points in
+`examples/` and the built-in templates. The legacy Abaqus Python 2 ODB
+postprocessor is a vendor-side reader, not an AgentFEM model. This inventory
+does not establish that every scientific benchmark has passed on this revision.
+
+| Finding | Decision |
+| --- | --- |
+| Draw bending registers tool roles, the centreline and a fixed sequence in a case-specific object. Its mechanics driver also contained the SHA-256 whitelist for the frozen source deck and steel CSV. | Move source authentication to the benchmark; an editable material is not a golden file. Keep the legacy input identity for restart. Do not promote the strip procedure to a general shell modeling API. |
+| Elastic roof, plastic end bending and draw bending independently constructed the same P2 displacement / CR1 rotation space. | Share that space under `spaces`. Preserve the individual mesh, supports, loads and independent element tests. This does not extend the supported element types or MPI combinations. |
+| Four entries delegate the solve to a benchmark: thermal cylinder, NAFEMS creep cylinder, NAFEMS LE10 and centre-crack LEFM. | Distinguish a **verification runner** from a **modeling example**. Prioritize the two project cases. Show the thermal and structural steps, or pressure and creep history, in the teaching path. Keep the one-command runners and independent checks. Do not copy a solver into each project. |
+| Static elasticity, transient heat, hot-wall creep and the reference-material extension use a golden record *after* building the model. | Keep this dependency: using a reference for a check is not using the answer as input. |
+| Analytical references, released-profile measurements, benchmark registry, evidence records and the independent mixed thermoelastic formulation have different jobs from a user model. | Keep their independence. The later additions to the historical inventory below are `thermal_cylinder`, `numisheet93`, `_draw_bend_flange` and `_draw_bend_wall`. Import guards now also inspect subdirectories. |
+
+Next acceptance gates, in order:
+
+1. Use the same public shell modeling route for an end moment with no tools
+   and for draw bending. A project selects its material law, section, named
+   constraints, tool motion and load stages. No benchmark is needed to solve
+   a user model. Preserve the already accepted load/restore path.
+2. Move the engineering definition of the thermal and creep cylinder projects
+   into a readable modeling path without duplicating the mesh/solver or the
+   analytical oracle. Changing an input must change the model; a benchmark
+   comparison is meaningful only for the declared reference conditions.
+3. Check the installed project, reactions/work, layer fields and restart
+   against the existing accepted states. Do not substitute syntax checks for
+   numerical tests, rerun an entire forming simulation on every edit, or
+   change a tolerance as part of the refactor.
+
+### Shared shell path: first implementation
+
+Both the unloaded end-moment example and the tool-contact driver now create
+the shell with a shell Study, one material assignment and
+`operators.plastic_shell(model, thickness=..., layers=...)`. This is a
+whole-domain shell operator, not a general contact Step. The material owns
+plastic work density; the forming case integrates it over its section.
+The NUMISHEET steel is an ordinary Hill48 law, not a steel-specific class.
+
+On the unit end-bending mesh, the existing J2 example reached a peak transverse
+displacement of 0.19982793. Using the draw-bend steel under the *same applied
+moment* gave 0.0008282765 with either end clamped; the right-clamped peak
+also restarted and unloaded. These checks exercise material substitution and
+boundary selection, not a new experimental validation. In forming, a J2
+substitution reached 0.125 mm under 175 N. The original Hill48 project resumed
+its existing 0.125 mm checkpoint to 0.25 mm: holder load magnitude
+175.00000000001 N; numerical shell, tool/work and five-layer state arrays
+matched the earlier checkpoint at rtol=atol=1e-8. No full plate rerun.
+
+Still open: replace the three-tool sequencing object with ordinary contact
+assignments and steps, exercise installed distribution parity, and migrate
+the two cylinder teaching paths. Sharing the shell operator is not evidence
+that arbitrary tool arrangements or multi-material sections already work.
+
+## Historical module audit (2026-11-06)
 
 All 17 Python modules in `agentfem.benchmarks` were reviewed. The following
 classification covers the executable providers and the supporting modules.

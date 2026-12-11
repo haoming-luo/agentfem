@@ -12,15 +12,15 @@ from time import perf_counter
 
 import numpy as np
 import ufl
-from basix.ufl import element, mixed_element
-from dolfinx import fem, mesh as dm
+from basix.ufl import element
+from agentfem import models, operators, studies
+from dolfinx import fem
 from mpi4py import MPI
 
 from agentfem import mesh
 from agentfem.boundary_models._rounded_corner import rounded_corner_gap_form
 from agentfem.boundary_models._soft_pressure import exponential_pressure
 from agentfem.constitutive._hill48 import HillPointMaterial
-from agentfem.operators._plastic_shell import PlasticShellAssembly
 
 
 def strip_mesh(stations,width=5.):
@@ -46,35 +46,17 @@ def full_mesh(legacy,raw,controls,reference_pitch=None,checkpoint_identity=None)
     raise ValueError("No matching full-stroke mesh and controls for this checkpoint; cannot change mesh on restart.")
 
 
-def _hardening_input(path):
-    """Keep legacy deck checkpoint identity; portable tables have their own identity."""
-    raw = path.read_bytes()
-    if path.suffix.lower() == ".csv":
-        raw = raw.replace(b"\r\n", b"\n")
-        if hashlib.sha256(raw).hexdigest() != "31ae10af9cd0f0709923487746bfa6b4f9a03b9b4440a23de7f375c116e175d2":
-            raise ValueError("Expected the frozen NUMISHEET hardening table (steel.csv).")
-        strain, stress_mpa = np.loadtxt(raw.splitlines(), delimiter=",", skiprows=1).T
-        return raw, strain, stress_mpa
-    if hashlib.sha256(raw).hexdigest() != "ed7d01e3739f8b0269b794c6a96cd02a3ffa5f4c059959c1fa29a683bbec4e64":
-        raise ValueError("Expected the frozen full-stroke deck.")
-    table = raw.decode().split("*PLASTIC", 1)[1].split("*POTENTIAL", 1)[0]
-    stress_pa, strain = np.loadtxt(table.split(), delimiter=",").T
-    return raw, strain, stress_pa/1e6
-
-
-def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
+def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         seating_increments=1, holder_increments=1, refine_shoulder=False,
         released_profile=None, full_stroke=False, checkpoint_dir=None, restart=None, timings=False,
         stop_after=None,coupled_holder=False,audit_steps=False,reference_normal=False,
         reference_pitch=None, accepted_frame=None, holder_force=175., stroke_mm=70.,
         thickness=.78, layers=5, unload=True, check_profile=None, model=None):
-    raw, strain, sy = _hardening_input(deck) if model is None else model.inputs()
+    raw, strain, sy = material_input
     width = 5. if model is None else model.sheet.width
     seating = .014 if model is None else model.clamp.seating
-    elastic=(206000.,.3,(1.,1.0402,1.24897,1.07895,1.,1.)) if model is None else (
-        model.material.young,model.material.poisson,model.material.yield_ratios)
-    law=HillPointMaterial(young=elastic[0],poisson=elastic[1],ratios=elastic[2],
-                          plastic_strain=strain,yield_stress=sy)
+    law = (HillPointMaterial(young=206000.,poisson=.3,ratios=(1.,1.0402,1.24897,1.07895,1.,1.),
+                             plastic_strain=strain,yield_stress=sy) if model is None else model.material)
     if reference_normal:
         law._surface_normal_guess = None  # Original trial column, for paired timing/physics checks.
     stations = [0,20,23,25,26,28,31,33,55,79,81,83,86,175]
@@ -104,10 +86,12 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
         raise ValueError("Select a full-stroke station for the bounded timing probe.")
     domain = mesh.from_arrays(cells=cells,coordinates=coords,
         coordinate_element=ufl.Mesh(element("Lagrange","triangle",1,shape=(3,))),comm=MPI.COMM_SELF)
-    W = fem.functionspace(domain,mixed_element([element("P","triangle",2,shape=(3,)),
-                                                element("CR","triangle",1,shape=(3,))]))
-    q, v = fem.Function(W), ufl.TestFunction(W)
-    shell = PlasticShellAssembly(q,law,thickness=thickness,layers=layers,local_gradients=full_reference_mesh)
+    structure = models.create(study=studies.static_solid(dimension=3, assumption="shell"),mesh=domain)
+    structure.material(law)
+    shell = operators.plastic_shell(structure,thickness=thickness,layers=layers,local_gradients=full_reference_mesh)
+    q = shell.state
+    W = q.function_space
+    v = ufl.TestFunction(W)
     if timings:
         batch_update, sheet_solve = law.update_batch, shell.solve_increment
         point_calls = point_seconds = 0
@@ -128,10 +112,14 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
                       "including material seconds",point_seconds-seconds,
                       "point calls",point_calls-calls,flush=True)
         law.update_batch, shell.solve_increment = timed_batch,timed_sheet
-    facets = dm.locate_entities_boundary(domain,1,lambda x: np.isclose(x[0],0.))
+    support = mesh.face(domain, axis='x', value=0., name='centreline') if model is None else mesh.face(domain, **model.support_face)
+    structure.add_region(support)
+    facets = support.facets
+    if not len(facets):
+        raise ValueError(f'No shell facets on {support.name}.')
     components = {key:(i,j) for i,keys in enumerate((('Ux','Uy','Uz'),('Rx','Ry','Rz'))) for j,key in enumerate(keys)}
     everywhere = ((0,1),(1,0),(1,2)) if model is None else [components[k] for k in model.fixed_everywhere]
-    symmetry = ((0,0),(1,1)) if model is None else [components[k] for k in model.fixed_at_x0]
+    symmetry = ((0,0),(1,1)) if model is None else [components[k] for k in model.fixed_on_support]
     fixed = [W.sub(f).sub(c).collapse()[1] for f,c in everywhere]
     fixed += [fem.locate_dofs_topological(W.sub(f).sub(c),1,facets) for f,c in symmetry]
     constrained = np.unique(np.concatenate([np.ravel(d) for d in fixed])).astype(np.int32)
@@ -213,7 +201,6 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
     friction_loss = 0.
     section_weights = shell.section.reference_field.owned_physical_weights().ravel()
     layer_weights = .5*thickness*np.polynomial.legendre.leggauss(layers)[1]
-    plastic_integral = np.r_[0.,np.cumsum(.5*(sy[1:]+sy[:-1])*np.diff(strain))]
 
     def material_work():
         F = shell.section.transaction.committed["F"].values
@@ -224,8 +211,7 @@ def run(deck, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
             e = np.log(np.linalg.svd(F[:,j] @ np.linalg.inv(fp),compute_uv=False))
             elastic = (law.young/(2*(1+law.poisson))*np.sum((e-e.mean(axis=1)[:,None])**2,axis=1)
                        + law.young/(6*(1-2*law.poisson))*e.sum(axis=1)**2)
-            k = np.maximum(np.searchsorted(strain,eq,side="right")-1,0)
-            plastic = plastic_integral[k]+.5*(sy[k]+np.interp(eq,strain,sy))*(eq-strain[k])
+            plastic = law.plastic_work_density(eq)
             total += w*np.dot(section_weights,elastic+plastic)
         return total
 

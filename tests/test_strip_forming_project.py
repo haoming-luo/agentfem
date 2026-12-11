@@ -13,16 +13,18 @@ PROJECT = Path(__file__).resolve().parents[1] / "examples/numisheet93_draw_bend"
 
 def test_model_identity_follows_physics_not_install_path(tmp_path):
     model = run_path(str(PROJECT / "case.py"))["build_model"](PROJECT)
-    table = tmp_path / "other-steel.csv"
-    table.write_bytes(model.material.hardening_table.read_bytes())
-    other = replace(model, material=replace(model.material, hardening_table=table))
+    build = run_path(str(PROJECT / 'case.py'))['build_model']
+    table = tmp_path / 'steel.csv'
+    table.write_bytes((PROJECT / 'steel.csv').read_bytes())
+    other = build(tmp_path)
     identity, strain, stress = model.inputs()
     assert other.inputs()[0] == identity
     assert replace(model, clamp=replace(model.clamp, force=150.)).inputs()[0] != identity
     assert replace(model, contact=replace(model.contact, friction=0.1)).inputs()[0] != identity
     np.savetxt(table, np.c_[strain, stress*1.1], delimiter=",", comments="",
                header="plastic_strain,yield_stress_MPa")
-    key, _, updated = other.inputs()
+    assert replace(model, support_face=dict(name='free end',axis='x',value=175.)).inputs()[0] != identity
+    key, _, updated = build(tmp_path).inputs()
     assert key != identity
     np.testing.assert_allclose(updated, stress*1.1)
 
@@ -35,3 +37,40 @@ def test_declared_tools_have_zero_preload_at_flat_blank():
         assert float(tool.gap(x, z, 0.)) == pytest.approx(model.contact.clearance)
     with pytest.raises(ValueError, match="divide"):
         replace(model, draw=replace(model.draw, increment=.33)).inputs()
+
+
+def test_plastic_work_follows_the_registered_hardening_law():
+    from agentfem import constitutive
+    hill = constitutive.Hill48Plasticity(young=1000., poisson=.25, ratios=(1.,)*6,
+                                         plastic_strain=[0., .1], yield_stress=[10., 20.])
+    j2 = constitutive.FiniteStrainJ2Logarithmic(young=1000., poisson=.25, yield_stress=10.,
+                                                hardening_modulus=100.)
+    # Same triangular increment up to .1. Beyond it Hill's table plateaus;
+    # linear J2 keeps hardening. Neither route should count this work twice.
+    np.testing.assert_allclose(hill.plastic_work_density([0., .1, .2]), [0., 1.5, 3.5])
+    np.testing.assert_allclose(j2.plastic_work_density([0., .1, .2]), [0., 1.5, 4.])
+    for material in (hill, j2):
+        with pytest.raises(ValueError):
+            material.plastic_work_density(-1.)
+
+
+def test_same_hill_material_can_bend_without_tools_on_either_end(tmp_path):
+    import h5py
+    from mpi4py import MPI
+    if MPI.COMM_WORLD.size != 1:
+        pytest.skip("Project file workflow uses one output directory per serial case.")
+    run = run_path(str(PROJECT.parent / "plastic_shell_strip.py"))["run"]
+    material = run_path(str(PROJECT / "case.py"))["build_model"](PROJECT).material
+    peaks = []
+    for end in (0., 1.):
+        folder = tmp_path / str(end)
+        run(folder, material=material, clamp_x=end, stop_at_peak=True)
+        with h5py.File(folder/"results.h5") as history:
+            u = history["Frames/0010/Point/U"][:]
+            reference = history["Frames/0000/Geometry"][:]
+            np.testing.assert_allclose(u[np.isclose(reference[:, 0], end)], 0., atol=1e-10)
+            peaks.append(np.max(np.abs(u[:, 2])))
+    assert peaks[0] > 0.
+    np.testing.assert_allclose(*peaks, rtol=1e-6)
+    with pytest.raises(ValueError, match="identity"):
+        run(tmp_path/"wrong-support", material=material, clamp_x=0., resume=folder/"peak.json")

@@ -6,6 +6,25 @@ import json
 from pathlib import Path
 
 
+def _hardening_input(path):
+    """Keep legacy deck checkpoint identity; portable tables have their own identity."""
+    import hashlib
+    import numpy as np
+
+    raw = path.read_bytes()
+    if path.suffix.lower() == ".csv":
+        raw = raw.replace(b"\r\n", b"\n")
+        if hashlib.sha256(raw).hexdigest() != "31ae10af9cd0f0709923487746bfa6b4f9a03b9b4440a23de7f375c116e175d2":
+            raise ValueError("Expected the frozen NUMISHEET hardening table (steel.csv).")
+        strain, stress_mpa = np.loadtxt(raw.splitlines(), delimiter=",", skiprows=1).T
+        return raw, strain, stress_mpa
+    if hashlib.sha256(raw).hexdigest() != "ed7d01e3739f8b0269b794c6a96cd02a3ffa5f4c059959c1fa29a683bbec4e64":
+        raise ValueError("Expected the frozen full-stroke deck.")
+    table = raw.decode().split("*PLASTIC", 1)[1].split("*POTENTIAL", 1)[0]
+    stress_pa, strain = np.loadtxt(table.split(), delimiter=",").T
+    return raw, strain, stress_pa/1e6
+
+
 def _check_profile(path):
     import numpy as np
     from ._draw_bend_wall import benchmark_gate, measures
@@ -36,7 +55,7 @@ def run_draw_bend(material_table, output, *, until_mm=None, resume=None,
             if until_mm <= tools["last_down"][1]:
                 raise ValueError("The stop must be after the saved stroke.")
     out.mkdir(parents=True, exist_ok=False)
-    comparison = run(table, full_stroke=True, reference_pitch=True, coupled_holder=True,
+    comparison = run(_hardening_input(table), full_stroke=True, reference_pitch=True, coupled_holder=True,
                      slip_stiffness=20., holder_increments=16, audit_steps=True,
                      stop_after=until_mm, restart=checkpoint,
                      accepted_frame=accepted_frame, holder_force=holder_force, stroke_mm=stroke_mm,

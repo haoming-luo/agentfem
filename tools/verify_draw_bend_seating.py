@@ -1,8 +1,12 @@
 """Command-line entry for the installed draw_bend_driver benchmark."""
 import argparse
 from pathlib import Path
-from agentfem.benchmarks.numisheet93 import _check_profile
-from agentfem.mechanics._strip_draw_bend import full_mesh, path_identity, run, strip_mesh
+from agentfem.benchmarks.numisheet93 import _check_profile, _hardening_input
+from agentfem.mechanics._strip_draw_bend import full_mesh, path_identity, run as _advance, strip_mesh
+
+
+def run(deck, **options):
+    return _advance(_hardening_input(deck), **options)
 
 __all__ = ["full_mesh","path_identity","run","strip_mesh"]
 

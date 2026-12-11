@@ -11,6 +11,7 @@ from .geometric import geometric_stiffness
 from .beam import timoshenko_beam_operator
 from .plate import reissner_mindlin_plate_operator
 from ._linear_shell import linear_shell_operator
+from ._plastic_shell import plastic_shell
 from . import elasticity
 from .core import (
     LumpedMassOperator,
@@ -180,6 +181,7 @@ __all__ = [
     "first_order_system",
     "second_order_system",
     "linearize",
+    "plastic_shell",
     "load_vector",
     "lumped_mass",
     "lumped_operator",

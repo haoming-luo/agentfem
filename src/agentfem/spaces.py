@@ -60,6 +60,19 @@ def locate_input_nodes(space, input_node_indices):
     return np.frombuffer(selected.tobytes(), dtype=selected.dtype)
 
 
+def triangular_shell_space(domain):
+    """Quadratic displacement and CR1 rotation on a triangle embedded in 3D."""
+    domain = _domain(domain)
+    if domain.topology.cell_type.name != "triangle" or domain.geometry.dim != 3:
+        raise ValueError("Expected a triangular shell mesh embedded in 3D.")
+    element = basix.ufl.element
+    pair = basix.ufl.mixed_element([
+        element("P", "triangle", 2, shape=(3,)),
+        element("CR", "triangle", 1, shape=(3,)),
+    ])
+    return fem.functionspace(domain, pair)
+
+
 def lagrange_space(domain, degree: int = 1):
     """Create a scalar Lagrange function space."""
 

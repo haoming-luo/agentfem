@@ -9,7 +9,8 @@ from pathlib import Path
 
 import numpy as np
 import ufl
-from basix.ufl import element, mixed_element
+from basix.ufl import element
+from agentfem.spaces import triangular_shell_space
 from dolfinx import fem, mesh as dm
 from mpi4py import MPI
 
@@ -34,8 +35,7 @@ def run(*, cells=16, output=Path("outputs/shell-roof"), comm=MPI.COMM_WORLD):
         coordinate_element=ufl.Mesh(element("P", "triangle", 1, shape=(3,))))
     study = studies.static_solid(dimension=3, assumption="shell")
     model = models.create(study=study, mesh=domain, name="Scordelis-Lo roof")
-    W = fem.functionspace(domain, mixed_element([
-        element("P", "triangle", 2, shape=(3,)), element("CR", "triangle", 1, shape=(3,))]))
+    W = triangular_shell_space(domain)
     target = model.field(fields.UnknownField("shell", W, fem.Function(W),
                                              ufl.TrialFunction(W), ufl.TestFunction(W)))
     stiffness = operators.linear_shell_operator(target.trial, target.test,

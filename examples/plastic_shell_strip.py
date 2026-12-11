@@ -10,18 +10,21 @@ from pathlib import Path
 
 import numpy as np
 import ufl
-from basix.ufl import element, mixed_element
-from dolfinx import fem, mesh
+from basix.ufl import element
+from agentfem import models, operators, studies
+from agentfem.mesh import face
+from dolfinx import fem
 from mpi4py import MPI
 
 from agentfem.mesh import from_arrays
 from agentfem.io import ResultWriter
 from agentfem.checkpointing import atomic_write_text
 from agentfem.constitutive.finite_strain_plasticity import FiniteStrainJ2Logarithmic
-from agentfem.operators._plastic_shell import PlasticShellAssembly
 
 
-def run(output, *, resume=None, stop_at_peak=False):
+def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0.):
+    if clamp_x not in (0., 1.):
+        raise ValueError('Clamp either end of the unit strip (0 or 1).')
     if resume and stop_at_peak:
         raise ValueError("Choose either unloading from a checkpoint or stopping at peak.")
     comm = MPI.COMM_WORLD
@@ -37,22 +40,22 @@ def run(output, *, resume=None, stop_at_peak=False):
         cells, vertices = cells[:0], vertices[:0]
     domain = from_arrays(cells=cells, coordinates=vertices, comm=comm,
         coordinate_element=ufl.Mesh(element("Lagrange","triangle",1,shape=(3,))))
-    W = fem.functionspace(domain, mixed_element([
-        element("P","triangle",2,shape=(3,)), element("CR","triangle",1,shape=(3,))]))
-    q = fem.Function(W)
-    law = FiniteStrainJ2Logarithmic(young=1000., poisson=0., yield_stress=15., hardening_modulus=200.)
-    shell = PlasticShellAssembly(q, law, thickness=.1, layers=5)
-    left = mesh.locate_entities_boundary(domain,1,lambda x: np.isclose(x[0],0.))
-    right = mesh.locate_entities_boundary(domain,1,lambda x: np.isclose(x[0],1.))
-    locked = [fem.locate_dofs_topological(W,1,left)]
+    model = models.create(study=studies.static_solid(dimension=3, assumption="shell"), mesh=domain)
+    model.material(FiniteStrainJ2Logarithmic(young=1000., poisson=0., yield_stress=15.,
+                                            hardening_modulus=200.) if material is None else material)
+    shell = operators.plastic_shell(model, thickness=.1, layers=5)
+    q = shell.state
+    W = q.function_space
+    support = face(domain, axis="x", value=clamp_x, name="clamped end")
+    loaded = face(domain, axis="x", value=1.-clamp_x, name="loaded end")
+    locked = [fem.locate_dofs_topological(W,1,support.facets)]
     for part, axis in ((0,1),(1,0),(1,2)):
         locked.append(np.asarray(W.sub(part).sub(axis).collapse()[1]).ravel())
     bc = fem.dirichletbc(fem.Function(W), np.unique(np.concatenate(locked)).astype(np.int32))
-    tags = mesh.meshtags(domain,1,np.sort(right),np.ones(len(right),np.int32))
     moment = fem.Constant(domain,0.)
-    work = -moment*ufl.split(ufl.TestFunction(W))[1][1]*ufl.Measure("ds",domain=domain,subdomain_data=tags)(1)
+    work = -moment*ufl.split(ufl.TestFunction(W))[1][1]*loaded.measure
     stations = (*np.linspace(.1,1.,10),.75,.5,.25,0.)
-    identity = "unit-strip-end-moment-v1"
+    identity = "unit-strip-end-moment-v1" if clamp_x == 0. else "unit-strip-end-moment-v1:right-clamp"
     if resume:
         shell.load(resume,path_identity=identity)
         if shell.accepted_time != 10.:
