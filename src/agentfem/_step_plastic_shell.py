@@ -144,6 +144,7 @@ class ShellLoadStep:
         self._check_output(selected)
         if self.shell._reference_position is not None:
             raise NotImplementedError("A curved reference chart needs physical output geometry.")
+        section_fields = self.shell.section._output_selection(section_fields)
         self.solve()
         fields, layer_info = self.shell._accepted_display_fields(section_fields)
         result = results.SimulationResult(self.name)

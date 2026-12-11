@@ -164,15 +164,31 @@ class SurfaceSectionQuadrature:
         weights = np.polynomial.legendre.leggauss(len(self.layers))[1]
         return (.5*self.thickness)*((volume/jac) @ weights)
 
-    def accepted_section_field(self, variable, *, point):
-        """One-based Gauss point, averaged over each parameter-mesh cell only."""
+    def _section_variable(self, variable, point):
         if type(point) is not int or not 1 <= point <= len(self.layers):
             raise ValueError(f"Section point must be an integer from 1 to {len(self.layers)}.")
         layer = self.layers[point-1].committed
         if variable not in layer:
             raise ValueError(f"Unknown section variable {variable!r}; choose from {sorted(layer)}.")
+        return layer[variable]
+
+    def _output_selection(self, selected):
+        selection = {}
+        for variable, points in ({} if selected is None else selected).items():
+            selection[variable] = tuple(points)
+            seen = set()
+            for point in selection[variable]:
+                self._section_variable(variable, point)
+                if point in seen:
+                    raise ValueError(f"Duplicate shell output field {variable}_SP{point}.")
+                seen.add(point)
+        return selection
+
+    def accepted_section_field(self, variable, *, point):
+        """One-based Gauss point, averaged over each parameter-mesh cell only."""
+        state = self._section_variable(variable, point)
         xi = float(np.polynomial.legendre.leggauss(len(self.layers))[0][point-1])
-        field = layer[variable].cell_average(name=f"{variable}_SP{point}")
+        field = state.cell_average(name=f"{variable}_SP{point}")
         return field, {"variable": variable, "section_point": point, "section_points": len(self.layers),
                        "rule": "gauss_legendre", "xi": xi,
                        "reference_offset": self.offset + .5*self.thickness*xi,

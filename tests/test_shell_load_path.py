@@ -115,7 +115,13 @@ def test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier(f
         path = tmp_path / "continued.xdmf"
         continuation = model.step(kind="nonlinear_static",target=shell,amplitude=amplitudes.constant(0.),
                                   duration=1.,incrementation=steps.fixed(1), output=path)
-        result = continuation.solve_result(section_fields={"equivalent_plastic_strain": (1, 3)},
+        for bad, message in (({"typo": [1]}, "Unknown section variable"),
+                             ({"equivalent_plastic_strain": [4]}, "Section point"),
+                             ({"equivalent_plastic_strain": [1, 1]}, "Duplicate shell output")):
+            with pytest.raises(ValueError, match=message):
+                continuation.solve_result(section_fields=bad, strict_output=True)
+            assert shell.accepted_time == 1. and not path.exists()
+        result = continuation.solve_result(section_fields={"equivalent_plastic_strain": iter((1, 3))},
                                            strict_output=True)
         from agentfem import results
         grid = results.read_visualization_frame(path)
