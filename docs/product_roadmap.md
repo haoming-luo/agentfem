@@ -1,8 +1,31 @@
 # AgentFEM product roadmap
 
-Updated 2026-12-05. This page owns current priorities, not historical run logs.
+Updated 2026-12-11. This page owns current priorities, not historical run logs.
 
-**0.5.2 release scope is frozen:** contact trial recovery and fixed-plane solid
+## Ordered whole-repository program: 0.5.3, then an optional 0.5.4
+
+This is the active execution order. The M1–M5 evidence and earlier plans below
+remain valid historical records, not competing work queues. A time budget is
+not an acceptance criterion. Stop opening later architecture work if an earlier
+design gate fails; continue independent diagnostics, documentation and tests.
+
+| Order / planning window | Deliverable | Exit evidence |
+| --- | --- | --- |
+| 1 / weeks 1–2 | Inventory public API, projects, scientific modules, references, CLI/MCP/skills, viewer, distribution jobs and branches. Classify as keep, consolidate, migrate, deprecate or investigate. Freeze representative baselines and recovery points. | Each finding has an affected consumer, check and rollback. [Benchmark audit](reference/benchmark_architecture.md) covers 21 modules and 22 project manifests, not the entire repository. |
+| 2 / weeks 3–4 | Expose both end bending and forming through common material, shell, region, load and step capabilities. Keep the physical stages in the project. | Remove the project's dependency on the strip-forming recipe, not just its spelling. Change material and move a support without editing the solver. Check force, moment, work, thickness history, failure and restart. |
+| 3 / weeks 5–6 | Make heat-to-stress and pressure-to-creep histories readable in both cylinder projects; keep independent solutions separate. | Modified temperatures/hold times actually change the solve; frozen defaults meet analytical gates. Installed workflow and upstream shell gates determine the first release window, **0.5.3**. |
+| 4 / weeks 7–8 | Review remaining LE10, fracture, contact, cyclic material and delamination paths; connect admitted elements to standard fields, units, component names and section positions. | Review disposition for every entry; paired results on changed routes. Open composite damage, multicomponent history and shell layers without XML edits. |
+| 5 / weeks 9–10 | Profile contact-, constitutive- and output-bound workloads; exercise interrupted writes, restart, close and idle shutdown. | Report cold, warm and accepted-step costs at equal accuracy. Last published frame remains readable; no rejected trial enters a restart. No speed claims from kernel-only timing. |
+| 6 / weeks 11–12 | Blind installation/use from the public guide by a person and an agent; align docs, skill, MCP and CLI, retire proven obsolete paths. Freeze and test one set of artifacts. | Record extra commands, files touched, source lookups and recovery actions against baseline. Verify supported Linux/WSL workflows and upgrade behavior. Publish **0.5.4** only if there is distinct user value and release approval. |
+
+Five cross-cutting gates: readable physics, demonstrated reuse, independent
+scientific evidence, an upgrade/recovery path, and measured reduction in user
+effort. No blanket file splitting, reference-deck retuning, P92 fitting,
+disposable treatment of historical results, or default full-plate reruns.
+The numerical kernel remains FEniCSx/DOLFINx/PETSc/MPI. Keep a single source
+of truth for what a person edits, what an agent inspects and what executes.
+
+**[0.5.2 is published](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.2):** contact trial recovery and fixed-plane solid
 J2 MPI (M1/M2), together with the installation guide and release checks.
 See the [fixed-plane workflow and reproducible check](guide/incremental_numerical_controls.md#fixed-plane-j2-contact-on-mpi).
 Beam, shell and forming work stays separate for 0.5.3.

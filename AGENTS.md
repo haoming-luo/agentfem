@@ -7,6 +7,9 @@ examples, tests, and public documentation at the repository root.
 
 ## Environment and checks
 
+- Start release/refactor work at the ordered program in `docs/product_roadmap.md`.
+  Follow its gates in order; record passed checks separately from proposals.
+
 - For the 0.5.1 high-temperature work, start with
   `docs/release_051_verification_plan.md` and
   `docs/reference/high_temperature_evidence.md`. Reuse existing benchmark

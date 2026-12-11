@@ -225,6 +225,7 @@ and evidence remain in the linked guides and scientific function reference.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
+| class | `Hill48Plasticity(*, young, poisson, ratios, plastic_strain, yield_stress)` | Tabulated finite-strain Hill plasticity; accepts material data, not a steel grade. |
 | class | `ConstitutiveCapability` | What a material capability can truthfully do in this release. |
 | function | `capabilities() -> tuple[ConstitutiveCapability, ...]` | Return all constitutive capabilities in stable name order. |
 | function | `capability(name: str) -> ConstitutiveCapability` | Return one capability or raise with the available names. |
@@ -1307,6 +1308,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `timoshenko_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam') -> OperatorForm` | Build a straight P1/P1 beam's six-channel elastic stiffness. |
 | function | `reissner_mindlin_plate_operator(trial, test, *, bending_rigidity, shear_rigidity, poisson, name = 'K_plate') -> OperatorForm` | Return flat isotropic plate stiffness for scalar P2 and vector CR1. |
 | function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = 1.0, name = 'K_shell')` | Small-rotation P2/CR shell on affine triangles embedded in 3D. |
+| function | `plastic_shell(model, *, thickness, layers = 5, local_gradients = False)` | Whole-domain finite-rotation triangular shell with one registered history material. |
 | class | `LumpedMassOperator` | Diagonal mass operator owned by the mathematical operator layer. |
 | class | `NonlinearOperatorContribution` | Additive nonlinear contribution consumed by a numerical Procedure. |
 | class | `OperatorForm` | Named scientific operator with a current backend expression. |
@@ -1856,6 +1858,7 @@ This package exposes its public objects through focused submodules.
 | Kind | Public object | Purpose |
 | --- | --- | --- |
 | function | `locate_input_nodes(space, input_node_indices)` | Map original mesh input indices to scalar/block P1/Q1 DOFs, in order. |
+| function | `triangular_shell_space(domain)` | Quadratic displacement and CR1 rotation on a triangle embedded in 3D. |
 | function | `lagrange_space(domain, degree: int = 1)` | Create a scalar Lagrange function space. |
 | function | `scalar_space(domain, degree: int = 1)` | Create a scalar Lagrange function space. |
 | function | `vector_lagrange_space(domain, degree: int = 1, dim: int \| None = None)` | Create a vector Lagrange function space. |
