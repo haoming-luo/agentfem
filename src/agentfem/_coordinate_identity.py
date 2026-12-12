@@ -9,6 +9,10 @@ Input order, not lexicographic position, owns the representative of each class.
 import numpy as np
 
 
+class DuplicateCoordinates(ValueError):
+    """A previously distinct coordinate class must be welded again."""
+
+
 def _ordered_points(points):
     if np.iscomplexobj(points):
         raise ValueError('Coordinate identity requires finite real 3D points.')

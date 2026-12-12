@@ -293,8 +293,11 @@ class FiniteUniformHexResidual:
                 with measure('body_kinematics_admission'):
                     if self.execution_kernel is not None and self.execution_kernel.prepare_kinematics is not None:
                         from .explicit_execution import prepare_kernel_kinematics
-                        from ..constitutive.material_array_batch import _array
-                        displacement = _array(displacement, displacement.shape, 'cell_displacement')
+                        # Native gather already detached and checked the batch.
+                        # The NumPy path needs the same immutable snapshot.
+                        if self.execution_kernel.gather_cell_vectors is None:
+                            from ..constitutive.material_array_batch import _array
+                            displacement = _array(displacement, displacement.shape, 'cell_displacement')
                         gradient = prepare_kernel_kinematics(self.execution_kernel,
                                                              self._execution_geometry, displacement)
                     else:

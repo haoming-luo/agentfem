@@ -356,7 +356,8 @@ def q1_surface_pull_back(
     )
 
 
-def _pull_back(vertices, points, *, relative_tolerance, max_iterations, planar_only):
+def _pull_back(vertices, points, *, relative_tolerance, max_iterations, planar_only,
+               diameter=None):
     """Return local coordinates and cyclic Q1 weights for one query per facet.
 
     Input shapes are (queries, 4, 3) and (queries, 3). Tolerance is relative
@@ -382,7 +383,8 @@ def _pull_back(vertices, points, *, relative_tolerance, max_iterations, planar_o
         return np.empty((0, 2)), np.empty((0, 4))
     # Normalize to avoid units-dependent singularity thresholds and cancellation
     # in basis sums at large coordinate origins.
-    diameter = np.linalg.norm(np.ptp(x, axis=1), axis=1)
+    if diameter is None:
+        diameter = np.linalg.norm(np.ptp(x, axis=1), axis=1)
     if np.any(diameter <= 0):
         raise ValueError("Degenerate Q1 facet.")
     q = (query - x[:, 0]) / diameter[:, None]
@@ -472,16 +474,31 @@ def q1_triangulation_distance_bound(vertices):
     length units. This is a geometry-search diagnostic, not permission to use
     triangular interpolation for Q1 fields or a surface-coverage certificate.
     """
+    return _facet_enclosures(vertices)[0]
+
+
+def _corner_extrema(values):
+    """Reduce four corners without a separate NumPy reduction per facet."""
+    a, b, c, d = values.swapaxes(0, 1)
+    return (np.minimum(np.minimum(a, b), np.minimum(c, d)),
+            np.maximum(np.maximum(a, b), np.maximum(c, d)))
+
+
+def _facet_enclosures(vertices):
+    """Compute padding, length scale and search boxes from the same geometry."""
     raw = np.asarray(vertices)
     if raw.ndim != 3 or raw.shape[1:] != (4, 3):
         raise ValueError("vertices must have shape (facets, 4, 3).")
     x = _real(vertices, raw.shape, "vertices")
-    q1_surface_pull_back(x, x.mean(axis=1))
+    lower, upper = _corner_extrema(x)
+    scale = np.linalg.norm(upper - lower, axis=1)
+    _pull_back(x, x.mean(axis=1), relative_tolerance=1e-11,
+               max_iterations=30, planar_only=False, diameter=scale)
     shifted = x - x[:, :1]
     # Normalize first, as in the inverse map, to avoid unit-dependent products.
-    scale = np.linalg.norm(np.ptp(x, axis=1), axis=1)
     normalized = shifted / scale[:, None, None]
     normal = np.cross(normalized[:, 1], normalized[:, 3])
     normal /= np.linalg.norm(normal, axis=1)[:, None]
     heights = np.einsum("nki,ni->nk", normalized, normal)
-    return np.ptp(heights, axis=1) * scale
+    low, high = _corner_extrema(heights)
+    return (high - low) * scale, scale, lower, upper

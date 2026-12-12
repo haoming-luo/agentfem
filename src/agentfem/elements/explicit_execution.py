@@ -206,10 +206,13 @@ def _viscosity_coefficients(options, n):
         raw = np.asarray(options[name])
         if raw.shape not in ((), (n,)):
             raise ValueError("Bulk coefficients require scalar or cellwise values")
-        values = _array(np.broadcast_to(raw, (n,)), (n,), name)
+        values = _array(raw, raw.shape, name)
         if np.any(values < 0 if name in ('linear', 'quadratic') else values <= 0):
             raise ValueError("Invalid bulk viscosity coefficient sign")
-        coefficients[name] = values
+        # Native kernels require contiguous immutable buffers. Check a scalar
+        # once, before expansion, rather than scanning identical entries twice.
+        coefficients[name] = (np.frombuffer(values.tobytes() * n, dtype=float)
+                              if raw.ndim == 0 else values)
     return MappingProxyType(coefficients)
 
 

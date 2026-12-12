@@ -1313,9 +1313,9 @@ class TriangulatedRigidSurface(RigidSurface):
             raise ValueError("Surface vertices must have shape (count >= 3, 3).")
         if not np.all(np.isfinite(vertices)):
             raise ValueError("Surface vertices must be finite.")
-        from .._coordinate_identity import has_duplicate_coordinates
+        from .._coordinate_identity import DuplicateCoordinates, has_duplicate_coordinates
         if has_duplicate_coordinates(vertices):
-            raise ValueError(
+            raise DuplicateCoordinates(
                 "Surface contains duplicate vertices; weld the reviewed "
                 "triangle topology before creating a rigid surface."
             )

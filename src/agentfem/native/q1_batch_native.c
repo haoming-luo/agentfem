@@ -4,6 +4,8 @@
  */
 #include <stdint.h>
 #include <stdlib.h>
+#include <float.h>
+#include <math.h>
 extern int64_t box_search(int64_t,int64_t,const double*,const double*,const int64_t*,const int64_t*,const int64_t*,const double*,const double*,int64_t*,int64_t*);
 extern int convex_q1(const double*,const double*,double*);
 static int compare(const void*a,const void*b){int64_t x=*(const int64_t*)a,y=*(const int64_t*)b;return (x>y)-(x<y);}
@@ -21,6 +23,66 @@ int batch_boxes(int64_t nq,int64_t nn,int64_t root,int64_t capacity,
  }
  return 0;
 }
-void batch_projection(int64_t n,const double*x,const double*points,int64_t*status,double*out){
- for(int64_t i=0;i<n;i++)status[i]=convex_q1(x+12*i,points+3*i,out+13*i);
+/* A Q1 patch is a convex combination of its four corners. The largest
+ * coordinate gap to that box is a lower bound on Euclidean distance.
+ * Keep a conservative rounding margin even for translated small patches. */
+static double box_gap(const double *x, const double *p) {
+    double gap=0., magnitude=0.;
+    for(int k=0;k<3;k++) {
+        double lo=fmin(fmin(x[k],x[k+3]),fmin(x[k+6],x[k+9]));
+        double hi=fmax(fmax(x[k],x[k+3]),fmax(x[k+6],x[k+9]));
+        magnitude=fmax(magnitude,fmax(fabs(p[k]),fmax(fabs(lo),fabs(hi))));
+        gap=fmax(gap,fmax(lo-p[k],p[k]-hi));
+    }
+    return gap-1024.*DBL_EPSILON*magnitude;
+}
+
+/* Disjoint query rows, shared immutable vertices. Never rank an
+ * uncertified projection. Preserve all answers on the exact fallback. */
+void project_rows(int64_t n,const double *points,const int64_t *ids,
+                  const int64_t *counts,const int64_t *starts,int64_t *winner,
+                  int64_t capacity,int64_t nf,const double *x,const double *scales,
+                  double radius,int64_t *status,double *out) {
+    for(int64_t i=0;i<n;i++) {
+        double best=INFINITY, second=INFINITY, scale=radius;
+        int64_t first=-1, nearest=0;
+        int complete=1;
+        double lower[64];
+        int prune=counts[i]>1 && counts[i]<=64;
+        if(prune) {
+            for(int64_t j=0;j<counts[i];j++) {
+                int64_t face=ids[i*capacity+j];
+                if(face<0 || face>=nf) { prune=0; break; }
+                scale=fmax(scale,scales[face]);
+                lower[j]=box_gap(x+12*face,points+3*i);
+                if(lower[j]<lower[nearest]) nearest=j;
+            }
+        }
+        if(!prune) nearest=0;
+        for(int64_t slot=0;slot<counts[i];slot++) {
+            int64_t j=(slot==0 ? nearest : slot==nearest ? 0 : slot);
+            int64_t face=ids[i*capacity+j], k=starts[i]+j;
+            if(face<0 || face>=nf) { status[k]=0; complete=0; continue; }
+            if(prune && best<=radius && lower[j]-best>256.*DBL_EPSILON*scale) {
+                status[k]=-1;
+                continue;
+            }
+            status[k]=convex_q1(x+12*face,points+3*i,out+13*k);
+            if(!status[k]) { complete=0; continue; }
+            double d=out[13*k+12];
+            if(!isfinite(d) || !isfinite(scales[face])) { complete=0; continue; }
+            scale=fmax(scale,scales[face]);
+            if(d<best) { second=best; best=d; first=j; }
+            else if(d<second) second=d;
+        }
+        winner[i]=(complete && best<=radius && second-best>128.*DBL_EPSILON*scale)
+                     ? first : -1;
+        if(winner[i]<0 && prune) {
+            for(int64_t j=0;j<counts[i];j++) {
+                int64_t k=starts[i]+j;
+                if(status[k]<0)
+                    status[k]=convex_q1(x+12*ids[i*capacity+j],points+3*i,out+13*k);
+            }
+        }
+    }
 }

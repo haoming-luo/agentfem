@@ -8,6 +8,20 @@ def square():
     return np.array([[0.0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]])
 
 
+def test_refit_rebuilds_weld_after_merger_and_split():
+    separated = np.array([square(), square() + [1.1, 0, 0]])
+    touching = np.array([square(), square() + [1., 0, 0]])
+    previous = Q1SurfaceSearch(separated)
+    for changed in (touching, separated):
+        current = Q1SurfaceSearch(changed, _previous=previous)
+        fresh = Q1SurfaceSearch(changed)
+        np.testing.assert_array_equal(current._weld_inverse, fresh._weld_inverse)
+        np.testing.assert_array_equal(current._weld_first, fresh._weld_first)
+        np.testing.assert_array_equal(current.facet_scales, np.linalg.norm(
+            np.ptp(changed, axis=1), axis=1))
+        previous = current
+
+
 def test_cross_facet_and_seam_search():
     x = np.array([square(), square() + [1, 0, 0]])
     search = Q1SurfaceSearch(x)

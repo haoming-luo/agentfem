@@ -33,6 +33,24 @@ def test_native_projection_classification_bounds_and_refit(concave, shift):
         assert runtime.statistics['winding_native'] > 0
 
 
+@pytest.mark.parametrize('workers', [1, 4])
+def test_projection_rows_keep_mixed_candidate_counts_and_order(workers):
+    pytest.importorskip('agentfem._q1_native')
+    x, cells = solid()
+    x[:, 2] += .08*x[:, 0]*x[:, 1]
+    queries = np.array([[.21,.33,.12],[-.13,.31,.41],[-.12,-.22,.42],[-.13,-.23,-.34]])
+    reference = ClosedQ1Surface(x, cells).project(queries, maximum_distance=.6)
+    rows = np.arange(2053) % len(queries)
+    with boundary_models.q1_contact_runtime(
+        backend='native', projection_workers=workers
+    ) as runtime:
+        surface = ClosedQ1Surface(x, cells, execution=runtime.execution)
+        actual = surface.project(queries[rows], maximum_distance=.6)
+        assert runtime.statistics['strictly_ordered_points'] > 0
+        for name in ('points', 'signed_gaps', 'weights', 'normals', 'facet_indices'):
+            np.testing.assert_allclose(actual[name], reference[name][rows], atol=2e-10, rtol=2e-10)
+
+
 def test_native_ties_and_invalid_queries_keep_reference_rejection():
     pytest.importorskip('agentfem._q1_native')
     x, cells = solid()
@@ -44,6 +62,27 @@ def test_native_ties_and_invalid_queries_keep_reference_rejection():
                 surface.project([[.5,.5,.5]], maximum_distance=1.)
             with pytest.raises(ValueError):
                 surface.project([[np.nan,0.,0.]], maximum_distance=1.)
+
+
+def test_projection_pruning_preserves_ambiguous_rows_and_candidate_budget():
+    pytest.importorskip('agentfem._q1_native')
+    from agentfem._q1_surface_search import AmbiguousSurfaceProjection, Q1SurfaceSearch
+    from test_q1_surface_search import square
+
+    # The nearest box is not first. Two close sheets tie for the last
+    # query; its distant candidate must be restored on reference fallback.
+    x = np.array([square()+[0, 0, z] for z in (.75, 0., .25)])
+    points = np.array([[.31, .57, .01], [.23, .19, .24], [.4, .6, .125]])
+    with boundary_models.q1_contact_runtime(backend='native') as runtime:
+        fast = Q1SurfaceSearch(x, execution=runtime.execution)
+        with pytest.raises(AmbiguousSurfaceProjection) as error:
+            fast.project(points, maximum_distance=1.)
+        assert error.value.query_index == 2
+        with pytest.raises(ValueError, match='candidate budget'):
+            fast.project(points[:1], maximum_distance=1., maximum_candidates=2)
+        result = fast.project(points[:2], maximum_distance=1.)
+        np.testing.assert_array_equal(result['candidate_counts'], [3, 3])
+        np.testing.assert_array_equal(result['facet_indices'], [1, 2])
 
 
 def test_native_swept_does_not_certify_crossing():
@@ -69,6 +108,19 @@ def test_reference_and_missing_native_fallback(monkeypatch):
         boundary_models.q1_contact_runtime(backend='native')
     with pytest.raises(ValueError):
         boundary_models.q1_contact_runtime(projection_workers=True)
+
+
+def test_stale_batch_extension_falls_back_before_worker_setup(monkeypatch):
+    from types import SimpleNamespace
+    from agentfem.boundary_models import _native_library
+    monkeypatch.setattr(_native_library.importlib, 'import_module',
+                        lambda name: SimpleNamespace(__file__='old-extension'))
+    monkeypatch.setattr(_native_library.ctypes, 'CDLL', lambda path: object())
+    with boundary_models.q1_contact_runtime() as runtime:
+        assert runtime.execution.summary()['identity']['arithmetic'] == 'reference'
+    with pytest.raises(RuntimeError, match='unavailable') as caught:
+        boundary_models.q1_contact_runtime(backend='native')
+    assert 'Rebuild' in str(caught.value.__cause__)
 
 
 def test_native_direct_projection_validates_buffer_and_lifetime():

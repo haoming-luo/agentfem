@@ -6,8 +6,8 @@ import heapq
 
 import numpy as np
 
-from ._coordinate_identity import has_duplicate_coordinates, weld_coordinates_first
-from ._q1_surface_geometry import q1_closest_point, q1_triangulation_distance_bound
+from ._coordinate_identity import DuplicateCoordinates, weld_coordinates_first
+from ._q1_surface_geometry import _corner_extrema, _facet_enclosures, q1_closest_point
 from .boundary_models.rigid import TriangulatedRigidSurface, _readonly_array
 from .boundary_models.search import TriangleSurfaceBVH, _bbox_squared_distance
 
@@ -210,11 +210,12 @@ class Q1SurfaceSearch:
                 & (ordered_points[1:] != ordered_points[:-1])
             ):
                 raise ValueError("One Q1 node identity has inconsistent coordinates.")
-        bounds = q1_triangulation_distance_bound(vertices)
+        bounds, self.facet_scales, self._bound_lower, self._bound_upper = (
+            _facet_enclosures(vertices)
+        )
         if not len(bounds):
             raise ValueError("Q1 search requires a nonempty surface.")
         self.padding = float(bounds.max())
-        self.facet_scales = np.linalg.norm(np.ptp(self.vertices, axis=1), axis=1)
         self.vertices.flags.writeable = False
         ids = np.arange(len(bounds) * 4).reshape(-1, 4)
         triangles = np.stack((ids[:, [0, 1, 2]], ids[:, [0, 2, 3]]), axis=1).reshape(
@@ -224,28 +225,31 @@ class Q1SurfaceSearch:
         # occurrence rather than lexicographic current coordinates. Ordinary
         # motion must not gratuitously renumber unchanged triangle topology.
         points = self.vertices.reshape(-1, 3)
-        reused = False
+        surface = None
         if _previous is not None:
             inverse, first = _previous._weld_inverse, _previous._weld_first
             nodes = points[first]
             # Coordinate equality, not small motion, licenses reuse. Existing
             # weld classes must remain equal and distinct classes must not meet.
             # Splitting/merging classes follows the original fresh-weld path.
-            reused = (np.array_equal(points, nodes[inverse])
-                      and not has_duplicate_coordinates(nodes))
-        if not reused:
+            if np.array_equal(points, nodes[inverse]):
+                try:
+                    # Construction already checks distinctness. Only a new
+                    # coincidence warrants welding; propagate topology errors.
+                    surface = TriangulatedRigidSurface(nodes, inverse[triangles])
+                except DuplicateCoordinates:
+                    pass
+        if surface is None:
             nodes, inverse = _weld_coordinates(points)
+            surface = TriangulatedRigidSurface(nodes, inverse[triangles])
             first = np.full(len(nodes), len(points), dtype=np.int64)
             np.minimum.at(first, inverse, np.arange(len(points)))
         self._weld_inverse = _readonly_array(inverse, dtype=np.int64)
         self._weld_first = _readonly_array(first, dtype=np.int64)
-        surface = TriangulatedRigidSurface(nodes, inverse[triangles])
         if _previous is not None:
             self.tree = _previous.tree._refitted(surface)
         else:
             self.tree = TriangleSurfaceBVH(surface)
-        self._bound_lower = self.vertices.min(axis=1)
-        self._bound_upper = self.vertices.max(axis=1)
         self._bound_origins = self.vertices[:, 0]
         normals = np.cross(
             self.vertices[:, 2] - self.vertices[:, 0],
@@ -269,7 +273,7 @@ class Q1SurfaceSearch:
             self.vertices - self._bound_origins[:, None],
             self._bound_normals,
         )
-        self._slab_lower, self._slab_upper = offsets.min(axis=1), offsets.max(axis=1)
+        self._slab_lower, self._slab_upper = _corner_extrema(offsets)
 
     def distance_lower_bounds(self, points, *, refinement_distance=None):
         if self.execution is not None:
