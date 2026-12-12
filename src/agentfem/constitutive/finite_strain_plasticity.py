@@ -552,15 +552,14 @@ class FiniteStrainJ2Logarithmic:
             q = left_t @ (
                 elastic_trial[region] @ inverse_plastic[region].swapaxes(1, 2)
             )
-            principal_variation = (
-                np.einsum("pra,pbs->prsab", left, q)
-                + np.einsum("prb,pas->prsab", left, q)
-            ).reshape(-1, 9, 3, 3)
+            # d(be) is symmetric: the other product is just its transpose
+            # in the principal axes, not a second nine-direction contraction.
+            outer = np.einsum("pra,pbs->prsab", left, q).reshape(-1, 9, 3, 3)
+            principal_variation = outer + outer.swapaxes(2, 3)
             variation_stress = divided_difference[region, None] * principal_variation
-            variation_stress[:, :, indices, indices] = np.einsum(
-                "pab,pcb->pca",
-                principal_derivative[region],
-                np.diagonal(principal_variation, axis1=2, axis2=3),
+            variation_stress[:, :, indices, indices] = (
+                np.diagonal(principal_variation, axis1=2, axis2=3)
+                @ principal_derivative[region].swapaxes(1, 2)
             )
             # All nine directions share U and U^T F^-T. Pack them into
             # 3x27/27x3 blocks instead of dispatching 27 tiny products per
