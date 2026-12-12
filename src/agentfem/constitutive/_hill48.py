@@ -284,6 +284,31 @@ class HillPointMaterial:
         return MaterialPointOutput((sigma+sigma.T)/2,A,np.r_[fp.ravel(),p],
             tangent_convention=self.tangent_convention,state_schema=self.state_schema)
 
+    def _plane_stress_batch(self, request, tolerance):
+        """Condense normal stretch in the return itself for aligned flat sections."""
+        if (type(self.law) is not Hill48
+                or tolerance < 1.e-13 or request.state_schema != self.state_schema
+                or any(key in vars(self) for key in
+                       ("update", "update_batch", "update_array_batch", "_batch_fields"))
+                or not 0 <= self.poisson <= .45
+                or not all(.6 <= ratio <= 1.6 for ratio in self._ratios)):
+            return None
+        try:
+            from agentfem import _hill_surface
+        except ImportError:
+            return None
+        f = request.deformation_gradient_new.copy(order="C")
+        # One contiguous row: 6 nominal stresses, 6x6 condensed derivative,
+        # 10 state components and a positive transverse-column multiplier.
+        values = np.empty((len(f), 53))
+        n = self.law.normal
+        _hill_surface.batch(f, request.state_old, self._ep, self._sy, values,
+                            self.young, self.poisson, n[0,0], n[1,1], n[0,1], self.law.shear[0])
+        if not np.all(values[:,52] > 0):
+            return None
+        f[:,:,2] = np.cross(f[:,:,0], f[:,:,1])*values[:,52,None]
+        return f, values[:,:6], values[:,6:42].reshape(-1,6,6), values[:,42:52]
+
     def _surface_normal_guess(self,tangents,committed):
         """Traction-free transverse column for the frozen plastic map.
 

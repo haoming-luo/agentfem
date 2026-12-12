@@ -54,6 +54,36 @@ def compare(reference,candidate,station,reference_log=None):
                               for u,v in zip(a[4],b[4],strict=True)])
 
 
+def compare_project_station(reference, run, station):
+    """Compare saved layers, work and pressure load across project and legacy formats."""
+    old = reference / f"stroke-{station:g}"
+    new = run / "forming/states" / old.name
+    a, b = (json.loads((p/"shell.json").read_text()) for p in (old, new))
+    with (np.load(old / "tools.npz") as tools,
+          np.load(old / a["section"]["path"]) as x,
+          np.load(new / b["section"]["path"]) as y):
+        np.testing.assert_allclose([a["time"], b["time"], tools["time"].item()],
+                                   17+8*station, atol=1.e-10, rtol=0.)
+        np.testing.assert_allclose(tools["last_down"][1], station, atol=1.e-10, rtol=0.)
+        np.testing.assert_array_equal(x["cell_keys"], y["cell_keys"])
+        current = b["tool_travels"]
+        load = -current["holder"]["planar_force"][1]
+        np.testing.assert_allclose([load, -tools["last_load"][2]], 175., atol=1.e-5, rtol=0.)
+        work = [current[k]["work"] for k in ("die", "punch", "holder")]
+        np.testing.assert_allclose(work, tools["work"], atol=1.e-5, rtol=0., equal_nan=False)
+        layers = {}
+        for variable in ("equivalent_plastic_strain", "plastic_deformation_gradient"):
+            errors = []
+            for layer in range(5):
+                key = f"layer_{layer}_{variable}"
+                before, after = x[key], y[key]
+                np.testing.assert_allclose(before, after, atol=1.e-8, rtol=0., equal_nan=False)
+                errors.append(float(np.max(np.abs(after-before))))
+            layers[variable] = errors
+        return dict(mm=station, holder_N=load, work_Nmm=float(np.max(abs(work-tools["work"]))),
+                    layer_errors=layers)
+
+
 def compare_released_project(reference,run,*,log,profile):
     """Compare two physical edges by material station, not noisy floating-point y order."""
     from agentfem.benchmarks._draw_bend_wall import benchmark_gate,measures
@@ -100,6 +130,9 @@ if __name__ == "__main__":
     parser.add_argument("candidate",type=Path)
     parser.add_argument("stations",type=float,nargs="+")
     parser.add_argument("--reference-log",type=Path,help="Reference solve log if named separately.")
+    parser.add_argument("--project",action="store_true",help="Candidate is an ordinary project run directory.")
     args = parser.parse_args()
     for station in args.stations:
-        print(json.dumps(compare(args.reference,args.candidate,station,args.reference_log)))
+        report = (compare_project_station(args.reference,args.candidate,station) if args.project
+                  else compare(args.reference,args.candidate,station,args.reference_log))
+        print(json.dumps(report))

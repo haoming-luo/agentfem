@@ -11,6 +11,11 @@ extensions = []
 native_headers = [str(path) for path in sorted(Path('src/agentfem').glob('*.h'))]
 if os.environ.get('AGENTFEM_BUILD_NATIVE', '1') != '0':
     extensions.append(Extension(
+        'agentfem._hill_surface', ['src/agentfem/_hill_surface.cpp'],
+        extra_compile_args=['/O2','/fp:strict'] if os.name == 'nt' else
+                           ['-std=c++17','-O3','-ffp-contract=off'], optional=True,
+    ))
+    extensions.append(Extension(
         'agentfem._hex_native',
         ['src/agentfem/_hex_native.c'],
         depends=native_headers,
