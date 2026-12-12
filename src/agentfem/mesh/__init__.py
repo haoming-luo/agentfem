@@ -18,7 +18,7 @@ from mpi4py import MPI
 
 from agentfem import dependencies
 
-from .mapped import mapped_grid, triangle_grid_connectivity
+from .mapped import mapped_grid, rectangular_surface, triangle_grid_connectivity
 from .honeycomb import reentrant_honeycomb
 from . import formats
 from . import quality
@@ -55,7 +55,7 @@ from .neighborhood import (
     cell_pair_directional_difference,
     cell_stencil_neighborhood,
 )
-from .selectors import Selector, ball, box, disk, layer, plane, where
+from .selectors import Selector, ball, box, disk, everywhere, layer, plane, where
 
 if TYPE_CHECKING:
     from .abaqus_migration import AbaqusMigrationPlan

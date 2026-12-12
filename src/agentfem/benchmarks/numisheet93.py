@@ -25,10 +25,21 @@ def _hardening_input(path):
     return raw, strain, stress_pa/1e6
 
 
-def _check_profile(path):
+def measure_released_profile(path):
+    """Both 5 mm strip edges, using the frozen NUMISHEET material windows (mm).
+
+    Compare signed outer flange angles only. A successful solve does not
+    imply agreement. The wall radius is None for a straight wall.
+    """
     import numpy as np
     from ._draw_bend_wall import benchmark_gate, measures
-    comparison = benchmark_gate(measures(np.genfromtxt(path, delimiter=",", names=True)))
+
+    rows = measures(np.genfromtxt(path, delimiter=",", names=True))
+    return {"edges": rows, "comparison": benchmark_gate(rows)}
+
+
+def _check_profile(path):
+    comparison = measure_released_profile(path)["comparison"]
     print("signed released-flange comparison", json.dumps(comparison), flush=True)
     if not comparison["right_flange_in_experimental_envelope"]:
         raise RuntimeError("Full stroke completed; signed flange outside the experimental envelope. Profile retained.")

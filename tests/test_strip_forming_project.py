@@ -108,3 +108,46 @@ def test_shell_model_steps_resume_to_the_same_unloaded_fields(tmp_path):
                     np.testing.assert_allclose(new[association][name][:], old[association][name][:],
                                                rtol=1e-11, atol=1e-13)
             assert len(old["Cell"]) >= 6  # Rotation and all five thickness layers.
+
+
+def test_public_draw_bend_accepted_stop_and_resume(tmp_path):
+    """Exercise the actual editable project, including both force-controlled stages."""
+    import h5py
+    from mpi4py import MPI
+    from agentfem import project
+
+    if MPI.COMM_WORLD.size != 1:
+        pytest.skip("Force-controlled friction is serial.")
+    simulate = run_path(str(PROJECT / "case.py"))["simulate"]
+    from shutil import copyfile
+    for name in ("agentfem.toml", "case.py", "steel.csv"):
+        copyfile(PROJECT / name, tmp_path / name)
+    config = project.ProjectConfig.load(tmp_path)
+
+    def run(name, stop, resume=None):
+        ctx = project.RunContext.create(config, run_id=name).prepare()
+        result = simulate(ctx, tmp_path, until_mm=stop, resume=resume)
+        assert result.metadata["stage"] == "formed"
+        assert "released_profile" not in result.metadata
+        tools = result.metadata["forming_tool_resultants"]
+        assert tools["holder"]["force"][2] == pytest.approx(-175., abs=1e-5)
+        ctx.publish(result)
+        return ctx.output_directory, tools
+
+    first, _ = run("first", .125)
+    saved = first / "forming/states/stroke-0.125"
+    continued, resumed = run("continued", .25, saved)
+    full, direct = run("full", .25)
+    for name in ("die", "holder", "punch"):
+        for key in ("force", "moment"):
+            np.testing.assert_allclose(resumed[name][key], direct[name][key], atol=1e-7, rtol=1e-10)
+    with h5py.File(continued/"results.h5") as left, h5py.File(full/"results.h5") as right:
+        for association in ("Point", "Cell"):
+            a, b = [f["Frames/0001"][association] for f in (left, right)]
+            assert set(a) == set(b)
+            if association == "Cell":
+                assert {f"equivalent_plastic_strain_SP{i}" for i in range(1, 6)} <= set(a)
+            for field in a:
+                np.testing.assert_allclose(a[field][:], b[field][:], atol=1e-10, rtol=1e-10, equal_nan=False)
+    with pytest.raises(ValueError, match="follow"):
+        run("duplicate", .125, saved)

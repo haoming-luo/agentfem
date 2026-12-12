@@ -95,20 +95,26 @@ def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1
     The caller remains responsible for a nonfolding physical map; this is not
     a mesh-quality certificate. No crack, material or boundary is inferred.
     """
+    return _root_grid(comm, "mapped_grid", cell_type, geometry_degree,
+                      lambda: _grid_arrays(axes, mapping, cell_type, geometry_degree))
+
+
+def _root_grid(comm, label, cell_type, geometry_degree, arrays):
+    """Propagate geometry errors collectively before entering from_arrays."""
     from . import from_arrays
 
     error = None
     topology = coordinates = None
     if comm.rank == 0:
         try:
-            topology, coordinates = _grid_arrays(axes, mapping, cell_type, geometry_degree)
+            topology, coordinates = arrays()
             descriptor = (str(cell_type), int(geometry_degree), coordinates.shape[1],
                           topology.shape[1])
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
     error = comm.bcast(error, root=0)
     if error is not None:
-        raise ValueError(f"mapped_grid: {error}")
+        raise ValueError(f"{label}: {error}")
     selected_type, degree, dimension, width = comm.bcast(
         descriptor if comm.rank == 0 else None, root=0)
     if comm.rank != 0:
@@ -116,3 +122,29 @@ def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1
         coordinates = np.empty((0, dimension), dtype=float)
     return from_arrays(cells=topology, coordinates=coordinates,
                        cell_type=selected_type, geometry_degree=degree, comm=comm)
+
+
+def rectangular_surface(lower, upper, cells, *, diagonal="00-11", comm=MPI.COMM_WORLD):
+    """Triangulate an XY rectangle at constant Z, normal +Z.
+
+    Supply opposite XYZ corners and rectangle counts on rank zero.
+    Vertex and cell order follow triangle_grid_connectivity.
+    """
+    def arrays():
+        bounds = np.asarray([lower, upper], dtype=float)
+        if (bounds.shape != (2, 3) or not np.isfinite(bounds).all()
+                or bounds[0, 2] != bounds[1, 2]
+                or not np.all(bounds[1, :2] > bounds[0, :2])):
+            raise ValueError("Use increasing X,Y corners with one common Z.")
+        counts = tuple(cells)
+        if len(counts) != 2 or any(isinstance(n, bool) or not isinstance(n, (int, np.integer))
+                                   or n <= 0 for n in counts):
+            raise ValueError("Expected two positive integer cell counts.")
+        shape = tuple(int(n) + 1 for n in counts)
+        triangles = triangle_grid_connectivity(shape, diagonal=diagonal)
+        x, y = (np.linspace(*bounds[:, i], shape[i]) for i in range(2))
+        points = np.column_stack((np.repeat(x, len(y)), np.tile(y, len(x)),
+                                  np.full(len(x)*len(y), bounds[0, 2])))
+        return triangles, points
+
+    return _root_grid(comm, "rectangular_surface", "triangle", 1, arrays)

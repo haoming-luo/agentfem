@@ -2,6 +2,22 @@
 
 Updated 2026-12-12. This page owns current priorities, not historical run logs.
 
+## 0.5.4 case and API review (development track)
+
+This work follows the ordered program below. Keep release packaging and
+0.5.3 evidence separate. For new code use the
+[case review matrix](reference/benchmark_architecture.md#review-a-new-case-or-a-migration).
+
+| Track | First change | Next acceptance |
+| --- | --- | --- |
+| Modeling and numerical parity | NUMISHEET and end bending share mesh, selectors, shell kinematics and accepted output. Two columns and two Norton projects reuse public field and mesh factories. | Further separate execution controls from editable physics. Exercise full loading from zero with the release candidate, peak-only restart, rejected increments and independent measurement. |
+| API and benchmark review | Check all editable cases for direct backend imports. Retain independent formulations in their reference modules. | Review LE10, fracture, delamination, contact and thermal histories by owner. Inventory public names, duplicate implementations and temporary tools. Quote each caller, replacement, compatibility test and rollback before removal. |
+| Joint release review | Require a reviewer outside the implementing track. | Reconcile 0.5.3 final changes, run installed workflows, MPI and release checks, compare changed inputs and agree the supported surface before tagging. |
+
+Do not add a parallel stage framework. UniformPath addresses fixed travel
+only. Review any further generalization against at least one adaptive or
+history-dependent application with a different control variable.
+
 ## Ordered whole-repository program: 0.5.3, then an optional 0.5.4
 
 This is the active execution order. The M1–M5 evidence and earlier plans below

@@ -124,6 +124,10 @@ def test_frozen_released_contours_distinguish_forming_meshes():
                              delimiter=",", names=True)
         result = benchmark_gate(measures(data))
         assert result["right_flange_in_experimental_envelope"] == accepted
+        from agentfem.benchmarks.numisheet93 import measure_released_profile
+        public = measure_released_profile(folder / f"numisheet93-{name}-released.csv")
+        assert public["comparison"] == result
+        assert set(public["edges"]) == {"edge_0", "edge_5"}
 
 
 def test_wall_chord_and_radius():

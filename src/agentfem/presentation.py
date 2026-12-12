@@ -290,7 +290,7 @@ def format_record(record: Mapping[str, object], path: Path) -> str:
     return "\n".join(lines)
 
 
-def format_result(record: Mapping[str, object], path: Path, *, maximum_quantities: int = 6, display_path: Path | None = None) -> str:
+def format_result(record: Mapping[str, object], path: Path, *, maximum_quantities: int = 6, display_path: Path | None = None, portable: bool = False) -> str:
     """Return the small result view most users need after a run."""
 
     verification = record.get("verification")
@@ -357,14 +357,20 @@ def format_result(record: Mapping[str, object], path: Path, *, maximum_quantitie
             lines.append(f"  + {len(paths) - 6} more files; use agentfem show <record-or-run> --files")
     lines.append(f"  record: {path if display_path is None else display_path}")
     from ._result_menu import result_menu, format_menu
-    lines.extend(format_menu(result_menu(record, path)))
+    menu = result_menu(record, path)
+    if portable and menu["recommended_visualization"]:
+        target = Path(menu["recommended_visualization"])
+        base = path.parent.resolve()
+        if target.is_relative_to(base):
+            menu["recommended_visualization"] = str(target.relative_to(base))
+    lines.extend(format_menu(menu))
     return "\n".join(lines)
 
 
 def result_summary_markdown(record: Mapping[str, object], path: Path) -> str:
     """Create a disposable human index whose source of truth is result.json."""
 
-    text = format_result(record, path)
+    text = format_result(record, path, display_path=Path(path.name), portable=True)
     return "# AgentFEM run summary\n\n```text\n" + text + "\n```\n\n"
 
 

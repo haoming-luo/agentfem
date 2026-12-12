@@ -836,6 +836,7 @@ def basis(
 
 
 __all__ = [
+    "UniformPath",
     "Amplitude",
     "AmplitudeAudit",
     "AmplitudeBasis",
@@ -850,3 +851,59 @@ __all__ = [
     "quintic_step",
     "tabular",
 ]
+
+
+@dataclass(frozen=True, kw_only=True)
+class UniformPath:
+    """Positive travel measured from a stage origin, one path tick per increment.
+
+    For quasi-static paths indexed by increment, not physical time or adaptive
+    stepping. The sign and direction belong to the prescribed motion.
+    """
+
+    start: float
+    extent: float
+    increment: float
+
+    def __post_init__(self):
+        for key in ("start", "extent", "increment"):
+            value = getattr(self, key)
+            if isinstance(value, (bool, np.bool_)) or not np.isfinite(float(value)):
+                raise ValueError(f"Expected finite {key}.")
+            object.__setattr__(self, key, float(value))
+        if min(self.increment, self.extent) <= 0 or self.index(self.extent) < 1:
+            raise ValueError("Use a positive extent and increment.")
+
+    @staticmethod
+    def _tick(value):
+        if not np.isfinite(value) or abs(value - round(value)) > 1e-10:
+            raise ValueError("Expected a station on the uniform increment grid.")
+        return round(value)
+
+    def index(self, travel):
+        """Zero-based increment number of a requested physical travel."""
+        travel = float(travel)
+        if not 0 <= travel <= self.extent:
+            raise ValueError(f"Travel must lie between 0 and {self.extent:g}.")
+        return self._tick(travel / self.increment)
+
+    @property
+    def end(self):
+        return self.start + self.index(self.extent)
+
+    def travel(self, coordinate):
+        tick = self._tick(float(coordinate) - self.start)
+        final = self.index(self.extent)
+        if not 0 <= tick <= final:
+            raise ValueError("Accepted coordinate outside this stage.")
+        return self.extent if tick == final else tick * self.increment
+
+    def remaining(self, coordinate, *, until=None):
+        """Count remaining increments. An explicit stop must advance the path."""
+        current = self.index(self.travel(coordinate))
+        if until is None:
+            return self.index(self.extent) - current
+        count = self.index(until) - current
+        if count <= 0:
+            raise ValueError("Stop must follow the accepted station.")
+        return count

@@ -836,7 +836,7 @@ class RunContext:
                 return
             record = json.loads(path.read_text(encoding="utf-8"))
             atomic_write_text(self.artifact("summary.md"),
-                              result_summary_markdown(record, Path("result.json")))
+                              result_summary_markdown(record, path))
             self.write_execution("completed", result_manifest=path, structured_result=True)
             from ._run_observation import phase
             phase("result_saved", directory=self.output_directory)

@@ -6,10 +6,10 @@ import numpy as np
 from agentfem import constitutive, fields, mesh, models, solvers, steps, studies, project, units
 
 def make_step(count, coefficient=1.e-4):
-    from dolfinx import mesh as dmesh
     from mpi4py import MPI
 
-    domain = dmesh.create_unit_cube(MPI.COMM_SELF, 1, 1, 1)
+    domain = mesh.cuboid((0., 0., 0.), (1., 1., 1.), (1, 1, 1),
+                         comm=MPI.COMM_SELF, cell_type="tetrahedron")
     model = models.create(study=studies.creep_solid(), mesh=domain, units=units.n_mm_mpa())
     u = model.field(fields.displacement(domain))
     material = model.material(constitutive.isotropic_power_law(

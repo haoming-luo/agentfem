@@ -3,14 +3,14 @@
 
 """Norton fixed-strain relaxation, MPa/mm/s; independent continuous solution."""
 import numpy as np
-from dolfinx import mesh as dmesh
 from mpi4py import MPI
 from agentfem import constitutive, fields, mesh, models, solvers, steps, studies, project, units
 
 
 def main():
     run = project.current_run()
-    domain = dmesh.create_unit_cube(MPI.COMM_WORLD, 1, 1, 1)
+    domain = mesh.cuboid((0., 0., 0.), (1., 1., 1.), (1, 1, 1),
+                         comm=MPI.COMM_WORLD, cell_type="tetrahedron")
     model = models.create(study=studies.creep_solid(), mesh=domain, units=units.n_mm_mpa())
     u = model.field(fields.displacement(domain))
     model.material(constitutive.isotropic_power_law(

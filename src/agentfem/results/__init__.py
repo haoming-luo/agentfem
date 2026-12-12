@@ -9,6 +9,8 @@ from importlib import import_module as _import_module
 # Numerical functions retain their original implementations and import their
 # owning modules when first used, as the existing output-plan exports do.
 _LAZY_EXPORTS = {
+    "AcceptedFields": "accepted_fields",
+    "profile_orientation": "_profile_geometry",
     "AcceptedMaterialFields": "material_observations",
     "GaugeMeasurement": "material_observations",
     "gauge": "material_observations",
@@ -176,6 +178,7 @@ def __dir__():
 
 
 __all__ = [
+    "AcceptedFields", "profile_orientation",
     "AcceptedMaterialFields", "GaugeMeasurement", "gauge",
     "SectionSample", "FieldComparison", "ReactionForceMoment",
     "sample_section", "compare_fields", "reaction_force_moment", "accepted_snapshot",

@@ -89,6 +89,19 @@ class ShellProfileContact:
         if schedule is not None and any(schedule.motion.rotation):
             raise NotImplementedError("Shell profile contact supports rigid translation, not tool rotation.")
 
+    @classmethod
+    def from_profile(cls, profile, *, axes, law, signed_offset, motion=None, force_control=None,
+                     friction=None, track_work=False, name=None):
+        """Attach a named rigid surface to a shell, in ordered physical axes.
+
+        Pass a motion schedule or force control, never both. Leave both unset
+        for a stationary tool. Offset and normal-law clearance are independent.
+        """
+        from .rigid_body import rigid_body
+        return cls(body=rigid_body(profile, motion_schedule=motion), axes=axes,
+                   name=profile.name if name is None else name, law=law, signed_offset=signed_offset,
+                   friction=friction, track_work=track_work, force_control=force_control)
+
     def frame(self, position, *, translation=(0.,0.)):
         return translated_profile_frame(self.body.surface,position,axes=self.axes,translation=translation)
 

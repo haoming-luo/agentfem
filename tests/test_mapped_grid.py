@@ -67,3 +67,23 @@ def test_centroid_selection_preserves_narrow_sampling_band():
     assert selected.size == 2
     with pytest.raises(ValueError,match="vertices.*centroid"):
         mesh.locate_cells(domain,band,by="unknown")
+
+
+@pytest.mark.parametrize("diagonal", ["10-01", "00-11"])
+def test_rectangular_surface_is_collective_and_matches_explicit_mesh(diagonal):
+    comm = MPI.COMM_WORLD
+    domain = mesh.rectangular_surface((1., 2., -3.), (4., 7., -3.), (3, 2),
+                                      diagonal=diagonal, comm=comm)
+    xyz = np.array([(i, j, -3.) for i in (1., 2., 3., 4.) for j in (2., 4.5, 7.)])
+    tri = mesh.triangle_grid_connectivity((4, 3), diagonal=diagonal)
+    explicit = mesh.from_arrays(coordinates=xyz[:0] if comm.rank else xyz,
+                                cells=tri[:0] if comm.rank else tri, cell_type="triangle", comm=comm)
+    np.testing.assert_array_equal(domain.geometry.x, explicit.geometry.x)
+    np.testing.assert_array_equal(domain.geometry.dofmaps[0], explicit.geometry.dofmaps[0])
+    assert mesh.everywhere()(domain.geometry.x.T).all()
+    assert results.integral(1., measure=mesh.cell_measure(domain)) == pytest.approx(15.)
+    for counts in ((0, 1), (False, 2), (3.5, 1)):
+        with pytest.raises(ValueError, match="cell counts"):
+            mesh.rectangular_surface((0, 0, 0), (1, 1, 0), counts, comm=comm)
+    with pytest.raises(ValueError, match="common Z"):
+        mesh.rectangular_surface((0, 0, 0), (1, 1, 1), (1, 1), comm=comm)

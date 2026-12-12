@@ -140,6 +140,24 @@ class PlasticShellAssembly:
         self.residual = stable(residual+extra)
         self.jacobian = stable(jacobian+ufl.derivative(extra, state, du))
 
+    @property
+    def displacement(self):
+        """Live translational field for constraints and sampling."""
+        return self.state.sub(0)
+
+    @property
+    def rotation(self):
+        """Live rotational field for constraints."""
+        return self.state.sub(1)
+
+    def guess_translation(self, *, component, value):
+        """Initialize one displacement component before the first accepted increment."""
+        if self.accepted_time != 0. or component not in ("x", "y", "z") or not np.isfinite(float(value)):
+            raise ValueError("Use a finite initial translation on x, y or z before loading.")
+        field = self.displacement.sub(("x", "y", "z").index(component))
+        field.interpolate(lambda x: np.full(x.shape[1], float(value)))
+        field.x.scatter_forward()
+
     def face_position(self, *, signed_offset):
         """Physical point on the same reference surface used for section integration."""
         return shell_face_position(self.state, self._reference_director, signed_offset=signed_offset,

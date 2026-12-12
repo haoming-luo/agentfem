@@ -5,6 +5,100 @@ It should not implement a second mesh engine, state manager or solver. Small
 functions that express a physical map, loading history or observable are useful;
 replacing the whole case with one opaque call is not the objective.
 
+## Review a new case or a migration
+
+A reader should be able to change the material, move a support, change the
+loading path and identify the measured quantity without opening solver code.
+Review the resulting numerical change as well as the default answer.
+
+| Decision | Keep visible in the project | Reuse in the platform |
+| --- | --- | --- |
+| Geometry | Dimensions, symmetry, orientation, discretization and physical regions | Connectivity, distribution, coordinate and component indexing |
+| Materials | Law, parameters, units, hardening table and integration points | Constitutive integration, consistent tangent and committed state |
+| Boundary conditions | Reference frame, displacement vs force, clearance, friction and signs | Shared validation, interpolation and motion schedules |
+| Stages | Order, what persists, what releases, controls and increment policy | Station conversion, restart validation and committed callbacks |
+| Evidence | Measured paths, windows, units, independent target and applicability | Sampling, line fitting, serialization and artifact resolution |
+
+Use physical parameter names and keyword arguments where positional values
+could be confused. Prefer an existing named selector, field or option to a new
+alias. Keep small functions that express a physical decision. No single
+benchmark switch should choose the solver, constants and answer together.
+A line count is a review signal, never an acceptance criterion.
+
+### Ownership and compatibility
+
+Step binds an existing model to a solution procedure and reports progress.
+Keep geometry in mesh, motion in boundary models, state in its operator,
+sampling in results and storage in the project or checkpoint subsystem.
+Adding a material, tool or output must not introduce a case-name branch in Step.
+Independent formulas, research UFL and low-level array inputs remain valid
+in their own layers. Avoid wrappers whose only effect is to obscure them.
+
+Before merging similar functions, compare units, sign, reference configuration,
+MPI behavior, error handling and return types. Document the canonical entry,
+callers, replacement test and rollback. Keep public imports compatible during
+migration. Remove temporary code only after checking examples, installed
+templates, CLI, plugins and recovery of prior evidence. Do not silently relabel
+a saved checkpoint when the scientific input changes.
+
+### Two reusable examples
+
+Both the end moment strip and the frictional draw use
+`mesh.rectangular_surface` (XY triangles in 3D), `mesh.everywhere()`,
+`shell.displacement`, `shell.rotation` and `results.AcceptedFields`.
+The latter consumes a provider's committed fields. The end moment example
+writes every accepted state. The draw uses a physical travel interval and
+an independent checkpoint callback. Neither changes the nonlinear algorithm.
+
+```python
+travel = amplitudes.UniformPath(start=1 + clamp_increments, extent=70., increment=.125)
+remaining = travel.remaining(shell.accepted_time, until=until_mm)
+frames = results.AcceptedFields(writer.write_fields,
+    section_fields={"equivalent_plastic_strain": range(1, 6)})
+frames(shell)
+if remaining:
+    drawing.solve(accepted=frames.on_path(travel, every=1., until=until_mm,
+                                         checkpoint=checkpoint, checkpoint_every=5.))
+```
+
+The example above illustrates different frame and checkpoint intervals. The
+NUMISHEET teaching project saves both every millimetre. This path is for a
+fixed positive increment indexed by ticks. Direction belongs to the prescribed
+motion. Use accepted callbacks directly for adaptive unloading. Distinguish a
+starting snapshot from a new increment. Persist only accepted states.
+
+For contact use `ShellProfileContact.from_profile` with named axes and law.
+A prescribed translation and a force target are mutually exclusive.
+`results.profile_orientation` fits an ordered planar polyline with arc-length
+weighting. The NUMISHEET comparison owns its two material windows and signed
+reference interval. Agreement in that interval says nothing about other fields.
+
+### Local comparison against e7441bd8 (2026-12-12)
+
+The original project matched the 4eedd3c5 candidate byte for byte. Same
+material table, serial macOS FEniCSx environment. Checks are local development
+evidence, not a release qualification.
+
+| Paired runs | Observed maximum difference |
+| --- | --- |
+| Fresh to 0.25 mm, old vs new | Tool force 1.76e-12 N, moment 1.28e-11 N mm, work 2.85e-14 N mm (rounded up) |
+| New 0.125 → 0.25 mm restart vs continuous | Final stored fields, three tool wrenches and work identical |
+| Same 69.875 mm frozen state → 70 mm → complete unloading | Tool forces, moments and work at peak identical. 72 frame coordinates identical. Maximum coordinate change over 702 released points below 7.6e-12 mm. Both outer flange angles about −16.5853°. |
+| Both columns and both Norton projects, original vs installed build | All stored HDF5 datasets identical. Compared 43 scalar histories with absolute tolerance 1e-8 and relative tolerance 1e-9. |
+
+A local test adapter loaded the old frozen state under its original input
+fingerprint for the late segment only. The fixture and production identity
+checks were unchanged. This does not demonstrate cross-version restart or
+a continuous 560-increment run. Use the matching case to resume a saved run.
+The independent benchmark interval checks only the signed flange angle.
+
+The non-native wheel was installed without the source tree on PYTHONPATH
+into a virtual environment sharing the existing FEM dependencies. Five
+projects passed check, run and provenance verification. The two-rank mesh
+test covers connectivity and collective invalid input, not parallel friction.
+The short project test in tests/test_strip_forming_project.py covers real
+seating, clamping, stage transfer, continuation and invalid stopping points.
+
 ## Architecture review (2026-12-11, #209)
 
 ### Material batching and deep-increment measurements

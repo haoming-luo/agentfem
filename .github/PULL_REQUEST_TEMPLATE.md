@@ -34,3 +34,11 @@ State supported platforms, backend assumptions, checkpoint/schema effects, and m
 ## Authorship
 
 - [ ] Commits include a `Signed-off-by` line under the project DCO rule.
+
+## Modeling review (when a project, benchmark or public API changes)
+
+- Which physical choices remain editable in the case? Show one changed input and its effect.
+- Which existing API was reused? For new machinery, name its owner and a second use or justify the gap.
+- Did Step acquire any geometry, constitutive, output or benchmark policy?
+- Compare default and restarted observables with units and limits. State which intervals actually ran.
+- For consolidation or removal, list callers, migration, independent references and recovery.

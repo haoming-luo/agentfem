@@ -74,3 +74,11 @@ same contract.
 
 Read `WORKFLOW.md`, `CONCEPTS.md`, `AGENT_GUIDE.md`, and focused files under
 `docs/` before extending a scientific concept.
+
+## Editing cases and benchmarks
+
+Follow the review matrix in `docs/reference/benchmark_architecture.md`.
+Keep physical assumptions and the measured quantity visible in the project.
+Reuse existing public vocabulary before adding helpers. Do not move case
+policy into Step. Preserve independent reference implementations. Run
+`tests/test_benchmark_public_workflow.py` and the affected numerical checks.
