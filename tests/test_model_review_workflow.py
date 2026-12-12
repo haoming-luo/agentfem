@@ -174,3 +174,19 @@ def test_review_rejects_invalid_local_region_indices():
     region = replace(right, facet_tags=replacement) if d.comm.rank == 0 else right
     with pytest.raises((ValueError, RuntimeError), match='out-of-range entity indices'):
         region_evidence(region, study=studies.static_solid(dimension=2, assumption='plane_stress'))
+
+
+def test_review_resolves_declared_contact_and_release_without_solving():
+    from agentfem import boundary_models as bm, interactions
+    _, m, u, right = model()
+    wall = bm.rigid_body(bm.rigid_plane(point=(2., 0.), normal=(-1., 0.)))
+    prop = interactions.ContactProperty(normal=bm.frictionless_penalty_contact_law(200.))
+    m.add_boundary_model(prop.rigid_pair(right, wall, name="stop"))
+    first = m.stage("press")
+    m.stage("hold", previous=first)
+    m.stage("release", inherit_model_boundaries=False)
+    rows = m.review(target=u)["contact_stages"]
+    json.dumps(rows, allow_nan=False)
+    assert [row["stage"] for row in rows] == ["press", "hold", "release"]
+    assert rows[0]["contacts"] == rows[1]["contacts"] == [m.boundary_models[0].summary()]
+    assert rows[2]["contacts"] == []

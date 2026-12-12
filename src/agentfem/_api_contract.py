@@ -44,6 +44,7 @@ ADVANCED_WORKFLOW_MODULES = (
     "fatigue_fracture",
     "fracture",
     "histories",
+    "interactions",
     "interfaces",
     "manifests",
     "learning",

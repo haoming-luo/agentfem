@@ -95,7 +95,9 @@ def test_permanent_error_restores_load_without_retry():
 
 
 @pytest.mark.parametrize("force_controlled",[False,True])
-def test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier(force_controlled,tmp_path):
+@pytest.mark.parametrize("use_plan", [False, True])
+def test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier(force_controlled,tmp_path,use_plan):
+    from agentfem import interactions, procedures, solvers
     from mpi4py import MPI
     from dolfinx import fem
     from agentfem import boundary_models as bm
@@ -118,13 +120,23 @@ def test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier(f
             bm.prescribed_rigid_motion(translation=(0.,-.02)),0.,2.)
         control = bm.ForceControlledTranslation((0.,-1.),amplitudes.as_amplitude(lambda t:10*t),
             (0.,.05),.005,1.e-8) if force_controlled and side>0 else None
-        model.add_boundary_model(bm.ShellProfileContact(
-            body=bm.rigid_body(surface,motion_schedule=schedule),
-            law=bm.frictionless_penalty_contact_law(1000.),axes=(0,2),signed_offset=side*.1,
-            name=name,force_control=control))
+        law = bm.frictionless_penalty_contact_law(1000.)
+        if use_plan:
+            binding = interactions.ShellContact(
+                property=interactions.ContactProperty(normal=law), plane="xz", signed_offset=side*.1)
+            model.add_boundary_model(binding.tool(surface, motion=schedule, name=name, force_control=control))
+        else:
+            model.add_boundary_model(bm.ShellProfileContact(
+                body=bm.rigid_body(surface,motion_schedule=schedule),
+                law=law,axes=(0,2),signed_offset=side*.1, name=name,force_control=control))
     # No applied reference load. A zero load factor must NOT turn off contact.
-    load = model.step(kind="nonlinear_static",target=shell,amplitude=amplitudes.constant(0.),
-                      duration=2.,incrementation=steps.fixed(2))
+    if use_plan:
+        plan = procedures.NonlinearStaticPlan(model, shell, solvers.NonlinearSolverOptions(),
+                                              amplitude=amplitudes.constant(0.))
+        load = plan.step(model.stage("compression"), steps.fixed(2), duration=2.)
+    else:
+        load = model.step(kind="nonlinear_static",target=shell,amplitude=amplitudes.constant(0.),
+                          duration=2.,incrementation=steps.fixed(2))
     rows = []
     def accepted(s,f):
         displacement = s.state.sub(0).sub(2).collapse().x.array

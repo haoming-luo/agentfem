@@ -12,6 +12,12 @@ particular algorithm.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from .amplitudes import Amplitude
+    from .solvers import NonlinearSolverOptions
+    from .steps import EngineeringStep
 
 
 _FAMILIES = {"standard", "explicit"}
@@ -497,6 +503,7 @@ def _normalize(value: str) -> str:
 __all__ = [
     "arc_length",
     "SolutionProcedure",
+    "NonlinearStaticPlan",
     "central_difference",
     "cyclic_fatigue",
     "direct_harmonic",
@@ -514,3 +521,45 @@ __all__ = [
     "resolve",
     "viscoelastic_history",
 ]
+
+
+class _StepRegistry(Protocol):
+    """Only the registration port is required. The plan never runs the solver."""
+
+    def step(self, *, kind, target, configuration, name, duration, incrementation,
+             solver_options, amplitude): ...
+
+
+@dataclass(frozen=True)
+class NonlinearStaticPlan:
+    """Reuse a nonlinear static configuration across existing model stages.
+
+    Each call registers an ordinary model step. The caller specifies the
+    physical duration and load history and decides when to solve. Changing
+    the iteration budget for one stage leaves the shared options intact.
+    """
+
+    model: _StepRegistry
+    target: object
+    solver_options: NonlinearSolverOptions
+    amplitude: Amplitude
+
+    def __post_init__(self):
+        from .amplitudes import Amplitude
+        from .solvers import NonlinearSolverOptions
+        if not isinstance(self.solver_options, NonlinearSolverOptions):
+            raise TypeError("Expected NonlinearSolverOptions.")
+        if not isinstance(self.amplitude, Amplitude):
+            raise TypeError("Supply an explicit default Amplitude for the stage loads.")
+
+    def step(self, stage: EngineeringStep, incrementation, *, duration: float, amplitude=None, max_it=None):
+        """Use fixed or adaptive incrementation without changing its time scale."""
+        from dataclasses import replace
+        options = self.solver_options
+        if max_it is not None:
+            options = replace(options, max_it=max_it)
+        return self.model.step(
+            kind="nonlinear_static", target=self.target, configuration=stage,
+            name=stage.name, duration=duration, incrementation=incrementation,
+            solver_options=options, amplitude=self.amplitude if amplitude is None else amplitude,
+        )

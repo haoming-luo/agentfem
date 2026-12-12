@@ -182,6 +182,13 @@ class ForceMomentResultant:
     measure: float
     source: str
 
+    def force_component(self, axis: str) -> float:
+        """Signed resultant along one global Cartesian axis, in force units."""
+        axes = "xyz"[:len(self.force)]
+        if not isinstance(axis, str) or len(axis) != 1 or axis not in axes:
+            raise ValueError(f"Choose one force component from {axes}.")
+        return float(self.force[axes.index(axis)])
+
     def as_dict(self) -> dict[str, object]:
         moment = np.asarray(self.moment)
         return {

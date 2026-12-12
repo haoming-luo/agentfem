@@ -1,13 +1,11 @@
 """NUMISHEET ’93 · Steel strip forming and springback. N, mm, MPa. X along strip, Z up."""
-import argparse
-from functools import partial
-from pathlib import Path
+from dataclasses import replace
 
 import numpy as np
 from mpi4py import MPI
 
-from agentfem import amplitudes, boundary_models as bm, constitutive, constraints, mesh
-from agentfem import models, operators, project, results, solvers, steps, studies
+from agentfem import amplitudes, boundary_models as bm, constitutive, constraints, interactions, mesh
+from agentfem import models, operators, procedures, project, results, solvers, steps, studies
 from agentfem.benchmarks.numisheet93 import report_released_profile
 
 
@@ -47,22 +45,19 @@ def simulate(run, directory, *, until_mm=None, resume=None):
     holder = bm.RoundedCorner((81., 5.39), ((1, 0), (0, -1)), 5., backstop=50., name="holder")
     normal = bm.ExponentialPressureOverclosure(clearance=thickness / 2, pressure_at_touch=5.)
     friction = bm.penalty_coulomb_friction_law(coefficient=.144, tangential_penalty=20.)
-    contact = partial(bm.ShellProfileContact.from_profile, axes=(0, 2), law=normal,
-                      signed_offset=0., friction=friction, track_work=True)
-    compression = partial(bm.ForceControlledTranslation, direction=(0., -1.),
-                          initial_travel=seating_travel, force_atol=1.e-5)
+    steel_tool = interactions.ContactProperty(normal=normal, friction=friction)
+    contact = interactions.ShellContact(property=steel_tool, plane="xz", signed_offset=0., track_work=True)
+    compression = interactions.ForceControlledTranslation(
+        direction=(0., -1.), target=holder_force, travel_bounds=(0., .45),
+        initial_travel=seating_travel, force_atol=1.e-5)
     translate = bm.PrescribedRigidMotionSchedule.translation
-    model.add_boundary_model(contact(die))
+    model.add_boundary_model(contact.tool(die))
     motion = translate((0., -travel.extent), start_time=travel.start, end_time=travel.end)
-    model.add_boundary_model(contact(punch, motion=motion))
+    model.add_boundary_model(contact.tool(punch, motion=motion))
 
     # One path tick per fixed increment; unloading has its own adaptive control.
-    def equilibrium(stage, control, duration, *, amplitude=None, max_it=25):
-        options = solvers.NonlinearSolverOptions(
-            atol=1.e-7, rtol=1.e-10, max_it=max_it, factor_solver_type="mumps")
-        return model.step(kind="nonlinear_static", target=shell, configuration=stage, name=stage.name,
-                          duration=duration, incrementation=control, solver_options=options,
-                          amplitude=amplitude or amplitudes.constant(1.))
+    newton = solvers.NonlinearSolverOptions(atol=1.e-7, rtol=1.e-10, max_it=25, factor_solver_type="mumps")
+    equilibrium = procedures.NonlinearStaticPlan(model, shell, newton, amplitude=amplitudes.constant(1.))
 
     states = project.StationCheckpoints(run, inputs=[directory / "case.py", directory / "steel.csv"],
                                         directory="forming/states", coordinate="stroke", filename="shell.json")
@@ -71,26 +66,25 @@ def simulate(run, directory, *, until_mm=None, resume=None):
     else:
         # 1. Seat the holder. Start Newton midway between the closing faces.
         seat = model.stage("Seat the holder")
-        seat.activate_boundary(contact(holder, motion=translate((0., -seating_travel), end_time=1.)))
+        seat.activate_boundary(contact.tool(holder, motion=translate((0., -seating_travel), end_time=1.)))
         shell.guess_translation(component="z", value=-seating_travel / 2)
-        seated = equilibrium(seat, steps.fixed(1), 1., max_it=80)
+        seated = equilibrium.step(seat, steps.fixed(1), duration=1., max_it=80)
         seated.solve()
 
         # 2. Ramp from the actual seating reaction to the prescribed compression.
         clamp = model.stage("Apply the holder force")
-        preload = -seated.contact_resultant("holder").force[2]
+        preload = -seated.contact_resultant(holder.name).force_component("z")
         force = amplitudes.tabular([1., travel.start], [preload, holder_force])
-        ramp = compression(target=force, travel_bounds=(seating_travel, normal.clearance))
-        clamp.activate_boundary(contact(holder, force_control=ramp))
-        equilibrium(clamp, steps.fixed(clamp_increments), clamp_increments).solve()
+        ramp = replace(compression, target=force, travel_bounds=(seating_travel, normal.clearance))
+        clamp.activate_boundary(contact.tool(holder, force_control=ramp))
+        equilibrium.step(clamp, steps.fixed(clamp_increments), duration=clamp_increments).solve()
 
     # 3. Draw under constant holder force. A peak restart only binds the tool reactions.
     forming = model.stage("Draw over the die")
-    constant = compression(target=holder_force, travel_bounds=(0., .45))
-    forming.activate_boundary(contact(holder, force_control=constant))
+    forming.activate_boundary(contact.tool(holder, force_control=compression))
     remaining = travel.remaining(shell.accepted_time, until=until_mm)
     count = max(1, remaining)
-    drawing = equilibrium(forming, steps.fixed(count), count)
+    drawing = equilibrium.step(forming, steps.fixed(count), duration=count)
     tools = (die.name, punch.name, holder.name)
     result = results.SimulationResult("Steel strip forming and springback")
     section = {"equivalent_plastic_strain": range(1, layers + 1)}
@@ -111,7 +105,7 @@ def simulate(run, directory, *, until_mm=None, resume=None):
             release.activate_constraint(anchor, name="vertical anchors")
             policy = steps.automatic(initial=.1, maximum=.1, minimum=.1/128, cutback_factor=.5,
                 growth_factor=1.4, fast_iterations=6, slow_iterations=15, max_increments=1280, max_cutbacks=7)
-            unload = equilibrium(release, policy, duration=1., amplitude=amplitudes.ramp(1., 0.), max_it=80)
+            unload = equilibrium.step(release, policy, duration=1., amplitude=amplitudes.ramp(1., 0.), max_it=80)
             unload.solve(accepted=frames)
 
     result.add_quantity("punch_stroke", stop, unit="mm")
@@ -126,12 +120,9 @@ def simulate(run, directory, *, until_mm=None, resume=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--until", type=float, metavar="MM", help="Stop at this travel without unloading.")
-    parser.add_argument("--resume", type=Path, metavar="CHECKPOINT")
-    args = parser.parse_args()
-    run = project.current_run(project_root=Path(__file__).resolve().parent)
-    result = simulate(run, run.project_root, until_mm=args.until, resume=args.resume)
+    run, stop, resume = project.station_run(
+        __file__, unit="mm", description=__doc__, until_help="Stop at this travel without unloading.")
+    result = simulate(run, run.project_root, until_mm=stop, resume=resume)
     run.publish(result)
     return result
 

@@ -141,6 +141,25 @@ class _ReviewRegions:
         return deepcopy(self.cache[key])
 
 
+def _contact_stages(model):
+    """Resolve active declarations without solving, advancing or transferring fields."""
+    from .boundary_models import (
+        DeformableContactPair, RigidContactPair, RigidObstaclePenaltyContact, ShellProfileContact,
+    )
+
+    types = (ShellProfileContact, RigidContactPair, DeformableContactPair, RigidObstaclePenaltyContact)
+    rows = []
+    for stage in model.engineering_steps:
+        try:
+            active = stage.resolve_boundaries(model.boundary_models)
+        except ValueError as exc:
+            rows.append({"stage": stage.name, "status": "unresolved", "reason": str(exc)})
+            continue
+        rows.append({"stage": stage.name, "status": "declared",
+                     "contacts": [describe(b) for b in active if isinstance(b, types)]})
+    return rows
+
+
 def review_model(model, *, target=None, step_options=None, output_fields=(), output_frames=None, output_directory=None):
     from . import __version__, results
     from . import constraints as constraint_api
@@ -229,6 +248,7 @@ def review_model(model, *, target=None, step_options=None, output_fields=(), out
     return {
         'schema': 'agentfem.model-review.v1', 'agentfem_version': __version__,
         'model': model.summary(), 'physics': physics,
+        'contact_stages': _contact_stages(model),
         'discretization': grid, 'resource_budget': resources,
         'material_regions': [{'definition': describe(item),
             'region': ({'status': 'whole_domain'} if item.region is None else

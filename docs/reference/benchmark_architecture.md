@@ -73,6 +73,53 @@ A prescribed translation and a force target are mutually exclusive.
 weighting. The NUMISHEET comparison owns its two material windows and signed
 reference interval. Agreement in that interval says nothing about other fields.
 
+### 0.5.4 interaction and procedure review
+
+Read the case as an engineering specification. Before adding a helper, name
+the decision that should remain visible and the existing owner that can
+implement it. Check a second use outside the benchmark.
+
+| Decision | Public entry | Compatibility check |
+| --- | --- | --- |
+| Normal and tangential laws | `interactions.ContactProperty` | Bind a supported penalty law via `.rigid_pair()` and compare the old pair identity. A shell-only law must fail on that path. |
+| Which tool acts and how | `interactions.ShellContact(...).tool(...)` | Compare the full `ShellProfileContact.from_profile` summary, including ordered axes, motion, offsets and friction. |
+| Newton settings shared across stages | `procedures.NonlinearStaticPlan.step` | Register through `model.step`. Check fixed and adaptive controls and prove that a local override cannot change the next stage. |
+| Stop and restart arguments | `project.station_run` | Keep the unit and the meaning of stopping visible. The case decides whether to release. |
+| Signed global force | `ForceMomentResultant.force_component` | Reject a missing axis. Keep the sign convention explicit in the case. |
+
+Contact properties carry laws only. Keep separate tool names and histories.
+State whether a shell half-thickness enters the gap law or the face offset.
+A prescribed motion excludes simultaneous force control. For each stage,
+inspect `model.review()["contact_stages"]` using the appropriate review
+target. The list describes resolved declarations, including inherited tools
+and releases. It cannot establish actual contact pressure or validate a gap.
+An unresolved inheritance conflict needs correction before solving.
+
+Keep the solver options, load amplitude, increments and duration independent.
+A zero reference load factor must not stop a tool clock. At peak restart,
+bind the accepted reactions without taking another increment. Do not hide
+a stage transition or put profile-specific dispatch in Step. The legacy
+boundary constructors and direct model.step calls remain valid fallback
+paths. No general contact search or self-contact is implied.
+
+For installed discovery use `agentfem capabilities --api interactions.ShellContact --json`
+and `agentfem capabilities --api procedures.NonlinearStaticPlan --json`.
+Test both a force-controlled and a prescribed-motion patch with independent
+displacement and force targets. Resume the new path using the legacy call.
+
+#### Interaction migration against 579efb4b
+
+In the same serial environment all 17 datasets at 0.25 mm matched exactly.
+Starting from the common 69.875 mm fixture described below, the peak tool
+forces, moments and work matched exactly. Maximum absolute differences
+were below 2.2e-11 in stored units across 72 frames (577 datasets) and
+1.6e-11 mm over 702 released profile points. A restart from the new
+70 mm checkpoint reproduced all 71 peak and unloading frames within
+1.6e-11 in stored units. The installed wheel resumed at 0.125 mm and
+matched continuous 0.25 mm displacement and section outputs within
+1.8e-13 in stored units. These checks do not cover the entire forming
+history from zero or certify other contact formulations.
+
 ### Draw-bend workflow follow-up (2026-12-12)
 
 Keep the physical transitions visible in the project. The measured seating

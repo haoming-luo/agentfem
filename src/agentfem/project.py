@@ -901,7 +901,27 @@ def _write_json(path: Path, record: Mapping[str, object]) -> None:
     atomic_write_text(path, text + "\n")
 
 
+def station_run(entrypoint, *, unit, description=None, until_help=None, argv=None):
+    """Open a project and parse optional --until and --resume for a path case.
+
+    Return (run, coordinate, checkpoint). Units label the argument only.
+    The model validates its coordinate grid and owns the decision to unload.
+    """
+    import argparse
+    import math
+
+    parser = argparse.ArgumentParser(description=description, allow_abbrev=False)
+    parser.add_argument("--until", type=float, metavar=unit, help=until_help)
+    parser.add_argument("--resume", type=Path, metavar="CHECKPOINT")
+    args = parser.parse_args(argv)
+    if args.until is not None and not math.isfinite(args.until):
+        parser.error("--until requires a finite station coordinate")
+    run = current_run(project_root=Path(entrypoint).resolve().parent)
+    return run, args.until, args.resume
+
+
 __all__ = [
+    "station_run",
     "StationCheckpoints",
     "RunPolicy",
     "execute_step",
