@@ -6,6 +6,8 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-12
+
 - Define a steel-strip draw and springback directly in a standard project:
   select the shell section and material, seat the holder, apply its force,
   move the punch, then release the tools. The serial frictional case saves
