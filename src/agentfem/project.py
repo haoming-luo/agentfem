@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import platform
 import re
 import secrets
@@ -46,6 +46,35 @@ _ENV_MANIFEST = "AGENTFEM_RESULT_MANIFEST"
 _ENV_EXECUTION = "AGENTFEM_EXECUTION_RECORD"
 _ENV_PROJECTS_HOME = "AGENTFEM_PROJECTS_HOME"
 _WORKSPACE_NAME = "AgentFEMProjects"
+
+
+def _latest_pointer(project: ProjectConfig) -> Path:
+    """Find the current run, including projects using the pre-0.3 layout."""
+    direct = project.output_directory / "latest.json"
+    legacy = project.output_directory / project.name / "latest.json"
+    return legacy if not direct.is_file() and legacy.is_file() else direct
+
+
+def _record_target(pointer: Path, record: Mapping, key: str) -> Path:
+    """Read a published link relative to its owner, even for a moved legacy run."""
+    raw = record[key]
+    if not isinstance(raw, str) or not raw:
+        raise ValueError(f"Invalid {key} in {pointer}.")
+    path = Path(raw)
+    legacy = path if path.is_absolute() else PureWindowsPath(raw)
+    if legacy.is_absolute():
+        schema = record.get("schema")
+        filename = {"execution_record": "execution.json", "result_manifest": "result.json"}[key]
+        if schema == "agentfem.latest-run" and legacy.name == filename:
+            folder = legacy.parent.name
+            if not folder or folder != record.get("directory_name", folder):
+                raise ValueError(f"Run directory does not match {key} in {pointer}.")
+            return pointer.parent / folder / filename
+        if schema == RUN_SCHEMA and legacy.name == filename and (
+            str(legacy.parent) == str(record.get("output_directory"))
+        ):
+            return pointer.parent / filename
+    return (pointer.parent / path.expanduser()).resolve()
 
 
 def _safe_name(value: str, *, label: str) -> str:
@@ -510,6 +539,9 @@ class ProjectConfig:
         if self.requires_api:
             import importlib
             import inspect
+            import sys
+            from ._api_source import source_callable
+            signatures = {}
             for requirement in self.requires_api:
                 try:
                     match = _API_REQUIREMENT.fullmatch(requirement)
@@ -517,11 +549,24 @@ class ProjectConfig:
                         raise ValueError("invalid public API requirement")
                     path, keyword = match.groups()
                     parts = path.split('.')
-                    value = importlib.import_module('agentfem.' + parts[0])
-                    for name in parts[1:]:
-                        value = getattr(value, name)
+                    module_name = 'agentfem.' + parts[0]
+                    signature = None
+                    if len(parts) == 2 and module_name not in sys.modules:
+                        if path not in signatures:
+                            try:
+                                info = source_callable(*parts)
+                            except LookupError:
+                                info = None  # Unlisted and dynamic bindings keep their live check.
+                            signatures[path] = info[0] if info is not None else None
+                        signature = signatures[path]
+                    if signature is None:
+                        value = importlib.import_module(module_name)
+                        for name in parts[1:]:
+                            value = getattr(value, name)
+                        if keyword is not None:
+                            signature = inspect.signature(value)
                     if keyword is not None:
-                        parameter = inspect.signature(value).parameters.get(keyword)
+                        parameter = signature.parameters.get(keyword)
                         if parameter is None or parameter.kind not in (
                                 inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY):
                             raise ValueError(f"{path} does not explicitly accept keyword {keyword!r}")
@@ -815,8 +860,8 @@ class RunContext:
                 "run_number": self.run_number,
                 "directory_name": self.output_directory.name,
                 "status": status,
-                "execution_record": str(self.execution_path),
-                "result_manifest": str(self.manifest_path),
+                "execution_record": Path(os.path.relpath(self.execution_path, pointer.parent)).as_posix(),
+                "result_manifest": Path(os.path.relpath(self.manifest_path, pointer.parent)).as_posix(),
             },
         )
 

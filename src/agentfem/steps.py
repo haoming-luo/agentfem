@@ -512,6 +512,18 @@ class EngineeringStep:
     predefined_fields: dict[str, tuple[object, object]] = field(default_factory=dict)
     predefined_options: dict[str, dict] = field(default_factory=dict)
     transfer_evidence: tuple[dict, ...] = field(default=(), init=False)
+    # Keep the previous all-boundaries-active behavior unless a stage explicitly
+    # changes it. Append these fields to preserve the positional constructor.
+    inherit_model_boundaries: bool = True
+    boundary_changes: dict[str, object | None] = field(default_factory=dict)
+
+    def activate_boundary(self, boundary, *, name=None):
+        """Apply a weak boundary model (for example a tool or heat exchange)."""
+        self.boundary_changes[_asset_name(boundary, name)] = boundary
+        return boundary
+
+    def deactivate_boundary(self, boundary_or_name) -> None:
+        self.boundary_changes[_asset_name(boundary_or_name)] = None
 
     def activate_load(self, load, *, name=None):
         self.load_changes[_asset_name(load, name)] = load
@@ -572,6 +584,9 @@ class EngineeringStep:
 
     def resolve_constraints(self, base):
         return self._resolve(base, "constraint_changes")
+
+    def resolve_boundaries(self, base):
+        return self._resolve(base, "boundary_changes")
 
     def apply_predefined_fields(self) -> None:
         from . import fields
@@ -645,30 +660,37 @@ class EngineeringStep:
             "inherit_model_constraints": self.inherit_model_constraints,
             "load_changes": tuple(self.load_changes),
             "constraint_changes": tuple(self.constraint_changes),
+            "inherit_model_boundaries": self.inherit_model_boundaries,
+            "boundary_changes": tuple(self.boundary_changes),
             "predefined_fields": tuple(self.predefined_fields),
             "field_transfers": self.transfer_evidence,
         }
 
     def _resolve(self, base, attribute):
+        return tuple(item for _,item in self._resolved_entries(base, attribute))
+
+    def _resolved_entries(self, base, attribute):
         if self.previous is not None:
-            source = self.previous._resolve(base, attribute)
-        elif attribute == "load_changes":
-            source = base if self.inherit_model_loads else ()
+            entries = self.previous._resolved_entries(base, attribute)
         else:
-            source = base if self.inherit_model_constraints else ()
-        # Model helpers may return unnamed ConstraintSets. Preserve inherited
-        # assets unchanged; only explicit activation/deactivation needs a name.
-        resolved = {
-            ((item if isinstance(item, str) else getattr(item, "name", None))
-             or ("inherited", index)): item
-            for index, item in enumerate(source)
-        }
+            inherit = {"load_changes":self.inherit_model_loads, "constraint_changes":self.inherit_model_constraints,
+                       "boundary_changes":self.inherit_model_boundaries}[attribute]
+            entries = [(item if isinstance(item, str) else getattr(item, "name", None), item)
+                       for item in base] if inherit else []
+        # Default asset names can repeat, e.g. traction on two different
+        # edges. Inheriting a stage must not silently remove either load.
         for name, item in getattr(self, attribute).items():
-            if item is None:
-                resolved.pop(name, None)
-            else:
-                resolved[name] = item
-        return tuple(resolved.values())
+            matches = [i for i,(key,_) in enumerate(entries) if key == name]
+            if len(matches) > 1:
+                raise ValueError(f"Ambiguous inherited asset {name!r}; name the assets separately before changing one.")
+            if matches:
+                if item is None:
+                    entries.pop(matches[0])
+                else:
+                    entries[matches[0]] = (name,item)
+            elif item is not None:
+                entries.append((name,item))
+        return entries
 
     def _resolved_predefined(self):
         values = {} if self.previous is None else self.previous._resolved_predefined()
@@ -687,12 +709,14 @@ def engineering_step(
     previous: EngineeringStep | None = None,
     inherit_model_loads: bool = False,
     inherit_model_constraints: bool = True,
+    inherit_model_boundaries: bool = True,
 ):
     return EngineeringStep(
         str(name),
         previous=previous,
         inherit_model_loads=bool(inherit_model_loads),
         inherit_model_constraints=bool(inherit_model_constraints),
+        inherit_model_boundaries=bool(inherit_model_boundaries),
     )
 
 

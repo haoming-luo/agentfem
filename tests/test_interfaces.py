@@ -670,6 +670,22 @@ def test_split_conforming_interface_duplicates_only_the_declared_side():
     )
 
 
+def test_partial_interface_preserves_only_declared_tips():
+    xy = np.array([(i, j) for j in range(3) for i in range(3)], dtype=float)
+    cells = np.array([[0,1,4,3], [1,2,5,4], [3,4,7,6], [4,5,8,7]])
+    def split(front):
+        return interfaces.split_conforming_line_interface(
+            xy, cells, [[3,4], [4,5]], positive_cells=[2,3], front_nodes=front)
+    pair = split([3,5])
+    assert pair.original_to_duplicate == {4: 9}
+    np.testing.assert_array_equal(pair.positive_facets, [[3,9],[9,5]])
+    assert not pair.summary()["independent_sides"]
+    assert pair.summary()["number_of_original_interface_nodes"] == 3
+    for invalid in ([0], [4], [3.5], [True]):
+        with pytest.raises(ValueError, match="endpoints"):
+            split(invalid)
+
+
 def test_split_interface_rejects_a_path_that_does_not_separate_declared_sides():
     coordinates = np.array(
         [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]

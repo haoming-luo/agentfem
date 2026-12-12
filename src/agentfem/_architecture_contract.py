@@ -141,6 +141,7 @@ OWNERSHIP_BOUNDARIES = (
             "_step_builders_contact",
             "_step_nonmatching",
             "_step_uniform_hex",
+            "_step_plastic_shell",
             "_nonlinear_problems",
             "_hybrid_nonlinear",
             "_transient_problems",
@@ -293,15 +294,16 @@ def _module_name(path: Path, package_root: Path) -> str:
     return ".".join(("agentfem", *parts))
 
 
-def _resolved_imports(path: Path, package_root: Path) -> set[str]:
-    """Return eager AgentFEM imports for one implementation module."""
+def _resolved_imports(path: Path, package_root: Path, *, nested=False) -> set[str]:
+    """Return static AgentFEM imports; use nested only for dependency direction."""
 
     module = _module_name(path, package_root)
     package = (
         module.split(".") if path.name == "__init__.py" else module.split(".")[:-1]
     )
     selected: set[str] = set()
-    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in (ast.walk(tree) if nested else tree.body):
         names: list[str] = []
         if isinstance(node, ast.Import):
             names = [item.name for item in node.names]
@@ -312,6 +314,8 @@ def _resolved_imports(path: Path, package_root: Path) -> set[str]:
                     names = [".".join((*base, node.module))]
                 else:
                     names = [".".join((*base, item.name)) for item in node.names]
+            elif node.module == "agentfem" and nested:
+                names = [f"agentfem.{item.name}" for item in node.names]
             elif node.module:
                 names = [node.module]
         selected.update(name for name in names if name.startswith("agentfem."))
@@ -365,8 +369,8 @@ def audit_source_architecture(
     """Audit the executable ownership boundary of a source or installed tree.
 
     The result is deliberately JSON-safe so release tooling can consume the
-    same contract as CI.  Only eager top-level imports are considered; lazy
-    provider imports remain an intentional extension seam.
+    same contract as CI. Only eager imports count for cycles. Numerical
+    implementation layers must not depend on benchmark answers, even lazily.
     """
 
     root = (
@@ -389,6 +393,12 @@ def audit_source_architecture(
         else:
             owned_module_counts[owner] += 1
     violations: list[str] = []
+    for module,path in modules.items():
+        if (ownership_of(module) in {"model","constitutive","state","operator","procedure","backend"}
+                and "benchmark" in path.read_text(encoding="utf-8")):
+            if any(n.split(".")[:2] == ["agentfem","benchmarks"] for n in
+                   _resolved_imports(path,root,nested=True)):
+                violations.append(f"{path.relative_to(root)} depends on benchmark code")
     for source, forbidden in FORBIDDEN_IMPORTS.items():
         candidates = [root / f"{source}.py"]
         package = root / source

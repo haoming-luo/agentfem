@@ -5,6 +5,19 @@ from mpi4py import MPI
 from agentfem import mesh, results
 
 
+@pytest.mark.parametrize("diagonal,first", [
+    ("00-11", [[0,3,4], [0,4,1]]), ("10-01", [[0,3,1], [1,3,4]])])
+def test_triangle_grid_connectivity_preserves_orientation_and_vertex_numbers(diagonal, first):
+    xy = np.array([(x,y) for x in [0.,.1,1.,3.] for y in [0.,1.,5.]])
+    cells = mesh.triangle_grid_connectivity((4,3), diagonal=diagonal)
+    np.testing.assert_array_equal(cells[:2],first)
+    tri = xy[cells]
+    a,b = tri[:,1]-tri[:,0], tri[:,2]-tri[:,0]
+    signed_area = (a[:,0]*b[:,1]-a[:,1]*b[:,0])/2
+    assert (signed_area>0).all() and signed_area.sum() == pytest.approx(15.)
+    np.testing.assert_array_equal(np.unique(cells),np.arange(12))
+
+
 @pytest.mark.parametrize("dimension,cell_type,degree", [(2,"triangle",1), (2,"quadrilateral",1),
     (2,"quadrilateral",2), (3,"tetrahedron",1), (3,"hexahedron",1), (3,"hexahedron",2)])
 def test_mapped_grid_recovers_affine_volume_and_centroid(dimension, cell_type, degree):
@@ -29,6 +42,15 @@ def test_mapped_grid_recovers_affine_volume_and_centroid(dimension, cell_type, d
 def test_invalid_grid_is_rejected_before_backend(axes, cell_type, degree):
     with pytest.raises(ValueError):
         mesh.mapped_grid(axes=axes, cell_type=cell_type,geometry_degree=degree,comm=MPI.COMM_SELF)
+
+
+@pytest.mark.parametrize("cell_type,degree", [("triangle",1), ("quadrilateral",1), ("quadrilateral",2)])
+def test_embedded_surface_has_correct_area(cell_type, degree):
+    axis = np.linspace(0., 1., 2*degree+1)
+    domain = mesh.mapped_grid(axes=(axis,axis), cell_type=cell_type, geometry_degree=degree,
+        mapping=lambda p: np.vstack((p, 2*p[0]-3*p[1])), comm=MPI.COMM_WORLD)
+    assert (domain.topology.dim, domain.geometry.dim) == (2,3)
+    assert results.integral(1., measure=mesh.cell_measure(domain), comm=MPI.COMM_WORLD) == pytest.approx(np.sqrt(14.))
 
 
 def test_from_arrays_checks_geometry_width():

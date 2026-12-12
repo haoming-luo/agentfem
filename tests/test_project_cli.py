@@ -96,6 +96,8 @@ output_directory = "outputs"
     assert execution["project_storage"]["protected_from_distribution_removal"]
     assert execution["output_storage"]["protected_from_distribution_removal"]
     assert latest["run_id"] == "test-run"
+    assert latest["result_manifest"] == "test-run/result.json"
+    assert latest["execution_record"] == "test-run/execution.json"
 
 
 def test_human_run_layout_separates_readable_directory_from_machine_identity(
@@ -205,6 +207,21 @@ def test_cli_init_and_check_use_installed_template(tmp_path):
     assert (target / "agentfem.toml").is_file()
     assert cli.main(["check", "--project", str(target)]) == 0
     assert cli.main(["templates", "--json"]) == 0
+
+
+@pytest.mark.parametrize(("template", "field", "field_unit", "quantity", "quantity_unit"), [
+    ("static-solid", "S", "kg/(m*s^2)", "strain_energy", "kg*m^2/s^2"),
+    ("steady-heat", "Temperature", "K", "temperature_minimum", "K"),
+])
+def test_installed_teaching_templates_publish_physical_units(
+    tmp_path, template, field, field_unit, quantity, quantity_unit,
+):
+    case = tmp_path / template
+    assert cli.main(["init", str(case), "--template", template]) == 0
+    assert cli.main(["run", "--project", str(case), "--name", "units"]) == 0
+    record = json.loads((case / "outputs/001-units/result.json").read_text())
+    assert {item["name"]: item["unit"] for item in record["field_records"]}[field] == field_unit
+    assert {item["name"]: item["unit"] for item in record["quantity_records"]}[quantity] == quantity_unit
 
 
 def test_wsl_workspace_protection_copies_verifies_and_retains_source(

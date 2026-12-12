@@ -240,8 +240,9 @@ jobs:
     # restart checks and installed demos. Run 41218586594 passed 5909 serial
     # tests in 49m09s plus MPI and release demos, then hit the 60-minute job
     # limit while preparing the final fresh-agent trial artifact.
-    # Retain every gate and a bounded budget; print slow tests for diagnosis.
-    timeout-minutes: 90
+    # Run 47966138337 passed serial and MPI checks, then exhausted 90 min
+    # in the release demos. Keep those checks and bound the complete job.
+    timeout-minutes: 110
     concurrency:
       group: test-core-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
@@ -293,7 +294,7 @@ jobs:
           python -m pip install --no-deps --force-reinstall dist/*.whl
 
       - name: Check release identity before numerical regression
-        run: python -m pytest -q tests/test_packaging.py tests/test_ci_validation_scope.py
+        run: python -m pytest -q tests/test_attribution.py tests/test_packaging.py tests/test_ci_validation_scope.py tests/test_release_goldens.py::test_bundled_cases_use_the_canonical_model_language
 
       - name: Exercise installed finite-J2 rigid-tool composition
         run: |
@@ -410,7 +411,14 @@ jobs:
             read -r -a selected <<< "${CHANGED_TESTS}"
             python -m pytest -q --durations=20 "${selected[@]}"
           else
-            python -m pytest --durations=20
+            # Full serial coverage, in two fresh Python/PETSc processes.
+            # Keep default discovery for everything outside the explicit
+            # second group (including new tests in subdirectories).
+            second=(tests/test_[n-z]*.py)
+            omit=()
+            for path in "${second[@]}"; do omit+=("--ignore=$path"); done
+            python -m pytest --durations=20 "${omit[@]}"
+            python -m pytest --durations=20 "${second[@]}"
           fi
 
       - name: Verify the optional stateless native kernels from an installed wheel
@@ -492,6 +500,18 @@ jobs:
                 mpirun -n 2 python tests/portable_nonlinear_contact_driver.py read /tmp/agentfem-targeted-contact
                 mpirun -n 2 python tests/portable_nonlinear_contact_driver.py write /tmp/agentfem-targeted-contact-reverse
                 python tests/portable_nonlinear_contact_driver.py read /tmp/agentfem-targeted-contact-reverse
+                ;;
+              surface-section-restart)
+                mpirun -n 4 python tests/portable_surface_section_driver.py write /tmp/agentfem-targeted-section.npz
+                python tests/portable_surface_section_driver.py read /tmp/agentfem-targeted-section.npz
+                mpirun -n 2 python tests/portable_surface_section_driver.py read /tmp/agentfem-targeted-section.npz
+                mpirun -n 4 python -m pytest tests/test_surface_quadrature_candidate.py -q
+                ;;
+              mixed-shell-restart)
+                python tests/portable_shell_state_driver.py write /tmp/agentfem-targeted-shell
+                mpirun -n 2 python tests/portable_shell_state_driver.py read /tmp/agentfem-targeted-shell
+                mpirun -n 4 python tests/portable_shell_state_driver.py write /tmp/agentfem-targeted-shell-reverse
+                python tests/portable_shell_state_driver.py read /tmp/agentfem-targeted-shell-reverse
                 ;;
               mixed-finite-strain-j2-restart)
                 python tests/portable_mixed_finite_strain_j2_driver.py write /tmp/agentfem-targeted-mixed-j2
@@ -614,6 +634,14 @@ jobs:
           python tests/portable_finite_strain_j2_driver.py read /tmp/agentfem-portable-finite-strain-j2
           python tests/portable_finite_strain_j2_driver.py write /tmp/agentfem-portable-finite-strain-j2-reverse
           mpirun -n 2 python tests/portable_finite_strain_j2_driver.py read /tmp/agentfem-portable-finite-strain-j2-reverse
+          mpirun -n 4 python tests/portable_shell_state_driver.py write /tmp/agentfem-portable-shell
+          mpirun -n 4 python tests/portable_surface_section_driver.py write /tmp/agentfem-portable-section.npz
+          python tests/portable_surface_section_driver.py read /tmp/agentfem-portable-section.npz
+          mpirun -n 2 python tests/portable_surface_section_driver.py read /tmp/agentfem-portable-section.npz
+          python tests/portable_shell_state_driver.py read /tmp/agentfem-portable-shell
+          mpirun -n 2 python tests/portable_shell_state_driver.py read /tmp/agentfem-portable-shell
+          mpirun -n 2 python -m pytest tests/test_parallel_shell_workflow.py -q
+          mpirun -n 4 python -m pytest tests/test_parallel_shell_workflow.py -q
           mpirun -n 2 python tests/portable_mixed_finite_strain_j2_driver.py write /tmp/agentfem-portable-mixed-finite-strain-j2
           python tests/portable_mixed_finite_strain_j2_driver.py read /tmp/agentfem-portable-mixed-finite-strain-j2
           python tests/portable_mixed_finite_strain_j2_driver.py write /tmp/agentfem-portable-mixed-finite-strain-j2-reverse

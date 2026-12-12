@@ -49,6 +49,21 @@ def test_revalidated_request_shares_only_immutable_payload():
         assert protected.shape == shape
 
 
+def test_provider_can_reshape_its_views_without_altering_the_callers_request():
+    material, request = fixture()
+    shape = request.deformation_gradient_new.shape
+    class Provider:
+        name, state_schema, tangent_convention = material.name, material.state_schema, material.tangent_convention
+        update = material.update
+        def update_array_batch(self, trial):
+            result = material.update_array_batch(trial)
+            trial.deformation_gradient_new.shape = (-1,)
+            return result
+    result = validated_material_array_batch_update(Provider(), request)
+    assert result.point_count == shape[0]
+    assert request.deformation_gradient_new.shape == shape
+
+
 def test_zero_width_immutable_field_arrays_can_be_revalidated_and_sliced():
     _, request = fixture()
     request = replace(request, field_variables=np.empty((request.point_count, 0)))

@@ -849,7 +849,7 @@ def run_installed_project_smoke(*, environment=None) -> dict[str, object]:
                     f"Installed {template} smoke did not publish latest.json."
                 )
             record = json.loads(latest.read_text(encoding="utf-8"))
-            result = Path(record["result_manifest"])
+            result = latest.parent / record["result_manifest"]
             if not result.is_file():
                 raise RuntimeError(
                     f"Installed {template} smoke did not publish SimulationResult."

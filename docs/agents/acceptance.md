@@ -63,19 +63,20 @@ scientific explanation beside the project, then record the trial with:
 
 ```bash
 python tools/agent_trial_acceptance.py \
-  --project fresh-agent-project \
+  --project fresh-agent-trial/project \
   --agent "Codex/<model identity>" \
-  --transcript fresh-agent-project/agent-transcript.md \
-  --explanation fresh-agent-project/explanation.md \
+  --transcript fresh-agent-trial/agent-transcript.md \
+  --explanation fresh-agent-trial/project/explanation.md \
   --fresh-context --human-interventions 0 --reviewed-explanation \
   --source-commit <commit-from-trial-contract> \
   --wheel fresh-agent-trial/agentfem-*.whl \
   --contract fresh-agent-trial/trial-contract.json \
-  --report fresh-agent-project/agent-trial-acceptance.json
+  --report fresh-agent-trial/agent-trial-acceptance.json
 ```
 
 The recorder independently reruns `doctor`, `capabilities`, `check`, `inspect`
-and `verify`. It refuses a source checkout, inherited project context, missing
+and `verify`. It records the original result named by `verify`, not a copy in
+the project root. It refuses a source checkout, inherited project context, missing
 or relocated output, altered task or review instructions, human repair
 intervention, unverified result, or unreviewed explanation. The reviewer
 confirms scientific adequacy; the recorder never pretends that prose quality

@@ -209,6 +209,18 @@ def test_runtime_architecture_audit_matches_the_ci_contract():
     assert report["violations"] == ()
 
 
+def test_numerical_layer_cannot_hide_a_benchmark_import_in_a_function(tmp_path):
+    directory = tmp_path / "operators"
+    directory.mkdir()
+    for statement in ("from agentfem import benchmarks as b", "from ..benchmarks import bad",
+                      "from .. import benchmarks", "import agentfem.benchmarks.bad"):
+        (directory/"example.py").write_text("def solve():\n    "+statement+"\n")
+        report = _architecture_contract.audit_source_architecture(tmp_path)
+        assert report["violations"] == ("operators/example.py depends on benchmark code",)
+    (directory/"example.py").write_text('"""See the benchmark for an independent comparison."""\n')
+    assert _architecture_contract.audit_source_architecture(tmp_path)["status"] == "passed"
+
+
 def test_operator_core_does_not_select_concrete_physics():
     imports = _agentfem_imports(PACKAGE / "operators" / "core.py")
     source = (PACKAGE / "operators" / "core.py").read_text(encoding="utf-8")

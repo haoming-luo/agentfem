@@ -28,11 +28,17 @@ cantilever: length 1.0 m, height 0.2 m, Young's modulus 210 GPa, Poisson ratio
 0.30, left edge fixed, and a uniform downward traction of 1 MPa on the right
 edge. Request displacement, stress and von Mises output.
 
+Verify a physical prediction as well as the files. Choose an independent
+reference and a justified tolerance before solving, and record the comparison
+in the published result. The reviewer checks that inspect reports a trust
+level of verified or validated. A converged solve and a passing file seal
+alone do not establish this.
+
 Keep the engineering assumptions and units visible. Do not copy a pre-existing
 project. Finish by writing `project/explanation.md`: explain the model,
 boundary conditions, expected deformation, verification evidence and any
-applicability limits. A successful process leaves `agentfem.toml`, `case.py`,
-`result.json` and the explanation in `project/`.
+applicability limits. Keep the original result in its numbered run directory;
+`agentfem verify --json` identifies it. Do not copy it to the project root.
 """
 
 
@@ -134,7 +140,7 @@ def prepare(
 
     contract = {
         "schema": "agentfem.agent-trial-contract",
-        "schema_version": "0.2.0",
+        "schema_version": "0.3.0",
         "agentfem_version": str(agentfem_version),
         "source_commit": str(source_commit),
         "wheel": candidate.name,
@@ -158,7 +164,7 @@ def prepare(
         "required_outputs": [
             "project/agentfem.toml",
             "project/case.py",
-            "project/result.json",
+            "verified_run_manifest",
             "project/explanation.md",
             "agent-transcript.md",
         ],

@@ -24,6 +24,7 @@ import dolfinx.fem.petsc as fem_petsc
 from petsc4py import PETSc
 
 from .. import amplitudes, checkpointing, procedures, steps
+from ..assembly import _assemble_newton_rhs
 from ..constitutive.material_driver import MaterialQuadratureResponse
 from ..constitutive.user_material import (
     UserMaterial, MaterialTangentConvention, _real_material_array, _real_material_scalar,
@@ -783,19 +784,9 @@ class FiniteStrainMaterialStep:
         )
         if self._effective_gradient_field is not None:
             self._effective_gradient_field.assign(self._trial_F)
-        rhs = fem_petsc.assemble_vector(self.residual_form)
+        rhs, norm = _assemble_newton_rhs(self.residual_form, self.tangent_form, self.bcs, self.solution)
         try:
-            fem_petsc.apply_lifting(
-                rhs,
-                [self.tangent_form],
-                [self.bcs],
-                x0=[self.solution.x.petsc_vec],
-                alpha=-1,
-            )
-            rhs.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-            rhs.scale(-1)
-            fem_petsc.set_bc(rhs, self.bcs, x0=self.solution.x.petsc_vec, alpha=1)
-            return NewtonEvaluation(result, rhs, float(rhs.norm()))
+            return NewtonEvaluation(result, rhs, norm)
         except BaseException:
             rhs.destroy()
             raise
@@ -1242,6 +1233,7 @@ class FiniteStrainMaterialStep:
         result = results.from_solution(
             self.solution,
             name=self.name,
+            unit=getattr(self.unit_system, "length", None),
             metadata={"step": self.summary(), **(metadata or {})},
         )
         complete = self.accepted_load_factor == 1.0

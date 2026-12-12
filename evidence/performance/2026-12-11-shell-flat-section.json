@@ -1,0 +1,46 @@
+{
+  "description": "Three consecutive deep forming increments followed by a separate release comparison",
+  "project": "examples/numisheet93_draw_bend",
+  "case_sha256": "58faa6528a9ad4950e7bc99c28cf7a32c0b5339ed8e99c698712929443c0a6f9",
+  "steel_sha256": "31ae10af9cd0f0709923487746bfa6b4f9a03b9b4440a23de7f375c116e175d2",
+  "array_transport_commit": "a20c4e3bb39b0ab23054a50852c7e655521ddd68",
+  "setup": {
+    "platform": "macOS arm64", "ranks": 1, "blas_threads": 1, "omp_threads": 1,
+    "form_cache": "warm", "fresh_process_per_path": true,
+    "checkpoint_mm": 69.5, "increment_mm": 0.125,
+    "strokes_mm": [69.625, 69.75, 69.875], "compressive_holder_N": 175
+  },
+  "accepted_equilibrium_seconds": {
+    "installed_reference": [13.009, 13.223, 14.097],
+    "deferred_scalar_trials": [11.57, 11.76, 12.52],
+    "flat_array_transport_confirmed": [8.422, 8.511, 9.064]
+  },
+  "process_seconds_including_output_and_capture": {
+    "installed_reference": 41.206, "flat_array_transport_confirmed": 26.957
+  },
+  "comparison": {
+    "iterations_per_increment": [11, 11, 11],
+    "arrays_compared_exactly_per_increment": 20,
+    "fields": ["shell_dofs", "force_moment_work_for_each_of_three_tools",
+               "five_layers_equivalent_plastic_strain", "five_layers_plastic_deformation_gradient"],
+    "release_start_mm": 69.875, "released_from_mm": 70,
+    "saved_release_comparison_frames_including_forming": 72,
+    "hdf_datasets_compared": 578,
+    "max_displacement_difference_mm": 1.79e-11,
+    "max_rotation_difference_rad": 1.98e-13,
+    "all_five_layer_strains_identical_on_all_frames": true,
+    "final_profile_points": 702,
+    "max_final_profile_coordinate_difference_mm": 1.76e-12
+  },
+  "installed_cold_and_warm_confirmation": {
+    "revision": "e0a9ade4", "wheel_sha256": "b6a3456f859811be422443783ab3fdb9f6c4c23bdf028e12b56979052a08e199",
+    "method": "Fresh XDG_CACHE_HOME for the first process; same directory for a second process. Identical checkpoint, capture and stop.",
+    "empty_cache_accepted_seconds": [13.687, 8.253, 8.744],
+    "warm_cache_accepted_seconds": [8.132, 8.209, 8.759],
+    "empty_cache_project_seconds": 46.984, "warm_cache_project_seconds": 25.545,
+    "iterations_per_increment_for_both": [11, 11, 11],
+    "array_comparisons_against_reference": 120, "exact_equal": true
+  },
+  "reproduce": "tools/profile_shell_project.py --capture NEW_DIR CASE --resume CHECKPOINT --until 69.875",
+  "limits": "Step timers exclude capture and file output. Same-host implementation comparison, not cold compile time, a full-run speed claim, or experimental validation."
+}

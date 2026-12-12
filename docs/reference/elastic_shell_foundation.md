@@ -1,0 +1,107 @@
+# Elastic shell foundation
+
+The experimental `operators.linear_shell_operator` adds membrane,
+bending and transverse shear on affine triangular surfaces in 3D. It reuses
+UFL assembly and PETSc rather than adding another solver. Its unknowns are
+global displacement and infinitesimal axial rotation. The section is uniform,
+isotropic and symmetric about the midsurface. This is not yet a public forming
+workflow or a finite-rotation plastic shell.
+
+## Formulation and sources
+
+With unit cell normal n and projector P=I-n⊗n, membrane strain is
+sym(P grad(u) P), director change is theta×n, curvature is
+sym(P grad(theta×n) P), and transverse shear is
+P(grad(u)^T n + theta×n). Isotropic plane-stress energy is integrated with
+thickness factors t and t³/12. Transverse shear uses kappa=5/6.
+Drilling strain is `(theta-curl(u)/2)·n`; its stiffness is
+`drilling_scale*E*t³/cell_diameter²`. The scale is numerical, not a fitted
+material parameter. Full degree-two quadrature is used.
+
+Sources reviewed 2026-12-02:
+
+- [Bleyer, linear shell formulation](https://bleyerj.github.io/comet-fenicsx/tours/shells/linear_shell/linear_shell.html):
+  faceted P2/CR kinematics and drilling stabilization; our implementation uses
+  coordinate-free projected tensors. No external shell package is required.
+- [COMSOL Scordelis–Lo verification](https://doc.comsol.com/6.4/doc/com.comsol.help.models.sme.scordelis_lo_roof/scordelis_lo_roof.html):
+  geometry, diaphragm/symmetry conditions and refined displacement.
+- [Abaqus pinched-cylinder benchmark](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEBMKRefMap/simabmk-c-pinchcyl.htm):
+  independent membrane/bending discriminator and mesh sensitivity.
+- [SOFiSTiK benchmark 41](https://docs.sofistik.com/2026/en/verification/_static/verification/pdf/be41.pdf):
+  confirms the one-quarter point load on the eighth model and reference
+  displacement 1.8248e-5. Its tabulated dimensional presentation differs from
+  the conventional self-consistent benchmark; inputs below are frozen explicitly.
+
+## Predeclared gates and observations
+
+`tests/test_linear_shell_foundation.py` records all refinement values in JUnit.
+
+| Check | Gate | Observed |
+| --- | --- | --- |
+| Scordelis–Lo roof, regular and distorted 8/16/32 grids | Within 2% of -0.302; last-grid change <0.5% of reference | -0.301556 and -0.301541; worst error 0.153% |
+| Drilling multiplier 0.1/1/10 at 32 grid | Response spread <2% | 0.057% |
+| Curved free mesh | Exactly six rigid modes; next normalized eigenvalue >1e-10 | Six near-zero modes; next 3.44e-6 |
+| Rigid motion | Energy normalized by E*t*area*rotation² <1e-20 | Passed |
+| Flat embedded shell, rotated/distorted; t=1e-2/1e-3/1e-4 | Clamped thin reference within 2%; thin refinement improves >5× | Passed |
+| Constant membrane strain | Energy error <1e-11 relative | Passed |
+| Pinched cylinder, regular/distorted 8/16/32/64 | Reference error <5%; last change <5%; error reduced >2× | -1.850709e-5/-1.850421e-5; worst error 1.42% |
+| Static work identity | Relative difference <1e-7 | Passed |
+
+Roof inputs: R=25, full length=50, t=0.25, E=4.32e8, nu=0,
+global vertical area load=-90, quarter arc=40 degrees. The older quoted
+-0.3086 and COMSOL's refined -0.302 are both recorded; they are not silently
+treated as the same reference. This is comparison with published values, not
+a locally executed commercial solver.
+
+Cylinder inputs: R=300, full length=600, t=3, E=3e6, nu=0.3,
+opposing unit point forces. The eighth model has a quarter force at its crown.
+The original 8/16/32 sequence failed the 5% last-grid-change gate despite
+already being close to the reference. Adding 64 confirmed that gate without
+changing tolerance. The failed sequence remains in the evidence record.
+The 64-grid value crosses the thin-shell reference; no claim of monotonic
+error or exact shell-theory equivalence is made.
+
+```sh
+python -m pytest tests/test_linear_shell_foundation.py -q \
+  --junitxml=shell-tests.xml -o junit_family=legacy
+```
+
+## Standard results and distributed workflow
+
+`examples/elastic_shell_roof.py` uses the existing Model → Step → Result
+workflow. `U` is a three-component displacement, `UR` is the axial rotation,
+and `SF`, `SM`, `SQ` are membrane, bending and transverse-shear resultants.
+The generalized mixed unknown is not exported as displacement. `SM` is
+conjugate to the curvature defined above; it is not a claim of identical
+local-axis sign conventions in other solvers. Section resultants are DG0
+projections in global Cartesian coordinates, with no interelement smoothing.
+
+CR rotations are nonconforming facet moments, not nodal vectors. The result
+retains their original space; visualization uses explicitly named `UR_CELL`
+cell averages through the common output writer. Declared force and length
+units determine resultant units; otherwise units remain unspecified.
+
+The distorted roof checks compare all owned displacement values, the free-edge
+response and work in serial, two and four processes. A last-rank rejection
+checks collective field rollback. Distributed XDMF is read through the common
+AgentFEM reader; the companion PVD is checked with PyVista. Direct VTK reading
+of the legacy multi-collection distributed XDMF failed in the local runtime;
+that reader failure is not hidden by claiming native-reader compatibility.
+
+```sh
+python examples/elastic_shell_roof.py --cells 16 --output shell-results
+mpiexec -n 4 python -m pytest tests/test_parallel_shell_workflow.py -q
+```
+
+## Remaining product gates
+
+Point-force injection in the pinched-cylinder
+benchmark is an explicit test-vector load; generic mixed-field point loading
+is not yet available through the linear Study route. Do not advertise it as
+an end-user example. Finite rotations, plastic section integration,
+thickness/offset contact and forming have separate gates. The existing
+solid-J2 admission continues to reject an embedded shell mesh.
+
+See [nonlinear shell development](plastic_shell_development.md) for local
+constitutive and finite-rotation candidates, their references and remaining
+global integration gates.

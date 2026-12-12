@@ -1,0 +1,391 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Coarse three-tool seating and optional frictional short-stroke diagnostic.
+
+Pass the frozen full-stroke Standard deck. Units in the solve: N, mm, MPa.
+"""
+import hashlib
+import json
+from contextlib import nullcontext
+from pathlib import Path
+from time import perf_counter
+
+import numpy as np
+import ufl
+from basix.ufl import element
+from agentfem import models, operators, studies
+from dolfinx import fem
+from mpi4py import MPI
+
+from agentfem import mesh
+from agentfem.boundary_models import ExponentialPressureOverclosure, RoundedCorner
+from agentfem.boundary_models._profile_contact import _ProfileFrictionHistory, translated_profile_frame
+from agentfem.constitutive._hill48 import HillPointMaterial
+
+
+def strip_mesh(stations,width=5.):
+    coords = np.array([(x,y,0.) for x in stations for y in (0.,width)])
+    cells = mesh.triangle_grid_connectivity((len(stations),2), diagonal="10-01")
+    return coords,cells
+
+
+def path_identity(raw,coords,cells,controls):
+    return hashlib.sha256(raw+coords.tobytes()+cells.tobytes()+repr(controls).encode()).hexdigest()
+
+
+def full_mesh(legacy,raw,controls,reference_pitch=None,checkpoint_identity=None):
+    """New comparisons use the deck pitch; a restart may only reuse its original mesh."""
+    reference=list(range(176))
+    choices=([reference,legacy] if reference_pitch is None else
+             [reference] if reference_pitch else [legacy])
+    for stations in choices:
+        coords,cells=strip_mesh(stations)
+        if checkpoint_identity is None or path_identity(raw,coords,cells,controls)==checkpoint_identity:
+            return coords,cells
+    raise ValueError("No matching full-stroke mesh and controls for this checkpoint; cannot change mesh on restart.")
+
+
+def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=(.3,.65),
+        seating_increments=1, holder_increments=1, refine_shoulder=False,
+        released_profile=None, full_stroke=False, checkpoint_dir=None, restart=None, timing_probe=None,
+        stop_after=None,coupled_holder=False,audit_steps=False,reference_normal=False,
+        reference_pitch=None, accepted_frame=None, holder_force=175., stroke_mm=70.,
+        thickness=.78, layers=5, unload=True, check_profile=None, model=None):
+    raw, strain, sy = material_input
+    width = 5. if model is None else model.sheet.width
+    seating = .014 if model is None else model.clamp.seating
+    law = (HillPointMaterial(young=206000.,poisson=.3,ratios=(1.,1.0402,1.24897,1.07895,1.,1.),
+                             plastic_strain=strain,yield_stress=sy) if model is None else model.material)
+    if reference_normal:
+        law._surface_normal_guess = None  # Original trial column, for paired timing/physics checks.
+    stations = [0,20,23,25,26,28,31,33,55,79,81,83,86,175]
+    if refine_shoulder:
+        stations = sorted(stations + [(a+b)/2 for a,b in zip(stations,stations[1:])
+                                      if 20 <= a and b <= 33])
+    if model is not None:
+        stations=np.linspace(0,model.sheet.length,1+round(model.sheet.length/model.sheet.pitch))
+        coords,cells=strip_mesh(stations,width)
+        punch_stations, target_forces = model.draw.stations()
+    elif full_stroke:
+        if released_profile is None or slip_stiffness != 20. or holder_increments != 16:
+            raise ValueError("Full stroke requires a released profile, slip stiffness 20 and 16 holder increments.")
+        # Resolve both preregistered flange windows and the material passing
+        # over the tools. No measured angle enters either schedule.
+        stations = sorted(set(stations) | set(range(0,176,5)))
+        prior=None if restart is None else json.loads((restart/"shell.json").read_text())["path_identity"]
+        coords,cells=full_mesh(stations,raw,(slip_stiffness,seating_increments,holder_increments),
+                               reference_pitch,prior)
+        punch_stations = np.arange(1,int(stroke_mm*8)+1,dtype=float)/8.
+    else:
+        if reference_pitch is not None:
+            raise ValueError("Mesh comparison options require the frozen full-stroke case.")
+        coords,cells=strip_mesh(stations)
+    full_reference_mesh=model is not None or full_stroke and np.array_equal(np.unique(coords[:,0]),np.arange(176))
+    if stop_after is not None and (stop_after not in punch_stations or not full_stroke):
+        raise ValueError("Select a full-stroke station for the bounded timing probe.")
+    domain = mesh.from_arrays(cells=cells,coordinates=coords,
+        coordinate_element=ufl.Mesh(element("Lagrange","triangle",1,shape=(3,))),comm=MPI.COMM_SELF)
+    structure = models.create(study=studies.static_solid(dimension=3, assumption="shell"),mesh=domain)
+    structure.material(law)
+    shell = operators.plastic_shell(structure,thickness=thickness,layers=layers,local_gradients=full_reference_mesh)
+    q = shell.state
+    W = q.function_space
+    v = ufl.TestFunction(W)
+    if timing_probe is not None:
+        timing_probe.attach(shell,law)
+    support = mesh.face(domain, axis='x', value=0., name='centreline') if model is None else mesh.face(domain, **model.support_face)
+    structure.add_region(support)
+    facets = support.facets
+    if not len(facets):
+        raise ValueError(f'No shell facets on {support.name}.')
+    everywhere = lambda x: np.ones(x.shape[1], dtype=bool)
+    fixed = []
+    for location, names in (
+        (everywhere, ("Uy","Rx","Rz") if model is None else model.fixed_everywhere),
+        (support, ("Ux","Ry") if model is None else model.fixed_on_support),
+    ):
+        for prefix, target in (("U",q.sub(0)), ("R",q.sub(1))):
+            components = tuple(name[1:] for name in names if name.startswith(prefix))
+            if components:
+                fixed.extend(structure.fix(target,on=location,components=components).bcs)
+        if any(name not in {"Ux","Uy","Uz","Rx","Ry","Rz"} for name in names):
+            raise ValueError("Unknown translation or rotation component.")
+    # Flatten the registered homogeneous constraints once. The residual,
+    # joint equilibrium and released-state audit use exactly the same DOFs.
+    constrained = np.unique(np.concatenate([item.dof_indices()[0] for item in fixed])).astype(np.int32)
+    bc = fem.dirichletbc(fem.Function(W),constrained)
+    h, punch = (fem.Constant(domain,0.) for _ in range(2))
+    mid = ufl.SpatialCoordinate(domain)+ufl.split(q)[0]
+    x,z = mid[0],mid[2]
+    profiles = ((RoundedCorner((31.,-5.39),((-1,0),(0,1)),5.),
+                 RoundedCorner((20.,6.),((1,0),(0,-1)),5.),
+                 RoundedCorner((81.,5.39),((1,0),(0,-1)),5.,backstop=50.))
+                if model is None else (model.die,model.punch,model.holder))
+    frames = tuple(translated_profile_frame(tool,mid,axes=(0,2),translation=(0.,-d))
+                   for tool,d in zip(profiles,(0.,punch,h),strict=True))
+    gaps = [f.gap for f in frames]
+    normal_law = ExponentialPressureOverclosure(.39,5.) if model is None else model.normal_contact
+    dx = ufl.Measure("dx",domain=domain,metadata={"quadrature_degree":4})
+    normals = [f.normal for f in frames]
+    pressures = [normal_law.pressure(g) for g in gaps]
+    forces = [p*n for p,n in zip(pressures,normals)]
+    normal_store = fem.form(sum(normal_law.stored_energy(g) for g in gaps)*dx)
+    auxiliary = fem.form(shell.auxiliary_energy)
+    slip_store, slip_loss = [], []
+    previous, previous_h, previous_p = q.copy(),fem.Constant(domain,0.),fem.Constant(domain,0.)
+    memories = []
+    if slip_stiffness is not None:
+        from agentfem.boundary_models import penalty_coulomb_friction_law
+        friction = penalty_coulomb_friction_law(.144, slip_stiffness) if model is None else model.friction
+        du = ufl.split(q)[0]-ufl.split(previous)[0]
+        for i,(frame,p,down) in enumerate(zip(frames,pressures,(0.,punch-previous_p,h-previous_h),strict=True)):
+            history = _ProfileFrictionHistory(domain)
+            forces[i],response,evaluator = history.bind(friction,frame,p,du+ufl.as_vector((0.,0.,down)))
+            slip_store.append(fem.form(response.recoverable_energy*dx))
+            slip_loss.append(fem.form(response.dissipation_increment*dx))
+            memories.append((history.state.committed["shear"],evaluator))
+
+    def accept_tools():
+        # No updates inside the Newton iteration or the holder-force search.
+        values = [expr.evaluate() for _,expr in memories]
+        for (history,_),vnew in zip(memories,values):
+            history.assign(vnew)
+        previous.x.array[:] = q.x.array
+        previous_h.value, previous_p.value = float(h.value),float(punch.value)
+    work = sum(ufl.dot(f,ufl.split(v)[0])*dx for f in forces)
+    forms = [[fem.form(expr*dx) for expr in (f[0],f[2],z*f[0]-x*f[2])] for f in forces]
+    residual = fem.form(shell.residual-work)
+    # Rigid virtual motions, evaluated only on restrained DOFs: independent
+    # support wrench from the unmodified equilibrium residual. Plane bending
+    # only (all axial rotations are about y).
+    ux,uz,ry = [np.ravel(W.sub(f).sub(c).collapse()[1]) for f,c in ((0,0),(0,2),(1,1))]
+    X = W.sub(0).sub(2).collapse()[0].tabulate_dof_coordinates()
+    xref = X[:,0]
+    if released_profile is not None:
+        # The scalar-to-mixed map may be returned as a one-item list
+        # in DOLFINx. Use the flattened maps already used for reactions.
+        np.testing.assert_array_equal(W.sub(0).sub(0).collapse()[0].tabulate_dof_coordinates(),X)
+        assert ux.size == uz.size == len(X)
+        ends = np.isclose(xref,0.) & (np.isclose(X[:,1],0.) | np.isclose(X[:,1],5.))
+        if model is not None:
+            ends=np.logical_or.reduce([np.isclose(xref,px) & np.isclose(X[:,1],py) for px,py in model.release.hold_z_at])
+        anchors = np.sort(uz[ends]).astype(np.int32)
+        assert len(anchors) == 2
+    import basix
+    points,_ = basix.make_quadrature(domain.basix_cell(),4)
+    die_locations = fem.Expression(ufl.as_vector((x,z,pressures[0])),points)
+    cell_ids = np.arange(len(cells),dtype=np.int32)
+    flat_ids = set()
+    last_load = np.zeros(3)
+    last_down = np.zeros(3)
+    tool_work = np.zeros(3)
+    friction_loss = 0.
+    section_weights = shell.section.reference_field.owned_physical_weights().ravel()
+    layer_weights = .5*thickness*np.polynomial.legendre.leggauss(layers)[1]
+
+    def material_work():
+        F = shell.section.transaction.committed["F"].values
+        total = 0.
+        for j,(layer,w) in enumerate(zip(shell.section.layers,layer_weights)):
+            state = layer.committed_state_vectors()
+            fp,eq = state[:,:9].reshape(-1,3,3),state[:,9]
+            e = np.log(np.linalg.svd(F[:,j] @ np.linalg.inv(fp),compute_uv=False))
+            elastic = (law.young/(2*(1+law.poisson))*np.sum((e-e.mean(axis=1)[:,None])**2,axis=1)
+                       + law.young/(6*(1-2*law.poisson))*e.sum(axis=1)**2)
+            plastic = law.plastic_work_density(eq)
+            total += w*np.dot(section_weights,elastic+plastic)
+        return total
+
+    def record(name):
+        nonlocal friction_loss
+        rows = np.array([[fem.assemble_scalar(f) for f in row] for row in forms])
+        reactions = np.zeros_like(q.x.array)
+        reactions[constrained] = fem.assemble_vector(residual).array[constrained]
+        support = np.array([sum(reactions[ux]),sum(reactions[uz]),
+                            reactions[ux]@q.x.array[uz]-reactions[uz]@(xref+q.x.array[ux])+sum(reactions[ry])])
+        imbalance = rows.sum(axis=0)+support
+        locations = die_locations.eval(domain,cell_ids).reshape(-1,3)
+        xx,zz,pr = locations.T
+        active = pr > 1e-8
+        center,axes = profiles[0].center,profiles[0].outward_axes
+        a,b=((np.column_stack((xx,zz))-center)@np.asarray(axes).T).T
+        arc=set(np.flatnonzero(active & (a>0) & (b>0)))
+        down = np.array([0.,float(punch.value),float(h.value)])
+        tool_work[:] -= .5*(last_load+rows[:,1])*(down-last_down)
+        friction_loss += sum(fem.assemble_scalar(form) for form in slip_loss)
+        internal = (material_work()+fem.assemble_scalar(auxiliary)+fem.assemble_scalar(normal_store)
+                    +sum(fem.assemble_scalar(form) for form in slip_store)+friction_loss)
+        last_load[:], last_down[:] = rows[:,1],down
+        print(name, "holder travel",float(h.value),"die/punch/holder [Fx,Fz,My]",rows.tolist(),
+              "support + tools [N,N,N mm]",imbalance.tolist(),
+              "tool work [N mm]",tool_work.tolist(),"stored + dissipated [N mm]",internal,
+              "loaded flat-to-arc points",len(flat_ids & arc),flush=True)
+        np.testing.assert_allclose(imbalance[:2],0.,atol=1e-5,err_msg="Tool/support force imbalance (N)")
+        np.testing.assert_allclose(imbalance[2],0.,atol=1e-3,err_msg="Tool/support moment imbalance (N mm)")
+        flat_ids.clear()
+        flat_ids.update(np.flatnonzero(active & (a<=0)))
+        return rows
+
+    assert np.max(np.abs(record("unloaded"))) < 1e-8
+    if min(seating_increments,holder_increments) < 1:
+        raise ValueError("Expected positive seating and holder increment counts.")
+    # Free vertical rigid mode at exact first touch: seed both contact
+    # interfaces inside their active branch, without pinning the blank.
+    q.x.array[W.sub(0).sub(2).collapse()[1]] = -.5*seating/seating_increments
+    opts = dict(snes_atol=1e-7,snes_rtol=1e-10,snes_max_it=25,ksp_type="preonly",
+                pc_type="lu",pc_factor_mat_solver_type="mumps")
+    identity=path_identity(raw,coords,cells,(slip_stiffness,seating_increments,holder_increments))
+    for step in (range(1,seating_increments+1) if restart is None else ()):
+        h.value = seating*step/seating_increments
+        # At first touch almost the entire sheet has zero normal stiffness.
+        # Fine meshes take more Newton iterations to settle; keep precisely
+        # the same residual criterion, path and all subsequent solve options.
+        shell.solve_increment(work,[bc],time=step/seating_increments,dt=1./seating_increments,
+                              options={**opts,"snes_max_it":80})
+        rows = record("displacement seating")
+        assert abs(sum(rows[:,1])) < 1e-5 and rows[2,1] < 0.
+        accept_tools()
+    if seat_only:
+        return
+    if not np.isfinite(punch_stations).all() or np.any(np.diff((0.,*punch_stations))<=0.):
+        raise ValueError("Expected increasing positive punch stations in mm.")
+    drawing = list(zip(punch_stations,target_forces,strict=True)) if model is not None else [
+        (travel,holder_force) for travel in punch_stations]
+    if restart is None:
+        ramp = [(0.,target) for target in np.linspace(-rows[2,1],holder_force,holder_increments+1)[1:]]
+    else:
+        shell.load(restart/"shell.json",path_identity=identity)
+        with np.load(restart/"tools.npz",allow_pickle=False) as saved:
+            if float(saved["time"]) != shell.accepted_time:
+                raise ValueError("Shell and tool checkpoint times differ.")
+            last_load[:],last_down[:],tool_work[:] = saved["last_load"],saved["last_down"],saved["work"]
+            friction_loss = float(saved["friction_loss"])
+            flat_ids.update(saved["flat_ids"].tolist())
+            for (history,_),values in zip(memories,saved["shear"],strict=True):
+                history.assign(values)
+        previous.x.array[:] = q.x.array
+        _,p,h0 = last_down
+        punch.value = previous_p.value = float(p)
+        h.value = previous_h.value = float(h0)
+        if p not in punch_stations or shell.accepted_time != 2+holder_increments+list(punch_stations).index(p):
+            raise ValueError("Checkpoint does not match the requested punch schedule.")
+        drawing = [(s,force) for s,force in drawing if s > p]
+        ramp = []
+    prior_motion = None
+    if accepted_frame is not None:
+        accepted_frame(shell,q)
+    holder_balance = -forces[2][2]*dx
+    holder_reaction = fem.form(holder_balance)
+    for i,(travel,target) in enumerate(ramp+drawing,int(shell.accepted_time)+1):
+        punch.value = travel
+        # After clamping, follow the loaded equilibrium branch. Probing the
+        # original near-unloaded position at each stroke changes the contact
+        # set drastically even when the actual holder travels only microns.
+        center = float(h.value)
+        pred = None
+        advance = travel-float(previous_p.value)
+        if advance > 0 and prior_motion is not None:
+            dq,dh,ds = prior_motion
+            q.x.array[:] += dq*(advance/ds)
+            pred = center+dh*(advance/ds)
+        bracket = (center-.01,center+.01) if travel > 0 else (seating,normal_law.clearance)
+        start = perf_counter()
+        # The reference-pitch strip has already been seated. For its
+        # force ramp start at that equilibrium, not at the far bracket
+        # endpoint (which would transiently press an unclamped strip).
+        if coupled_holder and (prior_motion is not None or audit_steps and advance>0
+                               or full_reference_mesh and travel==0):
+            with (timing_probe.joint(law) if timing_probe is not None else nullcontext()) as times:
+                iterations,evaluations = shell.solve_coupled_tool_increment(work,[bc],travel=h,
+                    reaction=holder_balance,target=target,bracket=bracket,predicted_travel=pred,
+                    force_atol=1e-5,time=float(i),dt=1.,options=opts,timers=times)
+            if timing_probe is not None:
+                print("joint timing",times,flush=True)
+                print("joint Newton iterations",iterations,"material refreshes",evaluations,flush=True)
+        else:
+            shell.solve_force_controlled_increment(work,[bc],travel=h,reaction=holder_reaction,
+                target=target,bracket=bracket,force_atol=1e-5,time=float(i),dt=1.,options=opts,
+                local_search=travel > 0,predicted_travel=pred)
+        if timing_probe is not None:
+            print("holder search",travel,"mm seconds",perf_counter()-start,flush=True)
+        rows = record(f"punch {travel:g} mm")
+        assert abs(rows[2,1]+target) < 1e-5 and abs(sum(rows[:,1])) < 1e-5
+        if advance > 0:
+            prior_motion = q.x.array-previous.x.array,float(h.value)-center,advance
+        accept_tools()
+        if checkpoint_dir is not None and travel > 0 and (audit_steps or float(travel).is_integer() or travel in (3.375,stop_after)):
+            # Publish shell layers and accepted friction/work together. Keep
+            # earlier checkpoints readable if this generation is interrupted.
+            from tempfile import mkdtemp
+            checkpoint_dir.mkdir(parents=True,exist_ok=True)
+            stage = Path(mkdtemp(prefix=".pending-",dir=checkpoint_dir))
+            shell.save(stage/"shell.json",path_identity=identity)
+            np.savez(stage/"tools.npz",last_load=last_load,last_down=last_down,work=tool_work,
+                     tool_wrench_x_z_my=rows,
+                     friction_loss=friction_loss,flat_ids=np.asarray(sorted(flat_ids),dtype=int),
+                     shear=np.array([history.values for history,_ in memories]),time=shell.accepted_time)
+            stage.rename(checkpoint_dir/f"stroke-{travel:g}")
+        if accepted_frame is not None and travel>0 and (float(travel).is_integer() or travel==stop_after):
+            accepted_frame(shell,q)
+        if travel == stop_after:
+            return  # No release or final profile is implied by a timing probe.
+
+    if released_profile is not None and unload:
+        # In the source deck only centerline end nodes 1 and 1001 hold
+        # their vertical positions during release, not the whole strip.
+        at_release = q.copy()
+        # Remove contact; ramp the *frozen last traction* down to zero.
+        # The removed tools no longer follow the blank or evolve friction.
+        from agentfem import amplitudes, constraints, loads, solvers, steps
+        amplitude = amplitudes.ramp(1.,0.) if model is None else model.release.traction_factor
+        policy = (steps.automatic(initial=.1, maximum=.1, minimum=.1/128,
+            cutback_factor=.5, growth_factor=1.4, fast_iterations=6,
+            slow_iterations=15, max_increments=1280, max_cutbacks=7)
+            if model is None else model.release.incrementation)
+        if amplitude(0.) != 1. or amplitude(1.) != 0.:
+            raise ValueError("Tool release must start at full traction and end at zero.")
+        def publish(assembly,fraction):
+            if accepted_frame is not None:
+                accepted_frame(assembly,assembly.state)
+            print("accepted release fraction",fraction,flush=True)
+        release = structure.stage("Release tools")
+        support_points = ((0.,0.),(0.,width)) if model is None else model.release.hold_z_at
+        keep_vertical = constraints.hold_current(q.sub(0),components="z",name="retain vertical anchors",
+            on=lambda x:np.logical_or.reduce([np.isclose(x[0],px)&np.isclose(x[1],py)
+                                              for px,py in support_points]))
+        for anchor in constraints.constraint_assets(keep_vertical):
+            release.activate_constraint(anchor)
+        for name,force in zip(("die","punch","holder"),forces,strict=True):
+            release.activate_load(loads.body_load(ufl.replace(force,{q:at_release}),dx,
+                domain=domain,name=f"last {name} traction"))
+        unloading = structure.step(kind="nonlinear_static",target=shell,name="Springback",
+            configuration=release,amplitude=amplitude,incrementation=policy,duration=1.,
+            solver_options=solvers.NonlinearSolverOptions(atol=opts["snes_atol"],
+                rtol=opts["snes_rtol"],max_it=opts["snes_max_it"],factor_solver_type="mumps"))
+        unloading.solve(accepted=publish)
+        np.testing.assert_allclose(q.x.array[anchors],at_release.x.array[anchors],atol=1e-10,rtol=0)
+        # No tools remain. Reassemble the shell residual, rather than
+        # counting the zero removal factor as evidence of equilibrium.
+        r = fem.assemble_vector(fem.form(shell.residual)).array.copy()
+        held = np.union1d(constrained,anchors)
+        free = np.ones(r.size,dtype=bool)
+        free[held] = False
+        support = r.copy()
+        support[free] = 0.
+        wrench = [support[ux].sum(),support[uz].sum(),
+                  support[ux]@q.x.array[uz]-support[uz]@(xref+q.x.array[ux])+support[ry].sum()]
+        np.testing.assert_allclose(wrench[:2],0.,atol=1e-5)
+        np.testing.assert_allclose(wrench[2],0.,atol=1e-3)
+        free_norm=float(np.linalg.norm(r[free]))
+        if not np.isfinite(free_norm) or free_norm>opts["snes_atol"]:
+            raise RuntimeError(f"Released free residual {free_norm:g} exceeds the absolute equilibrium tolerance.")
+        print("released support [N,N,N mm]",wrench,"free residual norm",free_norm,flush=True)
+        # Both width edges, full mid-surface profile, ordered by material x.
+        edge = np.flatnonzero(np.isclose(X[:,1],0.) | np.isclose(X[:,1],width))
+        edge = edge[np.lexsort((X[edge,0],np.isclose(X[edge,1],width)))]
+        np.savetxt(released_profile,np.column_stack((X[edge,:2],X[edge,0]+q.x.array[ux[edge]],
+                   X[edge,2]+q.x.array[uz[edge]])),delimiter=",",header="reference_x,reference_y,x,z",
+                   comments="")
+        if full_stroke and check_profile is not None:
+            return check_profile(released_profile)

@@ -175,6 +175,7 @@ class FieldResult:
     description: str = ""
     processing: Mapping[str, object] = dc_field(default_factory=dict)
     sampling: object | None = dc_field(default=None, repr=False, compare=False)
+    artifact_value_shape: tuple[int,...] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "name", _name(self.name))
@@ -186,6 +187,8 @@ class FieldResult:
         value_shape = getattr(self.field, "ufl_shape", None)
         if value_shape is None and hasattr(self.field, "value"):
             value_shape = getattr(self.field.value, "ufl_shape", None)
+        if value_shape is None:
+            value_shape = self.artifact_value_shape
         return {
             "name": self.name,
             "unit": self.unit,
@@ -335,6 +338,7 @@ class SimulationResult:
         description: str = "",
         processing: Mapping[str, object] | None = None,
         sampling=None,
+        artifact_value_shape=None,
     ) -> FieldResult:
         item = FieldResult(
             name,
@@ -345,6 +349,7 @@ class SimulationResult:
             description,
             {} if processing is None else processing,
             sampling,
+            artifact_value_shape,
         )
         self.fields[item.name] = item
         return item

@@ -1,0 +1,143 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Experimental serial equilibrium with one translating, force-controlled tool."""
+
+import numpy as np
+from time import perf_counter
+import ufl
+from dolfinx import fem
+from scipy.sparse.linalg import splu
+from ._bordered_step import bordered_step
+
+
+def _tool_forms(shell, work, travel, reaction):
+    """Bind once per problem; never cache assembled values or tangents."""
+    key = (shell.state, shell.residual, shell.jacobian, work, travel, reaction)
+    previous = getattr(shell, "_tool_form_binding", None)
+    if previous is not None and all(a is b for a, b in zip(key, previous[0])):
+        return previous[1]
+    marker = ufl.variable(travel)
+
+    def dh(form):
+        return ufl.diff(ufl.replace(form, {travel: marker}), marker)
+
+    r, k = shell._equilibrium_forms(work)
+    row = ufl.derivative(reaction, shell.state, ufl.TestFunction(shell.state.function_space))
+    forms = tuple(fem.form(f) for f in (r, k, -dh(work), row, dh(reaction), reaction))
+    shell._tool_form_binding = key, forms
+    return forms
+
+
+def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predictor,
+                           force_atol,sheet_atol,time,dt,max_iterations,timers=None):
+    """Eliminate one tool unknown by a Schur complement, not a force-only search.
+
+    The caller owns the physical load and reaction forms. No symmetry of
+    their coupling derivatives is assumed (e.g. in the presence of friction).
+    Neither material history nor tool travel is committed during line search.
+    """
+    state = shell.state
+    if state.function_space.mesh.comm.size != 1:
+        raise ValueError("Joint shell/tool equilibrium currently supports one MPI rank.")
+    lo,hi = bracket
+    if (not np.isfinite([lo,hi,target,sheet_atol,force_atol,time,dt]).all()
+            or lo>=hi or min(sheet_atol,force_atol,dt)<=0 or max_iterations<1
+            or not np.isclose(time-shell.accepted_time,dt,rtol=1e-12,atol=0.)):
+        raise ValueError("Invalid force-controlled increment.")
+    h0 = float(travel.value)
+    initial_h = predictor if predictor is not None and lo<=predictor<=hi else h0
+    if not lo<=initial_h<=hi:
+        raise ValueError("Joint solve requires a starting tool position inside the travel bounds.")
+    stamp = perf_counter()
+    rform,kform,col,row,diag,gform = _tool_forms(shell,work,travel,reaction)
+    if timers is not None:
+        timers.update(forms=perf_counter()-stamp,section=0.,assembly=0.,linear=0.)
+    history = shell.section.snapshot()
+    free = np.ones(len(state.x.array),dtype=bool)
+    for bc in bcs:
+        free[bc.dof_indices()[0]] = False
+    local=getattr(shell,"_local_translation",None)
+    if local is not None:
+        from ._shell_local_gradient import compensated_add
+        trans=local.translation[free]
+    def evaluate():
+        t = perf_counter()
+        shell.refresh(time=time,dt=dt)
+        t1 = perf_counter()
+        result = fem.assemble_vector(rform).array[free],float(fem.assemble_scalar(gform))-target
+        if timers is not None:
+            timers["section"] += t1-t
+            timers["assembly"] += perf_counter()-t1
+        return result
+    def rejected(message, code, iteration, sheet, tool):
+        from ..diagnostics import ComputationalFailure
+        norm = float(np.linalg.norm(sheet))
+        return ComputationalFailure(dict(code=code, stage="joint_tool_equilibrium",
+            time=float(time), iterations=int(iteration),
+            sheet_residual=norm if np.isfinite(norm) else None,
+            tool_residual=float(tool) if np.isfinite(tool) else None,
+            suggestions=["Check sheet equilibrium and the tool-force residual separately."]),
+            f"{message}; increment rejected (iteration={iteration}, sheet={norm:.9g}, tool={tool:.9g}).")
+    try:
+        for bc in bcs:
+            bc.set(state.x.array)
+        travel.value = initial_h
+        r,g = evaluate()
+        evaluations = 1
+        for it in range(max_iterations+1):
+            if np.linalg.norm(r)<=sheet_atol and abs(g)<=force_atol:
+                shell._accept_current(time)
+                return it,evaluations
+            if it == max_iterations:
+                break
+            t = perf_counter()
+            Kmat = fem.assemble_matrix(kform).to_scipy().tocsr()[free][:,free].tocsc()
+            c = fem.assemble_vector(col).array[free]
+            b = fem.assemble_vector(row).array[free]
+            a = float(fem.assemble_scalar(diag))
+            # One tangent factorization, two linear right-hand sides.
+            t1 = perf_counter()
+            step_u,step_h = bordered_step(splu(Kmat).solve,r,c,b,a,g)
+            if timers is not None:
+                timers["assembly"] += t1-t
+                timers["linear"] += perf_counter()-t1
+            u,h = state.x.array[free].copy(),float(travel.value)
+            tail=None if local is None else local.tail.x.array[free].copy()
+            merit = np.hypot(np.linalg.norm(r),g)
+            alpha = 1.
+            for cut in range(21):
+                trial_h = h+alpha*step_h
+                if not lo<=trial_h<=hi:
+                    alpha *= .5
+                    continue
+                if tail is None:
+                    state.x.array[free] = u+alpha*step_u
+                else:
+                    leading, remainder=compensated_add(u,alpha*step_u+tail)
+                    state.x.array[free]=leading
+                    local.tail.x.array[free]=np.where(trans,remainder,0.)
+                travel.value = trial_h
+                rt,gt = evaluate()
+                evaluations += 1
+                norm = np.linalg.norm(rt)
+                if (norm<=sheet_atol and abs(gt)<=force_atol) or np.hypot(norm,gt)<merit:
+                    r,g = rt,gt
+                    break
+                # The exact Newton direction has initial slope -2 for
+                # squared residual normalized by its starting value.
+                # Interpolate only rejected trials; safeguard a bad fit.
+                ratio = np.hypot(norm,gt)/merit
+                factor = (alpha/(ratio**2-1+2*alpha) if np.isfinite(ratio)
+                          and ratio<1e150 else .5)
+                alpha *= np.clip(factor,.2,.5)
+            else:
+                raise rejected("Joint tool line search failed","AF-TOOL-LINE-SEARCH",it,r,g)
+        raise rejected("Joint tool equilibrium not converged","AF-TOOL-ITERATION-LIMIT",max_iterations,r,g)
+    except Exception:
+        travel.value = h0
+        state.x.array[:] = shell._accepted_state.x.array
+        state.x.scatter_forward()
+        if local is not None:
+            local.tail.x.array[:]=local.accepted_tail.x.array
+        shell.section.restore(history)
+        raise

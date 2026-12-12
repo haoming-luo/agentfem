@@ -1019,6 +1019,34 @@ def fixed(
     )
 
 
+def hold_current(target, *, on, components=None, name="hold_current"):
+    """Capture the current nodal values on a support, for example at tool removal.
+
+    Unlike a prescribed zero, this retains any existing displacement at each
+    chosen node. Later changes to the solution cannot change the capture.
+    """
+    if not isinstance(target,fem.Function):
+        raise TypeError("Hold a solved finite-element function or one of its subfields.")
+    if on is None:
+        raise ValueError("Select where to retain the current values.")
+    if components is None:
+        components = _all_components_or_none(target)
+    ids = (None,) if components is None else _component_ids(components,target=target)
+    entries = []
+    for i in ids:
+        field = target if i is None else target.sub(i)
+        space = field.function_space
+        if space.component():
+            saved = field.collapse()
+            pair = dofs.locate_paired_dofs(space,saved.function_space,on)
+            bc = fem.dirichletbc(saved,pair,space)
+        else:
+            saved = field.copy()
+            bc = fem.dirichletbc(saved,dofs.locate_dofs(space,on))
+        entries.append(DirichletConstraint(bc,saved,name if i is None else f"{name}_{i}",on))
+    return ConstraintSet(dirichlet=entries)
+
+
 def fixed_component(
     target,
     component: int,

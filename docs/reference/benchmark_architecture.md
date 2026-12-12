@@ -5,7 +5,447 @@ It should not implement a second mesh engine, state manager or solver. Small
 functions that express a physical map, loading history or observable are useful;
 replacing the whole case with one opaque call is not the objective.
 
-## Module audit (2026-11-06)
+## Architecture review (2026-12-11, #209)
+
+### Material batching and deep-increment measurements
+
+The section driver gives the material its own first-trial inputs and builds a
+Newton lane only for a point that still has transverse traction. Retried lanes
+recreate the request from committed arrays. A test material deliberately
+overwrites its inputs: the old history, corrected gradient, stress and tangent
+must still agree with the scalar reference. Nothing depends on the specimen or
+the Hill law.
+
+Measured on the same macOS host, serial, one BLAS/OpenMP thread, from the
+same 69.5 mm checkpoint without changing the project, material table, tool
+law or increments. Both processes used a warm form cache and a fresh process.
+The values below measure accepted equilibrium, excluding file output and the
+comparison probes. The first column includes the first solve after restore.
+
+| Implementation | 69.625 mm | 69.750 mm | 69.875 mm | Process including project output and capture |
+| --- | ---: | ---: | ---: | ---: |
+| Installed reference, before input reuse | 13.01 s | 13.22 s | 14.10 s | 41.21 s |
+| Deferred surface trials | 11.57 s | 11.76 s | 12.52 s | 36.83 s |
+| Existing array transport for flat sections, final confirmation | 8.42 s | 8.51 s | 9.06 s | 26.96 s |
+
+All three updates took 11 Newton iterations. At each station, all 20
+captured arrays matched exactly: shell degrees of freedom; three tool forces,
+moments and works; and five layers each of equivalent plastic strain and
+plastic deformation gradient. The compressive holder force remained 175 N.
+An instrumented second pair identified the batch plastic correction and
+tangent (about 0.3 s and 0.64–0.69 s respectively) as only parts of section
+refresh. The first change cut the three-step sum by about 11%. The second
+uses the existing material array contract for both J2 and Hill: responses and
+section resultants can be collected without constructing one Python object
+per equilibrated layer. Non-equilibrated points follow the original Newton and
+line search. Curved charts keep their original reference-map integration path.
+With the final validation in place the sum fell from 40.33 to 26.00 seconds
+(about 36%). All 20 arrays again matched exactly, at every station. A prior
+development run was slightly faster at 8.12/8.17/8.64 s; the final run above,
+not that minimum, is the comparison. These are three deep steps, not cold
+compilation or an extrapolation to a complete forming run.
+Use `tools/profile_shell_project.py --capture NEW_DIR CASE --resume CHECKPOINT
+--until 69.875` on both installations; `--profile` enables nested timings.
+
+The [machine-readable comparison](https://github.com/haoming-luo/agentfem/blob/feat/elastic-beam-foundation/evidence/performance/2026-12-11-shell-flat-section.json)
+records input hashes, step timings and exact comparison fields.
+
+On the installed `e0a9ade4` wheel a fresh form cache took **46.98 s** for
+the same three-step project, versus **25.55 s** when a second process reused
+that cache. The first accepted step took 13.69 s cold versus 8.13 s warm;
+the next two took 8.25/8.74 s and 8.21/8.76 s respectively. In both runs
+every one of the 20 arrays per increment exactly matched the original path.
+The cold cost is real; it is not part of the steady-step speed claim.
+
+For the separate 16-increment history/output experiment, matching outputs
+matters as much as matching work. At 16 frames, reusing preparation reduced
+the two-pair mean from 1.397 to 1.121 s for the viscoelastic example and
+from 1.304 to 1.004 s for damage. At four frames the gains were smaller:
+1.151 to 1.075 s and 1.048 to 0.969 s. Frame counts, output bytes, final
+state vectors, forces and accepted-increment records matched for each pair.
+Raw measurements and exclusions: `evidence/history_output_cadence/2026-12-11-equal-output.json`.
+
+An installed viewer also opened the unzipped project's two-frame continuation
+and the 72-frame final-increment/unload replay: both reached the last frame,
+read all 350 cells and exposed UR_CELL and SP1–SP5 without editing XML.
+A process-level lifecycle check opens two local WebSocket clients, disconnects
+one, waits longer than the configured three-second idle limit, then disconnects
+the other. The same viewer stays alive for the second client and exits normally
+after it leaves; HTTP requests and mouse inactivity are not the test signal.
+
+The affected material, shell load, LE10, inelastic cylinder, fracture,
+delamination, cyclic plasticity and external contact serial group passed 132
+tests. Its one distributed sliding-contact test was separately run with two
+ranks; both ranks passed and the launcher returned zero. The reduced-integration
+creep benchmark emitted its existing hourglass warning, not a suppressed skip.
+
+From the same 69.875 mm checkpoint, the new path ran the final increment
+and unloaded: all five layer plastic-strain fields matched the installed
+reference exactly on every one of 72 saved frames. All 578 HDF5 datasets
+were compared. The largest displacement difference was 1.79e-11 mm, the
+largest rotation difference 1.98e-13 rad, and the final x/z coordinates at
+all 702 profile points differed by less than 1.76e-12 mm. The published
+quantity records were identical. This compares two implementations of the
+same frozen problem, not a new independent experiment.
+
+### Installation compatibility
+
+An isolated install of the official 0.5.2 wheel generated and ran its beam
+project. The same environment was upgraded to the development wheel without
+changing the project or the first output. Re-running it produced identical
+quantity records and identical arrays in all seven HDF5 datasets. New beam
+and heat projects explicitly declare SI for the fields and quantities;
+existing results without a unit declaration are not relabeled.
+
+The unchanged seven-tool MCP server also read the extracted project using
+the installed non-editable wheel: project inspection returned its validation
+and recent runs, and result inspection reported `completed` / `computed`
+with fields and quantities. Inspection did not start another solve.
+
+### Finite crack tips
+
+The centre-crack mesh now uses the existing conforming-interface splitter.
+Endpoints are selected by node identity, not by a strict inequality against a
+floating-point coordinate. At half-length 1 the coordinates and connectivity
+are byte-identical to the previous mesh. At half-length 0.7 the old fixture
+duplicated one tip; the repaired model has the same connectivity as the unit
+case. At fixed aspect ratio and remote stress the two computed mode-I factors
+are 1.75306833 and 1.46672219, scaling as the square root of crack length.
+The infinite-plate references are 1.77245385 and 1.48294129. No tolerances
+or applied loads were changed.
+
+### Editable solid plate
+
+The inventory below predates the addition of `examples/elliptic_plate`.
+Its project gives the ellipse map, edge supports, mid-thickness support,
+top pressure and measurement point directly in `case.py`. The older LE10
+runner remains a separate verification entry. At 1 MPa the new project
+passes the 1% check against −5.38 MPa at D. Halving the pressure halves
+stress and displacement and quarters strain energy; the reported surface
+stress is a continuous recovery, not an overwritten cell value.
+
+With 1, 2 and 4 ranks the installed project gave −5.39876983 MPa at D,
+vertical displacement −9.89161961e−5 m and energy 171.09745008 J. The
+recommended output contained 96 cells in all three cases; parallel VTK
+pieces carry their own partition-boundary nodes. Maximum relative force
+imbalance was 2.57e−14. The MPI examples publish through the collective
+manifest contract, not by letting every rank write the same JSON.
+
+### Viewer display cost
+
+On a saved 255,041-cell composite frame, copying only geometry, field
+metadata and the selected scalar reduced the median of ten warmed
+cell-to-point color updates from 9.65 to 7.59 ms. On a four-cell model
+with multicomponent history it took 0.18 rather than 0.36 ms. Input
+arrays, output topology and averaged values had identical hashes before
+and after. These are filter timings, not end-to-end animation rates.
+
+### Inventory and decisions
+
+Scope: all 21 tracked Python modules in `src/agentfem/benchmarks`, the 22
+example project manifests, and a source-level scan of Python entry points in
+`examples/` and the built-in templates. The legacy Abaqus Python 2 ODB
+postprocessor is a vendor-side reader, not an AgentFEM model. This inventory
+does not establish that every scientific benchmark has passed on this revision.
+
+| Finding | Decision |
+| --- | --- |
+| Draw bending registers tool roles, the centreline and a fixed sequence in a case-specific object. Its mechanics driver also contained the SHA-256 whitelist for the frozen source deck and steel CSV. | Move source authentication to the benchmark; an editable material is not a golden file. Keep the legacy input identity for restart. Do not promote the strip procedure to a general shell modeling API. |
+| Elastic roof, plastic end bending and draw bending independently constructed the same P2 displacement / CR1 rotation space. | Share that space under `spaces`. Preserve the individual mesh, supports, loads and independent element tests. This does not extend the supported element types or MPI combinations. |
+| Four entries delegate the solve to a benchmark: thermal cylinder, NAFEMS creep cylinder, NAFEMS LE10 and centre-crack LEFM. | Distinguish a **verification runner** from a **modeling example**. Prioritize the two project cases. Show the thermal and structural steps, or pressure and creep history, in the teaching path. Keep the one-command runners and independent checks. Do not copy a solver into each project. |
+| Static elasticity, transient heat, hot-wall creep and the reference-material extension use a golden record *after* building the model. | Keep this dependency: using a reference for a check is not using the answer as input. |
+| Analytical references, released-profile measurements, benchmark registry, evidence records and the independent mixed thermoelastic formulation have different jobs from a user model. | Keep their independence. The later additions to the historical inventory below are `thermal_cylinder`, `numisheet93`, `_draw_bend_flange` and `_draw_bend_wall`. Import guards now also inspect subdirectories. |
+
+### First-pass inventory outside the benchmark package
+
+Scope is the tracked tree on the #209 lineage at `3848f78a`, not downloaded
+evidence, build products or other developers' working copies. This is a
+triage record: an entry here is not a claim of numerical acceptance.
+
+| Surface / consumer | Disposition | Check before changing or removing it |
+| --- | --- | --- |
+| Seven built-in project templates; CLI used by people and agents | Keep one installed route. Check template and example imports separately: templates ship inside the distribution. | From an empty directory, use the installed CLI to create, check and run. Use the original installed artifact as the comparison. |
+| Two shipped skill guides, MCP guide and machine-readable capabilities | Keep the CLI contracts authoritative; update examples in the skill and MCP guide only when the public behavior changes. | Compare the same action, failure reason and suggested next command. The MCP server has a separate repository and release cycle. |
+| Viewer and XDMF/HDF output | Preserve field association, units, component names, shell layer and frame identity. No case-specific XML repairs. | Open an old result and a newly written one with the installed viewer; inspect a component and a layer, not just the file names. |
+| Eight workflow definitions | Keep scoped tests on edits, full solver and installed-artifact gates on milestones. Don't add installers to prove a model. | Verify the head SHA of each relevant job. A cancelled or missing job is not a pass. |
+| Historical branches and evidence | Ancestry alone does not justify deletion. Keep independent experiments apart from production. | Compare patches against their merge base, check the actual consumer and record a replacement before archival. |
+
+Branch triage against local `origin/main` at `b88d97bb`: the creep precision
+branch had no unique commits; that makes it an archival **candidate**. The J2
+promotion, native Windows, unified output, viewer fit and P92 research branches
+each had unique commits: inspect the patch before considering a transplant.
+Keep #209 as the shell integration branch. No branch deletion is required.
+
+Tracked-tree inventory at `0a862df6` (`git ls-files`, 3,133 paths):
+
+| Paths | Count | Owner, decision and recovery check |
+| --- | ---: | --- |
+| src | 778 | Numerical runtime, installed templates, scientific records and historical release metadata. Keep the layer contract executable. Numerical implementations must not import benchmark code, even inside a function. Use a prior installed wheel and frozen checkpoints for rollback. |
+| tests, validation, evidence | 664 / 122 / 706 | Independent tests, comparison drivers and retained measurements are different artifacts. Preserve raw references and failures. Re-run the affected comparison before replacing its derived report. Never regenerate an expected value from the code under test. |
+| examples, tools | 134 / 154 | Keep editable engineering data in projects. Keep one-off audits and opt-in instrumentation in tools. Require two consumers and a physical comparison before promoting a numerical helper. |
+| docs, site, skills | 309 / 170 / 13 | Edit source documentation and shipped skill references; Pages builds the site from source. Do not hand-fix HTML or delete historical pages as a shortcut. Verify generated sources and navigation; restore the source change to roll back. |
+| packaging, .github, services | 26 / 12 / 9 | Runtime preparation, CI, and optional reliability reporting have distinct users. Keep WSL setup independent of a solve; keep collection out of the default solve. Run installed/upgrade checks and the service's isolated tests, respectively. No service deployment in a numerical PR. |
+| Root files, logo, overrides, licenses | remainder | Preserve provenance, citation and licensing. Root build and promotion scripts own artifact checks; do not move those checks into the CLI solve path. |
+
+This is coverage of tracked *paths*, not a claim of source-line review or a
+scientific pass for every entry. The existing architecture audit inspects
+the package AST; its explicit owners cover stable interfaces, not all tools.
+Only the static import guard, not source scanning in general, is regression evidence.
+
+For branch triage, compare both patch history and actual blobs. For each
+topic, take added/modified paths since its merge base with `origin/main`
+and compare the topic tip's blobs to this integration commit:
+
+| Local remote-tracking topic | Same bytes / changed paths | Decision |
+| --- | ---: | --- |
+| evidence/j2-promotion-complete | 0 / 29 | Related candidate evidence exists here, but 19 paths are absent. Keep the original promotion record. Do not promote its scientific claim on directory names alone. |
+| feat/native-windows-runtime | 0 / 84 | 11 paths absent. A different installation route needs an independent native runtime gate; do not import it into supported WSL onboarding. |
+| feat/unified-result-output | 0 / 29 | 16 paths absent. Compare accepted-frame behavior against current XDMF/reader tests; don't restore the old writer wholesale. |
+| fix/creep-small-increment-precision | no unique commits | Archive candidate; no code transplant. |
+| fix/viewer-fit-padding | 265 / 300 | All changed paths exist here; remaining differences include creep verification. The branch name is not a reliable guide to its patch. No blanket cherry-pick. |
+| science/p92-recovery-discriminator | 0 / 423 | 413 paths absent, largely scientific research. Keep separate, with no new fitting or deletion. |
+
+These counts describe particular local refs, not live PR status. Missing
+and byte-different files are not by themselves evidence of a missing feature.
+
+Repeatable scientific baselines for shell work:
+
+- Frozen steel: `examples/numisheet93_draw_bend/steel.csv`, SHA-256
+  `31ae10af9cd0f0709923487746bfa6b4f9a03b9b4440a23de7f375c116e175d2`.
+- Released reference-pitch profile: `evidence/contact/numisheet93-reference-pitch-released.csv`,
+  SHA-256 `b3b83c806c3b089865d70e1dfa8e468ed0fcffc3437e111b087ca201baaa49f6`.
+  See `evidence/contact/numisheet93-signed-release.md` for the measurement
+  convention. Keep the reference independent of the project declaration.
+- For a behavior-preserving change, first compare the short 0.125 mm stop and
+  the resumed 0.25 mm state against the previous implementation: shell DOFs,
+  five layers, force, moment and work. The old checkpoint must remain
+  loadable; matching only a final flange angle does not pass this gate.
+
+Original acceptance sequence (implementation and results follow):
+
+1. Use the same public shell modeling route for an end moment with no tools
+   and for draw bending. A project selects its material law, section, named
+   constraints, tool motion and load stages. No benchmark is needed to solve
+   a user model. Preserve the already accepted load/restore path.
+2. Move the engineering definition of the thermal and creep cylinder projects
+   into a readable modeling path without duplicating the mesh/solver or the
+   analytical oracle. Changing an input must change the model; a benchmark
+   comparison is meaningful only for the declared reference conditions.
+3. Check the installed project, reactions/work, layer fields and restart
+   against the existing accepted states. Do not substitute syntax checks for
+   numerical tests, rerun an entire forming simulation on every edit, or
+   change a tolerance as part of the refactor.
+
+### Shared shell path: first implementation
+
+Both the unloaded end-moment example and the tool-contact driver now create
+the shell with a shell Study, one material assignment and
+`operators.plastic_shell(model, thickness=..., layers=...)`. This is a
+whole-domain shell operator, not a general contact Step. The material owns
+plastic work density; the forming case integrates it over its section.
+The NUMISHEET steel is an ordinary Hill48 law, not a steel-specific class.
+
+On the unit end-bending mesh, the existing J2 example reached a peak transverse
+displacement of 0.19982793. Using the draw-bend steel under the *same applied
+moment* gave 0.0008282765 with either end clamped; the right-clamped peak
+also restarted and unloaded. These checks exercise material substitution and
+boundary selection, not a new experimental validation. In forming, a J2
+substitution reached 0.125 mm under 175 N. The original Hill48 project resumed
+its existing 0.125 mm checkpoint to 0.25 mm: holder load magnitude
+175.00000000001 N; numerical shell, tool/work and five-layer state arrays
+matched the earlier checkpoint at rtol=atol=1e-8. No full plate rerun.
+
+At this first implementation those three items were still open: the three-tool
+sequencing object, installed distribution parity, and the two cylinder teaching
+paths. See the later implementation and acceptance records on this page.
+Sharing the shell operator is not evidence
+that arbitrary tool arrangements or multi-material sections already work.
+
+Follow-up: both the end-moment project and the forming procedure use
+`model.fix` on the displacement and rotation subfields. The 0.125 → 0.25 mm
+restart against the preserved project reproduced all 26 numeric checkpoint
+arrays exactly (7 tool/work, 15 section, 4 portable shell). The case still
+needs to own its stage sequence. The end-moment example also completed a
+continuous loading and unloading run after this change.
+
+The project declares punch travel and holder force as amplitude histories,
+sampled on the same fixed increment schedule, and the release traction as a
+ramp from one to zero. End bending and tool unloading now use the same shell
+load-path driver. Only accepted frames are published. A changed forming
+history changes the restart identity; an unchanged uniform schedule still
+reads the earlier checkpoints. An optional change to future release controls
+does not rewrite a forming checkpoint.
+
+From the preserved full-stroke deck checkpoint (no new draw), the common
+driver completed release with a free residual norm of 3.36e-9 or less.
+All 702 frozen edge stations matched by reference coordinates. Maximum
+post-release position difference was 2.58e-11 mm; the outer flange angle was
+−16.585344879° on the first edge, unchanged to the shown digits.
+This verifies the migration against an earlier solution, not a new
+calibration or a claim that all contact/section combinations are supported.
+
+The end-bending example declares the edge moment per unit reference length
+and uses ordinary `model.step(kind="nonlinear_static", target=shell, ...)`
+for both loading and unloading. Its one stage amplitude multiplies the active
+reference-edge tractions and generalized moments; the latter act on rotation
+parameters, not translations. The existing engineering stage selects named
+loads. No contact or follower-moment capability is implied by this provider.
+On the unit strip, restarting at peak moment reproduced translation, rotation
+and five layer fields at the starting frame and all four unloading increments
+(relative tolerance 1e-11, absolute 1e-13). Replay:
+`pytest tests/test_strip_forming_project.py tests/test_shell_load_path.py`.
+
+End bending and flat-strip forming publish the same accepted-field layout:
+nodal U, cell-centre rotation UR_CELL (radians), and selected Gauss layers
+with their signed reference offsets. In a project restart at 0.125 → 0.25 mm
+the VTK reader opened both frames (352 points, 350 cells each). Topology,
+geometry and all pre-existing point and cell arrays were bit-for-bit equal
+to the previous project result. The added rotation has shape (350, 3).
+The published result seal verified. A curved reference chart is not silently
+exported as a flat physical surface.
+
+The tool-release stage now uses the same public nonlinear shell Step as
+end bending. It activates the three *last accepted* tractions as reference
+area forces, adds the two retained vertical supports and ramps those forces
+to zero. It does not keep the tools in contact during springback.
+From the frozen 70 mm checkpoint the 702 positions matched the reference CSV
+within 1.13e-11 mm; final free residual 3.32e-9 or less, force imbalance
+below 9e-11 N, moment imbalance below 6.2e-9 N mm. The forming stage itself
+still uses a strip-specific controller; this release-stage check is not a
+claim that the full project migration is complete.
+
+Normal pressure and planar Coulomb friction now use the contact laws declared
+in the project. A material-point comparison covers sticking, reversal, sliding,
+opening and reclosure. For the old 0.125 → 0.25 mm restart, all 26 existing
+numeric arrays matched exactly. New tool checkpoints also store Fx, Fz and My
+for each tool, so an independent reader no longer needs the solver transcript.
+At 69.875 → 70 mm the new result gave 175.00000000000028 N holder force.
+Against the earlier full-stroke run, maximum differences were 9.16e-11 N
+in force, 2.64e-9 N mm in moment and 3.64e-12 N mm in work. Across five
+layers, plastic strain and plastic deformation gradient differed by less than
+4.1e-13. Replay with `tools/compare_draw_bend_stations.py REFERENCE CANDIDATE
+70 --reference-log OLD_LOG`. This comparison tests the numerical migration,
+not additional forming accuracy or speed.
+
+Prescribed tool motion is now tested independently of force-controlled forming.
+In `test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier`,
+two parallel planes touch opposite faces of a shell with area 2. Their equal
+normal stiffness is 1000 per unit area. Moving the top plane down by 0.02
+must move the free sheet down by 0.01 and give equal 20-unit forces. Both the
+intermediate and final stations pass using an ordinary nonlinear static Step;
+the external load multiplier is deliberately zero. A separate steady-heat
+test removes and restores convection by stage: the insulated body is 400 K;
+restoring the boundary recovers the 328.5714286 K cold-end temperature.
+Changing a stage does not delete boundary definitions from the model.
+
+The translated profile frame is shared by the global drawing model and
+the cut-boundary replay; point projection provides an independent check for
+the gap and normal. The standard shell Step supports normal contact on a
+flat reference surface. For one translating tool, set
+`force_control=ForceControlledTranslation(direction=(0., -1.), target=175.,
+travel_bounds=(lo, hi), initial_travel=h0, force_atol=tol)` on its contact
+instead of prescribing its motion. The target is positive compression;
+use an amplitude evaluated in physical time for a changing force. The
+standard Step admits fixed increments and a single rank for this mode.
+The same parallel-plane fixture checks the inverse problem: demand 10 and
+20 force units, compare the tool and sheet travel with the two spring
+deflections, and restore the halfway checkpoint before repeating the final
+increment. Tool position is saved with the shell and named frame, not in a
+project sidecar. Arbitrary 3D friction is not covered by this check.
+The standard Step stores planar shear at contact integration points and
+saves it with the accepted shell. In the sliding-plane test a pressure of
+10, friction coefficient 0.25, and slip stiffness 50 give shear 2 after
+0.04 relative travel and 2.5 after 0.08. The halfway restart reaches the
+same cap; a failed face update leaves the displacement and every layer
+unchanged. For the rectangle of area 2, the accepted force is (5,0,-20);
+the independently checked moment uses its centroid (0.5,1,0.1), not the
+midsurface. A frozen traction does not change if the shell is rewound.
+The legacy drawing route uses the same planar friction expression while
+retaining its old checkpoint reader. Joint force control
+and its safeguarded fallback belong to the shell assembly; two supported
+flat-tool tests check the independent analytic displacement, including retry.
+Profiling hooks specific to Hill48 and FFCx are confined to the diagnostic
+tool (`verify_draw_bend_seating.py --timings`), outside the installed solve.
+
+The standard Step was exercised directly on the full-size strip without
+running the full stroke: seat by 0.014 mm, ramp the holder over 16 accepted
+increments, then draw 0.125 mm. The holder reached 175.000000000009 N;
+its travel was 0.333940286673 mm. Against the original checkpoint at
+load coordinate 18, the maximum nodal-value difference was 1.5e-14 and
+all five equivalent plastic strains and plastic gradients agreed exactly.
+This early station is primarily elastic; it does not validate deep drawing
+or unloading with the migrated project. The separate 70 mm restart checks
+the history on the plastically deformed mesh.
+
+The teaching project now constructs public mesh, material, constraints,
+planar tool contacts and engineering stages in `case.py`. It imports no
+benchmark or forming recipe. In an isolated venv using installed wheel
+475066ed…f07f, CLI check/run/inspect/verify and restart were exercised.
+At 0.25 mm, uninterrupted and restarted forming gave identical tool poses
+and **28 bit-identical numeric checkpoint arrays** (including the three
+friction fields). The viewer loaded both restarted frames, each with 350
+cells, U, UMAG, UR_CELL and five distinct section-point strain fields.
+This checks installed behavior without claiming a new full-stroke timing.
+
+The separate installed candidate b74bf488…211b adds optional tool-work
+tracking. At 0.25 mm, the uninterrupted, restarted and frozen baseline paths
+agree in accumulated tool work within 6.1e-14 N mm (holder 18.56182742 N mm;
+die and punch zero). The installed run reports field units and five layers;
+the checkpoint differences on restart were below 1.8e-13 for nodal
+translations, 2.9e-13 for stored shear and 5.8e-10 for section resultants.
+The analytical moving-plane test covers nonzero tangential work in sticking
+and sliding independently of this mainly elastic early station.
+
+**Deep station and unloading:** the same installed case resumed at 69.875 mm,
+advanced one increment under 175 N, released the tools and exported 72 frames.
+Use `python -m tools.replay_frozen_draw_station --help` for the verification-only
+adapter. It authenticates the original deck and public project, compares full
+material/DOF identities except the equivalent degree-one triangle node variant,
+checks every physical DOF key and validates the mapping of old local shear rows
+against the independently run short station. The originals are read-only;
+the adapter writes the input hashes beside its new checkpoint.
+`tools.compare_draw_bend_stations.compare_released_project` checks the
+independently computed outputs. At 70 mm: max force difference 8.63e-11 N,
+moment 2.87e-9 N mm, tool work 3.64e-12 N mm, all five PEEQ/Fp layers
+within 4.02e-13. After unloading, both edges (702 material positions)
+agreed within 3.69e-11 mm; the ordered flange angle is −16.585345°,
+0.514655° from the existing −17.1° comparison. No new full-stroke solve
+or change to the reference angle, measurement window or numerical tolerances.
+
+### Cylinder teaching projects: model inputs drive the solve
+
+Both cylinder projects now declare their mesh, material, constraints and
+two physical steps. Only the independent post-solve comparison is imported
+from the benchmark catalog. In the hot cylinder the original relative L2
+errors (temperature, radial and hoop stress) are 3.32e-7, 0.005954 and
+0.000272 respectively; the limit is 0.01. Reducing the inner wall
+temperature from 400 to 350 K at a 300 K outer wall halves the exported
+Mises stress and quarters the exported stored-energy density. The regression
+now edits **both** walls from 400/300 to 375/325 K, measures both endpoints
+from the written field and independently checks the same one-half and
+one-quarter responses. This caught a hardcoded outer boundary.
+
+The NAFEMS cylinder first pressurizes elastically and then holds the
+pressure. At 1000 h the relative L2 stress errors (radial, hoop, axial) are
+0.000157, 0.0000683 and 0.000180; the limit is 0.005. Equivalent creep
+strain changes from 0.061225 at 1 h to 59.546864 at 1000 h. This historical
+small-strain benchmark tests an equation, not the physical applicability
+of small-strain theory at that deformation. Reproduce the two input
+changes with `pytest tests/test_cylinder_teaching_projects.py`.
+
+The creep project also writes its final 1000 h fields using the common
+serial writer. All 343 original displacement nodes are retained; the eight
+degree-six quads are displayed as 288 quads. The independent VTK reader
+checks nodal values, parent orientation, measures and discontinuous tags on
+both a degree-six quad and a degree-three hex. Existing linear/quadratic
+XDMF paths are unchanged.
+
+For unloading, `constraints.hold_current` fixes the individual solved
+values on a support, including high-order edge nodes, without pinning
+them to zero. Releasing from the frozen 70 mm state with this support
+gave a free residual norm of 3.44e-9 and right flange angle −16.585345°.
+
+## Historical module audit (2026-11-06)
 
 All 17 Python modules in `agentfem.benchmarks` were reviewed. The following
 classification covers the executable providers and the supporting modules.
@@ -138,3 +578,69 @@ study. Public API generation, focused Ruff and diff checks also pass. Existing
 before/after reference evidence above is retained; no new full-composite speed
 or scientific accuracy claim is made. Remote macOS acceptance remains required
 before merge.
+
+### Candidate cross-check (2026-12-12)
+
+At `9c2efe6e`, the three-level NAFEMS Test 5H refinement ran rather than
+using only saved values: all 11 tests passed in 367 s. The independent target,
+50-point frequency axis and error limits were unchanged. On a clean checkout,
+the macOS arm64 wheel passed the distribution gate (seven templates and a
+two-rank solve). Installed viscoelastic and damage projects each reproduced
+all 16 frames after restart, all four sparse frames and the final state.
+An independent VTK reader warped each frame without losing stress or history.
+The installed viewer and recovery group passed 253 serial tests; the skipped
+contact redistribution test then passed on two ranks, alongside two thermal
+rollback tests. These are local candidate checks, not a blind agent trial or
+a native Windows result.
+
+The follow-up whole-tree function comparison found the same Newton right-hand
+side in four material procedures. Assembly now owns the shared operation used
+by those four routes, the finite-strain user material and finite-strain J2.
+The equation and sign are unchanged: assemble, add any native contact terms,
+lift prescribed corrections, sum ghost values, negate and set constrained
+rows. The caller owns a successful vector; assembly releases a failed one.
+Interrupting native contact after allocation now releases the vector and
+discards the tangent without changing accepted plastic history. The material
+law still owns its update. The matching progress reporters and zero harmonic
+boundary conditions also reuse their existing owners. No public API changed.
+
+The four-rank fixed-plane J2 test included two ranks with no contact points.
+It recovered from a single-rank rejection, round-tripped the checkpoint and
+XDMF/HDF data, and matched the independent displacement within 4.47e-16.
+
+### Project handoff
+
+At `c4d16752`, the ordinary installation ran all 23 example projects.
+There were no differences in 633 HDF5 arrays or in their reported quantities
+against the frozen baseline. The reference-material example uses its own
+installed provider: without it `check` reports the missing extension.
+
+For both the legacy absolute-link format and new relative-link format, copy
+each solved project to a different folder and leave the original in place.
+`inspect`, `show --files`, `verify` and verification through the copied
+`execution.json` selected the copy. Each cohort contained 78 registered
+artifacts, 93 saved frame coordinates and 654 XDMF references into HDF5.
+Changing one copied field in the regression invalidated the copy, not the
+original. This does not promise relocation of separately stored external data.
+
+A damage-plate project moved between installations resumed from its original
+checkpoint. Across 16 coordinates, 136 mesh/field arrays (including both
+copies of the restart endpoint) exactly matched uninterrupted calculation.
+In the draw-bend ZIP, an existing 69.875 mm checkpoint copied to a different
+path completed the last forming increment and unloaded. Across 72 frames
+the installed VTK reader retained five plastic-strain layers; the deformed
+points changed in all 71 transitions. The maximum difference from the saved
+reference contour was 3.52e−11 mm over 702 points. This was not a full rerun.
+
+The unit audit also found a missing label on the primary displacement of
+user-material solids. Small- and finite-strain output now uses the model's
+declared length unit; with no declaration the unit remains unknown. This
+only labels new results; no displacement, old record or restart is converted.
+
+A separate handoff test sent Ctrl-C to the test CLI immediately after the
+accepted 70 mm checkpoint was published. The two-frame partial XDMF remained
+readable and no final result was claimed. After moving the interrupted project,
+the installed CLI resumed from that checkpoint and completed the 71-frame
+unload. All 702 final contour points were identical to the uninterrupted tail.
+Diagnosis distinguishes this user stop from a material or convergence error;
+it does not promise a restart if the project never saved a checkpoint.

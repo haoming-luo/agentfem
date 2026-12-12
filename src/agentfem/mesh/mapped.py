@@ -8,6 +8,31 @@ import numpy as np
 from mpi4py import MPI
 
 
+def _split_quad(a, b, c, d, diagonal):
+    if diagonal == "00-11":
+        return ((a,b,d), (a,d,c))
+    if diagonal == "10-01":
+        return ((a,b,c), (c,b,d))
+    raise ValueError("Choose the grid diagonal '00-11' or '10-01'.")
+
+
+def triangle_grid_connectivity(shape, *, diagonal="00-11"):
+    """Connect a structured vertex array [i,j] in its NumPy (C) order.
+
+    Vertices need not be evenly spaced or coplanar. Cells are oriented from
+    increasing i toward increasing j. The diagonal joins opposite corners of
+    each quad, e.g. 10-01 joins [i+1,j] and [i,j+1]. Coordinates stay with
+    the project; pass the resulting indices and vertices to mesh.from_arrays.
+    """
+    shape = tuple(shape)
+    if len(shape) != 2 or any(isinstance(v,bool) or not isinstance(v,(int,np.integer)) or v < 2 for v in shape):
+        raise ValueError("Expected two grid vertex counts of at least two.")
+    indices = np.arange(int(shape[0])*int(shape[1]), dtype=np.int64).reshape(shape)
+    corners = (indices[:-1,:-1],indices[1:,:-1],indices[:-1,1:],indices[1:,1:])
+    triangles = _split_quad(*corners, diagonal)
+    return np.stack([np.stack(t,axis=-1) for t in triangles],axis=-2).reshape(-1,3)
+
+
 def _grid_arrays(axes, mapping, cell_type, degree):
     axes = tuple(np.asarray(axis, dtype=float) for axis in axes)
     dimension = len(axes)
@@ -31,8 +56,10 @@ def _grid_arrays(axes, mapping, cell_type, degree):
     # Axis 0 varies fastest, matching the tensor-product/Basix convention.
     parameters = np.asarray([tuple(reversed(p)) for p in product(*reversed(axes))]).T
     points = parameters if mapping is None else np.asarray(mapping(parameters), dtype=float)
-    if points.shape != parameters.shape or not np.all(np.isfinite(points)):
-        raise ValueError("mapping must return finite coordinates with shape (dimension, points).")
+    if (points.ndim != 2 or not dimension <= points.shape[0] <= 3
+            or points.shape[1] != parameters.shape[1] or not np.all(np.isfinite(points))):
+        raise ValueError("mapping must return finite coordinates for every point, "
+                         "with at least as many physical axes as parameter axes (at most 3).")
     sizes = np.asarray([len(axis) for axis in axes], dtype=np.int64)
     strides = np.concatenate(([1], np.cumprod(sizes[:-1])))
     counts = (sizes - 1) // degree
@@ -47,7 +74,7 @@ def _grid_arrays(axes, mapping, cell_type, degree):
             cells.append(nodes)
         elif dimension == 2:
             a, b, c, d = nodes
-            cells.extend(((a, b, d), (a, d, c)))
+            cells.extend(_split_quad(a,b,c,d,"00-11"))
         else:
             a, b, c, d, e, f, g, h = nodes
             cells.extend(((a, b, d, h), (a, d, c, h), (a, c, g, h),
@@ -60,7 +87,8 @@ def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1
     """Map a structured parameter grid into a 2D/3D physical domain.
 
     ``axes`` specify geometry nodes (degree*cells+1 per axis), not only cell
-    corners. ``mapping`` receives/returns arrays shaped (dimension, points).
+    corners. ``mapping`` receives (parameter axes, points) and returns
+    (physical axes, points); a two-parameter surface can be embedded in 3D.
     The case owns this physical map; this routine owns connectivity, quadratic
     node ordering and MPI distribution. Root rank supplies axes and mapping.
     Supports Q1/Q2 quads/hexes and fixed Q1 triangle/tetrahedron subdivisions.

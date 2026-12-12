@@ -681,3 +681,20 @@ def test_section_resultant_returns_force_and_moment():
 
     np.testing.assert_allclose(resultant.force, [2.0, 0.0], atol=1.0e-12)
     assert resultant.moment == pytest.approx(0.0, abs=1.0e-12)
+def test_stage_inherits_both_default_tractions_and_preserves_explicit_aliases():
+    from types import SimpleNamespace
+    from agentfem import steps
+    left = SimpleNamespace(name="traction",side="left")
+    right = SimpleNamespace(name="traction",side="right")
+    inherited = steps.engineering_step("hold", inherit_model_loads=True)
+    assert inherited.resolve_loads([left,right]) == (left,right)
+    remove = steps.engineering_step("release",previous=inherited)
+    remove.deactivate_load("traction")
+    with pytest.raises(ValueError, match="Ambiguous"):
+        remove.resolve_loads([left,right])
+    named = steps.engineering_step("load")
+    named.activate_load(left,name="left edge")
+    named.activate_load(right,name="right edge")
+    release = steps.engineering_step("release",previous=named)
+    release.deactivate_load("right edge")
+    assert release.resolve_loads([]) == (left,)

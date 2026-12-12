@@ -4,6 +4,17 @@ These examples are release-facing workflow references. They should show the
 finite-element sequence clearly and avoid exposing low-level DOLFINx details
 unless the example is intentionally advanced.
 
+For a complete editable project, start with the loading history you need:
+
+| Physical question | Project |
+| --- | --- |
+| How does a sheet move under three tools and spring back when they are removed? | [Draw and release](numisheet93_draw_bend/README.md): short run, resume and view five thickness layers. |
+| What stress does a temperature gradient create? | [Hot cylinder](thermal_cylinder/README.md): heat conduction followed by restrained expansion. |
+| How do stresses change under sustained pressure? | [Creep cylinder](nafems_creep_cylinder/README.md): elastic pressure preload followed by a timed hold. |
+
+Edit the model and loading stages in `case.py`. Use the benchmark to check an
+answer, not as the implementation of a new project.
+
 ## Recommended Reading Order
 
 1. `static_elasticity_2d.py`
@@ -146,3 +157,5 @@ portable NumPy surrogate artifact beneath
 - Advanced examples may expose time-integration formulas, projections, and
   boundary-model internals, but should keep reusable operations in AgentFEM
   modules.
+
+NUMISHEET ’93 steel draw-bend: [run the 70 mm forming and springback case](numisheet93_draw_bend/README.md).

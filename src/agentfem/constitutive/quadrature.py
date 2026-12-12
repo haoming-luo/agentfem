@@ -395,6 +395,18 @@ def save_portable_quadrature_state(path, state, *, material=None) -> Path:
         selected = selected.with_suffix(".npz")
     comm = state.domain.comm
     identity = _portable_state_identity(state, material)
+    if comm.size > 1:
+        # The archive carries one identity for all rows. Never label another
+        # rank's history with rank zero's material or integration rule.
+        from hashlib import sha256
+
+        try:
+            signature = sha256(json.dumps(identity, sort_keys=True).encode()).digest()
+        except (TypeError, ValueError):
+            signature = None
+        signatures = comm.allgather(signature)
+        if None in signatures or len(set(signatures)) != 1:
+            raise ValueError("Cannot save: quadrature checkpoint identity is invalid or differs between ranks.")
     cell_map = state.domain.topology.index_map(state.domain.topology.dim)
     owned = int(cell_map.size_local)
     keys = _original_cell_keys(state.domain)[:owned]
@@ -471,7 +483,8 @@ def load_portable_quadrature_state(path, state, *, material=None) -> None:
     current_identity = json.loads(
         json.dumps(_portable_state_identity(state, material), sort_keys=True)
     )
-    if stored_identity != current_identity:
+    # All ranks must take the same exit before the row-lookup collectives.
+    if not all(comm.allgather(stored_identity == current_identity)):
         raise ValueError(
             "Portable quadrature mesh, rule, material regions, state schema, "
             "or value layout differs from the current analysis."

@@ -1,0 +1,93 @@
+"""Experimental unit strip in end bending: run, interrupt at peak, or resume.
+
+python plastic_shell_strip.py --output full
+python plastic_shell_strip.py --output peak --stop-at-peak
+python plastic_shell_strip.py --output unloaded --resume peak/peak.json
+"""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+from agentfem import amplitudes, loads, models, operators, solvers, steps, studies
+from agentfem.mesh import face, triangle_grid_connectivity
+from mpi4py import MPI
+
+from agentfem.mesh import from_arrays
+from agentfem.io import ResultWriter
+from agentfem.checkpointing import atomic_write_text
+from agentfem.constitutive.finite_strain_plasticity import FiniteStrainJ2Logarithmic
+
+
+def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0.):
+    if clamp_x not in (0., 1.):
+        raise ValueError('Clamp either end of the unit strip (0 or 1).')
+    if resume and stop_at_peak:
+        raise ValueError("Choose either unloading from a checkpoint or stopping at peak.")
+    comm = MPI.COMM_WORLD
+    n = 3
+    vertices = [(i/n, j/n, 0.) for i in range(n+1) for j in range(n+1)]
+    cells = triangle_grid_connectivity((n+1,n+1), diagonal="10-01")
+    vertices = np.asarray(vertices)
+    if comm.rank:
+        cells, vertices = cells[:0], vertices[:0]
+    domain = from_arrays(cells=cells, coordinates=vertices, comm=comm,
+        cell_type="triangle")
+    model = models.create(study=studies.static_solid(dimension=3, assumption="shell"), mesh=domain)
+    model.material(FiniteStrainJ2Logarithmic(young=1000., poisson=0., yield_stress=15.,
+                                            hardening_modulus=200.) if material is None else material)
+    shell = operators.plastic_shell(model, thickness=.1, layers=5)
+    q = shell.state
+    support = face(domain, axis="x", value=clamp_x, name="clamped end")
+    loaded = face(domain, axis="x", value=1.-clamp_x, name="loaded end")
+    displacement, rotation = q.sub(0), q.sub(1)
+    everywhere = lambda x: np.ones(x.shape[1], dtype=bool)
+    model.fix(displacement, on=support)
+    model.fix(rotation, on=support)
+    model.fix(displacement, on=everywhere, component="y")
+    model.fix(rotation, on=everywhere, components=("x", "z"))
+    peak_moment = 1.25*15*.1**2/6
+    model.load(loads.shell_edge_moment((0., -peak_moment, 0.), on=loaded))
+    identity = "unit-strip-end-moment-v1" if clamp_x == 0. else "unit-strip-end-moment-v1:right-clamp"
+    if resume:
+        shell.load(resume,path_identity=identity)
+        if shell.accepted_time != 10.:
+            raise ValueError("Expected the peak checkpoint at time 10.")
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    if any(comm.allgather(any(output.iterdir()))):
+        raise FileExistsError("Choose an empty output directory.")
+    times = []
+    def write(writer):
+        metadata = shell.write_accepted_fields(writer.write,
+            section_fields={"equivalent_plastic_strain":range(1,6)})
+        times.append(shell.accepted_time)
+        return metadata
+    with ResultWriter(output/"results.xdmf",domain) as writer:
+        metadata = write(writer)
+        options = solvers.NonlinearSolverOptions(rtol=1e-10, atol=1e-10, max_it=60,
+                                                 factor_solver_type="mumps")
+        def publish_frame(assembly, fraction):
+            write(writer)
+        if not resume:
+            loading = model.step(kind="nonlinear_static", target=shell, name="Bend",
+                amplitude=amplitudes.ramp(0.,1.), incrementation=steps.fixed(10),
+                duration=10., solver_options=options)
+            loading.solve(accepted=publish_frame)
+            shell.save(output/"peak.json",path_identity=identity)
+        if not stop_at_peak:
+            unloading = model.step(kind="nonlinear_static", target=shell, name="Unload",
+                amplitude=amplitudes.ramp(1.,0.), incrementation=steps.fixed(4),
+                duration=4., solver_options=options)
+            unloading.solve(accepted=publish_frame)
+    if comm.rank == 0:
+        atomic_write_text(output/"section-points.json",json.dumps({"times":times,"fields":metadata},indent=2))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output",type=Path,required=True)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--resume",type=Path)
+    group.add_argument("--stop-at-peak",action="store_true")
+    run(**vars(parser.parse_args()))

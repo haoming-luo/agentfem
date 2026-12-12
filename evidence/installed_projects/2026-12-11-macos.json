@@ -1,0 +1,32 @@
+{
+  "commit": "9257d133c9d4803b080935353ba772d02bd6f900",
+  "wheel_sha256": "5c8fd81753b11a33194d997647643ed86d9c3ce9619dd5a8604badea5806f682",
+  "platform": "macOS arm64, CPython 3.11, FEniCSx 0.11; isolated installed package",
+  "commands": ["agentfem check", "agentfem run --name release-audit", "agentfem verify --json", "read_visualization_frame(path, frame=i) for every saved frame"],
+  "scope": "23 repository projects; reference extension installed from the example package. Forming limited to --until 0.125 mm. Other projects used defaults. This verifies workflows and field readability, not independent scientific accuracy for all projects.",
+  "records": [
+    {"project":"composite_tet_dynamics","completed":true,"verified":true,"archive":"fields.xdmf","cells":72,"frames":6,"arrays":42,"finite":true},
+    {"project":"creep_heat_feedback","completed":true,"verified":true,"archive":"results.xdmf","cells":1,"frames":1,"arrays":9,"finite":true},
+    {"project":"elliptic_plate","completed":true,"verified":true,"archive":"results.xdmf","cells":96,"frames":1,"arrays":5,"finite":true},
+    {"project":"explicit_nodal_pulse","completed":true,"verified":true,"archive":"fields.xdmf","cells":4608,"frames":50,"arrays":200,"finite":true},
+    {"project":"extensions/reference_material/project","completed":true,"verified":true,"archive":"fields.xdmf","cells":320,"frames":1,"arrays":5,"finite":true},
+    {"project":"geometric_elastic_cantilever","completed":true,"verified":true,"archive":"displacement.xdmf","cells":160,"frames":1,"arrays":2,"finite":true},
+    {"project":"geometric_elastic_column","completed":true,"verified":true,"archive":"displacement.xdmf","cells":320,"frames":1,"arrays":2,"finite":true},
+    {"project":"history_material","completed":true,"verified":true,"archive":"results.xdmf","cells":64,"frames":16,"arrays":96,"finite":true},
+    {"project":"imperfect_column","completed":true,"verified":true,"archive":"displacement.xdmf","cells":160,"frames":1,"arrays":2,"finite":true},
+    {"project":"linear_buckling_column","completed":true,"verified":true,"archive":"buckling.xdmf","cells":240,"frames":1,"arrays":4,"finite":true},
+    {"project":"nafems_creep_cylinder","completed":true,"verified":true,"archive":"results.xdmf","cells":288,"frames":1,"arrays":7,"finite":true},
+    {"project":"norton_constant_load","completed":true,"verified":true,"archive":"results.xdmf","cells":6,"frames":1,"arrays":7,"finite":true},
+    {"project":"norton_relaxation","completed":true,"verified":true,"archive":"results.xdmf","cells":6,"frames":1,"arrays":7,"finite":true},
+    {"project":"numisheet93_draw_bend","completed":true,"verified":true,"archive":"results.xdmf","cells":350,"frames":2,"arrays":16,"finite":true},
+    {"project":"reentrant_honeycomb","completed":true,"verified":true,"archive":"finite_array.xdmf","cells":3466,"frames":1,"arrays":5,"finite":true},
+    {"project":"reversible_creep_heat","completed":true,"verified":true,"archive":"results.xdmf","cells":1,"frames":1,"arrays":10,"finite":true},
+    {"project":"shallow_arch_arc_length","completed":true,"verified":true,"archive":"arch.xdmf","cells":64,"frames":1,"arrays":2,"finite":true},
+    {"project":"small_strain_relaxation","completed":true,"verified":true,"archive":"results.xdmf","cells":16,"frames":1,"arrays":5,"finite":true},
+    {"project":"tabulated_j2","completed":true,"verified":true,"archive":"results.xdmf","cells":1,"frames":1,"arrays":7,"finite":true},
+    {"project":"thermal_creep_hold","completed":true,"verified":true,"archive":"results.xdmf","cells":2,"frames":1,"arrays":8,"finite":true},
+    {"project":"thermal_creep_life","completed":true,"verified":true,"archive":"results.xdmf","cells":16,"frames":1,"arrays":8,"finite":true},
+    {"project":"thermal_cyclic_creep","completed":true,"verified":true,"archive":"results.xdmf","cells":1,"frames":1,"arrays":10,"finite":true},
+    {"project":"thermal_cylinder","completed":true,"verified":true,"archive":"results.xdmf","cells":1024,"frames":1,"arrays":9,"finite":true}
+  ]
+}

@@ -1163,9 +1163,9 @@ class SplitInterfaceMesh:
             "geometric_dimension": int(self.coordinates.shape[1]),
             "facet_nodes": int(self.negative_facets.shape[1]),
             "number_of_cells": int(self.cells.shape[0]),
-            "number_of_original_interface_nodes": len(self.original_to_duplicate),
+            "number_of_original_interface_nodes": int(np.unique(self.negative_facets).size),
             "number_of_interface_facets": int(self.negative_facets.shape[0]),
-            "independent_sides": True,
+            "independent_sides": not bool(np.any(self.negative_facets == self.positive_facets)),
         }
 
     def identity(self) -> dict[str, object]:
@@ -2587,6 +2587,7 @@ def split_conforming_line_interface(
     interface_facets,
     *,
     positive_cells,
+    front_nodes=(),
 ) -> SplitInterfaceMesh:
     """Duplicate nodes on a declared conforming 2D cell interface.
 
@@ -2594,7 +2595,8 @@ def split_conforming_line_interface(
     nodes are replaced by duplicates.  Requiring this side identity avoids a
     fragile geometric guess and lets an Abaqus/Gmsh adapter preserve source
     surface semantics.  Every interface facet must separate exactly one
-    selected cell from one unselected cell.
+    selected cell from one unselected cell. For a finite crack, pass the
+    original node indices of the tips in `front_nodes` to keep them shared.
     """
 
     points = _finite_array(coordinates, name="coordinates")
@@ -2640,30 +2642,26 @@ def split_conforming_line_interface(
                 "one negative cell."
             )
 
-    interface_nodes = np.unique(facets)
-    duplicates = np.arange(
-        points.shape[0], points.shape[0] + interface_nodes.size, dtype=int
-    )
-    mapping = {
-        int(source): int(target)
-        for source, target in zip(interface_nodes, duplicates, strict=True)
-    }
-    split_points = np.vstack((points, points[interface_nodes]))
-    split_cells = connectivity.copy()
-    for source, target in mapping.items():
-        rows, columns = np.nonzero(
-            positive_mask[:, None] & (split_cells == source)
-        )
-        split_cells[rows, columns] = target
-    positive_facets_array = np.vectorize(mapping.__getitem__, otypes=[int])(facets)
-    return SplitInterfaceMesh(
-        coordinates=split_points,
-        cells=split_cells,
-        negative_facets=facets.copy(),
-        positive_facets=np.asarray(positive_facets_array, dtype=int),
-        original_to_duplicate=mapping,
-        positive_cells=np.flatnonzero(positive_mask),
-    )
+    nodes, counts = np.unique(facets, return_counts=True)
+    front = np.asarray(front_nodes)
+    if front.ndim != 1 or (front.size and (front.dtype.kind not in "iu"
+            or not np.isin(front, nodes[counts == 1]).all())):
+        raise ValueError("front_nodes must be original integer indices of interface endpoints.")
+    split_nodes = np.setdiff1d(nodes, front)
+    if not split_nodes.size:
+        raise ValueError("The crack front leaves no independent interface nodes.")
+    return _split_selected_nodes(points, connectivity, facets, positive_mask, split_nodes)
+
+
+def _split_selected_nodes(points, connectivity, facets, positive_mask, nodes):
+    """The same duplicate mapping applies to chosen cells and their facets."""
+    mapped = np.arange(len(points))
+    mapped[nodes] = np.arange(len(points), len(points) + len(nodes))
+    new_cells = connectivity.copy()
+    new_cells[positive_mask] = mapped[connectivity[positive_mask]]
+    return SplitInterfaceMesh(np.vstack((points, points[nodes])), new_cells,
+        facets.copy(), mapped[facets], dict(zip(map(int, nodes), map(int, mapped[nodes]), strict=True)),
+        np.flatnonzero(positive_mask))
 
 
 def split_conforming_surface_interface(
@@ -2721,28 +2719,7 @@ def split_conforming_surface_interface(
                 f"Interface facet {facet_index} does not separate one positive "
                 "and one negative cell."
             )
-    interface_nodes = np.unique(facets)
-    duplicates = np.arange(
-        points.shape[0], points.shape[0] + interface_nodes.size, dtype=int
-    )
-    mapping = {
-        int(source): int(target)
-        for source, target in zip(interface_nodes, duplicates, strict=True)
-    }
-    split_points = np.vstack((points, points[interface_nodes]))
-    split_cells = connectivity.copy()
-    for source, target in mapping.items():
-        rows, columns = np.nonzero(positive_mask[:, None] & (split_cells == source))
-        split_cells[rows, columns] = target
-    positive_facets_array = np.vectorize(mapping.__getitem__, otypes=[int])(facets)
-    return SplitInterfaceMesh(
-        coordinates=split_points,
-        cells=split_cells,
-        negative_facets=facets.copy(),
-        positive_facets=np.asarray(positive_facets_array, dtype=int),
-        original_to_duplicate=mapping,
-        positive_cells=np.flatnonzero(positive_mask),
-    )
+    return _split_selected_nodes(points, connectivity, facets, positive_mask, np.unique(facets))
 
 
 def split_conforming_named_interfaces(

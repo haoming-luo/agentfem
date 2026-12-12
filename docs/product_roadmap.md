@@ -1,8 +1,55 @@
 # AgentFEM product roadmap
 
-Updated 2026-12-05. This page owns current priorities, not historical run logs.
+Updated 2026-12-12. This page owns current priorities, not historical run logs.
 
-**0.5.2 release scope is frozen:** contact trial recovery and fixed-plane solid
+## Ordered whole-repository program: 0.5.3, then an optional 0.5.4
+
+This is the active execution order. The M1–M5 evidence and earlier plans below
+remain valid historical records, not competing work queues. A time budget is
+not an acceptance criterion. Stop opening later architecture work if an earlier
+design gate fails; continue independent diagnostics, documentation and tests.
+
+| Order / planning window | Deliverable | Exit evidence |
+| --- | --- | --- |
+| 1 / weeks 1–2 | Inventory public API, projects, scientific modules, references, CLI/MCP/skills, viewer, distribution jobs and branches. Classify as keep, consolidate, migrate, deprecate or investigate. Freeze representative baselines and recovery points. | Each finding has an affected consumer, check and rollback. The [audit](reference/benchmark_architecture.md) distinguishes inventory of 3,133 tracked paths from detailed review of 21 benchmark modules; the installed-project count is below. |
+| 2 / weeks 3–4 | Expose both end bending and forming through common material, shell, region, load and step capabilities. Keep the physical stages in the project. | Remove the project's dependency on the strip-forming recipe, not just its spelling. Change material and move a support without editing the solver. Check force, moment, work, thickness history, failure and restart. |
+| 3 / weeks 5–6 | Make heat-to-stress and pressure-to-creep histories readable in both cylinder projects; keep independent solutions separate. | Modified temperatures/hold times actually change the solve; frozen defaults meet analytical gates. Installed workflow and upstream shell gates determine the first release window, **0.5.3**. |
+| 4 / weeks 7–8 | Review remaining LE10, fracture, contact, cyclic material and delamination paths; connect admitted elements to standard fields, units, component names and section positions. | Review disposition for every entry; paired results on changed routes. Open composite damage, multicomponent history and shell layers without XML edits. |
+| 5 / weeks 9–10 | Profile contact-, constitutive- and output-bound workloads; exercise interrupted writes, restart, close and idle shutdown. | Report cold, warm and accepted-step costs at equal accuracy. Last published frame remains readable; no rejected trial enters a restart. No speed claims from kernel-only timing. |
+| 6 / weeks 11–12 | Blind installation/use from the public guide by a person and an agent; align docs, skill, MCP and CLI, retire proven obsolete paths. Freeze and test one set of artifacts. | Record extra commands, files touched, source lookups and recovery actions against baseline. Verify supported Linux/WSL workflows and upgrade behavior. Publish **0.5.4** only if there is distinct user value and release approval. |
+
+Five cross-cutting gates: readable physics, demonstrated reuse, independent
+scientific evidence, an upgrade/recovery path, and measured reduction in user
+effort. No blanket file splitting, reference-deck retuning, P92 fitting,
+disposable treatment of historical results, or default full-plate reruns.
+The numerical kernel remains FEniCSx/DOLFINx/PETSc/MPI. Keep a single source
+of truth for what a person edits, what an agent inspects and what executes.
+
+Current implementation (not release authorization): the repository inventory
+and branch delta are recorded. The draw-bend project now declares the model
+and its four phases directly; early installed restart, five shell layers and
+tool-work comparisons have passed. From the frozen 69.875 mm state the
+installed public project reproduced the last increment and full unloading;
+all 702 edge positions agreed within 3.7e-11 mm. Both cylinder projects
+now show their ordinary Steps and pass their frozen analytical limits; the
+user-edit checks change actual field/energy histories. See the
+[measured results](reference/benchmark_architecture.md#cylinder-teaching-projects-model-inputs-drive-the-solve).
+
+The local installed-package gate now covers all 23 ordinary example projects:
+each ran and verified, and the viewer reader opened all 93 saved frames.
+The scope, wheel hash and per-project checks are in
+`evidence/installed_projects/2026-12-11-macos.json`. This includes a short
+forming run; the deep forming/release comparison is separate. Independent
+first-use feedback and the latest remote platform checks are separate gates.
+
+Handoff check: copies of all 23 projects from both pointer formats were
+inspected and verified locally. Moving the run no longer redirects a reader
+to the original project. All 633 HDF5 arrays and reported quantities matched
+the baseline in the 23 installed runs. See the [handoff and restart
+record](reference/benchmark_architecture.md#project-handoff). These results
+do not substitute for a blind first-use trial or native WSL2 acceptance.
+
+**[0.5.2 is published](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.2):** contact trial recovery and fixed-plane solid
 J2 MPI (M1/M2), together with the installation guide and release checks.
 See the [fixed-plane workflow and reproducible check](guide/incremental_numerical_controls.md#fixed-plane-j2-contact-on-mpi).
 Beam, shell and forming work stays separate for 0.5.3.
@@ -100,6 +147,40 @@ gate, then the plane-contact MPI discriminator. Freeze one shell formulation
 only after plate, curved-shell and distorted-grid prototypes. Do not require
 distributed tool geometry for an analytical plane or conflate search parallelism
 with an assembled, state-consistent MPI solve.
+
+M3 first foundation (2026-12-02): the straight elastic Timoshenko operator
+reuses the existing linear Step/Result, with six-channel analytical compliance,
+patch, rigid-mode, graded-mesh and locking tests. See
+[beam evidence and remaining gates](reference/elastic_beam_foundation.md).
+The reviewed M1/M2 batch is PR #208 on #207;
+subsequent beam work is isolated so that it does not restart the frozen batch's CI.
+The [flat P2/CR plate discriminator](reference/elastic_plate_foundation.md)
+also passes thin-limit, exact finite-thickness sinusoidal, distorted-grid and
+rigid/curvature tests. It is not yet the curved-shell gate; no membrane or
+plastic shell composition is enabled by those flat-plate tests.
+
+The subsequent [elastic curved-shell foundation](reference/elastic_shell_foundation.md)
+passes Scordelis–Lo and pinched-cylinder refinement on regular/distorted grids,
+six rigid-mode checks, flat thin-limit rotation checks and drilling sensitivity.
+Installed beam/plate and source-shell records are in
+`evidence/contact/2026-12-02-thin-structures.json`. This advances M3's numerical
+foundation. On 2026-12-03, beam/plate/shell named displacement, rotation and
+section-resultant output, ordinary Model/Step usage, and shell serial/2/4-rank
+full-field/output/rollback checks passed source and isolated installed acceptance.
+M4 has a verified local plastic section (including unloading), objective
+elastic rotation, a nonlinear end-moment strip, and mixed-space checkpoint
+continuation. A private full-finite-strain traction-free material reduction
+and thickness integrator now also pass independent Hencky/J2 moment,
+objective tangent, offset and local history-replay checks. The flat cylindrical
+strip now passes global plastic loading/unloading and joint mixed-field/layer
+checkpoint continuation at one/two/four ranks. Layer histories
+now use the common quadrature transaction, with collective failure and
+four-to-one/two-rank continuation checks; the nonlinear assembly chain rule
+also has an independent tangent test. These remain private building blocks,
+not an admitted plastic-shell Step. Global mesh/thickness refinement, work
+balance and curved-shell applicability remain open before general admission;
+M5 contact is separate. See
+[nonlinear shell gates](reference/plastic_shell_development.md).
 
 #### Development and acceptance source register
 
@@ -223,6 +304,30 @@ corrected without relaxing checkpoint admission. The expanded local gate covers
 are retained in `evidence/contact/2026-12-02-pr208-ci-recovery.json`.
 Replacement full CI remains the merge gate; local numerical evidence does not
 substitute for that gate.
+
+The replacement run [46902648411](https://github.com/haoming-luo/agentfem/actions/runs/46902648411)
+passed for `21cb8d88`: full FEniCSx/MPI and macOS installed acceptance included.
+Elapsed workflow time was 52m33s (FEniCSx 45m40s; macOS 6m33s).
+The preceding failed run and one corrective rerun are retained; no intermediate
+beam/plate experiments restarted that frozen PR. No merge or release occurred.
+
+**0.5.3 shell handoff (PR #209).** The installed strip example now covers
+loading, saving at peak load, unloading after restart and viewing all five
+layers. The double-sided strip test checks changing contact area, support
+force and moment, tool work, and residual tip displacement in the same
+plastic solve. See the [benchmark evidence](https://github.com/haoming-luo/agentfem/blob/dda7f7e3/evidence/contact/2026-12-03-bm3-foundation.md)
+for mesh and MPI comparisons. These checks do not yet validate a measured
+forming profile. The next forming gate is to match one public experiment's
+tool geometry, holder force, material law and unloaded measurement locations
+before comparing its shape.
+
+The regional thermoelastic path now also has a fixed-end series-bar check.
+At 400 K the two materials expand differently: the free interface moves
+−0.000625 length units, while both sides carry the same axial stress
+(−3375 in the input stress units). The public material/step workflow
+matches the analytical displacement and stress on one, two and four ranks.
+This verifies prescribed temperature and elastic force transfer, not a
+multi-material plastic shell or a two-way heat solve.
 
 1. Improve real installation-to-result workflows from user evidence, retaining
    one public API and asking before optional follow-on simulations.

@@ -8,6 +8,10 @@ This package gives users K/M/C/F language while keeping weak forms available in
 """
 
 from .geometric import geometric_stiffness
+from .beam import timoshenko_beam_operator
+from .plate import reissner_mindlin_plate_operator
+from ._linear_shell import linear_shell_operator
+from ._plastic_shell import plastic_shell
 from . import elasticity
 from .core import (
     LumpedMassOperator,
@@ -112,6 +116,9 @@ assemble_lumped_mass = lumped_mass
 assemble_lumped_operator = lumped_operator
 
 __all__ = [
+    "linear_shell_operator",
+    "reissner_mindlin_plate_operator",
+    "timoshenko_beam_operator",
     "geometric_stiffness",
     "LumpedMassOperator",
     "CellGradientEnergyOperator",
@@ -174,6 +181,7 @@ __all__ = [
     "first_order_system",
     "second_order_system",
     "linearize",
+    "plastic_shell",
     "load_vector",
     "lumped_mass",
     "lumped_operator",

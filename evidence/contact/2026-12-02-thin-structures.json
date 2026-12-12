@@ -1,0 +1,37 @@
+{
+  "scope": "M3 beam/plate foundations and private linear-shell discriminator",
+  "final_installed": {
+    "source_commit": "93155d20",
+    "date": "2026-12-03",
+    "wheel_sha256": "2738e6ee4e95e85354e76525dc6df0e80f28a007159afdd88740093bbc67a846",
+    "junit_sha256": "d1538c98d74802857a4c1994419ade2167b5ff5c41b348141a9fb64ac55d6123",
+    "passed": 52, "skipped": 6, "seconds": 7.57,
+    "mpi_two_ranks": "6 passed per rank in 0.73 seconds",
+    "mpi_four_ranks": "6 passed per rank in 1.21 seconds",
+    "imports": "All three operators resolved to isolated env/lib/python3.11/site-packages from /private/tmp with Python -I",
+    "artifact_directory": "outputs/thin-structure-installed-20261203",
+    "native_extensions": "not built; these operators use existing UFL/PETSc assembly"
+  },
+  "beam_plate_installed": {
+    "source_commit": "1f397fe0",
+    "wheel_sha256": "e075e798540ed3b64880dd264cf8f82b555f408b3a39c55a754b620936e26a92",
+    "junit_sha256": "4144fc2a8fdc5b1bf036adc8f426ac2754774b8e5862e4c0e339601f0459067e",
+    "passed": 37, "skipped": 6, "seconds": 2.69,
+    "mpi": "All six skipped beam channels passed on each of 2 and 4 ranks from the isolated installation",
+    "installation": "Isolated environment, imports verified from site-packages, no repository conftest or PYTHONPATH; user fenicsx-env unchanged"
+  },
+  "shell_source": {
+    "passed": 14, "seconds": 6.13,
+    "junit_sha256": "737093569b96e21c186b2c9edfd2c1e7ef6f81426dbd6699fcaf0763483f36b8",
+    "criteria": "docs/reference/elastic_shell_foundation.md",
+    "roof_regular": [-0.3005163256815356, -0.3010766219561585, -0.30155601400603577],
+    "roof_distorted": [-0.3010661081427998, -0.30118725069173025, -0.30154094401033193],
+    "drilling_scale_01_1_10": [-0.30171102644460673, -0.30155601400603577, -0.30154038331855354],
+    "pinched_regular": [-1.3122278514833437e-5, -1.679012326235537e-5, -1.813493526547594e-5, -1.8507094684923223e-5],
+    "pinched_distorted": [-1.3023073315795228e-5, -1.675533084758444e-5, -1.812411550339139e-5, -1.8504208152807105e-5],
+    "failed_n32_refinement_junit_sha256": "5f471ef811278ebb8c5ea3286a20cd454598fd86b436133275e6d6d026dbbdb1",
+    "refinement_decision": "32-grid reference error passed but last-grid change exceeded 5%; added 64 grid without changing criteria"
+  },
+  "remaining": ["named thin-structure result workflow", "public shell admission", "shell MPI", "finite rotation", "plastic section and recovery", "two-sided forming contact"],
+  "publication": "No release or merge authorized/performed in this batch"
+}

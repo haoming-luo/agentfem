@@ -1,0 +1,301 @@
+# Nonlinear shell development
+
+For a flat plastic shell created with `operators.plastic_shell`, a load
+stage can publish its last accepted result through the ordinary Step:
+
+```python
+bend = model.step(kind="nonlinear_static", target=shell, amplitude=loading,
+                  incrementation=increments, duration=duration, output="bent.xdmf")
+result = bend.solve_result(section_fields={"equivalent_plastic_strain": (1, 3)},
+                           strict_output=True)
+```
+
+This writes the accepted displacement, cell-centre rotation and requested
+Gauss layers. Use the stage's actual layer numbers. A curved chart requires
+its physical reference geometry and is not exported by this route. A plain
+`solve()` still returns the underlying solved field. For a history across
+several named stages use one accepted-frame writer, as in the draw-bend project.
+
+On the smooth initial-chart test route, distributed dead loads are defined
+per physical reference area or edge length. The map
+`X(s,t)=(2s+t,3 sin(t),3(1-cos(t)))` on a unit square has area 6 and
+edge lengths 2 and √10. Three independent unit virtual motions recover
+area-force work 12, edge-force work 5√10 and edge-couple work 14. A chart
+edge length of one would give the wrong force. This check does not qualify
+a follower pressure or curved-face tool contact.
+
+The original development gate reused existing material updates, UFL assembly, PETSc solvers,
+state transactions and Result publication. The two private candidates below
+are separately verified before coupling; they do not add a public solver.
+
+## Plastic section: fixed accepted history
+
+`materials._history_section.integrate_section` takes engineering membrane
+strains `(e11,e22,gamma12)` and curvatures `(k11,k22,2*k12)`. At every Gauss
+thickness point it evaluates the existing three-dimensional material from
+the same accepted history, solving all three transverse stresses to zero.
+The algorithmic tangent is condensed by a Schur complement before thickness
+integration. Trial histories are returned, never committed by evaluation.
+
+Independent checks include elastic ABD matrices (including offset), plastic
+directional tangent (relative error <2e-6), zero transverse stress, and
+elastic-perfectly-plastic equibiaxial bending. For thickness t, curvature k,
+yield stress Y, C=E/(1−nu), and a=Y/(C*k)<t/2, the exact moment per direction
+is `Y*(t²/4−a²/3)`. Increasing Gauss points 5→11→31 must improve error and
+reach <0.5%. Elastic unloading has stiffness `C*t³/12`; release to zero
+moment leaves nonzero curvature without changing accepted plastic strain.
+Failed local iterations and replay from copied accepted history are checked.
+This is section-level springback, not a validated formed component.
+
+## Finite rotation: objective elastic energy
+
+`operators._finite_shell` uses an exponential rotation map with analytic
+zero-angle limits, Green membrane strain and director curvature/shear on the
+same affine P2/CR surface. Tests require rigid-rotation energy <1e-20 and
+residual norm <1e-10 through 3 radians, superposed-rotation energy invariance,
+zero-angle agreement with the linear shell, and directional tangent error
+<1e-7. This is a total-rotation elastic candidate, not an incremental rotation
+history implementation or an unrestricted finite-strain material law.
+
+Further checks include prescribed cylindrical bending through 90 degrees
+(8/16/32 distorted meshes, thickness 0.1/0.01, energy error <2% and reduction
+>5×), a global rotated/stretch patch using the existing Newton solver, and
+continuous-versus-checkpoint continuation of that elastic patch.
+The continuation check also runs with two/four MPI ranks through the existing
+incremental procedure and MUMPS solver.
+
+An independently specified unit strip with thickness 0.02, E=100, nu=0 and
+end moment `E*t³/12` is checked against the inextensible circular arc of unit
+curvature. Transverse displacement and off-axis rotations are constrained to
+select cylindrical bending. Both axial displacement and deflection remain
+unknown. The 8/16 mesh comparison must improve and reach <2% combined tip
+displacement/rotation error. This is an asymptotic thin-strip reference, not
+an exact finite-thickness shell solution.
+
+The default residual backtracking stalled on this slender moment-driven
+path: a fixed 0.1 increment exhausted 50 iterations, and automatic stepping
+then exhausted 100 accepted increments near factor 0.035. Full-step Newton
+with the existing automatic cutback completed the same physical load and
+passed the unchanged accuracy gate. This bounded benchmark sets that solver
+option explicitly; no global solver default is changed.
+
+The common portable checkpoint layer now distinguishes mixed subspaces and
+block components at colocated coordinates. P2/CR shell fields passed four-rank
+write and one/two-rank read checks. Arbitrary non-pointwise mixed children
+remain rejected; this does not establish plastic integration-point recovery.
+
+## Finite-strain material bridge
+
+The private `constitutive._surface_material` candidate reuses the existing
+finite-strain J2 provider and its full `dP/dF` tangent. In a local reference
+frame, it prescribes the first two columns of F, solves the third column for
+`P[:,2]=0`, and condenses the tangent. A rigid spatial rotation transforms P
+and the condensed tangent consistently. This is a traction-free
+membrane/thickness reduction; transverse shear is not supplied by this solve.
+
+Thickness integration returns reference force and moment tensors (each 3×2)
+and a 12×12 tangent conjugate to the midsurface tangent gradient and director
+gradient. It is deliberately distinct from the small-strain engineering 6×6
+section above. Prescribed tangent gradients must be affine through reference
+thickness. Offset changes the moment origin and the tangent consistently.
+
+An independent equibiaxial Hencky/perfect-J2 discriminator uses
+`lambda=1+k*z`, `tau=clip(E/(1-nu)*log(lambda), -Y, Y)` and `P=tau/lambda`.
+Adaptive scalar integration split at the elastic/plastic transitions provides
+the reference N and M. Gauss 5/11/31 convergence reaches <0.5% moment error.
+The small nonzero nominal membrane force is retained, not forced to the
+small-strain symmetric-section answer. Fixed-history directional tangent
+error must remain <2e-6; the step-size sweep is retained in the evidence.
+
+The first 12×12 tangent check failed this gate with a local solve tolerance
+of 1e-11. Tightening the local constraint solve to 1e-13 reduced the error to
+about 5e-7 across three difference steps; the acceptance gate was unchanged.
+Stress-unit scaling, failed-trial immutability, moment-origin transformation,
+rotated tangent covariance and array-encoded history replay also pass.
+Array replay is a local constitutive check, not global plastic-shell restart.
+An additional finite-strain section unloading check solves zero membrane force
+and zero moment from fixed accepted layer histories. The example reaches
+mid-surface stretch 0.9999986483 and residual curvature 0.0276734965 (loaded
+curvature 0.04), with unchanged plastic states and residuals below 1e-8.
+
+The private `SurfaceSectionQuadrature` now connects these layers to the
+existing quadrature transaction and portable checkpoint implementation. Layer
+histories, corrected deformation gradients and section coefficients are
+committed or rolled back together. Local evaluation completes on every rank
+before any trial field is published; a material failure on one rank triggers
+collective rollback. Thickness, offset and integration rule participate in
+checkpoint identity. Serial/2/4-rank failure and replay checks pass, including
+empty partitions. A spatially varying section written on four ranks also
+restores and continues on one/two ranks. This verifies the material-state
+infrastructure independently of the global strip test below.
+
+## Global plastic loading, springback and joint restart
+
+The private flat-XY candidate couples actual finite-strain J2 layer updates
+to the P2/CR shell. Each SNES residual and Jacobian probe starts from the
+accepted layer history. Transverse shear and drilling use the elastic terms
+of the finite-rotation foundation; this is not a through-thickness shear
+plasticity model. The shell uses a total rotation vector, not a rotation
+chart supporting arbitrary accumulated revolutions.
+
+The unit-length, unit-width cylindrical strip has thickness 0.1, E=1000,
+Poisson ratio zero, yield stress 15 and isotropic hardening modulus 200
+(consistent units). A left clamp, zero lateral displacement and restrained
+off-axis rotations select cylindrical bending. The right edge is free in
+translation and bending rotation: its dead end moment reaches 1.25 times
+the first-yield moment, then returns to zero. With five thickness points,
+the recovered tip angle is compared to the independent elastic-unloading
+prediction M L/(EI) = 0.375 rad. This checks the **change** in angle to 2%;
+it is not an independent exact solution for the residual angle.
+
+The peak checkpoint records the mixed displacement/rotation field and all
+layer states under one generation; the scientific manifest is published
+last. A new solution and section read this checkpoint and solve the unloading
+branch. All final mixed DOFs and all section history/coefficient arrays
+must match the continuous run (rtol 1e-9, atol 1e-10). Tested at one, two
+and four ranks. A full-step Newton trial on the initial four-subdivision mesh
+was rejected by the transverse material stability guard; the verified
+three- and four-subdivision cases use backtracking and ten load increments.
+Recovered rotations were 0.37455725 and 0.37488915 rad respectively.
+The finer mesh also passed restart. This is a two-grid check, not a
+convergence order estimate. The thickness rule was fixed for both meshes.
+
+## Global acceptance still required
+
+The private `section_internal_forms` bridge assembles
+`R = integral(r · delta(g))` and
+`K = integral(delta(g) · A · Delta(g) + r · Delta(delta(g)))`.
+The second term is the geometric tangent from nonlinear director kinematics;
+it must not be omitted when using the condensed material tangent. A synthetic
+quadratic section potential on a distorted P2/CR surface independently checks
+both assembled forms against full automatic differentiation (relative matrix
+error <1e-12). This validates the chain rule, not a coupled plastic-shell solve.
+
+1. Match stress/strain configurations and work-conjugate resultants; do not
+   attach a small-strain Cauchy update directly to Green strain by renaming it.
+2. Integrate material points and director state into the existing accepted /
+   trial lifecycle, including line search, cutback and collective MPI failure.
+3. Verify nonlinear bending, loading/unloading and thickness convergence with
+   independently specified geometry, loads, units and analytical/reference data.
+4. Check checkpoint identity and continuous-versus-restarted accepted histories,
+   reactions, energy and shape. Numerical rotation-chart limits must be explicit.
+5. Only then admit two-sided thickness/offset contact with force, moment and
+   work checks; two independent forming references remain the forming gate.
+
+## Source register (reviewed 2026-12-03)
+
+- [Simo and Taylor, plane-stress return mapping report](https://escholarship.org/uc/item/9919000n):
+  consistent local linearization; motivates the plane-stress solve and tangent
+  check, not a claim that the current shell is their finite-strain formulation.
+- [Sandia LAMÉ plane-stress plasticity](https://www.sandia.gov/files/sierra/SM_LAME_5_24/main/models/plane_stress_rate_plasticity.html):
+  transverse stress constraints and nonlinear local solution.
+- [Sandia modular plane-stress plasticity](https://www.sandia.gov/files/sierra/SM_LAME_5_30/main/models/modular_plane_stress_plasticity.html):
+  a reusable constrained material update with separate hardening choices.
+  Its objective-rate formulation is not identified with this finite-strain
+  logarithmic J2 implementation; each uses its own stress/tangent convention.
+- [COMET rotation parametrization](https://bleyerj.github.io/comet-fenicsx/tours/beams/finite_rotation_nonlinear_beam/rotation_parametrization_description.html):
+  rotation-vector exponential map and zero-angle behavior. Beam examples do
+  not validate shell plasticity; the tests above are independent discriminators.
+- [Abaqus shell section integration](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-shellsection.htm):
+  integration choices and section points. This implementation explicitly uses
+  Gauss integration; it does not silently inherit a Simpson default.
+
+No external shell package is required. Scientific tests and their tolerances
+are separate from CI status. P92 fitting remains paused.
+
+## Loaded strip: checks that distinguish equilibrium from accuracy
+
+On the three-subdivision mesh, four MPI ranks, identical load path and
+material, the measured residual end rotations for 5, 7 and 11 Gauss points
+were 0.03052115, 0.01921298 and 0.02254103 rad. The 7-to-11 change fails
+the 2% residual-rotation gate. Do not select five layers merely because the
+elastic recovery angle agrees with beam theory. Reproduce and extend with
+`mpiexec -n 4 python tools/verify_shell_thickness.py`.
+
+At 19 and 31 points the residual rotations were 0.02368721 and 0.02364886 rad:
+the final change of 0.162% passes the same 2% gate on this mesh. Energy
+imbalance was below 0.118% across the entire sweep. See
+`evidence/contact/2026-12-03-shell-thickness-release.json` for the raw values
+and the retained MPI resource failure. No universal layer count is implied.
+
+Over all accepted increments, those three runs had maximum support-moment
+imbalance below 2.1e-11 of peak applied moment. Trapezoidal external work
+versus elastic storage, hardening, plastic dissipation and shear/drilling
+energy differed by at most 0.092% of half the peak moment times peak rotation
+(gate 1%). These are bending-strip checks, not forming-process validation.
+
+## Independent curved release and future experimental comparison
+
+`test_curved_shell_release.py` integrates the rotation of a circular strip's
+unit tangent along its arc, independently of the finite element mesh. For a
+small uniform change in curvature k and arc parameter b, the displacement is
+k R² (0, sin(b) − b cos(b), b sin(b) + cos(b) − 1). A clamp fixes the origin
+and orientation; no registration or fitted scale is used. The maximum
+Cartesian displacement error over all displacement nodes is 0.0831% of the
+analytic tip displacement on four ranks (gate 2%). This isolates the elastic
+shape change under a released moment, not an initially curved J2 loading history.
+
+For a separate physical reference, [Gnaeupel-Herold et al., MSEA 399
+(2005), Table 1](https://www.nist.gov/system/files/documents/lightweighting/MSE-A-399-2005-26-32.pdf)
+report measured top/middle/bottom AISI-1010 split-ring openings of
+12.9(2), 10.4(2), 7.4(2) mm. Hold out these openings. Use intact-ring stress
+profiles and the corresponding wall geometry for initialization, not the
+split-ring stresses. The authors' 11.8(4) mm prediction is not AgentFEM data.
+Openings constrain one dimension of shape, not the entire residual contour.
+
+The private face-position primitive uses the signed distance along the rotated
+director. Its virtual work recovers the analytic reaction torque on either
+face. It does not implement contact search, switching or thickness evolution.
+General plastic curved shells still need oriented reference frames and a
+consistent reference metric through the thickness; removing the XY geometry
+check is not a valid extension.
+
+For that extension, write the reference and trial layer positions as
+`X(z) = X0 + z D` and `x(z) = x0 + z d`. The reference tangents are
+`X0,α + z D,α`; both the layer deformation gradient and its integration
+weight must use these tangents. Even if the position is affine in z, the
+deformation gradient relative to this varying basis generally is not.
+The current affine-column section contract therefore cannot simply accept a
+curved mesh unchanged. Keep the material update, quadrature transaction,
+solver and result contract; isolate the geometric pullback and its variation.
+First require zero stress at rest, rigid-motion invariance, recovery of the
+flat limit and the released curved profile above. Separately qualify a plastic
+residual contour and the physical face contact work before enabling forming.
+
+### Smooth initial chart and split-ring comparison
+
+The private plastic assembly now accepts a fixed smooth three-component
+placement over an oriented XY parameter mesh. Each layer pulls back its
+tangent columns with its own reference Jacobian; its determinant weights
+the virtual work and its inverse also transforms the material tangent.
+An unequal-scale, skew, doubly curved patch checks rest, translation and a
+finite oblique rigid rotation (layer metric error <1e-12, generalized stress
+<1e-10 in test units). A separate plastically strained state checks the
+assembled directional derivative to 2e-5 relative. Folded thickness is
+rejected. This is one regular chart, not automatic CAD/atlas generation.
+Restart checks the fixed chart expression as well as the parameter mesh,
+material, section and load path. A 2-rank plastic checkpoint was continued
+on 4 ranks and on 1 rank; translating the chart invalidates it. This restores
+the same sheet. It does not transfer histories onto a newly cut mesh.
+
+For verification loads at either shell face, the physical position now uses
+that same chart, and the Newton matrix includes the derivative of the
+external virtual work. Tests compare both signs of the offset against an
+inclined sheet's exact torque and solve a free sheet on a normal spring.
+The [NUMISHEET BM3 specification](https://doi.org/10.1088/1742-6596/734/2/022003)
+supplies a separate experimental target; input and test records are in
+`evidence/contact/2026-12-03-bm3-foundation.md`.
+
+The [NIST paper](https://www.nist.gov/system/files/documents/lightweighting/MSE-A-399-2005-26-32.pdf)
+provides intact-ring stress profiles as well as independent openings. Using
+only the intact middle-ring average as load input, an elastic release with
+the existing curved-shell operator gives 8.471 mm on the finest mesh versus
+10.4(2) mm measured. This is a failed physical check despite mesh convergence.
+The analytic ring reduction gives 8.691 mm. Neither is a complete
+plastic forming simulation. Verify before-cut geometry, hoop stress
+integration near both skins, axial stress/width effects and the definition
+of the measured cut opening before attributing the discrepancy to a material
+law. Do not calibrate these quantities to the held-out openings.
+Inputs, mesh results and assumptions are in
+`evidence/contact/2026-12-03-nist-split-ring.json`. No new forming/contact
+combination is admitted by these tests.

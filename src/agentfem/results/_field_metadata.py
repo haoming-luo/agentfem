@@ -14,6 +14,7 @@ def field_location(field) -> str:
     discontinuous = bool(
         getattr(element, "discontinuous", False)
         or getattr(basix_element, "discontinuous", False)
+        or str(getattr(getattr(basix_element, "family", None), "name", "")) == "CR"
     )
     return "cells" if discontinuous else "nodes"
 
@@ -39,7 +40,9 @@ def primary_subfield_processing(field) -> dict[str, object]:
 
     family, degree = _element_identity(field)
     discontinuous = field_location(field) == "cells"
-    if discontinuous and degree == 0:
+    if family == "CR":
+        representation = "nonconforming_facet_moments"
+    elif discontinuous and degree == 0:
         representation = "cellwise_constant"
     elif discontinuous:
         representation = "discontinuous_cell_moments"

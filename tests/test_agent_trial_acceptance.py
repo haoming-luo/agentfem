@@ -5,6 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 
 MODULE_PATH = (
     Path(__file__).resolve().parents[1] / "tools" / "agent_trial_acceptance.py"
@@ -15,8 +17,9 @@ agent_trial_acceptance = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(agent_trial_acceptance)
 
 
+@pytest.mark.parametrize("version", ["0.2.0", "0.3.0"])
 def test_agent_trial_requires_installed_fresh_zero_intervention_evidence(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, version
 ):
     project = tmp_path / "project"
     project.mkdir()
@@ -28,8 +31,13 @@ def test_agent_trial_requires_installed_fresh_zero_intervention_evidence(
     review = tmp_path / "REVIEW.md"
     task.write_text("immutable task", encoding="utf-8")
     review.write_text("independent review", encoding="utf-8")
-    for name in ("agentfem.toml", "case.py", "result.json"):
+    for name in ("agentfem.toml", "case.py"):
         (project / name).write_text(f"fixture {name}", encoding="utf-8")
+    manifest_key = "project/result.json" if version == "0.2.0" else "verified_run_manifest"
+    manifest = project / "result.json" if version == "0.2.0" else project / "outputs/001-run/result.json"
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    seal = {"seal_id": "sha256:" + "a" * 64}
+    manifest.write_text(json.dumps({"provenance_seal": seal}), encoding="utf-8")
     wheel = tmp_path / "agentfem-0.3.0-py3-none-any.whl"
     wheel.write_bytes(b"candidate wheel")
     contract = tmp_path / "trial-contract.json"
@@ -37,7 +45,7 @@ def test_agent_trial_requires_installed_fresh_zero_intervention_evidence(
         json.dumps(
             {
                 "schema": "agentfem.agent-trial-contract",
-                "schema_version": "0.2.0",
+                "schema_version": version,
                 "agentfem_version": "0.3.0",
                 "source_commit": "a" * 40,
                 "wheel": wheel.name,
@@ -59,7 +67,7 @@ def test_agent_trial_requires_installed_fresh_zero_intervention_evidence(
                 "required_outputs": [
                     "project/agentfem.toml",
                     "project/case.py",
-                    "project/result.json",
+                    manifest_key,
                     "project/explanation.md",
                     "agent-transcript.md",
                 ],
@@ -82,8 +90,9 @@ def test_agent_trial_requires_installed_fresh_zero_intervention_evidence(
         "inspect": {
             "schema": "agentfem.simulation-result",
             "trust_level": "verified",
+            "provenance_seal": seal,
         },
-        "verify": {"status": "verified"},
+        "verify": {"status": "verified", "verified": True, "seal_id": seal["seal_id"], "path": str(manifest)},
     }
 
     def fake_cli(command, *_arguments, cwd):
@@ -106,6 +115,8 @@ def test_agent_trial_requires_installed_fresh_zero_intervention_evidence(
     )
 
     assert report["status"] == "passed"
+    assert report["schema_version"] == version
+    assert report["output_records"][manifest_key]["path"] == str(manifest)
     assert report["installed_wheel"] is True
     assert report["gaps"] == []
 
@@ -130,6 +141,13 @@ def test_agent_trial_requires_installed_fresh_zero_intervention_evidence(
     assert report["sequence_contract_verified"] is True
     assert report["path_binding_verified"] is True
     assert report["result_trust_level"] == "verified"
+
+    if version == "0.3.0":
+        resolve = agent_trial_acceptance._verified_run_manifest
+        assert resolve(project, {}, records["verify"]) is None
+        assert resolve(project, records["inspect"], {**records["verify"], "verified": False}) is None
+        assert resolve(project / "other", records["inspect"], records["verify"]) is None
+        assert not (project / "result.json").exists()
 
     task.write_text("tampered task", encoding="utf-8")
     tampered = agent_trial_acceptance.evaluate(

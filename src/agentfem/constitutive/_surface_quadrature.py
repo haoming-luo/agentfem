@@ -1,0 +1,207 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Private shell-section consumer of the existing quadrature transaction."""
+
+import numpy as np
+
+from ._surface_material import integrate_surface_section, _reduce_batch, _flat_array_sections
+from .quadrature import (
+    MaterialQuadratureState, QuadratureField, QuadratureTransaction,
+    save_portable_quadrature_state, load_portable_quadrature_state,
+)
+from .user_material import MaterialPointInput, _real_material_array
+
+
+class SurfaceSectionQuadrature:
+    """Layer histories, corrected F and resultants committed as one unit.
+
+    No global shell solver is provided. Geometry supplies F at each visible
+    surface/layer point in its declared orthonormal reference frame. Time and
+    external fields remain the owning procedure's responsibility.
+    """
+
+    def __init__(self, domain, material, *, thickness, layers=5, offset=0., degree=2):
+        if isinstance(layers, bool) or not isinstance(layers, int) or layers < 2:
+            raise ValueError("Section layers must be an integer >= 2.")
+        if not np.isfinite([thickness, offset]).all() or thickness <= 0:
+            raise ValueError("Section thickness must be positive and offset finite.")
+        self.domain, self.material = domain, material
+        self.thickness, self.offset = float(thickness), float(offset)
+        self.degree, self.scheme = degree, "default"
+        first = MaterialQuadratureState.create(domain, material.state_schema, degree=degree)
+
+        def independent_fields(fields):
+            # Same mesh and quadrature on every layer: new coefficients, not
+            # new distributed dofmaps (each dofmap owns MPI communicators).
+            return {key: QuadratureField(field.function.copy(), field.points,
+                                         field.weights, field.value_shape)
+                    for key, field in fields.items()}
+
+        self.layers = (first,) + tuple(MaterialQuadratureState(material.state_schema,
+            independent_fields(first.committed), independent_fields(first.trial),
+            degree, self.scheme) for _ in range(1, layers))
+        self.reference_field = self.layers[0].reference_field
+        self.measure = self.layers[0].measure
+        count = self.reference_field.point_count
+        committed, trial = {}, {}
+        for i, state in enumerate(self.layers):
+            for name in state.committed:
+                committed[f"layer_{i}_{name}"] = state.committed[name]
+                trial[f"layer_{i}_{name}"] = state.trial[name]
+        for name, shape in (("F", (layers, 3, 3)), ("resultants", (12,)), ("tangent", (12, 12))):
+            for fields, suffix in ((committed, ""), (trial, "_trial")):
+                field = QuadratureField.create(domain, name=name+suffix, value_shape=shape, degree=degree)
+                initial = np.zeros((count, *shape))
+                if name == "F":
+                    initial[:] = np.eye(3)
+                field.assign(initial)
+                fields[name] = field
+        self.transaction = QuadratureTransaction(committed, trial,
+            schema="agentfem.private-surface-section.v1",
+            metadata={"material_state_schema": {
+                "material": material.state_schema.summary(),
+                "thickness": self.thickness, "offset": self.offset,
+                "layers": layers, "integration": "gauss_legendre",
+                "gradient_convention": "orthonormal_reference_tangent_columns",
+            }})
+
+    def update(self, gradients, *, time, dt, parameters=(), relative_tolerance=1e-13,
+               reference_maps=None):
+        """Evaluate every layer before publishing any trial coefficient.
+
+        A local material failure is coordinated before quadrature assignment,
+        so ranks enter the same rollback and no peer waits inside a scatter.
+        """
+        count, layer_count = self.reference_field.point_count, len(self.layers)
+        old_F = self.transaction.committed["F"].values
+        old_states = [layer.committed_state_vectors() for layer in self.layers]
+        problem = None
+        try:
+            gradients = _real_material_array(gradients,label="section gradients")
+            if gradients.shape != (count, layer_count, 3, 3):
+                raise ValueError("Section gradients must match visible points and thickness layers.")
+            if reference_maps is not None and np.shape(reference_maps) != (count, layer_count, 2, 2):
+                raise ValueError("Section reference maps must match visible points and layers.")
+            guess = getattr(self.material,"_surface_normal_guess",None)
+            if callable(guess) and count:
+                det = np.linalg.det(gradients)
+                if not np.isfinite(det).all() or np.any(det<=0):
+                    raise ValueError("Surface trial gradients must be finite and orientation preserving.")
+                gradients = gradients.copy()
+                gradients[...,2] = guess(gradients[...,:2],np.stack(old_states,axis=1))
+            use_batch = callable(getattr(self.material,"update_batch",None))
+            use_arrays = reference_maps is None and callable(getattr(self.material,"update_array_batch",None))
+            chunk = max(1,512//layer_count) if use_batch or use_arrays else 1
+            corrected = np.empty_like(gradients)
+            resultants = np.empty((count,12))
+            tangents = np.empty((count,12,12))
+            states = np.empty((count,layer_count,self.material.state_schema.size))
+            def make_point(p,i):
+                return MaterialPointInput(old_F[p,i],gradients[p,i],time,dt,
+                    parameters,old_states[i][p],state_schema=self.material.state_schema)
+
+            for start in range(0,count,chunk):
+                stop = min(start+chunk,count)
+                if use_arrays:
+                    from .material_array_batch import MaterialPointArrayBatchInput
+                    history = np.stack([s[start:stop] for s in old_states],axis=1)
+                    request = MaterialPointArrayBatchInput(old_F[start:stop].reshape(-1,3,3),
+                        gradients[start:stop].reshape(-1,3,3),
+                        history.reshape((stop-start)*layer_count,self.material.state_schema.size),
+                        self.material.state_schema,time,dt,properties=parameters)
+                    (corrected[start:stop],resultants[start:stop],tangents[start:stop],
+                     states[start:stop]) = _flat_array_sections(self.material,request,layer_count,
+                        self.thickness,self.offset,relative_tolerance)
+                    continue
+                requests = [make_point(p,i) for p in range(start,stop) for i in range(layer_count)]
+                reduced = (_reduce_batch(self.material,requests,relative_tolerance,
+                    fresh_point=lambda j,base=start: make_point(base+j//layer_count,j%layer_count),
+                    gradients=gradients[start:stop].reshape(-1,3,3)) if use_batch else None)
+                for k in range(0,len(requests),layer_count):
+                    p = start+k//layer_count
+                    section = integrate_surface_section(self.material,requests[k:k+layer_count],
+                        thickness=self.thickness,offset=self.offset,relative_tolerance=relative_tolerance,
+                        _reduced=None if reduced is None else reduced[k:k+layer_count],
+                        reference_maps=None if reference_maps is None else reference_maps[p])
+                    resultants[p],tangents[p] = section.resultants.ravel(),section.tangent
+                    for i,point in enumerate(section.point_responses):
+                        corrected[p,i],states[p,i] = point.deformation_gradient,point.material_response.state_new
+        except Exception as exc:
+            problem = f"{type(exc).__name__}: {exc}"
+        failures = self.domain.comm.allgather(problem)
+        if any(failures):
+            self.rollback()
+            raise RuntimeError("Section update rejected collectively: " +
+                               "; ".join(f"rank {i}: {x}" for i, x in enumerate(failures) if x))
+        for i,layer in enumerate(self.layers):
+            layer.assign_trial_state_vectors(states[:,i])
+        for name,values in (("F",corrected),("resultants",resultants),("tangent",tangents)):
+            self.transaction.trial[name].assign(values)
+
+    def commit(self):
+        self.transaction.commit()
+
+    def rollback(self):
+        self.transaction.rollback()
+
+    def snapshot(self):
+        return self.transaction.snapshot()
+
+    def accepted_normal_thickness(self):
+        """Integrated layer spacing, in reference length units, at each point.
+
+        Project each accepted transverse column onto its own current layer
+        normal. Not a tool gap, face-position update, or global Z stretch.
+        """
+        F = self.transaction.committed["F"].values
+        area = np.cross(F[..., :, 0], F[..., :, 1])
+        jac = np.linalg.norm(area,axis=-1)
+        volume = np.einsum("...i,...i->...",area,F[..., :, 2])
+        if not np.isfinite(volume).all() or not np.isfinite(jac).all() or np.any(
+                (jac <= 0.) | (volume <= 0.)):
+            raise ValueError("Accepted layer gradients must have positive area and volume.")
+        weights = np.polynomial.legendre.leggauss(len(self.layers))[1]
+        return (.5*self.thickness)*((volume/jac) @ weights)
+
+    def _section_variable(self, variable, point):
+        if type(point) is not int or not 1 <= point <= len(self.layers):
+            raise ValueError(f"Section point must be an integer from 1 to {len(self.layers)}.")
+        layer = self.layers[point-1].committed
+        if variable not in layer:
+            raise ValueError(f"Unknown section variable {variable!r}; choose from {sorted(layer)}.")
+        return layer[variable]
+
+    def _output_selection(self, selected):
+        selection = {}
+        for variable, points in ({} if selected is None else selected).items():
+            selection[variable] = tuple(points)
+            seen = set()
+            for point in selection[variable]:
+                self._section_variable(variable, point)
+                if point in seen:
+                    raise ValueError(f"Duplicate shell output field {variable}_SP{point}.")
+                seen.add(point)
+        return selection
+
+    def accepted_section_field(self, variable, *, point):
+        """One-based Gauss point, averaged over each parameter-mesh cell only."""
+        state = self._section_variable(variable, point)
+        xi = float(np.polynomial.legendre.leggauss(len(self.layers))[0][point-1])
+        field = state.cell_average(name=f"{variable}_SP{point}")
+        return field, {"variable": variable, "section_point": point, "section_points": len(self.layers),
+                       "rule": "gauss_legendre", "xi": xi,
+                       "reference_offset": self.offset + .5*self.thickness*xi,
+                       "recovery": "parameter_mesh_cell_average"}
+
+    def restore(self, snapshot):
+        self.transaction.restore(snapshot)
+
+    def save(self, path):
+        return save_portable_quadrature_state(path, self, material=self.material)
+
+    def load(self, path):
+        load_portable_quadrature_state(path, self, material=self.material)
+
+
+__all__ = ()

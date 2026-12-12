@@ -19,6 +19,7 @@ def mesh():
 
 def test_display_average_and_original_are_independent():
     grid = mesh()
+    grid.field_data["scale"] = [10.]
     points, cells = grid.points.copy(), grid.cells.copy()
     result, colors = average_cell_colors(grid, grid.cell_data['stress'])
     np.testing.assert_allclose(colors, [2, 5, 5, 8])
@@ -27,6 +28,12 @@ def test_display_average_and_original_are_independent():
     np.testing.assert_array_equal(grid.cells, cells)
     assert result.n_cells == grid.n_cells
     assert set(grid.cell_data) == {'stress', 'region'}
+    result.points[0, 0] = 99.
+    result.cell_data["__averaged_cell_color__"][0] = 99.
+    result.field_data["scale"][0] = 99.
+    np.testing.assert_array_equal(grid.points, points)
+    np.testing.assert_array_equal(grid.cell_data["stress"], [2., 8.])
+    np.testing.assert_array_equal(grid.field_data["scale"], [10.])
 
 
 def test_region_boundary_is_not_averaged():

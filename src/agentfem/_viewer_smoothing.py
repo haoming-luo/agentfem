@@ -28,17 +28,20 @@ def average_cell_colors(grid, values, region=None, method='average'):
         raise ValueError('Cell color averaging needs one finite scalar per cell.')
     if region and region not in region_choices(grid):
         raise ValueError('Choose an integer cell-region field with at most 256 regions.')
-    detached = grid.copy(deep=True)
-    # Only the selected color is averaged, not all physical arrays.
-    detached.point_data.clear()
-    detached.cell_data.clear()
+    # Discard the unused field buffers before copying the geometry. The
+    # returned grid must still own geometry independent of the source.
+    structure = grid.NewInstance()
+    structure.CopyStructure(grid)
+    structure.GetFieldData().ShallowCopy(grid.GetFieldData())
+    detached = type(grid)()
+    detached.DeepCopy(structure)
     key = '__averaged_cell_color__'
-    detached.cell_data[key] = values
-    parts = []
-    labels = np.asarray(grid.cell_data[region]) if region else np.zeros(grid.n_cells, dtype=int)
-    for label in np.unique(labels):
-        part = detached.extract_cells(np.flatnonzero(labels == label)) if region else detached
-        averaged = part.cell_data_to_point_data(pass_cell_data=True)
-        parts.append(averaged)
-    result = pv.MultiBlock(parts).combine(merge_points=False) if len(parts) > 1 else parts[0]
+    detached.cell_data.set_array(values, key, deep_copy=True)
+    if region:
+        labels = np.asarray(grid.cell_data[region])
+        parts = [detached.extract_cells(np.flatnonzero(labels == label)).cell_data_to_point_data(
+            pass_cell_data=True) for label in np.unique(labels)]
+        result = pv.MultiBlock(parts).combine(merge_points=False) if len(parts) > 1 else parts[0]
+    else:
+        result = detached.cell_data_to_point_data(pass_cell_data=True)
     return result, np.asarray(result.point_data[key]).copy()

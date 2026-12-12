@@ -4,6 +4,7 @@
 """Serial immutable frame storage behind one atomically published XDMF view."""
 
 import os
+from pathlib import Path
 
 import h5py
 
@@ -79,3 +80,11 @@ class LiveXDMFTimeSeries(UnifiedXDMFTimeSeries):
 
     def _publish_frame_index(self):
         self._publish_index(self.path, partial=True)
+
+    def _series_artifacts(self):
+        # Manifest exactly what the published index references (not temporary
+        # files or unpublished frames left behind by an interrupted write).
+        names = dict.fromkeys(item.text.split(":/",1)[0] for item in
+            self._temporal.iter("DataItem") if item.get("Format")=="HDF" and item.text)
+        return {"fields_xdmf":self.path, **{
+            "fields_"+Path(name).stem:self.path.parent/name for name in names}}

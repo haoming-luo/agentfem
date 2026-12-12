@@ -3,6 +3,7 @@
 
 """Constitutive laws and material-model helpers."""
 
+from ._hill48 import HillPointMaterial as Hill48Plasticity
 from . import catalog
 from . import corotational
 from . import creep
@@ -343,6 +344,7 @@ __all__ = [
     "J2QuadratureState",
     "FiniteStrainKinematics",
     "FiniteStrainJ2Logarithmic",
+    "Hill48Plasticity",
     "MixedNeoHookeanProperties",
     "MooneyRivlinProperties",
     "NeoHookeanProperties",

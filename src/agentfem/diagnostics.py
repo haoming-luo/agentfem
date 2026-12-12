@@ -763,6 +763,16 @@ class ReporterGroup:
                 reporter(event)
 
 
+def _step_reporter(events, progress, solution, *, status_file):
+    """Record every event, optionally forwarding it to the chosen reporter."""
+    recorder = SolveEventRecorder(events)
+    if progress is True:
+        progress = StandardRunReporter(comm_of(solution), status_file=status_file)
+    elif progress in (False, None):
+        return recorder
+    return compose_reporters(recorder, progress)
+
+
 def compose_reporters(*reporters) -> object | None:
     """Compose progress, persistence, and agent observers without coupling."""
 

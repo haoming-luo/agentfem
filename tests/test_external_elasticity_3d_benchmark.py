@@ -57,3 +57,16 @@ def test_nafems_le10_public_3d_structural_benchmark():
     assert benchmark.extraction["nodal_recovery_is_default"] is False
     assert simulation.fields["S"].processing["interelement_smoothing"] is False
     assert simulation.metadata["external_benchmark"]["acceptable"] is True
+
+
+def test_editable_elliptic_plate_pressure_and_surface_extraction():
+    from examples.elliptic_plate.case import simulate
+
+    full = simulate(comm=MPI.COMM_SELF)
+    half = simulate(pressure=0.5e6, comm=MPI.COMM_SELF)
+    assert full.quantity("surface_S22_D") == pytest.approx(-5.38e6, rel=0.01)
+    assert full.quantity("displacement_D")[2] == pytest.approx(-9.89161961e-5, rel=2e-7)
+    for name in ("surface_S22_D", "displacement_D"):
+        assert half.quantity(name) == pytest.approx(full.quantity(name) * 0.5)
+    assert half.quantity("strain_energy") == pytest.approx(full.quantity("strain_energy") / 4)
+    assert full.fields["S"].processing["interelement_smoothing"] is False

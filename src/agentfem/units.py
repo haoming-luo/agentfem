@@ -21,6 +21,7 @@ class UnitSystem:
     time: str
     temperature: str = "K"
     name: str = "consistent_units"
+    force_symbol: str | None = None
 
     def __post_init__(self) -> None:
         for field_name in ("length", "mass", "time", "temperature", "name"):
@@ -28,17 +29,28 @@ class UnitSystem:
             if not value:
                 raise ValueError(f"UnitSystem.{field_name} must not be empty.")
             object.__setattr__(self, field_name, value)
+        if self.force_symbol is not None:
+            force = str(self.force_symbol).strip()
+            if not force or self.mass!=f"{force}*{self.time}^2/{self.length}":
+                raise ValueError("The derived mass unit must equal force*time^2/length.")
+            object.__setattr__(self,"force_symbol",force)
 
     @property
     def force(self) -> str:
+        if self.force_symbol is not None:
+            return self.force_symbol
         return f"{self.mass}*{self.length}/{self.time}^2"
 
     @property
     def stress(self) -> str:
+        if self.force_symbol is not None:
+            return f"{self.force_symbol}/{self.length}^2"
         return f"{self.mass}/({self.length}*{self.time}^2)"
 
     @property
     def energy(self) -> str:
+        if self.force_symbol is not None:
+            return f"{self.force_symbol} {self.length}"
         return f"{self.mass}*{self.length}^2/{self.time}^2"
 
     def summary(self) -> dict[str, object]:
@@ -60,9 +72,17 @@ class UnitSystem:
         }
 
 
-def consistent(*, length, mass, time, temperature="K", name="consistent_units"):
-    """Declare the base units used consistently by all model inputs."""
+def consistent(*, length, time, mass=None, force=None, temperature="K", name="consistent_units"):
+    """Declare length, time and either mass or force. No numbers are converted."""
 
+    if (mass is None)==(force is None):
+        raise ValueError("Declare exactly one of mass or force.")
+    if force is not None:
+        force=str(force).strip()
+        if not force:
+            raise ValueError("force must not be empty.")
+        length,time = str(length).strip(),str(time).strip()
+        return UnitSystem(length,f"{force}*{time}^2/{length}",time,temperature,name,force)
     return UnitSystem(length, mass, time, temperature, name)
 
 

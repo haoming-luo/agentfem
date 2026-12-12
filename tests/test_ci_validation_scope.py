@@ -14,6 +14,12 @@ from ci_validation_scope import (
 )
 
 
+def test_surface_material_selects_its_independent_constitutive_checks():
+    scope = classify_changes(["src/agentfem/constitutive/_surface_material.py"])
+    assert "tests/test_surface_material_candidate.py" in scope.tests
+    assert scope.level == "core"
+
+
 def test_scalar_p92_controls_cover_transitive_consumers_without_release_matrix():
     scope = classify_changes(["tools/p92_two_mechanism.py"])
     assert scope.level == "targeted"
@@ -174,7 +180,7 @@ def test_fast_identity_checks_precede_expensive_suites_and_dependencies_match():
 
     release = _publication_jobs()["verify"]
     main = (ROOT / ".github/workflows/test.yml").read_text()
-    fast = "python -m pytest -q tests/test_packaging.py tests/test_ci_validation_scope.py"
+    fast = "python -m pytest -q tests/test_attribution.py tests/test_packaging.py tests/test_ci_validation_scope.py tests/test_release_goldens.py::test_bundled_cases_use_the_canonical_model_language"
     assert release.index(fast) < release.index("- name: Run the complete serial suite")
     assert main.index(fast) < main.index("- name: Run unit and interface tests")
     assert "import vtk, pyvista, trame, trame_vtk, trame_vuetify" in release
@@ -200,7 +206,7 @@ def test_core_release_job_has_bounded_runtime_and_no_nested_blas_oversubscriptio
     match = re.search(r"(?ms)^  fenicsx:\n(.*?)(?=^  [\w-]+:\s*$|\Z)", text)
     assert match is not None
     job = match.group(1)
-    assert re.search(r"(?m)^    timeout-minutes: 90$", job)
+    assert re.search(r"(?m)^    timeout-minutes: 110$", job)
     assert "python -m pytest --durations=20" in job
     environment = re.search(r"(?m)^    env:\n((?:      .*\n)+)", job)
     assert environment is not None
@@ -518,6 +524,8 @@ def test_declared_mpi_drivers_are_known_to_the_workflow():
         "cyclic-field-restart",
         "global-cyclic-restart",
         "mixed-finite-strain-j2-restart",
+        "mixed-shell-restart",
+        "surface-section-restart",
         "nonlinear-contact-restart",
         "viscoelastic-restart",
     }
@@ -556,7 +564,7 @@ def test_checkpoint_owner_selects_restart_and_portability_evidence():
     scope = classify_changes(["src/agentfem/checkpointing.py"])
 
     assert scope.level == "core"
-    assert scope.tests == ("tests/test_transient_restart.py",)
+    assert scope.tests == ("tests/test_finite_shell_candidate.py", "tests/test_transient_restart.py")
     assert scope.mpi_tests == ("tests/test_parallel_transient.py",)
 
 

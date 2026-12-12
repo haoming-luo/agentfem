@@ -1165,8 +1165,9 @@ class Model:
         previous=None,
         inherit_model_loads: bool = False,
         inherit_model_constraints: bool = True,
+        inherit_model_boundaries: bool = True,
     ):
-        """Define inherited load/constraint activation for an engineering Step."""
+        """Choose active loads, constraints and weak boundaries for a Step."""
 
         from . import steps as step_api
 
@@ -1175,6 +1176,7 @@ class Model:
             previous=previous,
             inherit_model_loads=inherit_model_loads,
             inherit_model_constraints=inherit_model_constraints,
+            inherit_model_boundaries=inherit_model_boundaries,
         )
         self.engineering_steps.append(created)
         return created
@@ -1268,6 +1270,7 @@ class Model:
                 self,
                 loads=list(configuration.resolve_loads(self.loads)),
                 constraints=list(configuration.resolve_constraints(self.constraints)),
+                boundary_models=list(configuration.resolve_boundaries(self.boundary_models)),
             )
             if constraints is not None:
                 options["constraints"] = constraints

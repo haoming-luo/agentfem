@@ -53,7 +53,12 @@ agentfem verify path/to/result.json
 agentfem verify --project path/to/project --json
 ```
 
-The second form follows the project's `latest.json` pointer. The command
+The second form follows the project's `latest.json` pointer. You can move
+or copy the project with its complete output directory: verification checks
+the copy you selected, even if the original still exists. Run links in new
+pointers are relative to `latest.json`; older standard run links are also
+resolved inside the moved directory. Keep any externally registered
+artifacts available separately. The command
 returns one of four explicit states:
 
 - `verified`: the manifest and every registered artifact match the seal;

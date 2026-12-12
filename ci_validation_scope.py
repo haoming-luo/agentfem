@@ -277,7 +277,9 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_transient_restart.py",
         "tests/test_transient_history_journal.py",
     ),
-    "src/agentfem/checkpointing.py": ("tests/test_transient_restart.py",),
+    "src/agentfem/checkpointing.py": (
+        "tests/test_transient_restart.py", "tests/test_finite_shell_candidate.py",
+    ),
     "src/agentfem/fatigue_fracture.py": (
         "tests/test_checkpoint_capabilities.py",
         "tests/test_fatigue_fracture.py",
@@ -527,6 +529,15 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_operators.py",
         "tests/test_common_workflows.py",
     ),
+    "src/agentfem/operators/_linear_shell.py": (
+        "tests/test_thin_structure_results.py",
+        "tests/test_linear_shell_foundation.py",
+        "tests/test_curved_shell_release.py",
+        "tests/test_finite_shell_candidate.py",
+    ),
+    "src/agentfem/operators/_finite_shell.py": ("tests/test_finite_shell_candidate.py",
+                                               "tests/test_plastic_shell_assembly.py"),
+    "src/agentfem/operators/_plastic_shell.py": ("tests/test_plastic_shell_assembly.py",),
     "src/agentfem/problems.py": (
         "tests/test_common_workflows.py",
         "tests/test_results.py",
@@ -541,6 +552,15 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_xdmf_cell_ordering.py",
     ),
     "src/agentfem/results": ("tests/test_results.py",),
+    "src/agentfem/results/_thin_structure.py": ("tests/test_thin_structure_results.py",),
+    "src/agentfem/results/_analysis_step.py": ("tests/test_thin_structure_results.py",),
+    "src/agentfem/results/_field_metadata.py": ("tests/test_thin_structure_results.py",),
+    "src/agentfem/results/output.py": ("tests/test_thin_structure_results.py",),
+    "src/agentfem/materials/_history_section.py": ("tests/test_history_section.py",),
+    "src/agentfem/constitutive/_surface_material.py": (
+        "tests/test_surface_material_candidate.py", "tests/test_surface_quadrature_candidate.py",
+    ),
+    "src/agentfem/constitutive/_surface_quadrature.py": ("tests/test_surface_quadrature_candidate.py",),
     "src/agentfem/solvers.py": (
         "tests/test_solvers.py",
         "tests/test_prepared_linear_problem.py",
@@ -578,6 +598,11 @@ _CORE_SOURCE_TEST_MAP = {
     "src/agentfem/_architecture_contract.py": ("tests/test_architecture_contract.py",),
 }
 _CORE_SOURCE_MPI_TEST_MAP = {
+    "src/agentfem/operators/_plastic_shell.py": ("tests/test_plastic_shell_assembly.py",),
+    "src/agentfem/operators/_linear_shell.py": ("tests/test_parallel_shell_workflow.py",),
+    "src/agentfem/results/_thin_structure.py": ("tests/test_parallel_shell_workflow.py",),
+    "src/agentfem/results/_analysis_step.py": ("tests/test_parallel_shell_workflow.py",),
+    "src/agentfem/results/output.py": ("tests/test_parallel_shell_workflow.py",),
     "src/agentfem/constitutive/creep.py": (
         "tests/test_creep_thermal_batch.py",
         "tests/test_parallel_creep_activation.py",
@@ -723,6 +748,10 @@ _CORE_SOURCE_MPI_TEST_MAP = {
     "src/agentfem/results": ("tests/test_parallel_results.py",),
 }
 _CORE_SOURCE_MPI_DRIVER_MAP = {
+    "src/agentfem/constitutive/_surface_quadrature.py": ("surface-section-restart",),
+    "src/agentfem/constitutive/_surface_material.py": ("surface-section-restart",),
+    "tests/test_surface_quadrature_candidate.py": ("surface-section-restart",),
+    "tests/portable_surface_section_driver.py": ("surface-section-restart",),
     "src/agentfem/mechanics/viscoelasticity.py": ("viscoelastic-restart",),
     "tests/portable_viscoelastic_step_driver.py": ("viscoelastic-restart",),
     "src/agentfem/_nonlinear_problems.py": ("nonlinear-contact-restart",),
@@ -740,7 +769,9 @@ _CORE_SOURCE_MPI_DRIVER_MAP = {
         "cyclic-field-restart",
         "global-cyclic-restart",
         "nonlinear-contact-restart",
+        "mixed-shell-restart",
     ),
+    "tests/portable_shell_state_driver.py": ("mixed-shell-restart",),
     "src/agentfem/fatigue_fracture.py": (
         "cyclic-field-restart",
         "global-cyclic-restart",

@@ -379,6 +379,18 @@ def test_steady_heat_transfer_consumes_flux_and_convection(tmp_path):
     assert 300.0 < temperature.max_value() <= 400.0 + 1.0e-8
     summary = model.boundary_models[0].summary()
     assert summary["kind"] == "thermal_convection_boundary"
+    # A physical stage can remove heat exchange without deleting the model
+    # asset. Analytical right-end temperature: series conduction + convection.
+    cooling = model.stage("Cooling")
+    insulated = model.stage("Insulated",previous=cooling)
+    insulated.deactivate_boundary("convection")
+    model.step(target=temperature,configuration=insulated,
+               output=tmp_path/"insulated.xdmf").solve_result()
+    np.testing.assert_allclose(temperature.value.x.array,400.,atol=1e-9,rtol=0.)
+    model.step(target=temperature,configuration=cooling,
+               output=tmp_path/"restored-cooling.xdmf").solve_result()
+    assert np.min(temperature.value.x.array) == pytest.approx(300.+100.*10./(10.+25.),abs=1e-8)
+    assert len(model.boundary_models) == 1
 
 
 def test_transient_heat_transfer_consumes_convection_boundary(tmp_path):

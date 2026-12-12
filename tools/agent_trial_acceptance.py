@@ -29,7 +29,6 @@ _REQUIRED_SEQUENCE = (
 _REQUIRED_OUTPUTS = {
     "project/agentfem.toml",
     "project/case.py",
-    "project/result.json",
     "project/explanation.md",
     "agent-transcript.md",
 }
@@ -89,6 +88,27 @@ def _cli(*arguments: str, cwd: Path) -> dict[str, object]:
             "stdout": completed.stdout,
         }
     return json.loads(completed.stdout)
+
+
+def _verified_run_manifest(root, inspect, verify):
+    value = verify.get("path")
+    if verify.get("verified") is not True or not isinstance(value, str) or not value:
+        return None
+    path = (root / value).resolve()
+    if not path.is_relative_to(root) or path.name != "result.json" or not path.is_file():
+        return None
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return None
+    seal = verify.get("seal_id")
+    if not isinstance(manifest, dict) or not isinstance(seal, str) or not seal:
+        return None
+    for record in (manifest, inspect):
+        evidence = record.get("provenance_seal")
+        if not isinstance(evidence, dict) or evidence.get("seal_id") != seal:
+            return None
+    return path
 
 
 def evaluate(
@@ -151,13 +171,19 @@ def evaluate(
     )
     required_outputs = contract_record.get("required_outputs", ())
     output_records: dict[str, dict[str, object]] = {}
+    current_contract = contract_record.get("schema_version") == "0.3.0"
+    manifest_key = "verified_run_manifest" if current_contract else "project/result.json"
     output_contract_verified = bool(
         isinstance(required_outputs, list)
-        and set(required_outputs) == _REQUIRED_OUTPUTS
+        and all(isinstance(item, str) for item in required_outputs)
+        and set(required_outputs) == _REQUIRED_OUTPUTS | {manifest_key}
     )
     if isinstance(required_outputs, list):
         for logical_path in required_outputs:
-            path = _contract_member(bundle, logical_path)
+            if current_contract and logical_path == manifest_key:
+                path = _verified_run_manifest(root, inspect, verify)
+            else:
+                path = _contract_member(bundle, logical_path)
             present = bool(
                 path is not None and path.is_file() and path.stat().st_size > 0
             )
@@ -214,7 +240,7 @@ def evaluate(
         gaps.append("trial does not retain the exact installed wheel candidate")
     candidate_identity_verified = bool(
         contract_record.get("schema") == "agentfem.agent-trial-contract"
-        and contract_record.get("schema_version") == "0.2.0"
+        and contract_record.get("schema_version") in ("0.2.0", "0.3.0")
         and contract_record.get("agentfem_version")
         == doctor.get("packages", {}).get("agentfem")
         and contract_record.get("source_commit") == source_commit
@@ -249,17 +275,22 @@ def evaluate(
         ("runtime", runtime),
         ("capability discovery", capability_discovery),
         ("project check", project_check),
-        ("simulation result", simulation_result),
         ("verification", verification),
     ):
         if value != "passed":
             gaps.append(f"{name} did not pass")
+    if simulation_result != "passed":
+        gaps.append(
+            f"Expected a verified or validated simulation result; inspect reports "
+            f"{inspect.get('schema')!r} with trust level {inspect.get('trust_level')!r}. "
+            "File verification is checked separately."
+        )
     if scientific_explanation != "reviewed":
         gaps.append("scientific explanation has not been reviewed")
 
     return {
         "schema": "agentfem.agent-trial-acceptance",
-        "schema_version": "0.2.0",
+        "schema_version": "0.3.0" if current_contract else "0.2.0",
         "status": "passed" if not gaps else "failed",
         "agent": str(agent),
         "agentfem_version": doctor.get("packages", {}).get("agentfem"),

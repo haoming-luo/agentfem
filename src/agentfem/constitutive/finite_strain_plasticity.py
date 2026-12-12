@@ -188,6 +188,13 @@ class FiniteStrainJ2Logarithmic:
             dtype=float,
         )
 
+    def plastic_work_density(self, equivalent_plastic_strain):
+        """Yield dissipation plus stored linear isotropic hardening energy per reference volume."""
+        p = np.asarray(equivalent_plastic_strain, dtype=float)
+        if not np.isfinite(p).all() or np.any(p < 0):
+            raise ValueError("Expected finite nonnegative equivalent plastic strain.")
+        return (self.yield_stress + .5*self.hardening_modulus*p)*p
+
     def current_yield_stress(self, equivalent_plastic_strain: float) -> float:
         selected = float(equivalent_plastic_strain)
         if not isfinite(selected) or selected < 0.0:

@@ -113,38 +113,23 @@ def center_crack_lefm_mesh(
             )
         )
     )
-    nx = len(x)
-    coordinates = [(x_value, y_value) for y_value in y for x_value in x]
+    from ..interfaces import split_conforming_line_interface
 
-    def base(i, j):
-        return j * nx + i
-
-    crack_row = int(np.flatnonzero(np.isclose(y, 0.0))[0])
-    duplicates = {}
-    for i, value in enumerate(x):
-        if -a < value < a:
-            duplicates[i] = len(coordinates)
-            coordinates.append((value, 0.0))
-
-    def node(i, j, *, lower):
-        if lower and j == crack_row and i in duplicates:
-            return duplicates[i]
-        return base(i, j)
-
-    cells = []
-    for j in range(len(y) - 1):
-        lower = j < crack_row
-        for i in range(nx - 1):
-            n00 = node(i, j, lower=lower)
-            n10 = node(i + 1, j, lower=lower)
-            n01 = node(i, j + 1, lower=lower)
-            n11 = node(i + 1, j + 1, lower=lower)
-            cells.extend(((n00, n10, n11), (n00, n11, n01)))
-
-    return from_arrays(
-        comm=comm, cells=np.asarray(cells, dtype=np.int64),
-        coordinates=np.asarray(coordinates, dtype=float), cell_type="triangle",
+    # Resolve the two physical tips to grid indices once. A coordinate like
+    # 0.6999999999999998 is the +0.7 tip, not an extra node inside the crack.
+    left, right = (int(np.argmin(abs(x-tip))) for tip in (-a, a))
+    mid = int(np.argmin(abs(y)))
+    x[left], x[right], y[mid] = -a, a, 0.
+    xy = np.stack(np.meshgrid(x, y), axis=-1).reshape(-1, 2)
+    node = np.arange(len(xy)).reshape(len(y), len(x))
+    ll, lr, ul, ur = node[:-1,:-1], node[:-1,1:], node[1:,:-1], node[1:,1:]
+    cells = np.stack((ll, lr, ur, ll, ur, ul), axis=-1).reshape(-1, 3)
+    seam = node[mid, left:right+1]
+    split = split_conforming_line_interface(
+        xy, cells, np.column_stack((seam[:-1], seam[1:])),
+        positive_cells=np.arange(2 * mid * (len(x)-1)), front_nodes=seam[[0, -1]],
     )
+    return from_arrays(comm=comm, cells=split.cells, coordinates=split.coordinates, cell_type="triangle")
 
 
 def center_crack_mode_i_benchmark(

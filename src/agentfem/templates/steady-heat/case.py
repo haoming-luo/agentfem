@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from mpi4py import MPI
 
-from agentfem import constitutive, fields, mesh, models, project, studies
+from agentfem import constitutive, fields, mesh, models, project, studies, units
 
 
 def main():
@@ -22,7 +22,7 @@ def main():
         comm=MPI.COMM_WORLD,
         cell_type="quadrilateral",
     )
-    model = models.create(study=study, mesh=domain, name="heated_wall")
+    model = models.create(study=study, mesh=domain, name="heated_wall", units=units.si())
     temperature = model.field(fields.temperature(domain, value=300.0))
     model.material(
         constitutive.thermoelastic(

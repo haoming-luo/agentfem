@@ -1,6 +1,7 @@
 # Linear solid-column buckling
 
-Run `python case.py` in an installed AgentFEM/FEniCSx environment with SLEPc.
+Run `agentfem run` in this directory with SLEPc installed. Use
+`agentfem inspect` to see the recorded modes and critical load.
 The case owns geometry, material and loading only; the public Step owns
 geometric stiffness, constraint elimination and eigensolution.
 

@@ -359,6 +359,35 @@ def test_multimaterial_solved_heat_uses_regional_temperature_dependent_stress():
     assert heat_result.status == "completed"
 
 
+def test_heated_series_bar_transmits_force_across_material_interface():
+    """Fixed ends, free internal interface: compatibility sets a common stress."""
+    from agentfem import materials
+
+    domain = _domain()
+    regions = mesh.partition_cells(domain, left=mesh.layer("x", upper=.5),
+                                   right=mesh.layer("x", lower=.5))
+    solid = models.create(study=studies.static_solid(dimension=2, assumption="plane_strain"), mesh=domain)
+    u = solid.field(fields.displacement(domain))
+    for region, modulus, alpha in ((regions.left, 1e6, 1e-5), (regions.right, 3e6, 2e-5)):
+        solid.material(constitutive.temperature_dependent_thermoelastic(
+            young=materials.temperature_property([300., 500.], [modulus, 2*modulus], extrapolation="constant"),
+            poisson=0., density=1., thermal_expansion=alpha, conductivity=1.,
+            specific_heat=1., reference_temperature=300.), region=region)
+    solid.eigenstrain(eigenstrains.thermal(fields.temperature(domain, value=400.)))
+    for end in (0., 1.):
+        solid.fix(u, on=mesh.face(domain, axis="x", value=end), component=0)
+    solid.fix(u, on=lambda x: np.full(x.shape[1], True), component=1)
+    result = solid.step(target=u).solve_result()
+    # Equal lengths: sum_i (sigma/E_i(T) + alpha_i*dT) = 0.
+    stress = -100.*(1e-5 + 2e-5)/(1/1.5e6 + 1/4.5e6)
+    s = result.fields["S"].field.x.array.reshape(-1, 2, 2)
+    np.testing.assert_allclose(s[:, 0, 0], stress, rtol=1e-10)
+    x = u.space.tabulate_dof_coordinates()[:, 0]
+    strain_left = stress/1.5e6 + .001
+    expected = np.where(x <= .5, x, 1.-x)*strain_left
+    np.testing.assert_allclose(u.value.x.array.reshape(-1, 2)[:, 0], expected, atol=1e-12)
+
+
 def test_rejected_downstream_solve_retry_preserves_heat_and_accepted_evidence(tmp_path):
     """Restart heat once, reject a solved structural trial, retry without heat work."""
     from pathlib import Path
