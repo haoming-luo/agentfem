@@ -126,6 +126,34 @@ or emitting another accepted frame. Keep adaptive unloading and its ramp
 explicit. Compare checkpoints and final fields independently, including
 the no-advance endpoint and a stop between regular output stations.
 
+#### Full draw and release regression
+
+On 2026-12-12 the serial macOS FEniCSx runs of `2ec93c2d` and `31b66c17`
+started independently from the undeformed strip. Each used the matching
+source tree, unchanged steel table and one thread per math runtime. Run
+`agentfem run --name full` in each clean NUMISHEET project without a stop
+or a checkpoint. Both seated the holder, ramped to 175 N over 16 increments,
+advanced 560 × 0.125 mm to 70 mm and unloaded to path coordinate 578.
+Both result manifests passed provenance verification.
+
+| Comparison | Samples | Maximum absolute difference between versions |
+| --- | --- | --- |
+| Accepted state at every 1 mm | 70 checkpoints, including all five plastic layers, friction, tool travel, force and work | 0 |
+| Geometry, displacements, rotations and layer strains | 141 frames, 1,129 HDF5 datasets | 0 |
+| Peak forces and moments, work and final angles | Three tools and both edges | 0 |
+| Released profile | 702 material points | 0 |
+
+The maximum deviation from the prescribed holder force at saved stations
+was 2.88e-11 N or less. The signed outer flange angle was −16.585345°
+on both edges. The experimental interval of −23° to −9° applies only
+to that angle. Equality of stored results tests implementation parity.
+
+A separate wheel install built from the candidate, sharing the FEM
+dependencies, restarted from its own matching `stroke-70` checkpoint.
+The peak and 70 subsequent unloading frames, final tool quantities and
+profile were identical to the continuous candidate run. Cross-version
+restart was not used. See [numeric deltas](../../evidence/contact/numisheet93-054-parity.json).
+
 #### Interaction migration against 579efb4b
 
 In the same serial environment all 17 datasets at 0.25 mm matched exactly.
@@ -163,7 +191,7 @@ array difference was below 1.8e-11 in stored units. All 702 released
 coordinates agreed within 1.2e-11 mm. A separate restart with the new
 case's own 70 mm checkpoint skipped drawing and reproduced the 71 peak
 and unloading frames within 1.7e-12 in stored units, with identical frame
-coordinates. Continuous loading from zero to release remains outstanding.
+coordinates. The later full draw and release regression above covers the continuous path.
 
 ### Local comparison against e7441bd8 (2026-12-12)
 
