@@ -209,6 +209,17 @@ def test_runtime_architecture_audit_matches_the_ci_contract():
     assert report["violations"] == ()
 
 
+def test_package_alias_cannot_bypass_model_solver_boundary(tmp_path):
+    model = tmp_path / "models.py"
+    for statement in ("from agentfem import solvers as engine", "from . import solvers",
+                      "import agentfem.solvers as engine"):
+        model.write_text(statement, encoding="utf-8")
+        report = _architecture_contract.audit_source_architecture(tmp_path)
+        assert report["violations"] == ("models.py imports forbidden layer(s) ('solvers',)",)
+    model.write_text("from agentfem import operators", encoding="utf-8")
+    assert _architecture_contract.audit_source_architecture(tmp_path)["status"] == "passed"
+
+
 def test_numerical_layer_cannot_hide_a_benchmark_import_in_a_function(tmp_path):
     directory = tmp_path / "operators"
     directory.mkdir()
