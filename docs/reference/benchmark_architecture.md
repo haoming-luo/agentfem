@@ -73,6 +73,32 @@ A prescribed translation and a force target are mutually exclusive.
 weighting. The NUMISHEET comparison owns its two material windows and signed
 reference interval. Agreement in that interval says nothing about other fields.
 
+### Draw-bend workflow follow-up (2026-12-12)
+
+Keep the physical transitions visible in the project. The measured seating
+reaction starts the force ramp. The last contact tractions drive unloading.
+The case selects the material edges and the section points to observe.
+
+* `project.StationCheckpoints` owns station paths and restart identity.
+* `results.AcceptedFields.shell_series` closes and registers the series.
+  `results.record_contact` collects the requested tool resultants and work.
+* `results.export_deformed_paths` exports material paths. The benchmark
+  interprets the flange angle and the experimental interval separately.
+
+Compared with the original project at 0.25 mm, the maximum tool force
+difference was below 1.8e-12 N. Restarting the installed wheel at 0.125 mm
+gave identical final fields, tool wrenches and work at 0.25 mm to the
+continuous source run. The wheel shared the existing FEM dependencies.
+
+Using the same frozen-state adapter described below, the 69.875 mm to
+70 mm segment and full unloading matched the original peak wrenches and
+work exactly. Across 72 frames and 577 datasets the largest absolute
+array difference was below 1.8e-11 in stored units. All 702 released
+coordinates agreed within 1.2e-11 mm. A separate restart with the new
+case's own 70 mm checkpoint skipped drawing and reproduced the 71 peak
+and unloading frames within 1.7e-12 in stored units, with identical frame
+coordinates. Continuous loading from zero to release remains outstanding.
+
 ### Local comparison against e7441bd8 (2026-12-12)
 
 The original project matched the 4eedd3c5 candidate byte for byte. Same

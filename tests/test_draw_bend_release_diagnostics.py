@@ -307,3 +307,24 @@ def test_section_force_replay_preserves_bend_and_committed_plastic_history():
     )
     np.testing.assert_allclose(got, expected, atol=1e-9, rtol=0.0)
     assert not np.any(p) and not np.any(eq)
+
+
+@pytest.mark.parametrize("stroke", [60., 70.])
+def test_released_profile_reporting_retains_raw_evidence_and_scope(stroke):
+    from pathlib import Path
+    from agentfem import results
+    from agentfem.benchmarks.numisheet93 import report_released_profile
+
+    path = Path(__file__).resolve().parents[1] / "evidence/contact/numisheet93-reference-pitch-released.csv"
+    result = results.SimulationResult("released strip")
+    report_released_profile(result, path, length=175., width=5., stroke=stroke)
+    assert result.artifacts["released-profile"] == path
+    report = result.metadata["released_profile"]
+    if stroke == 60.:
+        assert "not_evaluated" in report and not result.quantities
+    else:
+        assert report["comparison"]["right_flange_in_experimental_envelope"]
+        for edge in ("edge_0", "edge_5"):
+            assert result.quantity(f"{edge}_flange_angle") == pytest.approx(-16.58534, abs=1.e-4)
+            assert result.quantity(f"{edge}_wall_angle") == pytest.approx(98.9412, abs=.001)
+            assert result.quantities[f"{edge}_wall_angle"].unit == "deg"

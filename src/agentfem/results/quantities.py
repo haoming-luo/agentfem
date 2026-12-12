@@ -1201,3 +1201,55 @@ def _region_measure(region):
     if measure is None:
         raise ValueError("A named cell or boundary region with a measure is required.")
     return measure
+
+
+def export_deformed_paths(displacement, path, *, paths, count, reference_axes, current_axes):
+    """Write ordered material paths to CSV, one block per polyline.
+
+    Sample the reference mesh. Current positions are X + u with no display
+    scaling. Supply enough reference axes to distinguish the selected paths.
+    Every rank supplies the same paths; only rank zero writes the file.
+    """
+    from io import StringIO
+    from pathlib import Path
+    from .._atomic_text import atomic_write_text
+    from ..provenance import collective_call
+
+    field = field_api.unwrap(displacement)
+    domain = field.function_space.mesh
+    comm = domain.comm
+    axes = "xyz"[:domain.geometry.dim]
+
+    def prepare():
+        columns = (reference_axes, current_axes)
+        if any(not isinstance(s, str) or not s or len(set(s)) != len(s)
+               or not set(s) <= set(axes) for s in columns):
+            raise ValueError(f"Choose distinct coordinate components from {axes}.")
+        if field.ufl_shape != (len(axes),):
+            raise ValueError("Expected one displacement component per geometric axis.")
+        segments = tuple(paths)
+        if not segments:
+            raise ValueError("Supply at least one material path.")
+        return segments
+
+    segments = collective_call(prepare, comm=comm, label="Deformed paths")
+    if len(set(comm.allgather((len(segments), reference_axes, current_axes)))) != 1:
+        raise ValueError("All ranks must request the same paths and axes.")
+    if field.function_space.component():
+        field = field.collapse()
+    ref, cur = ([axes.index(c) for c in s] for s in (reference_axes, current_axes))
+    rows = []
+    for vertices in segments:
+        edge = sample_path(field, vertices=vertices, count=count)
+        current = edge.coordinates + edge.values
+        rows.append(np.column_stack((edge.coordinates[:, ref], current[:, cur])))
+
+    def write():
+        if comm.rank == 0:
+            header = [f"reference_{c}" for c in reference_axes] + list(current_axes)
+            output = StringIO()
+            np.savetxt(output, np.vstack(rows), delimiter=",", header=",".join(header), comments="")
+            atomic_write_text(path, output.getvalue())
+
+    collective_call(write, comm=comm, label="Deformed path CSV")
+    return Path(path)

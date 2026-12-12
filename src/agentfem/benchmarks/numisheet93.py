@@ -88,3 +88,25 @@ def solve_draw_bend(run, *, steel_table, thickness_mm, layers, holder_force_N,
                             thickness=thickness_mm,layers=layers,unload=unload)
     return strip_result(run,advance,name='NUMISHEET 93 draw-bend',layers=layers,
                         stroke_mm=stroke_mm,until_mm=until_mm)
+
+
+def report_released_profile(result, path, *, length, width, stroke):
+    """Attach a measured CSV and report the two signed flange and wall angles.
+
+    The comparison uses only the original specimen dimensions and stroke.
+    Additional changes to the material or process require independent review.
+    It does not certify the model or change result trust.
+    """
+    result.add_artifact("released-profile", path)
+    if (length, width, stroke) != (175., 5., 70.):
+        result.metadata["released_profile"] = {"not_evaluated": "Outside reference dimensions or stroke."}
+        return
+    try:
+        measurement = measure_released_profile(path)
+    except ValueError as error:
+        result.metadata["released_profile"] = {"not_evaluated": str(error)}
+        return
+    result.metadata["released_profile"] = measurement
+    for edge, values in measurement["edges"].items():
+        result.add_quantity(f"{edge}_flange_angle", values["outer_flange_deg"], unit="deg")
+        result.add_quantity(f"{edge}_wall_angle", values["theta1_deg"], unit="deg")

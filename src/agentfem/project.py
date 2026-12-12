@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import tomllib
 from typing import Mapping
+from ._project_checkpoints import StationCheckpoints
 from ._project_execution import RunPolicy, execute_step
 
 
@@ -901,6 +902,7 @@ def _write_json(path: Path, record: Mapping[str, object]) -> None:
 
 
 __all__ = [
+    "StationCheckpoints",
     "RunPolicy",
     "execute_step",
     "CURRENT_PROJECT_SCHEMA_VERSION",

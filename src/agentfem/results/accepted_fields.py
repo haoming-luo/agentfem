@@ -3,6 +3,9 @@
 """Stream committed frames using an existing field writer and state provider."""
 
 
+from contextlib import contextmanager
+
+
 class AcceptedFields:
     """Callback for providers implementing write_accepted_fields and accepted_time.
 
@@ -16,6 +19,24 @@ class AcceptedFields:
         self.section_fields = section_fields
         self.processing = {}
         self.times = []
+
+    @classmethod
+    @contextmanager
+    def shell_series(cls, result, path, *, length_unit, section_fields=None):
+        """Attach one closed shell series, including per-layer recovery metadata.
+
+        The caller writes the starting state explicitly. Only equivalent
+        plastic strain is assigned a dimensionless unit automatically.
+        """
+        from .output import UnifiedXDMFTimeSeries
+
+        with UnifiedXDMFTimeSeries(path, primary_name="U", primary_semantic_name="Displacement") as writer:
+            frames = cls(writer.write_fields, section_fields=section_fields)
+            yield frames
+        units = {"U": length_unit, "UMAG": length_unit, "UR_CELL": "rad"}
+        units.update({name: "1" for name, info in frames.processing.items()
+                      if info.get("variable") == "equivalent_plastic_strain"})
+        writer.attach_to(result, units=units, processing=frames.processing)
 
     def __call__(self, state, fraction=None):
         metadata = state.write_accepted_fields(self.write_fields, section_fields=self.section_fields)

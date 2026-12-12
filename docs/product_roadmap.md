@@ -10,7 +10,7 @@ This work follows the ordered program below. Keep release packaging and
 
 | Track | First change | Next acceptance |
 | --- | --- | --- |
-| Modeling and numerical parity | NUMISHEET and end bending share mesh, selectors, shell kinematics and accepted output. Two columns and two Norton projects reuse public field and mesh factories. | Further separate execution controls from editable physics. Exercise full loading from zero with the release candidate, peak-only restart, rejected increments and independent measurement. |
+| Modeling and numerical parity | NUMISHEET and end bending share mesh, selectors, shell kinematics and accepted output. Peak-only draw-bend restart reproduced the unloading history. Two columns and two Norton projects reuse public field and mesh factories. | Further separate execution controls from editable physics. Exercise full loading from zero with the release candidate, rejected increments and independent measurement. |
 | API and benchmark review | Check all editable cases for direct backend imports. Retain independent formulations in their reference modules. | Review LE10, fracture, delamination, contact and thermal histories by owner. Inventory public names, duplicate implementations and temporary tools. Quote each caller, replacement, compatibility test and rollback before removal. |
 | Joint release review | Require a reviewer outside the implementing track. | Reconcile 0.5.3 final changes, run installed workflows, MPI and release checks, compare changed inputs and agree the supported surface before tagging. |
 
