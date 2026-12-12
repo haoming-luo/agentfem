@@ -563,3 +563,25 @@ class NonlinearStaticPlan:
             name=stage.name, duration=duration, incrementation=incrementation,
             solver_options=options, amplitude=self.amplitude if amplitude is None else amplitude,
         )
+
+    def advance_uniform(self, stage: EngineeringStep, path, *, until=None, accepted=None):
+        """Advance from target.accepted_time on a UniformPath indexed in ticks.
+
+        Only for fixed, unit-clock increments and absolute tool schedules.
+        The step amplitude must be constant since it is local to each segment.
+        An explicit stop must advance. At the terminal station bind the original
+        stage for accepted reactions only, without solving or emitting a frame.
+        """
+        from . import amplitudes, steps
+
+        if not isinstance(path, amplitudes.UniformPath):
+            raise TypeError("Expected an increment-indexed UniformPath.")
+        if self.amplitude.kind != "constant":
+            raise ValueError("Uniform continuation requires a constant step amplitude.")
+        count = path.remaining(self.target.accepted_time, until=until)
+        if not count:
+            total = path.index(path.extent)
+            return self.step(stage, steps.fixed(total), duration=total)
+        segment = self.step(stage, steps.fixed(count), duration=count)
+        segment.solve(accepted=accepted)
+        return segment

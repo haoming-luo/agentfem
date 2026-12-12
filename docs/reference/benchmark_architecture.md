@@ -107,6 +107,25 @@ and `agentfem capabilities --api procedures.NonlinearStaticPlan --json`.
 Test both a force-controlled and a prescribed-motion patch with independent
 displacement and force targets. Resume the new path using the legacy call.
 
+#### Named tables and continuation
+
+Use `materials.read_table(path, "plastic_strain", "yield_stress_MPa")` to
+select finite numeric columns in the requested order. Keep units visible.
+The reader does not sort, interpolate or convert. The material owns admissible
+ranges and extrapolation. Keep a material factory when another case uses
+it independently. The strip bending test reuses `steel(table)` without
+any forming tools.
+
+For an increment-indexed path, `NonlinearStaticPlan.advance_uniform` derives
+the remaining fixed ticks from the accepted clock. Use a constant step
+amplitude and absolute tool schedules. A segment-local ramp would otherwise
+restart at the wrong load. An explicit stop must advance and skips unloading
+in the draw-bend project, even at 70 mm. With no stop, a restart at the
+endpoint binds the original configuration for reactions without advancing
+or emitting another accepted frame. Keep adaptive unloading and its ramp
+explicit. Compare checkpoints and final fields independently, including
+the no-advance endpoint and a stop between regular output stations.
+
 #### Interaction migration against 579efb4b
 
 In the same serial environment all 17 datasets at 0.25 mm matched exactly.

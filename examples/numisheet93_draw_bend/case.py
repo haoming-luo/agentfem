@@ -1,16 +1,15 @@
 """NUMISHEET ’93 · Steel strip forming and springback. N, mm, MPa. X along strip, Z up."""
 from dataclasses import replace
 
-import numpy as np
 from mpi4py import MPI
 
-from agentfem import amplitudes, boundary_models as bm, constitutive, constraints, interactions, mesh
+from agentfem import amplitudes, boundary_models as bm, constitutive, constraints, interactions, materials, mesh
 from agentfem import models, operators, procedures, project, results, solvers, steps, studies
 from agentfem.benchmarks.numisheet93 import report_released_profile
 
 
 def steel(table):
-    strain, stress = np.loadtxt(table, delimiter=",", skiprows=1).T
+    strain, stress = materials.read_table(table, "plastic_strain", "yield_stress_MPa")
     return constitutive.Hill48Plasticity(
         young=206000., poisson=0.30, plastic_strain=strain, yield_stress=stress,
         ratios=(1., 1.0402, 1.24897, 1.07895, 1., 1.))
@@ -82,17 +81,14 @@ def simulate(run, directory, *, until_mm=None, resume=None):
     # 3. Draw under constant holder force. A peak restart only binds the tool reactions.
     forming = model.stage("Draw over the die")
     forming.activate_boundary(contact.tool(holder, force_control=compression))
-    remaining = travel.remaining(shell.accepted_time, until=until_mm)
-    count = max(1, remaining)
-    drawing = equilibrium.step(forming, steps.fixed(count), duration=count)
     tools = (die.name, punch.name, holder.name)
     result = results.SimulationResult("Steel strip forming and springback")
     section = {"equivalent_plastic_strain": range(1, layers + 1)}
     with results.AcceptedFields.shell_series(result, run.artifact("results.xdmf"),
                                              length_unit="mm", section_fields=section) as frames:
         frames(shell)
-        if remaining:
-            drawing.solve(accepted=frames.on_path(travel, every=1., until=stop, checkpoint=states.save))
+        record = frames.on_path(travel, every=1., until=stop, checkpoint=states.save)
+        drawing = equilibrium.advance_uniform(forming, travel, until=until_mm, accepted=record)
         results.record_contact(result, drawing, tools, work_unit="N mm", key="forming_tool_resultants")
 
         # 4. Remove tools, ramp their last tractions to zero and suppress rigid translation.

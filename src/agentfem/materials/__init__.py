@@ -3,7 +3,7 @@
 
 """Material-library helpers for AgentFEM."""
 
-from .assets import MaterialAssetError, load, load_python
+from .assets import MaterialAssetError, load, load_python, read_table
 
 from .definitions import (
     MaterialBehavior,
@@ -94,6 +94,7 @@ __all__ = [
     "learned",
     "load",
     "load_python",
+    "read_table",
     "load_material",
     "load_definition",
     "material_record",
