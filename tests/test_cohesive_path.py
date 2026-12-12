@@ -71,3 +71,31 @@ def test_programming_errors_are_not_misclassified_as_cutbacks():
     path = MonotonicCohesivePath(Broken(), state, state, observe=lambda _: {})
     with pytest.raises(RuntimeError, match="invalid assembly"):
         path.try_accept(1)
+
+
+def test_damage_observer_distinguishes_precrack_and_partial_failure():
+    import numpy as np
+    from agentfem import fracture
+
+    damage = np.array([[1., 1.], [.25, .5], [1.e-10, 0.], [1.-1.e-8, .8]])
+    before = damage.copy()
+    lengths = fracture.damage_lengths(damage, facet_length=.5, onset=1.e-10, failure=1.-1.e-8)
+    assert lengths["damaged_length"] == 1.5
+    assert lengths["failed_length"] == 1.
+    assert lengths["process_length"] == .5
+    mix = np.array([[0., 0.], [0., 1.], [0., 0.], [1., 1.]])
+    mask = [True, False, False, False]
+    fraction = fracture.damage_weighted_mode_ii(damage, mix, precrack=mask)
+    assert fraction == pytest.approx((.5+1.-1.e-8+.8)/damage[1:].sum(), abs=1.e-14)
+    assert fracture.damage_weighted_mode_ii(damage, mix, precrack=[True]*4) == 0.
+    with pytest.raises(ValueError):
+        fracture.damage_weighted_mode_ii(damage, mix[:, :1], precrack=mask)
+    np.testing.assert_array_equal(damage, before)
+
+
+@pytest.mark.parametrize("damage", [[[float("nan")]], [[1., 0.], [0.]], [[]], [1.]])
+def test_damage_measurement_rejects_invalid_point_layout(damage):
+    from agentfem import fracture
+
+    with pytest.raises(ValueError):
+        fracture.damage_lengths(damage, facet_length=1., onset=0., failure=1.)

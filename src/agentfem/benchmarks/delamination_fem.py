@@ -884,19 +884,10 @@ def dcb_cohesive_propagation_curve(
     initial_failed_length = represented_crack
 
     def observe_damage(response):
-        damage = np.max(np.asarray(response.damage, dtype=float), axis=1)
-        damaged_mask = damage > 1.0e-10
-        failed_mask = damage >= 1.0 - 1.0e-8
-        process_mask = damaged_mask & ~failed_mask
-        damaged_length = float(np.count_nonzero(damaged_mask) * dx)
-        failed_length = float(np.count_nonzero(failed_mask) * dx)
-        process_length = float(np.count_nonzero(process_mask) * dx)
-        return {
-            "damage": damage,
-            "damaged_length": damaged_length,
-            "failed_length": failed_length,
-            "process_length": process_length,
-        }
+        observed = fracture.damage_lengths(
+            response.damage, facet_length=dx, onset=1.e-10, failure=1.-1.e-8,
+        )
+        return observed
 
     path = fracture.MonotonicCohesivePath(
         equilibrium, residual, cohesive, observe=observe_damage,

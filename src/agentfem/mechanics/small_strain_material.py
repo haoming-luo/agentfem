@@ -18,6 +18,7 @@ from petsc4py import PETSc
 
 from .. import amplitudes, checkpointing, procedures
 from .. import steps as step_controls
+from .._problem_fields import compiled_reaction_field
 from ..assembly import _assemble_newton_rhs
 from ..constitutive import elasticity
 from ..constitutive.material_driver import SmallStrainMaterialQuadratureResponse
@@ -839,13 +840,7 @@ class SmallStrainMaterialStep:
             raise RuntimeError(f"{self.name}: {message}.")
 
     def reaction_field(self, *, name="RF"):
-        residual = fem_petsc.assemble_vector(self.residual_form)
-        residual.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-        reaction = fem.Function(self.solution.function_space, name=name)
-        reaction.x.array[: len(residual.array_r)] = residual.array_r
-        reaction.x.scatter_forward()
-        residual.destroy()
-        return reaction
+        return compiled_reaction_field(self.residual_form, self.solution, name=name)
 
     def solve_result(
         self,

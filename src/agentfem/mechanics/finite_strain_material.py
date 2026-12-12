@@ -24,6 +24,7 @@ import dolfinx.fem.petsc as fem_petsc
 from petsc4py import PETSc
 
 from .. import amplitudes, checkpointing, procedures, steps
+from .._problem_fields import compiled_reaction_field
 from ..assembly import _assemble_newton_rhs
 from ..constitutive.material_driver import MaterialQuadratureResponse
 from ..constitutive.user_material import (
@@ -1051,17 +1052,7 @@ class FiniteStrainMaterialStep:
             raise RuntimeError("Reaction output requires an accepted increment.")
         self._check_input_identity()
         self._check_accepted_solution()
-        residual = fem_petsc.assemble_vector(self.residual_form)
-        try:
-            residual.ghostUpdate(
-                addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE
-            )
-            reaction = fem.Function(self.solution.function_space, name=name)
-            reaction.x.array[: residual.getLocalSize()] = residual.array_r
-            reaction.x.scatter_forward()
-            return reaction
-        finally:
-            residual.destroy()
+        return compiled_reaction_field(self.residual_form, self.solution, name=name)
 
     def _field_metadata(self, name):
         if name in self._prescribed_inputs:

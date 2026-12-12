@@ -24,6 +24,7 @@ from .. import amplitudes
 from .. import checkpointing
 from .. import procedures
 from .. import steps as step_controls
+from .._problem_fields import compiled_reaction_field
 from ..assembly import _assemble_newton_rhs
 from ..constitutive import elasticity
 from ..constitutive.creep import IsotropicCreepMaterial
@@ -1389,17 +1390,7 @@ class ImplicitCreepStep:
         return float(self.state.domain.comm.allreduce(generalized))
 
     def reaction_field(self, *, name: str = "RF"):
-        residual = fem_petsc.assemble_vector(self.residual_form)
-        residual.ghostUpdate(
-            addv=PETSc.InsertMode.ADD,
-            mode=PETSc.ScatterMode.REVERSE,
-        )
-        reaction = fem.Function(self.solution.function_space, name=name)
-        values = residual.array_r
-        reaction.x.array[: len(values)] = values
-        reaction.x.scatter_forward()
-        residual.destroy()
-        return reaction
+        return compiled_reaction_field(self.residual_form, self.solution, name=name)
 
     def save_checkpoint(self, path, *, portable: bool | None = None) -> Path:
         validate_temperature_time_unit(self.temperature, self.time_unit)
