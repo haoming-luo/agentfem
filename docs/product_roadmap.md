@@ -52,7 +52,7 @@ do not substitute for a blind first-use trial or native WSL2 acceptance.
 **[0.5.2 is published](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.2):** contact trial recovery and fixed-plane solid
 J2 MPI (M1/M2), together with the installation guide and release checks.
 See the [fixed-plane workflow and reproducible check](guide/incremental_numerical_controls.md#fixed-plane-j2-contact-on-mpi).
-Beam, shell and forming work stays separate for 0.5.3.
+See [0.5.3](release_053.md) for the beam, shell and forming scope. Real Windows/WSL2 first-use acceptance remains a follow-up.
 
 AgentFEM keeps one public workflow:
 
