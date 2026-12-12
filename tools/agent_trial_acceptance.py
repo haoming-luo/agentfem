@@ -275,11 +275,16 @@ def evaluate(
         ("runtime", runtime),
         ("capability discovery", capability_discovery),
         ("project check", project_check),
-        ("simulation result", simulation_result),
         ("verification", verification),
     ):
         if value != "passed":
             gaps.append(f"{name} did not pass")
+    if simulation_result != "passed":
+        gaps.append(
+            f"Expected a verified or validated simulation result; inspect reports "
+            f"{inspect.get('schema')!r} with trust level {inspect.get('trust_level')!r}. "
+            "File verification is checked separately."
+        )
     if scientific_explanation != "reviewed":
         gaps.append("scientific explanation has not been reviewed")
 

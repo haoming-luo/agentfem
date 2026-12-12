@@ -37,7 +37,10 @@ def test_prepare_agent_trial_binds_task_to_exact_candidate(tmp_path):
     assert len(persisted["wheel_sha256"]) == 64
     assert (output / wheel.name).read_bytes() == b"immutable candidate"
     assert (output / "project").is_dir()
-    assert "plane-strain" in (output / "TASK.md").read_text()
+    task = (output / "TASK.md").read_text()
+    assert "plane-strain" in task
+    assert "independent" in task and "justified tolerance before solving" in task
+    assert "verified or validated" in task
     assert "complete fresh-task transcript" in (output / "REVIEW.md").read_text()
     assert persisted["task_sha256"] == prepare_agent_trial._sha256(
         output / "TASK.md"
