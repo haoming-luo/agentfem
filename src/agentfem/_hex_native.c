@@ -109,12 +109,12 @@ static PyObject *scatter(PyObject *self, PyObject *args) {
         if(id<0 || id>=count){valid=0;break;}
         for(int i=0;i<3;++i) {
             double a=forces[3*p+i],b=additional ? additional[3*p+i]:0.;
-            if(!isfinite(a)||!isfinite(b)){valid=0;break;}
             /* Match bincount's node-wise input order and addition of contributions. */
             out[3*id+i]+=additional ? a+b:a;
         }
-        if(!valid)break;
     }
+    /* Under strict IEEE addition a nonfinite contribution cannot become finite.
+       Check once per assembled component, including any overflow in the sum. */
     for(Py_ssize_t p=0;valid && p<3*count;++p)if(!isfinite(out[p]))valid=0;
     Py_END_ALLOW_THREADS
     if(!valid){Py_DECREF(result);PyErr_SetString(PyExc_ValueError,"Invalid index or nonfinite scatter force");goto error;}
@@ -165,6 +165,15 @@ static PyObject *symmetric_stress(PyObject *self, PyObject *object) {
     PyBuffer_Release(&b);return PyBool_FromLong(valid);
 }
 
+/* Same adjacent-pair tree as the reference, including padding at length 3. */
+static inline double sum_eight(const double *v) {
+    return ((v[0]+v[1])+(v[2]+v[3]))+((v[4]+v[5])+(v[6]+v[7]));
+}
+
+static inline double sum_hex_components(const double *v) {
+    return (sum_eight(v)+sum_eight(v+8))+(sum_eight(v+16)+0.);
+}
+
 static PyObject *cell_work(PyObject *self, PyObject *args) {
     PyObject *force,*nodes,*increment;Py_ssize_t width;Py_buffer f={0},n={0},u={0};
     if(!PyArg_ParseTuple(args,"OOOn",&force,&nodes,&increment,&width))return NULL;
@@ -190,22 +199,19 @@ static PyObject *cell_work(PyObject *self, PyObject *args) {
         double sums[1024],absolute[1024];Py_ssize_t count=cells-begin;if(count>width)count=width;
         for(Py_ssize_t i=0;i<count && valid;++i) {
             double products[24],magnitudes[24];
-            for(int a=0;a<8 && valid;++a) {
+            for(int a=0;a<8;++a) {
                 Py_ssize_t point=8*(begin+i)+a;
                 int64_t node=n.itemsize==4 ? ((const int32_t *)n.buf)[point]:((const int64_t *)n.buf)[point];
                 if(node<0 || node>=nn){valid=0;break;}
                 for(int j=0;j<3;++j) {
                     double value=forces[3*point+j]*motion[3*node+j];
-                    if(!isfinite(value)){valid=0;break;}
                     products[3*a+j]=value;magnitudes[3*a+j]=fabs(value);
                 }
             }
             if(!valid)break;
-            for(int count2=24;count2>1;count2=(count2+1)/2)for(int a=0;a<(count2+1)/2;++a) {
-                products[a]=products[2*a]+(2*a+1<count2 ? products[2*a+1]:0.);
-                magnitudes[a]=magnitudes[2*a]+(2*a+1<count2 ? magnitudes[2*a+1]:0.);
-            }
-            sums[i]=products[0];absolute[i]=magnitudes[0];
+            /* Nonfinite products propagate to the checked absolute block sum. */
+            sums[i]=sum_hex_components(products);
+            absolute[i]=sum_hex_components(magnitudes);
         }
         if(!valid)break;
         for(Py_ssize_t count2=count;count2>1;count2=(count2+1)/2)for(Py_ssize_t a=0;a<(count2+1)/2;++a) {

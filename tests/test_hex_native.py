@@ -71,12 +71,41 @@ def test_cell_work_retains_force_motion_conjugacy(monkeypatch,chunk):
     np.testing.assert_allclose(result[1],reference[1],rtol=8*np.finfo(float).eps)
 
 
+@pytest.mark.parametrize("width", [1, 7, 64, 1024])
+def test_cell_work_preserves_pairwise_order_bitwise(width):
+    rng = np.random.default_rng(218)
+    nodes = rng.integers(0, 255, size=(1031, 8), dtype=np.int64)
+    force = rng.normal(size=(1031, 8, 3))
+    motion = rng.normal(size=(255, 3))
+    values = (force * motion[nodes]).reshape(len(nodes), 24)
+
+    def pairs(rows):
+        while rows.shape[1] > 1:
+            if rows.shape[1] % 2:
+                rows = np.pad(rows, ((0, 0), (0, 1)))
+            rows = rows[:, ::2] + rows[:, 1::2]
+        return rows[:, 0]
+
+    for actual, terms in zip(native.cell_work(force, nodes, motion, width),
+                             (values, np.abs(values))):
+        cell = pairs(terms)
+        block = [pairs(cell[None, j:j+width])[0] for j in range(0, len(cell), width)]
+        assert actual == np.asarray(block).tobytes()
+
+
 def test_cell_work_refuses_invalid_indices_and_products():
     force=np.ones((1,8,3));nodes=np.zeros((1,8),dtype=np.int32);motion=np.ones((1,3))
     bad=nodes.copy();bad[0,0]=1
     with pytest.raises(ValueError):native.cell_work(force,bad,motion,32)
     badforce=force.copy();badforce[0,0,0]=np.nan
     with pytest.raises(ValueError):native.cell_work(badforce,nodes,motion,32)
+    for scale in (np.inf, np.nan, 1e308):
+        # Overflow in the absolute sum is invalid even if signed terms cancel.
+        force[0, -1, :2] = [scale, -scale]
+        with pytest.raises(ValueError):
+            native.cell_work(force, nodes, motion, 32)
+        with pytest.raises(ValueError):
+            native.scatter(force, nodes, force, 1)
 
 
 def test_determinants_keep_reference_arithmetic_and_lu(monkeypatch):

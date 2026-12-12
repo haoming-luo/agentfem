@@ -95,6 +95,36 @@ def test_trust_and_thread_safety(tmp_path):
         runtime(path, workers=1)
 
 
+def test_history_screen_reuses_only_the_checked_payload(tmp_path, monkeypatch):
+    path = manifest(tmp_path)
+    with path.open('a') as f:
+        f.write('\nstate_bounds = [{index=1, minimum=0.0, maximum=1.0, tolerance=0.0}]\n')
+    with runtime(path) as rt:
+        original = rt._state_screen
+        calls = []
+        def screen(*args):
+            calls.append(args[0])
+            original(*args)
+        monkeypatch.setattr(rt, '_state_screen', screen)
+        state = request(rt).state_old
+        rt._check_state(state, remember=True)
+        rt._check_state(state.view())
+        assert len(calls) == 1
+        rt._check_state(state[1:])
+        rt._check_state(state[::-1])
+        assert len(calls) == 3
+        mutable = state.copy()
+        view = mutable.view()
+        view.flags.writeable = False
+        rt._check_state(view, remember=True)
+        mutable[0, 1] = 2.
+        with pytest.raises(ValueError, match='outside declared domain'):
+            rt._check_state(view)
+        # Neither a failed trial nor a replacement changes the old values.
+        rt._check_state(state)
+        assert len(calls) == 6
+
+
 def test_bound_and_missing_work_reject_unpublished_response(tmp_path):
     path = manifest(tmp_path)
     with path.open("a") as f:

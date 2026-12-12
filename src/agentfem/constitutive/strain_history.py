@@ -204,6 +204,7 @@ class StrainHistoryRuntime:
                 raise ValueError(f"AFM-HISTORY-PARAMETERS: {bound['name']} outside declared domain")
         self._density = _real(density, "density", positive=True)
         self._spec = spec
+        self._screened_payload = None
         self._ns = spec["state_count"]
         source_schema = MaterialStateSchema("vumat_history", (
             (MaterialStateVariable("history", shape=(self._ns,)),) if self._ns else ()))
@@ -236,22 +237,38 @@ class StrainHistoryRuntime:
         from ..elements import native_explicit_hex_kernel
         self.kernel = native_explicit_hex_kernel(self.material, function,
             properties=self._properties, density=self._density, identity=self._identity,
-            fallback=self.update, validate=lambda response: self._check_state(response.state_new),
+            fallback=self.update, validate=self._validate_native_state,
             workers=workers, cell_workers=cell_workers, tile_size=tile_size,
             fuse_viscosity=fuse_viscosity)
 
     def summary(self):
         return json.loads(json.dumps(self._identity))
 
-    def _check_state(self, state):
+    def _validate_native_state(self, response):
+        self._check_state(response.state_new, remember=True)
+
+    def _check_state(self, state, *, remember=False):
         if not isinstance(state, np.ndarray) or state.dtype != np.float64 or np.ndim(state) != 2 or np.shape(state)[1:] != (self._ns + 6,) or len(state) > np.iinfo(np.int32).max:
             raise ValueError("AFM-HISTORY-STATE: invalid state width")
         if self._spec.get("state_bounds"):
+            # The next request normally wraps the exact checked output in
+            # fresh NumPy metadata. Reuse only the same full immutable payload,
+            # never a pointer, writable backing store, subset or strided view.
+            owner = state
+            while type(owner) is np.ndarray:
+                owner = owner.base
+            if (type(owner) is not bytes or not state.flags.c_contiguous
+                    or len(owner) != state.nbytes):
+                owner = None
+            if owner is not None and owner is self._screened_payload:
+                return
             status = np.empty(len(state), dtype=np.int32)
             self._state_screen(len(state), np.ascontiguousarray(state, dtype=np.float64), status)
             if np.any(status != 1):
                 point = int(np.flatnonzero(status != 1)[0])
                 raise ValueError(f"AFM-HISTORY-STATE: history outside declared domain at batch point {point}")
+            if remember:
+                self._screened_payload = owner
 
     def increment_limit(self, request):
         if not isinstance(request, MaterialPointArrayBatchInput) or request.state_schema != self.state_schema:
@@ -309,6 +326,7 @@ class StrainHistoryRuntime:
 
     def close(self):
         self.kernel.close()
+        self._screened_payload = None
 
     def __enter__(self):
         return self
