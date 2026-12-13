@@ -192,6 +192,61 @@ def test_closed_outside_missing_projection_with_loose_bound_is_force_free(monkey
     assert answer.potential_energy == 0
 
 
+def test_current_range_witness_skips_only_broad_phase_and_survives_rejected_motion(monkeypatch):
+    from test_closed_q1_surface import solid
+    from agentfem._q1_surface_search import Q1SurfaceSearch, SurfaceOutsideSearchRadius
+
+    vertices, faces = solid()
+    points = np.array([[.2, .2, .01], [.4, .2, .01], [.4, .4, .01], [.2, .4, .01]])
+
+    def new_operator():
+        return DeformableQ1Penalty(
+            BilinearReferenceTrace(points, np.array([[0, 1, 2, 3]]), tolerance=1e-10),
+            BilinearReferenceTrace(vertices, faces, tolerance=1e-10),
+            candidate_nodes=np.ones(4, dtype=bool), penalty=100., search_radius=.1,
+            geometry_policy="reviewed_closed_solid")
+
+    op = new_operator()
+    old_bounds = Q1SurfaceSearch.distance_lower_bounds
+    calls = []
+
+    def counted(self, query, **kwargs):
+        if "refinement_distance" not in kwargs:
+            calls.append(len(query))
+        return old_bounds(self, query, **kwargs)
+
+    monkeypatch.setattr(Q1SurfaceSearch, "distance_lower_bounds", counted)
+    us, up = np.zeros_like(points), np.zeros_like(vertices)
+    old = op.evaluate(us, up)
+    us[0, 0] += .15  # only this point leaves the witness cube
+    us[:, 2] += .01  # all normal forces must change
+    warm = op.evaluate(us, up)
+    assert calls == [4, 1]
+    assert warm.potential_energy > old.potential_energy
+    cold = new_operator().evaluate(us, up)
+    for key in ("primary_residual", "secondary_residual", "primary_nodes",
+                "primary_weights", "separation_lower_bounds"):
+        np.testing.assert_array_equal(getattr(warm, key), getattr(cold, key))
+
+    # Move the primary away, then past the trial points: neither lost
+    # projections nor deep interior points may reuse a stale old gap.
+    away = op.evaluate(us, up + [0., 0., -2.])
+    assert away.potential_energy == 0
+    with pytest.raises(SurfaceOutsideSearchRadius):
+        op.evaluate(us, up + [0., 0., -.35])
+    retry = op.evaluate(us, up)
+    np.testing.assert_array_equal(retry.primary_residual, cold.primary_residual)
+    assert retry.potential_energy == cold.potential_energy
+
+    # Partial projection sets may grow on either side of the cached indices.
+    partial = us.copy()
+    partial[[0, 3], 2] -= 2.
+    op.evaluate(partial, up)
+    restored = op.evaluate(us, up)
+    assert calls[-1] == 2
+    np.testing.assert_array_equal(restored.secondary_residual, cold.secondary_residual)
+
+
 def test_closed_interior_outside_radius_still_rejected():
     from test_closed_q1_surface import solid
     from agentfem._q1_surface_search import SurfaceOutsideSearchRadius

@@ -145,6 +145,23 @@ class DeformableContactResponse:
         )
 
 
+def _uncertain_queries(selected, query, vertices, hint, radius, pad):
+    """Skip only broad-phase exclusions proven impossible on the current mesh."""
+    limit = .5 * radius - max(pad, np.finfo(float).tiny)
+    if hint is None or not len(selected) or limit <= 0:
+        return selected
+    # Both index sets are sorted subsets of the same candidate list. Keep
+    # storage proportional to the projections, not the entire boundary.
+    previous, nodes, weights = hint
+    slots = np.minimum(np.searchsorted(previous, selected), len(previous) - 1)
+    # Even after rollback, the old parametric point on a *current* patch
+    # is a surface point. The half-radius cube lies inside the search ball.
+    with np.errstate(over="ignore", invalid="ignore"):
+        witness = np.einsum("ij,ijk->ik", weights[slots], vertices[nodes[slots]])
+        near = np.all(np.abs(query[selected] - witness) < limit, axis=1)
+    return selected[~near | (previous[slots] != selected)]
+
+
 class DeformableQ1Penalty:
     """Separate current contact search from a fixed original cohesive bond.
 
@@ -186,6 +203,7 @@ class DeformableQ1Penalty:
             raise ValueError("Unknown deformable contact geometry policy.")
         self.geometry_policy = geometry_policy
         self.execution = execution
+        self._range_witness = None
         if geometry_policy == "reviewed_closed_solid":
             from ._closed_q1_surface import ClosedQ1Surface
 
@@ -280,10 +298,13 @@ class DeformableQ1Penalty:
             if path_lower_bounds is not None:
                 lower[certified] = np.maximum(lower[certified], bound[certified])
             selected = np.flatnonzero((lower <= self.search_radius) & ~certified)
-            if len(selected):
-                geometric = search.search.distance_lower_bounds(query[selected])
+            uncertain = _uncertain_queries(
+                selected, query, xp, self._range_witness, self.search_radius, pad
+            )
+            if len(uncertain):
+                geometric = search.search.distance_lower_bounds(query[uncertain])
                 for local in np.flatnonzero(geometric > self.search_radius):
-                    index = selected[local]
+                    index = uncertain[local]
                     if not search._inside(query[index]):
                         lower[index] = geometric[local]
                 selected = np.flatnonzero((lower <= self.search_radius) & ~certified)
@@ -391,6 +412,12 @@ class DeformableQ1Penalty:
         )
         if lower is not None:
             lower[selected] = found["separation_lower_bounds"]
+            # Reconstruct bounded bilinear coordinates, never reuse an old gap.
+            w = found["weights"]
+            u = np.clip(w[:, 1] + w[:, 2], 0., 1.)
+            v = np.clip(w[:, 2] + w[:, 3], 0., 1.)
+            weights = np.column_stack(((1-u)*(1-v), u*(1-v), u*v, (1-u)*v))
+            self._range_witness = selected, nodes, weights
         return DeformableContactResponse(
             secondary_force,
             primary_force,
