@@ -5,7 +5,7 @@
  */
 #include "_screened_jacobians.h"
 
-enum { GRADIENT_WITH_J = 3 };
+enum { GRADIENT_WITH_J = 3, GRADIENT_WITH_MARGIN = 4 };
 
 typedef struct {
     int operation, n, invalid;
@@ -16,7 +16,21 @@ typedef struct {
     int *status;
     double *jacobian;
     char *screen;
+    const double *anchor, *slack;
+    double *margin;
 } auxiliary_job;
+
+/* Each Q1 derivative is a convex combination of edge differences. If every
+ * nodal component moved by at most d, every Jacobian entry changed by at most
+ * 2d, so the Frobenius perturbation is <= 6d. Spend strictly less than 6/8
+ * of a positive, guarded singular-value margin. Compare against one immutable
+ * anchor, never chain rounded margins. A miss always runs the full screen. */
+static inline int within_margin(const double *u,const double *anchor,double slack) {
+    if(!(slack>64.*DBL_MIN) || !isfinite(slack))return 0;
+    unsigned int outside=0;
+    for(int i=0;i<24;i++)outside |= !(fabs(u[i]-anchor[i])<.125*slack);
+    return !outside;
+}
 
 static int check_distorted_cell(const double *x, const double *u, const double *f,
                                 double radius, const int32_t *edges) {
@@ -28,18 +42,25 @@ static void *execute_auxiliary(void *raw) {
     auxiliary_job *j = raw;
     if (j->connectivity) {
         for (int k = 0; k < j->n; k++) {
-            double local[24];
-            if (!gather_hex(j->connectivity+8*k,j->nodes,j->in[1],local,NULL,NULL)) {
+            double local[24],previous[24];
+            if (!gather_hex(j->connectivity+8*k,j->nodes,j->in[1],local,j->anchor,previous)) {
                 j->invalid=1;break;
             }
             const double *x=j->in[0]+24*k;
-            hex_gradient(1,x,local,j->in[2]+24*k,j->in[3]+k,
-                         (const int *)j->indices,j->out[0]+9*k,j->status+k);
+            double *f=j->out[0]+9*k;
+            hex_mean_gradient(local,j->in[2]+24*k,f);
             if(j->jacobian)
-                screened_jacobians(j->out[0]+9*k,1,j->jacobian+k,j->screen+k);
-            if(!j->status[k])
-                j->status[k]=check_distorted_cell(x,local,j->out[0]+9*k,
-                                                  j->in[3][k],j->indices);
+                screened_jacobians(f,1,j->jacobian+k,j->screen+k);
+            if(j->anchor && within_margin(local,previous,j->slack[k])) {
+                j->status[k]=2;
+                continue;
+            }
+            const int *edges=(const int *)j->indices;
+            double r=j->in[3][k], *margin=j->margin?j->margin+k:NULL;
+            if(margin)*margin=0.;
+            j->status[k]=hex_reference_ball(x,local,r,edges,margin) ||
+                         hex_affine_margin(x,local,f,r,edges,margin) ||
+                         (r>0. && isfinite(r) && hex_edge_certificate(x,local));
         }
     } else if (j->operation == 0) {
         hex_gradient(j->n, j->in[0], j->in[1], j->in[2], j->in[3],
@@ -86,10 +107,13 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
     Py_buffer buffers[10] = {{0}};
     PyObject *executor=Py_None;NativePool *pool=NULL;int acquired=0;
     if (!PyArg_ParseTuple(args, "iOi|O", &operation, &inputs, &workers,&executor)) return NULL;
-    int with_j = operation == GRADIENT_WITH_J;
+    int certify = operation == GRADIENT_WITH_MARGIN;
+    int with_j = operation == GRADIENT_WITH_J || certify;
+    int reuse = certify && PyTuple_Check(inputs) && PyTuple_GET_SIZE(inputs)==8;
     if (with_j) operation = 0;
-    int nodal = operation == 0 && PyTuple_Check(inputs) && PyTuple_GET_SIZE(inputs)==6;
-    int count = operation == 0 ? 5+nodal : operation == 1 ? 10 : operation == 2 ? 2 : 0;
+    int nodal = operation == 0 && PyTuple_Check(inputs) && (PyTuple_GET_SIZE(inputs)==6 || reuse);
+    int count = operation == 0 ? 5+nodal+2*reuse : operation == 1 ? 10 : operation == 2 ? 2 : 0;
+    if(certify && !nodal)count=0;
     if (!count || workers < 1 || workers > 16 || !PyTuple_Check(inputs)
         || PyTuple_GET_SIZE(inputs) != count) {
         PyErr_SetString(PyExc_ValueError, "Invalid native auxiliary configuration"); return NULL;
@@ -103,7 +127,7 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
         acquired=1;
     }
     for (int i = 0; i < count; i++) {
-        int integer = (operation == 0 && i >= 4) || (operation == 2 && i == 1);
+        int integer = (operation == 0 && (i == 4 || i == 5)) || (operation == 2 && i == 1);
         if (PyObject_GetBuffer(PyTuple_GET_ITEM(inputs, i), &buffers[i],
                               PyBUF_C_CONTIGUOUS | PyBUF_FORMAT)) goto cleanup;
         if (!buffers[i].format || strcmp(buffers[i].format, integer ? "i" : "d")
@@ -123,6 +147,9 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
     if (nodal && (buffers[1].ndim!=2 || buffers[1].shape[1]!=3 ||
                   buffers[5].ndim!=2 || buffers[5].shape[1]!=8 || buffers[5].len!=n*32)) {
         PyErr_SetString(PyExc_ValueError,"Invalid nodal kinematics layout");goto cleanup;
+    }
+    if (reuse && (buffers[6].len!=buffers[1].len || buffers[7].len!=8*n)) {
+        PyErr_SetString(PyExc_ValueError,"Incompatible Hex8 anchor lengths");goto cleanup;
     }
     if (operation != 2) {
         for (int i = 0; i < (operation == 0 ? 4 : count); i++) {
@@ -155,6 +182,10 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
         outputs[2] = PyBytes_FromStringAndSize(NULL,n*8);
         outputs[3] = PyBytes_FromStringAndSize(NULL,n);
         if (!outputs[2] || !outputs[3]) goto cleanup;
+        if (certify && !reuse) {
+            outputs[4]=PyBytes_FromStringAndSize(NULL,n*8);
+            if(!outputs[4])goto cleanup;
+        }
     }
     /* Small batches execute in the calling thread. No nested BLAS/OpenMP use. */
     if (n < 8192) workers = 1;
@@ -165,6 +196,12 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
         if (with_j) {
             j->jacobian=(double *)PyBytes_AS_STRING(outputs[2])+start;
             j->screen=PyBytes_AS_STRING(outputs[3])+start;
+            if(reuse) {
+                j->anchor=buffers[6].buf;
+                j->slack=(const double *)buffers[7].buf+start;
+            } else if(certify) {
+                j->margin=(double *)PyBytes_AS_STRING(outputs[4])+start;
+            }
         }
         if (operation == 2) {
             j->in[0] = buffers[0].buf; j->nodes = buffers[0].shape[0];
@@ -193,6 +230,7 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
         PyErr_SetString(PyExc_ValueError, "Gather connectivity is outside nodal storage"); goto cleanup;
     }
     if (with_j) output_count += 2;
+    if (certify && !reuse) output_count++;
     result = PyTuple_New(output_count);
     if (result) for (int i = 0; i < output_count; i++) PyTuple_SET_ITEM(result, i, Py_NewRef(outputs[i]));
 cleanup:

@@ -396,6 +396,7 @@ PyMODINIT_FUNC PyInit__body_pipeline(void) {
     if(PyType_Ready(&NativePoolType)<0)return NULL;
     PyObject *m=PyModule_Create(&module);
     if(m && (PyModule_AddType(m,&NativePoolType)<0 ||
+             PyModule_AddIntConstant(m,"_GRADIENT_WITH_MARGIN",GRADIENT_WITH_MARGIN)<0 ||
              PyModule_AddIntConstant(m,"_GRADIENT_WITH_J",GRADIENT_WITH_J)<0)) {
         Py_DECREF(m);return NULL;
     }

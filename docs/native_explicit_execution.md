@@ -428,6 +428,33 @@ not remove validation, callback isolation, or copies of mutable solver fields.
 Both field-backed and owned-array material modes retain the same numerical
 results in the targeted regression tests; full-run throughput is a separate gate.
 
+### Reuse in large explicit Hex8 steps
+
+The nodal, damped native path can keep one immutable displacement and a
+per-cell margin from an earlier geometric check. For Q1, each Jacobian
+column is a convex combination of parallel edge differences. If no nodal
+component changed by more than d, each entry changed by at most 2d and
+the Frobenius change is at most 6d. The fast check requires d strictly
+below one eighth of the remaining guarded singular-value bound. It
+compares to one fixed anchor, never a chain of approximate updates.
+Cells without a positive margin or beyond that bound take the ordinary
+checks. The mean gradient and determinant are recomputed on **every**
+step. This cache is not material history or checkpoint data.
+
+For large batches (at least 8192 cells), a stable node-to-cell table lets
+workers assemble different nodes without concurrent writes. The additions
+at each node retain the original cell order. The table and geometric
+anchor together cost about 28 bytes per node and 40 per cell (int32
+indices, binary64 displacements and margins). The contact search reuses
+tree topology only: it refits boxes using current vertices, not previous
+distances or normals. Older extensions can still use the separate paths.
+
+Compare accepted histories, current fields and contact records before
+timing. Measure wall time without profiling and alternate baseline and
+candidate runs from the same checkpoint. The body and contact timers
+overlap; use their difference and join wait to locate the critical path,
+not their sum to predict wall time.
+
 The design follows the separation of operator action from global matrix
 storage described in [MFEM's assembly levels](https://mfem.org/howto/assembly_levels/)
 and keeps broad-phase spatial search distinct from narrow-phase geometry,

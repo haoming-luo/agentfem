@@ -37,8 +37,19 @@ def field_transaction(**named_fields):
     inside an unfinished backend collective still require backend handling.
     """
 
-    if not named_fields:
+    with _field_savepoints(named_fields):
         yield
+
+
+@contextmanager
+def _field_savepoints(named_fields):
+    """Lend only this transaction's own entry values to internal assembly.
+
+    A borrowed rollback buffer can predate this trial. It stays private to
+    rollback; never use it as the current configuration of a child operation.
+    """
+    if not named_fields:
+        yield {}
         return
     functions = {name: fields.unwrap(value) for name, value in named_fields.items()}
     first = next(iter(functions.values()))
@@ -49,6 +60,7 @@ def field_transaction(**named_fields):
         raise ValueError("AFM-TRANSFER-001: field transaction names differ across ranks.")
     failure = None
     snapshots = {}
+    local = {}
     try:
         for name in names:
             function = functions[name]
@@ -56,7 +68,7 @@ def field_transaction(**named_fields):
                 raise ValueError("Field transactions require one shared mesh.")
             borrowed = _borrowed_field_snapshot(function)
             if borrowed is None:
-                snapshots[name] = _array(function, copy=True)
+                local[name] = snapshots[name] = _array(function, copy=True)
             else:
                 _array(function)
                 snapshots[name] = borrowed
@@ -68,7 +80,7 @@ def field_transaction(**named_fields):
         raise ValueError(f"AFM-TRANSFER-001: invalid transaction fields: {errors}") from failure
     failure = None
     try:
-        yield
+        yield local
         for name in names:
             _array(functions[name])
     except BaseException as exc:

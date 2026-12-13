@@ -10,6 +10,42 @@ from agentfem.elements.body_auxiliary import auxiliary_callbacks, gather_callbac
 from agentfem.elements._hex_validity import _coordinate_edges
 
 
+@pytest.mark.parametrize("workers", [1, 4])
+def test_node_gather_preserves_order_and_rejects_bad_force_or_incidence(workers):
+    body = pytest.importorskip("agentfem._body_pipeline")
+    scatter = pytest.importorskip("agentfem._hex_native").scatter
+    from agentfem.elements._hex_dolfinx_layout import _node_incidence
+
+    pool = body.create_pool(workers)
+    try:
+        if not hasattr(pool, "_node_gather"):
+            pytest.skip("Installed binary predates parallel node sums")
+        rng = np.random.default_rng(1701)
+        nodes = rng.integers(0, 2027, (8201, 8), dtype=np.int32)
+        count = 2030  # includes isolated nodes
+        forces = rng.normal(size=(*nodes.shape, 3))
+        offsets, entries = _node_incidence(nodes, count)
+        for extra in (None, rng.normal(size=forces.shape)):
+            actual = pool._node_gather(forces, extra, offsets, entries)
+            assert actual == scatter(forces, nodes, extra, count)
+        bad = np.frombuffer(entries, dtype=np.int32).copy()
+        bad[-1] = nodes.size
+        with pytest.raises(ValueError):
+            pool._node_gather(forces, None, offsets, bad.tobytes())
+        # The final three nodes are empty. Removing one complete row still
+        # describes a valid smaller output; a partial index must be rejected.
+        assert pool._node_gather(forces, None, offsets[:-4], entries) == scatter(forces, nodes, None, count-1)
+        with pytest.raises(ValueError):
+            pool._node_gather(forces, None, offsets[:-1], entries)
+        forces[-1, -1, 0] = np.nan
+        with pytest.raises(ValueError, match="nonfinite"):
+            pool._node_gather(forces, None, offsets, entries)
+        forces[-1, -1, 0] = 1.
+        assert pool._node_gather(forces, None, offsets, entries) == scatter(forces, nodes, None, count)
+    finally:
+        pool.close()
+
+
 def inputs(n):
     rng = np.random.default_rng(703)
     geometry = SimpleNamespace(coordinates=rng.normal(size=(n,8,3)),
@@ -209,6 +245,102 @@ def test_edge_certificate_checks_the_whole_hex_not_only_its_mean(scale):
     for i in (2, 3):
         with pytest.raises(ValueError, match="inverted or near-singular"):
             require_positive_hex_jacobian((x+u)[i:i+1])
+
+
+def test_motion_margin_rejects_fold_then_retries_and_changes_mesh(monkeypatch):
+    import basix
+    from dataclasses import replace
+    from agentfem.elements._finite_uniform_hex import FiniteUniformHexBatch
+    from agentfem.elements.explicit_execution import ExplicitHexGeometry, prepare_kernel_kinematics
+    native = pytest.importorskip("agentfem._body_pipeline")
+    if not hasattr(native, "_GRADIENT_WITH_MARGIN"):
+        pytest.skip("Installed binary predates motion certificates")
+    dispatch = native.auxiliary
+    hits = []
+
+    def measure(op, arrays, *args):
+        raw = dispatch(op, arrays, *args)
+        if op == native._GRADIENT_WITH_MARGIN:
+            hits.append(np.count_nonzero(np.frombuffer(raw[1], dtype=np.int32) == 2))
+            if len(arrays) == 8:
+                for index in (6, 7):
+                    short = list(arrays)
+                    short[index] = short[index][:-1]
+                    with pytest.raises(ValueError, match="anchor lengths"):
+                        dispatch(op, tuple(short), *args)
+        return raw
+
+    monkeypatch.setattr(native, "auxiliary", measure)
+    n = 8192
+    x = np.tile(basix.cell.geometry(basix.CellType.hexahedron), (n, 1, 1))
+    cells = FiniteUniformHexBatch(x, density=1., hourglass_modulus=1., hourglass_scale=.1)
+    geom = ExplicitHexGeometry(cells.average_gradient, cells.hourglass_modes, cells.volume,
+        cells.hourglass_coefficient, cells.coordinates, cells._reference_perturbation_radius,
+        cells.lumped_mass, np.arange(n*8, dtype=np.int32).reshape(n, 8))
+    kin, _ = auxiliary_callbacks(workers=3)
+    kernel = SimpleNamespace(nodal_damping=True, prepare_kinematics=kin)
+    owner = SimpleNamespace()
+
+    def evaluate(layout, displacement):
+        return prepare_kernel_kinematics(kernel, layout, displacement.reshape(-1, 3),
+                                         _owner=owner, _with_jacobian=True)
+
+    u = np.zeros_like(x)
+    u[::2] = x[::2] @ (np.array([[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]])-np.eye(3))
+    evaluate(geom, u)
+    anchor = owner._hex_anchor
+    assert np.all(np.frombuffer(anchor[2]) > 0)
+    moved = u + np.random.default_rng(135).uniform(-.0001, .0001, u.shape)
+    (expected, _), jac = kin._with_jacobian(geom, moved.reshape(-1, 3))
+    actual, j = evaluate(geom, moved)
+    assert owner._hex_anchor is anchor
+    assert actual.tobytes() == expected.tobytes() and j.tobytes() == jac.tobytes()
+    bad = moved.copy()
+    bad[-1, 7, 2] -= 1.25  # positive mean J, negative corner
+    with pytest.raises(ValueError, match="inverted or near-singular"):
+        evaluate(geom, bad)
+    assert evaluate(geom, moved)[0].tobytes() == actual.tobytes()
+    changed = replace(geom)
+    evaluate(changed, moved)
+    assert owner._hex_anchor[0] is changed
+    evaluate(changed, moved+3.)  # all points outside the anchor
+    assert owner._hex_anchor is None
+    assert hits == [0, n, n-1, n, 0, 0]
+    partial = np.frombuffer(b"padding!" + moved.tobytes(), offset=8).reshape(moved.shape)
+    assert evaluate(geom, partial)[0].tobytes() == actual.tobytes()
+    assert owner._hex_anchor is None and len(hits) == 6
+
+
+@pytest.mark.parametrize("scale", [1.e-6, 1., 1.e5])
+def test_motion_near_reuse_bound_matches_bernstein(scale):
+    import basix
+    from agentfem.elements._hex_validity import (
+        reference_perturbation_radius, require_positive_hex_jacobian,
+    )
+    native = pytest.importorskip("agentfem._body_pipeline")
+    if not hasattr(native, "_GRADIENT_WITH_MARGIN"):
+        pytest.skip("Installed binary predates motion certificates")
+    n = 127
+    rng = np.random.default_rng(727)
+    cube = basix.cell.geometry(basix.CellType.hexahedron)
+    x = np.tile(cube * scale, (n, 1, 1))
+    old = rng.uniform(-.002, .002, x.shape) * scale
+    old[::2] += x[::2] @ np.array([[-1., -1., 0.], [1., -1., 0.], [0., 0., 0.]])
+    data = ((x/scale-.5)/(2.*scale), reference_perturbation_radius(x),
+            np.ascontiguousarray(_coordinate_edges(), dtype=np.int32),
+            np.arange(n*8, dtype=np.int32).reshape(n, 8))
+
+    def evaluate(u, *anchor):
+        return native.auxiliary(native._GRADIENT_WITH_MARGIN,
+                                (x, u.reshape(-1, 3), *data, *anchor), 1, None)
+
+    margin = np.frombuffer(evaluate(old)[4])
+    assert np.all(margin > 0.)
+    moved = old + rng.choice([-1., 1.], x.shape) * (.999 * margin[:, None, None] / 8.)
+    fast = evaluate(moved, old.ravel(), margin)
+    assert np.all(np.frombuffer(fast[1], dtype=np.int32) == 2)
+    assert fast[0] == evaluate(moved)[0]
+    assert np.all(require_positive_hex_jacobian(x + moved) > 0.)
 
 
 def test_distorted_hex_certificates_match_independent_bernstein_bounds():

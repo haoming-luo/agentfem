@@ -346,7 +346,7 @@ class ResponseHexExplicitResidual:
                 work,
                 hg,
                 self.time,
-                _freeze(self.internal.displacement.x.array),
+                _freeze(trial.nodal_displacement),
                 _freeze(vector.array),
                 interface_energy,
                 viscosity_work,

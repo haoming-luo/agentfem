@@ -3,8 +3,8 @@
  * The existing conservative affine-remainder screen, shared by standalone
  * admission and the fused gradient path. False retains SVD/Bernstein checks.
  */
-static int hex_affine_admitted(const double *x, const double *u, const double *f,
-                               double radius, const int *edges) {
+static int hex_affine_margin(const double *x, const double *u, const double *f,
+                             double radius, const int *edges, double *margin) {
     double d[9],g[9],rem[24],orient=0.,rho=0.,gnorm=0.,xs=0.,us=0.;
     int valid=isfinite(radius) && radius>0.;
     for (int i=0;i<9;++i) {d[i]=f[i]-(i%4==0 ? 1.:0.);valid &= isfinite(f[i]);}
@@ -81,7 +81,15 @@ static int hex_affine_admitted(const double *x, const double *u, const double *f
     }
     double guard=512.*DBL_EPSILON*(xs*(1.+sqrt(upper))+us);
     double total=sqrt(bound)+guard;
-    return valid && isfinite(total) && total<radius*sqrt(lower);
+    double budget=radius*sqrt(lower);
+    int ok=valid && isfinite(total) && total<budget;
+    if(margin && ok && isfinite(budget))*margin=budget-total;
+    return ok;
+}
+
+static int hex_affine_admitted(const double *x, const double *u, const double *f,
+                               double radius, const int *edges) {
+    return hex_affine_margin(x,u,f,radius,edges,NULL);
 }
 
 /* Basix Hex8: each Jacobian column is a convex combination of its

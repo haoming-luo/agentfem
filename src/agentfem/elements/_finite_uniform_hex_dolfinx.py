@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 from ._finite_uniform_hex import FiniteUniformHexBatch
 from ._finite_uniform_hex_material import material_trial
-from ._hex_dolfinx_layout import prepare_layout
+from ._hex_dolfinx_layout import _node_incidence, prepare_layout
 from ..provenance import collective_call
 
 try:
@@ -89,6 +89,13 @@ class FiniteUniformHexResidual:
             self.cells.lumped_mass, self.cell_nodes)
         self._execution_cell_nodes = (None if execution_kernel is None else
             self._execution_geometry.cell_nodes)
+        self._incidence = None
+        pool = getattr(execution_kernel, "_work_executor", None)
+        if (hasattr(pool, "_node_gather") and 8192 <= len(self.cell_nodes)
+                and self.cell_nodes.size <= np.iinfo(np.int32).max):
+            self.cell_nodes = self._execution_cell_nodes.view()
+            self._incidence = (self.cell_nodes, _node_incidence(
+                self.cell_nodes, self.displacement.x.array.size // 3))
 
     def _prepare_cells(self, density, hourglass_modulus, hourglass_scale, chunk_size):
         if self.response.domain is not self.displacement.function_space.mesh:
@@ -135,8 +142,15 @@ class FiniteUniformHexResidual:
                                   and additional_cell_values.flags.aligned)))
                     if native:
                         try:
-                            raw = _native_scatter(cell_values, self.cell_nodes,
-                                                  additional_cell_values, len(values))
+                            plan = getattr(self, "_incidence", None)
+                            if (plan is not None and self.cell_nodes is plan[0]
+                                    and self.cell_nodes.dtype == np.int32
+                                    and self.cell_nodes.shape == cell_values.shape[:2]):
+                                raw = self.execution_kernel._work_executor._node_gather(
+                                    cell_values, additional_cell_values, *plan[1])
+                            else:
+                                raw = _native_scatter(cell_values, self.cell_nodes,
+                                                      additional_cell_values, len(values))
                         except ValueError:
                             if not np.isfinite(cell_values).all():
                                 raise ValueError('Finite Hex8 scatter requires finite cell vectors.') from None
@@ -269,7 +283,8 @@ class FiniteUniformHexResidual:
             ExplicitQuadratureResponse,
         )
         from ._finite_uniform_hex_material import FiniteHexMaterialTrial
-        from ..state import field_transaction
+        from ..state import _field_savepoints
+        from .._resident_field_records import _freeze
         from contextlib import nullcontext
 
         ledger = getattr(self, 'performance', None)
@@ -284,17 +299,21 @@ class FiniteUniformHexResidual:
         self._tangent_available = False
         vector = None
         try:
-            with field_transaction(_kinematics=self.displacement, **self.response.trial_fields()):
+            fields = dict(_kinematics=self.displacement, **self.response.trial_fields())
+            with _field_savepoints(fields) as saved:
                 fused = (bulk_viscosity is not None and self.execution_kernel is not None
                          and self.execution_kernel.evaluate_damped is not None)
                 with measure('body_cell_gather'):
+                    # On the native path the checked savepoint is already
+                    # backed by immutable bytes. Share data, not view metadata.
+                    initial = saved.get('_kinematics')
+                    nodal = _freeze(self.displacement.x.array if initial is None else initial)
                     if fused and self.execution_kernel.nodal_damping:
-                        from ..constitutive.material_array_batch import _array
-                        live = self.displacement.x.array
-                        nodal = _array(live, live.shape, 'nodal_displacement')
+                        if nodal.dtype != np.float64 or initial is None:
+                            from ..constitutive.material_array_batch import _array
+                            nodal = _array(nodal, nodal.shape, 'nodal_displacement')
                         displacement = nodal.reshape(-1, 3)
                     else:
-                        nodal = self.displacement.x.array.copy()
                         displacement = self._gather_cell_vectors(nodal.reshape(-1, 3))
                 from ._bulk_viscosity_policy import BulkViscosityPolicy
                 need_volume = isinstance(bulk_viscosity, BulkViscosityPolicy)
@@ -370,7 +389,7 @@ class FiniteUniformHexResidual:
                         additional_cell_values=None if viscosity is None else viscosity.internal_force,
                     )
                 gradient.setflags(write=False)
-                yield vector, FiniteHexMaterialTrial(gradient, element, response, viscosity)
+                yield vector, FiniteHexMaterialTrial(gradient, element, response, viscosity, _freeze(nodal))
                 if not np.array_equal(self.displacement.x.array, nodal):
                     raise RuntimeError("Hex8 configuration changed before trial scope acceptance.")
         except BaseException:

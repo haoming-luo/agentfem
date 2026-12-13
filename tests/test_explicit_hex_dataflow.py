@@ -29,6 +29,10 @@ def test_prepared_piola_is_assembled_without_field_readback(monkeypatch):
     monkeypatch.setattr(QuadratureField, "owned_values", property(checked))
     options.pop("deformation_gradient_new")
     with residual.explicit_trial_evaluation(material, **options) as (vector, trial):
+        np.testing.assert_array_equal(trial.nodal_displacement, u.x.array)
+        assert not np.shares_memory(trial.nodal_displacement, u.x.array)
+        with pytest.raises(ValueError):
+            trial.nodal_displacement.setflags(write=True)
         expected = np.linalg.det(trial.deformation_gradient)[:, None, None] * (
             trial.material_response.cauchy_stress
             @ np.linalg.inv(trial.deformation_gradient).swapaxes(1, 2)
@@ -49,6 +53,27 @@ def test_gather_is_detached_and_uses_cell_order():
     values[:] = 0
     np.testing.assert_array_equal(actual, expected)
     assert not np.shares_memory(actual, values)
+
+
+def test_borrowed_rollback_is_not_the_current_displacement():
+    from agentfem._field_rollback_scope import _accepted_field_scope
+
+    material, state, options = fixture()
+    response = ExplicitQuadratureResponse.create(state.domain, material.state_schema)
+    u = fem.Function(fem.functionspace(state.domain, ("Lagrange", 1, (3,))))
+    residual = FiniteUniformHexResidual(
+        u, response, density=1, hourglass_modulus=1, hourglass_scale=0.1
+    )
+    options.pop("deformation_gradient_new")
+    accepted = u.x.array.copy()
+    with pytest.raises(RuntimeError, match="configuration changed"):
+        with _accepted_field_scope({"u": u}, {"u": accepted}):
+            u.interpolate(lambda x: 0.01 * x)
+            with residual.explicit_trial_evaluation(material, **options) as (_, trial):
+                assert not np.array_equal(trial.nodal_displacement, accepted)
+                np.testing.assert_array_equal(trial.nodal_displacement, u.x.array)
+                u.x.array[:] = 0
+    np.testing.assert_array_equal(u.x.array, accepted)
 
 
 def test_gather_failure_preserves_trial_fields(monkeypatch):

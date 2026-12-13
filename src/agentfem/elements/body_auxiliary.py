@@ -25,26 +25,52 @@ def auxiliary_callbacks(*, workers=1, executor=None):
             raise ValueError('Native auxiliary array shape contract violated')
         return np.require(a, dtype=float, requirements=('C','A'))
 
-    def kinematics(geometry, displacement, *, operation=0):
+    def kinematics(geometry, displacement, *, operation=0, owner=None):
         n = len(geometry.volume)
         nodal = displacement.ndim == 2
         shape = (len(displacement),3) if nodal else (n,8,3)
+        prior = ()
+        if owner is not None:
+            from ..constitutive.material_array_batch import _immutable_payload
+            payload = _immutable_payload(displacement)
+            anchor = getattr(owner, "_hex_anchor", None)
+            if payload is None or any(_immutable_payload(field) is None for field in (
+                    geometry.coordinates, geometry.average_gradient,
+                    geometry.reference_perturbation_radius)):
+                # A valid view may cover only part of an immutable allocation.
+                # Do not retain its larger parent or compare it at offset zero.
+                owner._hex_anchor = None
+                owner, operation = None, _body_pipeline._GRADIENT_WITH_J
+            elif anchor is not None and anchor[0] is geometry and len(anchor[1]) == len(payload):
+                prior = (np.frombuffer(anchor[1]), np.frombuffer(anchor[2]))
         raw = _body_pipeline.auxiliary(operation, (
             checked(geometry.coordinates,(n,8,3)), checked(displacement,shape),
             checked(geometry.average_gradient,(n,8,3)),
             checked(geometry.reference_perturbation_radius,(n,)), edges,
-            *((geometry.cell_nodes,) if nodal else ())), workers, executor)
+            *((geometry.cell_nodes,) if nodal else ()), *prior), workers, executor)
         f = np.frombuffer(raw[0], dtype=float).reshape(n,3,3)
-        admitted = np.frombuffer(raw[1], dtype=np.int32).astype(bool)
+        status = np.frombuffer(raw[1], dtype=np.int32)
+        admitted = status.astype(bool)
         if operation:
             from .._small_matrix import _resolve_determinants
-            return (f, admitted), _resolve_determinants(f, *raw[2:], copy=False)
+            jacobian = _resolve_determinants(f, *raw[2:4], copy=False)
+            if owner is not None:
+                # Margin belongs to the measured geometry, not accepted state.
+                # A retry can reuse it only after testing its actual motion.
+                if not prior:
+                    owner._hex_anchor = (geometry, payload, raw[4])
+                elif 2 * np.count_nonzero(status == 2) < n:
+                    owner._hex_anchor = None  # rebuild when most cells missed
+            return (f, admitted), jacobian
         return f, admitted
 
     if hasattr(_body_pipeline, "_GRADIENT_WITH_J"):
         from functools import partial
         kinematics._with_jacobian = partial(
             kinematics, operation=_body_pipeline._GRADIENT_WITH_J)
+        if hasattr(_body_pipeline, "_GRADIENT_WITH_MARGIN"):
+            kinematics._with_margin = partial(
+                kinematics, operation=_body_pipeline._GRADIENT_WITH_MARGIN)
 
     def viscosity(geometry, f, velocity, coefficients, reference):
         n = len(geometry.volume)

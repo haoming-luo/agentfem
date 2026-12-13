@@ -310,7 +310,11 @@ retain affine/Bernstein checks; every mean F still needs positive determinant.
     u = _array(displacement, (len(displacement), 3) if nodal else geometry.coordinates.shape,
                'nodal_displacement' if nodal else 'cell_displacement')
     joined = getattr(kernel.prepare_kinematics, "_with_jacobian", None)
-    if _with_jacobian and joined is not None:
+    certified = getattr(kernel.prepare_kinematics, "_with_margin", None)
+    if (_with_jacobian and certified is not None and nodal and _owner is not None
+            and type(geometry) is ExplicitHexGeometry and n >= 8192):
+        result, jacobian = certified(geometry, u, owner=_owner)
+    elif _with_jacobian and joined is not None:
         result, jacobian = joined(geometry, u)
     else:
         result, jacobian = kernel.prepare_kinematics(geometry, u), None
