@@ -305,7 +305,7 @@ class FiniteUniformHexResidual:
                             from ..constitutive.material_array_batch import _array
                             displacement = _array(displacement, displacement.shape, 'cell_displacement')
                         gradient = prepare_kernel_kinematics(self.execution_kernel,
-                                                             self._execution_geometry, displacement)
+                                                             self._execution_geometry, displacement, _owner=self)
                     else:
                         gradient = self.cells.deformation_gradient(displacement)
                 viscosity = None

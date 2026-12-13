@@ -13,7 +13,7 @@ from typing import Callable, Mapping
 import numpy as np
 
 from ..constitutive._explicit_material import ExplicitMaterialBatchOutput
-from ..constitutive.material_array_batch import _array
+from ..constitutive.material_array_batch import _AdmittedGradient, _array
 
 
 @dataclass(frozen=True)
@@ -287,7 +287,7 @@ def prepare_kernel_damped_response(kernel, geometry, owner, material, displaceme
     return prepared, element, damping[0]
 
 
-def prepare_kernel_kinematics(kernel, geometry, displacement):
+def prepare_kernel_kinematics(kernel, geometry, displacement, *, _owner=None):
     """Optional fused gradient/reference-ball screen with unchanged fallbacks.
 
 The trusted callback returns F and a boolean mask certifying the core's
@@ -296,7 +296,6 @@ condition. A positive mean determinant alone cannot certify a cell. Uncertified 
 retain affine/Bernstein checks; every mean F still needs positive determinant.
 """
     from ._hex_validity import admits_affine_perturbation, require_positive_hex_jacobian
-    from .._orientation import positive_finite_determinants
     nodal = kernel.nodal_damping and np.ndim(displacement) == 2
     if nodal and (geometry.cell_nodes is None or len(displacement) <= geometry._maximum_cell_node):
         raise ValueError("Incomplete nodal displacement")
@@ -323,8 +322,9 @@ retain affine/Bernstein checks; every mean F still needs positive determinant.
     if np.any(~admitted):
         local = u[geometry.cell_nodes[~admitted]] if nodal else u[~admitted]
         require_positive_hex_jacobian(geometry.coordinates[~admitted]+local)
-    if not positive_finite_determinants(f).all():
-        raise ValueError("Mean deformation gradient must have positive determinant.")
+    proof = _AdmittedGradient(f)
+    if _owner is not None:
+        _owner._gradient_proof = proof
     return f
 
 
@@ -335,6 +335,15 @@ def prepare_kernel_response(kernel, geometry, owner, material, displacement, gra
     from ..constitutive._explicit_material_driver import ExplicitQuadratureTrial
     from ._finite_uniform_hex import FiniteUniformHexResponse
 
+    # Cache a proof, never a decision to accept a trial. A rejected step,
+    # retry or checkpoint restore can cost another check, not stale history.
+    current = getattr(owner, "_gradient_proof", None)
+    previous = getattr(owner, "_last_gradient_proof", None)
+    if type(current) is _AdmittedGradient and current.matches(gradient):
+        gradient = current
+        owner._last_gradient_proof = current
+    if type(previous) is _AdmittedGradient and previous.matches(deformation_gradient_old):
+        deformation_gradient_old = previous
     request = MaterialPointArrayBatchInput(deformation_gradient_old, gradient,
         owner.response.committed_history(), material.state_schema, time, time_increment)
     if _evaluate is not None and kernel.nodal_damping and np.ndim(displacement) == 2:

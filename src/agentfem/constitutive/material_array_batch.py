@@ -43,6 +43,28 @@ def _immutable_payload(value):
     return None
 
 
+@dataclass(frozen=True, slots=True, eq=False, repr=False)
+class _AdmittedGradient:
+    """Proof of orientation for one whole immutable batch, not an ndarray view."""
+
+    payload: bytes | None
+
+    def __init__(self, value):
+        if not positive_finite_determinants(value).all():
+            raise ValueError("Mean deformation gradient must have positive determinant.")
+        object.__setattr__(self, "payload", _immutable_payload(value))
+
+    def matches(self, value):
+        return (self.payload is not None and type(value) is np.ndarray
+                and value.ndim == 3 and value.shape[1:] == (3, 3)
+                and _immutable_payload(value) is self.payload)
+
+    def view(self):
+        if self.payload is None:
+            raise ValueError("Cannot reuse gradient admission for partial or mutable storage.")
+        return np.frombuffer(self.payload, dtype=float).reshape(-1, 3, 3)
+
+
 def _array(value, shape, label):
     """Immutable payload with independent metadata across validation boundaries."""
     if np.iscomplexobj(value):
@@ -98,16 +120,23 @@ class MaterialPointArrayBatchInput:
     def __post_init__(self):
         if not isinstance(self.state_schema, MaterialStateSchema):
             raise TypeError("state_schema must be a MaterialStateSchema.")
-        values = np.asarray(self.deformation_gradient_new)
+        current = self.deformation_gradient_new
+        values = current.view() if type(current) is _AdmittedGradient else np.asarray(current)
         if values.ndim != 3 or len(values) == 0:
             raise ValueError(
                 "An array batch requires at least one deformation gradient."
             )
         count = len(values)
         for name in ("deformation_gradient_old", "deformation_gradient_new"):
-            value = _array(getattr(self, name), (count, 3, 3), name)
-            if not positive_finite_determinants(value).all():
-                raise ValueError(f"{name} must have positive determinants.")
+            raw = getattr(self, name)
+            if type(raw) is _AdmittedGradient:
+                value = raw.view()
+                if len(value) != count:
+                    raise ValueError(f"{name} must have shape ({count}, 3, 3).")
+            else:
+                value = _array(raw, (count, 3, 3), name)
+                if not positive_finite_determinants(value).all():
+                    raise ValueError(f"{name} must have positive determinants.")
             object.__setattr__(self, name, value)
         object.__setattr__(
             self,
