@@ -65,6 +65,23 @@ def test_fused_generic_history_matches_reference(tmp_path, ns, workers, tile_siz
         assert rt.summary()["spec"]["state_count"] == ns
 
 
+def test_parallel_admission_preserves_first_failure_and_retry(tmp_path):
+    path = manifest(tmp_path)
+    with path.open("a") as f:
+        f.write('\nstate_bounds = [{index=1, minimum=0.0, maximum=1.0, tolerance=0.0}]\n')
+    with runtime(path, workers=3) as rt:
+        r = request(rt, n=8201)
+        state = r.state_old.copy()
+        state[[2741, 8200], 1] = 2.
+        with pytest.raises(ValueError, match="point 2741"):
+            rt.increment_limit(replace(r, state_old=state))
+        new = r.deformation_gradient_new.copy()
+        new[-1, 0, 0] = 1.1
+        with pytest.raises(c.ExplicitMaterialCutbackRequest, match="point 8200"):
+            rt.increment_limit(replace(r, deformation_gradient_new=new))
+        np.testing.assert_array_equal(rt.increment_limit(r).maximum_time_increment, .1)
+
+
 def test_limits_channels_and_failure_do_not_change_state(tmp_path):
     with runtime(manifest(tmp_path)) as rt:
         r = request(rt)

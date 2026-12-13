@@ -85,6 +85,31 @@ def test_projection_pruning_preserves_ambiguous_rows_and_candidate_budget():
         np.testing.assert_array_equal(result['facet_indices'], [1, 2])
 
 
+@pytest.mark.parametrize("shift", [0., 1.e5])
+def test_skew_support_keeps_true_winner_and_restores_missing_projection(shift):
+    pytest.importorskip("agentfem._q1_native")
+    from agentfem._q1_surface_search import Q1SurfaceSearch, SurfaceOutsideSearchRadius
+    from test_q1_surface_search import square
+
+    # Within the warped AABB but separated from its convex hull by an
+    # oblique support plane. The other surface has a true interior hit.
+    skew = np.array([[0., 0., 0.], [1., 0., 0.], [.30, 1., .03], [0., .2, 0.]])
+    x = np.array([skew, square() + [0., 0., .018]]) + shift
+    q = np.array([[.88, .70, .015]]) + shift
+    with boundary_models.q1_contact_runtime(backend="native") as runtime:
+        surface = Q1SurfaceSearch(x, execution=runtime.execution)
+        result = surface.project(q, maximum_distance=.01)
+        assert result["candidate_counts"][0] == 2
+        assert result["facet_indices"][0] == 1
+        assert runtime.statistics["strictly_ordered_points"] == 1
+        for key, value in Q1SurfaceSearch(x).project(q, maximum_distance=.01).items():
+            np.testing.assert_allclose(result[key], value, atol=1e-10, rtol=1e-12)
+        # If every candidate is excluded, missing projections must still
+        # report the original row, not a fabricated zero-contact solution.
+        with pytest.raises(SurfaceOutsideSearchRadius):
+            surface.project(q, maximum_distance=.001)
+
+
 def test_native_swept_does_not_certify_crossing():
     pytest.importorskip('agentfem._q1_native')
     x, cells = solid()

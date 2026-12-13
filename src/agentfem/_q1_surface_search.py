@@ -47,6 +47,11 @@ def _interior_dominates_shared_edge(vertices, node_ids, point, interior, edge,
         return False
     fi, ri = interior
     fe, re = edge
+    s, t = ri[0]
+    eps = np.finfo(float).eps
+    margin = min(s, t, 1 - s, 1 - t)
+    if not allow_exact and margin <= 256 * eps:
+        return False
     shared = set(node_ids[fi]) & set(node_ids[fe])
     if len(shared) not in (1, 2):
         return False
@@ -72,13 +77,19 @@ def _interior_dominates_shared_edge(vertices, node_ids, point, interior, edge,
         return allow_exact and witness_beats_boundary_minimum(
             vertices[fi], point, ri[0], vertices[fe])
 
-    eps = np.finfo(float).eps
+    # A witness on the very same edge belongs to both Q1 surfaces,
+    # hence cannot strictly beat the other patch's minimum. Use exact
+    # parameter equality here, not a tolerance or rounded weights.
+    labels = node_ids[fi]
+    if ((t == 0 and labels[0] in shared and labels[1] in shared)
+            or (s == 1 and labels[1] in shared and labels[2] in shared)
+            or (t == 1 and labels[2] in shared and labels[3] in shared)
+            or (s == 0 and labels[3] in shared and labels[0] in shared)):
+        return False
     outside = [w for node, w in zip(node_ids[fe], re[1], strict=True)
                if node not in shared]
     if max(map(abs, outside), default=1.) > 64 * eps:
         return exact_order()
-    s, t = ri[0]
-    margin = min(s, t, 1 - s, 1 - t)
     if margin <= 256 * eps:
         return exact_order()
     v = vertices[fi]

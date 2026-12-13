@@ -1074,13 +1074,14 @@ class RigidCylinderSurface(SmoothRigidSurface):
         scale = max(self.radius, 1.0)
         singular = radial_distances <= np.finfo(float).eps * scale * 64.0
         valid = ~singular
-        unit_radial = np.full_like(query, np.nan)
-        unit_radial[valid] = radial[valid] / radial_distances[valid, None]
+        unit_radial = np.divide(radial, radial_distances[:, None],
+                                out=np.full_like(query, np.nan), where=valid[:, None])
         closest = axis_closest + self.radius * unit_radial
         side_direction = 1.0 if self.admissible_side == "exterior" else -1.0
         normals = side_direction * unit_radial
         gaps = side_direction * (radial_distances - self.radius)
-        statuses = np.where(valid, "ok", "singular_projection").astype("<U20")
+        statuses = np.full(len(valid), "ok", dtype="<U20")
+        statuses[singular] = "singular_projection"
 
         if self.axial_interval is not None:
             low, high = self.axial_interval

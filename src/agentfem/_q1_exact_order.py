@@ -40,8 +40,9 @@ def _strong_convexity_modulus(coefficients):
         vector = tuple(x+r*y for x, y in zip(direction, d, strict=True))
         return _dot(vector, vector)
 
-    off = max(abs(_dot(b, c)+_dot(a, d)+2*x*_dot(b, d)
-                  +2*y*_dot(c, d)+2*x*y*dd) for x in (0, 1) for y in (0, 1))
+    base = _dot(b, c) + _dot(a, d)
+    du, dv = 2*_dot(b, d), 2*_dot(c, d)
+    off = max(abs(base), abs(base+du), abs(base+dv), abs(base+du+dv+2*dd))
     first, second = diagonal_lower(b), diagonal_lower(c)
     gershgorin = min(first, second)-off
     # For skew/anisotropic traces Gershgorin can fail despite positive
@@ -194,23 +195,23 @@ without square roots or floating-point subtraction. No uncertain result passes.
     witness_squared = _dot(witness, witness)
     coeff = _coefficients(other_vertices, point)
     a, b, c, d = coeff
-    if _strong_convexity_modulus(coeff) <= 0:
-        return False
-    corners = ((Q(0), Q(0)), (Q(1), Q(0)), (Q(1), Q(1)), (Q(0), Q(1)))
-    for start, end in zip(corners, corners[1:] + corners[:1], strict=True):
-        x0, x1 = _value(coeff, *start), _value(coeff, *end)
-        direction = _sub(x1, x0)
+    # Along each edge the residual is x0 + r*direction. Clamping its
+    # exact minimizer satisfies KKT along the edge, even at a corner.
+    # Only the derivative in the inward coordinate remains to be tested.
+    for along, across, upper in ((b, c, False), (b, c, True),
+                                  (c, b, False), (c, b, True)):
+        x0 = tuple(x+y for x, y in zip(a, across, strict=True)) if upper else a
+        direction = (tuple(x+y for x, y in zip(along, d, strict=True))
+                     if upper else along)
         norm = _dot(direction, direction)
         if not norm:
-            continue
+            return False
         r = max(Q(0), min(Q(1), -_dot(x0, direction)/norm))
-        u, v = (start[k] + r*(end[k]-start[k]) for k in (0, 1))
-        delta = _value(coeff, u, v)
-        gradient = (
-            _dot(delta, tuple(bi + di*v for bi, di in zip(b, d, strict=True))),
-            _dot(delta, tuple(ci + di*u for ci, di in zip(c, d, strict=True))),
-        )
-        if all((g >= 0 if z == 0 else g <= 0 if z == 1 else g == 0)
-               for z, g in zip((u, v), gradient, strict=True)):
-            return witness_squared < _dot(delta, delta)
+        delta = tuple(x+r*y for x, y in zip(x0, direction, strict=True))
+        if witness_squared >= _dot(delta, delta):
+            return False  # one feasible counterexample suffices
+        normal = tuple(x+r*y for x, y in zip(across, d, strict=True))
+        slope = _dot(delta, normal)
+        if (slope <= 0 if upper else slope >= 0):
+            return _strong_convexity_modulus(coeff) > 0
     return False

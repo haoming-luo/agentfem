@@ -75,6 +75,20 @@ def test_infeasible_witness_and_nonconvex_patch_rejected():
     assert not witness_beats_boundary_minimum(v[0], [4.25, .2, 2.01], [.25, .2], folded)
 
 
+@pytest.mark.parametrize("x,y", [
+    (-.01, .3), (1.02, .7), (.23, -.01), (.8, 1.1),
+    (-.1, -.1), (-.1, 1.2), (1.1, -.2), (1.1, 1.2),
+])
+def test_exact_order_on_every_clamped_edge_and_corner(x, y):
+    other = patches()[0]
+    point = other[0] + [x, y, 0.]
+    witness = other + [x - .5, y - .5, 0.]
+    assert witness_beats_boundary_minimum(witness, point, [.5, .5], other)
+    assert not witness_beats_boundary_minimum(
+        witness + [0., 0., 3.], point, [.5, .5], other,
+    )
+
+
 def test_loose_witness_cannot_claim_closer_than_other_patch():
     v = patches()
     assert not witness_beats_boundary_minimum(v[0], [4.25, .2, 2.01], [.9, .9], v[1])

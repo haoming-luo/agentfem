@@ -246,6 +246,15 @@ For Q1 contact, candidate search and projection share a worker budget.
 Search rows have private traversal scratch. Candidate overflow still takes
 the reference path. The separation filter and crossing check share a motion
 bound for one trial only, never across increments or retries.
+For candidates near an edge, a separating plane can rule out the entire
+bilinear patch: every patch point is a convex combination of its four
+corners. A tie or an uncertain bound still goes through projection. This
+does not change the search radius, contact law or exact ordering rules.
+
+Large strain-history screening batches can reuse the material worker pool
+when the compiled bundle supplies its own screening routine. Each worker
+writes a disjoint range in cell order. Small batches, older installations
+and custom screening callables retain the serial path.
 
 Execution provenance records the selected policy. The versioned restart
 contract permits switching this policy because the per-cell arithmetic and

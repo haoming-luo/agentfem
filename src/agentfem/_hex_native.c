@@ -194,7 +194,40 @@ static PyObject *determinants(PyObject *self, PyObject *object) {
 
 #include "_hex_body_native.h"
 
+/* Check *all* nodes (including those outside a reduced rigid trace), without
+ * allocating either the current configuration or a vector of projections.
+ * Only for a signed Cartesian direction, so there is no dot-product drift. */
+static PyObject *bounded_shift(PyObject *self, PyObject *args) {
+    Py_buffer u={0}, x={0};
+    PyObject *motion,*reference;
+    int axis;
+    double budget;
+    if(!PyArg_ParseTuple(args,"OOid",&motion,&reference,&axis,&budget))return NULL;
+    if(PyObject_GetBuffer(motion,&u,PyBUF_CONTIG_RO|PyBUF_FORMAT)<0)return NULL;
+    if(PyObject_GetBuffer(reference,&x,PyBUF_CONTIG_RO|PyBUF_FORMAT)<0){
+        PyBuffer_Release(&u);return NULL;
+    }
+    if(axis<0 || axis>2 || !isfinite(budget) || budget<=0 ||
+       u.len!=x.len || u.len%24 || u.itemsize!=8 || x.itemsize!=8 ||
+       !u.format || !x.format || strcmp(u.format,"d") || strcmp(x.format,"d") ||
+       (uintptr_t)u.buf%8 || (uintptr_t)x.buf%8) {
+        PyBuffer_Release(&u);PyBuffer_Release(&x);
+        PyErr_SetString(PyExc_ValueError,"Invalid nodal shift screen");return NULL;
+    }
+    const double *du=u.buf, *ref=x.buf;
+    unsigned int invalid=0;
+    Py_BEGIN_ALLOW_THREADS
+    for(Py_ssize_t k=0;k<u.len/8;k+=3) {
+        invalid |= fabs(du[k+axis])>budget;
+        for(int j=0;j<3;j++)invalid |= !isfinite(ref[k+j]+du[k+j]);
+    }
+    Py_END_ALLOW_THREADS
+    PyBuffer_Release(&u);PyBuffer_Release(&x);
+    return PyBool_FromLong(!invalid);
+}
+
 static PyMethodDef methods[]={
+    {"bounded_shift",bounded_shift,METH_VARARGS,"Check finite current positions and Cartesian travel."},
     {"body_response",body_response,METH_VARARGS,"Material-independent Piola, Hex8 force and hourglass contraction."},
     {"affine_screen",screen,METH_VARARGS,"Conservative cell-local affine certificate mask."},
     {"orientation_screen",orientation,METH_O,"Near-identity orientation: 1 admitted, 0 use LU, 2 nonfinite."},

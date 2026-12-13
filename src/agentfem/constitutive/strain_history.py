@@ -247,6 +247,28 @@ class StrainHistoryRuntime:
     def _validate_native_state(self, response):
         self._check_state(response.state_new, remember=True)
 
+    def _screen_points(self, first, second=None):
+        """Run the declared checks, retaining indices even on partial batches."""
+        n = len(first)
+        function = self._state_screen if second is None else self._screen
+        if n >= 8192 and first.flags.aligned and (second is None or second.flags.aligned):
+            dispatch = getattr(self.kernel._work_executor, "_screen_history", None)
+            # The loaded library owns both entry points. Instrumented or
+            # replaced Python callables must use their regular calling path.
+            expected = (self._library.history_state_screen if second is None
+                        else self._library.history_increment_screen)
+            if dispatch is not None and function is expected:
+                raw = dispatch(ctypes.cast(function, ctypes.c_void_p).value,
+                               self._ns + 6 if second is None else 9, first, second)
+                if raw is not None:
+                    return np.frombuffer(raw, dtype=np.int32)
+        status = np.empty(n, dtype=np.int32)
+        if second is None:
+            function(n, first, status)
+        else:
+            function(n, first, second, status)
+        return status
+
     def _check_state(self, state, *, remember=False):
         if not isinstance(state, np.ndarray) or state.dtype != np.float64 or np.ndim(state) != 2 or np.shape(state)[1:] != (self._ns + 6,) or len(state) > np.iinfo(np.int32).max:
             raise ValueError("AFM-HISTORY-STATE: invalid state width")
@@ -262,8 +284,7 @@ class StrainHistoryRuntime:
                 owner = None
             if owner is not None and owner is self._screened_payload:
                 return
-            status = np.empty(len(state), dtype=np.int32)
-            self._state_screen(len(state), np.ascontiguousarray(state, dtype=np.float64), status)
+            status = self._screen_points(np.ascontiguousarray(state, dtype=np.float64))
             if np.any(status != 1):
                 point = int(np.flatnonzero(status != 1)[0])
                 raise ValueError(f"AFM-HISTORY-STATE: history outside declared domain at batch point {point}")
@@ -280,8 +301,7 @@ class StrainHistoryRuntime:
                     (request.deformation_gradient_old, request.deformation_gradient_new))
         if old.shape != (request.point_count, 3, 3) or new.shape != old.shape or request.point_count > np.iinfo(np.int32).max:
             raise ValueError("AFM-HISTORY-STATE: invalid native batch shape")
-        status = np.empty(request.point_count, dtype=np.int32)
-        self._screen(request.point_count, old, new, status)
+        status = self._screen_points(old, new)
         pending = np.flatnonzero(status != 1)
         if len(pending):
             relative = np.linalg.solve(old[pending].swapaxes(1, 2), new[pending].swapaxes(1, 2)).swapaxes(1, 2)

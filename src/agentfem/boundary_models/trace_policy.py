@@ -3,14 +3,39 @@
 """Conservative serial trace reductions for uniform frictionless rigid tools."""
 from dataclasses import dataclass, fields, replace
 import numpy as np
-from .contact_trace import ContactTrace
+from .contact_trace import ContactTrace, ContactTraceEvaluation
 from .dolfinx_contact_trace import DolfinxContactTraceAdapter
+
+try:
+    from .._hex_native import bounded_shift as _bounded_shift
+except ImportError:
+    _bounded_shift = None
 
 
 @dataclass(frozen=True, eq=False)
 class _BoundedTraceAdapter(DolfinxContactTraceAdapter):
     bound_direction: tuple = (1., 0., 0.)
     displacement_budget: float = 1.
+
+    def evaluate(self, displacement):
+        """For serial nodal traces, materialize only the requested rows."""
+        nodes = self.trace._direct_nodes
+        direction = np.asarray(self.bound_direction)
+        axis = int(np.argmax(abs(direction)))
+        if (_bounded_shift is None or nodes is None or self.communicator.size != 1
+                or np.count_nonzero(direction) != 1 or abs(direction[axis]) != 1.
+                or displacement.function_space is not self.function_space):
+            return super().evaluate(displacement)
+        displacement.x.scatter_forward()
+        u = np.asarray(displacement.x.array)
+        x = self.reference_nodal_positions
+        if (u.size != x.size or u.dtype != np.dtype(float)
+                or not all(a.flags.c_contiguous and a.flags.aligned for a in (u, x))
+                or not _bounded_shift(u, x, axis, self.displacement_budget)):
+            # Use the full path for the original diagnostic on failure.
+            return super().evaluate(displacement)
+        points = np.take(x, nodes, axis=0) + np.take(u.reshape(-1, 3), nodes, axis=0)
+        return ContactTraceEvaluation(self.trace, points, len(x))
 
     def current_nodal_positions(self, displacement):
         values = np.asarray(displacement.x.array).reshape(-1, 3)
