@@ -224,13 +224,14 @@ def test_partial_presentation_selects_declared_visualization(tmp_path):
     assert 'not a completed scientific result' in text
 
 
-def test_streaming_frames_and_completion_retention(tmp_path):
-    from agentfem import results, checkpointing
+@pytest.mark.parametrize("steps", [6, 7])
+def test_streaming_frames_and_completion_retention(tmp_path, steps):
+    from agentfem import results, checkpointing, provenance
     from test_response_material_step import make_step
     import h5py
     from xml.etree import ElementTree as ET
     run = context(tmp_path/'frames')
-    step = make_step(steps=7, checkpoint=checkpointing.every(2,
+    step = make_step(steps=steps, checkpoint=checkpointing.every(2,
         directory=run.output_directory/'checkpoints', keep_last=2))
     report = project.execute_step(step, context=run,
         policy=project.RunPolicy(field_intervals=3, completed_checkpoint_keep=1),
@@ -245,19 +246,21 @@ def test_streaming_frames_and_completion_retention(tmp_path):
     manifest = json.loads(run.manifest_path.read_text())
     assert len(manifest['checkpoint_records']) == 1
     assert (run.output_directory / manifest['checkpoint_records'][0]['path']).is_file()
+    assert provenance.verify_manifest(run.manifest_path).verified
     assert not (run.output_directory/'accepted-final.checkpoint.json').exists()
     final = report['artifacts']['checkpoint']
-    restored = make_step(steps=7)
+    restored = make_step(steps=steps)
     restored.load_checkpoint(final)
     np.testing.assert_array_equal(restored.state.u.value.x.array, step.state.u.value.x.array)
-    assert [s['increment'] for s in json.loads(run.artifact('process.json').read_text())['stations']] == [0,3,5,7]
+    expected = [0, 2, 4, 6] if steps == 6 else [0, 3, 5, 7]
+    assert [s['increment'] for s in json.loads(run.artifact('process.json').read_text())['stations']] == expected
     with h5py.File(run.artifact('process.h5')) as f:
         assert len(f['Frames']) == 4
         assert f['Frames/0000/Geometry'].id == f['Frames/0003/Geometry'].id
     grids = ET.parse(run.artifact('process.xdmf')).findall(".//Grid[@GridType='Uniform']")
     assert len(grids) == 4
     assert all(g.find('Topology').attrib['TopologyType']=='Hexahedron' for g in grids)
-    plain = make_step(steps=7)
+    plain = make_step(steps=steps)
     plain.run()
     np.testing.assert_array_equal(plain.state.u.value.x.array, step.state.u.value.x.array)
 

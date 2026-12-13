@@ -210,10 +210,14 @@ def execute_step(step, *, context, policy=None, metadata=None, observations=None
             if policy.completed_checkpoint_keep is not None:
                 planned = set(timed("terminal_checkpoint", completed_retention_paths,
                     step, output, checkpoint, policy.completed_checkpoint_keep))
-                # Publish only retained restart references, but keep every
-                # payload and the Step's records intact until publication succeeds.
-                result.checkpoints = {name: record for name, record in result.checkpoints.items()
-                    if Path(record.path).resolve() not in planned}
+                # add_checkpoint registers both a restart record and a sealed
+                # artifact. Exclude the same files from both before sealing;
+                # leave the Step and its files intact until publication succeeds.
+                if planned:
+                    result.checkpoints = {name: record for name, record in result.checkpoints.items()
+                        if Path(record.path).resolve() not in planned}
+                    result.artifacts = {name: path for name, path in result.artifacts.items()
+                        if Path(path).resolve() not in planned}
             if frames is not None:
                 result.metadata["visualization"] = {
                     "primary_artifact": "process_fields", "kind": "accepted_time_series",
