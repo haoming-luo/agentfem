@@ -227,10 +227,6 @@ class Q1SurfaceSearch:
             raise ValueError("Q1 search requires a nonempty surface.")
         self.padding = float(bounds.max())
         self.vertices.flags.writeable = False
-        ids = np.arange(len(bounds) * 4).reshape(-1, 4)
-        triangles = np.stack((ids[:, [0, 1, 2]], ids[:, [0, 2, 3]]), axis=1).reshape(
-            -1, 3
-        )
         # Coordinate welding is unchanged, but storage follows first facet
         # occurrence rather than lexicographic current coordinates. Ordinary
         # motion must not gratuitously renumber unchanged triangle topology.
@@ -246,16 +242,20 @@ class Q1SurfaceSearch:
                 try:
                     # Construction already checks distinctness. Only a new
                     # coincidence warrants welding; propagate topology errors.
-                    surface = TriangulatedRigidSurface(nodes, inverse[triangles])
+                    surface = TriangulatedRigidSurface(nodes, _previous._weld_triangles)
                 except DuplicateCoordinates:
                     pass
         if surface is None:
             nodes, inverse = _weld_coordinates(points)
-            surface = TriangulatedRigidSurface(nodes, inverse[triangles])
+            # Only a new weld needs a new pair of triangles per Q1 facet.
+            triangles = inverse.reshape(-1, 4)[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3)
+            surface = TriangulatedRigidSurface(nodes, triangles)
             first = np.full(len(nodes), len(points), dtype=np.int64)
             np.minimum.at(first, inverse, np.arange(len(points)))
         self._weld_inverse = _readonly_array(inverse, dtype=np.int64)
         self._weld_first = _readonly_array(first, dtype=np.int64)
+        # Keep metadata independent of the public surface's array views.
+        self._weld_triangles = _readonly_array(surface.triangles, dtype=np.int64)
         if _previous is not None:
             self.tree = _previous.tree._refitted(surface)
         else:

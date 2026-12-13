@@ -625,8 +625,12 @@ class TriangleSurfaceBVH:
         points = np.asarray(surface.vertices[surface.triangles], dtype=float)
         lower, upper = np.empty_like(self._lower), np.empty_like(self._upper)
         leaves = np.flatnonzero(self._facet >= 0)
-        lower[leaves] = points.min(axis=1)[self._facet[leaves]]
-        upper[leaves] = points.max(axis=1)[self._facet[leaves]]
+        # Three vertices per triangle: vectorize over facets instead of
+        # dispatching many length-three reductions on a strided axis.
+        a, b, c = points[:, 0], points[:, 1], points[:, 2]
+        facets = self._facet[leaves]
+        lower[leaves] = np.minimum(np.minimum(a, b), c)[facets]
+        upper[leaves] = np.maximum(np.maximum(a, b), c)[facets]
         for indices in self._refit_levels:
             left, right = self._left[indices], self._right[indices]
             lower[indices] = np.minimum(lower[left], lower[right])

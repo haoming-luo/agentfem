@@ -143,8 +143,12 @@ class DeformableQ1ContactResidual:
 
     def _add(self, vector, response):
         values = vector.array.reshape(-1, 3)
-        values[self.secondary_dofs] += response.secondary_residual
-        values[self.primary_dofs] += response.primary_residual
+        # Each mapped node occurs exactly once across both traces. Accumulate
+        # in place by component instead of gathering two temporary (n, 3) arrays.
+        for nodes, forces in ((self.secondary_dofs, response.secondary_residual),
+                              (self.primary_dofs, response.primary_residual)):
+            for axis in range(3):
+                np.add.at(values[:, axis], nodes, forces[:, axis])
 
     def assemble_vector(self):
         if getattr(self, '_geometry_executor', None) is not None:

@@ -17,9 +17,22 @@ def test_refit_rebuilds_weld_after_merger_and_split():
         fresh = Q1SurfaceSearch(changed)
         np.testing.assert_array_equal(current._weld_inverse, fresh._weld_inverse)
         np.testing.assert_array_equal(current._weld_first, fresh._weld_first)
+        np.testing.assert_array_equal(current.tree.surface.triangles, fresh.tree.surface.triangles)
+        assert not np.shares_memory(current._weld_triangles, previous._weld_triangles)
         np.testing.assert_array_equal(current.facet_scales, np.linalg.norm(
             np.ptp(changed, axis=1), axis=1))
         previous = current
+
+
+def test_translating_q1_refit_reuses_only_immutable_weld_connectivity():
+    x = np.array([square(), square() + [1, 0, 0]])
+    previous = Q1SurfaceSearch(x)
+    current = Q1SurfaceSearch(x + [0, 0, .25], _previous=previous)
+    assert np.shares_memory(current.tree.surface.triangles, previous.tree.surface.triangles)
+    assert current.tree.surface.triangles is not previous.tree.surface.triangles
+    assert not current.tree.surface.triangles.flags.writeable
+    np.testing.assert_array_equal(current.tree.surface.vertices[:, 2], .25)
+    np.testing.assert_array_equal(previous.tree.surface.vertices[:, 2], 0.)
 
 
 def test_cross_facet_and_seam_search():

@@ -32,6 +32,10 @@ def make_swept():
     integer = np.ctypeslib.ndpointer(dtype=np.int64, flags='C_CONTIGUOUS')
     function.argtypes = [ctypes.c_int64] * 3 + [integer] * 3 + [real] * 6 + [integer] * 2
     function.restype = ctypes.c_int64
+    indexed = getattr(library, 'swept_indexed_candidates', None)
+    if indexed is not None:
+        indexed.argtypes = [ctypes.c_int64, integer] + function.argtypes
+        indexed.restype = ctypes.c_int64
     cache = {}
 
     def separated(old, new, cells, start, end, reference):
@@ -39,16 +43,27 @@ def make_swept():
         indices = np.asarray(cells)
         if any((np.iscomplexobj(a) or not np.isfinite(a).all() for a in raw)) or raw[0].ndim != 2 or raw[0].shape[1:] != (3,) or (raw[1].shape != raw[0].shape) or (raw[2].ndim != 2) or (raw[2].shape[1:] != (3,)) or (raw[3].shape != raw[2].shape) or (indices.ndim != 2) or (indices.shape[1:] != (4,)) or (indices.dtype.kind not in 'iu') or (not len(indices)) or np.any(indices < 0) or np.any(indices >= len(raw[0])):
             return reference(old, new, cells, start, end)
-        x0, x1 = (np.ascontiguousarray(a[indices], dtype=float) for a in raw[:2])
-        a, b = (np.ascontiguousarray(v, dtype=float) for v in raw[2:])
-        key = (indices.shape, indices.dtype.str, indices.tobytes())
+        # Freeze connectivity once for both the tree key and native read.
+        packed = np.ascontiguousarray(indices, dtype=np.int64).tobytes()
+        ids = np.frombuffer(packed, dtype=np.int64).reshape(indices.shape)
+        key = (ids.shape, packed)
         if key not in cache:
             cache.clear()
-            cache[key] = hierarchy(x0)
+            cache[key] = hierarchy(np.asarray(raw[0][ids], dtype=float))
         left, right, facet = cache[key]
+        if indexed is None:  # Older compiled library with the packed ABI.
+            kernel, prefix = function, ()
+            x0, x1 = (np.ascontiguousarray(v[ids], dtype=float) for v in raw[:2])
+        else:
+            kernel, prefix = indexed, (len(raw[0]), ids)
+            x0, x1 = (np.require(v, dtype=float, requirements=['C', 'A']) for v in raw[:2])
+        a, b = (np.require(v, dtype=float, requirements=['C', 'A']) for v in raw[2:])
         nn, capacity = (len(facet), max(64, len(a) * 32))
         pairs = np.empty((capacity, 2), dtype=np.int64)
-        count = function(len(a), nn, capacity, left, right, facet, x0, x1, a, b, np.empty((nn, 3)), np.empty((nn, 3)), np.empty(nn, dtype=np.int64), pairs)
+        count = kernel(
+            *prefix, len(a), nn, capacity, left, right, facet, x0, x1, a, b,
+            np.empty((nn, 3)), np.empty((nn, 3)), np.empty(nn, dtype=np.int64), pairs,
+        )
         if count < 0 or count > capacity:
             return reference(old, new, cells, start, end)
         result = np.ones(len(a), dtype=bool)

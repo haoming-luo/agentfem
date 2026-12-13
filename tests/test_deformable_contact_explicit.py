@@ -22,6 +22,22 @@ from test_nonmatching_global import _blocks
 from test_quadrilateral_global import _trace
 
 
+def test_disjoint_trace_force_scatter_is_exact_on_unsorted_maps():
+    from types import SimpleNamespace
+
+    rng = np.random.default_rng(42)
+    mapping = rng.permutation(503)
+    pair = SimpleNamespace(secondary_dofs=mapping[:111], primary_dofs=mapping[124:433])
+    response = SimpleNamespace(secondary_residual=rng.normal(size=(111, 3)),
+                               primary_residual=rng.normal(size=(309, 3)))
+    vector = SimpleNamespace(array=rng.normal(size=503*3))
+    expected = vector.array.reshape(-1, 3).copy()
+    expected[pair.secondary_dofs] += response.secondary_residual
+    expected[pair.primary_dofs] += response.primary_residual
+    DeformableQ1ContactResidual._add(pair, vector, response)
+    assert vector.array.tobytes() == expected.tobytes()
+
+
 def make_step(dt=1e-4, steps=20, *, closed=False, separated=False, exclude_first=False,
               execution=None):
     domain = _blocks(1, 2, cell_type="hexahedron")

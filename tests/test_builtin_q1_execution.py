@@ -148,6 +148,36 @@ def test_native_swept_does_not_certify_crossing():
     assert actual[1:].all()
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_swept_reuses_topology_not_positions(monkeypatch, legacy):
+    from types import SimpleNamespace
+    from agentfem.boundary_models import _native_swept as swept
+
+    pytest.importorskip("agentfem._q1_native")
+    lib = swept.load_library()
+    if legacy:
+        packed = SimpleNamespace(swept_candidates=lib.swept_candidates)
+        monkeypatch.setattr(swept, "load_library", lambda: packed)
+    else:
+        assert hasattr(lib, "swept_indexed_candidates")
+    separated = swept.make_swept()
+    x, cells = solid()
+    # Non-contiguous coordinates, a sparse numbering, then a topology
+    # edit with unchanged shape. Refit must never read stale positions.
+    coords = np.vstack([x, x + 8]).T.copy().T
+    cells = cells.astype(np.int32)
+    start = np.array([[-.2, .3, .4], [7.8, 8.3, 8.4], [20., 20., 20.]])
+    end = start + [1.4, 0., 0.]
+    for shift in (0., 3., 0.):
+        if shift:
+            cells += len(x)
+        old = coords + [0., shift, 0.]
+        expected = separated_q1_paths(old, coords, cells, start, end)
+        actual = separated(old, coords, cells, start, end, separated_q1_paths)
+        np.testing.assert_array_equal(actual, expected)
+    assert actual.tolist() == [True, False, True]
+
+
 def test_reference_and_missing_native_fallback(monkeypatch):
     from agentfem.boundary_models import _native_library
     def missing(*args):

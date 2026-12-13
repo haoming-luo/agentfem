@@ -1332,7 +1332,7 @@ class TriangulatedRigidSurface(RigidSurface):
             if not np.array_equal(triangles_raw, triangles):
                 raise ValueError("Surface triangle indices must be integers.")
         else:
-            triangles = triangles_raw.astype(np.int64, copy=True)
+            triangles = _readonly_array(triangles_raw, dtype=np.int64)
         from ._triangle_topology import reviewed_triangle_topology, reviewed_edge_neighbors
 
         edge_count, boundary_edge_count = reviewed_triangle_topology(

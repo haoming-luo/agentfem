@@ -118,7 +118,7 @@ static int refined_filter(const double*a,const double*b,const double*p,const dou
 }
 #endif
 
-int64_t swept_candidates(int64_t nq,int64_t nn,int64_t capacity,
+static int64_t swept_impl(const int64_t*cells,int64_t nq,int64_t nn,int64_t capacity,
  const int64_t*left,const int64_t*right,const int64_t*facet,
  const double*x0,const double*x1,const double*p0,const double*p1,
  double*lo,double*hi,int64_t*stack,int64_t*out){
@@ -126,7 +126,11 @@ int64_t swept_candidates(int64_t nq,int64_t nn,int64_t capacity,
   int64_t f=facet[i];
   for(int j=0;j<3;j++){
    if(f>=0){double l=INFINITY,u=-INFINITY;
-    for(int k=0;k<4;k++){l=fmin(l,fmin(x0[12*f+3*k+j],x1[12*f+3*k+j]));u=fmax(u,fmax(x0[12*f+3*k+j],x1[12*f+3*k+j]));}
+    for(int k=0;k<4;k++){
+     int64_t id=cells?cells[4*f+k]:4*f+k;
+     double a=x0[3*id+j],b=x1[3*id+j];
+     l=fmin(l,fmin(a,b));u=fmax(u,fmax(a,b));
+    }
     lo[3*i+j]=l;hi[3*i+j]=u;
    }else{lo[3*i+j]=fmin(lo[3*left[i]+j],lo[3*right[i]+j]);hi[3*i+j]=fmax(hi[3*left[i]+j],hi[3*right[i]+j]);}
   }
@@ -141,9 +145,19 @@ int64_t swept_candidates(int64_t nq,int64_t nn,int64_t capacity,
    if(!overlap)continue;
    int64_t f=facet[node];
    if(f<0){stack[top++]=left[node];stack[top++]=right[node];}
-   else if(!filtered(x0+12*f,x1+12*f,a,b)){
+   else {
+    double old[12],current[12];
+    const double *p,*q;
+    if(cells) {
+     for(int k=0;k<4;k++)for(int j=0;j<3;j++){
+      int64_t id=3*cells[4*f+k]+j;
+      old[3*k+j]=x0[id];current[3*k+j]=x1[id];
+     }
+     p=old;q=current;
+    }else {p=x0+12*f;q=x1+12*f;}
+    if(filtered(p,q,a,b))continue;
 #ifdef Q1_INTERVAL_SUBDIVISION
-    if(refined_filter(x0+12*f,x1+12*f,a,b))continue;
+    if(refined_filter(p,q,a,b))continue;
 #endif
     if(count==capacity)return -1;
     out[2*count]=i;out[2*count+1]=f;count++;
@@ -151,4 +165,25 @@ int64_t swept_candidates(int64_t nq,int64_t nn,int64_t capacity,
   }
  }
  return count;
+}
+
+/* Keep the packed ABI for existing callers. Indexed meshes only gather a
+ * facet's vertices if a query box actually overlaps it. */
+int64_t swept_candidates(int64_t nq,int64_t nn,int64_t capacity,
+ const int64_t*left,const int64_t*right,const int64_t*facet,
+ const double*x0,const double*x1,const double*p0,const double*p1,
+ double*lo,double*hi,int64_t*stack,int64_t*out){
+ return swept_impl(NULL,nq,nn,capacity,left,right,facet,x0,x1,p0,p1,lo,hi,stack,out);
+}
+
+int64_t swept_indexed_candidates(int64_t vertex_count,const int64_t*cells,
+ int64_t nq,int64_t nn,int64_t capacity,
+ const int64_t*left,const int64_t*right,const int64_t*facet,
+ const double*x0,const double*x1,const double*p0,const double*p1,
+ double*lo,double*hi,int64_t*stack,int64_t*out){
+ if(!cells || vertex_count<=0 || nn<=0 || nn%2==0)return -1;
+ for(int64_t i=0;i<4*(nn/2+1);i++){
+  if(cells[i]<0 || cells[i]>=vertex_count)return -1;
+ }
+ return swept_impl(cells,nq,nn,capacity,left,right,facet,x0,x1,p0,p1,lo,hi,stack,out);
 }
