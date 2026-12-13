@@ -332,6 +332,18 @@ def test_dynamic_energy_ledger_integrates_natural_and_prescribed_work():
         expected_natural + expected_prescribed
     )
 
+    # Transition to no applied forces, stay unloaded, then reload. Both
+    # endpoints matter even when one of them has no operator or constraints.
+    for index, active, natural_factor, prescribed_factor in (
+        (2, False, 1.5, 2.), (3, False, 1.5, 2.), (4, True, 2., 3.),
+    ):
+        ledger.natural_force = force if active else None
+        ledger.prescribed = (fixed,) if active else ()
+        state.u.value.x.array[:owned] = index * delta
+        record = ledger.advance(displacement=state.u)
+        assert record["natural_load_work"] == pytest.approx(natural_factor * expected_natural)
+        assert record["prescribed_motion_work"] == pytest.approx(prescribed_factor * expected_prescribed)
+
 
 def test_dynamic_energy_ledger_accounts_for_friction_and_separation_channels():
     domain = mesh.rectangle(
