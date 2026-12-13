@@ -673,6 +673,30 @@ References for the process boundary (the measured CPU behavior is local evidence
 - [Python spawn main-module imports](https://docs.python.org/3/library/multiprocessing.html#safe-importing-of-main-module)
 - [PETSc signal handler implementation](https://petsc.org/release/src/sys/error/signal.c.html)
 
+### Overlapping material and contact work
+
+Measure **accepted increments** after restore. Record body and contact
+intervals on one monotonic clock, including the owner's wait for contact.
+Compute wall time outside both from their **union**, not their sum. Faster
+contact may free cores for the material even with little direct wait; prove
+this with paired end-to-end runs. Compare like-for-like accepted records,
+contact reactions and energy, internal and damping work, and terminal fields.
+Time a second pair without diagnostic hooks. Keep bootstrap, restore and
+output costs visible separately when quoting a whole-run budget.
+
+- A cached Q1 parametric point gives an **upper** bound on current distance
+  only after reconstruction on the current surface. It may disprove an
+  early exclusion; it cannot select the active face or replace a path
+  guard, sign check or force evaluation. Exercise motion, changing candidate
+  sets and failed increments in `tests/test_deformable_q1_contact.py`.
+- Identity motion can simplify kinematics; it cannot freeze a rate-dependent
+  law. Keep advancing history and work. A different constitutive source
+  requires a new run. Use prescribed-input replay to test local equivalence,
+  not to claim coupled trajectory or wall-time equivalence.
+- Check and copy rollback values together. Share idle workers, never writable
+  state. Keep the original summation order in each Hex8 gradient and verify
+  with cancellation-sensitive data in `tests/test_native_hex_auxiliary.py`.
+
 ### Algorithm sources
 
 - https://docs.lammps.org/stable/neigh_modify.html
