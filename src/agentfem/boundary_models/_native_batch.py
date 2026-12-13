@@ -36,9 +36,18 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
         capacity = 64
         ids = np.empty((n, capacity), dtype=np.int64)
         counts = np.empty(n, dtype=np.int64)
-        integers = lambda *args: [np.ascontiguousarray(a, dtype=np.int64) for a in args]
-        result = boxes(n, nn, tree._root, capacity, points, radius + self.padding, np.ascontiguousarray(tree._lower), np.ascontiguousarray(tree._upper), *integers(tree._left, tree._right, tree._facet), np.empty(nn, dtype=np.int64), np.empty(nn, dtype=np.int64), counts, ids)
-        if result:
+        bounds = (np.ascontiguousarray(tree._lower), np.ascontiguousarray(tree._upper))
+        topology = tuple(np.ascontiguousarray(a, dtype=np.int64)
+                         for a in (tree._left, tree._right, tree._facet))
+
+        def locate(start, stop):
+            # Shared tree, private traversal stack, disjoint candidate rows.
+            return boxes(stop-start, nn, tree._root, capacity, points[start:stop],
+                         radius + self.padding, *bounds, *topology,
+                         np.empty(nn, dtype=np.int64), np.empty(nn, dtype=np.int64),
+                         counts[start:stop], ids[start:stop])
+
+        if any(projection.map_slices(n, locate)):
             return reference(points, **options)
         maximum_candidates = options.get('maximum_candidates', 128)
         normal_policy = options.get('require_unique_normal', True)

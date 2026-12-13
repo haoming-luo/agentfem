@@ -39,6 +39,9 @@ recursive-include src/agentfem/elements *.md
 include src/agentfem/_hex_native.c
 include src/agentfem/_hill_surface.cpp
 include src/agentfem/_hex_body_native.h
+include src/agentfem/_hex_cell.h
+include src/agentfem/_hex_work.h
+include tools/check_hex_cell.cu
 include src/agentfem/_hex_auxiliary.h
 include src/agentfem/_hex_auxiliary_dispatch.h
 include src/agentfem/_hex_affine_native.h

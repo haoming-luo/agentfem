@@ -234,6 +234,19 @@ body or damping output rejects the entire trial. Ill-conditioned viscosity
 conversion retains the reference fallback without repeating material updates.
 No extra state owner, time integrator or global worker pool is introduced.
 
+When the installed dispatcher supports nodal input, the gradient and body
+passes read the same frozen nodal displacement. Each worker gathers eight
+nodes at a time. The fast path avoids an expanded displacement array (192
+bytes per Hex8); uncertain geometries still take the full validity checks.
+Earlier damped dispatchers retain the expanded layout. The independent
+force–increment work check can use the existing workers, splitting only
+between complete reduction blocks so that summation order stays fixed.
+
+For Q1 contact, candidate search and projection share a worker budget.
+Search rows have private traversal scratch. Candidate overflow still takes
+the reference path. The separation filter and crossing check share a motion
+bound for one trial only, never across increments or retries.
+
 Execution provenance records the selected policy. The versioned restart
 contract permits switching this policy because the per-cell arithmetic and
 scientific inputs remain unchanged; old exact-identity checkpoints must first
@@ -307,6 +320,12 @@ authority for actual use; availability is neither a speed claim nor a validation
 badge. Optional absence does not disable the reference solver.
 
 ## Verification and performance
+
+`tools/check_hex_cell.cu` is a standalone double-precision check for the
+Hex8 force and hourglass arithmetic. Its header gives CPU and CUDA commands.
+The CPU build checks an identity case and rejection of an inverted cell;
+the CUDA build also compares results against the host on the same inputs.
+It is not a GPU solver. Neither installation nor simulation requires CUDA.
 
 `examples/elastic_bar_wave.py` is a public free-bar standing-wave example with
 an independent small-amplitude analytical reference, XDMF output and elapsed

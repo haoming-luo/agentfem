@@ -9,7 +9,7 @@ from time import monotonic
 import numpy as np
 
 from .._deformable_q1_contact import DeformableQ1Penalty, DeformableContactResponse
-from .._contact_path_guard import unresolved_outside_paths, outside_gap_lower_bounds
+from .._contact_path_guard import _PathMotion
 from ..fields import unwrap
 from ..provenance import content_fingerprint
 
@@ -115,7 +115,8 @@ class DeformableQ1ContactResidual:
 
     def _values(self):
         values = self.displacement.x.array.reshape(-1, 3)
-        return values[self.secondary_dofs].copy(), values[self.primary_dofs].copy()
+        # One detached gather per trace. The worker never sees the live field.
+        return np.take(values, self.secondary_dofs, axis=0), np.take(values, self.primary_dofs, axis=0)
 
     def initialize_accepted_state(self, *, time=0.0):
         if not np.isfinite(time) or time != self.accepted_time:
@@ -233,6 +234,7 @@ class DeformableQ1ContactResidual:
         Does not access PETSc vectors or commit a physical trial. The operator's
         geometry cache is mutable, so callers must retain exclusive ownership.
         """
+        motion = self._path_motion(values)
         response = (
             self.accepted[2]
             if self.accepted is not None
@@ -240,18 +242,10 @@ class DeformableQ1ContactResidual:
                 np.array_equal(a, b)
                 for a, b in zip(values, self.accepted[:2], strict=True)
             )
-            else self._evaluate_current(values)
+            else self._evaluate_current(values, motion)
         )
-        if (
-            self.accepted is not None
-            and self.operator.geometry_policy == "reviewed_closed_solid"
-        ):
-            uncertain = unresolved_outside_paths(
-                self.accepted[2].path_gaps,
-                response.path_gaps,
-                (values[0] - self.accepted[0])[self.operator.nodes],
-                values[1] - self.accepted[1],
-            )
+        if motion is not None:
+            uncertain = motion.unresolved(self.accepted[2].path_gaps, response.path_gaps)
             if np.any(uncertain):
                 from .._q1_swept_separation import separated_q1_paths
 
@@ -275,18 +269,24 @@ class DeformableQ1ContactResidual:
                 raise ContactPathResolutionError(np.flatnonzero(uncertain))
         return response
 
-    def _evaluate_current(self, values):
+    def _path_motion(self, values):
+        if self.accepted is None or self.operator.geometry_policy != "reviewed_closed_solid":
+            return None
+        return _PathMotion(
+            (values[0] - self.accepted[0])[self.operator.nodes],
+            values[1] - self.accepted[1],
+        )
+
+    def _evaluate_current(self, values, motion=None):
         # Only a closed solid supplies signed-distance separation evidence.
         # Keep bounds distinct from fabricated closest points or normals.
         if (
             self.accepted is not None
             and self.operator.geometry_policy == "reviewed_closed_solid"
         ):
-            lower = outside_gap_lower_bounds(
-                self.accepted[2].gap_lower_bounds,
-                (values[0] - self.accepted[0])[self.operator.nodes],
-                values[1] - self.accepted[1],
-            )
+            if motion is None:
+                motion = self._path_motion(values)
+            lower = motion.lower_bounds(self.accepted[2].gap_lower_bounds)
             execution = self.operator.execution
             if execution is not None and execution.separation_reuse == "anchored":
                 from .._contact_path_guard import AnchoredSeparationBounds

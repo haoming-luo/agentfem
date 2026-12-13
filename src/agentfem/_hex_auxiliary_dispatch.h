@@ -7,14 +7,27 @@ typedef struct {
     int operation, n, invalid;
     Py_ssize_t nodes;
     const double *in[10];
-    const int32_t *indices;
+    const int32_t *indices, *connectivity;
     double *out[5];
     int *status;
 } auxiliary_job;
 
 static void *execute_auxiliary(void *raw) {
     auxiliary_job *j = raw;
-    if (j->operation == 0) {
+    if (j->connectivity) {
+        for (int k = 0; k < j->n; k++) {
+            double local[24];
+            if (!gather_hex(j->connectivity+8*k,j->nodes,j->in[1],local,NULL,NULL)) {
+                j->invalid=1;break;
+            }
+            const double *x=j->in[0]+24*k;
+            hex_gradient(1,x,local,j->in[2]+24*k,j->in[3]+k,
+                         (const int *)j->indices,j->out[0]+9*k,j->status+k);
+            if(!j->status[k])
+                j->status[k]=hex_affine_admitted(x,local,j->out[0]+9*k,
+                                                 j->in[3][k],(const int *)j->indices);
+        }
+    } else if (j->operation == 0) {
         hex_gradient(j->n, j->in[0], j->in[1], j->in[2], j->in[3],
                      (const int *)j->indices, j->out[0], j->status);
         for (int k = 0; k < j->n; k++) if (!j->status[k])
@@ -57,7 +70,8 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
     Py_buffer buffers[10] = {{0}};
     PyObject *executor=Py_None;NativePool *pool=NULL;int acquired=0;
     if (!PyArg_ParseTuple(args, "iOi|O", &operation, &inputs, &workers,&executor)) return NULL;
-    int count = operation == 0 ? 5 : operation == 1 ? 10 : operation == 2 ? 2 : 0;
+    int nodal = operation == 0 && PyTuple_Check(inputs) && PyTuple_GET_SIZE(inputs)==6;
+    int count = operation == 0 ? 5+nodal : operation == 1 ? 10 : operation == 2 ? 2 : 0;
     if (!count || workers < 1 || workers > 16 || !PyTuple_Check(inputs)
         || PyTuple_GET_SIZE(inputs) != count) {
         PyErr_SetString(PyExc_ValueError, "Invalid native auxiliary configuration"); return NULL;
@@ -71,7 +85,7 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
         acquired=1;
     }
     for (int i = 0; i < count; i++) {
-        int integer = (operation == 0 && i == 4) || (operation == 2 && i == 1);
+        int integer = (operation == 0 && i >= 4) || (operation == 2 && i == 1);
         if (PyObject_GetBuffer(PyTuple_GET_ITEM(inputs, i), &buffers[i],
                               PyBUF_C_CONTIGUOUS | PyBUF_FORMAT)) goto cleanup;
         if (!buffers[i].format || strcmp(buffers[i].format, integer ? "i" : "d")
@@ -88,9 +102,13 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
     const int gradient_width[4] = {24, 24, 24, 1};
     const int bulk_width[10] = {9, 24, 24, 8, 1, 1, 1, 1, 1, 1};
     const int *width = operation == 0 ? gradient_width : bulk_width;
+    if (nodal && (buffers[1].ndim!=2 || buffers[1].shape[1]!=3 ||
+                  buffers[5].ndim!=2 || buffers[5].shape[1]!=8 || buffers[5].len!=n*32)) {
+        PyErr_SetString(PyExc_ValueError,"Invalid nodal kinematics layout");goto cleanup;
+    }
     if (operation != 2) {
         for (int i = 0; i < (operation == 0 ? 4 : count); i++) {
-            if (buffers[i].len != n * width[i] * 8) {
+            if (!(nodal && i==1) && buffers[i].len != n * width[i] * 8) {
                 PyErr_SetString(PyExc_ValueError, "Incompatible auxiliary buffer lengths"); goto cleanup;
             }
         }
@@ -126,7 +144,11 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
             j->indices = (const int32_t *)buffers[1].buf + start*8;
         } else {
             for (int k = 0; k < (operation == 0 ? 4 : count); k++)
-                j->in[k] = (const double *)buffers[k].buf + start*width[k];
+                j->in[k] = (const double *)buffers[k].buf + (nodal && k==1 ? 0 : start*width[k]);
+            if(nodal) {
+                j->nodes=buffers[1].shape[0];
+                j->connectivity=(const int32_t *)buffers[5].buf+start*8;
+            }
             if (operation == 0) j->indices = buffers[4].buf;
             j->status = (int *)PyBytes_AS_STRING(outputs[output_count-1]) + start;
         }

@@ -88,7 +88,11 @@ static PyObject *native_pool_close(NativePool *pool,PyObject *unused) {
 static void native_pool_dealloc(NativePool *pool) {
     native_pool_shutdown(pool);Py_TYPE(pool)->tp_free((PyObject *)pool);
 }
+#define AFM_WORK_POOL
+#include "_hex_work.h"
+#undef AFM_WORK_POOL
 static PyMethodDef native_pool_methods[]={
+    {"cell_work",cell_work,METH_VARARGS,"Compute ordered work blocks using the existing workers"},
     {"close",(PyCFunction)native_pool_close,METH_NOARGS,"Join and close the instance workers"},
     {NULL,NULL,0,NULL}};
 static PyTypeObject NativePoolType={

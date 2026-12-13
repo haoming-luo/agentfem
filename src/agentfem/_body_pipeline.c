@@ -26,7 +26,7 @@ typedef void (*material_fn)(int,const double*,const double*,const double*,const 
 typedef struct {
     material_fn material;
     int n, repair, has_rejected, checked, invalid; Py_ssize_t state_width; const double *in[9]; double *out[6]; int *status; double dt,rho;
-    int damped; Py_ssize_t velocity_nodes;
+    int damped, nodal; Py_ssize_t velocity_nodes;
     const double *velocity, *viscosity[6]; const int32_t *cell_nodes;
     double *viscous_out[5]; int *viscous_status;
 } body_job;
@@ -41,7 +41,7 @@ typedef struct {
 } queued_body_job;
 static body_job body_slice(const body_job *base,int start,int count) {
     body_job part=*base;
-    const Py_ssize_t iw[9]={9,9,base->state_width,0,24,24,32,1,1};
+    const Py_ssize_t iw[9]={9,9,base->state_width,0,base->nodal?0:24,24,32,1,1};
     const Py_ssize_t ow[6]={9,base->state_width,1,9,24,1};
     part.n=count;part.has_rejected=0;part.invalid=0;
     part.status=base->status+start;
@@ -65,6 +65,20 @@ static int checked_body_point(body_job *j,int k) {
     return fabs(s[1]-s[3])<=tol && fabs(s[2]-s[6])<=tol &&
            fabs(s[5]-s[7])<=tol && j->out[5][k]>=0.;
 }
+/* Work on one Hex8 in worker-local storage. Check each index before either
+ * read, including the post-repair pass. Nothing here owns accepted fields. */
+static inline int gather_hex(const int32_t *indices, Py_ssize_t count,
+                             const double *x, double *local,
+                             const double *y, double *other) {
+    for(int a=0;a<8;a++) {
+        Py_ssize_t node=indices[a];
+        if(node<0 || node>=count)return 0;
+        memcpy(local+3*a,x+3*node,3*sizeof(double));
+        if(y)memcpy(other+3*a,y+3*node,3*sizeof(double));
+    }
+    return 1;
+}
+
 static void *execute_body(void *raw) {
     body_job *j=raw;
     if(j->repair && !j->has_rejected)return NULL;
@@ -82,7 +96,13 @@ static void *execute_body(void *raw) {
          * batch. No buffer is published until both phases have joined. */
         if(!j->repair && j->status[k]) { j->has_rejected=1; continue; }
         if(j->repair && !j->status[k]) continue;
-        if(!body_cell(j->in[1]+9*k,j->out[0]+9*k,j->in[4]+24*k,j->in[5]+24*k,
+        double velocity[24],local[24];
+        if(j->damped && !gather_hex(j->cell_nodes+8*(Py_ssize_t)k,j->velocity_nodes,
+                   j->velocity,velocity,j->nodal?j->in[4]:NULL,local)) {
+            j->invalid=1;continue;
+        }
+        const double *u=j->nodal?local:j->in[4]+24*(Py_ssize_t)k;
+        if(!body_cell(j->in[1]+9*k,j->out[0]+9*k,u,j->in[5]+24*k,
               j->in[6]+32*k,j->in[7][k],j->in[8][k],j->out[3]+9*k,
               j->out[4]+24*k,j->out[5]+k)) {
             /* Invalid geometry is never presented as a material repair. */
@@ -95,13 +115,6 @@ static void *execute_body(void *raw) {
          * after exact repair. Publication still waits for every worker. */
         if(j->checked && !checked_body_point(j,k))j->invalid=1;
         if(j->damped) {
-            double velocity[24]; int valid=1;
-            for(int a=0;a<8;a++) {
-                int32_t node=j->cell_nodes[8*(Py_ssize_t)k+a];
-                if(node<0 || node>=j->velocity_nodes) { valid=0;break; }
-                memcpy(velocity+3*a,j->velocity+3*(Py_ssize_t)node,3*sizeof(double));
-            }
-            if(!valid) { j->invalid=1;continue; }
             /* Same cell formula and summation order as the separate pass.
              * Nodal gather is local scratch, never a full n*8*3 array. */
             hex_bulk_response(1,j->in[1]+9*k,j->in[5]+24*k,velocity,j->viscosity[0]+8*k,
@@ -172,7 +185,7 @@ static int execute_tiled(body_job *base,int workers,int tile,NativePool *pool,in
     pthread_mutex_destroy(&queue.mutex);
     return failed;
 }
-static PyObject *run_impl(PyObject *self,PyObject *args,int checked) {
+static PyObject *run_impl(PyObject *self,PyObject *args,int checked,int nodal) {
     unsigned long long ma; Py_ssize_t state_width,property_count; PyObject *inputs,*callback;
     Py_buffer buffers[9]={{0}}, viscous_buffers[8]={{0}};
     PyObject *out[6]={NULL}, *viscous_out[6]={NULL}; PyObject *result=NULL;
@@ -190,7 +203,7 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked) {
         if(native_pool_acquire(pool,workers))return NULL;
         acquired=1;
     }
-    const Py_ssize_t iw[9]={9,9,state_width,0,24,24,32,1,1},ow[6]={9,state_width,1,9,24,1};
+    const Py_ssize_t iw[9]={9,9,state_width,0,nodal?0:24,24,32,1,1},ow[6]={9,state_width,1,9,24,1};
     for(int i=0;i<9;i++) {
         if(PyObject_GetBuffer(PyTuple_GET_ITEM(inputs,i),&buffers[i],PyBUF_C_CONTIGUOUS|PyBUF_FORMAT)) goto cleanup;
         if(buffers[i].itemsize!=8||!buffers[i].format||strcmp(buffers[i].format,"d")||(uintptr_t)buffers[i].buf%8) {
@@ -199,7 +212,10 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked) {
     }
     Py_ssize_t n=buffers[0].len/72;
     if(n<1||n>INT_MAX||n>PY_SSIZE_T_MAX/256||state_width>PY_SSIZE_T_MAX/8/n||property_count>PY_SSIZE_T_MAX/8) { PyErr_SetString(PyExc_ValueError,"Invalid body count"); goto cleanup; }
-    for(int i=0;i<9;i++) if(buffers[i].len!=(i==3 ? property_count : n*iw[i])*8) {
+    if(nodal && (viscous==Py_None || buffers[4].ndim!=2 || buffers[4].shape[1]!=3)) {
+        PyErr_SetString(PyExc_ValueError,"Nodal displacement requires a damped Hex8 batch");goto cleanup;
+    }
+    for(int i=0;i<9;i++) if(!(nodal && i==4) && buffers[i].len!=(i==3 ? property_count : n*iw[i])*8) {
         PyErr_SetString(PyExc_ValueError,"Incompatible fused body lengths"); goto cleanup;
     }
     for(int i=0;i<6;i++) {
@@ -221,6 +237,9 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked) {
                 PyErr_SetString(PyExc_ValueError,"Damped body buffer layout differs");goto cleanup;
             }
         }
+        if(nodal && buffers[4].len!=viscous_buffers[0].len) {
+            PyErr_SetString(PyExc_ValueError,"Nodal velocity and displacement layouts differ");goto cleanup;
+        }
         for(int i=0;i<6;i++) {
             viscous_out[i]=PyBytes_FromStringAndSize(NULL,n*(i==5?sizeof(int):(i?1:24)*sizeof(double)));
             if(!viscous_out[i])goto cleanup;
@@ -239,7 +258,7 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked) {
         for(int k=0;k<9;k++) jobs[i].in[k]=(const double*)buffers[k].buf+iw[k]*start;
         for(int k=0;k<6;k++) jobs[i].out[k]=(double*)PyBytes_AS_STRING(out[k])+ow[k]*start;
         if(viscous!=Py_None) {
-            jobs[i].damped=1;jobs[i].velocity=viscous_buffers[0].buf;
+            jobs[i].damped=1;jobs[i].nodal=nodal;jobs[i].velocity=viscous_buffers[0].buf;
             jobs[i].velocity_nodes=viscous_buffers[0].shape[0];
             jobs[i].cell_nodes=(const int32_t*)viscous_buffers[1].buf+8*start;
             for(int k=0;k<6;k++)jobs[i].viscosity[k]=(const double*)viscous_buffers[k+2].buf+(k?1:8)*start;
@@ -315,8 +334,9 @@ cleanup:
     for(int i=0;i<8;i++) if(viscous_buffers[i].obj) PyBuffer_Release(&viscous_buffers[i]);
     return result;
 }
-static PyObject *run(PyObject *self,PyObject *args) {return run_impl(self,args,0);}
-static PyObject *run_checked(PyObject *self,PyObject *args) {return run_impl(self,args,1);}
+static PyObject *run(PyObject *self,PyObject *args) {return run_impl(self,args,0,0);}
+static PyObject *run_checked(PyObject *self,PyObject *args) {return run_impl(self,args,1,0);}
+static PyObject *run_nodal(PyObject *self,PyObject *args) {return run_impl(self,args,1,1);}
 #include "_hex_auxiliary_dispatch.h"
 static PyMethodDef methods[]={
     {"create_pool",native_pool_create,METH_O,"Create an instance-owned sleeping native executor"},
@@ -324,10 +344,15 @@ static PyMethodDef methods[]={
     {"run_checked",run_checked,METH_VARARGS,"Worker-validated immutable material and body output"},
     {"run_tiled_checked",run_checked,METH_VARARGS,"Opt-in dynamically tiled, worker-validated body execution"},
     {"run_damped_checked",run_checked,METH_VARARGS,"Joined material, body and locally gathered bulk-viscosity response"},
+    {"run_nodal_damped_checked",run_nodal,METH_VARARGS,"Gather displacement and velocity at the point of use"},
     {"auxiliary",auxiliary,METH_VARARGS,"Joined disjoint-cell arithmetic with immutable output"},
     {NULL,NULL,0,NULL}};
 static struct PyModuleDef module={PyModuleDef_HEAD_INIT,"_body_pipeline",NULL,-1,methods};
 PyMODINIT_FUNC PyInit__body_pipeline(void) {
     if(PyType_Ready(&NativePoolType)<0)return NULL;
-    return PyModule_Create(&module);
+    PyObject *m=PyModule_Create(&module);
+    if(m && PyModule_AddType(m,&NativePoolType)<0) {
+        Py_DECREF(m);return NULL;
+    }
+    return m;
 }

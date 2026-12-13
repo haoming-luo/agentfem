@@ -27,10 +27,13 @@ def auxiliary_callbacks(*, workers=1, executor=None):
 
     def kinematics(geometry, displacement):
         n = len(geometry.volume)
+        nodal = displacement.ndim == 2
+        shape = (len(displacement),3) if nodal else (n,8,3)
         raw = _body_pipeline.auxiliary(0, (
-            checked(geometry.coordinates,(n,8,3)), checked(displacement,(n,8,3)),
+            checked(geometry.coordinates,(n,8,3)), checked(displacement,shape),
             checked(geometry.average_gradient,(n,8,3)),
-            checked(geometry.reference_perturbation_radius,(n,)), edges), workers, executor)
+            checked(geometry.reference_perturbation_radius,(n,)), edges,
+            *((geometry.cell_nodes,) if nodal else ())), workers, executor)
         return np.frombuffer(raw[0], dtype=float).reshape(n,3,3), np.frombuffer(raw[1], dtype=np.int32).astype(bool)
 
     def viscosity(geometry, f, velocity, coefficients, reference):

@@ -296,6 +296,8 @@ class ResponseHexExplicitResidual:
                 contribution, absolute_products = _cell_increment_work(
                     viscous.internal_force, self.internal.cell_nodes,
                     increment.reshape(-1, 3),
+                    _executor=getattr(getattr(self.internal, "execution_kernel", None),
+                                      "_work_executor", None),
                 )
                 expected = dt * float(viscous.artificial_power.sum())
                 roundoff = 128 * np.finfo(float).eps * absolute_products

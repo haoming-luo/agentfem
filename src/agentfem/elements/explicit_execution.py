@@ -140,6 +140,10 @@ class ExplicitHexBodyKernel:
     release_resources: Callable | None = field(default=None, repr=False, compare=False)
     restart_identity: Mapping | None = None
     evaluate_damped: Callable | None = None
+    # Both callbacks may consume a frozen (nodes, 3) displacement with
+    # geometry.cell_nodes. Ordinary/custom cell providers stay unchanged.
+    nodal_damping: bool = False
+    _work_executor: object = field(default=None, repr=False, compare=False)
     _identity_json: str = field(init=False, repr=False)
     _restart_identity_json: str | None = field(init=False, repr=False)
 
@@ -166,6 +170,9 @@ class ExplicitHexBodyKernel:
             raise TypeError("release_resources must be callable or None")
         if self.evaluate_damped is not None and not callable(self.evaluate_damped):
             raise TypeError("evaluate_damped must be callable or None")
+        if type(self.nodal_damping) is not bool or (
+                self.nodal_damping and (self.prepare_kinematics is None or self.evaluate_damped is None)):
+            raise TypeError("Nodal damping requires kinematic and damped callbacks")
 
     def close(self):
         """Release instance execution resources, never solver state."""
@@ -280,13 +287,18 @@ retain affine/Bernstein checks; every mean F still needs positive determinant.
 """
     from ._hex_validity import admits_affine_perturbation, require_positive_hex_jacobian
     from .._orientation import positive_finite_determinants
-    u = _array(displacement, geometry.coordinates.shape, 'cell_displacement')
+    nodal = kernel.nodal_damping and np.ndim(displacement) == 2
+    if nodal and (geometry.cell_nodes is None or len(displacement) <= geometry._maximum_cell_node):
+        raise ValueError("Incomplete nodal displacement")
+    n = len(geometry.volume)
+    u = _array(displacement, (len(displacement), 3) if nodal else geometry.coordinates.shape,
+               'nodal_displacement' if nodal else 'cell_displacement')
     result = kernel.prepare_kinematics(geometry, u)
     if not isinstance(result, (tuple, list)) or len(result) != 2:
         raise TypeError("Kinematic kernel must return gradient and certified mask")
-    f = _array(result[0], (len(u),3,3), 'deformation_gradient')
+    f = _array(result[0], (n,3,3), 'deformation_gradient')
     admitted = np.asarray(result[1])
-    if admitted.dtype.kind != 'b' or admitted.shape != (len(u),):
+    if admitted.dtype.kind != 'b' or admitted.shape != (n,):
         raise ValueError("Kinematic kernel needs one boolean reference certificate per cell")
     admitted = admitted.copy()
     pending = ~admitted
@@ -295,10 +307,12 @@ retain affine/Bernstein checks; every mean F still needs positive determinant.
         indices = np.flatnonzero(pending)
         for start in range(0, len(indices), 2048):
             selected = indices[start:start + 2048]
+            local = u[geometry.cell_nodes[selected]] if nodal else u[selected]
             admitted[selected] = admits_affine_perturbation(geometry.coordinates[selected],
-                u[selected], f[selected], geometry.reference_perturbation_radius[selected])
+                local, f[selected], geometry.reference_perturbation_radius[selected])
     if np.any(~admitted):
-        require_positive_hex_jacobian(geometry.coordinates[~admitted]+u[~admitted])
+        local = u[geometry.cell_nodes[~admitted]] if nodal else u[~admitted]
+        require_positive_hex_jacobian(geometry.coordinates[~admitted]+local)
     if not positive_finite_determinants(f).all():
         raise ValueError("Mean deformation gradient must have positive determinant.")
     return f
@@ -313,7 +327,10 @@ def prepare_kernel_response(kernel, geometry, owner, material, displacement, gra
 
     request = MaterialPointArrayBatchInput(deformation_gradient_old, gradient,
         owner.response.committed_history(), material.state_schema, time, time_increment)
-    u = _array(displacement, (request.point_count, 8, 3), "cell_displacement")
+    if _evaluate is not None and kernel.nodal_damping and np.ndim(displacement) == 2:
+        u = _array(displacement, (len(displacement), 3), "nodal_displacement")
+    else:
+        u = _array(displacement, (request.point_count, 8, 3), "cell_displacement")
     outputs = []
 
     def evaluate(checked):

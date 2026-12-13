@@ -285,11 +285,17 @@ class FiniteUniformHexResidual:
         vector = None
         try:
             with field_transaction(_kinematics=self.displacement, **self.response.trial_fields()):
-                nodal = self.displacement.x.array.copy()
-                # Axis-specific gather creates detached cell storage without
-                # the generic multi-axis advanced-indexing overhead.
+                fused = (bulk_viscosity is not None and self.execution_kernel is not None
+                         and self.execution_kernel.evaluate_damped is not None)
                 with measure('body_cell_gather'):
-                    displacement = self._gather_cell_vectors(nodal.reshape(-1, 3))
+                    if fused and self.execution_kernel.nodal_damping:
+                        from ..constitutive.material_array_batch import _array
+                        live = self.displacement.x.array
+                        nodal = _array(live, live.shape, 'nodal_displacement')
+                        displacement = nodal.reshape(-1, 3)
+                    else:
+                        nodal = self.displacement.x.array.copy()
+                        displacement = self._gather_cell_vectors(nodal.reshape(-1, 3))
                 with measure('body_kinematics_admission'):
                     if self.execution_kernel is not None and self.execution_kernel.prepare_kinematics is not None:
                         from .explicit_execution import prepare_kernel_kinematics
@@ -303,8 +309,6 @@ class FiniteUniformHexResidual:
                     else:
                         gradient = self.cells.deformation_gradient(displacement)
                 viscosity = None
-                fused = (bulk_viscosity is not None and self.execution_kernel is not None
-                         and self.execution_kernel.evaluate_damped is not None)
                 if bulk_viscosity is not None:
                     from ..fields import unwrap
                     from ._bulk_viscosity_policy import BulkViscosityPolicy

@@ -34,15 +34,22 @@ class CellBatches:
             return self.function(n, *arrays)
         if any((i not in self.shared and len(a) != n for i, a in enumerate(arrays))):
             raise ValueError('Native cell argument does not span this batch.')
+        def dispatch(start, stop):
+            selected = [a if i in self.shared else a[start:stop] for i, a in enumerate(arrays)]
+            return self.function(stop - start, *selected)
+        self.map_slices(n, dispatch)
+
+    def map_slices(self, n, function):
+        """Use the same worker budget for successive stages on disjoint rows."""
+        if self.workers == 1 or n < self.minimum:
+            return [function(0, n)]
         width = (n + self.workers - 1) // self.workers
         pending = []
         try:
             for start in range(0, n, width):
                 stop = min(n, start + width)
-                selected = [a if i in self.shared else a[start:stop] for i, a in enumerate(arrays)]
-                pending.append(self.pool.submit(self.function, stop - start, *selected))
-            for future in pending:
-                future.result()
+                pending.append(self.pool.submit(function, start, stop))
+            return [future.result() for future in pending]
         finally:
             join_batches(pending)
 

@@ -83,7 +83,8 @@ def native_explicit_hex_kernel(material, function, *, properties, density,
                ('temperature', 'temperature_increment', 'field_variables')):
             raise ValueError('Native material ABI v1 does not carry extra fields')
         checked = hasattr(_body_pipeline, 'run_checked')
-        execute = (_body_pipeline.run_damped_checked if _damping is not None else
+        execute = (_body_pipeline.run_nodal_damped_checked if _damping is not None and displacement.ndim == 2 else
+                   _body_pipeline.run_damped_checked if _damping is not None else
                    _body_pipeline.run_tiled_checked if tile_size is not None else
                    _body_pipeline.run_checked if checked else _body_pipeline.run)
         extra = ((tile_size or 0, _damping) if _damping is not None else
@@ -151,4 +152,6 @@ def native_explicit_hex_kernel(material, function, *, properties, density,
         prepare_kinematics=kinematics, evaluate_viscosity=viscosity,
         gather_cell_vectors=gather_callback(workers=cell_workers, executor=executor),
         release_resources=None if executor is None else executor.close,
-        restart_identity=restart_identity, evaluate_damped=damped if fuse_viscosity else None)
+        restart_identity=restart_identity, evaluate_damped=damped if fuse_viscosity else None,
+        nodal_damping=fuse_viscosity and hasattr(_body_pipeline, 'run_nodal_damped_checked'),
+        _work_executor=executor if hasattr(executor, "cell_work") else None)

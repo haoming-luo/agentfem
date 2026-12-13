@@ -29,7 +29,7 @@ class BulkViscosityResponse:
     damping_row_majorant: np.ndarray | None = None
 
 
-def _cell_increment_work(force, cell_nodes, nodal_increment, *, chunk_size=4096):
+def _cell_increment_work(force, cell_nodes, nodal_increment, *, chunk_size=4096, _executor=None):
     """Contract admitted cell forces with nodal motion using bounded scratch.
 
     Returns signed work and absolute-product sum for the caller's roundoff
@@ -56,7 +56,14 @@ def _cell_increment_work(force, cell_nodes, nodal_increment, *, chunk_size=4096)
     if (_native_cell_work is not None and force.dtype == np.dtype(float)
         and nodes.dtype in (np.dtype('int32'),np.dtype('int64'))
         and all(a.flags.c_contiguous and a.flags.aligned for a in (force,nodes,increment))):
-        signed, absolute = _native_cell_work(force,nodes,increment,min(chunk_size,1024))
+        contract = _native_cell_work
+        if _executor is not None:
+            # Only the core may compute the independent work check.
+            from .._body_pipeline import _NativePool
+            if type(_executor) is not _NativePool:
+                raise TypeError("Cell work requires the native body executor")
+            contract = _executor.cell_work
+        signed, absolute = contract(force,nodes,increment,min(chunk_size,1024))
         result = (fsum(np.frombuffer(signed,dtype=float)),fsum(np.frombuffer(absolute,dtype=float)))
         if not np.isfinite(result).all():
             raise ValueError('Cell increment work overflowed.')

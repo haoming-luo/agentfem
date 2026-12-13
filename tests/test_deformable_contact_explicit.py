@@ -289,6 +289,31 @@ def test_outside_to_outside_tunneling_is_rejected_before_material_update(reuse):
     )
 
 
+def test_contact_path_reuses_motion_only_within_one_evaluation(monkeypatch):
+    step = make_step(closed=True)
+    residual = step.residual
+    live = step.state.u.value.x.array.reshape(-1, 3)
+    live[residual.secondary_dofs, 2] = -0.1
+    residual.initialize_accepted_state()
+    original = residual._path_motion
+    motions = []
+
+    def measured(values):
+        motion = original(values)
+        motions.append(motion)
+        return motion
+
+    monkeypatch.setattr(residual, "_path_motion", measured)
+    values = residual._values()
+    assert not any(np.shares_memory(live, v) for v in values)
+    values[0][:, 2] += .01
+    assert residual._evaluate_contact(values).projection is None
+    values[0][:, 2] += .1
+    assert residual._evaluate_contact(values).potential_energy > 0
+    assert len(motions) == 2 and motions[0] is not motions[1]
+    assert residual.trial is None
+
+
 def test_proved_separation_skips_search_without_fabricating_projection(monkeypatch):
     step = make_step(closed=True)
     residual = step.residual

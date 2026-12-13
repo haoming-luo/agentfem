@@ -79,6 +79,26 @@ def test_viscosity_conditioning_keeps_explicit_fallback_status(native):
     assert np.isfinite(np.frombuffer(output[4], dtype=float)).all()
 
 
+@pytest.mark.parametrize("tile", [0, 7])
+@pytest.mark.parametrize("rejected", [False, True])
+def test_nodal_body_matches_expanded_shared_nodes_and_repair(native, tile, rejected):
+    fn, body, damp, repair = inputs(rejected=rejected)
+    address = ctypes.cast(fn, ctypes.c_void_p).value
+    damp[1][:] %= 43
+    u = body[4].reshape(-1, 3)
+    full = (*body[:4], u[damp[1]], *body[5:])
+    nodal = (*body[:4], u, *body[5:])
+    controls = (.001, 1., 3, 3, 0, repair, None, tile, damp)
+    expected = native.run_damped_checked(address, full, *controls)
+    assert native.run_nodal_damped_checked(address, nodal, *controls) == expected
+    with pytest.raises(ValueError, match="layouts differ"):
+        native.run_nodal_damped_checked(address, (*body[:4], u[:-1], *body[5:]), *controls)
+    # Includes a rejected point on the repair pass.
+    damp[1][0, 0] = -1
+    with pytest.raises(ValueError):
+        native.run_nodal_damped_checked(address, nodal, *controls)
+
+
 @pytest.mark.parametrize("fault", ["node", "velocity", "mass", "repair"])
 def test_damped_failure_publishes_no_response(native, fault):
     function, body, damp, repair = inputs(rejected=fault == "repair")

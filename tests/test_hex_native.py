@@ -108,6 +108,34 @@ def test_cell_work_refuses_invalid_indices_and_products():
             native.scatter(force, nodes, force, 1)
 
 
+def test_parallel_work_keeps_blocks_and_joins_on_failure():
+    from agentfem.elements._bulk_viscosity import _cell_increment_work
+    pipeline = pytest.importorskip("agentfem._body_pipeline")
+    pool = pipeline.create_pool(4)
+    rng = np.random.default_rng(629)
+    motion = rng.normal(size=(109, 3))
+    nodes = rng.integers(0, len(motion), size=(8203, 8), dtype=np.int32)
+    force = rng.normal(size=(*nodes.shape, 3))
+    try:
+        with pytest.raises(TypeError, match="native body executor"):
+            _cell_increment_work(force, nodes, motion, _executor=object())
+        assert _cell_increment_work(force, nodes, motion, _executor=pool) == (
+            _cell_increment_work(force, nodes, motion))
+        for width in (1, 83, 1024):
+            assert pool.cell_work(force, nodes, motion, width) == native.cell_work(
+                force, nodes, motion, width)
+        broken = nodes.copy()
+        broken[-1, -1] = -1
+        with pytest.raises(ValueError):
+            pool.cell_work(force, broken, motion, 1024)
+        assert pool.cell_work(force, nodes, motion, 1024) == native.cell_work(
+            force, nodes, motion, 1024)
+    finally:
+        pool.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        pool.cell_work(force, nodes, motion, 1024)
+
+
 def test_determinants_keep_reference_arithmetic_and_lu(monkeypatch):
     from agentfem import _small_matrix as module
     rng=np.random.default_rng(900)

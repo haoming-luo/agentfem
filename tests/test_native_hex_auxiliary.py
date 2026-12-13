@@ -19,6 +19,23 @@ def inputs(n):
     return geometry, rng.normal(scale=.01, size=(n,8,3))
 
 
+@pytest.mark.parametrize("n", [7, 8201])
+def test_nodal_gradient_reuses_cell_admission(n):
+    pytest.importorskip('agentfem._body_pipeline')
+    geom, local = inputs(n)
+    geom.reference_perturbation_radius[::2] = 0.
+    geom.cell_nodes = np.arange(8*n, dtype=np.int32).reshape(n, 8) % 41
+    nodal = local.reshape(-1, 3)[:41]
+    kin, _ = auxiliary_callbacks(workers=3)
+    expected = kin(geom, nodal[geom.cell_nodes])
+    actual = kin(geom, nodal)
+    for x, y in zip(actual, expected, strict=True):
+        assert x.tobytes() == y.tobytes()
+    geom.cell_nodes[-1, 5] = len(nodal)
+    with pytest.raises(ValueError, match="outside nodal"):
+        kin(geom, nodal)
+
+
 @pytest.mark.parametrize('n', [0, 7, 8201])
 def test_auxiliary_parallel_is_exact_and_retains_reference(n):
     native = pytest.importorskip('agentfem._body_pipeline')
