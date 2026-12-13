@@ -32,6 +32,17 @@ from .user_material import (
 )
 
 
+def _immutable_payload(value):
+    """Return the complete immutable binary64 owner, not a view or pointer."""
+    owner = value
+    while type(owner) is np.ndarray:
+        owner = owner.base
+    if (type(owner) is bytes and value.dtype == np.float64
+            and value.flags.c_contiguous and value.nbytes == len(owner)):
+        return owner
+    return None
+
+
 def _array(value, shape, label):
     """Immutable payload with independent metadata across validation boundaries."""
     if np.iscomplexobj(value):

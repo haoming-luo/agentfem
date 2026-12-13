@@ -78,44 +78,47 @@ class ExplicitHexBodyOutput:
 
 
 def _body_transport_stamp(output):
+    return _array_stamp(output, output.material_response.point_count,
+                        ('first_piola_stress', 'internal_force', 'hourglass_energy'))
+
+
+def _array_stamp(output, count, names):
     records = []
-    for name in ('first_piola_stress', 'internal_force', 'hourglass_energy'):
+    for name in names:
         value = getattr(output, name)
         owner = value
         while isinstance(owner, np.ndarray):
             owner = owner.base
         records.append((name, value, owner, value.shape, value.strides,
                         value.dtype.str, value.ctypes.data))
-    return output.material_response.point_count, tuple(records)
+    return count, tuple(records)
+
+
+def _detached_arrays(output, expected, count):
+    """Reuse only exact immutable buffers; never share mutable view metadata."""
+    stamp = getattr(output, '_transport_stamp', None)
+    if type(output) is not expected or stamp is None or stamp[0] != count:
+        return None
+    result = {}
+    for name, original, owner, shape, strides, dtype, pointer in stamp[1]:
+        value = getattr(output, name)
+        if (value is not original or type(owner) is not bytes or value.flags.writeable
+                or value.shape != shape or value.strides != strides
+                or value.dtype.str != dtype or value.ctypes.data != pointer):
+            return None
+        offset = pointer - np.frombuffer(owner, dtype=np.uint8).ctypes.data
+        result[name] = np.frombuffer(owner, dtype=float, count=value.size, offset=offset).reshape(shape)
+    return result
 
 
 def _owned_body_output(output, response):
-    """Re-own unchanged immutable payload metadata, otherwise fully recheck.
-
-    No accepted state is cached here. As for material response transport, this
-    avoids rescanning constructor-validated byte storage and does not sandbox
-    malicious Python callbacks.
-    """
-    stamp = getattr(output, '_transport_stamp', None)
-    if type(output) is ExplicitHexBodyOutput and stamp is not None:
-        count, entries = stamp
-        unchanged = count == response.point_count
-        for name, original, owner, shape, strides, dtype, pointer in entries:
-            value = getattr(output, name)
-            unchanged = unchanged and (value is original and isinstance(owner, bytes)
-                and not value.flags.writeable and value.shape == shape
-                and value.strides == strides and value.dtype.str == dtype
-                and value.ctypes.data == pointer)
-        if unchanged:
-            result = object.__new__(ExplicitHexBodyOutput)
-            object.__setattr__(result, 'material_response', response)
-            for name, original, owner, shape, strides, dtype, pointer in entries:
-                offset = pointer - np.frombuffer(owner, dtype=np.uint8).ctypes.data
-                value = np.frombuffer(owner, dtype=float, count=original.size, offset=offset).reshape(shape)
-                object.__setattr__(result, name, value)
-            # This internal transfer is consumed immediately, not republished
-            # as a callback-owned validated record.
-            return result
+    arrays = _detached_arrays(output, ExplicitHexBodyOutput, response.point_count)
+    if arrays is not None:
+        result = object.__new__(ExplicitHexBodyOutput)
+        object.__setattr__(result, 'material_response', response)
+        for name, value in arrays.items():
+            object.__setattr__(result, name, value)
+        return result
     return ExplicitHexBodyOutput(response, output.first_piola_stress,
                                  output.internal_force, output.hourglass_energy)
 
@@ -223,10 +226,17 @@ def _viscosity_coefficients(options, n):
     return MappingProxyType(coefficients)
 
 
+_VISCOSITY_FIELDS = ('internal_force', 'artificial_power', 'volumetric_rate',
+                     'isotropic_stress', 'mass_scaled_damping_bound')
+
+
 def _validated_kernel_viscosity(response, n):
     from ._bulk_viscosity import BulkViscosityResponse
     if not isinstance(response, BulkViscosityResponse) or response.damping_row_majorant is not None:
         raise TypeError("Bulk kernel requires the bounded BulkViscosityResponse contract")
+    arrays = _detached_arrays(response, BulkViscosityResponse, n)
+    if arrays is not None:
+        return BulkViscosityResponse(**arrays)
     result = BulkViscosityResponse(*(_array(getattr(response, name), shape, name)
         for name,shape in (('internal_force',(n,8,3)), ('artificial_power',(n,)),
                            ('volumetric_rate',(n,)), ('isotropic_stress',(n,)),

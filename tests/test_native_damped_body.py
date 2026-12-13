@@ -15,6 +15,33 @@ def native():
     return module
 
 
+def test_checked_damping_reowns_metadata_and_rechecks_changes(monkeypatch):
+    from agentfem.elements import explicit_execution as impl
+    from agentfem.elements._bulk_viscosity import BulkViscosityResponse
+
+    def frozen(shape):
+        return np.frombuffer(np.ones(shape).tobytes(), dtype=float).reshape(shape)
+
+    response = BulkViscosityResponse(frozen((2, 8, 3)), *(frozen((2,)) for _ in range(4)))
+    stamp = impl._array_stamp(response, 2, impl._VISCOSITY_FIELDS)
+    object.__setattr__(response, "_transport_stamp", stamp)
+    with monkeypatch.context() as patch:
+        patch.setattr(impl, "_array", lambda *a: pytest.fail("duplicate full-array scan"))
+        copy = impl._validated_kernel_viscosity(response, 2)
+    assert np.shares_memory(copy.internal_force, response.internal_force)
+    response.internal_force.shape = (2, 24)
+    assert copy.internal_force.shape == (2, 8, 3)
+    with pytest.raises(ValueError, match="shape"):
+        impl._validated_kernel_viscosity(response, 2)
+    response.internal_force.shape = (2, 8, 3)
+    object.__setattr__(response, "artificial_power", np.array([-1., 0.]))
+    with pytest.raises(ValueError, match="nonnegative"):
+        impl._validated_kernel_viscosity(response, 2)
+    object.__setattr__(response, "artificial_power", np.array([1., np.nan]))
+    with pytest.raises(ValueError, match="finite"):
+        impl._validated_kernel_viscosity(response, 2)
+
+
 def inputs(n=37, *, rejected=False, ill_conditioned=False):
     rng = np.random.default_rng(517)
     f = np.tile(np.eye(3), (n, 1, 1))

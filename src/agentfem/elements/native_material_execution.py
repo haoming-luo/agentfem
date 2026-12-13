@@ -30,7 +30,18 @@ def native_explicit_hex_kernel(material, function, *, properties, density,
     to body execution, with local nodal gather and separate physical outputs.
     It requires the checked damped dispatcher; False preserves ordinary execution.
     """
+    return _bind_native_hex(material, function, properties=properties, density=density,
+                            identity=identity, fallback=fallback, validate=validate,
+                            workers=workers, cell_workers=cell_workers, tile_size=tile_size,
+                            fuse_viscosity=fuse_viscosity, direct_stretch=False)
+
+
+def _bind_native_hex(material, function, *, properties, density, identity, fallback,
+                     validate, workers, cell_workers, tile_size, fuse_viscosity, direct_stretch):
     from .. import _body_pipeline
+    from ..constitutive.material_array_batch import _immutable_payload
+    if direct_stretch and not hasattr(_body_pipeline, '_run_stretch_checked'):
+        raise RuntimeError('Direct stretch requires the matching native body dispatcher')
     if type(fuse_viscosity) is not bool:
         raise TypeError('fuse_viscosity must be boolean')
     if fuse_viscosity and not hasattr(_body_pipeline, 'run_damped_checked'):
@@ -63,7 +74,18 @@ def native_explicit_hex_kernel(material, function, *, properties, density,
     executor = (_body_pipeline.create_pool(max(workers, cell_workers))
                 if max(workers, cell_workers) > 1 else None)
 
+    # A single derived value of F, never a constitutive state or a trial
+    # decision. A retried/rolled-back step can miss but cannot get stale U.
+    stretch_cache = (None, None)
+
+    def close():
+        nonlocal stretch_cache
+        if executor is not None:
+            executor.close()
+        stretch_cache = (None, None)
+
     def evaluate(selected, request, geometry, displacement, _damping=None):
+        nonlocal stretch_cache
         # Capturing function pins the executable, not just its numerical address.
         if function is None or selected is not material or request.state_schema != material.state_schema:
             raise ValueError('Native binding and material schema/owner differ')
@@ -89,6 +111,12 @@ def native_explicit_hex_kernel(material, function, *, properties, density,
                    _body_pipeline.run_checked if checked else _body_pipeline.run)
         extra = ((tile_size or 0, _damping) if _damping is not None else
                  (tile_size,) if tile_size is not None else ())
+        if direct_stretch:
+            owner, saved = stretch_cache
+            old = _immutable_payload(request.deformation_gradient_old)
+            prior = saved if old is not None and old is owner else None
+            execute = _body_pipeline._run_stretch_checked
+            extra = (tile_size or 0, _damping, prior)
         raw = execute(address,
             (request.deformation_gradient_old, request.deformation_gradient_new,
              request.state_old, parameters, displacement, geometry.average_gradient,
@@ -101,6 +129,10 @@ def native_explicit_hex_kernel(material, function, *, properties, density,
             output = checked_body_transport(raw[:6], request.state_schema, n)
             if validate is not None:
                 validate(output.material_response)
+            if direct_stretch:
+                key = _immutable_payload(request.deformation_gradient_new)
+                stretch_cache = (key, raw[-1]) if key is not None else (None, None)
+                raw = raw[:-1]
             return (output, raw[6:]) if _damping is not None else output
         shapes = ((n,3,3), (n,width), (n,), (n,3,3), (n,8,3), (n,))
         stress, state, work, piola, force, energy = (
@@ -128,12 +160,18 @@ def native_explicit_hex_kernel(material, function, *, properties, density,
             viscosity = BulkViscosityResponse(*(
                 np.frombuffer(value, dtype=float).reshape(shape)
                 for value, shape in zip(raw[:-1], ((n,8,3), (n,), (n,), (n,), (n,)), strict=True)))
+            # Only the checked dispatcher guarantees finite force, pressure
+            # and rate as well as nonnegative power and damping bound.
+            from .explicit_execution import _array_stamp, _VISCOSITY_FIELDS
+            object.__setattr__(viscosity, '_transport_stamp',
+                               _array_stamp(viscosity, n, _VISCOSITY_FIELDS))
         return body, viscosity
 
     from .body_auxiliary import auxiliary_callbacks, gather_callback
     kinematics, viscosity = auxiliary_callbacks(workers=cell_workers, executor=executor)
     execution_identity = {
         'provider': 'agentfem.native_material_hex', 'abi': 1, 'revision': 6,
+        **({'stretch_integral': 'direct_log_guarded.v1'} if direct_stretch else {}),
         'worker_validation': hasattr(_body_pipeline, 'run_checked'),
         'worker_lifecycle': 'instance_sleeping_joined_batches',
         'fused_affine_screen': True,
@@ -151,7 +189,7 @@ def native_explicit_hex_kernel(material, function, *, properties, density,
     return ExplicitHexBodyKernel(evaluate, execution_identity,
         prepare_kinematics=kinematics, evaluate_viscosity=viscosity,
         gather_cell_vectors=gather_callback(workers=cell_workers, executor=executor),
-        release_resources=None if executor is None else executor.close,
+        release_resources=close if direct_stretch or executor is not None else None,
         restart_identity=restart_identity, evaluate_damped=damped if fuse_viscosity else None,
         nodal_damping=fuse_viscosity and hasattr(_body_pipeline, 'run_nodal_damped_checked'),
         _work_executor=executor if hasattr(executor, "cell_work") else None)

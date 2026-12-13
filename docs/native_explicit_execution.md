@@ -213,6 +213,37 @@ This revision is recorded in execution identity; retain the previous runtime
 for an old checkpoint rather than rewriting that identity. Local equivalence
 tests alone are not a whole-run timing claim.
 
+### Optional direct stretch integration
+
+For a **new** strain-history Hex8 calculation, pass `direct_stretch=True`
+to `constitutive.StrainHistoryRuntime`. It applies only to the native fused
+body evaluation. The material law, increment checks, trial state, and
+standalone reference update are unchanged. The public C provider ABI does
+not acquire any extra arguments. The default remains off. Do not resume a
+different arithmetic identity: the new record names `direct_log_guarded.v1`.
+
+For the linear path from right stretch U to U + D, set A = D inv(U).
+Since U + t D = (I + t A) U, integrating D inv(U + t D) gives log(I + A).
+Take the symmetric part **after** integration. Subtracting the logarithms
+of the endpoints is not equivalent for changing principal directions.
+Near identity, keep the original congruence arithmetic and rounding order.
+For the square-root iteration the residual E = I − ZY updates to
+E²(3I + E)/4. When its initial norm is at most one, the exact residual
+after two updates is bounded by the fourth power of that norm. Retain the
+short path if this bound is within the original 16-epsilon tolerance.
+Otherwise the direct series requires a checked inverse, Frobenius norm below 0.05,
+and a tail bound no larger than binary64 epsilon times the norm. Otherwise
+use the original symmetric congruence integral. Unresolved points still get
+reference repair. The polar decomposition and its acceptance tests are unchanged.
+
+Each runtime can retain the last gradient's immutable storage and six
+derived doubles per point. Only the same complete, ordered binary64 buffer
+can hit. A different input, restart or retry may recompute the stretch;
+it cannot advance history. No cache is saved to the checkpoint. Closing
+the kernel releases it. Checked native damping arrays follow the same
+read-only handoff as body forces; changed metadata or external results
+still take the full validation path.
+
 `tile_size=N` is an opt-in material scheduling experiment. Instead of assigning
 one equal slice to every worker, joined workers claim disjoint contiguous tiles
 from an instance-local queue. This can reduce slow-worker tails on heterogeneous

@@ -33,6 +33,10 @@ def build(rt, storage="owned_arrays"):
     (dict(workers=3, cell_workers=2, tile_size=2), dict(workers=1, cell_workers=1)),
     (dict(workers=1), dict(workers=3, cell_workers=2, tile_size=2, fuse_viscosity=True)),
     (dict(workers=3, cell_workers=2, tile_size=2, fuse_viscosity=True), dict(workers=1)),
+    (dict(workers=1, direct_stretch=True),
+     dict(workers=3, tile_size=2, fuse_viscosity=True, direct_stretch=True)),
+    (dict(workers=3, tile_size=2, fuse_viscosity=True, direct_stretch=True),
+     dict(workers=1, direct_stretch=True)),
 ])
 def test_native_worker_change_preserves_restart_and_actual_provenance(tmp_path, storage, old, new):
     if old.get('fuse_viscosity') or new.get('fuse_viscosity'):
@@ -61,6 +65,18 @@ def test_native_worker_change_preserves_restart_and_actual_provenance(tmp_path, 
         expected = reference.material_residual.snapshot()
         assert actual.pop("identity") != expected.pop("identity")
         assert actual == expected
+
+
+def test_stretch_arithmetic_change_rejects_legacy_restart(tmp_path):
+    path = manifest(tmp_path)
+    with runtime(path) as a, runtime(path, direct_stretch=True) as b:
+        partial = build(a)
+        partial.run(until_step=2)
+        checkpoint = partial.save_checkpoint(tmp_path / "legacy")
+        target = build(b)
+        with pytest.raises(ValueError, match="identity mismatch"):
+            target.load_checkpoint(checkpoint)
+        assert target.completed_steps == 0
 
 
 def test_legacy_native_checkpoint_remains_exact_and_can_be_resaved(tmp_path, monkeypatch):

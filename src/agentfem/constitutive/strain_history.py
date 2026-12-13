@@ -130,11 +130,27 @@ def _source_payload(source):
     return payload
 
 
-def _build(path, spec, cache, compiler):
+def _build(path, spec, cache, compiler, *, direct_stretch=False):
     source = path.parent / spec.get("accelerated_source", spec["source"])
     payload = {"law/" + k: v for k, v in _source_payload(source).items()}
     native = Path(__file__).parent / "native"
     template = (native / "strain_history.f90").read_text()
+    # The default expansion stays byte-for-byte compatible with existing
+    # compiled libraries and checkpoint identities. Only the kinematics vary.
+    substitutions = {
+        "@KERNEL_NAME@": "fused_stretch" if direct_stretch else "fused_material",
+        "@STRETCH_ARGS@": ",prior,saved" if direct_stretch else "",
+        "@STRETCH_USE@": " use direct_stretch\n" if direct_stretch else "",
+        "@STRETCH_DECL@": (" type(c_ptr),value :: prior\n real(c_double),intent(out) :: saved(6,n)\n"
+                           if direct_stretch else ""),
+        "@OLD_FRAME@": "" if direct_stretch else "r0(3,3,n),",
+        "@INCREMENT@": ("stretch_increment(n,old,new,strain,r1,status,prior,saved)"
+                        if direct_stretch else "polar_increment(n,old,new,strain,r0,r1,status)"),
+    }
+    for token, replacement in substitutions.items():
+        template = template.replace(token, replacement)
+    if direct_stretch:
+        template = (native / "direct_stretch.f90").read_text() + "\n" + template
     for token, value in {"@NS@": str(spec["state_count"]), "@NP@": str(len(spec["property_names"])),
                          "@LIMIT@": format(spec["maximum_stretch_increment"], ".17e").replace("e", "d")}.items():
         template = template.replace(token, value)
@@ -178,14 +194,18 @@ class StrainHistoryRuntime:
     The chosen polar path is not a claim of arbitrary VUMAT equivalence.
     fuse_viscosity is an opt-in core execution policy, not a material parameter;
     it retains separate damping evidence and the ordinary accepted-state owner.
+    direct_stretch evaluates the same path integral with a guarded matrix
+    logarithm and a derived stretch cache. It requires a new run identity.
     """
     def __init__(self, manifest, *, parameters, density, cache_directory,
                  trusted=False, workers=1, cell_workers=1, compiler="gfortran",
-                 tile_size=None, fuse_viscosity=False):
+                 tile_size=None, fuse_viscosity=False, direct_stretch=False):
         if trusted is not True:
             raise ValueError("AFM-HISTORY-TRUST: source and channel review required")
         if type(fuse_viscosity) is not bool:
             raise TypeError("AFM-HISTORY-EXECUTION: fuse_viscosity must be boolean")
+        if type(direct_stretch) is not bool:
+            raise TypeError("AFM-HISTORY-EXECUTION: direct_stretch must be boolean")
         path, spec = _read_spec(manifest)
         if type(workers) is not int or not 1 <= workers <= 16:
             raise ValueError("AFM-HISTORY-WORKERS: require integer in [1,16]")
@@ -213,13 +233,16 @@ class StrainHistoryRuntime:
         self._reference = compile_vumat(path.parent / spec["source"], state_schema=source_schema,
             properties=self._properties, cache_directory=Path(cache_directory)/"reference",
             trusted=True, compiler=compiler)
-        self._bundle = _build(path, spec, Path(cache_directory)/"native", compiler)
+        self._bundle = _build(path, spec, Path(cache_directory)/"native", compiler,
+                              direct_stretch=direct_stretch)
         self._kinematics = CompiledCorotationalIncrement(self._bundle, "kinematics")
         self._library = ctypes.CDLL(str(self._bundle.library("fused")))
         real = np.ctypeslib.ndpointer(dtype=np.float64, flags="C_CONTIGUOUS")
         integer = np.ctypeslib.ndpointer(dtype=np.int32, flags="C_CONTIGUOUS")
-        function = self._library.fused_material
+        function = self._library.fused_stretch if direct_stretch else self._library.fused_material
         function.argtypes = [ctypes.c_int] + [real]*4 + [ctypes.c_double]*2 + [real]*3 + [integer]
+        if direct_stretch:
+            function.argtypes = [*function.argtypes, ctypes.c_void_p, real]
         function.restype = None
         self._screen = self._library.history_increment_screen
         self._screen.argtypes = [ctypes.c_int, real, real, integer]
@@ -230,12 +253,14 @@ class StrainHistoryRuntime:
         self._identity = {"kind": "strain_history_runtime", "revision": 1, "spec": spec,
                           "reference": self._reference.summary(), "native": self._bundle.summary(),
                           "density": self._density}
+        if direct_stretch:
+            self._identity["stretch_integral"] = "direct_log_guarded.v1"
         self._policy_id = hashlib.sha256(json.dumps(self._identity, sort_keys=True).encode()).hexdigest()
         self.material = explicit_user_material(state_schema=self.state_schema, update=self.update,
             density=self._density, identity=self._identity, increment_limit=self.increment_limit,
             increment_policy_identity=self._policy_id)
-        from ..elements import native_explicit_hex_kernel
-        self.kernel = native_explicit_hex_kernel(self.material, function,
+        from ..elements.native_material_execution import _bind_native_hex
+        self.kernel = _bind_native_hex(self.material, function, direct_stretch=direct_stretch,
             properties=self._properties, density=self._density, identity=self._identity,
             fallback=self.update, validate=self._validate_native_state,
             workers=workers, cell_workers=cell_workers, tile_size=tile_size,
@@ -276,12 +301,8 @@ class StrainHistoryRuntime:
             # The next request normally wraps the exact checked output in
             # fresh NumPy metadata. Reuse only the same full immutable payload,
             # never a pointer, writable backing store, subset or strided view.
-            owner = state
-            while type(owner) is np.ndarray:
-                owner = owner.base
-            if (type(owner) is not bytes or not state.flags.c_contiguous
-                    or len(owner) != state.nbytes):
-                owner = None
+            from .material_array_batch import _immutable_payload
+            owner = _immutable_payload(state)
             if owner is not None and owner is self._screened_payload:
                 return
             status = self._screen_points(np.ascontiguousarray(state, dtype=np.float64))
