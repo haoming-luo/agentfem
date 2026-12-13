@@ -105,3 +105,13 @@ def test_native_auxiliary_step_geometry_viscosity_and_rollback():
     folded[:,:,0] = -2*geometry.coordinates[:,:,0]
     with pytest.raises(ValueError):
         prepare_kernel_kinematics(kernel, geometry, folded)
+    with pytest.raises(ValueError):
+        prepare_kernel_kinematics(kernel, geometry, folded, _with_jacobian=True)
+
+    # Older and third-party gradient callbacks still return exactly two
+    # arrays. The caller must compute any requested J separately.
+    legacy = replace(kernel, prepare_kinematics=lambda g, u: kinematics(g, u))
+    reference = np.zeros_like(folded)
+    f, j = prepare_kernel_kinematics(legacy, geometry, reference, _with_jacobian=True)
+    assert j is None
+    np.testing.assert_array_equal(f, np.broadcast_to(np.eye(3), f.shape))

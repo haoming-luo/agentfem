@@ -147,6 +147,7 @@ class ExplicitHexBodyKernel:
     # geometry.cell_nodes. Ordinary/custom cell providers stay unchanged.
     nodal_damping: bool = False
     _work_executor: object = field(default=None, repr=False, compare=False)
+    _scalar_columns: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     _identity_json: str = field(init=False, repr=False)
     _restart_identity_json: str | None = field(init=False, repr=False)
 
@@ -179,6 +180,7 @@ class ExplicitHexBodyKernel:
 
     def close(self):
         """Release instance execution resources, never solver state."""
+        self._scalar_columns.clear()
         if self.release_resources is not None:
             self.release_resources()
 
@@ -209,7 +211,7 @@ class ExplicitHexBodyKernel:
                 "restart_contract": "agentfem.hex-kernel-restart.v1"}
 
 
-def _viscosity_coefficients(options, n):
+def _viscosity_coefficients(options, n, columns):
     from types import MappingProxyType
     coefficients = {}
     for name in ('density', 'wave_speed', 'characteristic_length', 'linear', 'quadratic'):
@@ -219,10 +221,15 @@ def _viscosity_coefficients(options, n):
         values = _array(raw, raw.shape, name)
         if np.any(values < 0 if name in ('linear', 'quadratic') else values <= 0):
             raise ValueError("Invalid bulk viscosity coefficient sign")
-        # Native kernels require contiguous immutable buffers. Check a scalar
-        # once, before expansion, rather than scanning identical entries twice.
-        coefficients[name] = (np.frombuffer(values.tobytes() * n, dtype=float)
-                              if raw.ndim == 0 else values)
+        if raw.ndim == 0:
+            # One immutable column per name, local to this kernel. Never
+            # reuse ndarray metadata or cache varying cellwise coefficients.
+            bits = values.tobytes()
+            data = columns.get(name)
+            if data is None or len(data) != n * 8 or data[:8] != bits:
+                data = columns[name] = bits * n
+            values = np.frombuffer(data, dtype=float)
+        coefficients[name] = values
     return MappingProxyType(coefficients)
 
 
@@ -248,7 +255,7 @@ def _validated_kernel_viscosity(response, n):
 
 def prepare_kernel_viscosity(kernel, geometry, gradient, velocity, options, reference):
     n = len(geometry.volume)
-    coefficients = _viscosity_coefficients(options, n)
+    coefficients = _viscosity_coefficients(options, n, kernel._scalar_columns)
     f = _array(gradient, (n,3,3), 'admitted_gradient')
     v = _array(velocity, (n,8,3), 'cell_velocity')
     response = kernel.evaluate_viscosity(geometry, f, v, coefficients, reference)
@@ -270,7 +277,7 @@ def prepare_kernel_damped_response(kernel, geometry, owner, material, displaceme
             or geometry.lumped_mass is None or geometry._maximum_cell_node >= len(raw)):
         raise ValueError("Damped execution requires a complete nodal velocity and prepared Hex8 layout")
     velocity = _array(raw, raw.shape, 'nodal_velocity')
-    coefficients = _viscosity_coefficients(options, n)
+    coefficients = _viscosity_coefficients(options, n, kernel._scalar_columns)
     damping = []
 
     def evaluate(selected, checked, layout, u):
@@ -287,7 +294,7 @@ def prepare_kernel_damped_response(kernel, geometry, owner, material, displaceme
     return prepared, element, damping[0]
 
 
-def prepare_kernel_kinematics(kernel, geometry, displacement, *, _owner=None):
+def prepare_kernel_kinematics(kernel, geometry, displacement, *, _owner=None, _with_jacobian=False):
     """Optional fused gradient/reference-ball screen with unchanged fallbacks.
 
 The trusted callback returns F and a boolean mask certifying the core's
@@ -302,7 +309,11 @@ retain affine/Bernstein checks; every mean F still needs positive determinant.
     n = len(geometry.volume)
     u = _array(displacement, (len(displacement), 3) if nodal else geometry.coordinates.shape,
                'nodal_displacement' if nodal else 'cell_displacement')
-    result = kernel.prepare_kinematics(geometry, u)
+    joined = getattr(kernel.prepare_kinematics, "_with_jacobian", None)
+    if _with_jacobian and joined is not None:
+        result, jacobian = joined(geometry, u)
+    else:
+        result, jacobian = kernel.prepare_kinematics(geometry, u), None
     if not isinstance(result, (tuple, list)) or len(result) != 2:
         raise TypeError("Kinematic kernel must return gradient and certified mask")
     f = _array(result[0], (n,3,3), 'deformation_gradient')
@@ -325,7 +336,7 @@ retain affine/Bernstein checks; every mean F still needs positive determinant.
     proof = _AdmittedGradient(f)
     if _owner is not None:
         _owner._gradient_proof = proof
-    return f
+    return (f, jacobian) if _with_jacobian else f
 
 
 def prepare_kernel_response(kernel, geometry, owner, material, displacement, gradient,

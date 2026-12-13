@@ -296,6 +296,9 @@ class FiniteUniformHexResidual:
                     else:
                         nodal = self.displacement.x.array.copy()
                         displacement = self._gather_cell_vectors(nodal.reshape(-1, 3))
+                from ._bulk_viscosity_policy import BulkViscosityPolicy
+                need_volume = isinstance(bulk_viscosity, BulkViscosityPolicy)
+                jacobian = None
                 with measure('body_kinematics_admission'):
                     if self.execution_kernel is not None and self.execution_kernel.prepare_kinematics is not None:
                         from .explicit_execution import prepare_kernel_kinematics
@@ -304,21 +307,27 @@ class FiniteUniformHexResidual:
                         if self.execution_kernel.gather_cell_vectors is None:
                             from ..constitutive.material_array_batch import _array
                             displacement = _array(displacement, displacement.shape, 'cell_displacement')
-                        gradient = prepare_kernel_kinematics(self.execution_kernel,
-                                                             self._execution_geometry, displacement, _owner=self)
+                        prepared = prepare_kernel_kinematics(
+                            self.execution_kernel, self._execution_geometry, displacement,
+                            _owner=self, _with_jacobian=need_volume)
+                        if need_volume:
+                            gradient, jacobian = prepared
+                        else:
+                            gradient = prepared
                     else:
                         gradient = self.cells.deformation_gradient(displacement)
                 viscosity = None
                 if bulk_viscosity is not None:
                     from ..fields import unwrap
-                    from ._bulk_viscosity_policy import BulkViscosityPolicy
                     from .._small_matrix import determinants_3x3
                     velocity_field = unwrap(velocity)
                     if velocity_field.function_space is not self.displacement.function_space:
                         raise ValueError("Velocity and displacement must share the function space.")
-                    options = (bulk_viscosity.options(determinants_3x3(gradient))
-                               if isinstance(bulk_viscosity, BulkViscosityPolicy)
-                               else bulk_viscosity)
+                    options = bulk_viscosity
+                    if need_volume:
+                        if jacobian is None:
+                            jacobian = determinants_3x3(gradient)
+                        options = bulk_viscosity.options(jacobian)
                 if fused:
                     from .explicit_execution import prepare_kernel_damped_response
                     with measure('body_material_force_and_viscosity'):

@@ -25,16 +25,26 @@ def auxiliary_callbacks(*, workers=1, executor=None):
             raise ValueError('Native auxiliary array shape contract violated')
         return np.require(a, dtype=float, requirements=('C','A'))
 
-    def kinematics(geometry, displacement):
+    def kinematics(geometry, displacement, *, operation=0):
         n = len(geometry.volume)
         nodal = displacement.ndim == 2
         shape = (len(displacement),3) if nodal else (n,8,3)
-        raw = _body_pipeline.auxiliary(0, (
+        raw = _body_pipeline.auxiliary(operation, (
             checked(geometry.coordinates,(n,8,3)), checked(displacement,shape),
             checked(geometry.average_gradient,(n,8,3)),
             checked(geometry.reference_perturbation_radius,(n,)), edges,
             *((geometry.cell_nodes,) if nodal else ())), workers, executor)
-        return np.frombuffer(raw[0], dtype=float).reshape(n,3,3), np.frombuffer(raw[1], dtype=np.int32).astype(bool)
+        f = np.frombuffer(raw[0], dtype=float).reshape(n,3,3)
+        admitted = np.frombuffer(raw[1], dtype=np.int32).astype(bool)
+        if operation:
+            from .._small_matrix import _resolve_determinants
+            return (f, admitted), _resolve_determinants(f, *raw[2:], copy=False)
+        return f, admitted
+
+    if hasattr(_body_pipeline, "_GRADIENT_WITH_J"):
+        from functools import partial
+        kinematics._with_jacobian = partial(
+            kinematics, operation=_body_pipeline._GRADIENT_WITH_J)
 
     def viscosity(geometry, f, velocity, coefficients, reference):
         n = len(geometry.volume)

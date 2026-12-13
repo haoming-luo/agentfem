@@ -3,6 +3,10 @@
  * Disjoint-cell dispatch. Optional instance executor, no retained scratch or
  * material/state owner. Every batch completes before publication or release.
  */
+#include "_screened_jacobians.h"
+
+enum { GRADIENT_WITH_J = 3 };
+
 typedef struct {
     int operation, n, invalid;
     Py_ssize_t nodes;
@@ -10,6 +14,8 @@ typedef struct {
     const int32_t *indices, *connectivity;
     double *out[5];
     int *status;
+    double *jacobian;
+    char *screen;
 } auxiliary_job;
 
 static int check_distorted_cell(const double *x, const double *u, const double *f,
@@ -29,6 +35,8 @@ static void *execute_auxiliary(void *raw) {
             const double *x=j->in[0]+24*k;
             hex_gradient(1,x,local,j->in[2]+24*k,j->in[3]+k,
                          (const int *)j->indices,j->out[0]+9*k,j->status+k);
+            if(j->jacobian)
+                screened_jacobians(j->out[0]+9*k,1,j->jacobian+k,j->screen+k);
             if(!j->status[k])
                 j->status[k]=check_distorted_cell(x,local,j->out[0]+9*k,
                                                   j->in[3][k],j->indices);
@@ -36,6 +44,8 @@ static void *execute_auxiliary(void *raw) {
     } else if (j->operation == 0) {
         hex_gradient(j->n, j->in[0], j->in[1], j->in[2], j->in[3],
                      (const int *)j->indices, j->out[0], j->status);
+        if(j->jacobian)
+            screened_jacobians(j->out[0],j->n,j->jacobian,j->screen);
         for (int k = 0; k < j->n; k++) if (!j->status[k])
             j->status[k] = check_distorted_cell(j->in[0]+24*k, j->in[1]+24*k,
                 j->out[0]+9*k, j->in[3][k], j->indices);
@@ -76,6 +86,8 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
     Py_buffer buffers[10] = {{0}};
     PyObject *executor=Py_None;NativePool *pool=NULL;int acquired=0;
     if (!PyArg_ParseTuple(args, "iOi|O", &operation, &inputs, &workers,&executor)) return NULL;
+    int with_j = operation == GRADIENT_WITH_J;
+    if (with_j) operation = 0;
     int nodal = operation == 0 && PyTuple_Check(inputs) && PyTuple_GET_SIZE(inputs)==6;
     int count = operation == 0 ? 5+nodal : operation == 1 ? 10 : operation == 2 ? 2 : 0;
     if (!count || workers < 1 || workers > 16 || !PyTuple_Check(inputs)
@@ -139,12 +151,21 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
         outputs[i] = PyBytes_FromStringAndSize(NULL, bytes);
         if (!outputs[i]) goto cleanup;
     }
+    if (with_j) {
+        outputs[2] = PyBytes_FromStringAndSize(NULL,n*8);
+        outputs[3] = PyBytes_FromStringAndSize(NULL,n);
+        if (!outputs[2] || !outputs[3]) goto cleanup;
+    }
     /* Small batches execute in the calling thread. No nested BLAS/OpenMP use. */
     if (n < 8192) workers = 1;
     auxiliary_job jobs[16] = {{0}};
     for (int i = 0; i < workers; i++) {
         Py_ssize_t start = n*i/workers, end = n*(i+1)/workers;
         auxiliary_job *j = &jobs[i]; j->operation = operation; j->n = (int)(end-start);
+        if (with_j) {
+            j->jacobian=(double *)PyBytes_AS_STRING(outputs[2])+start;
+            j->screen=PyBytes_AS_STRING(outputs[3])+start;
+        }
         if (operation == 2) {
             j->in[0] = buffers[0].buf; j->nodes = buffers[0].shape[0];
             j->indices = (const int32_t *)buffers[1].buf + start*8;
@@ -171,6 +192,7 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
     for (int i = 0; i < workers; i++) if (jobs[i].invalid) {
         PyErr_SetString(PyExc_ValueError, "Gather connectivity is outside nodal storage"); goto cleanup;
     }
+    if (with_j) output_count += 2;
     result = PyTuple_New(output_count);
     if (result) for (int i = 0; i < output_count; i++) PyTuple_SET_ITEM(result, i, Py_NewRef(outputs[i]));
 cleanup:

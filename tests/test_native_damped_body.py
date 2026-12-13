@@ -15,6 +15,35 @@ def native():
     return module
 
 
+def test_bulk_columns_belong_to_the_kernel_not_a_state_or_callback():
+    from agentfem.elements.explicit_execution import ExplicitHexBodyKernel, _viscosity_coefficients
+
+    kernel = ExplicitHexBodyKernel(lambda: None, {"law": "test"})
+    options = dict(density=np.ones(4), wave_speed=3., characteristic_length=np.ones(4),
+                   linear=0., quadratic=1.)
+    def columns(n=4):
+        return _viscosity_coefficients(options, n, kernel._scalar_columns)
+
+    old = columns()
+    old["wave_speed"].shape = (2, 2)
+    options["density"][0] = 2.
+    options["linear"] = -0.
+    current = columns()
+    assert current["wave_speed"].base is old["wave_speed"].base
+    assert current["wave_speed"].shape == (4,) and not current["wave_speed"].flags.writeable
+    assert current["density"][0] == 2. and old["density"][0] == 1.
+    assert np.signbit(current["linear"]).all() and not np.signbit(old["linear"]).any()
+    options["wave_speed"] = -3.
+    with pytest.raises(ValueError):
+        columns()
+    options.update(density=1., characteristic_length=1., wave_speed=6.)
+    assert columns(0)["wave_speed"].shape == (0,)
+    assert np.array_equal(columns(5)["wave_speed"], np.full(5, 6.))
+    assert np.array_equal(columns(6)["wave_speed"], np.full(6, 6.))
+    kernel.close()
+    assert not kernel._scalar_columns
+
+
 def test_checked_damping_reowns_metadata_and_rechecks_changes(monkeypatch):
     from agentfem.elements import explicit_execution as impl
     from agentfem.elements._bulk_viscosity import BulkViscosityResponse

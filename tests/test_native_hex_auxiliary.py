@@ -36,6 +36,37 @@ def test_nodal_gradient_reuses_cell_admission(n):
         kin(geom, nodal)
 
 
+@pytest.mark.parametrize("nodal", [False, True])
+@pytest.mark.parametrize("n", [0, 13, 8201])
+def test_joined_volume_reuses_gradient_and_exact_screen(n, nodal):
+    native = pytest.importorskip("agentfem._body_pipeline")
+    if not hasattr(native, "_GRADIENT_WITH_J"):
+        pytest.skip("requires native gradient with volume")
+    from agentfem._small_matrix import determinants_3x3
+    geom, u = inputs(n)
+    if n:
+        # Two almost equal rows cause cancellation. The joined path has
+        # to defer to exactly the same LU fallback as the standalone one.
+        geom.average_gradient[-1] = 0.
+        geom.average_gradient[-1, :3] = np.eye(3)
+        u[-1] = 0.
+        u[-1, :3] = [[0., 1., 0.], [1., 1.e-10, 0.], [0., 0., 0.]]
+    if nodal:
+        geom.cell_nodes = np.arange(8*n, dtype=np.int32).reshape(n, 8)
+        u = u.reshape(8*n, 3)
+    kin, _ = auxiliary_callbacks(workers=3)
+    ref, screen = kin(geom, u)
+    (f, mask), jacobian = kin._with_jacobian(geom, u)
+    assert f.tobytes() == ref.tobytes()
+    np.testing.assert_array_equal(mask, screen)
+    np.testing.assert_array_equal(jacobian, determinants_3x3(ref))
+    if n:
+        assert jacobian[-1] == np.linalg.det(ref[-1])
+        u.flat[-1] = np.inf
+        with pytest.raises(ValueError, match="finite"):
+            kin._with_jacobian(geom, u)
+
+
 def test_hex_gradient_preserves_order_when_node_terms_cancel():
     pytest.importorskip("agentfem._body_pipeline")
     geom, u = inputs(31)
