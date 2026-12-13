@@ -41,6 +41,15 @@ construction with the existing sufficient geometry screen and provide bounded
 bulk-viscosity arithmetic. Ambiguous geometry retains the Bernstein checks;
 ill-conditioned bulk conversion retains the reference implementation.
 
+For a trilinear Hex8, each Jacobian column is a convex combination of four
+parallel-reference-edge differences in the current configuration. By
+multilinearity, its determinant is a convex combination of 64 scalar triple
+products. After the cheaper affine screens, the native path can therefore
+accept a warped cell if **every** product clears a roundoff margin. A failed
+screen is not a rejection: it passes the cell to the existing validity tests.
+The material and bulk force kernels reuse a single cofactor and determinant
+per cell, with separate forces, work and acceptance checks.
+
 `cell_workers=1` is the reproducible default for native gradient, validity
 screen, bulk-viscosity and nodal-to-cell gathering. A larger explicit budget
 (1–16) partitions only disjoint cells, preserves arithmetic order inside each
@@ -67,6 +76,14 @@ projections and paths retain the reference algorithm; ambiguity is not resolved
 by arbitrarily choosing the first face. Use the context manager to join workers.
 Defaults are conservative: no process workers and one batch worker. Select and
 measure larger worker budgets per machine; do not infer them from another case.
+
+The native refit checks each face on the current geometry, without caching
+contact forces. Uncertain enclosures fall back to the reference batch. A
+fixed cohesive interface can reuse its reference basis for residual-only
+evaluation, but still evaluates separation, traction and trial history.
+When several warped patches need polynomial projection, the fallback checks
+their inverse maps together. It preserves the scalar stationary-root, edge,
+tie and normal rules. Errors are replayed in the original query order.
 
 Reference-projection process workers are isolated numeric services: they do
 not reimport `case.py` or initialize another FEM/MPI runtime. They remain asleep
@@ -202,6 +219,15 @@ from an instance-local queue. This can reduce slow-worker tails on heterogeneous
 CPUs or uneven material workloads; small tiles can instead increase dispatch
 overhead. The default `None` preserves static slices and existing execution
 identity. No automatic hardware tuning or speed guarantee is implied.
+
+For a large explicit model, compare the unmodified schedule against
+`tile_size=128`, `256` and `512` with the same worker count. Measure the
+whole increment on both initial loading and a late, damaged state. For a
+viscous model, also compare `fuse_viscosity=True` with the split evaluation.
+Keep contact sign policy fixed when measuring scheduling. Compare accepted
+history, two-sided contact residuals, material and viscous work, and the
+terminal kinematics, stress and history before using a faster schedule.
+Body and contact times overlap: their sum is not a wall-clock estimate.
 
 The trusted provider must produce the same pointwise response independently of
 batch partitioning. Stress, state, work and body arithmetic retain original cell

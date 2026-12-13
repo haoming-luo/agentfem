@@ -42,6 +42,10 @@ def test_missing_polynomial_candidate_recovers_only_with_certificate(monkeypatch
     actual = geometry._q1_closest_point_polynomial(x, point)
     np.testing.assert_allclose(actual[0], reference[0], atol=1e-13, rtol=0)
     np.testing.assert_allclose(actual[2], reference[2], atol=1e-13, rtol=0)
+    batch = geometry._warped_recovery(np.tile(x, (8, 1, 1)), np.tile(point, (8, 1)))
+    for row in batch:
+        for result, expected in zip(row, actual, strict=True):
+            np.testing.assert_array_equal(result, expected)
 
 
 def test_skew_anisotropic_comparison_bound_is_positive_and_conservative():

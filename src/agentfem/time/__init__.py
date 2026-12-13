@@ -64,12 +64,28 @@ __all__ = [
 ]
 
 
+def _direct_update(target, dt, *sources):
+    """Use the destination as scratch only for disjoint, like-typed real fields."""
+    return (type(dt) in (float, np.float64)
+            and type(target) is np.ndarray and target.dtype == np.float64
+            and target.size >= 4096 and target.flags.c_contiguous and target.flags.writeable
+            and all(mode in ("warn", "ignore") for mode in np.geterr().values())
+            and all(type(a) is np.ndarray and a.dtype == target.dtype
+                    and a.shape == target.shape and not np.may_share_memory(a, target)
+                    for a in sources))
+
+
 def central_difference_predict_displacement(u_next, u, velocity, acceleration, dt: float) -> None:
     """Predict displacement with the explicit central-difference/Newmark formula."""
 
-    u_next.x.array[:] = (
-        u.x.array + dt * velocity.x.array + 0.5 * dt**2 * acceleration.x.array
-    )
+    dst, x, v, a = u_next.x.array, u.x.array, velocity.x.array, acceleration.x.array
+    if _direct_update(dst, dt, x, v, a):
+        correction = (0.5 * dt**2) * a
+        np.multiply(dt, v, out=dst)
+        np.add(x, dst, out=dst)
+        np.add(dst, correction, out=dst)
+    else:
+        dst[:] = x + dt * v + 0.5 * dt**2 * a
     u_next.x.scatter_forward()
 
 
@@ -83,11 +99,20 @@ def acceleration_from_residual(acceleration, residual, inv_mass: np.ndarray) -> 
     dofs.assign_owned(acceleration, -residual.array * inv_mass)
 
 
+def _velocity_half_step(target, source, acceleration, dt):
+    dst, v, a = target.x.array, source.x.array, acceleration.x.array
+    if _direct_update(dst, dt, v, a):
+        np.multiply(0.5 * dt, a, out=dst)
+        np.add(v, dst, out=dst)
+    else:
+        dst[:] = v + 0.5 * dt * a
+    target.x.scatter_forward()
+
+
 def central_difference_update_midstep_velocity(velocity_mid, velocity, acceleration, dt: float) -> None:
     """Update the central-difference mid-step velocity."""
 
-    velocity_mid.x.array[:] = velocity.x.array + 0.5 * dt * acceleration.x.array
-    velocity_mid.x.scatter_forward()
+    _velocity_half_step(velocity_mid, velocity, acceleration, dt)
 
 
 def central_difference_correct_velocity(
@@ -106,8 +131,7 @@ def central_difference_update_velocity(
 ) -> None:
     """Update whole-step velocity from mid-step velocity and new acceleration."""
 
-    velocity_next.x.array[:] = velocity_mid.x.array + 0.5 * dt * acceleration_next.x.array
-    velocity_next.x.scatter_forward()
+    _velocity_half_step(velocity_next, velocity_mid, acceleration_next, dt)
 
 
 from . import explicit

@@ -109,29 +109,60 @@ def _q1_closest_point_polynomial(vertices, point):
     Returns (uv, Q1 basis, position, normal, distance). Tied distinct positions
     are rejected; no arbitrary branch is used to define a contact normal.
     """
-    from numpy.polynomial import Polynomial as P
-
     physical = _real(vertices, (4, 3), "vertices")
     query = _real(point, (3,), "point")
     q1_surface_pull_back(physical[None], physical.mean(axis=0)[None])
     scale = np.linalg.norm(np.ptp(physical, axis=0))
     x = (physical - physical[0]) / scale
+    return _project_warped(physical, query, scale, x)
+
+
+def _warped_recovery(vertices, points):
+    """Batch the inverse-map check, never the ordering of ambiguous minima.
+
+    Called only for finite native candidates. Leave planar cases and uncertain
+    batches to the scalar path so exceptions retain the original query order.
+    """
+    result = [None] * len(points)
+    try:
+        q1_surface_pull_back(vertices, vertices.mean(axis=1))
+    except (ValueError, FloatingPointError):
+        return result
+    for i, (face, point) in enumerate(zip(vertices, points, strict=True)):
+        scale = np.linalg.norm(np.ptp(face, axis=0))
+        x = (face - face[0]) / scale
+        normal = np.cross(x[1], x[3])
+        length = np.linalg.norm(normal)
+        # Stay well outside both planar tolerances in q1_closest_point.
+        if (length <= 1e-12 or np.linalg.norm(x[2] - x[1] - x[3]) <= 1e-12
+                or abs(x[2] @ (normal / length)) <= 1e-12):
+            continue
+        try:
+            result[i] = _project_warped(face, point, scale, x)
+        except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+            pass  # Preserve the scalar exception at its original query index.
+    return result
+
+
+def _project_warped(physical, query, scale, x):
+    from numpy.polynomial import Polynomial as P
+
     q = (query - physical[0]) / scale
     a, b, c, d = -q, x[1], x[3], x[2] - x[1] - x[3]
     # x-query = (a+c*v) + (b+d*v)*u; optimal u=-A/B.
     ac, cc, ab, ad, bc, cd, bb, bd, dd = (
         a @ c, c @ c, a @ b, a @ d, b @ c, c @ d, b @ b, b @ d, d @ d
     )
-    A = P([ab, ad + bc, cd])
-    B = P([bb, 2*bd, dd])
+    A = [ab, ad + bc, cd]
+    B = [bb, 2*bd, dd]
     # Expand vector dot products before polynomial construction. The same
     # elimination equation is (e.c)B² - A(e.d+f.c)B + A²(f.d), e=a+cv,
     # f=b+dv. Fixed-size convolutions avoid thousands of temporary Polynomial
     # objects per contact query without changing the root/polishing policy.
     equation = P(
-        np.convolve([ac, cc], np.convolve(B.coef, B.coef))
-        - np.convolve([ad + bc, 2*cd], np.convolve(A.coef, B.coef))
-        + np.convolve([bd, dd], np.convolve(A.coef, A.coef))
+        np.convolve([ac, cc], np.convolve(B, B))
+        - np.convolve([ad + bc, 2*cd], np.convolve(A, B))
+        + np.convolve([bd, dd], np.convolve(A, A))
     )
     # Geometry can reduce this polynomial's degree (e.g. a planar trapezoid).
     # Roundoff-only leading coefficients produce enormous companion roots and
@@ -145,7 +176,7 @@ def _q1_closest_point_polynomial(vertices, point):
         if abs(root.imag) > 1e-8 or not 0 < root.real < 1:
             continue
         v = float(root.real)
-        u = float(-A(v) / B(v))
+        u = float(-(A[0] + v*(A[1] + v*A[2])) / (B[0] + v*(B[1] + v*B[2])))
         if 0 < u < 1:
             # Near degree reduction, polynomial roots need polishing in the
             # original stationarity equations rather than the eliminated one.

@@ -33,6 +33,32 @@ def test_native_projection_classification_bounds_and_refit(concave, shift):
         assert runtime.statistics['winding_native'] > 0
 
 
+def test_native_face_enclosures_recompute_slabs_and_defer_uncertain_geometry():
+    pytest.importorskip("agentfem._q1_native")
+    from agentfem._q1_surface_search import Q1SurfaceSearch
+    from test_q1_surface_search import square
+
+    rng = np.random.default_rng(793)
+    faces = square() + rng.uniform(-.07, .07, (128, 4, 3))
+    faces += np.arange(len(faces))[:, None, None] * [2., 0., 0.]
+    with boundary_models.q1_contact_runtime(backend="native") as runtime:
+        prepare = getattr(runtime.execution.distance_bounds, "_prepare_enclosures", None)
+        if prepare is None:
+            pytest.skip("Installed Q1 binary predates fused enclosures")
+        assert prepare(faces) is not None
+        fast = Q1SurfaceSearch(faces, execution=runtime.execution)
+        plain = Q1SurfaceSearch(faces)
+        for attr in ("padding", "facet_scales", "_bound_lower", "_bound_upper",
+                     "_bound_normals", "_slab_lower", "_slab_upper"):
+            np.testing.assert_allclose(getattr(fast, attr), getattr(plain, attr),
+                                       rtol=2.e-14, atol=2.e-14)
+        # A late bad face must not leave a partially usable batch.
+        faces[-1, 2] = faces[-1, 0]
+        assert prepare(faces) is None
+        with pytest.raises(ValueError, match="convex|Degenerate"):
+            Q1SurfaceSearch(faces, execution=runtime.execution)
+
+
 @pytest.mark.parametrize('workers', [1, 4])
 def test_projection_rows_keep_mixed_candidate_counts_and_order(workers):
     pytest.importorskip('agentfem._q1_native')

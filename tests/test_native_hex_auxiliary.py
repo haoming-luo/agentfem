@@ -135,6 +135,57 @@ def test_auxiliary_failure_contracts():
         native.auxiliary(99, (), 1)
 
 
+@pytest.mark.parametrize("scale", [1.e-6, 1., 1.e5])
+def test_edge_certificate_checks_the_whole_hex_not_only_its_mean(scale):
+    import basix
+    from agentfem.elements._hex_validity import require_positive_hex_jacobian
+    from agentfem.elements._finite_uniform_hex import FiniteUniformHexBatch
+    pytest.importorskip("agentfem._body_pipeline")
+
+    # z = t*(1 + a*r*s). J at the centre is 1+a/4, at the top
+    # corner 1+a. Both inversion and an unresolved corner must fall back.
+    nodes = basix.cell.geometry(basix.CellType.hexahedron)
+    x = np.tile(nodes, (4, 1, 1)) * scale
+    cells = FiniteUniformHexBatch(x, density=1., hourglass_modulus=1., hourglass_scale=.1)
+    geometry = SimpleNamespace(
+        coordinates=x, average_gradient=cells.average_gradient, volume=cells.volume,
+        reference_perturbation_radius=cells._reference_perturbation_radius,
+        cell_nodes=np.arange(32, dtype=np.int32).reshape(4, 8),
+    )
+    u = np.zeros_like(x)
+    u[:, 7, 2] = scale * np.array([1.2, -.65, -1.25, -1. + 1.e-14])
+    kin, _ = auxiliary_callbacks(workers=2)
+    for layout in (u, u.reshape(-1, 3)):
+        f, flags = kin(geometry, layout)
+        assert np.all(np.linalg.det(f) > 0)
+        np.testing.assert_array_equal(flags, [True, True, False, False])
+    assert np.all(require_positive_hex_jacobian((x+u)[:2]) > 0)
+    for i in (2, 3):
+        with pytest.raises(ValueError, match="inverted or near-singular"):
+            require_positive_hex_jacobian((x+u)[i:i+1])
+
+
+def test_distorted_hex_certificates_match_independent_bernstein_bounds():
+    import basix
+    from agentfem.elements._hex_validity import require_positive_hex_jacobian
+    pytest.importorskip("agentfem._body_pipeline")
+    n = 2049
+    x = np.tile(basix.cell.geometry(basix.CellType.hexahedron), (n, 1, 1))
+    rng = np.random.default_rng(6108)
+    u = rng.normal(size=x.shape) * np.linspace(.01, .5, n)[:, None, None]
+    # Force the edge screen on non-affine cells, including folded ones.
+    geometry = SimpleNamespace(
+        coordinates=x, volume=np.ones(n), average_gradient=(x-.5)/2.,
+        reference_perturbation_radius=np.full(n, 1.e-14),
+        cell_nodes=np.arange(8*n, dtype=np.int32).reshape(n, 8),
+    )
+    kin, _ = auxiliary_callbacks(workers=3)
+    _, certified = kin(geometry, u)
+    assert 0 < certified.sum() < n
+    np.testing.assert_array_equal(kin(geometry, u.reshape(-1, 3))[1], certified)
+    assert np.all(require_positive_hex_jacobian((x+u)[certified]) > 0)
+
+
 def test_gather_provider_cannot_retain_solver_storage():
     from dataclasses import replace
     from agentfem import elements

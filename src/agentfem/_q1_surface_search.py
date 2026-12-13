@@ -221,8 +221,10 @@ class Q1SurfaceSearch:
                 & (ordered_points[1:] != ordered_points[:-1])
             ):
                 raise ValueError("One Q1 node identity has inconsistent coordinates.")
+        prepare = getattr(getattr(execution, "distance_bounds", None), "_prepare_enclosures", None)
+        prepared = None if prepare is None or np.iscomplexobj(vertices) else prepare(self.vertices)
         bounds, self.facet_scales, self._bound_lower, self._bound_upper = (
-            _facet_enclosures(vertices)
+            _facet_enclosures(vertices) if prepared is None else prepared[:4]
         )
         if not len(bounds):
             raise ValueError("Q1 search requires a nonempty surface.")
@@ -262,6 +264,9 @@ class Q1SurfaceSearch:
         else:
             self.tree = TriangleSurfaceBVH(surface)
         self._bound_origins = self.vertices[:, 0]
+        if prepared is not None:
+            self._bound_normals, self._slab_lower, self._slab_upper = prepared[4:]
+            return
         normals = np.cross(
             self.vertices[:, 2] - self.vertices[:, 0],
             self.vertices[:, 3] - self.vertices[:, 1],

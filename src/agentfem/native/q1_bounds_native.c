@@ -8,6 +8,77 @@
 static double dot(const double *a,const double *b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
 static void cross(const double*a,const double*b,double*c){c[0]=a[1]*b[2]-a[2]*b[1];c[1]=a[2]*b[0]-a[0]*b[2];c[2]=a[0]*b[1]-a[1]*b[0];}
 static double box(const double*p,const double*lo,const double*hi){double s=0;for(int j=0;j<3;j++){double z=fmax(0,fmax(lo[j]-p[j],p[j]-hi[j]));s+=z*z;}return sqrt(s);}
+/* Face-local counterpart of _facet_enclosures and the five Q1 support slabs.
+ * The four basis weights at the centre are exactly 1/4. Only certify faces
+ * where the reference pull-back is resolved on that first iteration.
+ * A near-degenerate turn, ill-scaled origin or nonfinite intermediate returns
+ * the entire batch to the reference implementation (including diagnostics). */
+int q1_enclosures(int64_t count, const double *vertices, double *padding,
+                  double *diameters, double *lower, double *upper,
+                  double *axes, double *slab_lo, double *slab_hi) {
+    for(int64_t k=0;k<count;k++) {
+        const double *x=vertices+12*k;
+        double span[3], u[4][3], edge[4][3], n[3], a[3], b[3];
+        for(int j=0;j<3;j++) {
+            double lo=x[j], hi=x[j];
+            for(int i=0;i<4;i++) {
+                double z=x[3*i+j];
+                if(!isfinite(z))return 0;
+                lo=fmin(lo,z); hi=fmax(hi,z);
+            }
+            lower[3*k+j]=lo; upper[3*k+j]=hi; span[j]=hi-lo;
+        }
+        double d=diameters[k]=sqrt(dot(span,span));
+        if(!(d>1.e-70 && d<1.e70))return 0;
+        for(int j=0;j<3;j++) {
+            for(int i=0;i<4;i++)u[i][j]=(x[3*i+j]-x[j])/d;
+            double mean=.25*(x[j]+x[3+j]+x[6+j]+x[9+j]);
+            double center=.25*(u[1][j]+u[2][j]+u[3][j]);
+            if(!(fabs((mean-x[j])/d-center)<4.e-12))return 0;
+            for(int i=0;i<4;i++)edge[i][j]=u[(i+1)%4][j]-u[i][j];
+            a[j]=x[6+j]-x[j]; b[j]=x[9+j]-x[3+j];
+        }
+        cross(u[1],u[3],n);
+        double length=sqrt(dot(n,n));
+        /* Keep well clear of the reference 1e-12 thresholds, including
+         * loss of accuracy when normalizing almost collinear edges. */
+        if(!(length>1.e-5))return 0;
+        for(int j=0;j<3;j++)n[j]/=length;
+        double lo=0.,hi=0.;
+        for(int i=0;i<4;i++) {
+            double turn[3]; cross(edge[i],edge[(i+1)%4],turn);
+            if(!(dot(turn,n)>1.e-8))return 0;
+            double h=dot(u[i],n);
+            lo=fmin(lo,h); hi=fmax(hi,h);
+        }
+        padding[k]=(hi-lo)*d;
+        cross(a,b,n);
+        length=sqrt(dot(n,n));
+        if(!(length>DBL_MIN && isfinite(length)))return 0;
+        for(int j=0;j<3;j++)n[j]/=length;
+        for(int i=0;i<5;i++) {
+            double *axis=axes+15*k+3*i;
+            if(i==0) {
+                for(int j=0;j<3;j++)axis[j]=n[j];
+            } else {
+                for(int j=0;j<3;j++)a[j]=x[3*(i%4)+j]-x[3*(i-1)+j];
+                cross(a,n,axis);
+            }
+            length=sqrt(dot(axis,axis));
+            if(!(length>DBL_MIN && isfinite(length)))return 0;
+            for(int j=0;j<3;j++)axis[j]/=length;
+            lo=hi=0.;
+            for(int h=1;h<4;h++) {
+                for(int j=0;j<3;j++)b[j]=x[3*h+j]-x[j];
+                double z=dot(axis,b);
+                lo=fmin(lo,z); hi=fmax(hi,z);
+            }
+            slab_lo[5*k+i]=lo; slab_hi[5*k+i]=hi;
+        }
+    }
+    return 1;
+}
+
 static double patch(const double*x,const double*p,double pad,double target,int depth){
  double lo[3],hi[3],a[3],b[3],normal[3],axes[15],offset[3];
  for(int j=0;j<3;j++){lo[j]=hi[j]=x[j];for(int h=1;h<4;h++){lo[j]=fmin(lo[j],x[3*h+j]);hi[j]=fmax(hi[j],x[3*h+j]);}a[j]=x[6+j]-x[j];b[j]=x[9+j]-x[3+j];offset[j]=p[j]-x[j];}

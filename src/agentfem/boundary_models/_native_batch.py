@@ -98,10 +98,14 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
         fallback = module.q1_closest_point if rejected_evaluator is not None else saved
         failed = np.flatnonzero(status == 0)
         rejected = {(vertices[k].tobytes(), queries[k].tobytes()) for k in failed}
-        if rejected_evaluator is not None and len(failed) >= 64:
-            recovered = rejected_evaluator(vertices[failed], queries[failed])
-            statistics['process_oracle_batches'] += 1
-            statistics['process_oracle_points'] += len(failed)
+        if len(failed) >= 8:
+            if rejected_evaluator is not None and len(failed) >= 64:
+                recovered = rejected_evaluator(vertices[failed], queries[failed])
+                statistics['process_oracle_batches'] += 1
+                statistics['process_oracle_points'] += len(failed)
+            else:
+                from agentfem._q1_surface_geometry import _warped_recovery
+                recovered = _warped_recovery(vertices[failed], queries[failed])
             if len(recovered) != len(failed):
                 raise RuntimeError('Projection worker returned an incomplete batch.')
             for k, answer in zip(failed, recovered, strict=True):

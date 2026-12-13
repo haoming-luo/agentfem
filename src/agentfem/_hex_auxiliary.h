@@ -29,24 +29,8 @@ void hex_bulk_response(int n,const double*f,const double*g,const double*v,const 
  const double*linear,const double*quadratic,double*force,double*power,double*rate,
  double*pressure,double*bound,int*status) {
  for(int k=0;k<n;k++) {
-  const double*fk=f+9*k;double c[9],grad[24],scale=0;
-  body_cofactor(fk,c);double det=(fk[0]*c[0]+fk[3]*c[3])+fk[6]*c[6];
-  for(int j=0;j<9;j++)scale=fmax(scale,fabs(fk[j]));
-  status[k]=0;
-  if(!(det>1e-9*scale*scale*scale)){status[k]=1;continue;}
-  rate[k]=0;bound[k]=0;
-  for(int a=0;a<8;a++){double square=0;
-   for(int i=0;i<3;i++){double value=0;
-    for(int j=0;j<3;j++)value+=c[3*i+j]*g[24*k+3*a+j];
-    grad[3*a+i]=value/det;rate[k]+=grad[3*a+i]*v[24*k+3*a+i];
-    square+=grad[3*a+i]*grad[3*a+i];
-   }bound[k]+=square/m[8*k+a];
-  }
-  double compression=fmin(rate[k],0),ql=quadratic[k]*length[k];
-  pressure[k]=rho[k]*linear[k]*speed[k]*length[k]*rate[k]-rho[k]*(ql*compression)*(ql*compression);
-  double eta=rho[k]*linear[k]*speed[k]*length[k]-2*rho[k]*ql*ql*compression;
-  double current=volume[k]*det;
-  for(int j=0;j<24;j++)force[24*k+j]=current*pressure[k]*grad[j];
-  power[k]=current*pressure[k]*rate[k];bound[k]*=current*eta;
+  double c[9],det=body_geometry(f+9*k,c);
+  hex_bulk_cell(c,det,f+9*k,g+24*k,v+24*k,m+8*k,volume+k,rho+k,speed+k,length+k,
+                linear+k,quadratic+k,force+24*k,power+k,rate+k,pressure+k,bound+k,status+k);
  }
 }

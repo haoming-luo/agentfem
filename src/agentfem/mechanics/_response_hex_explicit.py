@@ -279,7 +279,7 @@ class ResponseHexExplicitResidual:
         self._trial = None
         increment = self.internal.displacement.x.array - self.accepted_displacement
         if self.bulk_viscosity is not None:
-            self._secant_velocity.x.array[:] = increment / dt
+            np.divide(increment, dt, out=self._secant_velocity.x.array)
         with self.internal.explicit_trial_evaluation(
             self.material,
             deformation_gradient_old=self.accepted_gradient,

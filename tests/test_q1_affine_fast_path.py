@@ -8,6 +8,26 @@ import pytest
 from agentfem import _q1_surface_geometry as geometry
 
 
+@pytest.mark.parametrize("scale", [1.e-6, 1., 1.e6])
+def test_warped_batch_reuses_validation_not_positions(scale):
+    rng = np.random.default_rng(8305)
+    faces = np.tile(np.array([[0., 0, 0], [1., 0, 0], [1., 1, 0], [0., 1, 0]]), (32, 1, 1))
+    faces[1:, 2, 2] = rng.uniform(.01, .3, len(faces)-1)
+    queries = rng.uniform(-.75, 1.75, (len(faces), 3))
+    queries[1] = faces[1, 1]
+    queries[2] = (faces[2, 0] + faces[2, 1]) * .5
+    faces *= scale
+    queries *= scale
+    recovered = geometry._warped_recovery(faces, queries)
+    assert recovered[0] is None  # planar: retain scalar path
+    for i, answer in enumerate(recovered[1:], 1):
+        expected = geometry.q1_closest_point(faces[i], queries[i])
+        for actual, value in zip(answer, expected, strict=True):
+            np.testing.assert_array_equal(actual, value)
+    faces[3] = 0.
+    assert geometry._warped_recovery(faces, queries) == [None] * len(faces)
+
+
 def test_random_affine_queries_match_polynomial_oracle():
     rng = np.random.default_rng(314)
     for _ in range(80):

@@ -9,8 +9,9 @@ from agentfem.kernel import dofs
 
 
 @pytest.mark.parametrize("dt", [1e-6, 0.125])
-def test_array_kinematics_match_field_algebra_with_stale_ghosts(monkeypatch, dt):
-    domain = mesh.create_unit_square(MPI.COMM_WORLD, 3, 3)
+@pytest.mark.parametrize("size", [3, 72])
+def test_array_kinematics_match_field_algebra_with_stale_ghosts(monkeypatch, dt, size):
+    domain = mesh.create_unit_square(MPI.COMM_WORLD, size, size)
     space = fem.functionspace(domain, ("Lagrange", 1, (2,)))
     history = state.second_order_state(fem.Function(space))
     xyz = space.tabulate_dof_coordinates()
@@ -38,6 +39,25 @@ def test_array_kinematics_match_field_algebra_with_stale_ghosts(monkeypatch, dt)
         np.testing.assert_array_equal(actual.x.array, expected.x.array)
     for actual, expected in zip((history.u, history.v, history.a, history.a_next), before):
         np.testing.assert_array_equal(actual.x.array, expected)
+
+
+def test_large_central_difference_fields_allow_overlapping_views():
+    from types import SimpleNamespace
+    rng = np.random.default_rng(6001)
+    values = rng.normal(size=5001)
+    def field(x):
+        return SimpleNamespace(x=SimpleNamespace(array=x, scatter_forward=lambda: None))
+    dst, src = field(values[1:]), field(values[:-1])
+    v, a = field(rng.normal(size=5000)), field(rng.normal(size=5000))
+    dt = 1.e-6
+    assert not time._direct_update(dst.x.array, dt, src.x.array)
+    assert time._direct_update(dst.x.array, dt, v.x.array, a.x.array)
+    expected = values[:-1] + dt * v.x.array + .5 * dt**2 * a.x.array
+    time.central_difference_predict_displacement(dst, src, v, a, dt)
+    np.testing.assert_array_equal(dst.x.array, expected)
+    expected = values[:-1] + .5 * dt * a.x.array
+    time.central_difference_update_velocity(dst, src, a, dt)
+    np.testing.assert_array_equal(dst.x.array, expected)
 
 
 @pytest.mark.parametrize("method,target,source", [

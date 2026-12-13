@@ -27,4 +27,22 @@ def make_bounds():
         if status:
             return reference(points, refinement_distance=refinement_distance)
         return output
+    # Keep the optional preparation routine on the installed bounds provider.
+    # A custom provider or an older binary still uses the NumPy enclosures.
+    prepare = getattr(library, "q1_enclosures", None)
+    if prepare is not None:
+        prepare.argtypes = [ctypes.c_int64] + [real] * 8
+        prepare.restype = ctypes.c_int
+
+        def enclosures(x):
+            if x.ndim != 3 or x.shape[1:] != (4, 3) or not len(x):
+                return None
+            n = len(x)
+            out = (np.empty(n), np.empty(n), np.empty((n, 3)), np.empty((n, 3)),
+                   np.empty((n, 5, 3)), np.empty((n, 5)), np.empty((n, 5)))
+            if prepare(n, np.require(x, dtype=float, requirements=("C", "A")), *out):
+                return out
+            return None
+
+        bounds._prepare_enclosures = enclosures
     return bounds

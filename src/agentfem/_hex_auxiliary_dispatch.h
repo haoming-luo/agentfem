@@ -12,6 +12,12 @@ typedef struct {
     int *status;
 } auxiliary_job;
 
+static int check_distorted_cell(const double *x, const double *u, const double *f,
+                                double radius, const int32_t *edges) {
+    return hex_affine_admitted(x,u,f,radius,(const int *)edges) ||
+           (radius>0. && isfinite(radius) && hex_edge_certificate(x,u));
+}
+
 static void *execute_auxiliary(void *raw) {
     auxiliary_job *j = raw;
     if (j->connectivity) {
@@ -24,15 +30,15 @@ static void *execute_auxiliary(void *raw) {
             hex_gradient(1,x,local,j->in[2]+24*k,j->in[3]+k,
                          (const int *)j->indices,j->out[0]+9*k,j->status+k);
             if(!j->status[k])
-                j->status[k]=hex_affine_admitted(x,local,j->out[0]+9*k,
-                                                 j->in[3][k],(const int *)j->indices);
+                j->status[k]=check_distorted_cell(x,local,j->out[0]+9*k,
+                                                  j->in[3][k],j->indices);
         }
     } else if (j->operation == 0) {
         hex_gradient(j->n, j->in[0], j->in[1], j->in[2], j->in[3],
                      (const int *)j->indices, j->out[0], j->status);
         for (int k = 0; k < j->n; k++) if (!j->status[k])
-            j->status[k] = hex_affine_admitted(j->in[0]+24*k, j->in[1]+24*k,
-                j->out[0]+9*k, j->in[3][k], (const int *)j->indices);
+            j->status[k] = check_distorted_cell(j->in[0]+24*k, j->in[1]+24*k,
+                j->out[0]+9*k, j->in[3][k], j->indices);
     } else if (j->operation == 1) {
         hex_bulk_response(j->n, j->in[0], j->in[1], j->in[2], j->in[3],
             j->in[4], j->in[5], j->in[6], j->in[7], j->in[8], j->in[9],

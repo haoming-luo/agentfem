@@ -102,7 +102,8 @@ static void *execute_body(void *raw) {
             j->invalid=1;continue;
         }
         const double *u=j->nodal?local:j->in[4]+24*(Py_ssize_t)k;
-        if(!body_cell(j->in[1]+9*k,j->out[0]+9*k,u,j->in[5]+24*k,
+        double cofactor[9],det=body_geometry(j->in[1]+9*k,cofactor);
+        if(!body_force(cofactor,det,j->out[0]+9*k,u,j->in[5]+24*k,
               j->in[6]+32*k,j->in[7][k],j->in[8][k],j->out[3]+9*k,
               j->out[4]+24*k,j->out[5]+k)) {
             /* Invalid geometry is never presented as a material repair. */
@@ -117,7 +118,7 @@ static void *execute_body(void *raw) {
         if(j->damped) {
             /* Same cell formula and summation order as the separate pass.
              * Nodal gather is local scratch, never a full n*8*3 array. */
-            hex_bulk_response(1,j->in[1]+9*k,j->in[5]+24*k,velocity,j->viscosity[0]+8*k,
+            hex_bulk_cell(cofactor,det,j->in[1]+9*k,j->in[5]+24*k,velocity,j->viscosity[0]+8*k,
                 j->in[7]+k,j->viscosity[1]+k,j->viscosity[2]+k,j->viscosity[3]+k,
                 j->viscosity[4]+k,j->viscosity[5]+k,j->viscous_out[0]+24*k,
                 j->viscous_out[1]+k,j->viscous_out[2]+k,j->viscous_out[3]+k,
