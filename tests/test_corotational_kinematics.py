@@ -7,6 +7,20 @@ from agentfem.constitutive import (
 )
 
 
+@pytest.mark.parametrize("rule", ["midpoint", "exact"])
+def test_implicit_axes_match_identity_for_stationary_and_moving_points(rule):
+    axes = np.broadcast_to(np.eye(3), (5, 3, 3))
+    old = axes.copy()
+    old[0] = rotation(.7)
+    new = old.copy()
+    new[2, 0, 1] += .07
+    new[3] = rotation(-.4)
+    expected = polar_strain_increment(old, new, reference_frame=axes, integration_rule=rule)
+    result = polar_strain_increment(old, new, integration_rule=rule)
+    for key in ("frame_old", "frame_new", "strain_increment"):
+        np.testing.assert_array_equal(getattr(result, key), getattr(expected, key))
+
+
 def test_public_and_legacy_routes_share_arithmetic():
     from agentfem import constitutive
     from agentfem.constitutive import _corotational, corotational

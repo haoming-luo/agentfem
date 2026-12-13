@@ -65,6 +65,27 @@ def test_fused_generic_history_matches_reference(tmp_path, ns, workers, tile_siz
         assert rt.summary()["spec"]["state_count"] == ns
 
 
+def test_reference_kinematics_still_advances_material_clock_and_warm_departure(tmp_path):
+    n = 11
+    geom = elements.ExplicitHexGeometry(np.zeros((n, 8, 3)), np.zeros((n, 8, 4)),
+                                       np.ones(n), np.full(n, .01))
+    with runtime(manifest(tmp_path), workers=2, tile_size=3, direct_stretch=True) as rt:
+        r = request(rt, n)
+        r = replace(r, deformation_gradient_new=r.deformation_gradient_old)
+        for index in range(3):
+            if index == 2:
+                moved = r.deformation_gradient_new.copy()
+                moved[0, 0, 1] = 1.e-6
+                r = replace(r, deformation_gradient_new=moved)
+            expected = rt.update(r)
+            out = rt.kernel.evaluate(rt.material, r, geom, np.zeros((n, 8, 3))).material_response
+            np.testing.assert_allclose(out.state_new, expected.state_new, rtol=1e-12, atol=1e-14)
+            np.testing.assert_allclose(out.state_new[:, 0], (index+1)*r.time_increment)
+            np.testing.assert_allclose(out.cauchy_stress, expected.cauchy_stress, rtol=1e-12, atol=1e-14)
+            r = replace(r, deformation_gradient_old=r.deformation_gradient_new,
+                        state_old=out.state_new, time=r.time + r.time_increment)
+
+
 @pytest.mark.parametrize("workers,tile", [(1, None), (3, None), (3, 7)])
 def test_direct_stretch_integrates_noncoaxial_path_and_only_reuses_exact_owner(
         tmp_path, monkeypatch, workers, tile):

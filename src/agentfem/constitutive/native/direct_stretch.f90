@@ -74,6 +74,15 @@ contains
   if(warm)call c_f_pointer(prior,cache,[6,n])
   status=1
   do k=1,n
+   ! Exact reference state only. The material still advances its own
+   ! history and energy at zero strain increment (e.g. relaxation).
+   if(all(new(:,:,k)==ident()).and.all(old(:,:,k)==ident()))then
+    frame(:,:,k)=ident()
+    saved(:,k)=[1.d0,1.d0,1.d0,0.d0,0.d0,0.d0]
+    strain(:,:,k)=0.d0
+    status(k)=0
+    cycle
+   endif
    call polar(transpose(new(:,:,k)),r,u1,ok)
    if(.not.ok)then
     saved(:,k)=0.d0

@@ -110,21 +110,18 @@ def polar_strain_increment(
     if old.shape != new.shape:
         raise ValueError("Old and new batches must have equal shape.")
     count = len(old)
-    frame = (
-        np.broadcast_to(np.eye(3), old.shape)
-        if reference_frame is None
-        else reference_frame
-    )
-    frame = _checked(frame, "reference_frame")
-    if frame.shape != old.shape:
-        raise ValueError("Reference frames must match the point count.")
-    if not np.allclose(
-        _transpose(frame) @ frame,
-        np.broadcast_to(np.eye(3), old.shape),
-        rtol=0,
-        atol=1.0e-12,
-    ) or np.any(np.linalg.det(frame) <= 0):
-        raise ValueError("Reference frames must be proper orthonormal axes.")
+    frame = None
+    if reference_frame is not None:
+        frame = _checked(reference_frame, "reference_frame")
+        if frame.shape != old.shape:
+            raise ValueError("Reference frames must match the point count.")
+        if not np.allclose(
+            _transpose(frame) @ frame,
+            np.broadcast_to(np.eye(3), old.shape),
+            rtol=0,
+            atol=1.0e-12,
+        ) or np.any(np.linalg.det(frame) <= 0):
+            raise ValueError("Reference frames must be proper orthonormal axes.")
     if count == 0:
         return CorotationalIncrement(
             *(_readonly(np.empty((0, 3, 3))) for _ in range(3)), method=method
@@ -135,12 +132,14 @@ def polar_strain_increment(
         r0 = np.empty_like(old)
         r1 = np.empty_like(old)
         stationary_rotation, _ = _polar(old[stationary])
-        r0[stationary] = r1[stationary] = stationary_rotation @ frame[stationary]
+        if frame is not None:
+            stationary_rotation = stationary_rotation @ frame[stationary]
+        r0[stationary] = r1[stationary] = stationary_rotation
         if not np.all(stationary):
             moving = polar_strain_increment(
                 old[~stationary],
                 new[~stationary],
-                reference_frame=frame[~stationary],
+                reference_frame=None if frame is None else frame[~stationary],
                 integration_rule=integration_rule,
             )
             strain[~stationary] = moving.strain_increment
@@ -164,9 +163,12 @@ def polar_strain_increment(
             raise ValueError("Right-stretch path is numerically singular.")
         logarithm = _spectral(vectors, np.log1p(values))
         integral = root @ logarithm @ inverse_root
-    strain = _transpose(frame) @ (0.5 * (integral + _transpose(integral))) @ frame
+    strain = 0.5 * (integral + _transpose(integral))
+    if frame is not None:
+        strain = _transpose(frame) @ strain @ frame
+        r0, r1 = r0 @ frame, r1 @ frame
     return CorotationalIncrement(
-        _readonly(strain), _readonly(r0 @ frame), _readonly(r1 @ frame), method
+        _readonly(strain), _readonly(r0), _readonly(r1), method
     )
 
 
