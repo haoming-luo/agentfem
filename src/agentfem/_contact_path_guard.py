@@ -48,6 +48,14 @@ def unresolved_outside_paths(
     return motion.unresolved(gaps_old, gaps_new)
 
 
+def _norm3(rows):
+    """Vectorize over points, preserving the three-term binary64 sum."""
+    if rows.dtype != np.float64:
+        return np.linalg.norm(rows, axis=1)
+    x, y, z = rows.T
+    return np.sqrt(x*x + y*y + z*z)
+
+
 class _PathMotion:
     """One linear increment, shared by screening and the final crossing check."""
 
@@ -59,10 +67,10 @@ class _PathMotion:
                 or primary.shape[1] != 3 or not len(primary)):
             raise ValueError("Contact path guard geometry layout differs.")
         translation = primary.mean(axis=0)
-        self.travel = np.linalg.norm(secondary - translation, axis=1) + np.max(
-            np.linalg.norm(primary - translation, axis=1)
-        )
-        self.scale = np.maximum(np.max(np.abs(primary)), np.max(np.abs(secondary), axis=1))
+        self.travel = _norm3(secondary - translation) + _norm3(primary - translation).max()
+        x, y, z = secondary.T
+        secondary_scale = np.maximum(np.maximum(np.abs(x), np.abs(y)), np.abs(z))
+        self.scale = np.maximum(np.max(np.abs(primary)), secondary_scale)
 
     def _gaps(self, values):
         gaps = np.asarray(values)

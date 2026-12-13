@@ -283,10 +283,8 @@ class DeformableQ1Penalty:
             # Outside the complete current solid box is provably outside the
             # solid. Far candidates remain in the domain, with a distance bound
             # rather than a fabricated closest point or a silently missing pair.
-            distance = np.linalg.norm(
-                np.maximum(np.maximum(search.lower - query, query - search.upper), 0),
-                axis=1,
-            )
+            from ._contact_path_guard import _norm3
+            distance = _norm3(np.maximum(np.maximum(search.lower - query, query - search.upper), 0))
             pad = (
                 256
                 * np.finfo(float).eps

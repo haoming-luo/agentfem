@@ -33,6 +33,37 @@ def test_native_projection_classification_bounds_and_refit(concave, shift):
         assert runtime.statistics['winding_native'] > 0
 
 
+def test_native_boxes_match_all_reference_nodes_across_refits():
+    pytest.importorskip("agentfem._q1_native")
+    from agentfem.boundary_models.rigid import TriangulatedRigidSurface
+    from agentfem.boundary_models.search import TriangleSurfaceBVH
+    from test_rigid_surface_search import _grid_surface
+
+    surface = _grid_surface(15)
+    before = TriangleSurfaceBVH(surface)
+    original = before._lower.copy()
+    with boundary_models.q1_contact_runtime(backend="native") as runtime:
+        refit = getattr(runtime.execution.distance_bounds, "_refit_boxes", None)
+        if refit is None:
+            pytest.skip("Installed binary predates box refit")
+
+        def checked(*args):
+            assert refit(*args)
+            return True
+
+        current = before
+        for scale in (0.3, -0.8, 0.):
+            moved = surface.vertices.copy()
+            moved[:, 2] += scale * np.sin(moved[:, 0] + moved[:, 1])
+            candidate = TriangulatedRigidSurface(moved, surface.triangles, facet_ids=surface.facet_ids)
+            plain = before._refitted(candidate)
+            current = current._refitted(candidate, _refit_boxes=checked)
+            for key in ("_lower", "_upper"):
+                assert getattr(current, key).tobytes() == getattr(plain, key).tobytes()
+                assert not getattr(current, key).flags.writeable
+        np.testing.assert_array_equal(before._lower, original)
+
+
 def test_native_face_enclosures_recompute_slabs_and_defer_uncertain_geometry():
     pytest.importorskip("agentfem._q1_native")
     from agentfem._q1_surface_search import Q1SurfaceSearch

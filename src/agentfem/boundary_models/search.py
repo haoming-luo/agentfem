@@ -611,7 +611,7 @@ class TriangleSurfaceBVH:
             for d in range(int(depth_array.max()), -1, -1)
         )
 
-    def _refitted(self, surface):
+    def _refitted(self, surface, *, _refit_boxes=None):
         """New immutable tree with the same ordered facet identities.
 
         Only the bounding hierarchy is reused. Exact geometry and normals come
@@ -624,17 +624,18 @@ class TriangleSurfaceBVH:
             raise ValueError("BVH refit requires the same ordered facet identities.")
         points = np.asarray(surface.vertices[surface.triangles], dtype=float)
         lower, upper = np.empty_like(self._lower), np.empty_like(self._upper)
-        leaves = np.flatnonzero(self._facet >= 0)
-        # Three vertices per triangle: vectorize over facets instead of
-        # dispatching many length-three reductions on a strided axis.
-        a, b, c = points[:, 0], points[:, 1], points[:, 2]
-        facets = self._facet[leaves]
-        lower[leaves] = np.minimum(np.minimum(a, b), c)[facets]
-        upper[leaves] = np.maximum(np.maximum(a, b), c)[facets]
-        for indices in self._refit_levels:
-            left, right = self._left[indices], self._right[indices]
-            lower[indices] = np.minimum(lower[left], lower[right])
-            upper[indices] = np.maximum(upper[left], upper[right])
+        if _refit_boxes is None or not _refit_boxes(self, points, lower, upper):
+            leaves = np.flatnonzero(self._facet >= 0)
+            # Three vertices per triangle: vectorize over facets instead of
+            # dispatching many length-three reductions on a strided axis.
+            a, b, c = points[:, 0], points[:, 1], points[:, 2]
+            facets = self._facet[leaves]
+            lower[leaves] = np.minimum(np.minimum(a, b), c)[facets]
+            upper[leaves] = np.maximum(np.maximum(a, b), c)[facets]
+            for indices in self._refit_levels:
+                left, right = self._left[indices], self._right[indices]
+                lower[indices] = np.minimum(lower[left], lower[right])
+                upper[indices] = np.maximum(upper[left], upper[right])
         result = object.__new__(TriangleSurfaceBVH)
         result._surface = surface
         result._triangle_points = _readonly_array(points)

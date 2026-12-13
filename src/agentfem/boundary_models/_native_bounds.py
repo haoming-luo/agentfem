@@ -45,4 +45,21 @@ def make_bounds():
             return None
 
         bounds._prepare_enclosures = enclosures
+    refit = getattr(library, "q1_refit_boxes", None)
+    if refit is not None:
+        refit.argtypes = [ctypes.c_int64, ctypes.c_int64, real, integer, integer, integer, real, real]
+        refit.restype = ctypes.c_int
+
+        def refit_boxes(tree, points, lower, upper):
+            n = len(tree._facet)
+            ids = tree._left, tree._right, tree._facet
+            if (points.shape != (len(tree.surface.triangles), 3, 3)
+                    or lower.shape != (n, 3) or upper.shape != (n, 3)
+                    or any(a.shape != (n,) for a in ids)
+                    or not all(a.flags.c_contiguous and a.flags.aligned
+                               for a in (*ids, points, lower, upper))):
+                return False
+            return bool(refit(n, len(points), points, *ids, lower, upper))
+
+        bounds._refit_boxes = refit_boxes
     return bounds

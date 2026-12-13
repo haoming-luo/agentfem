@@ -257,7 +257,8 @@ class Q1SurfaceSearch:
         # Keep metadata independent of the public surface's array views.
         self._weld_triangles = _readonly_array(surface.triangles, dtype=np.int64)
         if _previous is not None:
-            self.tree = _previous.tree._refitted(surface)
+            refit = getattr(getattr(execution, "distance_bounds", None), "_refit_boxes", None)
+            self.tree = _previous.tree._refitted(surface, _refit_boxes=refit)
         else:
             self.tree = TriangleSurfaceBVH(surface)
         self._bound_origins = self.vertices[:, 0]

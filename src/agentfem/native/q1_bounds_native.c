@@ -5,6 +5,37 @@
 #include <math.h>
 #include <stdint.h>
 #include <float.h>
+
+/* Parents precede children in TriangleSurfaceBVH. One reverse walk refits
+ * every box from the new vertices. Never reuse a distance, sign or normal.
+ * Strict comparison selects the second operand on ties (as in NumPy). */
+int q1_refit_boxes(int64_t n, int64_t faces, const double *points,
+                   const int64_t *left, const int64_t *right, const int64_t *facet,
+                   double *lower, double *upper) {
+    for (int64_t i=n; i-- > 0;) {
+        int64_t f=facet[i];
+        if (f>=0) {
+            if (f>=faces) return 0;
+            const double *p=points+9*f;
+            for (int j=0;j<3;j++) {
+                double a=p[j], b=p[j+3], c=p[j+6];
+                double lo=a<b?a:b, hi=a>b?a:b;
+                lower[3*i+j]=lo<c?lo:c;
+                upper[3*i+j]=hi>c?hi:c;
+            }
+        } else {
+            int64_t a=left[i], b=right[i];
+            if (a<=i || b<=i || a>=n || b>=n) return 0;
+            for (int j=0;j<3;j++) {
+                double x=lower[3*a+j], y=lower[3*b+j];
+                lower[3*i+j]=x<y?x:y;
+                x=upper[3*a+j]; y=upper[3*b+j];
+                upper[3*i+j]=x>y?x:y;
+            }
+        }
+    }
+    return 1;
+}
 static double dot(const double *a,const double *b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
 static void cross(const double*a,const double*b,double*c){c[0]=a[1]*b[2]-a[2]*b[1];c[1]=a[2]*b[0]-a[0]*b[2];c[2]=a[0]*b[1]-a[1]*b[0];}
 static double box(const double*p,const double*lo,const double*hi){double s=0;for(int j=0;j<3;j++){double z=fmax(0,fmax(lo[j]-p[j],p[j]-hi[j]));s+=z*z;}return sqrt(s);}
