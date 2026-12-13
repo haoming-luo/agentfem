@@ -215,12 +215,18 @@ tests alone are not a whole-run timing claim.
 
 ### Optional direct stretch integration
 
-For a **new** strain-history Hex8 calculation, pass `direct_stretch=True`
-to `constitutive.StrainHistoryRuntime`. It applies only to the native fused
-body evaluation. The material law, increment checks, trial state, and
-standalone reference update are unchanged. The public C provider ABI does
-not acquire any extra arguments. The default remains off. Do not resume a
-different arithmetic identity: the new record names `direct_log_guarded.v1`.
+Keep the default `direct_stretch=False` for coupled contact and damage.
+In a closed-loop comparison, changing the order of the arithmetic altered
+which points carried contact force before the first damage was visible.
+Small errors in prescribed-motion tests did not predict that difference.
+
+To test the alternative on a **new** calculation, pass `direct_stretch=True`
+to `constitutive.StrainHistoryRuntime`. Only the native fused Hex8 evaluation
+uses it. The material law, increment checks, trial state, standalone reference
+update and public C provider ABI are unchanged. The arithmetic has a distinct
+restart identity, `direct_log_guarded.v1`. Compare the active contact region,
+reactions, work and damage history against a reference run, not just the
+last frame.
 
 For the linear path from right stretch U to U + D, set A = D inv(U).
 Since U + t D = (I + t A) U, integrating D inv(U + t D) gives log(I + A).

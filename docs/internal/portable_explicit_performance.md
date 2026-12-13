@@ -697,6 +697,23 @@ output costs visible separately when quoting a whole-run budget.
   state. Keep the original summation order in each Hex8 gradient and verify
   with cancellation-sensitive data in `tests/test_native_hex_auxiliary.py`.
 
+### Separate arithmetic changes from scheduling
+
+1. Freeze the initial state, time grid, contact law, output times and
+   thresholds before testing. Change one option at a time. If the arithmetic
+   identity changes, start from the same physical initial conditions, not a
+   checkpoint with an edited identity.
+2. Replay identical gradient histories with each material. Compare both
+   the same old state and independently evolved histories. Then release the
+   imposed motion: a small force difference can change a later contact event.
+3. Record the first mismatch as well as the maximum. Separate search counters
+   (points projected or proven separated) from loaded points, area, reactions,
+   moments and work. Compare damage magnitudes **and** the active cell masks.
+   Check both sides of a restart at the same accepted step.
+4. For an implementation-only change, check array bytes and terminal state
+   in addition to physical tolerances. Test native and legacy callback paths.
+   Do not promote a faster local kernel on the strength of replay alone.
+
 ### Algorithm sources
 
 - https://docs.lammps.org/stable/neigh_modify.html
