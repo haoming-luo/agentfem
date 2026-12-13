@@ -127,6 +127,14 @@ class ResponseMaterialHexStep(ExplicitDynamicsStep):
                 "jump_convention": "positive_displacement_minus_negative_displacement",
                 "scientifically_validated": False}
 
+    def _increment_snapshot(self):
+        # Reuse the idle material pool only during a live increment. Public
+        # snapshots and checkpointing remain independent of executor lifetime.
+        from .state import SecondOrderDynamicsState
+        if type(self.state) is SecondOrderDynamicsState:
+            return self.state._snapshot_with(getattr(self.execution_kernel, "_work_executor", None))
+        return super()._increment_snapshot()
+
     def _advance_one(self, t, *, increment_size=None):
         if self.substep_policy is None or increment_size is not None:
             return super()._advance_one(t, increment_size=increment_size)

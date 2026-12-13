@@ -90,9 +90,11 @@ static void native_pool_dealloc(NativePool *pool) {
 }
 #define AFM_WORK_POOL
 #include "_hex_work.h"
+#include "_finite_snapshot.h"
 #undef AFM_WORK_POOL
 #include "_history_screen.h"
 static PyMethodDef native_pool_methods[]={
+    {"_snapshot_fields",(PyCFunction)snapshot_fields,METH_O,"Copy and validate disjoint rollback fields"},
     {"_screen_history",(PyCFunction)screen_history,METH_VARARGS,"Check independent history points in order"},
     {"cell_work",cell_work,METH_VARARGS,"Compute ordered work blocks using the existing workers"},
     {"close",(PyCFunction)native_pool_close,METH_NOARGS,"Join and close the instance workers"},

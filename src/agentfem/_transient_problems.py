@@ -376,6 +376,9 @@ class ExplicitDynamicsStep:
         )
         self.integrator.last_residual_owned = None
 
+    def _increment_snapshot(self):
+        return self.state.snapshot()
+
     def _advance_one(self, t: float, *, increment_size: float | None = None) -> None:
         # Internal Procedure primitive: a bounded substep caller owns its
         # accepted-time/work ledger and outer transaction. The ordinary run
@@ -388,7 +391,7 @@ class ExplicitDynamicsStep:
         )
         if not np.isfinite(t) or accepted_time < 0:
             raise ValueError("Explicit subincrement time is invalid.")
-        accepted = self.state.snapshot()
+        accepted = self._increment_snapshot()
         inertia_owner = _explicit_inertia_state_owner(self)
         if (
             inertia_owner is not None

@@ -22,6 +22,11 @@ from . import fields, spaces, time
 from .kernel import dofs
 from ._field_rollback_scope import _borrowed_field_snapshot, _reject_field_scope
 
+try:
+    from ._hex_native import finite_snapshot as _native_snapshot
+except ImportError:
+    _native_snapshot = None
+
 
 @contextmanager
 def field_transaction(**named_fields):
@@ -50,8 +55,11 @@ def field_transaction(**named_fields):
             if function.function_space.mesh is not domain:
                 raise ValueError("Field transactions require one shared mesh.")
             borrowed = _borrowed_field_snapshot(function)
-            current = _array(function)
-            snapshots[name] = current.copy() if borrowed is None else borrowed
+            if borrowed is None:
+                snapshots[name] = _array(function, copy=True)
+            else:
+                _array(function)
+                snapshots[name] = borrowed
     except Exception as exc:
         failure = exc
     errors = comm.allgather(None if failure is None else str(failure))
@@ -174,9 +182,17 @@ def require_replaceable(value: object, *, name: str = "state") -> ReplaceableSta
     return value  # type: ignore[return-value]
 
 
-def _array(value) -> np.ndarray:
+def _array(value, *, copy=False) -> np.ndarray:
     selected = fields.unwrap(value)
     array = np.asarray(selected.x.array)
+    if (copy and _native_snapshot is not None and array.dtype == np.float64
+            and array.flags.c_contiguous and array.size >= 4096):
+        data = _native_snapshot(array)
+        if data is None:
+            raise ValueError("State fields must remain finite before snapshot.")
+        return np.frombuffer(data, dtype=array.dtype).reshape(array.shape)
+    if copy:
+        array = array.copy()
     if not np.all(np.isfinite(array)):
         raise ValueError("State fields must remain finite before snapshot.")
     return array
@@ -231,8 +247,8 @@ class TransientState:
     def snapshot(self) -> dict[str, object]:
         return {
             "schema": "agentfem.transient-state.v1",
-            "current": _array(self.current).copy(),
-            "next": _array(self.next).copy(),
+            "current": _array(self.current, copy=True),
+            "next": _array(self.next, copy=True),
         }
 
     def restore(self, snapshot: object) -> None:
@@ -326,10 +342,24 @@ class SecondOrderDynamicsState:
         dofs.copy_function(self.v_mid, self.v)
 
     def snapshot(self) -> dict[str, object]:
+        return self._snapshot_with(None)
+
+    def _snapshot_with(self, executor) -> dict[str, object]:
         names = ("u", "v", "a", "v_mid", "u_next", "v_next", "a_next")
+        batch = getattr(executor, "_snapshot_fields", None)
+        if batch is not None:
+            values = tuple(np.asarray(fields.unwrap(getattr(self, k)).x.array) for k in names)
+            if all(v.dtype == np.float64 and v.flags.c_contiguous and v.size >= 4096
+                   for v in values):
+                buffers = batch(values)
+                if buffers is None:
+                    raise ValueError("State fields must remain finite before snapshot.")
+                copies = {k: np.frombuffer(b, dtype=v.dtype).reshape(v.shape)
+                          for k, v, b in zip(names, values, buffers, strict=True)}
+                return {"schema": "agentfem.second-order-dynamics-state.v1", "fields": copies}
         return {
             "schema": "agentfem.second-order-dynamics-state.v1",
-            "fields": {name: _array(getattr(self, name)).copy() for name in names},
+            "fields": {name: _array(getattr(self, name), copy=True) for name in names},
         }
 
     def restore(self, snapshot: object) -> None:

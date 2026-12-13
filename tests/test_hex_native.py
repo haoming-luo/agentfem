@@ -7,6 +7,22 @@ import pytest
 native=pytest.importorskip('agentfem._hex_native')
 
 
+def test_finite_snapshot_owns_exact_bits_and_rejects_partial_copies():
+    storage = bytearray(8*4099 + 1)
+    x = np.frombuffer(storage, np.float64, offset=1)
+    x[:4] = [-0., np.nextafter(0., 1.), np.finfo(float).max, -17.]
+    saved = native.finite_snapshot(x)
+    assert saved == x.tobytes()
+    for invalid in (np.inf, -np.inf, np.nan):
+        x[-1] = invalid
+        assert native.finite_snapshot(x) is None
+        assert not native.all_finite(x)
+    assert np.frombuffer(saved, float)[-1] == 0.
+    with pytest.raises(ValueError, match="float64"):
+        native.finite_snapshot(x[:0].astype(np.float32))
+    assert native.finite_snapshot(x[:0]) == b""
+
+
 @pytest.mark.parametrize('dtype',[np.int32,np.int64])
 @pytest.mark.parametrize('additional',[False,True])
 def test_scatter_matches_bincount_bitwise(dtype,additional):

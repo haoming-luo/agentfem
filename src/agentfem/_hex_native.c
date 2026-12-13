@@ -123,21 +123,29 @@ error:
     PyBuffer_Release(&f);PyBuffer_Release(&n);if(e.obj)PyBuffer_Release(&e);return NULL;
 }
 
-static PyObject *all_finite(PyObject *self, PyObject *object) {
+#include "_finite_snapshot.h"
+static PyObject *scan_finite(PyObject *object, int copy) {
     Py_buffer b={0};
-    if(PyObject_GetBuffer(object,&b,PyBUF_CONTIG_RO|PyBUF_FORMAT)<0)return NULL;
-    if(b.itemsize!=sizeof(double) || !b.format ||
-       (strcmp(b.format,"d") && strcmp(b.format,"=d")) || b.len%sizeof(double)) {
-        PyBuffer_Release(&b);PyErr_SetString(PyExc_ValueError,"Finite scan requires native float64 storage");return NULL;
-    }
-    const unsigned char *data=b.buf;Py_ssize_t n=b.len/sizeof(double);unsigned int invalid=0;
+    if(finite_view(object,&b)<0)return NULL;
+    PyObject *result=copy ? PyByteArray_FromStringAndSize(NULL,b.len) : NULL;
+    if(copy && !result) { PyBuffer_Release(&b); return NULL; }
+    unsigned char *dest=copy ? (unsigned char *)PyByteArray_AS_STRING(result) : NULL;
+    int valid;
     Py_BEGIN_ALLOW_THREADS
-    for(Py_ssize_t i=0;i<n;++i) {
-        uint64_t bits;memcpy(&bits,data+8*i,8);
-        invalid |= (bits & UINT64_C(0x7ff0000000000000)) == UINT64_C(0x7ff0000000000000);
-    }
+    valid=finite_copy(b.buf,dest,b.len/sizeof(double));
     Py_END_ALLOW_THREADS
-    PyBuffer_Release(&b);return PyBool_FromLong(!invalid);
+    PyBuffer_Release(&b);
+    if(!copy)return PyBool_FromLong(valid);
+    if(!valid) { Py_DECREF(result); Py_RETURN_NONE; }
+    return result;
+}
+
+static PyObject *all_finite(PyObject *self, PyObject *object) {
+    return scan_finite(object,0);
+}
+
+static PyObject *finite_snapshot(PyObject *self, PyObject *object) {
+    return scan_finite(object,1);
 }
 
 static PyObject *symmetric_stress(PyObject *self, PyObject *object) {
@@ -233,6 +241,7 @@ static PyMethodDef methods[]={
     {"orientation_screen",orientation,METH_O,"Near-identity orientation: 1 admitted, 0 use LU, 2 nonfinite."},
     {"scatter",scatter,METH_VARARGS,"Ordered finite nodal force reduction."},
     {"all_finite",all_finite,METH_O,"Exact binary64 finite scan without temporary masks."},
+    {"finite_snapshot",finite_snapshot,METH_O,"Detached binary64 snapshot, or None for nonfinite input."},
     {"symmetric_stress",symmetric_stress,METH_O,"Finite symmetric Cauchy stress scan with the core relative tolerance."},
     {"cell_work",cell_work,METH_VARARGS,"Pairwise force-displacement work blocks with checked indices."},
     {"determinants",determinants,METH_O,"Six-product determinants with finite/cancellation/LU flags."},
