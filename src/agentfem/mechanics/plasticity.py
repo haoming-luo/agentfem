@@ -21,6 +21,7 @@ from .. import procedures
 from .. import amplitudes
 from .._mpi_collectives import object_allgather
 from .. import steps as step_controls
+from .._problem_fields import compiled_reaction_field
 from ..assembly import _assemble_newton_rhs
 from ..constitutive import elasticity
 from ..constitutive.plasticity import (
@@ -1466,17 +1467,7 @@ class J2PlasticityStep:
     def reaction_field(self, *, name: str = "RF"):
         """Return the converged full residual as a nodal reaction field."""
 
-        residual = fem_petsc.assemble_vector(self.residual_form)
-        residual.ghostUpdate(
-            addv=PETSc.InsertMode.ADD,
-            mode=PETSc.ScatterMode.REVERSE,
-        )
-        reaction = fem.Function(self.solution.function_space, name=name)
-        values = residual.array_r
-        reaction.x.array[: len(values)] = values
-        reaction.x.scatter_forward()
-        residual.destroy()
-        return reaction
+        return compiled_reaction_field(self.residual_form, self.solution, name=name)
 
     def summary(self) -> dict[str, object]:
         return {

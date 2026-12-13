@@ -314,7 +314,7 @@ def _resolved_imports(path: Path, package_root: Path, *, nested=False) -> set[st
                     names = [".".join((*base, node.module))]
                 else:
                     names = [".".join((*base, item.name)) for item in node.names]
-            elif node.module == "agentfem" and nested:
+            elif node.module == "agentfem":
                 names = [f"agentfem.{item.name}" for item in node.names]
             elif node.module:
                 names = [node.module]

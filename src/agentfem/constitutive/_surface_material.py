@@ -222,8 +222,29 @@ def _check_surface_options(material, relative_tolerance, maximum_iterations):
 
 def _flat_array_sections(material,request,layers,thickness,offset,tolerance):
     """Integrate flat, ordered surface sections through the standard array transport."""
-    from .material_array_batch import validated_material_array_batch_update
     _check_surface_options(material,tolerance,30)
+    from ._hill48 import HillPointMaterial
+    response = (material._plane_stress_batch(request, tolerance)
+                if type(material) is HillPointMaterial else None)
+    if response is None:
+        response = _reference_surface_batch(material, request, tolerance)
+    f, p, a, states = response
+    count = len(f)//layers
+    f = f.reshape(count,layers,3,3)
+    prescribed = f[...,:2].reshape(count,layers,6)
+    z,weights,bases = _section_rule(layers,float(thickness),float(offset))
+    _check_affine_tangents(prescribed,z)
+    p = p.reshape(count,layers,6,1)
+    a = a.reshape(count,layers,6,6)
+    resultants,tangents = np.zeros((count,12)),np.zeros((count,12,12))
+    for j,(basis,weight) in enumerate(zip(bases,weights,strict=True)):
+        resultants += ((weight*basis.T) @ p[:,j])[...,0]
+        tangents += (weight*basis.T) @ a[:,j] @ basis
+    return f,resultants,tangents,states.reshape(count,layers,material.state_schema.size)
+
+
+def _reference_surface_batch(material, request, tolerance):
+    from .material_array_batch import validated_material_array_batch_update
     first = validated_material_array_batch_update(material,request)
     f = request.deformation_gradient_new.copy()
     ids,p,reduced = _condense_equilibrated(f,first.consistent_tangent,first.cauchy_stress,tolerance)
@@ -245,18 +266,7 @@ def _flat_array_sections(material,request,layers,thickness,offset,tolerance):
     for i,r in out.items():
         f[i],p[i],a[i],states[i] = r.deformation_gradient,r.first_piola,r.tangent,r.material_response.state_new
 
-    count = len(f)//layers
-    f = f.reshape(count,layers,3,3)
-    prescribed = f[...,:2].reshape(count,layers,6)
-    z,weights,bases = _section_rule(layers,float(thickness),float(offset))
-    _check_affine_tangents(prescribed,z)
-    p = p[...,:2].reshape(count,layers,6,1)
-    a = a.reshape(count,layers,6,6)
-    resultants,tangents = np.zeros((count,12)),np.zeros((count,12,12))
-    for j,(basis,weight) in enumerate(zip(bases,weights,strict=True)):
-        resultants += ((weight*basis.T) @ p[:,j])[...,0]
-        tangents += (weight*basis.T) @ a[:,j] @ basis
-    return f,resultants,tangents,states.reshape(count,layers,material.state_schema.size)
+    return f, p[...,:2], a, states
 
 
 def _surface_iterations(material, point, relative_tolerance, maximum_iterations, *, initial=None):
