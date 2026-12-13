@@ -118,36 +118,100 @@ def _q1_closest_point_polynomial(vertices, point):
 
 
 def _warped_recovery(vertices, points):
-    """Batch the inverse-map check, never the ordering of ambiguous minima.
-
-    Called only for finite native candidates. Leave planar cases and uncertain
-    batches to the scalar path so exceptions retain the original query order.
-    """
+    """Batch unambiguous warped patch minima; keep scalar ordering on ties."""
     result = [None] * len(points)
     try:
         q1_surface_pull_back(vertices, vertices.mean(axis=1))
-    except (ValueError, FloatingPointError):
-        return result
-    for i, (face, point) in enumerate(zip(vertices, points, strict=True)):
-        scale = np.linalg.norm(np.ptp(face, axis=0))
-        x = (face - face[0]) / scale
-        normal = np.cross(x[1], x[3])
-        length = np.linalg.norm(normal)
-        # Stay well outside both planar tolerances in q1_closest_point.
-        if (length <= 1e-12 or np.linalg.norm(x[2] - x[1] - x[3]) <= 1e-12
-                or abs(x[2] @ (normal / length)) <= 1e-12):
-            continue
-        try:
-            result[i] = _project_warped(face, point, scale, x)
-        except (ValueError, FloatingPointError, np.linalg.LinAlgError):
-            pass  # Preserve the scalar exception at its original query index.
+        # Keep the scalar three-vector norm (same rounding as q1_closest_point).
+        scales = np.array([np.linalg.norm(v) for v in np.ptp(vertices, axis=1)])
+        x = (vertices - vertices[:, :1]) / scales[:, None, None]
+        q = (points - vertices[:, 0]) / scales[:, None]
+        normal = np.cross(x[:, 1], x[:, 3])
+        length = np.linalg.norm(normal, axis=1)
+        safe = length > 1e-12
+        normal[safe] /= length[safe, None]
+        safe &= np.linalg.norm(x[:, 2] - x[:, 1] - x[:, 3], axis=1) > 1e-12
+        safe &= np.abs(_row_dot(x[:, 2], normal)) > 1e-12
+        indices = np.flatnonzero(safe)
+        if len(indices):
+            _collect_warped(result, indices, vertices, points, scales, q[indices], x[indices])
+    except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+        pass  # Re-evaluate unresolved rows in the original scalar query order.
     return result
 
 
-def _project_warped(physical, query, scale, x):
+def _collect_warped(result, indices, vertices, points, scales, q, x):
+    roots = []
+    unresolved = set()
+    for i in range(len(indices)):
+        try:
+            roots.append(_interior_candidates(q[i], x[i]))
+        except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+            roots.append([])
+            unresolved.add(i)
+    uv, valid = _constrained_candidates(q, x, roots)
+    unique = valid.sum(axis=1) == 1
+    rows = np.flatnonzero(unique)
+    if len(rows):
+        best = uv[rows, valid[rows].argmax(axis=1)]
+        basis = _element().tabulate(1, best)[..., 0][:, :, [0, 1, 3, 2]]
+        positions = (basis[0, :, None, :] @ x[rows])[:, 0]
+        tangents = basis[1:3].transpose(1, 0, 2) @ x[rows]
+        normals = np.cross(tangents[:, 0], tangents[:, 1])
+        normals /= np.array([np.linalg.norm(n) for n in normals])[:, None]
+        distances = np.linalg.norm(positions - q[rows], axis=1)
+        for k, i in enumerate(rows):
+            if i not in unresolved:
+                j = indices[i]
+                result[j] = (best[k], basis[0, k], vertices[j, 0] + scales[j] * positions[k],
+                             normals[k], float(scales[j] * distances[k]))
+    for i in np.flatnonzero(~unique):
+        if i not in unresolved:
+            j = indices[i]
+            try:
+                result[j] = _resolve_minimum(vertices[j], points[j], q[i], scales[j], x[i], uv[i, valid[i]])
+            except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+                pass
+
+
+def _row_dot(a, b):
+    """Match scalar vector @ vector rounding, including near patch boundaries."""
+    return (a[..., None, :] @ b[..., :, None])[..., 0, 0]
+
+
+def _constrained_candidates(q, x, interior):
+    """Check the same four edge minima and polished roots for each patch."""
+    count = max(map(len, interior))
+    uv = np.zeros((len(x), count + 4, 2))
+    valid = np.ones(uv.shape[:2], dtype=bool)
+    for i, roots in enumerate(interior):
+        if roots:
+            uv[i, :len(roots)] = roots
+        valid[i, len(roots):count] = False
+
+    edges = np.roll(x, -1, axis=1) - x
+    t = np.clip(_row_dot(q[:, None] - x, edges) / _row_dot(edges, edges), 0, 1)
+    # Cyclic edges (0,0) -> (1,0) -> (1,1) -> (0,1) -> (0,0).
+    uv[:, -4, 0] = t[:, 0]
+    uv[:, -3, 0], uv[:, -3, 1] = 1, t[:, 1]
+    uv[:, -2, 0], uv[:, -2, 1] = 1 - t[:, 2], 1
+    uv[:, -1, 1] = 1 - t[:, 3]
+
+    # Reject apparent ties beside a minimum that fail one-sided stationarity.
+    b, c = x[:, 1:2], x[:, 3:4]
+    d = x[:, 2:3] - b - c
+    u, v = uv[..., :1], uv[..., 1:]
+    residual = -q[:, None] + u * b + v * c + (u * v) * d
+    for coordinate, tangent in ((u, b + v * d), (v, c + u * d)):
+        s = coordinate[..., 0]
+        g = np.einsum("...i,...i->...", tangent, residual)
+        valid &= np.where(s == 0, g >= -1e-12, np.where(s == 1, g <= 1e-12, np.abs(g) <= 1e-9))
+    return uv, valid
+
+
+def _interior_candidates(q, x):
     from numpy.polynomial import Polynomial as P
 
-    q = (query - physical[0]) / scale
     a, b, c, d = -q, x[1], x[3], x[2] - x[1] - x[3]
     # x-query = (a+c*v) + (b+d*v)*u; optimal u=-A/B.
     ac, cc, ab, ad, bc, cd, bb, bd, dd = (
@@ -199,29 +263,17 @@ def _project_warped(physical, query, scale, x):
                 raise ValueError("Unresolved Q1 stationary root.")
             if 0 < u < 1 and 0 < v < 1:
                 candidates.append([u, v])
-    corners = np.array([[0.0, 0], [1, 0], [1, 1], [0, 1]])
-    for i in range(4):
-        j = (i + 1) % 4
-        edge = x[j] - x[i]
-        t = np.clip((q - x[i]) @ edge / (edge @ edge), 0, 1)
-        candidates.append((1 - t) * corners[i] + t * corners[j])
-    uv = np.asarray(candidates)
-    # Boundary candidates must satisfy the one-sided minimum conditions.
-    # Otherwise an edge just beside an interior minimum can look numerically
-    # tied in distance while not being a constrained stationary point at all.
-    residual = a + uv[:, :1] * b + uv[:, 1:] * c + uv.prod(axis=1)[:, None] * d
-    gradient = np.column_stack(
-        (
-            np.einsum("ni,ni->n", b + uv[:, 1:] * d, residual),
-            np.einsum("ni,ni->n", c + uv[:, :1] * d, residual),
-        )
-    )
-    admissible = np.where(
-        uv == 0,
-        gradient >= -1e-12,
-        np.where(uv == 1, gradient <= 1e-12, np.abs(gradient) <= 1e-9),
-    )
-    uv = uv[np.all(admissible, axis=1)]
+    return candidates
+
+
+def _project_warped(physical, query, scale, x):
+    q = (query - physical[0]) / scale
+    roots = _interior_candidates(q, x)
+    uv, valid = _constrained_candidates(q[None], x[None], [roots])
+    return _resolve_minimum(physical, query, q, scale, x, uv[valid])
+
+
+def _resolve_minimum(physical, query, q, scale, x, uv):
     if not len(uv):
         from ._q1_exact_order import convex_closest_parameters
 

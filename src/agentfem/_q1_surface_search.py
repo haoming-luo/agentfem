@@ -33,8 +33,7 @@ class SurfaceOutsideSearchRadius(ValueError):
         super().__init__(f"Q1 query {query_index}: no surface within search radius.")
 
 
-def _interior_dominates_shared_edge(vertices, node_ids, point, interior, edge,
-                                  *, allow_exact=True):
+def _interior_dominates_shared_edge(vertices, node_ids, point, interior, edge):
     """Resolve a candidate versus a neighboring patch sharing a physical edge.
 
     Near an edge, distance differences are quadratic in edge distance and can
@@ -50,43 +49,41 @@ def _interior_dominates_shared_edge(vertices, node_ids, point, interior, edge,
     s, t = ri[0]
     eps = np.finfo(float).eps
     margin = min(s, t, 1 - s, 1 - t)
-    if not allow_exact and margin <= 256 * eps:
-        return False
-    shared = set(node_ids[fi]) & set(node_ids[fe])
+    labels, neighbors = node_ids[fi].tolist(), node_ids[fe].tolist()
+    shared = set(labels).intersection(neighbors)
     if len(shared) not in (1, 2):
         return False
     for node in shared:
-        vi = vertices[fi, np.flatnonzero(node_ids[fi] == node)]
-        ve = vertices[fe, np.flatnonzero(node_ids[fe] == node)]
-        if vi.shape != (1, 3) or not np.array_equal(vi, ve):
+        if labels.count(node) != 1 or neighbors.count(node) != 1:
+            return False
+        if not np.array_equal(vertices[fi, labels.index(node)], vertices[fe, neighbors.index(node)]):
             return False
     if len(shared) == 1:
         # Corner-adjacent patches need no invented common edge. The exact
         # comparison proves global ordering independently on the other patch.
         from ._q1_exact_order import witness_beats_boundary_minimum
 
-        return allow_exact and witness_beats_boundary_minimum(
+        return witness_beats_boundary_minimum(
             vertices[fi], point, ri[0], vertices[fe])
-    for row in (node_ids[fi], node_ids[fe]):
+    for row in (labels, neighbors):
         positions = [i for i, node in enumerate(row) if node in shared]
         if (positions[1] - positions[0]) % 4 not in (1, 3):
             return False
     from ._q1_exact_order import witness_beats_boundary_minimum
 
     def exact_order():
-        return allow_exact and witness_beats_boundary_minimum(
+        return witness_beats_boundary_minimum(
             vertices[fi], point, ri[0], vertices[fe])
 
     # A witness on the very same edge belongs to both Q1 surfaces,
     # hence cannot strictly beat the other patch's minimum. Use exact
     # parameter equality here, not a tolerance or rounded weights.
-    labels = node_ids[fi]
     if ((t == 0 and labels[0] in shared and labels[1] in shared)
             or (s == 1 and labels[1] in shared and labels[2] in shared)
             or (t == 1 and labels[2] in shared and labels[3] in shared)
             or (s == 0 and labels[3] in shared and labels[0] in shared)):
         return False
-    outside = [w for node, w in zip(node_ids[fe], re[1], strict=True)
+    outside = [w for node, w in zip(neighbors, re[1], strict=True)
                if node not in shared]
     if max(map(abs, outside), default=1.) > 64 * eps:
         return exact_order()
@@ -497,18 +494,23 @@ class Q1SurfaceSearch:
                             for node, weight in zip(self.node_ids[facet], record[1], strict=True):
                                 coefficients[int(node)] = coefficients.get(int(node), 0.) + sign*weight
                         coincident_boundary = max(map(abs, coefficients.values()), default=0.) <= 1e-10
+                    if coincident_boundary:
+                        # Both parameters already lie on the boundary:
+                        # neither can be a strict interior witness. Geometry,
+                        # trace and (when requested) normal already agree.
+                        if candidate[0] < best[0]:
+                            best = candidate
+                        continue
                     if _interior_dominates_shared_edge(
                         self.vertices, self.node_ids, point, best, candidate,
-                        allow_exact=not coincident_boundary,
                     ):
                         continue
                     if _interior_dominates_shared_edge(
                         self.vertices, self.node_ids, point, candidate, best,
-                        allow_exact=not coincident_boundary,
                     ):
                         best = candidate
                         continue
-                    if not coincident_boundary and np.linalg.norm(
+                    if np.linalg.norm(
                         candidate[1][2] - best[1][2]
                     ) > point_tolerance:
                         from ._q1_exact_order import convex_minimum_precedes

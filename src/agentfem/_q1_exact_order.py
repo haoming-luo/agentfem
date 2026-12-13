@@ -180,38 +180,63 @@ def convex_minimum_precedes(vertices, point, uv, other_vertices, other_uv):
     return second is not None and first[1] < second[0]
 
 
-def witness_beats_boundary_minimum(witness_vertices, point, uv, other_vertices):
-    """Certify a feasible witness is closer than every point of another patch.
+def _dot3(x, y):
+    return x[0]*y[0] + x[1]*y[1] + x[2]*y[2]
 
-For f=|x(s,t)-p|²/2, bound its Hessian on the entire unit square by
-Gershgorin. Then find an exact edge minimizer satisfying the full box KKT
-conditions. Convexity makes this a global minimum. Compare squared distances
-without square roots or floating-point subtraction. No uncertain result passes.
+
+def _difference(x, y):
+    return x[0]-y[0], x[1]-y[1], x[2]-y[2]
+
+
+def _scaled_patches(first, point, second):
+    """Both patches in the same exact power-of-two units relative to point."""
+    ratios = [float(v).as_integer_ratio() for row in (*first, *second, point) for v in row]
+    shift = max(d for _, d in ratios).bit_length()
+    coords = [n << (shift - d.bit_length()) for n, d in ratios]
+    p = coords[-3:]
+    return [_difference(coords[i:i+3], p) for i in range(0, 24, 3)]
+
+
+def witness_beats_boundary_minimum(witness_vertices, point, uv, other_vertices):
+    """Exact box KKT test without normalizing a fraction at every operation.
+
+    Binary64 coordinates are dyadic. Cancel the common coordinate unit
+    and compare positive denominators by cross-multiplication. As in the
+    rational formulation, equality is never a strict ordering.
     """
-    s, t = (Q(float(x)) for x in uv)
-    if not (0 <= s <= 1 and 0 <= t <= 1):
+    (s, m), (t, n) = (float(x).as_integer_ratio() for x in uv)
+    if not (0 <= s <= m and 0 <= t <= n):
         return False
-    witness = _value(_coefficients(witness_vertices, point), s, t)
-    witness_squared = _dot(witness, witness)
-    coeff = _coefficients(other_vertices, point)
-    a, b, c, d = coeff
-    # Along each edge the residual is x0 + r*direction. Clamping its
-    # exact minimizer satisfies KKT along the edge, even at a corner.
-    # Only the derivative in the inward coordinate remains to be tested.
-    for along, across, upper in ((b, c, False), (b, c, True),
-                                  (c, b, False), (c, b, True)):
-        x0 = tuple(x+y for x, y in zip(a, across, strict=True)) if upper else a
-        direction = (tuple(x+y for x, y in zip(along, d, strict=True))
-                     if upper else along)
-        norm = _dot(direction, direction)
-        if not norm:
+    v0, v1, v2, v3, x0, x1, x2, x3 = _scaled_patches(witness_vertices, point, other_vertices)
+    weights = ((m-s)*(n-t), s*(n-t), s*t, (m-s)*t)
+    w = tuple(weights[0]*v0[j] + weights[1]*v1[j] + weights[2]*v2[j] + weights[3]*v3[j]
+              for j in range(3))
+    numerator, denominator = _dot3(w, w), (m*n)**2
+    b, c = _difference(x1, x0), _difference(x3, x0)
+    top, right = _difference(x2, x3), _difference(x2, x1)
+    d = _difference(top, b)
+    for base, along, across, upper in ((x0, b, c, False), (x3, top, c, True),
+                                       (x0, c, b, False), (x1, right, b, True)):
+        length = _dot3(along, along)
+        if not length:
             return False
-        r = max(Q(0), min(Q(1), -_dot(x0, direction)/norm))
-        delta = tuple(x+r*y for x, y in zip(x0, direction, strict=True))
-        if witness_squared >= _dot(delta, delta):
-            return False  # one feasible counterexample suffices
-        normal = tuple(x+r*y for x, y in zip(across, d, strict=True))
-        slope = _dot(delta, normal)
+        # r = k / length. Residual and inward derivative share this denominator.
+        k = min(length, max(0, -_dot3(base, along)))
+        delta = tuple(base[j]*length + k*along[j] for j in range(3))
+        if numerator * length**2 >= denominator * _dot3(delta, delta):
+            return False
+        slope = length*_dot3(delta, across) + k*_dot3(delta, d)
         if (slope <= 0 if upper else slope >= 0):
-            return _strong_convexity_modulus(coeff) > 0
-    return False
+            break
+    else:
+        return False
+
+    # A cheaper comparison-matrix certificate: drop the nonnegative
+    # quadratic term in each diagonal. Keep the full bound for skew faces.
+    db, dc = 2*_dot3(b, d), 2*_dot3(c, d)
+    off0 = _dot3(b, c) + _dot3(x0, d)
+    off = max(abs(off0), abs(off0+db), abs(off0+dc), abs(off0+db+dc+2*_dot3(d, d)))
+    bb, cc = _dot3(b, b)+min(0, db), _dot3(c, c)+min(0, dc)
+    if bb > 0 and cc > 0 and bb*cc > off*off:
+        return True
+    return _strong_convexity_modulus(_coefficients(other_vertices, point)) > 0

@@ -62,6 +62,15 @@ def test_equivalent_shared_boundary_does_not_pay_for_exact_proof(monkeypatch):
     assert result['facet_indices'][0] == 0
 
 
+@pytest.mark.parametrize("exponent", [-1070, -800, 0, 700, 1010])
+def test_shared_edge_tie_and_strict_order_are_scale_independent(exponent):
+    # At either extreme a binary64 squared distance would underflow/overflow.
+    first, second = np.ldexp(patches(), exponent)
+    for y in (0., .25):
+        p = np.ldexp([4.25, y, 2.125], exponent)
+        assert witness_beats_boundary_minimum(first, p, [.25, y], second) == (y > 0)
+
+
 def test_other_patch_interior_minimum_is_not_an_edge_certificate():
     v = patches()
     assert not witness_beats_boundary_minimum(v[0], [4.25, -.2, 2.01], [.25, 0.], v[1])

@@ -28,6 +28,26 @@ def test_warped_batch_reuses_validation_not_positions(scale):
     assert geometry._warped_recovery(faces, queries) == [None] * len(faces)
 
 
+def test_one_unresolved_root_does_not_reuse_neighbors_or_hide_other_projections(monkeypatch):
+    face = np.array([[0., 0., 0.], [1., 0., 0.], [1., 1., .2], [0., 1., 0.]])
+    points = np.array([[.3, .4, .15], [.8, .1, .05], [1.2, .6, .1]])
+    expected = [geometry.q1_closest_point(face, point) for point in points]
+    original = geometry._projection_roots
+    calls = iter(range(3))
+
+    def roots(equation):
+        if next(calls) == 1:
+            raise np.linalg.LinAlgError("unresolved")
+        return original(equation)
+
+    monkeypatch.setattr(geometry, "_projection_roots", roots)
+    result = geometry._warped_recovery(np.tile(face, (3, 1, 1)), points)
+    assert result[1] is None
+    for i in (0, 2):
+        for value, reference in zip(result[i], expected[i], strict=True):
+            np.testing.assert_array_equal(value, reference)
+
+
 def test_random_affine_queries_match_polynomial_oracle():
     rng = np.random.default_rng(314)
     for _ in range(80):
