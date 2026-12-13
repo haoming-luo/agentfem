@@ -36,6 +36,21 @@ def test_nodal_gradient_reuses_cell_admission(n):
         kin(geom, nodal)
 
 
+def test_hex_gradient_preserves_order_when_node_terms_cancel():
+    pytest.importorskip("agentfem._body_pipeline")
+    geom, u = inputs(31)
+    # An associative reduction could silently lose the small terms.
+    u[0, :, :] = 1.
+    geom.average_gradient[0, :, 0] = [2.**54, 1., -2.**54, 1., .5, .5, .5, .5]
+    expected = np.zeros((len(u), 3, 3))
+    for node in range(8):
+        expected += u[:, node, :, None] * geom.average_gradient[:, node, None, :]
+    expected += np.eye(3)
+    kin, _ = auxiliary_callbacks(workers=3)
+    gradient, _ = kin(geom, u)
+    assert gradient.tobytes() == expected.tobytes()
+
+
 @pytest.mark.parametrize('n', [0, 7, 8201])
 def test_auxiliary_parallel_is_exact_and_retains_reference(n):
     native = pytest.importorskip('agentfem._body_pipeline')

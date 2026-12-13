@@ -63,10 +63,15 @@ static body_job body_slice(const body_job *base,int start,int count) {
     }
     return part;
 }
+static inline int finite_row(const double *data, Py_ssize_t row, Py_ssize_t width) {
+    return finite_copy((const unsigned char *)(data+row*width),NULL,width);
+}
 static int checked_body_point(body_job *j,int k) {
-    const Py_ssize_t widths[6]={9,j->state_width,1,9,24,1};
-    for(int h=0;h<6;h++)for(Py_ssize_t i=0;i<widths[h];i++)
-        if(!isfinite(j->out[h][k*widths[h]+i]))return 0;
+    /* Fixed widths let the compiler combine binary64 checks into lanes.
+     * The provider's history width remains dynamic. */
+    if(!finite_row(j->out[0],k,9) || !finite_row(j->out[1],k,j->state_width) ||
+       !isfinite(j->out[2][k]) || !finite_row(j->out[3],k,9) ||
+       !finite_row(j->out[4],k,24) || !isfinite(j->out[5][k]))return 0;
     const double *s=j->out[0]+9*k;double scale=DBL_MIN;
     for(int i=0;i<9;i++)scale=fmax(scale,fabs(s[i]));
     double tol=1.e-12*scale;
@@ -141,8 +146,8 @@ static void *execute_body(void *raw) {
                 for(int a=0;a<24;a++)j->viscous_out[0][24*k+a]=NAN;
                 for(int a=1;a<5;a++)j->viscous_out[a][k]=NAN;
             } else if(j->checked) {
-                for(int a=0;a<5;a++)for(int q=0;q<(a?1:24);q++)
-                    if(!isfinite(j->viscous_out[a][(a?1:24)*(Py_ssize_t)k+q]))j->invalid=1;
+                if(!finite_row(j->viscous_out[0],k,24))j->invalid=1;
+                for(int a=1;a<5;a++)if(!isfinite(j->viscous_out[a][k]))j->invalid=1;
                 if(j->viscous_out[1][k]<0. || j->viscous_out[4][k]<0.)j->invalid=1;
             }
         }
