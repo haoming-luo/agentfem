@@ -13,7 +13,7 @@ from typing import Callable, Mapping
 import numpy as np
 
 from ..constitutive._explicit_material import ExplicitMaterialBatchOutput
-from ..constitutive.material_array_batch import _AdmittedGradient, _array
+from ..constitutive.material_array_batch import _AdmittedGradient, _AdmittedHistory, _array
 
 
 @dataclass(frozen=True)
@@ -359,8 +359,12 @@ def prepare_kernel_response(kernel, geometry, owner, material, displacement, gra
         owner._last_gradient_proof = current
     if type(previous) is _AdmittedGradient and previous.matches(deformation_gradient_old):
         deformation_gradient_old = previous
+    history = owner.response.committed_history()
+    proof = getattr(owner, "_history_proof", None)
+    if type(proof) is _AdmittedHistory and proof.matches(history):
+        history = proof
     request = MaterialPointArrayBatchInput(deformation_gradient_old, gradient,
-        owner.response.committed_history(), material.state_schema, time, time_increment)
+        history, material.state_schema, time, time_increment)
     if _evaluate is not None and kernel.nodal_damping and np.ndim(displacement) == 2:
         u = _array(displacement, (len(displacement), 3), "nodal_displacement")
     else:
@@ -382,6 +386,9 @@ def prepare_kernel_response(kernel, geometry, owner, material, displacement, gra
     # Repeat transport validation at the execution boundary, including mutated
     # NumPy shape metadata, without copying immutable byte-backed payloads.
     output = _owned_body_output(output, response)
+    if (getattr(owner.response, "_owned", None) is not None
+            and type(response) is ExplicitMaterialBatchOutput):
+        owner._history_proof = _AdmittedHistory(response)
     energy = None if response.stored_energy_density is None else response.stored_energy_density * geometry.volume
     return ExplicitQuadratureTrial(response, output.first_piola_stress), FiniteUniformHexResponse(
         output.internal_force, energy, output.hourglass_energy)

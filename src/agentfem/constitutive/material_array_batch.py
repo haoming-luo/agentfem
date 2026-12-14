@@ -65,6 +65,32 @@ class _AdmittedGradient:
         return np.frombuffer(self.payload, dtype=float).reshape(-1, 3, 3)
 
 
+@dataclass(frozen=True, slots=True, eq=False, repr=False)
+class _AdmittedHistory:
+    """Finiteness of one explicit output, never permission to commit it."""
+
+    payload: bytes | None
+    shape: tuple
+
+    def __init__(self, response):
+        from ._explicit_material import ExplicitMaterialBatchOutput, _owned_validated_response
+
+        if type(response) is not ExplicitMaterialBatchOutput:
+            raise TypeError("History admission requires a checked explicit response.")
+        state = _owned_validated_response(response).state_new
+        object.__setattr__(self, "payload", _immutable_payload(state))
+        object.__setattr__(self, "shape", state.shape)
+
+    def matches(self, value):
+        return (self.payload is not None and type(value) is np.ndarray
+                and value.shape == self.shape and _immutable_payload(value) is self.payload)
+
+    def view(self, shape):
+        if self.payload is None or self.shape != shape:
+            raise ValueError(f"state_old must have shape {shape} and complete immutable storage.")
+        return np.frombuffer(self.payload, dtype=float).reshape(shape)
+
+
 def _array(value, shape, label):
     """Immutable payload with independent metadata across validation boundaries."""
     if np.iscomplexobj(value):
@@ -138,11 +164,11 @@ class MaterialPointArrayBatchInput:
                 if not positive_finite_determinants(value).all():
                     raise ValueError(f"{name} must have positive determinants.")
             object.__setattr__(self, name, value)
-        object.__setattr__(
-            self,
-            "state_old",
-            _array(self.state_old, (count, self.state_schema.size), "state_old"),
-        )
+        shape = (count, self.state_schema.size)
+        state = self.state_old
+        history = (state.view(shape) if type(state) is _AdmittedHistory
+                   else _array(state, shape, "state_old"))
+        object.__setattr__(self, "state_old", history)
         time = _real_material_scalar(self.time, label="time")
         increment = _real_material_scalar(self.time_increment, label="time_increment")
         if increment <= 0:

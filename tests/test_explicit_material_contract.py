@@ -39,6 +39,43 @@ def request():
     )
 
 
+def test_admitted_history_reuses_only_complete_checked_output(monkeypatch):
+    from agentfem.constitutive import material_array_batch as arrays
+
+    result = response()
+    state = result.state_new
+    proof = arrays._AdmittedHistory(result)
+    assert proof.matches(state.view())
+    assert not proof.matches(state[:1])
+    assert not proof.matches(state.T)
+    assert not proof.matches(state.view(np.int64))
+    assert not proof.matches(state.reshape(4, 1))
+    assert not proof.matches(response().state_new)
+    assert not proof.matches(state.copy())
+    with pytest.raises(ValueError, match="shape"):
+        proof.view((1, 4))
+    batch = request()
+    check = arrays._array
+
+    def validate(value, shape, label):
+        assert label != "state_old"
+        return check(value, shape, label)
+
+    with monkeypatch.context() as local:
+        local.setattr(arrays, "_array", validate)
+        reused = replace(batch, state_old=proof)
+    assert np.shares_memory(reused.state_old, state)
+    assert not reused.state_old.flags.writeable
+    reused.state_old.shape = (1, 4)
+    assert state.shape == (2, 2)
+    invalid = np.full_like(state, np.nan)
+    object.__setattr__(result, "state_new", invalid)
+    with pytest.raises(ValueError, match="state_new"):
+        arrays._AdmittedHistory(result)
+    with pytest.raises(ValueError, match="state_old"):
+        replace(batch, state_old=invalid)
+
+
 def test_work_can_be_negative_and_does_not_become_stored_energy():
     result = response()
     assert result.stored_energy_density is None
