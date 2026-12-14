@@ -64,10 +64,19 @@ __all__ = [
 ]
 
 
+try:
+    from .._hex_native import _explicit_update
+except ImportError:
+    _explicit_update = None
+
+
 def _direct_update(target, dt, *sources):
     """Use the destination as scratch only for disjoint, like-typed real fields."""
-    return (type(dt) in (float, np.float64)
-            and type(target) is np.ndarray and target.dtype == np.float64
+    return type(dt) in (float, np.float64) and _disjoint_real_fields(target, *sources)
+
+
+def _disjoint_real_fields(target, *sources):
+    return (type(target) is np.ndarray and target.dtype == np.float64
             and target.size >= 4096 and target.flags.c_contiguous and target.flags.writeable
             and all(mode in ("warn", "ignore") for mode in np.geterr().values())
             and all(type(a) is np.ndarray and a.dtype == target.dtype
@@ -75,15 +84,22 @@ def _direct_update(target, dt, *sources):
                     for a in sources))
 
 
+def _streamable(*arrays):
+    return (_explicit_update is not None and np.geterr()["under"] == "ignore"
+            and all(a.flags.c_contiguous and a.flags.aligned for a in arrays))
+
+
 def central_difference_predict_displacement(u_next, u, velocity, acceleration, dt: float) -> None:
     """Predict displacement with the explicit central-difference/Newmark formula."""
 
     dst, x, v, a = u_next.x.array, u.x.array, velocity.x.array, acceleration.x.array
     if _direct_update(dst, dt, x, v, a):
-        correction = (0.5 * dt**2) * a
-        np.multiply(dt, v, out=dst)
-        np.add(x, dst, out=dst)
-        np.add(dst, correction, out=dst)
+        coefficient = 0.5 * dt**2
+        if not (_streamable(dst, x, v, a) and _explicit_update(dst, x, v, dt, a, coefficient)):
+            correction = coefficient * a
+            np.multiply(dt, v, out=dst)
+            np.add(x, dst, out=dst)
+            np.add(dst, correction, out=dst)
     else:
         dst[:] = x + dt * v + 0.5 * dt**2 * a
     u_next.x.scatter_forward()
@@ -96,14 +112,26 @@ def acceleration_from_residual(acceleration, residual, inv_mass: np.ndarray) -> 
     explicit acceleration update is ``a = -M^{-1} r``.
     """
 
-    dofs.assign_owned(acceleration, -residual.array * inv_mass)
+    _assign_acceleration(acceleration, residual.array, inv_mass)
+
+
+def _assign_acceleration(target, residual, inverse):
+    from .. import fields
+
+    dst = dofs.owned_array(target)
+    if (_disjoint_real_fields(dst, residual, inverse) and _streamable(dst, residual, inverse)
+            and _explicit_update(dst, residual, inverse)):
+        fields.unwrap(target).x.scatter_forward()
+    else:
+        dofs.assign_owned(target, -residual * inverse)
 
 
 def _velocity_half_step(target, source, acceleration, dt):
     dst, v, a = target.x.array, source.x.array, acceleration.x.array
     if _direct_update(dst, dt, v, a):
-        np.multiply(0.5 * dt, a, out=dst)
-        np.add(v, dst, out=dst)
+        if not (_streamable(dst, v, a) and _explicit_update(dst, v, a, 0.5 * dt)):
+            np.multiply(0.5 * dt, a, out=dst)
+            np.add(v, dst, out=dst)
     else:
         dst[:] = v + 0.5 * dt * a
     target.x.scatter_forward()

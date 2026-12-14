@@ -7,6 +7,24 @@ import pytest
 from agentfem.constitutive import material_array_batch as arrays
 
 
+@pytest.mark.parametrize("native", [True, False])
+def test_freeze_checks_copied_bytes_including_last_entry(monkeypatch, native):
+    if native:
+        pytest.importorskip("agentfem._hex_native")
+    else:
+        monkeypatch.setattr(arrays, "_frozen_finite", None)
+    x = np.frombuffer(bytearray(8*5001 + 1), dtype=float, offset=1)
+    x[-2:] = [-0., 7.]
+    saved = arrays._array(x, x.shape, "input")
+    assert saved.tobytes() == x.tobytes()
+    with pytest.raises(ValueError):
+        saved.setflags(write=True)
+    x[-1] = np.nan
+    assert saved[-1] == 7.
+    with pytest.raises(ValueError, match="input must be finite"):
+        arrays._array(x, x.shape, "input")
+
+
 def test_gradient_reuse_requires_same_immutable_storage_and_layout(monkeypatch):
     from agentfem.constitutive.material_array_batch import MaterialPointArrayBatchInput
     from agentfem.constitutive.user_material import MaterialStateSchema, MaterialStateVariable

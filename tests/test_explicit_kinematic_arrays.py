@@ -41,6 +41,67 @@ def test_array_kinematics_match_field_algebra_with_stale_ghosts(monkeypatch, dt,
         np.testing.assert_array_equal(actual.x.array, expected)
 
 
+def test_acceleration_updates_owned_values_then_replaces_stale_ghosts():
+    from types import SimpleNamespace
+    domain = mesh.create_unit_square(MPI.COMM_WORLD, 80, 80)
+    space = fem.functionspace(domain, ("Lagrange", 1, (2,)))
+    history = state.second_order_state(fem.Function(space))
+    owned = dofs.owned_size(history.a_next)
+    # Shared DOFs need the exact same oracle on both ranks. Tabulating the
+    # coordinates on adjacent cells independently can differ by one ulp.
+    index = space.dofmap.index_map
+    blocks = index.local_to_global(np.arange(index.size_local + index.num_ghosts, dtype=np.int32))
+    load = np.column_stack((blocks + .25, -blocks - .5)).ravel()
+    residual = SimpleNamespace(array=load[:owned].copy())
+    # The low-level array form takes the inverse diagonal, not the mass.
+    inverse = np.full(owned, 1. / 2.)
+    integrator = time.explicit.central_difference(state=history, mass=inverse)
+    history.a_next.x.array[:] = np.nan
+    integrator.solve_acceleration(residual)
+    np.testing.assert_array_equal(history.a_next.x.array, -load * .5)
+    np.testing.assert_array_equal(residual.array, load[:owned])
+
+
+def test_native_explicit_updates_preserve_order_and_reject_bad_destinations():
+    native = pytest.importorskip("agentfem._hex_native")
+    rng = np.random.default_rng(473)
+    x, y, z = rng.standard_normal((3, 8193))
+    dst = np.empty_like(x)
+    dt = 1.e-6
+    for args, expected in [
+        ((x, y), -x * y),
+        ((x, y, .5 * dt), x + .5 * dt * y),
+        ((x, y, dt, z, .5 * dt**2), x + dt * y + .5 * dt**2 * z),
+    ]:
+        assert native._explicit_update(dst, *args)
+        assert dst.tobytes() == expected.tobytes()
+    before = dst.copy()
+    for args in ((dst, x, dst), (dst[1:], dst[:-1], y[1:]), (dst, x, y[1:]),
+                 (dst, x, y, dt, dst, dt), (dst, x.astype(np.float32), y)):
+        with pytest.raises(ValueError):
+            native._explicit_update(*args)
+        np.testing.assert_array_equal(dst, before)
+    dst.setflags(write=False)
+    with pytest.raises(ValueError):
+        native._explicit_update(dst, x, y)
+
+
+def test_streaming_velocity_preserves_numpy_error_policy():
+    from types import SimpleNamespace
+
+    def field(x):
+        return SimpleNamespace(x=SimpleNamespace(array=x, scatter_forward=lambda: None))
+
+    dst = field(np.zeros(4097))
+    source = field(np.full(4097, np.finfo(float).max))
+    with np.errstate(over="raise"), pytest.raises(FloatingPointError):
+        time.central_difference_update_velocity(dst, source, source, 2.)
+    np.testing.assert_array_equal(dst.x.array, 0.)
+    with np.errstate(over="warn"), pytest.warns(RuntimeWarning, match="overflow"):
+        time.central_difference_update_velocity(dst, source, source, 2.)
+    assert np.isposinf(dst.x.array).all()
+
+
 def test_large_central_difference_fields_allow_overlapping_views():
     from types import SimpleNamespace
     rng = np.random.default_rng(6001)

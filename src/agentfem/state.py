@@ -27,6 +27,11 @@ try:
 except ImportError:
     _native_snapshot = None
 
+try:
+    from ._hex_native import _frozen_finite
+except ImportError:
+    _frozen_finite = None
+
 
 @contextmanager
 def field_transaction(**named_fields):
@@ -68,7 +73,8 @@ def _field_savepoints(named_fields):
                 raise ValueError("Field transactions require one shared mesh.")
             borrowed = _borrowed_field_snapshot(function)
             if borrowed is None:
-                local[name] = snapshots[name] = _array(function, copy=True)
+                # Internal savepoints can also feed read-only assembly.
+                local[name] = snapshots[name] = _array(function, copy=True, frozen=True)
             else:
                 _array(function)
                 snapshots[name] = borrowed
@@ -194,12 +200,13 @@ def require_replaceable(value: object, *, name: str = "state") -> ReplaceableSta
     return value  # type: ignore[return-value]
 
 
-def _array(value, *, copy=False) -> np.ndarray:
+def _array(value, *, copy=False, frozen=False) -> np.ndarray:
     selected = fields.unwrap(value)
     array = np.asarray(selected.x.array)
     if (copy and _native_snapshot is not None and array.dtype == np.float64
             and array.flags.c_contiguous and array.size >= 4096):
-        data = _native_snapshot(array)
+        capture = _frozen_finite if frozen and _frozen_finite is not None else _native_snapshot
+        data = capture(array)
         if data is None:
             raise ValueError("State fields must remain finite before snapshot.")
         return np.frombuffer(data, dtype=array.dtype).reshape(array.shape)

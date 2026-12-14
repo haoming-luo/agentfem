@@ -18,6 +18,11 @@ try:
 except ImportError:
     _native_all_finite = None
 
+try:
+    from .._hex_native import _frozen_finite
+except ImportError:
+    _frozen_finite = None
+
 from .._orientation import positive_finite_determinants
 
 from .user_material import (
@@ -116,6 +121,13 @@ def _array(value, shape, label):
                   - np.frombuffer(owner, dtype=np.uint8).__array_interface__["data"][0])
         if offset < 0 or offset + selected.nbytes > len(owner):
             raise ValueError(f"{label} has invalid immutable storage bounds.")
+    elif _frozen_finite is not None and selected.flags.c_contiguous and selected.size >= 4096:
+        # One pass over a live value. Validate the bits copied, not a later
+        # read of the provider's potentially mutable array.
+        payload = _frozen_finite(selected)
+        if payload is None:
+            raise ValueError(f"{label} must be finite with shape {shape}.")
+        return np.frombuffer(payload, dtype=float).reshape(shape)
     else:
         owner = selected.tobytes(order="C")
     # Freeze mutable inputs before checking: validation describes the detached

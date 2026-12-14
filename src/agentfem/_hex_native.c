@@ -125,28 +125,81 @@ error:
 }
 
 #include "_finite_snapshot.h"
-static PyObject *scan_finite(PyObject *object, int copy) {
+/* Central difference on disjoint real arrays. Keep the NumPy expression
+ * order (strict FP, contraction disabled). Returning false asks the caller
+ * to replay exceptional arithmetic under the user's NumPy error policy. */
+static PyObject *explicit_update(PyObject *self, PyObject *args) {
+    Py_buffer views[4]={{0}};
+    PyObject *objects[4]={NULL};
+    Py_ssize_t argc=PyTuple_GET_SIZE(args);
+    double c=0.,d=0.;
+    if(argc!=3 && argc!=4 && argc!=6) {
+        PyErr_SetString(PyExc_TypeError,"Expected residual, velocity or displacement update");
+        return NULL;
+    }
+    if(!PyArg_ParseTuple(args,"OOO|dOd",objects,objects+1,objects+2,&c,objects+3,&d))return NULL;
+    int count=argc==6?4:3, valid=1;
+    for(int j=0;j<count;j++) {
+        if(finite_view(objects[j],views+j)<0)goto done;
+        uintptr_t a=(uintptr_t)views[0].buf, b=(uintptr_t)views[j].buf;
+        if((!j && views[j].readonly) || views[j].len!=views[0].len || b%sizeof(double) ||
+           (j && (a>b ? a-b : b-a)<(uintptr_t)views[0].len)) {
+            PyErr_SetString(PyExc_ValueError,"Explicit update needs aligned, matching arrays and a disjoint writable output");
+            goto done;
+        }
+    }
+    Py_ssize_t n=views[0].len/sizeof(double);
+    double *dst=views[0].buf;
+    const double *x=views[1].buf,*y=views[2].buf,*z=views[3].buf;
+    Py_BEGIN_ALLOW_THREADS
+    for(Py_ssize_t i=0;i<n;i++) {
+        double value=argc==3 ? -x[i]*y[i] : x[i]+c*y[i];
+        if(z)value+=d*z[i];
+        dst[i]=value;
+        valid &= isfinite(value);
+    }
+    Py_END_ALLOW_THREADS
+done:
+    for(int j=0;j<count;j++)if(views[j].obj)PyBuffer_Release(views+j);
+    if(PyErr_Occurred())return NULL;
+    return PyBool_FromLong(valid);
+}
+
+enum SnapshotKind { CHECK_ONLY, WRITABLE_COPY, FROZEN_COPY };
+
+static PyObject *scan_finite(PyObject *object, enum SnapshotKind kind) {
     Py_buffer b={0};
     if(finite_view(object,&b)<0)return NULL;
-    PyObject *result=copy ? PyByteArray_FromStringAndSize(NULL,b.len) : NULL;
-    if(copy && !result) { PyBuffer_Release(&b); return NULL; }
-    unsigned char *dest=copy ? (unsigned char *)PyByteArray_AS_STRING(result) : NULL;
+    PyObject *result=NULL;
+    unsigned char *dest=NULL;
+    if(kind==WRITABLE_COPY) {
+        result=PyByteArray_FromStringAndSize(NULL,b.len);
+        if(result)dest=(unsigned char *)PyByteArray_AS_STRING(result);
+    } else if(kind==FROZEN_COPY) {
+        result=PyBytes_FromStringAndSize(NULL,b.len);
+        if(result)dest=(unsigned char *)PyBytes_AS_STRING(result);
+    }
+    if(kind!=CHECK_ONLY && !result) { PyBuffer_Release(&b); return NULL; }
     int valid;
     Py_BEGIN_ALLOW_THREADS
     valid=finite_copy(b.buf,dest,b.len/sizeof(double));
     Py_END_ALLOW_THREADS
     PyBuffer_Release(&b);
-    if(!copy)return PyBool_FromLong(valid);
+    if(kind==CHECK_ONLY)return PyBool_FromLong(valid);
     if(!valid) { Py_DECREF(result); Py_RETURN_NONE; }
     return result;
 }
 
 static PyObject *all_finite(PyObject *self, PyObject *object) {
-    return scan_finite(object,0);
+    return scan_finite(object,CHECK_ONLY);
 }
 
 static PyObject *finite_snapshot(PyObject *self, PyObject *object) {
-    return scan_finite(object,1);
+    return scan_finite(object,WRITABLE_COPY);
+}
+
+static PyObject *frozen_finite(PyObject *self, PyObject *object) {
+    return scan_finite(object,FROZEN_COPY);
 }
 
 static PyObject *symmetric_stress(PyObject *self, PyObject *object) {
@@ -233,6 +286,8 @@ static PyMethodDef methods[]={
     {"orientation_screen",orientation,METH_O,"Near-identity orientation: 1 admitted, 0 use LU, 2 nonfinite."},
     {"scatter",scatter,METH_VARARGS,"Ordered finite nodal force reduction."},
     {"all_finite",all_finite,METH_O,"Exact binary64 finite scan without temporary masks."},
+    {"_explicit_update",explicit_update,METH_VARARGS,"Internal central-difference vector updates."},
+    {"_frozen_finite",frozen_finite,METH_O,"Checked immutable binary64 payload, or None."},
     {"finite_snapshot",finite_snapshot,METH_O,"Detached binary64 snapshot, or None for nonfinite input."},
     {"symmetric_stress",symmetric_stress,METH_O,"Finite symmetric Cauchy stress scan with the core relative tolerance."},
     {"cell_work",cell_work,METH_VARARGS,"Pairwise force-displacement work blocks with checked indices."},

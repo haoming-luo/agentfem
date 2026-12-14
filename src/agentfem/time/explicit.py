@@ -116,7 +116,9 @@ class ExplicitDynamicsIntegrator:
             raise ValueError("Explicit acceleration requires matching owned residual and inertia entries.")
         # PETSc Vec.array contains owned entries; the diagonal may also include
         # ghosts. Never multiply or assemble ghost contributions a second time.
-        dofs.assign_owned(self.state.a_next, -residual.array * inverse[:owned])
+        from . import _assign_acceleration
+
+        _assign_acceleration(self.state.a_next, residual.array, inverse[:owned])
 
     def update_velocity(self, dt: float) -> None:
         """Update whole-step velocity ``v_next = v_mid + dt/2 a_next``."""
@@ -261,7 +263,11 @@ def central_difference(
     mass,
     name: str = "central_difference",
 ) -> ExplicitDynamicsIntegrator:
-    """Create a central-difference explicit dynamics integrator."""
+    """Create a central-difference explicit dynamics integrator.
+
+    Pass a lumped mass operator exposing ``inv_mass``, or supply the inverse
+    diagonal directly as an array (e.g. 0.5 per DOF for a mass of 2).
+    """
 
     return ExplicitDynamicsIntegrator(
         state=state,

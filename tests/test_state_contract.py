@@ -34,6 +34,27 @@ def test_large_second_order_snapshot_is_detached_and_restores_all_fields(monkeyp
         obj.snapshot()
 
 
+def test_private_immutable_savepoint_can_restore_after_field_failure():
+    pytest.importorskip("agentfem._hex_native")
+    from agentfem._resident_field_records import _freeze
+
+    domain = mesh.create_unit_interval(MPI.COMM_SELF, 4099)
+    u = fem.Function(fem.functionspace(domain, ("Lagrange", 1)))
+    source = np.arange(u.x.array.size, dtype=float)
+    u.x.array[:] = source
+    with pytest.raises(RuntimeError, match="reject"):
+        with state._field_savepoints({"u": u}) as snapshots:
+            saved = snapshots["u"]
+            if u.x.array.dtype == np.float64:
+                assert not saved.flags.writeable
+                assert np.shares_memory(_freeze(saved), saved)
+            u.x.array[:] = -1.
+            np.testing.assert_array_equal(saved, source)
+            raise RuntimeError("reject")
+    np.testing.assert_array_equal(u.x.array, source)
+    assert state._array(u, copy=True).flags.writeable
+
+
 def test_snapshot_workers_reject_entire_batch_then_recover():
     from types import SimpleNamespace
 
