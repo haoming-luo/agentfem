@@ -11,6 +11,26 @@ from ._nodal_inertia import plan_nodal_inertia, diagnose_nodal_increment
 from ._scaled_inertia import FixedScaledInertia
 
 
+def describe_increment_limits(report, active, material_summary, policy_id):
+    """Annotate estimates only. Never call a provider or infer a missing limit."""
+    from collections.abc import Mapping
+
+    limits = dict(active)
+    identity = material_summary.get("identity")
+    if (policy_id is not None and isinstance(identity, Mapping)
+            and identity.get("kind") == "strain_history_runtime"
+            and isinstance(identity.get("spec"), Mapping)):
+        value = identity["spec"].get("increment_ceiling")
+        if type(value) in (float, int) and 0 < value < float("inf"):
+            limits["material"] = value
+    report["declared_increment_ceilings"] = limits
+    report["material_increment_check_at_runtime"] = policy_id is not None
+    for row in report["increment_diagnostics"]["physical_mass"]["initial_mass_costs"]:
+        row["exceeds_declared_ceilings"] = [
+            name for name, cap in limits.items() if row["target_increment"] > cap
+        ]
+
+
 def _deformable_reference_rows(pair, count):
     """Enclose any frozen interpolation in the initial search neighborhood.
 
@@ -116,7 +136,8 @@ def lower_initial_mass_scaling(policy, internal, history, *, dt, cohesive,
                              ('numerical_mass', plan.numerical_nodal_mass)):
         diagnostic = diagnose_nodal_increment(
             nodal_mass, stiffness_rows=contributions, damping_rows=damping,
-            requested_increment=dt, safety_factor=policy.safety_factor)
+            requested_increment=dt, safety_factor=policy.safety_factor,
+            initial_policy=policy if name == 'physical_mass' else None)
         for controller in diagnostic['controllers']:
             controller['reference_coordinates'] = coordinates[controller['node_index']].tolist()
         diagnostic['node_identity_scope'] = 'current_serial_displacement_node_order'

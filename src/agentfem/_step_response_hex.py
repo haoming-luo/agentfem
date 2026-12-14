@@ -338,6 +338,15 @@ def lower(model, request):
             stress_free_initial_state=True, bulk_viscosity=viscosity,
             numerical_inertia=numerical_inertia, cohesive=cohesive)
         material_residual = residual
+        if mass_preparation is not None:
+            from .time._initial_mass_scaling import describe_increment_limits
+            active = {"step": ceiling, "body": roles["body"]}
+            if pairs:
+                active["rigid_contact"] = roles["rigid_contact"]
+            if deformable:
+                active["deformable_contact"] = roles["deformable_contact"]
+            describe_increment_limits(mass_preparation, active, material_identity,
+                                      material_residual.material_increment_policy)
         if storage == "owned_arrays":
             response.enable_owned_arrays()
         for pair in deformable:

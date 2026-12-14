@@ -131,6 +131,26 @@ an arbitrary user material. It leaves the explicit step ceiling, cutback,
 energy ledger and sensitivity obligations in place. Its mass remains fixed;
 use the provider policy below for reviewed evolving bounds.
 
+To see what a larger target would cost, inspect the **physical** mass report:
+
+```python
+diagnostics = step.mass_scaling_preparation["increment_diagnostics"]
+for row in diagnostics["physical_mass"]["initial_mass_costs"]:
+    print(row["target_increment"], row["nodes_scaled"],
+          row["added_mass_ratio"], row["exceeds_added_mass_budget"],
+          row["exceeds_declared_ceilings"])
+```
+
+The rows compare 1, 1.1, 1.25, 1.5 and 2 times the policy target, starting
+from physical mass each time. The ratio is added mass divided by physical
+mass (1 means twice the original total mass). Stiffness demand grows with
+the square of the increment; damping demand grows linearly. Compare
+`nodes_scaled` with `node_count` before focusing on a few small cells.
+`exceeds_declared_ceilings` names the step, active operators and known
+strain-history material limits exceeded by that target. An empty list does
+not replace the material's runtime checks. These estimates neither change
+the run nor establish accuracy at a larger step.
+
 `time.TargetIncrementMassScaling(target_increment=..., bounds=provider,
 identity={...}, maximum_added_mass_ratio=...)` instead computes nodal factors
 from `MassScalingBounds(stiffness={...}, damping={...})`. Its immutable

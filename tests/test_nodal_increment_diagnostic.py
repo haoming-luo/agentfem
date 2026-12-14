@@ -38,6 +38,26 @@ def test_damping_and_zero_modes():
     json.dumps(result, allow_nan=False)
 
 
+def test_initial_costs_reselect_component_without_rescaling_existing_mass():
+    from agentfem.time import InitialMassScaling
+
+    # h = target/safety. Node 0 needs max(h², 1.5 h); node 1 stays physical.
+    policy = InitialMassScaling(target_increment=.8, reference_modulus=1.,
+                                maximum_added_mass_ratio=.5)
+    report = diagnose_nodal_increment(
+        [1., 2.], stiffness_rows={"k": [[4., 0.], [0., 0.]]},
+        damping_rows={"c": [[0., 3.], [0., 0.]]},
+        requested_increment=.4, initial_policy=policy)
+    assert report["requested_within_supplied_bound"]
+    costs = report["initial_mass_costs"]
+    assert [c["target_increment"] for c in costs] == pytest.approx([.8, .88, 1., 1.2, 1.6])
+    assert [c["added_mass_ratio"] for c in costs] == pytest.approx(
+        [(m-1.)/3 for m in (1.5, 1.65, 1.875, 2.25, 4.)])
+    assert all(c["nodes_scaled"] == 1 for c in costs)
+    assert [c["exceeds_added_mass_budget"] for c in costs] == [False]*4 + [True]
+    json.dumps(report, allow_nan=False)
+
+
 def test_all_zero_is_explicitly_unbounded_not_certified():
     result = diagnose_nodal_increment(
         [1.0], stiffness_rows={"body": np.zeros((1, 3))}, requested_increment=1.0
