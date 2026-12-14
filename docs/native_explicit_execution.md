@@ -468,6 +468,22 @@ indices, binary64 displacements and margins). The contact search reuses
 tree topology only: it refits boxes using current vertices, not previous
 distances or normals. Older extensions can still use the separate paths.
 
+In owned-array mode, a checked explicit material output can certify the
+next input's finiteness **only** for the same full, immutable binary64
+history with the same shape. The input gets its own array descriptor.
+A slice, changed storage or restored field goes through ordinary validation.
+The solver still reads the committed history, checks the material's domain
+and increment limits, and evaluates every new trial.
+
+With `contact_execution="overlap"`, the serial Hex8 path can also prepare
+frictionless plane and cylinder contributions alongside deformable contact.
+One worker per run receives detached query coordinates, never solver fields.
+The owner thread admits projections, adds forces in the original order and
+commits or rejects work. A failed step joins pending calculations before
+retry. Friction, custom projectors and distributed tools keep the serial
+ordering. A fast uniqueness screen during surface refit only rules out
+distinct coordinate tags; ties always use exact coordinate comparison.
+
 Compare accepted histories, current fields and contact records before
 timing. Measure wall time without profiling and alternate baseline and
 candidate runs from the same checkpoint. The body and contact timers

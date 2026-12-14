@@ -135,14 +135,14 @@ class SurfaceProjection:
             raise ValueError("Invalid surface projections require a failure code.")
         if not np.all(np.isfinite(query)):
             raise ValueError("Surface query points must be finite.")
-        if np.any(valid) and not (
-            np.all(np.isfinite(closest[valid]))
-            and np.all(np.isfinite(normals[valid]))
-            and np.all(np.isfinite(gaps[valid]))
-        ):
-            raise ValueError("Valid surface projection values must be finite.")
+        # Boolean indexing copies even when every query succeeded.
+        rows = slice(None) if valid.all() else valid
         if np.any(valid):
-            normal_norms = np.linalg.norm(normals[valid], axis=1)
+            directions = normals[rows]
+            if not (np.isfinite(closest[rows]).all() and np.isfinite(directions).all()
+                    and np.isfinite(gaps[rows]).all()):
+                raise ValueError("Valid surface projection values must be finite.")
+            normal_norms = np.linalg.norm(directions, axis=1)
             if not np.allclose(normal_norms, 1.0, rtol=0.0, atol=1.0e-12):
                 raise ValueError("Surface projection normals must be unit vectors.")
 
@@ -153,7 +153,7 @@ class SurfaceProjection:
                 raise ValueError(
                     "Surface entity identifiers must contain one value per point."
                 )
-            if np.any(entity_ids[valid] < 0):
+            if np.any(entity_ids[rows] < 0):
                 raise ValueError(
                     "Valid discrete projections require non-negative entity IDs."
                 )

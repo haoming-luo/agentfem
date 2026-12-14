@@ -30,6 +30,17 @@ def test_exact_first_occurrence_map_matches_original_rows(n, strided):
     assert has_duplicate_coordinates(points) == (len(expected) < n)
 
 
+def test_fast_duplicate_screen_resolves_collisions_and_signed_zero():
+    rows = np.arange(3072., dtype=float).reshape(-1, 3)
+    rows[1] = -rows[0]  # same tag, different coordinates
+    rows[2] = rows[0]
+    rows[2, 0] = np.nextafter(0., 1.)
+    assert not has_duplicate_coordinates(rows[::-1])
+    rows[-1] = rows[0]
+    rows[-1, 0] = -0.
+    assert has_duplicate_coordinates(rows[::-1])
+
+
 def test_signed_zero_and_adjacent_floats_do_not_create_a_weld_tolerance():
     tiny = np.nextafter(0., 1.)
     points = np.array([[-0., 1., 2.], [0., 1., 2.],

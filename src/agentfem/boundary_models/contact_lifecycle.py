@@ -111,20 +111,20 @@ class ContactProjectionLifecycle:
     def evaluate(self, points, **projection_options) -> ContactProjectionEvaluation:
         """Project one nonlinear trial and replace State only on success."""
 
-        self.projection_attempts += 1
-        diagnostics = None
-        try:
-            with_diagnostics = getattr(
-                self.projector,
-                "project_with_diagnostics",
-                None,
-            )
+        def project():
+            with_diagnostics = getattr(self.projector, "project_with_diagnostics", None)
             if callable(with_diagnostics):
                 outcome = with_diagnostics(points, **projection_options)
-                projection = getattr(outcome, "projection", None)
-                diagnostics = getattr(outcome, "diagnostics", None)
-            else:
-                projection = self.projector.project(points, **projection_options)
+                return getattr(outcome, "projection", None), getattr(outcome, "diagnostics", None)
+            return self.projector.project(points, **projection_options), None
+
+        return self._receive(project)
+
+    def _receive(self, project):
+        """Admit a fresh result on the owner, independent of execution order."""
+        self.projection_attempts += 1
+        try:
+            projection, diagnostics = project()
             if not isinstance(projection, SurfaceProjection):
                 raise TypeError("Contact projector returned no SurfaceProjection.")
         except Exception:

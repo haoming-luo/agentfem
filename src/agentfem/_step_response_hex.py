@@ -16,7 +16,9 @@ from ._transient_problems import ExplicitDynamicsStep
 class ResponseMaterialHexStep(ExplicitDynamicsStep):
     def run(self, *args, **kwargs):
         if self.contact_execution == 'overlap':
-            with self.deformable_residual.overlap_execution():
+            from .boundary_models.dolfinx_explicit_contact import _overlap_rigid_tools
+            with (self.deformable_residual.overlap_execution(),
+                  _overlap_rigid_tools(self.residual, self.deformable_residual)):
                 return super().run(*args, **kwargs)
         return super().run(*args, **kwargs)
 
