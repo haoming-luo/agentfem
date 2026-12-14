@@ -48,6 +48,31 @@ def test_missing_polynomial_candidate_recovers_only_with_certificate(monkeypatch
             np.testing.assert_array_equal(result, expected)
 
 
+@pytest.mark.parametrize("failure", [False, True])
+def test_mixed_quintic_batch_preserves_reduced_degree_and_scalar_retry(monkeypatch, failure):
+    face = np.array([[0., 0, 0], [1, 0, 0], [1, 1, .2], [0, 1, 0]])
+    x = np.tile(face, (12, 1, 1))
+    x[::3, 2, 2] = 1.e-9
+    points = np.random.default_rng(111).uniform(.15, .65, (len(x), 3))
+    expected = [geometry.q1_closest_point(f, p) for f, p in zip(x, points, strict=True)]
+    original = np.linalg.eigvals
+    batches = []
+
+    def solve(matrix):
+        if matrix.ndim == 3:
+            batches.append(matrix.shape)
+            if failure:
+                raise np.linalg.LinAlgError("retry individually")
+        return original(matrix)
+
+    monkeypatch.setattr(np.linalg, "eigvals", solve)
+    recovered = geometry._warped_recovery(x, points)
+    assert batches == [(8, 5, 5)]
+    for row, oracle in zip(recovered, expected, strict=True):
+        for value, scalar in zip(row, oracle, strict=True):
+            np.testing.assert_array_equal(value, scalar)
+
+
 def test_skew_anisotropic_comparison_bound_is_positive_and_conservative():
     from agentfem._q1_exact_order import _coefficients, _strong_convexity_modulus
 

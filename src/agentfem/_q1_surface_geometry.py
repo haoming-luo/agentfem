@@ -13,6 +13,10 @@ from functools import lru_cache
 import basix
 import numpy as np
 
+# Match Polynomial.roots, including the companion orientation used in
+# NumPy through 2.2. Reversing it preserves exact roots but not rounding.
+_ROTATED_COMPANION = np.lib.NumpyVersion(np.__version__) < "2.3.0"
+
 
 def _projection_roots(equation):
     """Avoid cancellation of a tiny root beside a huge quadratic root.
@@ -20,8 +24,18 @@ def _projection_roots(equation):
     Nearly affine Q1 patches often reduce to this case. Obtain the smaller
     root from the root product rather than subtracting nearly equal numbers
     (Kahan's quadratic formula). Physical stationarity checks still follow.
-    Higher degrees retain the existing companion solver.
+    Higher degrees retain the existing companion solver. An array is a
+    batch of full-degree quintics with the leading terms already checked.
     """
+    if isinstance(equation, np.ndarray):
+        companion = np.zeros((len(equation), 5, 5))
+        companion[:, 1:, :4] = np.eye(4)
+        companion[:, :, -1] -= equation[:, :5] / equation[:, 5:]
+        if _ROTATED_COMPANION:
+            companion = companion[:, ::-1, ::-1]
+        roots = np.linalg.eigvals(companion)
+        roots.sort(axis=1)
+        return roots
     if equation.degree() != 2:
         return equation.roots()
     c, b, a = equation.coef / np.max(np.abs(equation.coef))
@@ -143,9 +157,10 @@ def _warped_recovery(vertices, points):
 def _collect_warped(result, indices, vertices, points, scales, q, x):
     roots = []
     unresolved = set()
+    batched = _quintic_candidates(q, x) if len(indices) >= 8 else {}
     for i in range(len(indices)):
         try:
-            roots.append(_interior_candidates(q[i], x[i]))
+            roots.append(batched[i] if i in batched else _interior_candidates(q[i], x[i]))
         except (ValueError, FloatingPointError, np.linalg.LinAlgError):
             roots.append([])
             unresolved.add(i)
@@ -209,9 +224,7 @@ def _constrained_candidates(q, x, interior):
     return uv, valid
 
 
-def _interior_candidates(q, x):
-    from numpy.polynomial import Polynomial as P
-
+def _stationary_equation(q, x):
     a, b, c, d = -q, x[1], x[3], x[2] - x[1] - x[3]
     # x-query = (a+c*v) + (b+d*v)*u; optimal u=-A/B.
     ac, cc, ab, ad, bc, cd, bb, bd, dd = (
@@ -223,11 +236,43 @@ def _interior_candidates(q, x):
     # elimination equation is (e.c)B² - A(e.d+f.c)B + A²(f.d), e=a+cv,
     # f=b+dv. Fixed-size convolutions avoid thousands of temporary Polynomial
     # objects per contact query without changing the root/polishing policy.
-    equation = P(
+    equation = (
         np.convolve([ac, cc], np.convolve(B, B))
         - np.convolve([ad + bc, 2*cd], np.convolve(A, B))
         + np.convolve([bd, dd], np.convolve(A, A))
     )
+    return equation, A, B
+
+
+def _quintic_candidates(q, x):
+    """One companion solve over full-degree rows; keep scalar degree reduction."""
+    rows = [_stationary_equation(p, face) for p, face in zip(q, x, strict=True)]
+    coefficients = np.stack([row[0] for row in rows])
+    tol = 64 * np.finfo(float).eps * np.max(np.abs(coefficients), axis=1)
+    ids = np.flatnonzero(np.abs(coefficients[:, -1]) > tol)
+    if not len(ids):
+        return {}
+    try:
+        roots = _projection_roots(coefficients[ids])
+    except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+        return {}
+    if np.shape(roots) != (len(ids), 5):
+        return {}
+    output = {}
+    for i, values in zip(ids, roots, strict=True):
+        if not np.isfinite(values).all():
+            continue
+        try:
+            output[i] = _polished_candidates(q[i], x[i], *rows[i][1:], values)
+        except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+            continue  # let the scalar path report or recover that row
+    return output
+
+
+def _interior_candidates(q, x):
+    from numpy.polynomial import Polynomial as P
+    coefficients, A, B = _stationary_equation(q, x)
+    equation = P(coefficients)
     # Geometry can reduce this polynomial's degree (e.g. a planar trapezoid).
     # Roundoff-only leading coefficients produce enormous companion roots and
     # can erase a finite root. Trim only relative coefficient roundoff, then
@@ -235,8 +280,13 @@ def _interior_candidates(q, x):
     equation = equation.trim(
         tol=64 * np.finfo(float).eps * np.max(np.abs(equation.coef))
     )
+    return _polished_candidates(q, x, A, B, _projection_roots(equation))
+
+
+def _polished_candidates(q, x, A, B, roots):
+    a, b, c, d = -q, x[1], x[3], x[2] - x[1] - x[3]
     candidates = []
-    for root in _projection_roots(equation):
+    for root in roots:
         if abs(root.imag) > 1e-8 or not 0 < root.real < 1:
             continue
         v = float(root.real)

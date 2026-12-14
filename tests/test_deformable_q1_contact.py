@@ -8,6 +8,19 @@ from agentfem._deformable_q1_contact import DeformableQ1Penalty
 from agentfem._interface_quadrilateral import BilinearReferenceTrace
 
 
+@pytest.mark.parametrize("n", [17, 1024])
+def test_q1_repeated_node_force_preserves_accumulation_order(n):
+    from agentfem._deformable_q1_contact import _distribute_forces
+    rng = np.random.default_rng(209)
+    vertices = np.zeros((80, 3))
+    nodes = rng.integers(79, size=(n, 4))
+    weights = rng.dirichlet(np.ones(4), n)
+    forces = rng.normal(size=(n, 3)) * 10.**rng.integers(-8, 8, (n, 1))
+    expected = np.zeros_like(vertices)
+    np.add.at(expected, nodes.ravel(), (-weights[:, :, None] * forces[:, None]).reshape(-1, 3))
+    np.testing.assert_array_equal(_distribute_forces(vertices, nodes, weights, forces), expected)
+
+
 def setup(warp=0.0):
     primary = BilinearReferenceTrace(
         np.array([[0.0, 0, 0], [1, 0, 0], [1, 1, warp], [0, 1, 0]]),

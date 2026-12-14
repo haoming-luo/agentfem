@@ -145,6 +145,23 @@ class DeformableContactResponse:
         )
 
 
+def _distribute_forces(vertices, nodes, weights, forces):
+    """Scatter the opposite traction in query/corner order, including repeats."""
+    ids = nodes.ravel()
+    if (vertices.dtype == np.float64 and len(ids) >= max(1024, len(vertices))
+            and ids.min() >= 0 and ids.max() < len(vertices)):
+        # Only one scalar per contribution at a time. Avoid the indexed
+        # 3-vector update and a separate (n, 4, 3) temporary on dense surfaces.
+        result = np.empty_like(vertices)
+        for i in range(3):
+            values = weights * (-forces[:, i, None])
+            result[:, i] = np.bincount(ids, values.ravel(), minlength=len(vertices))
+    else:
+        result = np.zeros_like(vertices)
+        np.add.at(result, ids, (-weights[:, :, None] * forces[:, None, :]).reshape(-1, 3))
+    return result
+
+
 def _uncertain_queries(selected, query, vertices, hint, radius, pad):
     """Skip only broad-phase exclusions proven impossible on the current mesh."""
     limit = .5 * radius - max(pad, np.finfo(float).tiny)
@@ -401,13 +418,8 @@ class DeformableQ1Penalty:
         )
         secondary_force = np.zeros_like(xs)
         secondary_force[self.nodes[selected]] = point_force
-        primary_force = np.zeros_like(xp)
         nodes = self.primary.quadrilaterals[found["facet_indices"]]
-        np.add.at(
-            primary_force,
-            nodes.ravel(),
-            (-found["weights"][:, :, None] * point_force[:, None, :]).reshape(-1, 3),
-        )
+        primary_force = _distribute_forces(xp, nodes, found["weights"], point_force)
         if lower is not None:
             lower[selected] = found["separation_lower_bounds"]
             # Reconstruct bounded bilinear coordinates, never reuse an old gap.

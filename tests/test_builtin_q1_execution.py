@@ -235,6 +235,24 @@ def test_stale_batch_extension_falls_back_before_worker_setup(monkeypatch):
     assert 'Rebuild' in str(caught.value.__cause__)
 
 
+@pytest.mark.parametrize("scale", [1.e-6, 1., 1.e6])
+def test_warped_patch_curvature_never_discards_the_query(scale):
+    pytest.importorskip("agentfem._q1_native")
+    from agentfem._q1_surface_geometry import q1_closest_point
+
+    x = scale * np.array([[0., 0, 0], [1., 0, 0], [1., 1., .5], [0, 1., 0]])
+    with boundary_models.q1_contact_runtime(backend="native") as runtime:
+        for point in ([.35, .5, .07], [.5, .5, 4.]):
+            p = scale * np.array(point)
+            expected = q1_closest_point(x, p)
+            result = runtime.closest(x, p, q1_closest_point)
+            for actual, target in zip(result, expected, strict=True):
+                np.testing.assert_allclose(actual, target, rtol=2.e-13, atol=2.e-14)
+        # det H at (0,0) is 1 - (.5 * 4)^2 < 0 for the second query.
+        assert runtime.statistics["closest_fallback"] == 1
+        assert runtime.statistics["closest_native"] == 1
+
+
 def test_native_direct_projection_validates_buffer_and_lifetime():
     module = pytest.importorskip('agentfem._q1_native')
     assert module.projection_policy == 'scale-conditioned-margin+bernstein-gmp-v1'

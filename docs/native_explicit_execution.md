@@ -84,6 +84,12 @@ evaluation, but still evaluates separation, traction and trial history.
 When several warped patches need polynomial projection, the fallback checks
 their inverse maps together. It preserves the scalar stationary-root, edge,
 tie and normal rules. Errors are replayed in the original query order.
+On a strongly convex patch a certified interior minimum needs no edge
+search. A strictly negative corner Hessian determinant rules out strong
+convexity, **not** contact: the full stationary-point search is still
+required. Uncertain signs retain the rational check. Full-degree quintics
+share a companion solve; reduced degrees and failed rows use the scalar
+solver. The dense force scatter preserves query and corner order.
 
 Reference-projection process workers are isolated numeric services: they do
 not reimport `case.py` or initialize another FEM/MPI runtime. They remain asleep
@@ -256,6 +262,19 @@ from an instance-local queue. This can reduce slow-worker tails on heterogeneous
 CPUs or uneven material workloads; small tiles can instead increase dispatch
 overhead. The default `None` preserves static slices and existing execution
 identity. No automatic hardware tuning or speed guarantee is implied.
+
+With the default stretch integral, supported native builds process two
+independent points per binary64 vector inside a tile. See the
+[deal.II example of vectorizing across cells](https://dealii.org/9.1.1/doxygen/deal.II/step_37.html)
+for the scheduling idea. Each point stops separately. Spectral cases,
+uncertain truncation decisions and odd tails use the original scalar
+routine. Only the strain-history adapter uses this private pair of entry
+points; the material and ordinary native-provider interfaces do not change.
+Look for `history_scheduling: paired_binary64.v1` in the kernel identity.
+This requires an eligible compiler/CPU, 2–1024 points per tile and 1–64
+history variables excluding stress. Other sizes use the original implementation.
+Scratch is local to a worker: (31 + 2 × history width) doubles per tile
+point. A restart can recompute stretch from F without storing it.
 
 For a large explicit model, compare the unmodified schedule against
 `tile_size=128`, `256` and `512` with the same worker count. Measure the
