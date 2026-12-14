@@ -37,7 +37,8 @@ def native_explicit_hex_kernel(material, function, *, properties, density,
 
 
 def _bind_native_hex(material, function, *, properties, density, identity, fallback,
-                     validate, workers, cell_workers, tile_size, fuse_viscosity, direct_stretch):
+                     validate, workers, cell_workers, tile_size, fuse_viscosity, direct_stretch,
+                     history_functions=None):
     from .. import _body_pipeline
     from ..constitutive.material_array_batch import _immutable_payload
     if direct_stretch and not hasattr(_body_pipeline, '_run_stretch_checked'):
@@ -69,6 +70,15 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
     if width < 1:
         raise ValueError('Native material ABI requires a nonempty state schema')
     address = ctypes.cast(function, ctypes.c_void_p).value
+    paired = (history_functions is not None and not direct_stretch and tile_size is not None
+              and 2 <= tile_size <= 1024 and 7 <= width <= 70
+              and hasattr(_body_pipeline, '_run_paired_history_checked'))
+    if paired:
+        if (len(history_functions) != 2
+                or not all(isinstance(fn, ctypes._CFuncPtr) for fn in history_functions)):
+            raise TypeError("Two trusted strain-history functions required")
+        address, update = (ctypes.cast(fn, ctypes.c_void_p).value for fn in history_functions)
+    cache_stretch = paired or direct_stretch
     from .body_auxiliary import validate_cell_workers
     validate_cell_workers(cell_workers)
     executor = (_body_pipeline.create_pool(max(workers, cell_workers))
@@ -111,12 +121,16 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
                    _body_pipeline.run_checked if checked else _body_pipeline.run)
         extra = ((tile_size or 0, _damping) if _damping is not None else
                  (tile_size,) if tile_size is not None else ())
-        if direct_stretch:
+        if cache_stretch:
             owner, saved = stretch_cache
             old = _immutable_payload(request.deformation_gradient_old)
             prior = saved if old is not None and old is owner else None
-            execute = _body_pipeline._run_stretch_checked
             extra = (tile_size or 0, _damping, prior)
+            if paired and history_functions is not None:  # pin both functions in this closure
+                execute = _body_pipeline._run_paired_history_checked
+                extra += (update,)
+            else:
+                execute = _body_pipeline._run_stretch_checked
         raw = execute(address,
             (request.deformation_gradient_old, request.deformation_gradient_new,
              request.state_old, parameters, displacement, geometry.average_gradient,
@@ -129,7 +143,7 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
             output = checked_body_transport(raw[:6], request.state_schema, n)
             if validate is not None:
                 validate(output.material_response)
-            if direct_stretch:
+            if cache_stretch:
                 key = _immutable_payload(request.deformation_gradient_new)
                 stretch_cache = (key, raw[-1]) if key is not None else (None, None)
                 raw = raw[:-1]
@@ -172,6 +186,7 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
     execution_identity = {
         'provider': 'agentfem.native_material_hex', 'abi': 1, 'revision': 6,
         **({'stretch_integral': 'direct_log_guarded.v1'} if direct_stretch else {}),
+        **({'history_scheduling': 'paired_binary64.v1'} if paired else {}),
         'worker_validation': hasattr(_body_pipeline, 'run_checked'),
         'worker_lifecycle': 'instance_sleeping_joined_batches',
         'fused_affine_screen': True,
@@ -184,12 +199,12 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
     # Preserve code/law/properties/precision identity; only scheduling may vary.
     restart_identity = {key: value for key, value in execution_identity.items()
                         if key not in {'workers', 'cell_workers', 'material_scheduling', 'tile_size',
-                                       'viscosity_scheduling'}}
+                                       'viscosity_scheduling', 'history_scheduling'}}
     restart_identity['scheduling_contract'] = 'independent_points.v1'
     return ExplicitHexBodyKernel(evaluate, execution_identity,
         prepare_kinematics=kinematics, evaluate_viscosity=viscosity,
         gather_cell_vectors=gather_callback(workers=cell_workers, executor=executor),
-        release_resources=close if direct_stretch or executor is not None else None,
+        release_resources=close if cache_stretch or executor is not None else None,
         restart_identity=restart_identity, evaluate_damped=damped if fuse_viscosity else None,
         nodal_damping=fuse_viscosity and hasattr(_body_pipeline, 'run_nodal_damped_checked'),
         _work_executor=executor if hasattr(executor, "cell_work") else None)

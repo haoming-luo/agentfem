@@ -260,7 +260,12 @@ class StrainHistoryRuntime:
             density=self._density, identity=self._identity, increment_limit=self.increment_limit,
             increment_policy_identity=self._policy_id)
         from ..elements.native_material_execution import _bind_native_hex
+        # Only this adapter owns both typed entry points. Arbitrary material
+        # providers and the alternative logarithm use their existing ABI.
+        paired = None if direct_stretch or tile_size is None else (
+            self._library.polar_increment, self._library.history_update)
         self.kernel = _bind_native_hex(self.material, function, direct_stretch=direct_stretch,
+            history_functions=paired,
             properties=self._properties, density=self._density, identity=self._identity,
             fallback=self.update, validate=self._validate_native_state,
             workers=workers, cell_workers=cell_workers, tile_size=tile_size,

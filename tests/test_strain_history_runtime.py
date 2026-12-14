@@ -65,6 +65,66 @@ def test_fused_generic_history_matches_reference(tmp_path, ns, workers, tile_siz
         assert rt.summary()["spec"]["state_count"] == ns
 
 
+def test_paired_history_retains_scalar_lanes_and_original_restart(tmp_path, monkeypatch):
+    native = pytest.importorskip("agentfem._body_pipeline")
+    if not hasattr(native, "_run_paired_history_checked"):
+        pytest.skip("Native paired history is unavailable")
+    path = manifest(tmp_path, ns=9, maximum_stretch_increment=.9)
+    reused, repaired, reference = [], [], []
+
+    def observe(dispatch, result):
+        def run(*args):
+            if result is repaired:
+                reused.append(args[-2] is not None)
+
+            def repair(indices):
+                result.append(np.frombuffer(indices, dtype=np.int64).tolist())
+                return args[7](indices)
+
+            return dispatch(*args[:7], repair, *args[8:])
+        return run
+
+    monkeypatch.setattr(native, "_run_paired_history_checked",
+                        observe(native._run_paired_history_checked, repaired))
+    monkeypatch.setattr(native, "run_checked", observe(native.run_checked, reference))
+    n = 179
+    rng = np.random.default_rng(4420)
+    geometry = elements.ExplicitHexGeometry(rng.normal(size=(n,8,3)),
+        rng.normal(size=(n,8,4)), np.ones(n), np.full(n, .01))
+    disp = rng.normal(size=(n,8,3))
+    with runtime(path) as scalar, runtime(path, workers=3, tile_size=17) as pair:
+        assert scalar.kernel.restart_identity == pair.kernel.restart_identity
+        assert pair.kernel.identity["history_scheduling"] == "paired_binary64.v1"
+        old = np.eye(3) + rng.normal(size=(n,3,3)) * .032
+        new = old + rng.normal(size=old.shape) * .002
+        old[0] = new[0] = np.eye(3)
+        old[2] = np.eye(3)
+        new[2] = np.diag([1.09, 1., 1.])  # original spectral branch
+        old[5] = new[5] = np.diag([1.6, 1., 1.])  # exact point repair
+        trial = replace(request(pair, n), deformation_gradient_old=old, deformation_gradient_new=new)
+
+        def compare(r):
+            expected = scalar.kernel.evaluate(scalar.material, r, geometry, disp)
+            actual = pair.kernel.evaluate(pair.material, r, geometry, disp)
+            for key in ("cauchy_stress", "state_new", "internal_work_density_increment"):
+                np.testing.assert_array_equal(getattr(actual.material_response, key),
+                                              getattr(expected.material_response, key))
+            for key in ("first_piola_stress", "internal_force", "hourglass_energy"):
+                np.testing.assert_array_equal(getattr(actual, key), getattr(expected, key))
+            return actual.material_response.state_new
+
+        history = compare(trial)
+        moved = new + rng.normal(size=old.shape)*.001
+        follow = replace(trial, deformation_gradient_old=trial.deformation_gradient_new,
+                         deformation_gradient_new=moved, state_old=history)
+        compare(follow)
+        compare(trial)  # rejection: cannot borrow the newer trial's stretch
+        compare(follow)
+        assert reused == [False, True, False, True]
+        assert repaired == reference
+        assert len(repaired) == 4 and all(5 in ids for ids in repaired)
+
+
 def test_reference_kinematics_still_advances_material_clock_and_warm_departure(tmp_path):
     n = 11
     geom = elements.ExplicitHexGeometry(np.zeros((n, 8, 3)), np.zeros((n, 8, 4)),
