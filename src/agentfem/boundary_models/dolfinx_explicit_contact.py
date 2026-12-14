@@ -1182,7 +1182,9 @@ class DolfinxExplicitContactResidual:
             ),
             "friction_state": self._global_friction_records(),
             "projection_state": (
-                numeric_projection_state_snapshot(accepted_projection)
+                numeric_projection_state_snapshot(
+                    accepted_projection, _transaction=base_method == "transaction_snapshot"
+                )
                 if numeric and accepted_projection is not None
                 else None
                 if numeric

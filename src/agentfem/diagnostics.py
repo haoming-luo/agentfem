@@ -800,9 +800,16 @@ def _coordinate(event) -> str:
 def kinetic_energy(mass_lumped: np.ndarray, velocity: fem.Function) -> float:
     """Global kinetic energy from a lumped mass vector and velocity field."""
 
+    return _kinetic_energies(velocity, mass_lumped)[0]
+
+
+def _kinetic_energies(velocity, *diagonals):
+    """Share the velocity square, retaining each original sum and MPI reduction."""
     velocity = field_api.unwrap(velocity)
-    local = 0.5 * float(np.sum(mass_lumped * dofs.owned_array(velocity) ** 2))
-    return velocity.function_space.mesh.comm.allreduce(local, op=MPI.SUM)
+    square = dofs.owned_array(velocity) ** 2
+    comm = velocity.function_space.mesh.comm
+    return tuple(comm.allreduce(0.5 * float(np.sum(mass * square)), op=MPI.SUM)
+                 for mass in diagonals)
 
 
 @dataclass(frozen=True)

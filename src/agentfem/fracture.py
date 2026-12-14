@@ -64,6 +64,11 @@ from .fracture_fem import (
     dolfinx_interaction_integral_samples,
 )
 
+try:
+    from ._hex_native import _finite_difference
+except ImportError:
+    _finite_difference = None
+
 
 # The classes keep their historical ``agentfem.fracture`` public location
 # while their implementation belongs to the backend-neutral evidence module.
@@ -3538,10 +3543,20 @@ class DynamicEnergyLedger:
             residual_owned=residual_owned,
         )
         if self._previous_displacement is not None:
-            increment = current - self._previous_displacement
-            # Even zero times a nonfinite increment is invalid. Preserve the
-            # previous NaN propagation on every rank without an early raise.
-            zero_work = 0.0 if np.isfinite(increment).all() else np.nan
+            previous = self._previous_displacement
+            unloaded = (natural is None and prescribed_force is None
+                        and self._previous_natural_force is None
+                        and self._previous_prescribed_force is None)
+            # A genuinely absent force needs no local dot product. Do not
+            # skip either collective, or hide exceptional NumPy arithmetic.
+            if (unloaded and _finite_difference is not None and current.size >= 4096
+                    and previous.shape == current.shape and previous.dtype == np.float64
+                    and previous.flags.aligned and previous.flags.c_contiguous
+                    and _finite_difference(current, previous)):
+                increment, zero_work = None, 0.0
+            else:
+                increment = current - previous
+                zero_work = 0.0 if np.isfinite(increment).all() else np.nan
             self._natural_work += self._endpoint_work(
                 displacement, self._previous_natural_force, natural, increment, zero_work,
             )

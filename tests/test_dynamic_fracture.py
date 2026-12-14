@@ -345,6 +345,27 @@ def test_dynamic_energy_ledger_integrates_natural_and_prescribed_work():
         assert record["prescribed_motion_work"] == pytest.approx(prescribed_factor * expected_prescribed)
 
 
+def test_load_free_work_checks_difference_and_both_force_endpoints(monkeypatch):
+    domain = mesh.rectangle((0., 0.), (1., 1.), (48, 48), comm=MPI.COMM_SELF)
+    state = problems.second_order_state(fields.displacement(domain))
+    u = state.u.value.x.array
+    assert u.size >= 4096
+    ledger = fracture.DynamicEnergyLedger(None, state, None, None)
+    ledger.advance(displacement=state.u)
+    u[:] = 1.
+    assert ledger.advance(displacement=state.u)["external_work"] == 0.
+    ledger._previous_natural_force = np.ones_like(u)
+    u[:] = 2.
+    assert ledger.advance(displacement=state.u)["natural_load_work"] == u.size / 2
+    u[:] = np.finfo(float).max
+    ledger.advance(displacement=state.u)
+    u[:] *= -1
+    for _ in range(2):
+        with np.errstate(over="raise"), pytest.raises(FloatingPointError):
+            ledger.advance(displacement=state.u)
+        monkeypatch.setattr(fracture, "_finite_difference", None)
+
+
 def test_dynamic_energy_ledger_accounts_for_friction_and_separation_channels():
     domain = mesh.rectangle(
         (0.0, 0.0),

@@ -36,7 +36,7 @@ class ResponseHexWorkMonitor:
 
     def evaluate(self, *, displacement, velocity):
         from ..fields import unwrap
-        from ..diagnostics import kinetic_energy
+        from ..diagnostics import kinetic_energy, _kinetic_energies
 
         r = self.residual
         if r._trial is not None or r.time != r.accepted_time:
@@ -45,12 +45,12 @@ class ResponseHexWorkMonitor:
             raise ValueError("Work monitor displacement identity differs.")
         if not _same_values(r.internal.displacement.x.array, r.accepted_displacement):
             raise RuntimeError("Work monitor requires the accepted configuration.")
-        physical_kinetic = kinetic_energy(r.internal.mass_diagonal, velocity)
-        kinetic = (
-            physical_kinetic
-            if self.numerical_inertia is None
-            else kinetic_energy(self.numerical_inertia.mass_diagonal, velocity)
-        )
+        if self.numerical_inertia is None:
+            kinetic = kinetic_energy(r.internal.mass_diagonal, velocity)
+        else:
+            physical_kinetic, kinetic = _kinetic_energies(
+                velocity, r.internal.mass_diagonal, self.numerical_inertia.mass_diagonal
+            )
         return {
             "kinetic_energy": kinetic,
             **(

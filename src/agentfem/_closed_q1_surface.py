@@ -61,7 +61,7 @@ class ClosedQ1Surface:
                     stack.extend(adjacency[face] - seen)
             if len(seen) != len(adjacency):
                 raise ValueError("Closed Q1 solid has a nonmanifold vertex.")
-        self.search = Q1SurfaceSearch(x[cells], node_ids=cells, execution=execution)
+        self.search = Q1SurfaceSearch(x, node_ids=cells, execution=execution, _indexed=True)
         self.lower, self.upper = x.min(axis=0), x.max(axis=0)
         self.scale = float(np.linalg.norm(self.upper - self.lower))
         self._vertex_shape = x.shape
@@ -88,8 +88,8 @@ class ClosedQ1Surface:
         result = object.__new__(ClosedQ1Surface)
         result.execution = self.execution
         result.search = Q1SurfaceSearch(
-            x[self.search.node_ids], node_ids=self.search.node_ids, _previous=self.search,
-            execution=self.execution)
+            x, node_ids=self.search.node_ids, _previous=self.search,
+            execution=self.execution, _indexed=True)
         result.lower, result.upper = x.min(axis=0), x.max(axis=0)
         result.scale = float(np.linalg.norm(result.upper - result.lower))
         result._vertex_shape = x.shape

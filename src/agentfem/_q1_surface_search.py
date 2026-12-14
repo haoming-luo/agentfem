@@ -184,9 +184,21 @@ class Q1SurfaceSearch:
     a performance-qualified production search.
     """
 
-    def __init__(self, vertices, *, node_ids=None, _previous=None, execution=None):
+    def __init__(self, vertices, *, node_ids=None, _previous=None, execution=None,
+                 _indexed=False):
         self.execution = execution
-        self.vertices = np.array(vertices, dtype=float, copy=True)
+        if _indexed:
+            # Gather into owned storage here. A single row per node proves
+            # consistency of shared corners, unlike arbitrary per-face input.
+            nodes = np.asarray(vertices)
+            ids = np.asarray(node_ids)
+            if (nodes.ndim != 2 or nodes.shape[1:] != (3,) or nodes.dtype != float
+                    or ids.ndim != 2 or ids.shape[1:] != (4,) or ids.dtype.kind not in "iu"
+                    or np.any(ids < 0) or np.any(ids >= len(nodes))):
+                raise ValueError("Invalid indexed Q1 surface.")
+            self.vertices = vertices = np.take(nodes, ids.astype(np.intp, copy=False), axis=0)
+        else:
+            self.vertices = np.array(vertices, dtype=float, copy=True)
         if _previous is not None and (
             not isinstance(_previous, Q1SurfaceSearch)
             or self.vertices.shape != _previous.vertices.shape
@@ -195,6 +207,7 @@ class Q1SurfaceSearch:
             raise ValueError("Q1 refit requires unchanged ordered trace topology.")
         self.node_ids = None
         self._node_order = None
+        self._distinct_ids = None
         if node_ids is not None:
             ids = np.asarray(node_ids)
             if (
@@ -211,13 +224,16 @@ class Q1SurfaceSearch:
             order = (np.argsort(ids.ravel(), kind="stable") if _previous is None
                      else _previous._node_order)
             self._node_order = _readonly_array(order, dtype=np.int64)
-            ordered_ids = ids.ravel()[order]
-            ordered_points = self.vertices.reshape(-1, 3)[order]
-            if np.any(
-                (ordered_ids[1:] == ordered_ids[:-1])[:, None]
-                & (ordered_points[1:] != ordered_points[:-1])
-            ):
-                raise ValueError("One Q1 node identity has inconsistent coordinates.")
+            if _indexed and _previous is not None:
+                self._distinct_ids = _previous._distinct_ids
+            else:
+                ordered_ids = ids.ravel()[order]
+                shared = ordered_ids[1:] == ordered_ids[:-1]
+                self._distinct_ids = ids.size - np.count_nonzero(shared)
+                if not _indexed:
+                    ordered_points = self.vertices.reshape(-1, 3)[order]
+                    if np.any(shared[:, None] & (ordered_points[1:] != ordered_points[:-1])):
+                        raise ValueError("One Q1 node identity has inconsistent coordinates.")
         prepare = getattr(getattr(execution, "distance_bounds", None), "_prepare_enclosures", None)
         prepared = None if prepare is None or np.iscomplexobj(vertices) else prepare(self.vertices)
         bounds, self.facet_scales, self._bound_lower, self._bound_upper = (
@@ -238,7 +254,9 @@ class Q1SurfaceSearch:
             # Coordinate equality, not small motion, licenses reuse. Existing
             # weld classes must remain equal and distinct classes must not meet.
             # Splitting/merging classes follows the original fresh-weld path.
-            if np.array_equal(points, nodes[inverse]):
+            # One weld class per distinct node means none can split under
+            # indexed motion. The constructor below still checks for mergers.
+            if (_indexed and len(first) == self._distinct_ids) or np.array_equal(points, nodes[inverse]):
                 try:
                     # Construction already checks distinctness. Only a new
                     # coincidence warrants welding; propagate topology errors.

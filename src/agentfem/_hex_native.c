@@ -126,6 +126,27 @@ error:
 
 #include "_finite_snapshot.h"
 
+/* A load-free interval still needs a finite displacement increment. Avoid
+ * storing a full difference vector when neither endpoint consumes it. */
+static PyObject *finite_difference(PyObject *self, PyObject *args) {
+    PyObject *a, *b, *result=NULL;
+    Py_buffer u={0}, v={0};
+    if (!PyArg_ParseTuple(args,"OO",&a,&b)) return NULL;
+    if (finite_view(a,&u)<0 || finite_view(b,&v)<0) goto done;
+    if (u.ndim!=1 || v.ndim!=1 || u.len!=v.len || (uintptr_t)u.buf%8 || (uintptr_t)v.buf%8) {
+        PyErr_SetString(PyExc_ValueError,"Expected matching aligned float64 vectors");
+        goto done;
+    }
+    const double *x=u.buf, *y=v.buf;
+    int valid=1;
+    for (Py_ssize_t i=0;i<u.len/8;++i) valid &= isfinite(x[i]-y[i]);
+    result=PyBool_FromLong(valid);
+done:
+    if (u.obj) PyBuffer_Release(&u);
+    if (v.obj) PyBuffer_Release(&v);
+    return result;
+}
+
 /* Compare a live field against a detached trial without materialising either
  * a second trace or a boolean mask. IEEE equality, not bit identity: +0 and
  * -0 match; even an identical NaN must not pass. The GIL stays on the owner. */
@@ -328,6 +349,7 @@ static PyObject *bounded_shift(PyObject *self, PyObject *args) {
 static PyMethodDef methods[]={
     {"bounded_shift",bounded_shift,METH_VARARGS,"Check finite current positions and Cartesian travel."},
     {"_trial_matches",trial_matches,METH_VARARGS,"Compare a field or indexed nodal triples to a trial."},
+    {"_finite_difference",finite_difference,METH_VARARGS,"Check a displacement increment without storing it."},
     {"body_response",body_response,METH_VARARGS,"Material-independent Piola, Hex8 force and hourglass contraction."},
     {"affine_screen",screen,METH_VARARGS,"Conservative cell-local affine certificate mask."},
     {"orientation_screen",orientation,METH_O,"Near-identity orientation: 1 admitted, 0 use LU, 2 nonfinite."},

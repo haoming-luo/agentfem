@@ -96,6 +96,23 @@ def test_projection_checkpoint_is_rank_canonical_and_redistributable():
     assert restored.point_ids.tolist() == [other_id]
 
 
+def test_all_valid_numeric_projection_shares_only_immutable_geometry():
+    record = _record()
+    numeric = numeric_projection_state_snapshot(record, _transaction=True)
+    archive = numeric_projection_state_snapshot(record)
+    for name in ("closest_points", "normals", "signed_gaps", "local_coordinates"):
+        stored = numeric[name]
+        original = getattr(record.projection, name)
+        assert stored is not original and np.shares_memory(stored, original)
+        assert not np.shares_memory(archive[name], original)
+        np.testing.assert_array_equal(stored, archive[name])
+        with pytest.raises(ValueError):
+            stored.setflags(write=True)
+        shape = original.shape
+        stored.shape = (stored.size, 1)
+        assert original.shape == shape
+
+
 def test_numeric_projection_roundtrip_through_common_array_codec():
     from agentfem._checkpoint_arrays import encode_tree, decode_tree
 
@@ -132,7 +149,8 @@ def test_numeric_projection_rejects_corruption(field, value):
         numeric_projection_state_from_snapshot(snapshot, point_ids=(12, 4))
 
 
-def test_numeric_projection_preserves_invalid_geometry_without_nan_archive():
+@pytest.mark.parametrize("transaction", [False, True])
+def test_numeric_projection_preserves_invalid_geometry_without_nan_archive(transaction):
     cylinder = boundary_models.rigid_cylinder(
         axis_point=(0, 0, 0),
         axis_direction=(0, 0, 1),
@@ -141,7 +159,7 @@ def test_numeric_projection_preserves_invalid_geometry_without_nan_archive():
     )
     projection = cylinder.project(np.array([[2.0, 0.0, 1.0], [2.0, 0.0, 3.0]]))
     record = boundary_models.ContactProjectionRecord((0, 1), projection)
-    snapshot = numeric_projection_state_snapshot(record)
+    snapshot = numeric_projection_state_snapshot(record, _transaction=transaction)
     assert not snapshot["valid"][1]
     assert np.all(np.isfinite(snapshot["closest_points"]))
     restored = numeric_projection_state_from_snapshot(snapshot, point_ids=(0, 1))

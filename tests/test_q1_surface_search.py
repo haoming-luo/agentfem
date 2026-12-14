@@ -8,6 +8,32 @@ def square():
     return np.array([[0.0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]])
 
 
+def test_indexed_refit_handles_merging_and_splitting_distinct_nodes():
+    ids = np.arange(8, dtype=np.uint64).reshape(2, 4)
+    previous = None
+    for offset in (1.1, 1.03, 1., 1., 1.1):
+        nodes = np.vstack((square(), square() + [offset, 0, 0]))
+        current = Q1SurfaceSearch(nodes, node_ids=ids, _indexed=True, _previous=previous)
+        fresh = Q1SurfaceSearch(nodes[ids], node_ids=ids)
+        nodes[:] = np.nan
+        np.testing.assert_array_equal(current.vertices, fresh.vertices)
+        np.testing.assert_array_equal(current._weld_inverse, fresh._weld_inverse)
+        np.testing.assert_array_equal(current.tree.surface.triangles, fresh.tree.surface.triangles)
+        previous = current
+
+
+def test_indexed_refit_does_not_exempt_unrelated_per_face_input():
+    nodes = np.vstack((square(), square()[1:3] + [1, 0, 0]))
+    ids = np.array([[0, 1, 2, 3], [1, 4, 5, 2]])
+    previous = Q1SurfaceSearch(nodes, node_ids=ids, _indexed=True)
+    faces = nodes[ids]
+    faces[1, 0, 0] += 1.e-8
+    with pytest.raises(ValueError, match="inconsistent coordinates"):
+        Q1SurfaceSearch(faces, node_ids=ids, _previous=previous)
+    with pytest.raises(ValueError, match="indexed"):
+        Q1SurfaceSearch(nodes[:-1], node_ids=ids, _indexed=True, _previous=previous)
+
+
 def test_refit_rebuilds_weld_after_merger_and_split():
     separated = np.array([square(), square() + [1.1, 0, 0]])
     touching = np.array([square(), square() + [1., 0, 0]])
