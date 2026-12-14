@@ -151,6 +151,21 @@ strain-history material limits exceeded by that target. An empty list does
 not replace the material's runtime checks. These estimates neither change
 the run nor establish accuracy at a larger step.
 
+To check whether only a small region limits the step, look at
+`diagnostics["numerical_mass"]["regional_screen"]`. It keeps the planned
+mass fixed and compares 1.5× and 2× the **requested step**, not the
+mass-scaling target. Each candidate reports:
+
+- `cells_with_row_headroom`: all eight nodes meet the initial row estimate.
+- `interior_cells`: those remaining after excluding contact and bond trace
+  nodes and one shared-node ring around the excluded or limiting cells.
+- `exceeds_shared_ceilings`: known step, body or material ceilings that
+  prevent using this interval even in the interior.
+
+For example, a mesh can have many interior cells but no room to skip
+material updates because the material already uses its maximum interval.
+The screen does not track subsequent damage or switch on local stepping.
+
 `time.TargetIncrementMassScaling(target_increment=..., bounds=provider,
 identity={...}, maximum_added_mass_ratio=...)` instead computes nodal factors
 from `MassScalingBounds(stiffness={...}, damping={...})`. Its immutable

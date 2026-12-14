@@ -77,6 +77,7 @@ def _increment_costs(mass, k, c, policy):
 def diagnose_nodal_increment(
     nodal_mass, *, stiffness_rows, damping_rows=None,
     requested_increment, safety_factor=0.8, top_count=10, initial_policy=None,
+    _regions=None,
 ):
     """Explain a fixed-coefficient row bound, without changing mass or state.
 
@@ -161,6 +162,10 @@ def diagnose_nodal_increment(
     }
     if initial_policy is not None:
         report["initial_mass_costs"] = _increment_costs(mass, k, c, initial_policy)
+    if _regions is not None:
+        from ._regional_explicit import screen_regions
+        report["regional_screen"] = screen_regions(
+            node_limits, *_regions, float(requested_increment))
     return report
 
 

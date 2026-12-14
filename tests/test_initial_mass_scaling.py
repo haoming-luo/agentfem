@@ -41,6 +41,10 @@ def test_generated_mass_matches_explicit_factor_execution(storage):
     assert costs[0]['added_mass_ratio'] == report['plan']['added_mass_ratio']
     assert costs[0]['nodes_scaled'] == report['plan']['nodes_scaled']
     assert 'initial_mass_costs' not in numerical
+    assert 'regional_screen' not in physical
+    screen = numerical['regional_screen']
+    assert screen['protected_nodes'] == 0
+    assert all(row['interior_cells'] == 0 for row in screen['candidates'])
     assert not costs[0]['exceeds_added_mass_budget']
     assert set(report['declared_increment_ceilings']) == {'step', 'body'}
     assert not physical['nonlinear_path_certified']
@@ -79,8 +83,13 @@ def test_cost_estimate_is_not_permission_to_override_material_or_step():
     rows = [{"target_increment": dt} for dt in (.8, 1., 1.2)]
     report = {"increment_diagnostics": {"physical_mass": {"initial_mass_costs": rows}}}
     limits = {"step": 1., "body": 2.}
+    regional = {"target_increment": .9}
+    report["increment_diagnostics"]["numerical_mass"] = {
+        "regional_screen": {"candidates": [regional]}}
     metadata = {"identity": {"kind": "strain_history_runtime",
                              "spec": {"increment_ceiling": .8}}}
+    describe_increment_limits(report, {**limits, "deformable_contact": .8}, metadata, "policy")
+    assert regional["exceeds_shared_ceilings"] == ["material"]
     describe_increment_limits(report, limits, metadata, "policy")
     assert [r["exceeds_declared_ceilings"] for r in rows] == [
         [], ["material"], ["step", "material"]]
@@ -89,6 +98,7 @@ def test_cost_estimate_is_not_permission_to_override_material_or_step():
     describe_increment_limits(report, limits, {"identity": "custom"}, "dynamic")
     assert report["material_increment_check_at_runtime"]
     assert report["declared_increment_ceilings"] == limits
+    assert regional["exceeds_shared_ceilings"] == []
     assert rows[-1]["exceeds_declared_ceilings"] == ["step"]
 
 
@@ -110,6 +120,8 @@ def test_deformable_neighborhood_is_not_silently_omitted():
     report = step.summary()['mass_scaling_preparation']
     assert len(report['operator_details']) == 1
     assert set(report['declared_increment_ceilings']) == {'step', 'body', 'deformable_contact'}
+    screen = report['increment_diagnostics']['numerical_mass']['regional_screen']
+    assert screen['protected_nodes'] > 0
     detail = next(iter(report['operator_details'].values()))
     assert detail['points_with_initial_neighborhood'] == detail['candidate_points'] > 0
     assert detail['maximum_candidate_facets'] > 0

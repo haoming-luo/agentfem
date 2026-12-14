@@ -374,6 +374,28 @@ irreversible state and global checkpoint times need a reviewed synchronization
 contract. Do not confuse the existing global cutback subdivision with this
 missing multirate capability.
 
+#### Screening a two-rate trial
+
+For initial Hex8 mass planning, inspect the numerical-mass
+`regional_screen` before timing a prototype. Count only cells with headroom
+at **every** node, protect the entire declared contact and bond traces,
+and remove a ring of neighbours. For a trial also protect evolving damage.
+No row headroom, or a shared material ceiling at the current increment,
+rules out taking larger interior steps under the existing bounds. Making
+the surface clock *faster* can test accuracy, not demonstrate fewer updates
+than today's run. Compare equal physical durations, not event counts.
+
+The private clock in `time/_regional_explicit.py` is for experiments only.
+At a shared node, independent kicks can move an equilibrated, prestressed
+mesh. Freeze half the difference of the two residuals at synchronization
+and apply it with the difference of the impulse weights. The extra impulse
+cancels over the interval. Check the two-spring exact modes and stationary
+prestress in `tests/test_regional_explicit.py`. Also test damage onset,
+reaction, work and refined clocks on the intended problem. This does not
+establish stability, energy conservation or safe repartitioning.
+See [Lew et al.](https://authors.library.caltech.edu/records/87fjr-qhc90)
+for local clocks, not validation of this particular correction.
+
 ### 3. Contact temporal coherence, extending what already exists
 
 BVH refit, analytical rollers, exterior separation bounds, swept checks and
