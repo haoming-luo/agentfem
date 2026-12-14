@@ -108,6 +108,39 @@ def test_projection_rows_keep_mixed_candidate_counts_and_order(workers):
             np.testing.assert_allclose(actual[name], reference[name][rows], atol=2e-10, rtol=2e-10)
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_batched_projection_repack_preserves_identity_and_limits(monkeypatch, legacy):
+    pytest.importorskip("agentfem._q1_native")
+    from types import SimpleNamespace
+    from agentfem.boundary_models import _native_batch
+    from agentfem._q1_surface_search import Q1SurfaceSearch, SurfaceOutsideSearchRadius
+    from test_q1_surface_search import square
+
+    if legacy:
+        lib = _native_batch.load_library()
+        old = SimpleNamespace(batch_boxes=lib.batch_boxes, project_rows=lib.project_rows)
+        monkeypatch.setattr(_native_batch, "load_library", lambda: old)
+
+    # Only one lane sees six sheets. Its local span overflows even though
+    # the average count fits; the other lanes must keep their original IDs.
+    patches = np.array([square() + [0, 0, z] for z in range(6)] + [square() + [12, 0, 0]])
+    queries = np.array([[.21, .34, 2.2], [12.6, .23, .25]])
+    expected = Q1SurfaceSearch(patches).project(queries, maximum_distance=4.)
+    rows = (np.arange(517) % 4 != 0).astype(int)
+    with boundary_models.q1_contact_runtime(backend="native", projection_workers=4) as runtime:
+        surface = Q1SurfaceSearch(patches, execution=runtime.execution)
+        actual = surface.project(queries[rows], maximum_distance=4.)
+        for name in ("candidate_counts", "facet_indices", "points", "distances", "weights", "normals"):
+            np.testing.assert_allclose(actual[name], expected[name][rows], atol=1e-12, rtol=1e-12)
+        with pytest.raises(ValueError, match="query 0: candidate budget"):
+            surface.project(queries[rows], maximum_distance=4., maximum_candidates=5)
+        points = queries[rows]
+        points[511] = [30., 0., 0.]
+        with pytest.raises(SurfaceOutsideSearchRadius) as exc:
+            surface.project(points, maximum_distance=4.)
+        assert exc.value.query_index == 511
+
+
 def test_native_ties_and_invalid_queries_keep_reference_rejection():
     pytest.importorskip('agentfem._q1_native')
     x, cells = solid()

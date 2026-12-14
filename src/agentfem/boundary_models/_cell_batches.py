@@ -44,11 +44,20 @@ class CellBatches:
         if self.workers == 1 or n < self.minimum:
             return [function(0, n)]
         width = (n + self.workers - 1) // self.workers
+        return self._submit(function, ((i, min(n, i + width)) for i in range(0, n, width)))
+
+    def map_lanes(self, n, function):
+        """Spread localized expensive queries, leaving rows in their input order."""
+        lanes = self.workers if n >= self.minimum else 1
+        if lanes == 1:
+            return [function(0, 1)]
+        return self._submit(function, ((i, lanes) for i in range(lanes)))
+
+    def _submit(self, function, ranges):
         pending = []
         try:
-            for start in range(0, n, width):
-                stop = min(n, start + width)
-                pending.append(self.pool.submit(function, start, stop))
+            for args in ranges:
+                pending.append(self.pool.submit(function, *args))
             return [future.result() for future in pending]
         finally:
             join_batches(pending)

@@ -128,3 +128,30 @@ void project_rows(int64_t n,const double *points,const int64_t *ids,
         }
     }
 }
+
+/* Search and project without a Python barrier between stages. Each lane
+ * owns its packed output span, with a soft capacity independent of the
+ * candidate limit. On overflow finish the search and request an exact-sized
+ * projection pass; never expose a partial answer or discard a candidate. */
+int search_lane(int64_t first, int64_t stride, int64_t n, int64_t nn,
+        int64_t root, int64_t capacity, const double *points, double box_radius,
+        const double *lo, const double *hi, const int64_t *left,
+        const int64_t *right, const int64_t *facets, int64_t *stack,
+        int64_t *scratch, int64_t *counts, int64_t *ids,
+        int64_t limit, int64_t *starts, int64_t *winner,
+        int64_t nf, const double *x, const double *scales, double radius,
+        int64_t *status, double *out) {
+    int64_t cursor=first*limit, end=cursor+limit;
+    int overflow=0;
+    for(int64_t i=first;i<n;i+=stride) {
+        int64_t *row=ids+i*capacity;
+        if(batch_boxes(1,nn,root,capacity,points+3*i,box_radius,lo,hi,
+                       left,right,facets,stack,scratch,counts+i,row))return -1;
+        if(overflow || counts[i]>end-cursor) { overflow=1; continue; }
+        starts[i]=cursor;
+        project_rows(1,points+3*i,row,counts+i,starts+i,winner+i,
+                     capacity,nf,x,scales,radius,status,out);
+        cursor+=counts[i];
+    }
+    return overflow;
+}

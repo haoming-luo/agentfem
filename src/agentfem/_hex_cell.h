@@ -13,6 +13,13 @@
 #define AFM_CELL static inline
 #endif
 
+/* Caller-owned results are distinct from each other and all inputs. */
+#if defined(__cplusplus) || defined(_MSC_VER)
+#define AFM_OUT __restrict
+#else
+#define AFM_OUT restrict
+#endif
+
 AFM_CELL void body_cofactor(const double *f, double *c) {
     c[0]=f[4]*f[8]-f[7]*f[5]; c[1]=f[5]*f[6]-f[8]*f[3]; c[2]=f[3]*f[7]-f[6]*f[4];
     c[3]=f[7]*f[2]-f[1]*f[8]; c[4]=f[8]*f[0]-f[2]*f[6]; c[5]=f[6]*f[1]-f[0]*f[7];
@@ -25,7 +32,7 @@ AFM_CELL double body_geometry(const double *f, double *c) {
 }
 
 AFM_CELL int body_force(const double *c,double determinant,const double *s,const double *u,const double *g,
- const double *gamma,double volume,double coefficient,double *p,double *force,double *energy_out) {
+ const double *gamma,double volume,double coefficient,double *AFM_OUT p,double *AFM_OUT force,double *AFM_OUT energy_out) {
         double modes[12]={0};
         if(!(determinant>0) || !isfinite(determinant) || !(volume>0) || coefficient<0) return 0;
         for(int i=0;i<3;i++)for(int j=0;j<3;j++) {
@@ -54,20 +61,29 @@ AFM_CELL int body_cell(const double *f,const double *s,const double *u,const dou
  * the viscosity conversion only: the caller retains its exact fallback. */
 AFM_CELL void hex_bulk_cell(const double*c,double det,const double*f,const double*g,const double*v,const double*m,
  const double*volume,const double*rho,const double*speed,const double*length,
- const double*linear,const double*quadratic,double*force,double*power,double*rate,
- double*pressure,double*bound,int*status) {
+ const double*linear,const double*quadratic,double*AFM_OUT force,double*AFM_OUT power,double*AFM_OUT rate,
+ double*AFM_OUT pressure,double*AFM_OUT bound,int*status) {
   double grad[24],scale=0;
   for(int j=0;j<9;j++)scale=fmax(scale,fabs(f[j]));
   status[0]=0;
   if(!(det>1e-9*scale*scale*scale)){status[0]=1;return;}
-  rate[0]=0;bound[0]=0;
-  for(int a=0;a<8;a++){double square=0;
-   for(int i=0;i<3;i++){double value=0;
+  /* Independent node transforms can vectorize; keep the two reductions
+   * in node/component order for reproducible work and stability bounds. */
+  for(int a=0;a<8;a++)for(int i=0;i<3;i++){
+    double value=0;
     for(int j=0;j<3;j++)value+=c[3*i+j]*g[3*a+j];
-    grad[3*a+i]=value/det;rate[0]+=grad[3*a+i]*v[3*a+i];
-    square+=grad[3*a+i]*grad[3*a+i];
-   }bound[0]+=square/m[a];
+    grad[3*a+i]=value/det;
   }
+  double div=0, norm=0;
+  for(int a=0;a<8;a++){
+    double square=0;
+    for(int i=0;i<3;i++){
+      div+=grad[3*a+i]*v[3*a+i];
+      square+=grad[3*a+i]*grad[3*a+i];
+    }
+    norm+=square/m[a];
+  }
+  rate[0]=div;bound[0]=norm;
   double compression=fmin(rate[0],0),ql=quadratic[0]*length[0];
   pressure[0]=rho[0]*linear[0]*speed[0]*length[0]*rate[0]-rho[0]*(ql*compression)*(ql*compression);
   double eta=rho[0]*linear[0]*speed[0]*length[0]-2*rho[0]*ql*ql*compression;
@@ -76,5 +92,6 @@ AFM_CELL void hex_bulk_cell(const double*c,double det,const double*f,const doubl
   power[0]=current*pressure[0]*rate[0];bound[0]*=current*eta;
 }
 
+#undef AFM_OUT
 #undef AFM_CELL
 #endif

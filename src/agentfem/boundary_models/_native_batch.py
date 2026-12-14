@@ -21,6 +21,11 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
     projection.argtypes = ([ctypes.c_int64, real] + [integer] * 4 +
                            [ctypes.c_int64] * 2 + [real, real, ctypes.c_double, integer, real])
     projection.restype = None
+    search = getattr(library, "search_lane", None)
+    if search is not None:
+        search.argtypes = ([ctypes.c_int64] * 2 + boxes.argtypes + [ctypes.c_int64, integer, integer]
+                           + projection.argtypes[7:])
+        search.restype = ctypes.c_int
     projection = CellBatches(projection, workers=workers, shared=range(5, 12), minimum=512)
 
     def project(self, points, reference, **options):
@@ -33,7 +38,14 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
         tree = self.tree
         n = len(points)
         nn = len(tree._facet)
-        capacity = 64
+        maximum_candidates = options.get('maximum_candidates', 128)
+        normal_policy = options.get('require_unique_normal', True)
+        if (not isinstance(maximum_candidates, int) or isinstance(maximum_candidates, bool)
+                or maximum_candidates <= 0 or not isinstance(normal_policy, bool)
+                or (not normal_policy and self.node_ids is None)):
+            return reference(points, **options)
+        # Enforce the caller's budget in the search, before projecting a row.
+        capacity = min(64, maximum_candidates)
         ids = np.empty((n, capacity), dtype=np.int64)
         counts = np.empty(n, dtype=np.int64)
         bounds = (np.ascontiguousarray(tree._lower), np.ascontiguousarray(tree._upper))
@@ -47,30 +59,42 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
                          np.empty(nn, dtype=np.int64), np.empty(nn, dtype=np.int64),
                          counts[start:stop], ids[start:stop])
 
-        if any(projection.map_slices(n, locate)):
-            return reference(points, **options)
-        maximum_candidates = options.get('maximum_candidates', 128)
-        normal_policy = options.get('require_unique_normal', True)
-        if (not isinstance(maximum_candidates, int) or isinstance(maximum_candidates, bool)
-                or maximum_candidates <= 0 or not isinstance(normal_policy, bool)
-                or (not normal_policy and self.node_ids is None)
-                or np.any(counts > maximum_candidates)):
-            return reference(points, **options)
-        prefix = dict(getattr(self, '_retry_projection_prefix', {}))
-        policy = (float(radius), maximum_candidates, normal_policy)
-        # Worker slices write disjoint spans of the packed response. Rank in
-        # one pass per query instead of globally sorting duplicated vertices.
-        ends = np.cumsum(counts)
-        starts = ends - counts
-        output = np.empty((ends[-1], 13))
-        status = np.empty(ends[-1], dtype=np.int64)
-        winner = np.empty(n, dtype=np.int64)
         nf = len(self.vertices)
         if self.facet_scales.shape != (nf,) or self.vertices.shape != (nf, 4, 3):
             raise ValueError("Invalid Q1 projection geometry layout.")
-        projection(n, points, ids, counts, starts, winner, capacity, nf,
-                   np.ascontiguousarray(self.vertices), np.ascontiguousarray(self.facet_scales),
-                   radius, status, output)
+        geometry = (nf, np.ascontiguousarray(self.vertices),
+                    np.ascontiguousarray(self.facet_scales), radius)
+        winner = np.empty(n, dtype=np.int64)
+        if search is None:
+            if any(projection.map_slices(n, locate)):
+                return reference(points, **options)
+            repack = True
+        else:
+            # Four slots per row on average is a storage hint, not a limit.
+            starts = np.empty(n, dtype=np.int64)
+            output = np.empty((min(4, capacity)*n, 13))
+            status = np.empty(len(output), dtype=np.int64)
+
+            def project_lane(first, stride):
+                return search(first, stride, n, nn, tree._root, capacity, points,
+                              radius + self.padding, *bounds, *topology,
+                              np.empty(nn, dtype=np.int64), np.empty(nn, dtype=np.int64),
+                              counts, ids, len(status)//stride, starts, winner,
+                              *geometry, status, output)
+
+            outcomes = projection.map_lanes(n, project_lane)
+            if min(outcomes) < 0:
+                return reference(points, **options)
+            repack = any(outcomes)
+        prefix = dict(getattr(self, '_retry_projection_prefix', {}))
+        policy = (float(radius), maximum_candidates, normal_policy)
+        if repack:
+            ends = np.cumsum(counts)
+            starts = ends - counts
+            output = np.empty((ends[-1], 13))
+            status = np.empty(ends[-1], dtype=np.int64)
+            projection(n, points, ids, counts, starts, winner, capacity,
+                       *geometry, status, output)
         eligible = winner >= 0
         fast_rows = np.flatnonzero(eligible)
         fast_winners = starts[fast_rows] + winner[fast_rows]
