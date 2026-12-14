@@ -235,7 +235,7 @@ class StrainHistoryRuntime:
             trusted=True, compiler=compiler)
         self._bundle = _build(path, spec, Path(cache_directory)/"native", compiler,
                               direct_stretch=direct_stretch)
-        self._kinematics = CompiledCorotationalIncrement(self._bundle, "kinematics")
+        self._kinematics = CompiledCorotationalIncrement(self._bundle, "kinematics", _workers=workers)
         self._library = ctypes.CDLL(str(self._bundle.library("fused")))
         real = np.ctypeslib.ndpointer(dtype=np.float64, flags="C_CONTIGUOUS")
         integer = np.ctypeslib.ndpointer(dtype=np.int32, flags="C_CONTIGUOUS")
@@ -268,6 +268,7 @@ class StrainHistoryRuntime:
             history_functions=paired,
             properties=self._properties, density=self._density, identity=self._identity,
             fallback=self.update, validate=self._validate_native_state,
+            close_repair=self._kinematics.close if workers > 1 else None,
             workers=workers, cell_workers=cell_workers, tile_size=tile_size,
             fuse_viscosity=fuse_viscosity)
 

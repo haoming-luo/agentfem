@@ -34,6 +34,47 @@ def runtime(path, **kw):
         cache_directory=path.parent/"cache", trusted=True, **kw)
 
 
+def test_parallel_exact_repair_preserves_order_and_recovers(tmp_path):
+    from threading import get_ident
+    from agentfem.constitutive.compiled_corotational import CompiledCorotationalIncrement
+
+    with runtime(manifest(tmp_path), workers=4) as rt:
+        serial = CompiledCorotationalIncrement(rt._bundle, "kinematics")
+        parallel = rt._kinematics
+        old = np.tile(np.diag([1.55, 1., .95]), (1051, 1, 1))
+        old[::17] = np.eye(3)
+        new = old.copy()
+        new[:, 0, 1] = np.linspace(.001, .003, len(old))
+        new[::19] = old[::19]
+        expected = serial(old, new)
+        parallel(old[:10], new[:10])
+        assert parallel._pool is None
+
+        def check():
+            result = parallel(old, new)
+            for name in ("strain_increment", "frame_old", "frame_new"):
+                got = getattr(result, name)
+                assert got.tobytes() == getattr(expected, name).tobytes()
+                assert not got.flags.writeable
+            assert parallel._pool is not None
+
+        check()
+        caller = get_ident()
+
+        def fail_worker(block):
+            if get_ident() != caller:
+                raise np.linalg.LinAlgError("repair failure")
+            return np.linalg.svd(block)
+
+        with pytest.raises(np.linalg.LinAlgError, match="repair failure"):
+            parallel._decompose(fail_worker, old)
+        assert parallel._pool is None
+        check()
+        rt.kernel.close()
+        assert parallel._pool is None
+    assert parallel._pool is None
+
+
 def request(rt, n=11):
     old = np.tile(np.eye(3), (n, 1, 1))
     new = old.copy()

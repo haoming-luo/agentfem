@@ -11,7 +11,7 @@ from hashlib import sha256
 
 from ..provenance import content_fingerprint
 from ..state import field_transaction
-from .._resident_field_records import _freeze
+from .._resident_field_records import _freeze, _same_values
 
 
 class ResponseHexWorkMonitor:
@@ -43,7 +43,7 @@ class ResponseHexWorkMonitor:
             raise RuntimeError("Work monitor requires an accepted material state.")
         if unwrap(displacement) is not r.internal.displacement:
             raise ValueError("Work monitor displacement identity differs.")
-        if not np.array_equal(r.internal.displacement.x.array, r.accepted_displacement):
+        if not _same_values(r.internal.displacement.x.array, r.accepted_displacement):
             raise RuntimeError("Work monitor requires the accepted configuration.")
         physical_kinetic = kinetic_energy(r.internal.mass_diagonal, velocity)
         kinetic = (
@@ -368,7 +368,7 @@ class ResponseHexExplicitResidual:
             viscosity_work,
             damping_bound,
         ) = self._trial
-        if time != self.time or not np.array_equal(
+        if time != self.time or not _same_values(
             displacement, self.internal.displacement.x.array
         ):
             raise RuntimeError("Configuration changed after response-only trial.")
@@ -394,7 +394,7 @@ class ResponseHexExplicitResidual:
         if (
             self._trial is not None
             or self.time != self.accepted_time
-            or not np.array_equal(
+            or not _same_values(
                 self.internal.displacement.x.array, self.accepted_displacement
             )
         ):

@@ -11,6 +11,36 @@ def field(values):
     return SimpleNamespace(x=SimpleNamespace(array=values))
 
 
+@pytest.mark.parametrize("indexed", [False, True])
+@pytest.mark.parametrize("native", [False, True])
+def test_trial_comparison_matches_numpy(monkeypatch, indexed, native):
+    from agentfem import _resident_field_records as records
+    if not native:
+        monkeypatch.setattr(records, "_trial_matches", None)
+    elif records._trial_matches is None:
+        pytest.skip("Native field comparison unavailable")
+    live = np.arange(10003 * 3, dtype=float).reshape(-1, 3)
+    ids = np.arange(0, len(live), 3, dtype=np.int64) if indexed else None
+    saved = live[ids].copy() if indexed else live.copy()
+    live[0, 0] = -0.
+    assert records._same_values(live, saved, ids)
+    if indexed:
+        live[1] *= 2  # outside the trace
+        assert records._same_values(live, saved, ids)
+    live[-1, -1] = np.nextafter(live[-1, -1], np.inf)
+    assert not records._same_values(live, saved, ids)
+    live[-1, -1] = saved[-1, -1] = np.nan
+    assert not records._same_values(live, saved, ids)
+    if native and indexed:
+        ids[-1] = len(live)
+        with pytest.raises(IndexError):
+            records._same_values(live, saved, ids)
+        with pytest.raises(ValueError):
+            records._trial_matches(live, saved, ids.astype(np.int32))
+    if not indexed:
+        assert not records._same_values(live, saved.ravel())
+
+
 def owner(value):
     while isinstance(value, np.ndarray):
         value = value.base

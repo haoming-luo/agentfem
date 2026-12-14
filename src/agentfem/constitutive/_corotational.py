@@ -40,7 +40,7 @@ def _spectral(vectors, values):
     return (vectors * values[..., None, :]) @ _transpose(vectors)
 
 
-def _polar(gradient, *, include_roots=False):
+def _polar(gradient, *, include_roots=False, split=None):
     identity = np.all(gradient == np.eye(3), axis=(1, 2))
     if np.any(identity):
         rotation = np.broadcast_to(np.eye(3), gradient.shape).copy()
@@ -49,11 +49,12 @@ def _polar(gradient, *, include_roots=False):
         if include_roots:
             outputs.extend((rotation.copy(), rotation.copy()))
         if not np.all(identity):
-            selected = _polar(gradient[~identity], include_roots=include_roots)
+            selected = _polar(gradient[~identity], include_roots=include_roots, split=split)
             for output, values in zip(outputs, selected, strict=True):
                 output[~identity] = values
         return tuple(outputs)
-    left, stretches, right = np.linalg.svd(gradient)
+    left, stretches, right = (np.linalg.svd(gradient) if split is None
+                              else split(np.linalg.svd, gradient))
     rotation = left @ right
     if np.any(np.linalg.det(rotation) <= 0):
         raise ValueError("Deformation gradients must preserve orientation.")
@@ -98,6 +99,12 @@ def polar_strain_increment(
     It is second order under subdivision, not an exact finite logarithmic
     increment. Providers must include this choice in their numerical identity.
     """
+    return _polar_path(gradient_old, gradient_new, reference_frame=reference_frame,
+                       integration_rule=integration_rule)
+
+
+def _polar_path(gradient_old, gradient_new, *, reference_frame=None, integration_rule="exact",
+                split=None):
     if integration_rule not in ("exact", "midpoint"):
         raise ValueError("Unknown polar right-stretch integration rule.")
     method = (
@@ -131,16 +138,17 @@ def polar_strain_increment(
         strain = np.zeros_like(old)
         r0 = np.empty_like(old)
         r1 = np.empty_like(old)
-        stationary_rotation, _ = _polar(old[stationary])
+        stationary_rotation, _ = _polar(old[stationary], split=split)
         if frame is not None:
             stationary_rotation = stationary_rotation @ frame[stationary]
         r0[stationary] = r1[stationary] = stationary_rotation
         if not np.all(stationary):
-            moving = polar_strain_increment(
+            moving = _polar_path(
                 old[~stationary],
                 new[~stationary],
                 reference_frame=None if frame is None else frame[~stationary],
                 integration_rule=integration_rule,
+                split=split,
             )
             strain[~stationary] = moving.strain_increment
             r0[~stationary], r1[~stationary] = moving.frame_old, moving.frame_new
@@ -154,11 +162,13 @@ def polar_strain_increment(
             np.linalg.solve(_transpose((u0 + u1) / 2), _transpose(u1 - u0))
         )
     else:
-        r0, u0, root, inverse_root = _polar(old, include_roots=True)
-        r1, u1 = _polar(new)
+        r0, u0, root, inverse_root = _polar(old, include_roots=True, split=split)
+        r1, u1 = _polar(new, split=split)
         # Form B-I directly: log1p retains very small increments accurately.
         delta = inverse_root @ (u1 - u0) @ inverse_root
-        values, vectors = np.linalg.eigh(0.5 * (delta + _transpose(delta)))
+        symmetric = 0.5 * (delta + _transpose(delta))
+        values, vectors = (np.linalg.eigh(symmetric) if split is None
+                           else split(np.linalg.eigh, symmetric))
         if np.any(values <= -1):
             raise ValueError("Right-stretch path is numerically singular.")
         logarithm = _spectral(vectors, np.log1p(values))

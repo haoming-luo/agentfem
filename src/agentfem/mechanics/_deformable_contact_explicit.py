@@ -12,6 +12,7 @@ from .._deformable_q1_contact import DeformableQ1Penalty, DeformableContactRespo
 from .._contact_path_guard import _PathMotion
 from ..fields import unwrap
 from ..provenance import content_fingerprint
+from .._resident_field_records import _same_values
 
 
 class DeformableQ1ContactResidual:
@@ -117,6 +118,11 @@ class DeformableQ1ContactResidual:
         values = self.displacement.x.array.reshape(-1, 3)
         # One detached gather per trace. The worker never sees the live field.
         return np.take(values, self.secondary_dofs, axis=0), np.take(values, self.primary_dofs, axis=0)
+
+    def _matches(self, state):
+        live = self.displacement.x.array.reshape(-1, 3)
+        return (_same_values(live, state[0], self.secondary_dofs)
+                and _same_values(live, state[1], self.primary_dofs))
 
     def initialize_accepted_state(self, *, time=0.0):
         if not np.isfinite(time) or time != self.accepted_time:
@@ -352,10 +358,7 @@ class DeformableQ1ContactResidual:
         if (
             self.accepted is None
             or self.trial is not None
-            or any(
-                not np.array_equal(a, b)
-                for a, b in zip(self._values(), self.accepted[:2], strict=True)
-            )
+            or not self._matches(self.accepted)
         ):
             raise RuntimeError("Contact force requires its accepted configuration.")
         vector = self.base.assemble_accepted_vector()
@@ -405,10 +408,7 @@ class DeformableQ1ContactResidual:
         )
 
     def commit(self):
-        if self.trial is None or any(
-            not np.array_equal(a, b)
-            for a, b in zip(self._values(), self.trial[:2], strict=True)
-        ):
+        if self.trial is None or not self._matches(self.trial):
             raise RuntimeError("Contact trial is absent or its configuration changed.")
         self.base.commit()
         self.accepted, self.trial = self.trial, None
@@ -536,8 +536,7 @@ class DeformableQ1ContactResidual:
         """
         if (self.accepted is None or self.trial is not None
                 or self.time != self.accepted_time
-                or any(not np.array_equal(a, b) for a, b in
-                       zip(self._values(), self.accepted[:2], strict=True))):
+                or not self._matches(self.accepted)):
             raise RuntimeError("Deformable contact observation requires an accepted station")
         secondary, primary, response = self.accepted
         forces = (-response.secondary_residual, -response.primary_residual)

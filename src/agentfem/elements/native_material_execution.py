@@ -38,7 +38,7 @@ def native_explicit_hex_kernel(material, function, *, properties, density,
 
 def _bind_native_hex(material, function, *, properties, density, identity, fallback,
                      validate, workers, cell_workers, tile_size, fuse_viscosity, direct_stretch,
-                     history_functions=None):
+                     history_functions=None, close_repair=None):
     from .. import _body_pipeline
     from ..constitutive.material_array_batch import _immutable_payload
     if direct_stretch and not hasattr(_body_pipeline, '_run_stretch_checked'):
@@ -90,9 +90,13 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
 
     def close():
         nonlocal stretch_cache
-        if executor is not None:
-            executor.close()
-        stretch_cache = (None, None)
+        try:
+            if executor is not None:
+                executor.close()
+        finally:
+            stretch_cache = (None, None)
+            if close_repair is not None:
+                close_repair()
 
     def evaluate(selected, request, geometry, displacement, _damping=None):
         nonlocal stretch_cache
@@ -204,7 +208,7 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
     return ExplicitHexBodyKernel(evaluate, execution_identity,
         prepare_kinematics=kinematics, evaluate_viscosity=viscosity,
         gather_cell_vectors=gather_callback(workers=cell_workers, executor=executor),
-        release_resources=close if cache_stretch or executor is not None else None,
+        release_resources=close if cache_stretch or executor is not None or close_repair is not None else None,
         restart_identity=restart_identity, evaluate_damped=damped if fuse_viscosity else None,
         nodal_damping=fuse_viscosity and hasattr(_body_pipeline, 'run_nodal_damped_checked'),
         _work_executor=executor if hasattr(executor, "cell_work") else None)
