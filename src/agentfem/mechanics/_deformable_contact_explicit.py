@@ -276,10 +276,14 @@ class DeformableQ1ContactResidual:
     def _path_motion(self, values):
         if self.accepted is None or self.operator.geometry_policy != "reviewed_closed_solid":
             return None
-        return _PathMotion(
-            (values[0] - self.accepted[0])[self.operator.nodes],
-            values[1] - self.accepted[1],
-        )
+        nodes = self.operator.nodes
+        secondary = values[0] - self.accepted[0]
+        if len(nodes) != len(secondary):
+            secondary = secondary[nodes]
+        execution = self.operator.execution
+        return _PathMotion(secondary, values[1] - self.accepted[1],
+                           _kernel=getattr(getattr(execution, "distance_bounds", None),
+                                           "_relative_motion", None))
 
     def _evaluate_current(self, values, motion=None):
         # Only a closed solid supplies signed-distance separation evidence.

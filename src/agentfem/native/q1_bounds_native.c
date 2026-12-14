@@ -6,6 +6,39 @@
 #include <stdint.h>
 #include <float.h>
 
+/* The caller supplies the same mean translation as the array reference.
+ * Stream the relative path budget and its roundoff scale in one traversal. */
+static inline double relative_squared(const double *a, const double *t) {
+    double x=a[0]-t[0], y=a[1]-t[1], z=a[2]-t[2];
+    return (x*x+y*y)+z*z;
+}
+
+void q1_relative_motion(int64_t n, int64_t m, const double *s, const double *p,
+                        const double *shift, double *travel, double *scale) {
+    double extent=0., radius2=0.;
+    for (int64_t i=0;i<m;i++,p+=3) {
+        radius2=fmax(radius2,relative_squared(p,shift));
+        for (int j=0;j<3;j++) extent=fmax(extent,fabs(p[j]));
+    }
+    double radius=sqrt(radius2);
+    for (int64_t i=0;i<n;i++,s+=3) {
+        travel[i]=sqrt(relative_squared(s,shift))+radius;
+        scale[i]=fmax(extent,fmax(fabs(s[0]),fmax(fabs(s[1]),fabs(s[2]))));
+    }
+}
+
+/* Keep the stronger of the two proven lower bounds. Keeping only the
+ * current step's certificate would degrade future crossing checks. */
+void q1_outside_box(int64_t n, const double *q, const double *lo, const double *hi,
+                    double pad, const double *path, double *lower) {
+    for (int64_t i=0;i<n;i++,q+=3) {
+        double x=fmax(0.,fmax(lo[0]-q[0],q[0]-hi[0]));
+        double y=fmax(0.,fmax(lo[1]-q[1],q[1]-hi[1]));
+        double z=fmax(0.,fmax(lo[2]-q[2],q[2]-hi[2]));
+        lower[i]=fmax(fmax(0.,path[i]),sqrt((x*x+y*y)+z*z)-pad);
+    }
+}
+
 /* Parents precede children in TriangleSurfaceBVH. One reverse walk refits
  * every box from the new vertices. Never reuse a distance, sign or normal.
  * Strict comparison selects the second operand on ties (as in NumPy). */

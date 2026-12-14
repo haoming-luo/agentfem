@@ -9,6 +9,49 @@ from agentfem._q1_swept_separation import separated_q1_paths
 from test_closed_q1_surface import solid
 
 
+def test_native_path_envelopes_match_reference_at_roundoff_boundaries():
+    pytest.importorskip("agentfem._q1_native")
+    from agentfem._contact_path_guard import _PathMotion, _norm3
+
+    rng = np.random.default_rng(617)
+    with boundary_models.q1_contact_runtime(backend="native") as runtime:
+        bounds = runtime.execution.distance_bounds
+        if not hasattr(bounds, "_relative_motion"):
+            pytest.skip("Installed binary predates native path envelopes")
+        for size in (1024, 4039):
+            drift = np.array([47., -15., 99.])
+            primary = drift + rng.normal(size=(121, 3)) * 1.e-5
+            moves = drift + rng.normal(size=(size, 3)) * 1.e-4
+            ref = _PathMotion(moves, primary)
+            new = _PathMotion(moves, primary, _kernel=bounds._relative_motion)
+            for attr in ("travel", "scale"):
+                np.testing.assert_array_equal(getattr(new, attr), getattr(ref, attr))
+            gaps = np.nextafter(ref.travel, np.inf)
+            gaps[::4] = -0.001
+            gaps[1::4] += 0.1
+            path = ref.lower_bounds(gaps)
+            np.testing.assert_array_equal(new.lower_bounds(gaps), path)
+            position = rng.uniform(-2., 2., (size, 3))
+            lo, hi = np.full(3, -1.), np.ones(3)
+            position[:3] = [lo, hi, np.nextafter(hi, np.inf)]
+            pad = 512 * np.finfo(float).eps
+            distance = _norm3(np.maximum(np.maximum(lo-position, position-hi), 0.))
+            expected = np.maximum(np.maximum(0., distance-pad), path)
+            actual = bounds._outside_box(position, lo, hi, pad, path)
+            np.testing.assert_array_equal(actual, expected)
+            np.testing.assert_array_equal(new.unresolved(gaps, actual),
+                                          ref.unresolved(gaps, expected))
+            # No partial or strided pointer may reach a packed native kernel.
+            assert bounds._outside_box(position, lo, hi, pad, None) is None
+            assert bounds._outside_box(position, lo, hi, pad, path[1:]) is None
+            assert bounds._relative_motion(moves[:, ::-1], primary, drift) is None
+            with np.errstate(over="raise"):
+                assert bounds._relative_motion(moves, primary, drift) is None
+                assert bounds._outside_box(position, lo, hi, pad, path) is None
+            with pytest.raises(ValueError, match="finite"):
+                _PathMotion(moves * np.nan, primary, _kernel=bounds._relative_motion)
+
+
 @pytest.mark.parametrize('concave', [False, True])
 @pytest.mark.parametrize('shift', [0., 10000.])
 def test_native_projection_classification_bounds_and_refit(concave, shift):
@@ -210,6 +253,28 @@ def test_native_swept_does_not_certify_crossing():
     np.testing.assert_array_equal(actual, separated_q1_paths(x,x,cells,start,end))
     assert not actual[0]
     assert actual[1:].all()
+
+
+@pytest.mark.parametrize("offset", [0., 2.**20])
+def test_swept_oblique_plane_keeps_transit_touch_and_co_motion(offset):
+    """The swept boxes overlap even for points clear of the tilted face."""
+    pytest.importorskip("agentfem._q1_native")
+    cells = np.arange(4).reshape(1, 4)
+    old = np.array([[0.,0.,0.], [1.,0.,.5], [1.,1.,.75], [0.,1.,.25]]) + offset
+    shift = np.array([.25, -.25, .5])
+    new = old + shift
+    center = old.mean(axis=0)
+    eps = np.spacing(center[2])
+    start = center + np.array([[0., 0., z] for z in (.125, -.125, .125, 0., eps, eps)])
+    end = start + shift
+    end[2, 2] -= .25
+    end[5] = center + shift
+    reference = separated_q1_paths(old, new, cells, start, end)
+    with boundary_models.q1_contact_runtime(backend="native") as runtime:
+        result = runtime.execution.separated(old, new, cells, start, end, separated_q1_paths)
+    np.testing.assert_array_equal(result, reference)
+    assert result[:4].tolist() == [True, True, False, False]
+    assert not result[-1]
 
 
 @pytest.mark.parametrize("legacy", [False, True])

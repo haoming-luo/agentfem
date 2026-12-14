@@ -59,7 +59,7 @@ def _norm3(rows):
 class _PathMotion:
     """One linear increment, shared by screening and the final crossing check."""
 
-    def __init__(self, secondary, primary):
+    def __init__(self, secondary, primary, *, _kernel=None):
         secondary, primary = np.asarray(secondary), np.asarray(primary)
         if any(np.iscomplexobj(x) or not np.isfinite(x).all() for x in (secondary, primary)):
             raise ValueError("Contact path guard requires finite real geometry.")
@@ -67,6 +67,11 @@ class _PathMotion:
                 or primary.shape[1] != 3 or not len(primary)):
             raise ValueError("Contact path guard geometry layout differs.")
         translation = primary.mean(axis=0)
+        if _kernel is not None:
+            result = _kernel(secondary, primary, translation)
+            if result is not None:
+                self.travel, self.scale = result
+                return
         self.travel = _norm3(secondary - translation) + _norm3(primary - translation).max()
         x, y, z = secondary.T
         secondary_scale = np.maximum(np.maximum(np.abs(x), np.abs(y)), np.abs(z))

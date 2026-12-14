@@ -3,8 +3,47 @@
  * Generic Q1 arithmetic; uncertain predicates retain the reference fallback.
  */
 #include <math.h>
+#include <float.h>
 #include <stdint.h>
 #include <stdlib.h>
+
+/* A moving Q1 patch relative to a linearly moving point lies inside
+ * the convex hull of its eight endpoint controls. Any direction suffices:
+ * the rounded diagonal cross product is just a candidate, not a normal
+ * whose accuracy is assumed. Test the eight signs before interval work.
+ * A component contributes a subtraction and multiplication plus at most
+ * two additions. The bound covers those four roundings, the magnitude
+ * sum and underflow. Fall through on near-cancellation or overflow. */
+static int plane_separates(const double *a, const double *b,
+                           const double *p, const double *q) {
+    double v[3], w[3], n[3];
+    for (int j=0;j<3;j++) {
+        v[j]=a[j+6]-a[j];
+        w[j]=a[j+9]-a[j+3];
+    }
+    double scale=0.;
+    for (int j=0;j<3;j++) {
+        int r=(j+1)%3, s=(j+2)%3;
+        n[j]=v[r]*w[s]-v[s]*w[r];
+        scale=fmax(scale,fabs(n[j]));
+    }
+    if (!(scale>0.) || !isfinite(scale)) return 0;
+    for (int j=0;j<3;j++) n[j]/=scale;
+    int positive=1, negative=1;
+    for (int t=0;t<2;t++) {
+        const double *u=t?b:a, *point=t?q:p;
+        for (int k=0;k<4;k++,u+=3) {
+            double x=(u[0]-point[0])*n[0], y=(u[1]-point[1])*n[1],
+                   z=(u[2]-point[2])*n[2];
+            double dot=(x+y)+z;
+            double pad=32.*DBL_EPSILON*(fabs(x)+fabs(y)+fabs(z))+32.*DBL_MIN;
+            positive &= dot>pad;
+            negative &= dot< -pad;
+            if (!(positive|negative)) return 0;
+        }
+    }
+    return 1;
+}
 
 /* Sufficient separation proof only. Every dot-product operation is enclosed
  * with outward rounding; unresolved control hulls go to rational subdivision. */
@@ -155,7 +194,7 @@ static int64_t swept_impl(const int64_t*cells,int64_t nq,int64_t nn,int64_t capa
      }
      p=old;q=current;
     }else {p=x0+12*f;q=x1+12*f;}
-    if(filtered(p,q,a,b))continue;
+    if(plane_separates(p,q,a,b) || filtered(p,q,a,b))continue;
 #ifdef Q1_INTERVAL_SUBDIVISION
     if(refined_filter(p,q,a,b))continue;
 #endif

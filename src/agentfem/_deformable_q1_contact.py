@@ -285,7 +285,8 @@ class DeformableQ1Penalty:
                 )
             current.append(trace.vertices + raw)
         xs, xp = current
-        query = xs[self.nodes]
+        # flatnonzero of the full trace is already in vertex order.
+        query = xs if len(self.nodes) == len(xs) else xs[self.nodes]
         selected = np.arange(len(query))
         zero_indices = []
         zero_tolerance = 0.0
@@ -301,7 +302,6 @@ class DeformableQ1Penalty:
             # solid. Far candidates remain in the domain, with a distance bound
             # rather than a fabricated closest point or a silently missing pair.
             from ._contact_path_guard import _norm3
-            distance = _norm3(np.maximum(np.maximum(search.lower - query, query - search.upper), 0))
             pad = (
                 256
                 * np.finfo(float).eps
@@ -309,9 +309,13 @@ class DeformableQ1Penalty:
                     float(np.max(np.abs(xp))), float(np.max(np.abs(query), initial=0))
                 )
             )
-            lower = np.maximum(0.0, distance - pad)
-            if path_lower_bounds is not None:
-                lower[certified] = np.maximum(lower[certified], bound[certified])
+            box = getattr(getattr(self.execution, "distance_bounds", None), "_outside_box", None)
+            lower = None if box is None else box(query, search.lower, search.upper, pad, path_lower_bounds)
+            if lower is None:
+                distance = _norm3(np.maximum(np.maximum(search.lower - query, query - search.upper), 0))
+                lower = np.maximum(0.0, distance - pad)
+                if path_lower_bounds is not None:
+                    lower[certified] = np.maximum(lower[certified], bound[certified])
             selected = np.flatnonzero((lower <= self.search_radius) & ~certified)
             uncertain = _uncertain_queries(
                 selected, query, xp, self._range_witness, self.search_radius, pad
