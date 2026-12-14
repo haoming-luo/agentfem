@@ -60,6 +60,7 @@ class _PathMotion:
     """One linear increment, shared by screening and the final crossing check."""
 
     def __init__(self, secondary, primary, *, _kernel=None):
+        self.regionally_clear = None
         secondary, primary = np.asarray(secondary), np.asarray(primary)
         if any(np.iscomplexobj(x) or not np.isfinite(x).all() for x in (secondary, primary)):
             raise ValueError("Contact path guard requires finite real geometry.")
@@ -96,7 +97,10 @@ class _PathMotion:
     def unresolved(self, gaps_old, gaps_new):
         old, new = self._gaps(gaps_old), self._gaps(gaps_new)
         pad = 128 * np.finfo(float).eps * np.maximum(self.travel, old + new)
-        return (old > 0) & (new > 0) & (self.travel + pad >= old + new)
+        pending = (old > 0) & (new > 0) & (self.travel + pad >= old + new)
+        if self.regionally_clear is not None:
+            pending[self.regionally_clear] = False
+        return pending
 
 
 class AnchoredSeparationBounds:

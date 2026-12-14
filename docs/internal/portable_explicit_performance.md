@@ -714,6 +714,26 @@ output costs visible separately when quoting a whole-run budget.
    in addition to physical tolerances. Test native and legacy callback paths.
    Do not promote a faster local kernel on the strength of replay alone.
 
+### Regional separation for moving Q1 solids
+
+For a valid closed solid with linear nodal paths, first use the cheap
+whole-surface motion bound. A large displacement far from a query can
+exhaust that bound. Only for a previously certified exterior query, refit
+the swept tree and prove separation from **every** subtree. Disjoint
+boxes supply a distance bound. At overlapping leaves, subtract the
+largest relative corner travel from the old clearance (Q1 weights are
+convex), or bound the eight relative endpoint controls by a separating
+plane. Use the minimum guarded clearance across the tree. No positive
+proof means ordinary projection and the existing crossing check.
+
+Reuse connectivity, never old positions, forces or normals. Discard trial
+proofs on retry. Reduce penalty energy in active-node order, independent
+of the number of screened zero contributions. Test first touch, a warped
+patch crossing, a translated solid and retry in
+`tests/test_builtin_q1_execution.py`. This is spatial screening, not
+subcycling. Measure the full increment separately from contact time;
+body and contact can overlap.
+
 ### Algorithm sources
 
 - https://docs.lammps.org/stable/neigh_modify.html

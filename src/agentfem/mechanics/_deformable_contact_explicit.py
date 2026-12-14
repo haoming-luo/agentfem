@@ -285,6 +285,29 @@ class DeformableQ1ContactResidual:
                            _kernel=getattr(getattr(execution, "distance_bounds", None),
                                            "_relative_motion", None))
 
+    def _regional_clearance(self, values, motion, lower):
+        """Check exhausted exterior bounds against nearby moving Q1 patches."""
+        sweep = getattr(self.operator.execution, "separated_paths", None)
+        kernel = getattr(sweep, "_exterior_clearance", None)
+        # A tree refit is not worthwhile for a handful of queries. Both
+        # thresholds affect cost only: smaller batches keep the full search.
+        if kernel is None or len(lower) < 512:
+            return
+        old = self.accepted[2].gap_lower_bounds
+        rows = np.flatnonzero((old > 0) & (lower <= 0))
+        if len(rows) < 128:
+            return
+        nodes = self.operator.nodes[rows]
+        primary = self.operator.primary
+        points = self.operator.secondary.vertices[nodes]
+        bound = kernel(primary.vertices + self.accepted[1], primary.vertices + values[1],
+                       primary.quadrilaterals, points + self.accepted[0][nodes],
+                       points + values[0][nodes], old[rows])
+        if bound is not None:
+            proved = bound > 0
+            motion.regionally_clear = rows[proved]
+            lower[motion.regionally_clear] = bound[proved]
+
     def _evaluate_current(self, values, motion=None):
         # Only a closed solid supplies signed-distance separation evidence.
         # Keep bounds distinct from fabricated closest points or normals.
@@ -309,6 +332,8 @@ class DeformableQ1ContactResidual:
                     # Reset only at acceptance, never by committing a speculative
                     # geometry query. An exhausted certificate is not an error.
                     self._reset_separation_anchor = not np.any(anchored > 0)
+            if execution is not None:
+                self._regional_clearance(values, motion, lower)
             if np.all(lower > 0):
                 return DeformableContactResponse(
                     np.zeros_like(values[0]),

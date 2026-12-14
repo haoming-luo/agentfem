@@ -38,11 +38,11 @@ def make_swept():
         indexed.restype = ctypes.c_int64
     cache = {}
 
-    def separated(old, new, cells, start, end, reference):
+    def prepare(old, new, cells, start, end):
         raw = [np.asarray(a) for a in (old, new, start, end)]
         indices = np.asarray(cells)
         if any((np.iscomplexobj(a) or not np.isfinite(a).all() for a in raw)) or raw[0].ndim != 2 or raw[0].shape[1:] != (3,) or (raw[1].shape != raw[0].shape) or (raw[2].ndim != 2) or (raw[2].shape[1:] != (3,)) or (raw[3].shape != raw[2].shape) or (indices.ndim != 2) or (indices.shape[1:] != (4,)) or (indices.dtype.kind not in 'iu') or (not len(indices)) or np.any(indices < 0) or np.any(indices >= len(raw[0])):
-            return reference(old, new, cells, start, end)
+            return None
         # Freeze connectivity once for both the tree key and native read.
         packed = np.ascontiguousarray(indices, dtype=np.int64).tobytes()
         ids = np.frombuffer(packed, dtype=np.int64).reshape(indices.shape)
@@ -50,7 +50,13 @@ def make_swept():
         if key not in cache:
             cache.clear()
             cache[key] = hierarchy(np.asarray(raw[0][ids], dtype=float))
-        left, right, facet = cache[key]
+        return raw, ids, cache[key]
+
+    def separated(old, new, cells, start, end, reference):
+        prepared = prepare(old, new, cells, start, end)
+        if prepared is None:
+            return reference(old, new, cells, start, end)
+        raw, ids, (left, right, facet) = prepared
         if indexed is None:  # Older compiled library with the packed ABI.
             kernel, prefix = function, ()
             x0, x1 = (np.ascontiguousarray(v[ids], dtype=float) for v in raw[:2])
@@ -73,4 +79,31 @@ def make_swept():
                 raise ValueError('Invalid native swept query identity')
             result[pending] = reference(old, new, cells, a[pending], b[pending])
         return result
+
+    region = getattr(library, "swept_exterior_clearance", None)
+    if region is not None:
+        region.argtypes = ([ctypes.c_int64, integer] + [ctypes.c_int64]*2 + [integer]*3
+                           + [real]*6 + [integer, real, real])
+        region.restype = ctypes.c_int64
+
+        def exterior(old, new, cells, start, end, gaps):
+            prepared = prepare(old, new, cells, start, end)
+            if prepared is None:
+                return None
+            raw, ids, (left, right, facet) = prepared
+            gaps = np.asarray(gaps)
+            if (gaps.shape != (len(start),) or gaps.dtype != np.float64
+                    or not np.isfinite(gaps).all() or np.any(gaps <= 0)):
+                return None
+            if any(a.dtype != np.float64 for a in raw):
+                return None
+            arrays = [np.require(v, dtype=float, requirements=['C', 'A']) for v in raw]
+            nn = len(facet)
+            lower = np.empty(len(start))
+            code = region(len(old), ids, len(start), nn, left, right, facet, *arrays,
+                          np.empty((nn, 3)), np.empty((nn, 3)), np.empty(nn, dtype=np.int64),
+                          np.require(gaps, requirements=['C', 'A']), lower)
+            return lower if code == 0 and np.isfinite(lower).all() else None
+
+        separated._exterior_clearance = exterior
     return separated

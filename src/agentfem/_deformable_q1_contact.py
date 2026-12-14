@@ -432,10 +432,16 @@ class DeformableQ1Penalty:
             v = np.clip(w[:, 2] + w[:, 3], 0., 1.)
             weights = np.column_stack(((1-u)*(1-v), u*(1-v), u*v, (1-u)*v))
             self._range_witness = selected, nodes, weights
+            # Varying the number of certified exterior points must not change
+            # the reduction order for the same physical contact patch.
+            active = gaps < 0
+            energy = self.weights[selected[active]] @ response.potential_densities[active]
+        else:
+            energy = self.weights[selected] @ response.potential_densities
         return DeformableContactResponse(
             secondary_force,
             primary_force,
-            float(self.weights[selected] @ response.potential_densities),
+            float(energy),
             projection,
             nodes,
             found["weights"],

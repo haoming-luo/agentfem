@@ -277,6 +277,93 @@ def test_swept_oblique_plane_keeps_transit_touch_and_co_motion(offset):
     assert not result[-1]
 
 
+@pytest.mark.parametrize("offset", [0., 2.**20])
+def test_regional_sweep_bounds_moving_cube_and_never_certifies_transit(offset):
+    pytest.importorskip("agentfem._q1_native")
+    from agentfem.boundary_models._native_swept import make_swept
+    kernel = make_swept()._exterior_clearance
+    x, cells = solid()
+    # The upper face moves. The lower face stays fixed: its near neighbours
+    # should not all be reprojected just because the opposite side moves.
+    x += offset
+    y = x.copy()
+    y[4:, 2] += .5
+    a = np.array([[.25,.5,-.125]]*5) + offset
+    b = a.copy()
+    b[:, 2] += [0., .0625, .125, .25, 2.]
+    gaps = np.full(len(a), .125)
+    bound = kernel(x, y, cells, a, b, gaps)
+    assert np.all(bound[:2] > 0)
+    assert np.all(bound[:2] <= [.125, .0625])
+    np.testing.assert_array_equal(bound[2:], 0.)
+    assert kernel(x, y, cells, a, b, -gaps) is None
+    assert kernel(x, y, cells, a, b, gaps[:-1]) is None
+    assert kernel(x, y, cells, a, b, gaps * np.nan) is None
+    assert kernel(x, y, cells + len(x), a, b, gaps) is None
+    np.testing.assert_array_equal(
+        kernel(x * 1.e-170, y * 1.e-170, cells, a * 1.e-170, b * 1.e-170, gaps * 1.e-170),
+        0.)
+    # Refit with different positions and the same connectivity.
+    np.testing.assert_array_equal(kernel(x, x-[0.,0.,.25], cells, a, a, gaps), 0.)
+
+
+def test_regional_sweep_keeps_first_contact_retry_and_crossing_detection():
+    pytest.importorskip("agentfem._q1_native")
+    from agentfem._contact_path_guard import ContactPathResolutionError
+    from agentfem._deformable_q1_contact import DeformableQ1Penalty
+    from agentfem._interface_quadrilateral import BilinearReferenceTrace
+    from agentfem.mechanics._deformable_contact_explicit import DeformableQ1ContactResidual
+
+    x, cells = solid()
+    primary = BilinearReferenceTrace(x, cells, tolerance=1.e-10)
+    grid = np.linspace(.1, .9, 24)
+    points = np.array([[u, v, -.01] for v in grid for u in grid])
+    rows = np.arange(len(points)).reshape(24, 24)[:-1, :-1].ravel()
+    faces = rows[:, None] + [0, 1, 25, 24]
+    secondary = BilinearReferenceTrace(points, faces, tolerance=1.e-10)
+    mask = np.arange(len(points)) % 17 != 0
+    with boundary_models.q1_contact_runtime(backend="native") as runtime:
+        op = DeformableQ1Penalty(
+            secondary, primary, candidate_nodes=mask, penalty=100., search_radius=.2,
+            geometry_policy="reviewed_closed_solid", execution=runtime.execution)
+        r = object.__new__(DeformableQ1ContactResidual)
+        r.operator = op
+        r._separation_anchor = None
+        s, p = np.zeros_like(points), np.zeros_like(x)
+        r.accepted = (s.copy(), p.copy(), op.evaluate(s, p))
+        p[4:, 2] = .25
+        assert r._evaluate_contact((s, p)).projection is None
+        s[::3, 2] = .025
+        fast = r._evaluate_contact((s, p))
+        exact = op.evaluate(s, p)
+        np.testing.assert_array_equal(fast.projection_indices, np.flatnonzero(s[mask, 2]))
+        np.testing.assert_array_equal(fast.secondary_residual, exact.secondary_residual)
+        np.testing.assert_array_equal(fast.primary_residual, exact.primary_residual)
+        assert fast.potential_energy == exact.potential_energy > 0.
+        s[:, 2] = 1.35
+        with pytest.raises(ContactPathResolutionError):
+            r._evaluate_contact((s, p))
+        s.fill(0.)
+        assert r._evaluate_contact((s, p)).projection is None
+
+
+def test_regional_sweep_cannot_exclude_an_intersection_with_a_warped_patch():
+    pytest.importorskip("agentfem._q1_native")
+    from agentfem.boundary_models._native_swept import make_swept
+    kernel = make_swept()._exterior_clearance
+    rng = np.random.default_rng(174)
+    a = np.array([[0.,0.,0.], [1.,0.,.1], [1.,1.,-.1], [0.,1.,.1]])
+    b = a + rng.uniform(-.15, .15, a.shape)
+    u, v, t = rng.uniform(.01, .99, (3, 256))
+    w = np.column_stack(((1-u)*(1-v), u*(1-v), u*v, (1-u)*v))
+    hit = w @ a + t[:, None] * (w @ (b-a))
+    start = hit.copy()
+    start[:, 2] -= 1.
+    end = start + (hit-start) / t[:, None]
+    bound = kernel(a, b, np.arange(4)[None], start, end, np.full(len(t), .5))
+    np.testing.assert_array_equal(bound, 0.)
+
+
 @pytest.mark.parametrize("legacy", [False, True])
 def test_swept_reuses_topology_not_positions(monkeypatch, legacy):
     from types import SimpleNamespace
