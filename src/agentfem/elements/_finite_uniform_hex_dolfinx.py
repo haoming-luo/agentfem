@@ -284,7 +284,7 @@ class FiniteUniformHexResidual:
         )
         from ._finite_uniform_hex_material import FiniteHexMaterialTrial
         from ..state import _field_savepoints
-        from .._resident_field_records import _freeze
+        from .._resident_field_records import _freeze, _same_values
         from contextlib import nullcontext
 
         ledger = getattr(self, 'performance', None)
@@ -364,7 +364,7 @@ class FiniteUniformHexResidual:
                             time=time, time_increment=time_increment)
                 self.response._assign_prepared(prepared)
                 response = prepared.response
-                if not np.array_equal(self.displacement.x.array, nodal):
+                if not _same_values(self.displacement.x.array, nodal):
                     raise RuntimeError("Material callback changed the admitted Hex8 configuration.")
                 cell_force = element.internal_force
                 if bulk_viscosity is not None and not fused:
@@ -390,7 +390,7 @@ class FiniteUniformHexResidual:
                     )
                 gradient.setflags(write=False)
                 yield vector, FiniteHexMaterialTrial(gradient, element, response, viscosity, _freeze(nodal))
-                if not np.array_equal(self.displacement.x.array, nodal):
+                if not _same_values(self.displacement.x.array, nodal):
                     raise RuntimeError("Hex8 configuration changed before trial scope acceptance.")
         except BaseException:
             if vector is not None:

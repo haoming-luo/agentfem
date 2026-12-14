@@ -13,7 +13,7 @@ from typing import Callable, Mapping
 import numpy as np
 
 from ..constitutive._explicit_material import ExplicitMaterialBatchOutput
-from ..constitutive.material_array_batch import _AdmittedGradient, _AdmittedHistory, _array
+from ..constitutive.material_array_batch import _AdmittedGradient, _AdmittedHistory, _array, _constant_column
 
 
 @dataclass(frozen=True)
@@ -222,13 +222,7 @@ def _viscosity_coefficients(options, n, columns):
         if np.any(values < 0 if name in ('linear', 'quadratic') else values <= 0):
             raise ValueError("Invalid bulk viscosity coefficient sign")
         if raw.ndim == 0:
-            # One immutable column per name, local to this kernel. Never
-            # reuse ndarray metadata or cache varying cellwise coefficients.
-            bits = values.tobytes()
-            data = columns.get(name)
-            if data is None or len(data) != n * 8 or data[:8] != bits:
-                data = columns[name] = bits * n
-            values = np.frombuffer(data, dtype=float)
+            values = _constant_column(columns, name, values[()], n)
         coefficients[name] = values
     return MappingProxyType(coefficients)
 

@@ -19,7 +19,7 @@ from ._explicit_material import (
     ExplicitMaterialIncrementLimit,
 )
 from .explicit_user_material import explicit_user_material
-from .material_array_batch import MaterialPointArrayBatchInput
+from .material_array_batch import MaterialPointArrayBatchInput, _constant_column
 from ._vumat_build import _WRAPPER, _check_signature
 from .compiled_corotational import CompiledCorotationalIncrement
 from .corotational import push_corotational_stress
@@ -337,7 +337,9 @@ class StrainHistoryRuntime:
             if np.any(bad):
                 point = int(pending[np.flatnonzero(bad)[0]])
                 raise ExplicitMaterialCutbackRequest(f"AFM-HISTORY-INCREMENT: stretch limit exceeded at batch point {point}")
-        return ExplicitMaterialIncrementLimit(np.full(request.point_count, self._spec["increment_ceiling"]), self._policy_id)
+        limits = _constant_column(self.kernel._scalar_columns, "increment_ceiling",
+                                  self._spec["increment_ceiling"], request.point_count)
+        return ExplicitMaterialIncrementLimit(limits, self._policy_id)
 
     def update(self, request):
         if not isinstance(request, MaterialPointArrayBatchInput) or request.state_schema != self.state_schema:

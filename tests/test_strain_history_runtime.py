@@ -106,6 +106,39 @@ def test_fused_generic_history_matches_reference(tmp_path, ns, workers, tile_siz
         assert rt.summary()["spec"]["state_count"] == ns
 
 
+def test_constant_columns_are_local_and_do_not_share_view_metadata(tmp_path):
+    with runtime(manifest(tmp_path), workers=2) as rt:
+        def columns(n):
+            r = request(rt, n)
+            g = elements.ExplicitHexGeometry(np.zeros((n, 8, 3)), np.zeros((n, 8, 4)),
+                                            np.ones(n), np.zeros(n))
+            limit = rt.increment_limit(r)
+            body = rt.kernel.evaluate(rt.material, r, g, np.zeros((n, 8, 3)))
+            return limit.maximum_time_increment, body.material_response.requested_time_scale
+
+        old = columns(12)
+        for array in old:
+            assert not array.flags.writeable
+            array.shape = (3, 4)
+        current = columns(12)
+        other = columns(7)
+        for i, value in enumerate((.1, 1.)):
+            assert np.shares_memory(current[i], old[i])
+            assert current[i].shape == (12,) and other[i].shape == (7,)
+            assert not np.shares_memory(other[i], old[i])
+            np.testing.assert_array_equal(other[i], value)
+            np.testing.assert_array_equal(current[i], value)
+        # Reuse of the ceiling must never skip a per-point stretch failure.
+        bad = request(rt, 7)
+        gradient = bad.deformation_gradient_new.copy()
+        gradient[-1, 0, 0] = 1.5
+        with pytest.raises(c.ExplicitMaterialCutbackRequest, match="point 6"):
+            rt.increment_limit(replace(bad, deformation_gradient_new=gradient))
+    assert not rt.kernel._scalar_columns
+    np.testing.assert_array_equal(old[0], .1)
+    np.testing.assert_array_equal(old[1], 1.)
+
+
 def test_paired_history_retains_scalar_lanes_and_original_restart(tmp_path, monkeypatch):
     native = pytest.importorskip("agentfem._body_pipeline")
     if not hasattr(native, "_run_paired_history_checked"):

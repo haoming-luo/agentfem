@@ -144,7 +144,7 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
         n = request.point_count
         if checked:
             from ._checked_body_transport import checked_body_transport
-            output = checked_body_transport(raw[:6], request.state_schema, n)
+            output = checked_body_transport(raw[:6], request.state_schema, n, columns)
             if validate is not None:
                 validate(output.material_response)
             if cache_stretch:
@@ -205,10 +205,12 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
                         if key not in {'workers', 'cell_workers', 'material_scheduling', 'tile_size',
                                        'viscosity_scheduling', 'history_scheduling'}}
     restart_identity['scheduling_contract'] = 'independent_points.v1'
-    return ExplicitHexBodyKernel(evaluate, execution_identity,
+    kernel = ExplicitHexBodyKernel(evaluate, execution_identity,
         prepare_kinematics=kinematics, evaluate_viscosity=viscosity,
         gather_cell_vectors=gather_callback(workers=cell_workers, executor=executor),
         release_resources=close if cache_stretch or executor is not None or close_repair is not None else None,
         restart_identity=restart_identity, evaluate_damped=damped if fuse_viscosity else None,
         nodal_damping=fuse_viscosity and hasattr(_body_pipeline, 'run_nodal_damped_checked'),
         _work_executor=executor if hasattr(executor, "cell_work") else None)
+    columns = kernel._scalar_columns
+    return kernel

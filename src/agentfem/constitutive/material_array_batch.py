@@ -141,6 +141,15 @@ def _array(value, shape, label):
     return result
 
 
+def _constant_column(columns, name, scalar, count):
+    """One immutable payload per scalar on this kernel; never share array metadata."""
+    bits = np.float64(scalar).tobytes()
+    data = columns.get(name)
+    if type(data) is not bytes or len(data) != count * len(bits) or data[:len(bits)] != bits:
+        data = columns[name] = bits * count
+    return np.frombuffer(data, dtype=float)
+
+
 @dataclass(frozen=True)
 class MaterialPointArrayBatchInput:
     """Read-only finite-strain arrays sharing one schema, time and parameter set."""
