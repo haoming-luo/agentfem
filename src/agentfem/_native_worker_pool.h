@@ -100,13 +100,14 @@ static void native_pool_dealloc(NativePool *pool) {
     native_pool_shutdown(pool);Py_TYPE(pool)->tp_free((PyObject *)pool);
 }
 #define AFM_WORK_POOL
-#include "_hex_work.h"
 #include "_finite_snapshot.h"
+#include "_hex_work.h"
 #undef AFM_WORK_POOL
 #include "_history_screen.h"
 #include "_hex_node_gather.h"
 static PyMethodDef native_pool_methods[]={
     {"_secant_fields",(PyCFunction)secant_fields,METH_VARARGS,"Compute immutable increments and secants"},
+    {"_kinetic_products",(PyCFunction)kinetic_products,METH_VARARGS,"Form mass times squared velocity"},
     {"_node_gather",(PyCFunction)node_gather,METH_VARARGS,"Sum forces in fixed nodal incidence order"},
     {"_snapshot_fields",(PyCFunction)snapshot_fields,METH_O,"Copy and validate disjoint rollback fields"},
     {"_screen_history",(PyCFunction)screen_history,METH_VARARGS,"Check independent history points in order"},

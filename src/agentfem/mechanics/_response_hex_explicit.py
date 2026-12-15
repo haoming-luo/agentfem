@@ -36,7 +36,7 @@ class ResponseHexWorkMonitor:
 
     def evaluate(self, *, displacement, velocity):
         from ..fields import unwrap
-        from ..diagnostics import kinetic_energy, _kinetic_energies
+        from ..diagnostics import _kinetic_energies
 
         r = self.residual
         if r._trial is not None or r.time != r.accepted_time:
@@ -45,11 +45,14 @@ class ResponseHexWorkMonitor:
             raise ValueError("Work monitor displacement identity differs.")
         if not _same_values(r.internal.displacement.x.array, r.accepted_displacement):
             raise RuntimeError("Work monitor requires the accepted configuration.")
+        kernel = getattr(r.internal, "execution_kernel", None)
+        executor = getattr(kernel, "_work_executor", None)
         if self.numerical_inertia is None:
-            kinetic = kinetic_energy(r.internal.mass_diagonal, velocity)
+            kinetic, = _kinetic_energies(velocity, r.internal.mass_diagonal, _executor=executor)
         else:
             physical_kinetic, kinetic = _kinetic_energies(
-                velocity, r.internal.mass_diagonal, self.numerical_inertia.mass_diagonal
+                velocity, r.internal.mass_diagonal, self.numerical_inertia.mass_diagonal,
+                _executor=executor,
             )
         return {
             "kinetic_energy": kinetic,
@@ -329,8 +332,13 @@ class ResponseHexExplicitResidual:
                 except BaseException:
                     self.cohesive.rollback()
                     raise
-            if not np.isfinite(vector.array).all():
-                raise ValueError("Nonfinite response-only force.")
+            from ..constitutive.material_array_batch import _array as _finite_payload
+
+            force = vector.array
+            try:
+                force = _finite_payload(force, force.shape, "response-only force")
+            except ValueError:
+                raise ValueError("Nonfinite response-only force.") from None
             work = self.internal_work + float(
                 self.internal.cells.volume
                 @ trial.material_response.internal_work_density_increment
@@ -346,7 +354,7 @@ class ResponseHexExplicitResidual:
                 hg,
                 self.time,
                 _freeze(trial.nodal_displacement),
-                _freeze(vector.array),
+                force,
                 interface_energy,
                 viscosity_work,
                 damping_bound,

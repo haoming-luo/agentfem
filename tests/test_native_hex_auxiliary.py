@@ -46,6 +46,42 @@ def test_node_gather_preserves_order_and_rejects_bad_force_or_incidence(workers)
         pool.close()
 
 
+def test_kinetic_products_keep_owned_sums_and_fallback():
+    body = pytest.importorskip("agentfem._body_pipeline")
+    from agentfem import diagnostics
+    from mpi4py import MPI
+
+    rng = np.random.default_rng(75)
+    n = 8193
+    v = rng.normal(size=n + 3)
+    v[n:] = np.nan  # ghost entries are never part of the reduction
+    velocity = SimpleNamespace(x=SimpleNamespace(array=v), function_space=SimpleNamespace(
+        mesh=SimpleNamespace(comm=MPI.COMM_SELF),
+        dofmap=SimpleNamespace(index_map=SimpleNamespace(size_local=n), index_map_bs=1)))
+    mass = rng.uniform(.5, 2., size=(2, n))
+    pool = body.create_pool(3)
+    try:
+        if not hasattr(pool, "_kinetic_products"):
+            pytest.skip("Installed binary predates kinetic products")
+        for count in (1, 2):
+            expected = tuple(.5 * float(np.sum(m * v[:n]**2)) for m in mass[:count])
+            result = pool._kinetic_products(v[:n], *mass[:count])
+            for item, m in zip(result, mass[:count], strict=True):
+                assert item == (m * v[:n]**2).tobytes()
+            assert diagnostics._kinetic_energies(velocity, *mass[:count], _executor=pool) == expected
+        with pytest.raises(ValueError, match="matching"):
+            pool._kinetic_products(v, mass[0])
+        assert pool._kinetic_products(v, v) is None
+        with np.errstate(over="raise"), pytest.raises(FloatingPointError):
+            v[1] = 1e260
+            diagnostics._kinetic_energies(velocity, *mass, _executor=pool)
+        v[1] = 1.
+    finally:
+        pool.close()
+    assert diagnostics._kinetic_energies(velocity, *mass, _executor=pool) == (
+        diagnostics._kinetic_energies(velocity, *mass))
+
+
 def inputs(n):
     rng = np.random.default_rng(703)
     geometry = SimpleNamespace(coordinates=rng.normal(size=(n,8,3)),

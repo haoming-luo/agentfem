@@ -50,6 +50,36 @@ def _bind_path_kernels(library, bounds, real):
     bounds._outside_box = outside_box
 
 
+def _bind_orientation(library, bounds, real, integer):
+    flux = getattr(library, "q1_flux_rows", None)
+    normal = getattr(library, "q1_normal_rows", None)
+    if flux is None or normal is None:
+        return
+    flux.argtypes = [ctypes.c_int64, real, real, real]
+    normal.argtypes = [ctypes.c_int64]*3 + [real, integer, real, integer, real, real, real]
+    flux.restype = normal.restype = ctypes.c_int
+
+    def flux_rows(vertices):
+        n = len(vertices)
+        if n < 512 or not _packed(vertices, (n, 4, 3)) or not _path_arithmetic():
+            return None
+        dot, scale = np.empty(n), np.empty(n)
+        return (dot, scale) if flux(n, vertices, dot, scale) else None
+
+    def normal_rows(vertices, facets, weights, rows):
+        n, nq = len(rows), len(facets)
+        if (n < 512 or not _packed(vertices, (len(vertices), 4, 3))
+                or not _packed(weights, (nq, 4)) or not _path_arithmetic()
+                or not all(a.ndim == 1 and a.dtype == np.int64 and
+                           a.flags.c_contiguous and a.flags.aligned for a in (facets, rows))):
+            return None
+        result = np.empty((n, 3)), np.empty(n), np.empty(n)
+        return result if normal(len(vertices), nq, n, vertices, facets, weights, rows, *result) else None
+
+    bounds._flux_rows = flux_rows
+    bounds._normal_rows = normal_rows
+
+
 def make_bounds():
     library = load_library()
     function = library.distance_bounds
@@ -73,6 +103,7 @@ def make_bounds():
             return reference(points, refinement_distance=refinement_distance)
         return output
     _bind_path_kernels(library, bounds, real)
+    _bind_orientation(library, bounds, real, integer)
     # Keep the optional preparation routine on the installed bounds provider.
     # A custom provider or an older binary still uses the NumPy enclosures.
     prepare = getattr(library, "q1_enclosures", None)

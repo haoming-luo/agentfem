@@ -93,6 +93,7 @@ done:
 typedef struct {
     Py_buffer *views;
     unsigned char **dest;
+    int *different;
     int count, start, stride, valid;
 } SnapshotJob;
 
@@ -101,6 +102,15 @@ static void *copy_snapshot_fields(void *raw) {
     job->valid=1;
     for(int i=job->start;i<job->count;i+=job->stride) {
         Py_buffer *b=job->views+i;
+        /* In a dynamics snapshot the last three fields are usually exact
+         * mirrors of u,v,a. Compare the bits (including signed zero). Their
+         * partners are still scanned; equality never admits a nonfinite row. */
+        if(job->count==7 && i>=4) {
+            if(b->len!=job->views[i-4].len ||
+               (b->len && memcmp(b->buf,job->views[i-4].buf,b->len)))
+                job->different[i-4]=1;
+            continue;
+        }
         job->valid &= finite_copy(b->buf,job->dest[i],b->len/sizeof(double));
     }
     return NULL;
@@ -117,25 +127,42 @@ static PyObject *snapshot_fields(NativePool *pool, PyObject *arrays) {
     int active=n<pool->count?n:pool->count;
     if(native_pool_acquire(pool,active))return NULL;
     Py_buffer views[16]={{0}};
-    unsigned char *dest[16];
+    unsigned char *dest[16]={0};
+    int different[3]={0};
     SnapshotJob jobs[16];
     PyObject *result=PyTuple_New(n);
     if(!result)goto done;
     for(int i=0;i<n;i++) {
         if(finite_view(PyTuple_GET_ITEM(arrays,i),views+i)<0)goto error;
-        PyObject *data=PyByteArray_FromStringAndSize(NULL,views[i].len);
+        if(n==7 && i>=4)continue;
+        PyObject *data=PyBytes_FromStringAndSize(NULL,views[i].len);
         if(!data)goto error;
         PyTuple_SET_ITEM(result,i,data);
-        dest[i]=(unsigned char *)PyByteArray_AS_STRING(data);
+        dest[i]=(unsigned char *)PyBytes_AS_STRING(data);
     }
-    for(int i=0;i<active;i++)jobs[i]=(SnapshotJob){views,dest,n,i,active,0};
+    for(int i=0;i<active;i++)jobs[i]=(SnapshotJob){views,dest,different,n,i,active,0};
     Py_BEGIN_ALLOW_THREADS
     native_pool_dispatch(pool,jobs,sizeof(SnapshotJob),active,copy_snapshot_fields);
     Py_END_ALLOW_THREADS
     for(int i=0;i<active;i++)if(!jobs[i].valid) {
         Py_CLEAR(result);
         result=Py_NewRef(Py_None);
-        break;
+        goto done;
+    }
+    /* Publish independent array views of one immutable payload per match. */
+    for(int i=4;n==7 && i<n;i++) {
+        if(!different[i-4]) {
+            PyTuple_SET_ITEM(result,i,Py_NewRef(PyTuple_GET_ITEM(result,i-4)));
+            continue;
+        }
+        PyObject *data=PyBytes_FromStringAndSize(NULL,views[i].len);
+        if(!data)goto error;
+        PyTuple_SET_ITEM(result,i,data);
+        if(!finite_copy(views[i].buf,(unsigned char *)PyBytes_AS_STRING(data),views[i].len/8)) {
+            Py_CLEAR(result);
+            result=Py_NewRef(Py_None);
+            goto done;
+        }
     }
     goto done;
 error:

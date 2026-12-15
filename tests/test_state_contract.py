@@ -81,6 +81,34 @@ def test_snapshot_workers_reject_entire_batch_then_recover():
     assert obj.snapshot()["fields"]["a_next"][-1] == 6.
 
 
+def test_native_dynamic_snapshot_shares_only_bitwise_identical_immutable_fields():
+    from types import SimpleNamespace
+
+    pool = pytest.importorskip("agentfem._body_pipeline").create_pool(3)
+    arrays = [np.arange(4101, dtype=float) for _ in range(7)]
+    obj = state.SecondOrderDynamicsState(*(SimpleNamespace(x=SimpleNamespace(array=a))
+                                          for a in arrays))
+    try:
+        arrays[5][0] = -0.
+        arrays[6][-1] = 13.
+        record = obj._snapshot_with(pool)
+        saved = record["fields"]
+        assert np.shares_memory(saved["u"], saved["u_next"])
+        assert not np.shares_memory(saved["v"], saved["v_next"])
+        assert not np.shares_memory(saved["a"], saved["a_next"])
+        with pytest.raises(ValueError):
+            saved["u_next"].flags.writeable = True
+        arrays[0][0] = arrays[4][0] = np.nan
+        with pytest.raises(ValueError, match="finite"):
+            obj._snapshot_with(pool)
+        obj.restore(record)
+        assert arrays[0][0] == arrays[4][0] == 0.
+        assert np.signbit(arrays[5][0]) and not np.signbit(arrays[1][0])
+        assert arrays[2][-1] == 4100. and arrays[6][-1] == 13.
+    finally:
+        pool.close()
+
+
 def test_first_order_state_has_atomic_accept_reject_and_restart():
     selected = state.TransientState.create(_space())
     selected.current.x.array[:] = 1.0

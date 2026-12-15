@@ -93,6 +93,41 @@ def test_bilinear_flux_matches_gauss_integral():
     np.testing.assert_allclose(value, quadrature, rtol=2e-14, atol=2e-14)
 
 
+def test_streamed_orientation_matches_current_warped_faces_and_sign_thresholds():
+    from agentfem._q1_interior_sign import _normal_rows, interior_sign
+    from agentfem.boundary_models._native_bounds import make_bounds
+
+    pytest.importorskip("agentfem._q1_native")
+    bounds = make_bounds()
+    rng = np.random.default_rng(374)
+    n = 1025
+    vertices = rng.normal(size=(n, 4, 3)) + (1., 5., -3.)
+    ids = rng.permutation(n)
+    rows = rng.permutation(n)[:751]
+    weights = rng.dirichlet(np.ones(4), n)
+    weights[rows[:3], 0] = [1.e-6, 0., np.nextafter(1.e-6, 1.)]
+    found = {"weights": weights, "facet_indices": ids}
+    normal = bounds._normal_rows
+    for faces in (vertices, vertices + rng.normal(size=vertices.shape)*.002,
+                  np.ascontiguousarray(vertices[:, ::-1])):
+        assert bounds._flux_rows(faces) is not None
+        assert outward_volume(faces, _kernel=bounds._flux_rows) == outward_volume(faces)
+        reference = _normal_rows(faces, found, rows)
+        for a, b in zip(normal(faces, ids, weights, rows), reference, strict=True):
+            np.testing.assert_array_equal(a, b)
+        delta = rng.normal(size=(n, 3))
+        delta[rows] = reference[0]
+        delta[rows[::2]] *= -1
+        args = faces, found, rows, delta, np.linalg.norm(delta, axis=1), 1.e-12
+        np.testing.assert_array_equal(interior_sign(*args, _kernel=normal), interior_sign(*args))
+    assert normal(vertices, ids, weights, rows[:1]) is None
+    assert normal(vertices, ids, weights, rows[::-1]) is None
+    ids[rows[-1]] = n
+    assert normal(vertices, ids, weights, rows) is None
+    with np.errstate(all="raise"):
+        assert bounds._flux_rows(vertices) is None
+
+
 def test_connected_shell_with_handle_and_nonconvex_interior():
     # A toroidal shell is connected but not convex or topologically a sphere.
     # The current global-closest smooth-interior argument still applies.

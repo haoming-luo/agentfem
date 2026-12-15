@@ -129,7 +129,9 @@ class FiniteUniformHexResidual:
                 ):
                     raise ValueError("Additional Hex8 forces require matching finite cell vectors.")
                 with vector.localForm() as local:
-                    local.set(0)
+                    # Both direct paths overwrite every row, including isolated nodes.
+                    if chunked:
+                        local.set(0)
                     values = local.array.reshape(-1, 3)
                     native = (_native_scatter is not None and not chunked
                               and cell_values.dtype == np.dtype(float)

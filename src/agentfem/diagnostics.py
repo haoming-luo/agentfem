@@ -803,13 +803,24 @@ def kinetic_energy(mass_lumped: np.ndarray, velocity: fem.Function) -> float:
     return _kinetic_energies(velocity, mass_lumped)[0]
 
 
-def _kinetic_energies(velocity, *diagonals):
+def _kinetic_energies(velocity, *diagonals, _executor=None):
     """Share the velocity square, retaining each original sum and MPI reduction."""
     velocity = field_api.unwrap(velocity)
-    square = dofs.owned_array(velocity) ** 2
+    speed = dofs.owned_array(velocity)
     comm = velocity.function_space.mesh.comm
-    return tuple(comm.allreduce(0.5 * float(np.sum(mass * square)), op=MPI.SUM)
-                 for mass in diagonals)
+    batch = getattr(_executor, "_kinetic_products", None)
+    products = None
+    if (batch is not None and speed.size >= 8192 and len(diagonals) in (1, 2)
+            and np.geterr()["under"] == "ignore"
+            and all(type(a) is np.ndarray and a.dtype == np.float64 and a.shape == speed.shape
+                    and a.flags.c_contiguous and a.flags.aligned for a in (speed, *diagonals))):
+        buffers = batch(speed, *diagonals)
+        if buffers is not None:
+            products = (np.frombuffer(b, dtype=float) for b in buffers)
+    if products is None:
+        square = speed ** 2
+        products = (mass * square for mass in diagonals)
+    return tuple(comm.allreduce(0.5 * float(np.sum(item)), op=MPI.SUM) for item in products)
 
 
 @dataclass(frozen=True)

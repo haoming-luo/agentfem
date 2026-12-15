@@ -21,6 +21,16 @@ PAIR_INLINE PairMatrix pair_mul(PairMatrix x, PairMatrix y) {
     }
     return z;
 }
+/* Both halves of R^T R have exactly the same products, in the same
+ * order. Do not apply this shortcut to R^T F or to rounded powers. */
+PAIR_INLINE PairMatrix pair_gram(PairMatrix r) {
+    PairMatrix g;
+    for(int i=0;i<3;i++)for(int j=i;j<3;j++) {
+        g.a[3*i+j]=(r.a[i]*r.a[j]+r.a[i+3]*r.a[j+3])+r.a[i+6]*r.a[j+6];
+        if(i!=j)g.a[3*j+i]=g.a[3*i+j];
+    }
+    return g;
+}
 PAIR_INLINE PairMatrix pair_sub(PairMatrix x, PairMatrix y) {
     EACH_ENTRY x.a[i]-=y.a[i];
     return x;
@@ -60,7 +70,7 @@ PAIR_INLINE PairMatrix pair_keep(Mask done, PairMatrix x, PairMatrix y) {
 
 PAIR_INLINE PairMatrix pair_polar(PairMatrix f, PairMatrix *frame, Mask *ok) {
     PairMatrix r=f, eye=pair_identity();
-    PairMatrix e=pair_sub(pair_mul(pair_transpose(r),r),eye);
+    PairMatrix e=pair_sub(pair_gram(r),eye);
     Lane *a=f.a;
     Lane det=a[0]*(a[4]*a[8]-a[5]*a[7])-a[1]*(a[3]*a[8]-a[5]*a[6])
             +a[2]*(a[3]*a[7]-a[4]*a[6]);
@@ -69,13 +79,13 @@ PAIR_INLINE PairMatrix pair_polar(PairMatrix f, PairMatrix *frame, Mask *ok) {
      * neighbour iterates. The scalar reference will decide that point. */
     if(!pair_both(*ok)){
         r=f=pair_keep(*ok,f,eye);
-        e=pair_sub(pair_mul(pair_transpose(r),r),eye);
+        e=pair_sub(pair_gram(r),eye);
     }
     for(int j=0;j<7;j++) {
         Mask done=pair_small(e);
         if(pair_both(done))break;
         r=pair_keep(done,r,pair_mul(r,pair_correct(e)));
-        e=pair_sub(pair_mul(pair_transpose(r),r),eye);
+        e=pair_sub(pair_gram(r),eye);
     }
     PairMatrix u=pair_sym(pair_mul(pair_transpose(r),f));
     *ok &= pair_small(e)&pair_small(pair_sub(pair_mul(r,u),f));

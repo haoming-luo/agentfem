@@ -93,12 +93,13 @@ class Q1ContactExecution:
         checked = {}
         for name, shape in shapes.items():
             value = np.asarray(result.get(name))
-            if (value.shape != shape or value.dtype.kind not in 'fiu'
-                    or not np.isfinite(value).all()):
+            if value.shape != shape or value.dtype.kind not in 'fiu':
                 raise ValueError(f'Q1 batch projection invalid {name}')
             if name in ('facet_indices', 'candidate_counts') and value.dtype.kind not in 'iu':
                 raise ValueError(f'Q1 batch projection requires integer {name}')
             checked[name] = value.copy()
+            if not np.isfinite(checked[name]).all():
+                raise ValueError(f'Q1 batch projection invalid {name}')
         facets = checked['facet_indices']
         counts = checked['candidate_counts']
         weights = checked['weights']

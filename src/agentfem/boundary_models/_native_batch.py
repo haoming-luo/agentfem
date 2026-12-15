@@ -153,10 +153,20 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
         try:
             if not len(fast_rows):
                 return exact_rows(points)
-            result = {'facet_indices': np.empty(n, dtype=np.int64), 'weights': np.empty((n, 4)), 'points': np.empty((n, 3)), 'normals': np.empty((n, 3)), 'distances': np.empty(n), 'candidate_counts': counts.copy(), 'unique_normal_required': normal_policy}
-            result['facet_indices'][fast_rows] = fast_facets
-            for name, columns in [('weights', slice(2, 6)), ('points', slice(6, 9)), ('normals', slice(9, 12)), ('distances', 12)]:
-                result[name][fast_rows] = output[fast_winners, columns]
+            # Gather each winning row once. Only the checked transport below
+            # this provider owns detached, contiguous output fields.
+            if len(slow):
+                selected = np.empty((n, 11))
+                selected[fast_rows] = output[fast_winners, 2:]
+                facets = np.empty(n, dtype=np.int64)
+                facets[fast_rows] = fast_facets
+            else:
+                selected = output[fast_winners, 2:]
+                facets = fast_facets
+            result = dict(facet_indices=facets, weights=selected[:, :4],
+                          points=selected[:, 4:7], normals=selected[:, 7:10],
+                          distances=selected[:, 10], candidate_counts=counts,
+                          unique_normal_required=normal_policy)
             if len(slow):
                 try:
                     resolved = exact_rows(points[slow])

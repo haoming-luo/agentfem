@@ -6,6 +6,68 @@
 #include <stdint.h>
 #include <float.h>
 
+/* Stream current bilinear faces, without expanding centered coordinates,
+ * tangents or area arrays. Leave the global sums to the original reducer. */
+int q1_flux_rows(int64_t n, const double *vertices, double *flux, double *scale) {
+    double origin[3];
+    for(int j=0;j<3;j++) {
+        double lo=DBL_MAX,hi=-DBL_MAX;
+        for(int64_t i=0;i<4*n;i++) {
+            double x=vertices[3*i+j];
+            lo=fmin(lo,x);hi=fmax(hi,x);
+        }
+        origin[j]=.5*(lo+hi);
+    }
+    for(int64_t i=0;i<n;i++,vertices+=12) {
+        double center[3],a[3],b[3],area[3];
+        for(int j=0;j<3;j++) {
+            double x=vertices[j]-origin[j], y=vertices[3+j]-origin[j];
+            double z=vertices[6+j]-origin[j], w=vertices[9+j]-origin[j];
+            center[j]=((x+y)+z+w)*.25;
+            a[j]=z-x; b[j]=w-y;
+        }
+        double dot=0.,cc=0.,aa=0.;
+        for(int j=0;j<3;j++) {
+            int r=(j+1)%3,s=(j+2)%3;
+            area[j]=.5*(a[r]*b[s]-a[s]*b[r]);
+            dot+=center[j]*area[j];
+            cc+=center[j]*center[j];aa+=area[j]*area[j];
+        }
+        flux[i]=dot;
+        scale[i]=sqrt(cc)*sqrt(aa);
+        if(!isfinite(dot) || !isfinite(scale[i]))return 0;
+    }
+    return 1;
+}
+
+/* Only current Q1 geometry can supply the orientation, never the provider's
+ * projected normal. The Python owner still decides the sign and ray fallback. */
+int q1_normal_rows(int64_t nf,int64_t nq,int64_t n,const double *faces,
+                   const int64_t *ids,const double *weights,const int64_t *rows,
+                   double *normal,double *length,double *minimum_weight) {
+    for(int64_t i=0;i<n;i++) {
+        int64_t k=rows[i];
+        if(k<0 || k>=nq || ids[k]<0 || ids[k]>=nf)return 0;
+        const double *w=weights+4*k,*x=faces+12*ids[k];
+        double u=w[1]+w[2],v=w[2]+w[3],dr[3],ds[3];
+        for(int j=0;j<3;j++) {
+            dr[j]=(1.-v)*(x[3+j]-x[j])+v*(x[6+j]-x[9+j]);
+            ds[j]=(1.-u)*(x[9+j]-x[j])+u*(x[6+j]-x[3+j]);
+        }
+        double norm=0.;
+        for(int j=0;j<3;j++) {
+            int r=(j+1)%3,s=(j+2)%3;
+            double a=dr[r]*ds[s]-dr[s]*ds[r];
+            normal[3*i+j]=a;
+            norm+=a*a;
+        }
+        if(!isfinite(norm))return 0;
+        length[i]=sqrt(norm);
+        minimum_weight[i]=fmin(fmin(w[0],w[1]),fmin(w[2],w[3]));
+    }
+    return 1;
+}
+
 /* The caller supplies the same mean translation as the array reference.
  * Stream the relative path budget and its roundoff scale in one traversal. */
 static inline double relative_squared(const double *a, const double *t) {

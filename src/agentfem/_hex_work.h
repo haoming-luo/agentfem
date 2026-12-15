@@ -114,3 +114,70 @@ static PyObject *cell_work(PyObject *self, PyObject *args) {
 work_error:
     PyBuffer_Release(&f);PyBuffer_Release(&n);if(u.obj)PyBuffer_Release(&u);return NULL;
 }
+
+#ifdef AFM_WORK_POOL
+/* Fused pointwise products only: the caller retains the original NumPy
+ * summation order and one global reduction per physical mass channel. */
+typedef struct {
+    const double *v, *m, *other;
+    double *a,*b;
+    Py_ssize_t first,end;
+    int valid;
+} InertiaJob;
+
+static void *inertia_products(void *raw) {
+    InertiaJob *j=raw;
+    int valid=1;
+    for(Py_ssize_t i=j->first;i<j->end;i++) {
+        double square=j->v[i]*j->v[i];
+        j->a[i]=j->m[i]*square;
+        valid &= isfinite(j->a[i]);
+        if(j->other) {
+            j->b[i]=j->other[i]*square;
+            valid &= isfinite(j->b[i]);
+        }
+    }
+    j->valid=valid;
+    return NULL;
+}
+
+static PyObject *kinetic_products(NativePool *pool,PyObject *args) {
+    int count=(int)PyTuple_GET_SIZE(args),workers=pool->count;
+    if(pool->closed || pool->busy || pool->process!=getpid())Py_RETURN_NONE;
+    if(count!=2 && count!=3) {
+        PyErr_SetString(PyExc_ValueError,"Expected velocity and one or two mass diagonals");
+        return NULL;
+    }
+    if(native_pool_acquire(pool,workers))return NULL;
+    Py_buffer fields[3]={{0}};
+    PyObject *result=NULL,*a=NULL,*b=NULL;
+    for(int i=0;i<count;i++) {
+        if(finite_view(PyTuple_GET_ITEM(args,i),fields+i)<0)goto done;
+        if(fields[i].len!=fields[0].len || (uintptr_t)fields[i].buf%8) {
+            PyErr_SetString(PyExc_ValueError,"Expected matching aligned kinetic fields");
+            goto done;
+        }
+    }
+    Py_ssize_t n=fields[0].len/8;
+    a=PyBytes_FromStringAndSize(NULL,fields[0].len);
+    if(!a)goto done;
+    if(count==3 && !(b=PyBytes_FromStringAndSize(NULL,fields[0].len)))goto done;
+    InertiaJob jobs[16];
+    for(int i=0;i<workers;i++)jobs[i]=(InertiaJob){
+        fields[0].buf,fields[1].buf,fields[2].buf,(double *)PyBytes_AS_STRING(a),
+        b?(double *)PyBytes_AS_STRING(b):NULL,n*i/workers,n*(i+1)/workers,0};
+    Py_BEGIN_ALLOW_THREADS
+    native_pool_dispatch(pool,jobs,sizeof(InertiaJob),workers,inertia_products);
+    Py_END_ALLOW_THREADS
+    for(int i=0;i<workers;i++)if(!jobs[i].valid) {
+        result=Py_NewRef(Py_None);
+        goto done;
+    }
+    result=b?PyTuple_Pack(2,a,b):PyTuple_Pack(1,a);
+done:
+    for(int i=0;i<count;i++)if(fields[i].obj)PyBuffer_Release(&fields[i]);
+    Py_XDECREF(a);Py_XDECREF(b);
+    pool->busy=0;
+    return result;
+}
+#endif
