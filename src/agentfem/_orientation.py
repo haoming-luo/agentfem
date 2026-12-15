@@ -23,14 +23,7 @@ def positive_finite_determinants(gradients):
     if f.ndim != 3 or f.shape[1:] != (3, 3):
         raise ValueError("Orientation requires (points,3,3) gradients.")
     if _native_orientation is not None and f.flags.c_contiguous and f.flags.aligned:
-        status = np.frombuffer(_native_orientation(f), dtype=np.uint8)
-        admitted = status == 1
-        remaining = status == 0
-        if np.any(remaining):
-            with np.errstate(over='ignore',invalid='ignore',under='ignore'):
-                jacobian = np.linalg.det(f[remaining])
-            admitted[remaining] = (jacobian > 0) & np.isfinite(jacobian)
-        return admitted
+        return _resolve_orientation(f, _native_orientation(f))
     finite = np.isfinite(f).all(axis=(1, 2))
     with np.errstate(over="ignore", invalid="ignore"):
         # Three column views avoid allocating/reducing an entire (n,3,3)
@@ -44,6 +37,20 @@ def positive_finite_determinants(gradients):
     remaining = finite & ~admitted
     if np.any(remaining):
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            jacobian = np.linalg.det(f[remaining])
+        admitted[remaining] = (jacobian > 0) & np.isfinite(jacobian)
+    return admitted
+
+
+def _resolve_orientation(f, screen):
+    """Resolve the same native screen whether computed separately or with F."""
+    status = np.frombuffer(screen, dtype=np.uint8)
+    if len(status) != len(f):
+        raise ValueError("Expected one orientation status per gradient.")
+    admitted = status == 1
+    remaining = status == 0
+    if np.any(remaining):
+        with np.errstate(over='ignore', invalid='ignore', under='ignore'):
             jacobian = np.linalg.det(f[remaining])
         admitted[remaining] = (jacobian > 0) & np.isfinite(jacobian)
     return admitted

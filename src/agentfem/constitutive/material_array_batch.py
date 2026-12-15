@@ -59,6 +59,19 @@ class _AdmittedGradient:
             raise ValueError("Mean deformation gradient must have positive determinant.")
         object.__setattr__(self, "payload", _immutable_payload(value))
 
+    @classmethod
+    def _from_native_batch(cls, payload, screen):
+        """Paired immutable outputs of the trusted gradient dispatcher only."""
+        from .._orientation import _resolve_orientation
+        if type(payload) is not bytes or type(screen) is not bytes:
+            raise TypeError("Expected immutable gradient and orientation buffers.")
+        value = np.frombuffer(payload, dtype=float).reshape(-1, 3, 3)
+        if not _resolve_orientation(value, screen).all():
+            raise ValueError("Mean deformation gradient must have positive determinant.")
+        proof = object.__new__(cls)
+        object.__setattr__(proof, "payload", payload)
+        return proof
+
     def matches(self, value):
         return (self.payload is not None and type(value) is np.ndarray
                 and value.ndim == 3 and value.shape[1:] == (3, 3)

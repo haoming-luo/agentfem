@@ -25,7 +25,7 @@ from .compiled_corotational import CompiledCorotationalIncrement
 from .corotational import push_corotational_stress
 from .native_build import build_native_libraries
 from .user_material import MaterialStateSchema, MaterialStateVariable, inspect_abaqus_user_material
-from .vumat import VumatBatchInput, compile_vumat
+from .vumat import compile_vumat
 
 _UNUSED = frozenset({"coordinates", "characteristic_length", "relative_spin",
     "temperature", "stretch", "deformation_gradient", "fields", "absolute_time",
@@ -351,18 +351,20 @@ class StrainHistoryRuntime:
         strain = np.stack([kin.strain_increment[:, i, j] for i, j in _COMPONENTS], axis=1)
         n = len(strain)
         jmid = (np.linalg.det(request.deformation_gradient_old) + np.linalg.det(request.deformation_gradient_new))/2
-        stretch = np.tile([1., 1., 1., 0., 0., 0.], (n, 1))
-        gradient = np.pad(stretch, ((0, 0), (0, 3)))
-        r = VumatBatchInput(step_time=request.time_increment, total_time=request.time_increment,
+        gradient = np.zeros((n, 9))
+        gradient[:, :3] = 1.
+        stretch = gradient[:, :6]
+        zero = np.zeros(n)
+        out = self._reference._update_columns(
+            step_time=request.time_increment, total_time=request.time_increment,
             time_increment=request.time_increment, density=self._density/jmid,
             coordinates=np.zeros((n, 3)), characteristic_length=np.ones(n),
             strain_increment=strain, relative_spin_increment=np.zeros((n, 3)),
-            temperature_old=np.zeros(n), temperature_new=np.zeros(n), stretch_old=stretch, stretch_new=stretch,
+            temperature_old=zero, temperature_new=zero, stretch_old=stretch, stretch_new=stretch,
             deformation_gradient_old=gradient, deformation_gradient_new=gradient,
             field_old=np.zeros((n, 1)), field_new=np.zeros((n, 1)),
             stress_old=request.state_old[:, self._ns:], state_old=request.state_old[:, :self._ns],
-            internal_energy_old=np.zeros(n), inelastic_energy_old=np.zeros(n))
-        out = self._reference.update(r)
+            internal_energy_old=zero, inelastic_energy_old=zero)
         if out.internal_energy_new is None:
             raise ValueError("AFM-HISTORY-ENERGY: source must supply incremental internal work")
         stress = np.zeros((n, 3, 3))

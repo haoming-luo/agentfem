@@ -261,6 +261,9 @@ def test_motion_margin_rejects_fold_then_retries_and_changes_mesh(monkeypatch):
     def measure(op, arrays, *args):
         raw = dispatch(op, arrays, *args)
         if op == native._GRADIENT_WITH_MARGIN:
+            standalone = pytest.importorskip("agentfem._hex_native")
+            assert len(raw) == (5 if len(arrays) == 8 else 6)
+            assert raw[-1] == standalone.orientation_screen(np.frombuffer(raw[0]))
             hits.append(np.count_nonzero(np.frombuffer(raw[1], dtype=np.int32) == 2))
             if len(arrays) == 8:
                 for index in (6, 7):
@@ -309,6 +312,21 @@ def test_motion_margin_rejects_fold_then_retries_and_changes_mesh(monkeypatch):
     partial = np.frombuffer(b"padding!" + moved.tobytes(), offset=8).reshape(moved.shape)
     assert evaluate(geom, partial)[0].tobytes() == actual.tobytes()
     assert owner._hex_anchor is None and len(hits) == 6
+
+
+def test_joined_orientation_keeps_lu_for_rotations_and_rejects_reflections():
+    from agentfem.constitutive.material_array_batch import _AdmittedGradient
+
+    f = np.array([np.eye(3), [[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]]])
+    proof = _AdmittedGradient._from_native_batch(f.tobytes(), bytes([1, 0]))
+    assert proof.matches(proof.view()) and not proof.matches(f)
+    with pytest.raises(ValueError, match="one orientation"):
+        _AdmittedGradient._from_native_batch(f.tobytes(), bytes([1]))
+    with pytest.raises(TypeError, match="immutable"):
+        _AdmittedGradient._from_native_batch(bytearray(f.tobytes()), bytes([1, 0]))
+    f[1, 2, 2] = -1.
+    with pytest.raises(ValueError, match="positive determinant"):
+        _AdmittedGradient._from_native_batch(f.tobytes(), bytes([1, 0]))
 
 
 @pytest.mark.parametrize("scale", [1.e-6, 1., 1.e5])

@@ -61,6 +61,11 @@ def auxiliary_callbacks(*, workers=1, executor=None):
                     owner._hex_anchor = (geometry, payload, raw[4])
                 elif 2 * np.count_nonzero(status == 2) < n:
                     owner._hex_anchor = None  # rebuild when most cells missed
+                # Older binaries returned only F, cell mask, J, J mask and
+                # (on an anchor build) margin. Never guess their orientation.
+                if len(raw) == (5 if prior else 6):
+                    from ..constitutive.material_array_batch import _AdmittedGradient
+                    f = _AdmittedGradient._from_native_batch(raw[0], raw[-1])
             return (f, admitted), jacobian
         return f, admitted
 

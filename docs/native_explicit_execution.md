@@ -338,6 +338,11 @@ when the compiled bundle supplies its own screening routine. Each worker
 writes a disjoint range in cell order. Small batches, older installations
 and custom screening callables retain the serial path.
 
+When a strain-history point needs exact repair, the adapter builds one
+validated input batch from its columns. External VUMAT calls still receive
+private copies. Public requests are checked again at dispatch because array
+metadata can change after construction.
+
 Execution provenance records the selected policy. The versioned restart
 contract permits switching this policy because the per-cell arithmetic and
 scientific inputs remain unchanged; old exact-identity checkpoints must first
@@ -459,6 +464,12 @@ compares to one fixed anchor, never a chain of approximate updates.
 Cells without a positive margin or beyond that bound take the ordinary
 checks. The mean gradient and determinant are recomputed on **every**
 step. This cache is not material history or checkpoint data.
+
+While computing each mean gradient, the native worker can also check its
+orientation. The same near-identity test applies even on a margin hit;
+unresolved matrices still go to LU. The result belongs only to that batch
+of immutable gradients. A positive mean determinant never replaces the
+cell validity check.
 
 For large batches (at least 8192 cells), a stable node-to-cell table lets
 workers assemble different nodes without concurrent writes. The additions

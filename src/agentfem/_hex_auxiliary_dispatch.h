@@ -15,7 +15,7 @@ typedef struct {
     double *out[5];
     int *status;
     double *jacobian;
-    char *screen;
+    char *screen, *orientation;
     const double *anchor, *slack;
     double *margin;
 } auxiliary_job;
@@ -51,6 +51,7 @@ static void *execute_auxiliary(void *raw) {
             hex_mean_gradient(local,j->in[2]+24*k,f);
             if(j->jacobian)
                 screened_jacobians(f,1,j->jacobian+k,j->screen+k);
+            if(j->orientation)j->orientation[k]=orientation_status(f);
             if(j->anchor && within_margin(local,previous,j->slack[k])) {
                 j->status[k]=2;
                 continue;
@@ -110,6 +111,8 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
     int certify = operation == GRADIENT_WITH_MARGIN;
     int with_j = operation == GRADIENT_WITH_J || certify;
     int reuse = certify && PyTuple_Check(inputs) && PyTuple_GET_SIZE(inputs)==8;
+    /* F, cell admission, J, J status, optional new margin, orientation. */
+    const int orientation_slot = reuse ? 4 : 5;
     if (with_j) operation = 0;
     int nodal = operation == 0 && PyTuple_Check(inputs) && (PyTuple_GET_SIZE(inputs)==6 || reuse);
     int count = operation == 0 ? 5+nodal+2*reuse : operation == 1 ? 10 : operation == 2 ? 2 : 0;
@@ -186,6 +189,10 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
             outputs[4]=PyBytes_FromStringAndSize(NULL,n*8);
             if(!outputs[4])goto cleanup;
         }
+        if (certify) {
+            outputs[orientation_slot]=PyBytes_FromStringAndSize(NULL,n);
+            if(!outputs[orientation_slot])goto cleanup;
+        }
     }
     /* Small batches execute in the calling thread. No nested BLAS/OpenMP use. */
     if (n < 8192) workers = 1;
@@ -196,6 +203,7 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
         if (with_j) {
             j->jacobian=(double *)PyBytes_AS_STRING(outputs[2])+start;
             j->screen=PyBytes_AS_STRING(outputs[3])+start;
+            if(certify)j->orientation=PyBytes_AS_STRING(outputs[orientation_slot])+start;
             if(reuse) {
                 j->anchor=buffers[6].buf;
                 j->slack=(const double *)buffers[7].buf+start;
@@ -230,7 +238,7 @@ static PyObject *auxiliary(PyObject *self, PyObject *args) {
         PyErr_SetString(PyExc_ValueError, "Gather connectivity is outside nodal storage"); goto cleanup;
     }
     if (with_j) output_count += 2;
-    if (certify && !reuse) output_count++;
+    if (certify) output_count=orientation_slot+1;
     result = PyTuple_New(output_count);
     if (result) for (int i = 0; i < output_count; i++) PyTuple_SET_ITEM(result, i, Py_NewRef(outputs[i]));
 cleanup:

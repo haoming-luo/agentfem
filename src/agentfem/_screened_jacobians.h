@@ -3,6 +3,19 @@
  * Keep the six products and their evaluation order identical for the
  * standalone and joined paths. 0: use LU, 1: resolved, 2: invalid.
  */
+/* Sufficient orientation test, independent of the determinant used for J.
+ * A large rotation is unresolved, not a reason to reject the cell. */
+static inline char orientation_status(const double *f) {
+    int finite=1; double radius=0.;
+    for(int i=0;i<9;++i)finite &= isfinite(f[i]);
+    for(int i=0;i<3;++i) {
+        const double *row=f+3*i;
+        double value=(fabs(row[0]-(i==0))+fabs(row[1]-(i==1)))+fabs(row[2]-(i==2));
+        radius=fmax(radius,value);
+    }
+    return !finite ? 2 : (radius<.5 ? 1:0);
+}
+
 static inline void screened_jacobians(const double *f, Py_ssize_t count,
                                       double *out, char *status) {
     for(Py_ssize_t i=0;i<count;++i) {

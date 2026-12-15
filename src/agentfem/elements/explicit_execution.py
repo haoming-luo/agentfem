@@ -314,7 +314,10 @@ retain affine/Bernstein checks; every mean F still needs positive determinant.
         result, jacobian = kernel.prepare_kinematics(geometry, u), None
     if not isinstance(result, (tuple, list)) or len(result) != 2:
         raise TypeError("Kinematic kernel must return gradient and certified mask")
-    f = _array(result[0], (n,3,3), 'deformation_gradient')
+    proof = result[0] if type(result[0]) is _AdmittedGradient else None
+    f = proof.view() if proof is not None else _array(result[0], (n,3,3), 'deformation_gradient')
+    if f.shape != (n,3,3):
+        raise ValueError("Expected one mean deformation gradient per cell.")
     admitted = np.asarray(result[1])
     if admitted.dtype.kind != 'b' or admitted.shape != (n,):
         raise ValueError("Kinematic kernel needs one boolean reference certificate per cell")
@@ -331,7 +334,8 @@ retain affine/Bernstein checks; every mean F still needs positive determinant.
     if np.any(~admitted):
         local = u[geometry.cell_nodes[~admitted]] if nodal else u[~admitted]
         require_positive_hex_jacobian(geometry.coordinates[~admitted]+local)
-    proof = _AdmittedGradient(f)
+    if proof is None:
+        proof = _AdmittedGradient(f)
     if _owner is not None:
         _owner._gradient_proof = proof
     return (f, jacobian) if _with_jacobian else f

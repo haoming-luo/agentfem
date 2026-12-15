@@ -6,7 +6,7 @@ This is a material-point bridge, not an Abaqus runtime or a kinematics model.
 Every physical input is supplied by the caller in VUMAT's corotational basis.
 The bridge never commits state, fabricates a tangent or chooses a stable step.
 """
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import ctypes
 import json
 
@@ -163,7 +163,15 @@ class CompiledVumat:
             raise TypeError("Expected VumatBatchInput")
         # Frozen dataclasses do not freeze ndarray shape/dtype metadata. Check
         # that metadata again before passing pointers to trusted native code.
-        request = replace(request)
+        return self._update_columns(
+            step_time=request.step_time, total_time=request.total_time,
+            time_increment=request.time_increment,
+            **{name: getattr(request, name) for name in _INPUTS})
+
+    def _update_columns(self, **columns):
+        # Internal adapters can hand off complete columns directly. Always
+        # construct the validated snapshot here, never trust a caller's view.
+        request = VumatBatchInput(**columns)
         n, ns = request.state_old.shape
         nf = request.field_old.shape[1]
         if ns != self.state_schema.size:

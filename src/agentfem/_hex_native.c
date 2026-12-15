@@ -69,16 +69,7 @@ static PyObject *orientation(PyObject *self, PyObject *object) {
     if(!result){PyBuffer_Release(&b);return NULL;}
     const double *f=b.buf;char *out=PyBytes_AS_STRING(result);
     Py_BEGIN_ALLOW_THREADS
-    for(Py_ssize_t k=0;k<n;++k) {
-        int finite=1;double radius=0.;
-        for(int i=0;i<9;++i)finite &= isfinite(f[9*k+i]);
-        for(int i=0;i<3;++i) {
-            const double *row=f+9*k+3*i;
-            double value=(fabs(row[0]-(i==0))+fabs(row[1]-(i==1)))+fabs(row[2]-(i==2));
-            radius=fmax(radius,value);
-        }
-        out[k]=!finite ? 2 : (radius<.5 ? 1:0);
-    }
+    for(Py_ssize_t k=0;k<n;++k)out[k]=orientation_status(f+9*k);
     Py_END_ALLOW_THREADS
     PyBuffer_Release(&b);return result;
 }
