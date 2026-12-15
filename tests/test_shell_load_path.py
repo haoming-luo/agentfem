@@ -9,10 +9,10 @@ from agentfem.diagnostics import ComputationalFailure
 from agentfem.operators._plastic_shell import PlasticShellAssembly
 
 
-def advance(control, *, fail=None, duration=4., time_controls=()):
+def advance(control, *, fail=None, duration=4., time_controls=(), start=3.):
     factor = SimpleNamespace(value=0.)
     field = SimpleNamespace(x=SimpleNamespace(array=np.array([0.]),scatter_forward=lambda: None))
-    assembly = SimpleNamespace(accepted_time=3., state=field)
+    assembly = SimpleNamespace(accepted_time=start, state=field)
     history, attempts = [], []
 
     def solve(work,bcs,*,time,dt,options):
@@ -31,6 +31,24 @@ def advance(control, *, fail=None, duration=4., time_controls=()):
             options={},accepted=lambda shell,f: history.append((f,shell.accepted_time,factor.value)),
             time_controls=time_controls)
     return run,history,attempts,factor
+
+
+def test_unit_clock_reaches_identical_stations_after_split():
+    def segment(start, count):
+        run, _, attempts, _ = advance(steps.fixed(count), start=start, duration=count)
+        assert run() == count
+        return [(time, dt) for time, dt, _ in attempts]
+
+    full = segment(17., 560)
+    split = segment(17., 1) + segment(18., 559)
+    assert full == split == [(float(i), 1.) for i in range(18, 578)]
+
+
+def test_nonuniform_grid_is_not_quantized_even_when_duration_equals_count():
+    control = steps.at(.25, .50, .750000000001, 1.)
+    run, history, _, _ = advance(control, duration=4.)
+    assert run() == 4
+    assert [r[1] for r in history] == [3. + 4. * f for f in control.load_factors]
 
 
 def test_fixed_path_preserves_requested_station_close_to_endpoint():

@@ -787,3 +787,41 @@ body and contact can overlap.
 - [Abaqus explicit stability and time incrementation](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEANLRefMap/simaanl-c-expdynamic.htm):
   nonlinear stiffness and damping affect the stable increment; material-update
   admissibility and a fixed requested step are not substitutes for that limit.
+
+### Installed comparison · 2026-12-16
+
+Separate a version effect from a change of case. On one arm64 Mac, A was the
+0.5.3 release wheel and B the 0.5.4.dev0 wheel from `8833a176`. Run A, B, B, A
+as separate processes. Restore the same accepted state at increment 95,000
+and advance 1,000 increments, including the first increment after restore.
+Use the same precomputed material, 255,041 Hex8 cells, binary64, fixed 1 µs
+step, mass scaling, contact and worker budgets (8 material, 8 cell, 2 geometry,
+4 projection, 128-cell tile). Measure `Step.run` without setup, checkpoint
+import or final export. Keep competing solves off the measurement host.
+
+| Milliseconds per step | A | B |
+| --- | ---: | ---: |
+| Runs, in order within version | 101.97, 103.46 | 36.64, 37.36 |
+| Whole step, mean | 102.71 | 37.00 |
+| body residual inclusive | 72.93 | 27.66 |
+| deformable contact inclusive | 72.71 | 26.09 |
+| body material force and viscosity | 40.71 | 17.78 |
+| history snapshot | 3.80 | 1.54 |
+| residual assembly | 87.74 | 30.09 |
+
+The body and contact overlap. Adding their times would double count work.
+The 2.78× ratio applies only to this late damage window. Both remain close
+to the critical path; shortening only the faster one need not reduce wall time.
+
+Compare every accepted energy record and the end-of-window forces, moments,
+active contacts, damage and array digests. Displacement, velocity, acceleration,
+gradient, state and stress bytes matched. Maximum step contact potential
+difference was below 1.12e-16 N mm. At the last step 712 queries switched
+between projection and proven separation, with no change in active points.
+Keep private inputs, identifiers and raw records outside the public tree.
+
+A separate end-to-end run took 4,009.23 s for 100,000 steps with 25 output
+frames. Its 175 saved field arrays and 12 final restart arrays matched the
+historical project. This was not a paired full-run comparison with 0.5.3.
+The unchanged numerical mass is large; equivalence to the prior computation
+does not establish rate or inertia independence, or agreement with a test.
