@@ -13,6 +13,30 @@ the most expensive command after every keystroke.
 
 ## Validation layers
 
+### When two builds disagree
+
+Compare the **same accepted state** first. Match inputs, units, mesh, step
+schedule and extraction points. Check continuous versus resumed runs in one
+installation before comparing installations. Keep the first failing state,
+absolute error and original tolerance; a small relative error is diagnostic,
+not a new pass criterion.
+
+For a form compiled at run time, record the wheel hash, FEniCSx versions,
+actual C compiler and flags, target and whether the cache was reused. A
+matching form name or C source hash does not guarantee matching instructions.
+Use separate empty caches and change one factor at a time. With
+`--local-runtime` the cache belongs to the project, so changing the outer
+`XDG_CACHE_HOME` alone is not an independent build. Never require another
+user's binary cache to reproduce a benchmark.
+
+For example, in the 70 mm draw test the section tangent exceeded its
+absolute comparison limit at the 2 mm checkpoint across two builds. Testing
+the two sheet–tool coupling vectors isolated the compiler dependency. Check both
+directions: a tool displacement changes sheet forces, and sheet motion
+changes tool reaction. With friction one is not necessarily the transpose of
+the other. Confirm the diagnosis with a clean build and the original
+force, work, thickness history and unloaded profile checks.
+
 ### Process exit is part of acceptance
 
 A printed `passed`, completed result manifest or ready message is not proof
