@@ -179,11 +179,13 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
             validate(response)
         return ExplicitHexBodyOutput(response, piola, force, energy)
 
-    def damped(selected, request, geometry, displacement, velocity, coefficients):
+    def damped(selected, request, geometry, displacement, velocity, coefficients, *, _increment=None):
         from ._bulk_viscosity import BulkViscosityResponse, _bulk_viscosity_from_checked_gradient
         payload = (velocity, geometry.cell_nodes, geometry.lumped_mass,
                    *(coefficients[name] for name in
                      ('density', 'wave_speed', 'characteristic_length', 'linear', 'quadratic')))
+        if _increment is not None:
+            payload += (_increment,)
         body, raw = evaluate(selected, request, geometry, displacement, payload)
         if np.any(np.frombuffer(raw[-1], dtype=np.int32)):
             # Preserve the established conditioning fallback, without repeating
@@ -191,6 +193,14 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
             viscosity = _bulk_viscosity_from_checked_gradient(
                 geometry, request.deformation_gradient_new,
                 velocity[geometry.cell_nodes], **coefficients)
+        elif _increment is not None:
+            from ._bulk_viscosity import _AssembledDamping, _finish_cell_work
+            stride = _body_pipeline._DAMPED_WORK_BLOCK
+            if raw[0] is not None or any(len(value) != 8 * request.point_count for value in raw[1:5]):
+                raise ValueError("Invalid assembled damping output.")
+            power, signed, absolute, bound = (np.frombuffer(value, float) for value in raw[1:5])
+            viscosity = _AssembledDamping(power, bound, _finish_cell_work(
+                signed[::stride], absolute[::stride]))
         else:
             n = request.point_count
             viscosity = BulkViscosityResponse(*(
@@ -231,4 +241,8 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
         nodal_damping=fuse_viscosity and hasattr(_body_pipeline, 'run_nodal_damped_checked'),
         _work_executor=executor if hasattr(executor, "cell_work") else None)
     columns = kernel._scalar_columns
+    if (kernel.nodal_damping and kernel._work_executor is not None
+            and hasattr(_body_pipeline, '_DAMPED_WORK_BLOCK')):
+        # A replacement callback must keep the public separate-force contract.
+        object.__setattr__(kernel, '_assembled_damped', damped)
     return kernel

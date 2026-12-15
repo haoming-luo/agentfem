@@ -12,7 +12,7 @@ from .._deformable_q1_contact import DeformableQ1Penalty, DeformableContactRespo
 from .._contact_path_guard import _PathMotion
 from ..fields import unwrap
 from ..provenance import content_fingerprint
-from .._resident_field_records import _same_values
+from .._resident_field_records import _freeze, _same_values, _trace_values
 
 
 class DeformableQ1ContactResidual:
@@ -117,7 +117,7 @@ class DeformableQ1ContactResidual:
     def _values(self):
         values = self.displacement.x.array.reshape(-1, 3)
         # One detached gather per trace. The worker never sees the live field.
-        return np.take(values, self.secondary_dofs, axis=0), np.take(values, self.primary_dofs, axis=0)
+        return _trace_values(values, self.secondary_dofs), _trace_values(values, self.primary_dofs)
 
     def _matches(self, state):
         live = self.displacement.x.array.reshape(-1, 3)
@@ -434,7 +434,8 @@ class DeformableQ1ContactResidual:
             "time": self.accepted_time,
             "accepted": None
             if self.accepted is None
-            else tuple(v.copy() for v in self.accepted[:2]),
+            else tuple(_freeze(v) if method == "transaction_snapshot" and not v.flags.writeable
+                       else v.copy() for v in self.accepted[:2]),
             "base": getattr(self.base, method, self.base.snapshot)(),
         }
 

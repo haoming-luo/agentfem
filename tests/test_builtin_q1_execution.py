@@ -164,8 +164,8 @@ def test_batched_projection_repack_preserves_identity_and_limits(monkeypatch, le
         old = SimpleNamespace(batch_boxes=lib.batch_boxes, project_rows=lib.project_rows)
         monkeypatch.setattr(_native_batch, "load_library", lambda: old)
 
-    # Only one lane sees six sheets. Its local span overflows even though
-    # the average count fits; the other lanes must keep their original IDs.
+    # Only one lane sees six sheets. A certified winner still reports the
+    # full candidate count, and the other lanes keep their original IDs.
     patches = np.array([square() + [0, 0, z] for z in range(6)] + [square() + [12, 0, 0]])
     queries = np.array([[.21, .34, 2.2], [12.6, .23, .25]])
     expected = Q1SurfaceSearch(patches).project(queries, maximum_distance=4.)
@@ -182,6 +182,20 @@ def test_batched_projection_repack_preserves_identity_and_limits(monkeypatch, le
         with pytest.raises(SurfaceOutsideSearchRadius) as exc:
             surface.project(points, maximum_distance=4.)
         assert exc.value.query_index == 511
+
+        # A single tie and an overflowing lane must both retain the original
+        # query index, the tied facets, and the ability to retry after failure.
+        from agentfem._q1_surface_search import AmbiguousSurfaceProjection
+        for ties in (slice(16, 17), slice(16, None, 4)):
+            points = queries[rows]
+            points[ties, 2] = 2.5
+            with pytest.raises(AmbiguousSurfaceProjection) as tie:
+                surface.project(points, maximum_distance=4.)
+            assert tie.value.query_index == 16
+            assert set(tie.value.facets) == {2, 3}
+        retry = surface.project(queries[rows], maximum_distance=4.)
+        for name in ("candidate_counts", "facet_indices", "points", "distances", "weights", "normals"):
+            np.testing.assert_array_equal(actual[name], retry[name])
 
 
 def test_native_ties_and_invalid_queries_keep_reference_rejection():

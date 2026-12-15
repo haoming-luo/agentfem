@@ -296,11 +296,14 @@ class ResponseHexExplicitResidual:
             damping_bound = 0.0
             if self.bulk_viscosity is not None:
                 viscous = trial.bulk_viscosity_response
-                from ..elements._bulk_viscosity import _cell_increment_work
-                contribution, absolute_products = _cell_increment_work(
-                    viscous.internal_force, self.internal.cell_nodes,
-                    secant.increment.reshape(-1, 3), _executor=executor,
-                )
+                from ..elements._bulk_viscosity import _AssembledDamping, _cell_increment_work
+                if type(viscous) is _AssembledDamping:
+                    contribution, absolute_products = viscous.work
+                else:
+                    contribution, absolute_products = _cell_increment_work(
+                        viscous.internal_force, self.internal.cell_nodes,
+                        secant.increment.reshape(-1, 3), _executor=executor,
+                    )
                 expected = dt * float(viscous.artificial_power.sum())
                 roundoff = 128 * np.finfo(float).eps * absolute_products
                 if (

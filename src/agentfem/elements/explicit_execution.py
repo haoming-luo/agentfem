@@ -258,7 +258,7 @@ def prepare_kernel_viscosity(kernel, geometry, gradient, velocity, options, refe
 
 def prepare_kernel_damped_response(kernel, geometry, owner, material, displacement, gradient,
                                    *, nodal_velocity, options, deformation_gradient_old,
-                                   time, time_increment):
+                                   time, time_increment, _increment=None):
     """One detached execution, two physical contributions, one state transaction.
 
     The optional callback receives immutable nodal velocity and named damping
@@ -274,12 +274,24 @@ def prepare_kernel_damped_response(kernel, geometry, owner, material, displaceme
     coefficients = _viscosity_coefficients(options, n, kernel._scalar_columns)
     damping = []
 
+    combined = (_increment is not None and n >= 8192 and kernel.nodal_damping
+                and getattr(kernel, '_assembled_damped', None) is kernel.evaluate_damped)
+    if combined:
+        from .native_material_execution import _frozen_storage
+        from ._bulk_viscosity import _AssembledDamping
+        combined = (_increment.shape == velocity.shape and _increment.dtype == np.float64
+                    and _increment.flags.c_contiguous and _increment.flags.aligned
+                    and _frozen_storage(_increment))
+
     def evaluate(selected, checked, layout, u):
-        result = kernel.evaluate_damped(selected, checked, layout, u, velocity, coefficients)
+        args = selected, checked, layout, u, velocity, coefficients
+        result = (kernel.evaluate_damped(*args, _increment=_increment) if combined
+                  else kernel.evaluate_damped(*args))
         if not isinstance(result, tuple) or len(result) != 2:
             raise TypeError("Damped kernel must return body and viscosity responses separately")
         body, viscous = result
-        damping.append(_validated_kernel_viscosity(viscous, n))
+        damping.append(viscous if combined and type(viscous) is _AssembledDamping
+                       else _validated_kernel_viscosity(viscous, n))
         return body
 
     prepared, element = prepare_kernel_response(kernel, geometry, owner, material, displacement, gradient,

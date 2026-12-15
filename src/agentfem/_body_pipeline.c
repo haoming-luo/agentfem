@@ -41,7 +41,7 @@ typedef struct {
     int n, repair, has_rejected, checked, invalid; Py_ssize_t state_width; const double *in[9]; double *out[6]; int *status; double dt,rho;
     int damped, nodal; Py_ssize_t velocity_nodes;
     enum history_stage stage;
-    const double *velocity, *viscosity[6]; const int32_t *cell_nodes;
+    const double *velocity, *increment, *viscosity[6]; const int32_t *cell_nodes;
     double *viscous_out[5]; int *viscous_status;
 } body_job;
 typedef struct {
@@ -66,7 +66,8 @@ static body_job body_slice(const body_job *base,int start,int count) {
     if(base->damped) {
         part.cell_nodes=base->cell_nodes+8*(Py_ssize_t)start;
         for(int k=0;k<6;k++)part.viscosity[k]=base->viscosity[k]+(k?1:8)*(Py_ssize_t)start;
-        for(int k=0;k<5;k++)part.viscous_out[k]=base->viscous_out[k]+(k?1:24)*(Py_ssize_t)start;
+        for(int k=base->increment?1:0;k<5;k++)
+            part.viscous_out[k]=base->viscous_out[k]+(k?1:24)*(Py_ssize_t)start;
         part.viscous_status=base->viscous_status+start;
     }
     return part;
@@ -97,6 +98,67 @@ static inline int gather_hex(const int32_t *indices, Py_ssize_t count,
         memcpy(local+3*a,x+3*node,3*sizeof(double));
         if(y)memcpy(other+3*a,y+3*node,3*sizeof(double));
     }
+    return 1;
+}
+
+/* Contract damping alone with the actual increment, not dt times the rate. */
+static inline int combine_damping(body_job *j,int k,const double *damping) {
+    double products[24],magnitudes[24];
+    double *force=j->out[4]+24*(Py_ssize_t)k;
+    const int32_t *nodes=j->cell_nodes+8*(Py_ssize_t)k;
+    if(!gather_hex(nodes,j->velocity_nodes,j->increment,products,NULL,NULL))return 0;
+    for(int c=0;c<24;c++) {
+        products[c]*=damping[c];
+        magnitudes[c]=fabs(products[c]);
+        force[c]+=damping[c];
+    }
+    j->viscous_out[2][k]=sum_hex_components(products);
+    j->viscous_out[3][k]=sum_hex_components(magnitudes);
+    return finite_row(force,0,24) && isfinite(j->viscous_out[3][k]);
+}
+
+/* Static groups start on work-block boundaries even with dynamic material
+ * tiles. No group crosses a worker boundary or shortens the summation tree. */
+static void *damping_blocks(void *raw) {
+    body_job *j=raw;
+    double *signed_work=j->viscous_out[2], *absolute=j->viscous_out[3];
+    for(Py_ssize_t k=0;k<j->n;k+=HEX_WORK_BLOCK) {
+        reduce_work_block(signed_work+k,absolute+k,j->n-k<HEX_WORK_BLOCK?j->n-k:HEX_WORK_BLOCK);
+        if(!isfinite(signed_work[k]) || !isfinite(absolute[k]))j->invalid=1;
+    }
+    return NULL;
+}
+
+/* One conditioning rejection sends the whole viscosity batch to its reference
+ * evaluator. Restore the pure force from checked stresses, never by subtracting
+ * rounded forces or calling a stateful material a second time. */
+static int finish_damping(body_job *j,int workers,NativePool *pool) {
+    int rejected=0;
+    for(int k=0;k<j->n;k++)rejected|=j->viscous_status[k];
+    if(rejected) {
+        for(Py_ssize_t k=0;k<j->n;k++) {
+            double u[24];
+            if(!gather_hex(j->cell_nodes+8*k,j->velocity_nodes,j->in[4],u,NULL,NULL) ||
+               !body_cell(j->in[1]+9*k,j->out[0]+9*k,u,j->in[5]+24*k,j->in[6]+32*k,
+                    j->in[7][k],j->in[8][k],j->out[3]+9*k,j->out[4]+24*k,j->out[5]+k) ||
+               !checked_body_point(j,(int)k))return 0;
+        }
+        return 1;
+    }
+    if(!pool || workers==1 || j->n<8192) {
+        damping_blocks(j);
+        return !j->invalid;
+    }
+    Py_ssize_t blocks=1+(j->n-1)/HEX_WORK_BLOCK;
+    if(workers>blocks)workers=(int)blocks;
+    body_job slices[16];
+    for(int i=0;i<workers;i++) {
+        int first=(int)((blocks*i/workers)*HEX_WORK_BLOCK);
+        int end=i==workers-1?j->n:(int)((blocks*(i+1)/workers)*HEX_WORK_BLOCK);
+        slices[i]=body_slice(j,first,end-first);
+    }
+    native_pool_dispatch(pool,slices,sizeof(body_job),workers,damping_blocks);
+    for(int i=0;i<workers;i++)if(slices[i].invalid)return 0;
     return 1;
 }
 
@@ -161,18 +223,23 @@ static void *execute_body(void *raw) {
         if(j->damped) {
             /* Same cell formula and summation order as the separate pass.
              * Nodal gather is local scratch, never a full n*8*3 array. */
+            double local_damping[24];
+            double *damping=j->increment?local_damping:j->viscous_out[0]+24*(Py_ssize_t)k;
             hex_bulk_cell(cofactor,det,j->in[1]+9*k,j->in[5]+24*k,velocity,j->viscosity[0]+8*k,
                 j->in[7]+k,j->viscosity[1]+k,j->viscosity[2]+k,j->viscosity[3]+k,
-                j->viscosity[4]+k,j->viscosity[5]+k,j->viscous_out[0]+24*k,
+                j->viscosity[4]+k,j->viscosity[5]+k,damping,
                 j->viscous_out[1]+k,j->viscous_out[2]+k,j->viscous_out[3]+k,
                 j->viscous_out[4]+k,j->viscous_status+k);
             if(j->viscous_status[k]) {
-                for(int a=0;a<24;a++)j->viscous_out[0][24*k+a]=NAN;
+                for(int a=0;a<24;a++)damping[a]=NAN;
                 for(int a=1;a<5;a++)j->viscous_out[a][k]=NAN;
             } else if(j->checked) {
-                if(!finite_row(j->viscous_out[0],k,24))j->invalid=1;
+                /* For compact output, both the pure and summed forces are
+                 * checked: nonfinite damping cannot give a finite sum. */
+                if(!j->increment && !finite_row(damping,0,24))j->invalid=1;
                 for(int a=1;a<5;a++)if(!isfinite(j->viscous_out[a][k]))j->invalid=1;
                 if(j->viscous_out[1][k]<0. || j->viscous_out[4][k]<0.)j->invalid=1;
+                if(j->increment && !combine_damping(j,k,damping))j->invalid=1;
             }
         }
     }
@@ -261,7 +328,7 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
     if(staged)mode=PAIRED_HISTORY;
     int nodal=mode==NODAL_INPUT;
     unsigned long long ma; Py_ssize_t state_width,property_count; PyObject *inputs,*callback;
-    Py_buffer buffers[9]={{0}}, viscous_buffers[8]={{0}};
+    Py_buffer buffers[9]={{0}}, viscous_buffers[8]={{0}}, increment={0};
     PyObject *out[6]={NULL}, *viscous_out[6]={NULL}; PyObject *result=NULL;
     int workers,*status=NULL,acquired=0,tile=0; double dt,rho;
     PyObject *executor=Py_None, *viscous=Py_None;NativePool *pool=NULL;
@@ -319,7 +386,8 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
         if(!out[i]) goto cleanup;
     }
     if(viscous!=Py_None) {
-        if(!PyTuple_Check(viscous)||PyTuple_GET_SIZE(viscous)!=8) {
+        int combined=checked && nodal && PyTuple_Check(viscous) && PyTuple_GET_SIZE(viscous)==9;
+        if(!PyTuple_Check(viscous)||(!combined && PyTuple_GET_SIZE(viscous)!=8)) {
             PyErr_SetString(PyExc_ValueError,"Damped body requires velocity, connectivity, mass and five coefficients");goto cleanup;
         }
         for(int i=0;i<8;i++) {
@@ -336,7 +404,18 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
         if(nodal && buffers[4].len!=viscous_buffers[0].len) {
             PyErr_SetString(PyExc_ValueError,"Nodal velocity and displacement layouts differ");goto cleanup;
         }
+        if(combined) {
+            if(finite_view(PyTuple_GET_ITEM(viscous,8),&increment)<0)goto cleanup;
+            if(increment.len!=buffers[4].len || increment.ndim!=2 || increment.shape[1]!=3 ||
+               !increment.buf || !increment.readonly || (uintptr_t)increment.buf%8) {
+                PyErr_SetString(PyExc_ValueError,"Expected immutable nodal increment matching velocity");goto cleanup;
+            }
+        }
         for(int i=0;i<6;i++) {
+            if(combined && i==0) {
+                viscous_out[i]=Py_NewRef(Py_None);
+                continue;
+            }
             viscous_out[i]=PyBytes_FromStringAndSize(NULL,n*(i==5?sizeof(int):(i?1:24)*sizeof(double)));
             if(!viscous_out[i])goto cleanup;
         }
@@ -369,7 +448,9 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
             jobs[i].velocity_nodes=viscous_buffers[0].shape[0];
             jobs[i].cell_nodes=(const int32_t*)viscous_buffers[1].buf+8*start;
             for(int k=0;k<6;k++)jobs[i].viscosity[k]=(const double*)viscous_buffers[k+2].buf+(k?1:8)*start;
-            for(int k=0;k<5;k++)jobs[i].viscous_out[k]=(double*)PyBytes_AS_STRING(viscous_out[k])+(k?1:24)*start;
+            jobs[i].increment=increment.buf;
+            for(int k=increment.obj?1:0;k<5;k++)
+                jobs[i].viscous_out[k]=(double*)PyBytes_AS_STRING(viscous_out[k])+(k?1:24)*start;
             jobs[i].viscous_status=(int*)PyBytes_AS_STRING(viscous_out[5])+start;
         }
     }
@@ -453,6 +534,13 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
     }
     /* The Python material/body constructors validate all immutable buffers
      * before they can enter a trial. Avoid an identical full-array scan here. */
+    if(increment.obj) {
+        int valid;
+        Py_BEGIN_ALLOW_THREADS
+        valid=finish_damping(&base,workers,pool);
+        Py_END_ALLOW_THREADS
+        if(!valid) {PyErr_SetString(PyExc_ValueError,"Invalid damped force or cell work");goto cleanup;}
+    }
     int fields=viscous==Py_None?6:12;
     result=PyTuple_New(fields+(saved!=NULL));
     if(result && saved)PyTuple_SET_ITEM(result,fields,Py_NewRef(saved));
@@ -462,6 +550,7 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
     }
 cleanup:
     Py_XDECREF(saved);
+    if(increment.obj)PyBuffer_Release(&increment);
     if(acquired)pool->busy=0;
     PyMem_Free(status);
     for(int i=0;i<6;i++) Py_XDECREF(out[i]);
@@ -498,6 +587,7 @@ PyMODINIT_FUNC PyInit__body_pipeline(void) {
     if(PyType_Ready(&NativePoolType)<0)return NULL;
     PyObject *m=PyModule_Create(&module);
     if(m && (PyModule_AddType(m,&NativePoolType)<0 ||
+             PyModule_AddIntConstant(m,"_DAMPED_WORK_BLOCK",HEX_WORK_BLOCK)<0 ||
              PyModule_AddIntConstant(m,"_GRADIENT_WITH_MARGIN",GRADIENT_WITH_MARGIN)<0 ||
              PyModule_AddIntConstant(m,"_GRADIENT_WITH_J",GRADIENT_WITH_J)<0)) {
         Py_DECREF(m);return NULL;

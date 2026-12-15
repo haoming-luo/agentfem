@@ -141,18 +141,20 @@ done:
 /* Compare a live field against a detached trial without materialising either
  * a second trace or a boolean mask. IEEE equality, not bit identity: +0 and
  * -0 match; even an identical NaN must not pass. The GIL stays on the owner. */
-static PyObject *trial_matches(PyObject *self, PyObject *args) {
-    PyObject *live, *trial, *map = Py_None, *result = NULL;
+static PyObject *trial_fields(PyObject *args, int gather) {
+    PyObject *live, *trial = NULL, *map = Py_None, *result = NULL;
     Py_buffer u = {0}, v = {0}, ids = {0};
-    if (!PyArg_ParseTuple(args, "OO|O", &live, &trial, &map)) return NULL;
-    if (finite_view(live, &u) < 0 || finite_view(trial, &v) < 0) goto done;
+    if (gather) {
+        if (!PyArg_ParseTuple(args, "OO", &live, &map)) return NULL;
+    } else if (!PyArg_ParseTuple(args, "OO|O", &live, &trial, &map)) return NULL;
+    if (finite_view(live, &u) < 0 || (!gather && finite_view(trial, &v) < 0)) goto done;
     if ((uintptr_t)u.buf % 8 || (uintptr_t)v.buf % 8) {
         PyErr_SetString(PyExc_ValueError, "Unaligned displacement field");
         goto done;
     }
     const double *x = u.buf, *y = v.buf;
     unsigned int changed = 0;
-    if (map == Py_None) {
+    if (!gather && map == Py_None) {
         if (u.len != v.len || u.ndim != v.ndim) changed = 1;
         for (int i=0; !changed && i<u.ndim; ++i) changed |= u.shape[i] != v.shape[i];
         if (!changed)
@@ -161,27 +163,36 @@ static PyObject *trial_matches(PyObject *self, PyObject *args) {
         if (PyObject_GetBuffer(map, &ids, PyBUF_CONTIG_RO | PyBUF_FORMAT) < 0) goto done;
         if (ids.ndim != 1 || ids.itemsize != 8 || (uintptr_t)ids.buf % 8 ||
                 !ids.format || (strcmp(ids.format, "l") && strcmp(ids.format, "q")) ||
-                u.ndim != 2 || u.shape[1] != 3 || v.ndim != 2 || v.shape[1] != 3 ||
-                v.len/24 != ids.len/8) {
+                u.ndim != 2 || u.shape[1] != 3 || ids.len > PY_SSIZE_T_MAX/3 ||
+                (!gather && (v.ndim != 2 || v.shape[1] != 3 || v.len/24 != ids.len/8))) {
             PyErr_SetString(PyExc_ValueError, "Expected nodal triples and int64 trace indices");
             goto done;
         }
+        if (gather && !(result = PyBytes_FromStringAndSize(NULL, 3*ids.len))) goto done;
         for (Py_ssize_t i=0; i<ids.len/8; ++i) {
             int64_t index;
             memcpy(&index, (const char *)ids.buf+8*i, 8);
             if (index < 0 || index >= u.len/24) {
+                Py_CLEAR(result);
                 PyErr_SetString(PyExc_IndexError, "Trace index outside displacement field");
                 goto done;
             }
-            for (int k=0; k<3; ++k) changed |= x[3*index+k] != y[3*i+k];
+            if (gather) memcpy(PyBytes_AS_STRING(result)+24*i, x+3*index, 24);
+            else for (int k=0; k<3; ++k) changed |= x[3*index+k] != y[3*i+k];
         }
     }
-    result = PyBool_FromLong(!changed);
+    if (!gather) result = PyBool_FromLong(!changed);
 done:
     if (ids.obj) PyBuffer_Release(&ids);
     if (v.obj) PyBuffer_Release(&v);
     if (u.obj) PyBuffer_Release(&u);
     return result;
+}
+static PyObject *trial_matches(PyObject *self, PyObject *args) {
+    return trial_fields(args, 0);
+}
+static PyObject *trace_snapshot(PyObject *self, PyObject *args) {
+    return trial_fields(args, 1);
 }
 /* Central difference on disjoint real arrays. Keep the NumPy expression
  * order (strict FP, contraction disabled). Returning false asks the caller
@@ -340,6 +351,7 @@ static PyObject *bounded_shift(PyObject *self, PyObject *args) {
 static PyMethodDef methods[]={
     {"bounded_shift",bounded_shift,METH_VARARGS,"Check finite current positions and Cartesian travel."},
     {"_trial_matches",trial_matches,METH_VARARGS,"Compare a field or indexed nodal triples to a trial."},
+    {"_trace_snapshot",trace_snapshot,METH_VARARGS,"Gather indexed triples directly into immutable storage."},
     {"_finite_difference",finite_difference,METH_VARARGS,"Check a displacement increment without storing it."},
     {"body_response",body_response,METH_VARARGS,"Material-independent Piola, Hex8 force and hourglass contraction."},
     {"affine_screen",screen,METH_VARARGS,"Conservative cell-local affine certificate mask."},

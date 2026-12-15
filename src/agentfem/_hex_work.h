@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * One checked force/increment contraction for serial and pooled execution.
  */
+enum { HEX_WORK_BLOCK = 1024 };
 /* Same adjacent-pair tree as the reference, including padding at length 3. */
 static inline double sum_eight(const double *v) {
     return ((v[0]+v[1])+(v[2]+v[3]))+((v[4]+v[5])+(v[6]+v[7]));
@@ -9,6 +10,15 @@ static inline double sum_eight(const double *v) {
 
 static inline double sum_hex_components(const double *v) {
     return (sum_eight(v)+sum_eight(v+8))+(sum_eight(v+16)+0.);
+}
+
+/* Preserve the same pairwise summation tree and tail padding when computing
+ * the products at force production instead of in a separate traversal. */
+static inline void reduce_work_block(double *sums,double *absolute,Py_ssize_t count) {
+    for(Py_ssize_t count2=count;count2>1;count2=(count2+1)/2)for(Py_ssize_t a=0;a<(count2+1)/2;++a) {
+        sums[a]=sums[2*a]+(2*a+1<count2 ? sums[2*a+1]:0.);
+        absolute[a]=absolute[2*a]+(2*a+1<count2 ? absolute[2*a+1]:0.);
+    }
 }
 
 typedef struct {
@@ -30,7 +40,7 @@ static void *work_range(void *raw) {
     int valid=1;
     for(Py_ssize_t block=j->first;block<j->stop && valid;++block) {
         Py_ssize_t begin=block*width;
-        double sums[1024],absolute[1024];Py_ssize_t count=cells-begin;if(count>width)count=width;
+        double sums[HEX_WORK_BLOCK],absolute[HEX_WORK_BLOCK];Py_ssize_t count=cells-begin;if(count>width)count=width;
         for(Py_ssize_t i=0;i<count && valid;++i) {
             double products[24],magnitudes[24];
             for(int a=0;a<8;++a) {
@@ -48,10 +58,7 @@ static void *work_range(void *raw) {
             absolute[i]=sum_hex_components(magnitudes);
         }
         if(!valid)break;
-        for(Py_ssize_t count2=count;count2>1;count2=(count2+1)/2)for(Py_ssize_t a=0;a<(count2+1)/2;++a) {
-            sums[a]=sums[2*a]+(2*a+1<count2 ? sums[2*a+1]:0.);
-            absolute[a]=absolute[2*a]+(2*a+1<count2 ? absolute[2*a+1]:0.);
-        }
+        reduce_work_block(sums,absolute,count);
         signed_out[block]=sums[0];absolute_out[block]=absolute[0];
         if(!isfinite(sums[0]) || !isfinite(absolute[0]))valid=0;
     }
@@ -65,7 +72,7 @@ static PyObject *cell_work(PyObject *self, PyObject *args) {
     if(PyObject_GetBuffer(force,&f,PyBUF_CONTIG_RO|PyBUF_FORMAT)<0)return NULL;
     if(PyObject_GetBuffer(nodes,&n,PyBUF_CONTIG_RO|PyBUF_FORMAT)<0){PyBuffer_Release(&f);return NULL;}
     if(PyObject_GetBuffer(increment,&u,PyBUF_CONTIG_RO|PyBUF_FORMAT)<0)goto work_error;
-    if(width<1 || width>1024 || f.itemsize!=8 || !f.format || strcmp(f.format,"d") ||
+    if(width<1 || width>HEX_WORK_BLOCK || f.itemsize!=8 || !f.format || strcmp(f.format,"d") ||
        u.itemsize!=8 || !u.format || strcmp(u.format,"d") || u.len%24 ||
        (n.itemsize!=4 && n.itemsize!=8) || !n.format ||
        (strcmp(n.format,"i")&&strcmp(n.format,"l")&&strcmp(n.format,"q")) ||

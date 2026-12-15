@@ -4,6 +4,7 @@
  */
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <float.h>
 #include <math.h>
 extern int64_t box_search(int64_t,int64_t,const double*,const double*,const int64_t*,const int64_t*,const int64_t*,const double*,const double*,int64_t*,int64_t*);
@@ -129,11 +130,10 @@ void project_rows(int64_t n,const double *points,const int64_t *ids,
     }
 }
 
-/* Search and project without a Python barrier between stages. Each lane
- * owns its packed output span, with a soft capacity independent of the
- * candidate limit. On overflow finish the search and request an exact-sized
- * projection pass; never expose a partial answer or discard a candidate. */
-int search_lane(int64_t first, int64_t stride, int64_t n, int64_t nn,
+/* One result per certified query. Keep all candidates for unresolved rows
+ * in a separate, lane-local span after the n winners. An overflow requests
+ * the original two-pass search. Never truncate the candidate list. */
+int compact_search_lane(int64_t first, int64_t stride, int64_t n, int64_t nn,
         int64_t root, int64_t capacity, const double *points, double box_radius,
         const double *lo, const double *hi, const int64_t *left,
         const int64_t *right, const int64_t *facets, int64_t *stack,
@@ -141,17 +141,28 @@ int search_lane(int64_t first, int64_t stride, int64_t n, int64_t nn,
         int64_t limit, int64_t *starts, int64_t *winner,
         int64_t nf, const double *x, const double *scales, double radius,
         int64_t *status, double *out) {
-    int64_t cursor=first*limit, end=cursor+limit;
-    int overflow=0;
+    if(capacity<1 || capacity>64 || first<0 || first>=stride || limit<0)return -1;
+    int64_t cursor=n+first*limit, end=cursor+limit;
+    int64_t row[64], flags[64], zero=0, slot;
+    double projected[64*13];
     for(int64_t i=first;i<n;i+=stride) {
-        int64_t *row=ids+i*capacity;
         if(batch_boxes(1,nn,root,capacity,points+3*i,box_radius,lo,hi,
                        left,right,facets,stack,scratch,counts+i,row))return -1;
-        if(overflow || counts[i]>end-cursor) { overflow=1; continue; }
+        project_rows(1,points+3*i,row,counts+i,&zero,&slot,
+                     capacity,nf,x,scales,radius,flags,projected);
+        if(slot>=0) {
+            winner[i]=row[slot];
+            memcpy(out+13*i,projected+13*slot,13*sizeof(double));
+            continue;
+        }
+        if(counts[i]>end-cursor)return 1;
+        winner[i]=-1;
         starts[i]=cursor;
-        project_rows(1,points+3*i,row,counts+i,starts+i,winner+i,
-                     capacity,nf,x,scales,radius,status,out);
-        cursor+=counts[i];
+        for(int64_t j=0;j<counts[i];j++,cursor++) {
+            ids[cursor]=row[j];
+            status[cursor]=flags[j];
+            if(flags[j])memcpy(out+13*cursor,projected+13*j,13*sizeof(double));
+        }
     }
-    return overflow;
+    return 0;
 }

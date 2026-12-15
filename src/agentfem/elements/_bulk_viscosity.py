@@ -29,6 +29,22 @@ class BulkViscosityResponse:
     damping_row_majorant: np.ndarray | None = None
 
 
+@dataclass(frozen=True)
+class _AssembledDamping:
+    """Solver-only: damping is in the cell force; work is still independent."""
+    artificial_power: np.ndarray
+    mass_scaled_damping_bound: np.ndarray
+    work: tuple[float, float]
+    internal_force = None
+
+
+def _finish_cell_work(signed, absolute):
+    result = fsum(signed), fsum(absolute)
+    if not np.isfinite(result).all():
+        raise ValueError("Cell increment work overflowed.")
+    return result
+
+
 def _cell_increment_work(force, cell_nodes, nodal_increment, *, chunk_size=4096, _executor=None):
     """Contract admitted cell forces with nodal motion using bounded scratch.
 
@@ -64,10 +80,7 @@ def _cell_increment_work(force, cell_nodes, nodal_increment, *, chunk_size=4096,
                 raise TypeError("Cell work requires the native body executor")
             contract = _executor.cell_work
         signed, absolute = contract(force,nodes,increment,min(chunk_size,1024))
-        result = (fsum(np.frombuffer(signed,dtype=float)),fsum(np.frombuffer(absolute,dtype=float)))
-        if not np.isfinite(result).all():
-            raise ValueError('Cell increment work overflowed.')
-        return result
+        return _finish_cell_work(np.frombuffer(signed, float), np.frombuffer(absolute, float))
     signed_parts, absolute_parts = [], []
     for start in range(0, len(nodes), chunk_size):
         selected = nodes[start:start + chunk_size]
@@ -80,10 +93,7 @@ def _cell_increment_work(force, cell_nodes, nodal_increment, *, chunk_size=4096,
         signed_parts.append(float(products.sum()))
         np.abs(products, out=products)
         absolute_parts.append(float(products.sum()))
-    work, absolute = fsum(signed_parts), fsum(absolute_parts)
-    if not np.isfinite([work, absolute]).all():
-        raise ValueError("Cell increment work overflowed.")
-    return work, absolute
+    return _finish_cell_work(signed_parts, absolute_parts)
 
 
 def bulk_viscosity_response(

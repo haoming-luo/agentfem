@@ -21,7 +21,7 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
     projection.argtypes = ([ctypes.c_int64, real] + [integer] * 4 +
                            [ctypes.c_int64] * 2 + [real, real, ctypes.c_double, integer, real])
     projection.restype = None
-    search = getattr(library, "search_lane", None)
+    search = getattr(library, "compact_search_lane", None)
     if search is not None:
         search.argtypes = ([ctypes.c_int64] * 2 + boxes.argtypes + [ctypes.c_int64, integer, integer]
                            + projection.argtypes[7:])
@@ -46,7 +46,6 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
             return reference(points, **options)
         # Enforce the caller's budget in the search, before projecting a row.
         capacity = min(64, maximum_candidates)
-        ids = np.empty((n, capacity), dtype=np.int64)
         counts = np.empty(n, dtype=np.int64)
         bounds = (np.ascontiguousarray(tree._lower), np.ascontiguousarray(tree._upper))
         topology = tuple(np.ascontiguousarray(a, dtype=np.int64)
@@ -65,30 +64,32 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
         geometry = (nf, np.ascontiguousarray(self.vertices),
                     np.ascontiguousarray(self.facet_scales), radius)
         winner = np.empty(n, dtype=np.int64)
-        if search is None:
-            if any(projection.map_slices(n, locate)):
-                return reference(points, **options)
-            repack = True
-        else:
-            # Four slots per row on average is a storage hint, not a limit.
+        compact = False
+        if search is not None:
+            # One winner per query and a bounded overflow area for ties.
+            # A full lane retries with the original full-width search.
             starts = np.empty(n, dtype=np.int64)
-            output = np.empty((min(4, capacity)*n, 13))
+            output = np.empty((n + max(64, n), 13))
             status = np.empty(len(output), dtype=np.int64)
+            ids = np.empty_like(status)
 
             def project_lane(first, stride):
                 return search(first, stride, n, nn, tree._root, capacity, points,
                               radius + self.padding, *bounds, *topology,
                               np.empty(nn, dtype=np.int64), np.empty(nn, dtype=np.int64),
-                              counts, ids, len(status)//stride, starts, winner,
+                              counts, ids, (len(status)-n)//stride, starts, winner,
                               *geometry, status, output)
 
             outcomes = projection.map_lanes(n, project_lane)
             if min(outcomes) < 0:
                 return reference(points, **options)
-            repack = any(outcomes)
+            compact = not any(outcomes)
         prefix = dict(getattr(self, '_retry_projection_prefix', {}))
         policy = (float(radius), maximum_candidates, normal_policy)
-        if repack:
+        if not compact:
+            ids = np.empty((n, capacity), dtype=np.int64)
+            if any(projection.map_slices(n, locate)):
+                return reference(points, **options)
             ends = np.cumsum(counts)
             starts = ends - counts
             output = np.empty((ends[-1], 13))
@@ -97,8 +98,12 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
                        *geometry, status, output)
         eligible = winner >= 0
         fast_rows = np.flatnonzero(eligible)
-        fast_winners = starts[fast_rows] + winner[fast_rows]
-        fast_facets = ids[fast_rows, winner[fast_rows]]
+        if compact:
+            fast_winners = fast_rows
+            fast_facets = winner if len(fast_rows) == n else winner[fast_rows]
+        else:
+            fast_winners = starts[fast_rows] + winner[fast_rows]
+            fast_facets = ids[fast_rows, winner[fast_rows]]
         statistics['prepared_points'] += n
         statistics['strictly_ordered_points'] += len(fast_rows)
         slow = np.flatnonzero(~eligible)
@@ -106,7 +111,7 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
         local, slot = np.nonzero(np.arange(capacity) < counts[slow, None])
         rows = slow[local]
         positions = starts[rows] + slot
-        vertices = self.vertices[ids[rows, slot]]
+        vertices = self.vertices[ids[positions] if compact else ids[rows, slot]]
         queries = points[rows]
         status = status[positions]
 
@@ -136,7 +141,10 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
                 if answer is not None:
                     cache[vertices[k].tobytes(), queries[k].tobytes()] = answer
         box_radius = radius + self.padding
-        box_cache = {((points[i] - box_radius).tobytes(), (points[i] + box_radius).tobytes()): 2 * ids[i, :counts[i]] for i in slow}
+        box_cache = {}
+        for i in slow:
+            faces = ids[starts[i]:starts[i]+counts[i]] if compact else ids[i, :counts[i]]
+            box_cache[(points[i]-box_radius).tobytes(), (points[i]+box_radius).tobytes()] = 2*faces
 
         def cached_closest(x, p):
             key = (np.asarray(x).tobytes(), np.asarray(p).tobytes())
@@ -161,7 +169,7 @@ def make_batch(statistics, variant='bernstein-convex', workers=1, rejected_evalu
                 facets = np.empty(n, dtype=np.int64)
                 facets[fast_rows] = fast_facets
             else:
-                selected = output[fast_winners, 2:]
+                selected = output[:n, 2:] if compact else output[fast_winners, 2:]
                 facets = fast_facets
             result = dict(facet_indices=facets, weights=selected[:, :4],
                           points=selected[:, 4:7], normals=selected[:, 7:10],

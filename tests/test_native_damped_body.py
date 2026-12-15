@@ -44,6 +44,32 @@ def test_bulk_columns_belong_to_the_kernel_not_a_state_or_callback():
     assert not kernel._scalar_columns
 
 
+def test_replaced_callback_must_still_supply_independent_damping_force(monkeypatch):
+    from types import SimpleNamespace
+    from agentfem.elements import explicit_execution as impl
+    from agentfem.elements._bulk_viscosity import _AssembledDamping
+
+    n = 8192
+    nodes = np.zeros((n, 8), dtype=np.int32)
+    geometry = SimpleNamespace(volume=np.ones(n), cell_nodes=nodes,
+                               lumped_mass=np.ones_like(nodes), _maximum_cell_node=0)
+    motion = np.frombuffer(bytes(24), dtype=float).reshape(1, 3)
+    options = dict(density=1., wave_speed=3., characteristic_length=1.,
+                   linear=.1, quadratic=0.)
+
+    def custom(selected, checked, layout, u, velocity, coefficients):
+        return None, _AssembledDamping(np.zeros(n), np.zeros(n), (0., 0.))
+
+    kernel = SimpleNamespace(evaluate_damped=custom, nodal_damping=True,
+                             _assembled_damped=object(), _scalar_columns={})
+    monkeypatch.setattr(impl, "prepare_kernel_response",
+                        lambda *args, _evaluate, **kw: (None, _evaluate(None, None, geometry, motion)))
+    with pytest.raises(TypeError, match="BulkViscosityResponse"):
+        impl.prepare_kernel_damped_response(kernel, geometry, None, None, motion, None,
+            nodal_velocity=motion, options=options, deformation_gradient_old=None,
+            time=0., time_increment=1.e-6, _increment=motion)
+
+
 def test_checked_damping_reowns_metadata_and_rechecks_changes(monkeypatch):
     from agentfem.elements import explicit_execution as impl
     from agentfem.elements._bulk_viscosity import BulkViscosityResponse
@@ -198,6 +224,52 @@ def test_secant_preserves_work_increment_and_rate_and_replays_float_errors(nativ
             _NodalSecant.evaluate(u, previous, .1, pool)
         current[-1] = 1.
         assert _NodalSecant.evaluate(u, previous, .5, pool).velocity[-1] == 2.
+    finally:
+        pool.close()
+
+
+@pytest.mark.parametrize("tile,rejected", [(0, False), (0, True), (37, True)])
+def test_compact_work_matches_separate_force_and_independent_reduction(native, tile, rejected):
+    from agentfem.elements._bulk_viscosity import _cell_increment_work, _finish_cell_work
+
+    # Static and scheduled work groups, an odd tail and shared nodes.
+    n = 9219 if tile else 2053
+    fn, body, damp, repair = inputs(n=n, rejected=rejected)
+    damp[1][:] %= 187
+    nodal = (*body[:4], body[4].reshape(-1, 3), *body[5:])
+    pool = native.create_pool(3)
+    args = ctypes.cast(fn, ctypes.c_void_p).value, nodal, .001, 1., 3, 3, 0, repair, pool, tile
+    # Deliberately unrelated to velocity: power times dt is not a work check.
+    du = np.random.default_rng(543).normal(size=damp[0].shape)
+
+    def run(increment):
+        return native.run_nodal_damped_checked(*args, (*damp, increment))
+
+    try:
+        ref = native.run_nodal_damped_checked(*args, damp)
+        with pytest.raises(ValueError, match="increment"):
+            run(du)
+        du.setflags(write=False)
+        with pytest.raises(ValueError, match="increment"):
+            run(du[:-1])
+        bad = du.copy()
+        bad[damp[1][-1, -1], 1] = np.nan
+        bad.setflags(write=False)
+        with pytest.raises(ValueError, match="inadmissible"):
+            run(bad)
+        got = run(du)
+        assert got[:4] == ref[:4] and got[5] == ref[5] and got[7] == ref[7]
+        assert got[6] is None and got[10:] == ref[10:]
+        bulk = np.frombuffer(ref[6], float)
+        assert got[4] == (np.frombuffer(ref[4], float) + bulk).tobytes()
+        work = _finish_cell_work(*(np.frombuffer(got[i], float)[::native._DAMPED_WORK_BLOCK]
+                                   for i in (8, 9)))
+        assert work == _cell_increment_work(bulk.reshape(n, 8, 3), damp[1], du, _executor=pool)
+        # One ill-conditioned cell switches the entire batch to reference damping.
+        body[1][-1, 0, 0] = 1e-12
+        fallback = run(du)
+        assert np.flatnonzero(np.frombuffer(fallback[-1], np.int32)).tolist() == [n-1]
+        assert fallback[:6] == native.run_nodal_damped_checked(*args, damp)[:6]
     finally:
         pool.close()
 

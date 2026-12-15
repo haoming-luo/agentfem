@@ -357,11 +357,16 @@ class FiniteUniformHexResidual:
                         options = bulk_viscosity.options(jacobian)
                 if fused:
                     from .explicit_execution import prepare_kernel_damped_response
+                    plan = getattr(self, "_incidence", None)
+                    compact = (isinstance(velocity, _NodalSecant) and plan is not None
+                               and self.cell_nodes is plan[0] and self.cell_nodes.dtype == np.int32
+                               and self.cell_nodes.shape == self._execution_geometry.cell_nodes.shape)
                     with measure('body_material_force_and_viscosity'):
                         prepared, element, viscosity = prepare_kernel_damped_response(
                             self.execution_kernel, self._execution_geometry, self, material,
                             displacement, gradient,
                             nodal_velocity=rates.reshape(-1, 3), options=options,
+                            _increment=velocity.increment.reshape(-1, 3) if compact else None,
                             deformation_gradient_old=deformation_gradient_old,
                             time=time, time_increment=time_increment)
                 else:
