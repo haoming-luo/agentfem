@@ -967,6 +967,15 @@ class _StructuredArgumentParser(argparse.ArgumentParser):
         raise _CLIArgumentError(message)
 
 
+def _record_arguments(command, *, default=None):
+    command.add_argument(
+        "path", nargs="?", default=default,
+        help="Run directory, result.json, execution.json, or latest (default).",
+    )
+    command.add_argument("--project", help="Project directory for latest.")
+    command.add_argument("--json", action="store_true", help="Print a JSON record.")
+
+
 def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     parser_type = _StructuredArgumentParser if structured_errors else argparse.ArgumentParser
     parser = parser_type(prog="agentfem", description=__doc__)
@@ -1052,14 +1061,10 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     configure_mpi_parser(mpi_run)
 
     inspect = sub.add_parser("inspect", help="Summarize a result, execution, or latest-run record.")
-    inspect.add_argument("path", nargs="?")
-    inspect.add_argument("--project")
-    inspect.add_argument("--json", action="store_true")
+    _record_arguments(inspect)
 
     show = sub.add_parser("show", help="Show a concise result summary; defaults to the latest run.")
-    show.add_argument("path", nargs="?", default="latest")
-    show.add_argument("--project")
-    show.add_argument("--json", action="store_true")
+    _record_arguments(show, default="latest")
     detail = show.add_mutually_exclusive_group()
     detail.add_argument("--files", action="store_true", help="List resolved artifact paths and missing files without opening applications.")
     detail.add_argument("--summary", action="store_true", help="With --json, return key values and file status without field or history arrays.")
@@ -1146,10 +1151,10 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     verify = sub.add_parser(
         "verify",
         help="Check a result manifest and the integrity of its registered artifacts.",
+        description="Check result integrity, not engineering accuracy. A published result is required.",
+        epilog="Example: agentfem verify outputs/001-run/result.json --json",
     )
-    verify.add_argument("path", nargs="?")
-    verify.add_argument("--project")
-    verify.add_argument("--json", action="store_true")
+    _record_arguments(verify)
 
     capabilities = sub.add_parser(
         "capabilities",
