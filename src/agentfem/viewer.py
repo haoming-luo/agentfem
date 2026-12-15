@@ -1396,7 +1396,7 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path, nargs="?", default=Path.cwd(),
-                        help="Result file or directory to browse (default: current directory)")
+                        help="Field file, result.json or directory to browse (default: current directory)")
     parser.add_argument("--port", type=int, default=0,
                         help="Local port (default: automatically select an available port)")
     parser.add_argument("--displacement")

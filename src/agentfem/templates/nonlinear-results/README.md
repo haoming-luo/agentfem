@@ -1,11 +1,12 @@
 # {{PROJECT_NAME}}
 
-Serial SI homogeneous hyperelastic displacement loading without natural loads/contact/MPC. The curve uses retained accepted snapshots only; mean boundary displacement is not a point probe. Reaction is at the loaded end, global +x. No interpolation of missing stations.
+Run `agentfem run` in serial for a displacement-controlled hyperelastic
+solid in SI units. Plot `loaded_end_reaction` (global +x, N) against the
+mean displacement of the loaded face (m), not a point displacement.
+Use only retained accepted samples; do not fill missing stations.
+This example has no natural loads, contact or multipoint constraints.
 
-agentfem check
-agentfem run
-agentfem show --json
-
-Small composition/teaching fixture, not a mesh-convergence certificate.
-
-Before solving, run `python case.py --review` in the installed environment. This builds the actual model and prints a JSON review card; boundary quadrature may compile, but no Step is solved or run result published. Ordinary `agentfem check` remains a structure/runtime check.
+To review the model without solving, use `python case.py --review`.
+It builds the model and may compile boundary integrals, but publishes no
+run. `agentfem check` only checks the project without executing `case.py`.
+This small example does not establish mesh convergence.

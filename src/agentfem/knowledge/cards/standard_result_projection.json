@@ -119,6 +119,31 @@
     ]
   },
   "usage": {
+    "tasks": [
+      {
+        "id": "static-reaction",
+        "title": "固支反力与端点位移 / static support reaction and tip displacement",
+        "aliases": [
+          "支座反力",
+          "固端反力",
+          "固支反力",
+          "悬臂梁",
+          "三维悬臂",
+          "support reaction",
+          "fixed reaction",
+          "reaction force",
+          "cantilever",
+          "tip displacement"
+        ],
+        "entrypoints": [
+          "agentfem.results.probe",
+          "agentfem.results.reaction_resultant"
+        ],
+        "prerequisites": "3D static solid in SI. Identify the clamped face and the reference point.",
+        "limitations": "Returns the support force on the body in global XYZ, not a moment or a load history. Check the sign against the applied traction.",
+        "template": "static-results"
+      }
+    ],
     "minimal_example": "support = mesh.tagged_boundary_region(domain, facet_tags, tag=101, name='support')\nresult = step.solve_result(output='solid.xdmf')\nRF_x = results.reaction_resultant(step.problem, on=support, component=0)\nbalance = results.static_force_balance(step.problem)\npeak = results.field_extrema(result.fields['MISES'], location=True)",
     "examples": ["examples/static_elasticity_2d.py"]
   },

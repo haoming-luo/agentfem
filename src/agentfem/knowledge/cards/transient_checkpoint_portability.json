@@ -63,6 +63,29 @@
     ]
   },
   "usage": {
+    "tasks": [
+      {
+        "id": "restart",
+        "title": "检查点与续跑 / checkpoint and restart",
+        "aliases": [
+          "续算",
+          "续跑",
+          "断点恢复",
+          "恢复计算",
+          "检查点",
+          "checkpoint",
+          "restart",
+          "resume simulation"
+        ],
+        "entrypoints": [
+          "agentfem.checkpointing.every",
+          "agentfem.checkpointing.capabilities_of"
+        ],
+        "prerequisites": "Use a procedure with a declared restart contract. Pass policy as checkpoint=policy when constructing a supported step.",
+        "limitations": "Check the payload, model identity and MPI rank policy first. Field files alone are not restart state. Use the case's documented restart option, not a generic CLI flag.",
+        "snippet": "from agentfem import checkpointing\npolicy = checkpointing.every(10, directory=run.artifact('checkpoints'), keep_last=2)\n# For a compatible, freshly constructed step, before advancing:\nstep.load_checkpoint(checkpoint_path)"
+      }
+    ],
     "minimal_example": "policy = checkpointing.every(10, directory='checkpoints', portable=True)",
     "examples": [
       "examples/transient_heat_2d.py"

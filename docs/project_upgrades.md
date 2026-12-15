@@ -5,27 +5,28 @@ description: "Inspect project compatibility, review migration requirements and a
 
 # Project Compatibility and Upgrades
 
-AgentFEM projects are ordinary Python, but they are not anonymous scripts.
-`agentfem.toml` identifies the entry point and an independently versioned
-operational schema. This lets a terminal, GUI, or AI agent distinguish the
-version of the installed package from the version of the project contract.
+`agentfem.toml` names the Python entry point and the project schema version.
+The schema and the installed package have separate versions.
 
 ## Before running an existing project
 
-Use three read-only checks:
+For a read-only check while editing, run:
 
 ```bash
-agentfem doctor --json
 agentfem check --project ./my-case --json
-agentfem upgrade --project ./my-case --json
 ```
 
-`doctor` reports the exact Python executable, imported AgentFEM directory,
-installed-distribution directory and version, and whether a source checkout or
-stale wheel shadows the environment. It also names the MPI launcher matching
-the active `mpi4py` implementation. `check` validates the operational project, Python syntax, and
-schema compatibility. `upgrade` adds a source-aware migration plan with stable
-diagnostic codes and line numbers.
+`check` reports structure, Python syntax, `upgrade_status` and
+`upgrade_findings` without executing the case. `run` performs the same
+preflight before execution. A separate migration audit is not required
+for a routine run.
+
+- For a version migration or to review findings, use
+  `agentfem upgrade --project ./my-case --json`. This dry run includes
+  diagnostic codes, source locations and proposed changes.
+- For setup, an environment change or a runtime failure, use
+  `agentfem doctor --json` to check the interpreter, imported package,
+  installed distribution and MPI launcher.
 
 The upgrade status has four values:
 
@@ -33,21 +34,21 @@ The upgrade status has four values:
 - `review_recommended` — the project remains runnable, but a newer public
   workflow is available;
 - `migration_required` — the operational schema must be migrated;
-- `blocked` — the project is newer than the runtime or its schema is invalid.
+- `blocked` — resolve the reported errors, such as an invalid or newer schema.
 
-Advisory does not mean deprecated or wrong. Expert UFL and low-level I/O remain
-valid for new physics and custom output. A finding means AgentFEM now has a
-standard reusable path for that particular workflow.
+An advisory is not a deprecation. Expert UFL and low-level I/O remain
+valid for new physics and custom output.
 
-The inspector recognizes module-level lowering functions explicitly passed as
-`lower=` to an imported `agentfem.step_providers.StepProvider`. Their internal
-`model.add_step(...)` is registration, not a request to dispatch recursively
-through `model.step(...)`. Other application functions in the same file still
-receive migration advice. Indirect/dynamic registration remains a manual-review
-case; folder names do not grant exemptions. Custom accepted-state output loops
-use `io.ResultWriter`, not a recursive call to their own `solve_result`.
+For module-level functions passed as `lower=` to an imported
+`agentfem.step_providers.StepProvider`, `model.add_step(...)` registers a
+Step. Do not replace it with a recursive `model.step(...)` call. Other
+functions in that file still receive advice. Review dynamic registration
+manually. For custom accepted-state output loops, use `io.ResultWriter`
+instead of calling `solve_result` recursively.
 
 ## Safe automation boundary
+
+After reviewing the plan, apply an approved metadata migration with:
 
 ```bash
 agentfem upgrade --project ./my-case \
@@ -55,16 +56,14 @@ agentfem upgrade --project ./my-case \
   --write-plan upgrade.json
 ```
 
-`--apply-safe` is intentionally narrow. It may add deterministic operational
-metadata and creates an adjacent `.bak` copy before the first change. It does
-not rewrite Python physics.
+`--apply-safe` only adds or updates the project schema version. It keeps
+the original in an adjacent `.bak` file and never rewrites Python.
+`--write-plan` records the findings remaining after the change.
 
-Changes involving regions, tags, loads, constraints, materials, weak forms,
-constitutive laws, output meaning, or solver choices are marked
-`semantic_review=true`. A human or coding agent can use the JSON plan, inspect
-the named lines, run the case, and compare its scientific evidence. This is a
-better automation contract than treating a successful text replacement as a
-successful model migration.
+For `semantic_review=true`, review the named lines for changes to regions,
+tags, loads, constraints, materials, weak forms, constitutive laws, output
+meaning or solver choices. After an approved change, [compare the results
+against the original](workflow_usability.md#compare-selected-results).
 
 ## Compatibility policy
 

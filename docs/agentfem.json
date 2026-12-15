@@ -2,7 +2,7 @@
   "schema": "agentfem.documentation-entry",
   "schema_version": "1.0",
   "project": "AgentFEM",
-  "version": "0.5.3",
+  "version": "0.5.4.dev0",
   "maturity": "early-release",
   "description": "AI-native finite-element computing for humans and agents.",
   "documentation": "https://haoming-luo.github.io/agentfem/",
@@ -173,13 +173,15 @@
     "api_authority": "Use the installed version's capabilities and provider options; web documentation may describe newer development code.",
     "existing_project": [
       "read project instructions and case",
-      "check",
       "run",
-      "inspect"
+      "read result_summary"
     ],
+    "project_check": "Run includes the project preflight. Use check separately when editing or asked to review without executing.",
     "view_results": [
       "show"
     ],
+    "result_selection": "Use the returned run directory for follow-up. Use latest only when requested or unambiguous. Read the full record only for missing detail.",
+    "decisions": "Keep loads, units, material, geometry, constraints and acceptance criteria explicit. Ask before changing physics or cost. Agents can select examples and explain checks.",
     "environment_check_when": [
       "first installation",
       "environment or version change",
@@ -198,12 +200,14 @@
     "workspace_check": "agentfem workspace --json",
     "capabilities": "agentfem capabilities --json",
     "workflow_capabilities": "agentfem capabilities workflow --json",
+    "task_guidance": "agentfem capabilities --task TASK --json",
     "api_signature": "agentfem capabilities --api fields.displacement --json",
     "project_check": "agentfem check --json",
     "run": "agentfem run --json",
     "mpi_run": "agentfem mpi-run -n 2 -- python case.py",
     "inspect": "agentfem inspect --json",
     "show_latest": "agentfem show latest --json",
+    "show_summary": "agentfem show latest --summary --json",
     "compare_results": "agentfem compare REFERENCE CANDIDATE --quantity NAME --atol 0 --json",
     "runs": "agentfem runs --json",
     "mesh_inspect": "agentfem inspect-mesh model.msh --json",

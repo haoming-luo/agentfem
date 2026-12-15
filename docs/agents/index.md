@@ -35,9 +35,11 @@ An AI chat without authorised terminal tools provides the same manual path.
 | `agentfem workspace --json` | Runtime-independent project custody check |
 | `agentfem capabilities --json` | Public API, providers, maturity, and benchmark evidence |
 | `agentfem capabilities workflow --json` | Focused workflow vocabulary without unrelated catalogs |
+| `agentfem capabilities --task "support reaction"` | Look up a starting project without running it |
 | `agentfem capabilities --api fields.displacement --json` | Installed parameter contract when a call is uncertain |
 | `agentfem check --json` | Static project and upgrade check |
-| `agentfem run --json` | Addressable execution result |
+| `agentfem run --json` | Run status, directory and a short `result_summary` for a completed result |
+| `agentfem show RUN --summary --json` | Read an existing run directory without solving |
 | `agentfem inspect --json` | Result and artifact discovery |
 | `agentfem telemetry status --json` | Exact privacy mode, queue and reviewed delivery routes |
 | `agentfem telemetry basic --json` | Explicitly opt in to bounded anonymous reliability reporting |
@@ -51,7 +53,7 @@ An AI chat without authorised terminal tools provides the same manual path.
 ## Use only the steps the task needs
 
 ```text
-Existing project: read case/instructions → edit if requested → check → run → inspect
+Existing project: read case/instructions → edit if requested → run (includes check) → read the response
 Existing result:  show → answer the user's question
 New installation: environment → doctor → readiness summary → offer an optional example
 ```
@@ -70,6 +72,12 @@ another topic). Read the full provider contract when needed. The installed
 version's API is authoritative; online development documentation may be newer.
 Architecture and extension guides are for extending the software, not a
 prerequisite to run a beam example. See `task_guidance` in `/agentfem.json`.
+
+Use the run directory from the answer for follow-up. Another run can replace
+`latest` while you work. Omit `--summary` to read the entire record or on
+older versions. Keep loads, units, material choices and acceptance criteria
+visible in the case. The agent can choose a relevant starting example, explain
+an error or propose a check; the user decides changes to physics or cost.
 
 Summarize the requested result, its artifact path and the relevant check.
 `verify` checks provenance; numerical acceptance uses convergence, balance or

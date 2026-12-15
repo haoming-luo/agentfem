@@ -46,6 +46,7 @@ include src/agentfem/_hex_auxiliary.h
 include src/agentfem/_hex_auxiliary_dispatch.h
 include src/agentfem/_hex_affine_native.h
 include src/agentfem/_native_worker_pool.h
+include src/agentfem/_central_fields.h
 include src/agentfem/_finite_snapshot.h
 include src/agentfem/_screened_jacobians.h
 include src/agentfem/_history_screen.h

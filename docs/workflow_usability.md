@@ -5,13 +5,69 @@ description: "Use the AgentFEM CLI to inspect projects, run cases, locate output
 
 # Check, run, inspect, compare
 
+## Run a project
+
+In a prepared project, `agentfem run --name baseline` prints a summary
+and the path to the published result. To read a saved result without
+solving, use `agentfem show latest` or give `show` a specific run directory.
+Neither requires an AI service.
+
+Keep physics in `case.py` and operational settings in `agentfem.toml`.
+While editing, use `agentfem check` for structure, Python syntax
+and [migration findings](project_upgrades.md) without executing the case.
+`run` includes that preflight. Add `--runtime` to `check` if the environment
+is in doubt. The constructed model's `model.validate()` or `model.check()`
+checks the actual materials, regions and loads.
+
+### Follow one run from an agent
+
+Use `agentfem run --json` and keep its exit code and response. Follow
+the returned paths, not `latest`: another run can change that pointer.
+
+| Response | What to read |
+| --- | --- |
+| Preflight or CLI error | Read the returned errors. There may be no execution record. |
+| Failed run | Inspect the error or pass this run's `execution_record` path to `agentfem diagnose PATH --json`. |
+| `paused` or `prepared` | Report that state even on exit 0. For a pause, check this run's `report.json`, if present, for accepted steps and artifacts. |
+| Exit 0, `status: completed`, `structured_result: true` | Read `result_summary` first. It includes `key_quantities`, `trust_level`, `missing_files` and `recommended_visualization`. |
+
+A script can complete without publishing a result (`structured_result: false`).
+For supported serial explicit steps, optional `dispatch_counts` report work
+actually executed, including rejected trials. A material batch is not an
+accepted increment. An absent count means unknown, not zero. The installed
+extensions listed by `doctor` alone do not prove that a run used them.
+Use `report.json` for the scope of elapsed time in a managed step.
+When the step reports scaled inertia, `numerical_inertia.added_mass_ratio`
+is added mass divided by physical mass (0.125 means 12.5% extra), not the
+budget or a stability verdict. For a physical claim, check sensitivity to
+mass scaling and loading rate as well as energy balance.
+
+If the summary answers the question, report the quantity, unit, artifact
+and relevant evidence. Otherwise, use the saved `result_manifest` as `PATH`:
+
+- `agentfem show PATH --summary --json` retrieves the compact summary later.
+- `agentfem-view PATH` opens the primary local visualization when `PATH` is
+  a completed run's `result.json`. For a live run, pass the saved field file.
+- `agentfem show PATH --quantity fixed_reaction --quantity tip_U2` reads
+  specific values and units from a `static-results` run. Add `--json` for
+  the selected values in `key_quantities`. Names must match exactly.
+- `agentfem show PATH --json` returns the full record, including larger
+  arrays, history metadata and the result menu. Use this
+  also on earlier versions without summaries.
+- `agentfem show PATH --files` lists registered files and flags missing ones.
+  `agentfem verify PATH` checks integrity, not [scientific validity](scientific_verification.md).
+
+For MPI, call `run.publish(simulation, comm=domain.comm)` on all ranks.
+Rank zero writes the summary and execution record; errors reach every rank
+without a separate barrier. Omit `comm` for serial or root-only publication.
+
 ## Review the model, settings and resource budget
 
-The three result templates support `python case.py --review` in the installed
-environment. This prints the actual model card without creating a run or
-solving a Step. It is a case-level entry, not `agentfem run -- --review`.
-Boundary measures may compile/integrate forms; ordinary `agentfem check`
-keeps its non-executing structure/runtime meaning.
+For a model review in `static-results`, `dynamic-results` or `nonlinear-results`,
+use `python case.py --review` in the project directory. This executes the
+model-building code and prints a model card without creating a run or
+solving a Step. Boundary measures may compile and integrate forms.
+Do not pass `--review` through `agentfem run`.
 
 ```python
 card = model.review(target=u, step_options=options,
@@ -83,53 +139,41 @@ coefficients are not required to be equal across ranks.
 
 ## Find a task and use its installed project
 
+If you need a starting point, search for the desired result. For example,
+to record tip displacement over time:
+
 ```bash
-agentfem capabilities --task "载荷—位移曲线" --json
-agentfem capabilities --task task:point-history --json
-agentfem init my-static --template static-results
+agentfem capabilities --task "端点位移随时间" --json
 agentfem init my-dynamic --template dynamic-results
-agentfem init my-path --template nonlinear-results
 agentfem run --project my-dynamic
-agentfem show latest --project my-dynamic --json
 ```
 
-Six deterministic bilingual task entries cover modal frequencies, point/time
-histories, load–displacement paths, mesh input, standard output and solver
-options. Entries are generated from scientific cards; packaged templates are
-the source of their full snippets. Search does not execute a case, initialize
-FEM, install dependencies or access the network. An unmatched phrase means
-no retrieval match, not unsupported physics. `task:ID` rejects unknown IDs.
-Use `--api` for the installed signature and `models.step_capability(...)` for
-the actual material/element/procedure combination. No second support matrix
-or parameter configuration language is introduced.
+The query alone is offline and runs no case. Choose one template when
+creating a project. If you already know the task ID, use `--task task:point-history`.
+For a load–displacement curve, search for `--task "载荷—位移曲线"` instead.
+Other topics include modal frequencies, mesh input, standard output and solver
+options. No match means the search found nothing, not that the physics is
+unsupported. An unknown exact ID is an error.
 
 | Installed recipe | Recorded results | Important convention |
 | --- | --- | --- |
-| `static-results` | 3D SI U/S fields, interpolated tip displacement and fixed-end reaction | Reaction is support-on-body force; Warp adds U to reference geometry once. |
+| `static-results` | 3D SI U/S fields, interpolated `tip_U2` and `fixed_reaction` | Reaction is support-on-body force; Warp adds U to reference geometry once. |
 | `dynamic-results` | Newmark U fields at sparse stations and dense `tip_U2` history | Physical time in seconds; field retention does not thin the scalar history. |
 | `nonlinear-results` | Retained accepted load factors and mean-displacement/reaction curve | Serial, homogeneous displacement-only hyperelasticity; no natural loads/contact/MPC. A boundary mean is not a point displacement. |
 
-The normal result view lists field positions/shapes/units, history coordinates
-and ranges, saved frame counts and the recommended visualization entry. JSON
-adds a read-only `result_menu`; it does not change the sealed manifest.
-Registered visualization paths are resolved relative to the manifest, so a
-complete run directory can be moved without selecting its old absolute path.
-Transient primary fields and physical-time histories retain the model's
-declared units; labels do not rescale values. Without declared time units,
-the historical seconds convention is retained. Continuing a Step without
-field output does not report the previous run's frames as new output.
-Summaries read metadata and check file presence, never load field arrays or
-rerun the model. Legacy missing metadata stays unknown. `show --files` and
-the existing result verification retain their separate integrity roles.
+`show PATH --json` adds a read-only `result_menu`: field positions, shapes,
+units, history ranges, saved frames and the recommended visualization.
+It checks file presence without loading field arrays. Missing metadata stays
+unknown. Time defaults to seconds when unspecified; labels never rescale
+values. A continuation without field output does not inherit earlier frames.
 
-`agentfem diagnose <execution.json> --json` preserves local messages, rank,
-Step details and validation hints. It remains a read-only operation even
-when the recorded simulation failed. Model-level checks require the original
-`model.validate()/check()` path; ordinary CLI `check` does not execute it.
-Detailed local evidence is excluded from the existing sanitized support and
-telemetry inventories. Diagnostic suggestions never change physical inputs.
+Move the complete run directory, keeping XDMF and HDF5 files together.
+Relative paths resolve from the moved manifest. `--files` exits 2 for
+missing files; it does not check contents.
 
 ## Discover only what you need
+
+Pick a topic if you need its vocabulary or limits:
 
 ```bash
 agentfem capabilities workflow --json
@@ -137,12 +181,10 @@ agentfem capabilities materials --json
 agentfem capabilities abaqus_user_material_bridge --json
 ```
 
-Topic queries retain the selected contract, limitations and evidence while
-omitting unrelated sections. Their `scope.complete` is false: an omitted
-section is not a statement that the capability is unsupported. Workflow queries
-do not probe unrelated numerical runtime or material catalogs. Use
-`agentfem capabilities --json` for the unchanged complete record, and
-`models.step_capability(model, target=..., options=...)` for a particular model.
+Topic queries return the selected contract, limits and evidence only
+(`scope.complete` is false). Omission does not mean unsupported.
+Use `agentfem capabilities --json` for a full audit and
+`models.step_capability(model, target=..., options=...)` for a concrete Step.
 
 When a parameter is uncertain, inspect the installed callable directly:
 
@@ -152,41 +194,13 @@ agentfem capabilities --api models.Model.step --json
 agentfem capabilities --api constitutive.StrainHistoryRuntime --json
 ```
 
-This reports parameter names, kinds, required inputs, simple defaults and
-declared annotations from the installed implementation. Model methods also
-retain their lifecycle status. Exact simple signatures are read from installed
-source without initializing the numerical runtime. Already-loaded modules,
-dynamic defaults and decorated callables retain live inspection; the
-`inspection` field identifies the route. Neither route executes the callable,
-evaluates annotation expressions or runs a case.
-Runtime-object defaults are identified by type rather than expanded.
-Public classes explicitly exported by a module can be queried as constructors;
-the query does not instantiate them or compile user materials. Step
-provider-specific keywords still come from `models.step_capability`; a Python
-signature alone is not evidence that a physical combination is supported.
-
-## Run a project
-
-One project remains one readable `case.py`, with operational metadata in
-`agentfem.toml`. These commands do not require an AI assistant.
-
-```bash
-agentfem check --runtime
-agentfem run --name baseline
-agentfem show latest
-agentfem show latest --files
-```
-
-For a distributed case, all ranks can call
-`run.publish(simulation, comm=domain.comm)`. This reuses the Result's collective
-agreement checks and gives rank zero ownership of summary/execution output.
-Publication errors reach every rank; no case-level publication barrier is
-needed. Omitting `comm` retains serial or explicitly root-owned publication.
-
-`check` checks project structure and Python syntax without executing the case.
-`--runtime` also checks numerical runtime readiness. Neither promises that a
-particular mesh, material, boundary condition or solver combination is supported;
-the model's own preflight remains authoritative.
+The installed signature gives parameter names, kinds, required inputs,
+defaults, annotations and Model method lifecycle status. Object defaults
+show their type. `inspection` distinguishes simple signatures read from source
+from live inspection of loaded modules, dynamic defaults or decorated calls.
+Neither route invokes the callable, evaluates annotations, constructs a
+queried class or compiles user materials. A signature alone cannot establish
+support for a physical combination.
 
 ## Review a defined model before solving
 
@@ -228,12 +242,11 @@ a case-level `--json` does not change AgentFEM's output mode.
 JSON output rejects nonfinite numbers rather than emitting nonstandard
 `NaN`/`Infinity` tokens or silently replacing scientific values with null.
 
-`show --files` lists recorded artifacts and reports missing files with exit code
-2. Keep an XDMF file together with its referenced HDF5 files. This command checks
-recorded paths, not the internal contents of visualization files. Normal `show`
-keeps the file list short; JSON and `--files` retain the complete list.
-
 ## Repair Step option errors
+
+`diagnose` reads local messages, rank, Step details and validation hints
+without uploading them or editing the model. Exit 0 means the diagnosis
+succeeded, even if the simulation failed.
 
 The selected provider checks `model.step` keywords against the same
 `StepOptionContract` exposed by capability inspection. In Python, catch
@@ -264,15 +277,16 @@ false; inspect `readiness_issues` to identify missing inputs.
 
 ## Compare selected results
 
+For two `static-results` runs, compare the same tip displacement in metres:
+
 ```bash
 agentfem compare outputs/001-baseline outputs/002-candidate \
-  --quantity displacement_max --atol 1e-8 --rtol 1e-5
+  --quantity tip_U2 --atol 1e-8 --rtol 1e-5
 ```
 
-Choose quantities explicitly, with an absolute tolerance in their recorded
-units. Repeat `--quantity` or use `--history reaction`. One invocation applies
-the same tolerances to all selected observables; use separate invocations when
-different quantities need different tolerances.
+Repeat `--quantity` to select more quantities, or use `--history tip_U2`
+for two `dynamic-results` runs. Use absolute tolerances in the recorded
+units. Compare observables separately if they need different tolerances.
 
 The comparison requires completed result manifests, identical declared units
 and shapes, and, for histories, stored samples with identical increasing
@@ -291,15 +305,12 @@ not independent scientific validation and does not promote either result's trust
 ```bash
 agentfem init wall-study --template heat-campaign
 cd wall-study
-agentfem check --runtime
 agentfem run --name first -- --samples 3
-agentfem run --name resumed -- --samples 3
-agentfem show latest --files
 ```
 
 The installed template solves steady heat conduction, varies the hot boundary
 temperature deterministically, and exports a scalar-response dataset and audit.
-The project-local `campaign-data` ledger lets the unchanged plan reuse completed
-cases. Edit the physical problem in `case.py`; consult the template README before
-changing an existing campaign. This is a bounded workflow example, not a trained
-surrogate or a claim that arbitrary thermal models are validated.
+To resume the same plan, use `agentfem run --name resumed -- --samples 3`.
+The project-local `campaign-data` ledger lets it reuse completed cases.
+Consult the template README before changing the model in `case.py`.
+The dataset is not a trained surrogate or proof of thermal model validity.

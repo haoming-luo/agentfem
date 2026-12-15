@@ -194,12 +194,24 @@ class ExplicitDynamicsIntegrator:
             comm=fields.unwrap(self.state.u).function_space.mesh.comm,
             label="Explicit prescribed kinematics",
         )
-        self.predict_displacement(dt)
+        dispatch = getattr(getattr(self, "_field_executor", None), "_central_fields", None)
+        if (displacement_bcs or prescribed_values or active_constraints
+                or type(self) is not ExplicitDynamicsIntegrator
+                or self.parameters.beta != 0. or self.parameters.gamma != .5
+                or _FIELD_METHODS.intersection(vars(self))):
+            dispatch = None
+        predicted = dispatch and _coupled_fields(self, dispatch, dt)
+        if not predicted:
+            self.predict_displacement(dt)
         if displacement_bcs:
             constraint_api.apply_dirichlet_bcs(self.state.u_next, displacement_bcs)
         _apply_constraints(active_constraints, self.state.u_next)
         self.update_displacement()
-        self.update_midstep_velocity(dt)
+        if not predicted:
+            self.update_midstep_velocity(dt)
+        counts = getattr(ledger, "dispatch_counts", None) if predicted is not None else None
+        if counts is not None:
+            counts["central_predictor_fused" if predicted else "central_predictor_fallback"] += 1
         _assign_prescribed_component(
             self.state.v_mid,
             prescribed_kinematics,
@@ -216,14 +228,13 @@ class ExplicitDynamicsIntegrator:
         residual = operators.assemble_vector(residual_operator)
         if ledger is not None:
             ledger.add("residual_assembly", perf_counter() - residual_started)
-        owned = dofs.owned_size(self.state.a_next)
-        self.last_residual_owned = np.asarray(
-            residual.array[:owned],
-            dtype=float,
-        ).copy()
         state_started = perf_counter()
         try:
-            self.solve_acceleration(residual)
+            corrected = predicted and _coupled_fields(self, dispatch, dt, residual)
+            if not corrected:
+                owned = dofs.owned_size(self.state.a_next)
+                self.last_residual_owned = np.asarray(residual.array[:owned], dtype=float).copy()
+                self.solve_acceleration(residual)
         finally:
             residual.destroy()
         _assign_prescribed_component(
@@ -232,7 +243,10 @@ class ExplicitDynamicsIntegrator:
             component=1,
         )
         _apply_constraints(active_constraints, self.state.a_next)
-        self.update_velocity(dt)
+        if not corrected:
+            self.update_velocity(dt)
+        if predicted and corrected is not None and counts is not None:
+            counts["central_corrector_fused" if corrected else "central_corrector_fallback"] += 1
         _assign_prescribed_component(
             self.state.v_next,
             prescribed_kinematics,
@@ -255,6 +269,54 @@ class ExplicitDynamicsIntegrator:
             "newmark_gamma": self.parameters.gamma,
             "mass": "lumped" if hasattr(self.mass, "inv_mass") else type(self.mass).__name__,
         }
+
+
+_FIELD_METHODS = frozenset((
+    "predict_displacement", "update_displacement", "update_midstep_velocity",
+    "solve_acceleration", "update_velocity",
+))
+
+
+def _coupled_fields(integrator, dispatch, dt, residual=None):
+    """Compute two independent trial fields per pass, never across assembly.
+
+    Only the uniform, owned, unconstrained case can move the velocity update.
+    Recheck storage after assembly: a material callback may replace inertia.
+    An unsuccessful pass only changes scratch; the scalar path overwrites it.
+    None means ineligible (no dispatch); False means dispatched but declined.
+    """
+    from . import _direct_update, _streamable
+
+    state = integrator.state
+    current = state.u, state.v, state.a
+    outputs = (state.u_next, state.v_mid) if residual is None else (state.a_next, state.v_next)
+    if not all(fields.same_space(state.u, f) for f in (*current[1:], *outputs, state.v_mid)):
+        return None
+    space = fields.unwrap(state.u).function_space
+    if space.mesh.comm.size != 1 or space.dofmap.index_map.num_ghosts:
+        return None
+    first, second = (fields.unwrap(f).x for f in outputs)
+    dst, other = first.array, second.array
+    active = tuple(fields.unwrap(f).x.array for f in current)
+    inputs = active if residual is None else (
+        residual.array, integrator.inv_mass, fields.unwrap(state.v_mid).x.array,
+    )
+    sources = active if residual is None else (*active, *inputs)
+    if (dst.ndim != 1 or not _direct_update(dst, dt, other, *sources)
+            or not _direct_update(other, dt, *sources)
+            or not _streamable(dispatch, dst, other, *sources)):
+        return None
+    if residual is None:
+        ok = dispatch(dt, 0.5 * dt**2, *inputs, dst, other)
+    else:
+        saved = np.empty_like(dst)
+        ok = dispatch(dt, 0., *inputs, dst, other, saved)
+        if ok:
+            integrator.last_residual_owned = saved
+    if ok:
+        first.scatter_forward()
+        second.scatter_forward()
+    return ok
 
 
 def central_difference(

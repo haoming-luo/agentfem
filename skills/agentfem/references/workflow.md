@@ -1,6 +1,10 @@
 # Workflow Reference
 
-For an existing installed project, use `check → run → inspect`.
+For a requested solve, run once (preflight included). Start with `result_summary`
+from `agentfem run --json`. Use `agentfem show RUN --quantity NAME --json`
+for one recorded value or omit `--quantity NAME` for the full record.
+Keep the agreed physics and acceptance tests in the case. Adapt the mesh,
+solver or output only within the user's accuracy and cost limits.
 Use `doctor` after environment changes or runtime failures; `check` already
 includes migration findings. Use `upgrade` when those findings need review.
 On WSL, protect project storage once and recheck custody before replacing or

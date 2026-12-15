@@ -98,7 +98,7 @@
     ]
   },
   "usage": {
-    "minimal_example": "material = constitutive.IsotropicGeneralizedMaxwell.from_prony(...); model.material(material); result = model.step(target=u, duration=..., time_points=(...)).solve_result()",
+    "minimal_example": "# model uses studies.viscoelastic_solid(dimension=3), with displacement u, supports and loads.\nmaterial = constitutive.IsotropicGeneralizedMaxwell.from_prony(\n    instantaneous_young_modulus=1.0e9,  # Pa\n    instantaneous_poisson_ratio=0.3,\n    shear_relaxation_ratios=(0.2,),\n    relaxation_times=(1.0,),  # s\n)\nmodel.material(material)\nresult = model.step(\n    target=u, duration=2.0, time_points=(0.0, 0.5, 1.0, 2.0),  # s\n).solve_result()",
     "examples": [
       "examples/viscoelastic_relaxation_3d.py",
       "examples/viscoelastic_harmonic_3d.py"

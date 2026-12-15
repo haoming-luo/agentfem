@@ -16,6 +16,9 @@ from agentfem._task_discovery import task_record
     ("load-path", ("载荷—位移曲线", "load displacement")),
     ("mesh-input", ("网格", "mesh import")), ("standard-output", ("云图", "output")),
     ("solver-options", ("求解器", "newton")),
+    ("static-reaction", ("提取支座反力", "fixed reaction")),
+    ("steady-heat", ("对流换热", "steady heat")),
+    ("restart", ("中断后怎么续跑", "checkpoint")),
 ])
 def test_task_aliases_and_exact_ids(task, words):
     for word in words:
@@ -25,6 +28,14 @@ def test_task_aliases_and_exact_ids(task, words):
     assert exact["matches"][0]["id"] == task
     assert exact["execution_checked"] is False
     assert "/Users/" not in json.dumps(exact)
+
+
+def test_task_query_does_not_mix_up_checkpoint_and_point(capsys):
+    assert [t["id"] for t in task_record("checkpoint")["matches"]] == ["restart"]
+    assert not task_record("newtonian")["matches"]
+    assert cli.main(["capabilities", "--task", "支座反力"]) == 0
+    answer = capsys.readouterr().out
+    assert "--template static-results" in answer and "def main(" not in answer
 
 
 def test_unknown_search_is_not_unsupported_capability(capsys):

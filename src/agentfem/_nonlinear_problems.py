@@ -1685,17 +1685,11 @@ class AffineNonlinearVariationalProblem:
                 step_number=self.step_number,
             )
         except BaseException:
-            if initial_boundary is not None:
-                # A projection/tangent exception can escape before the affine
-                # solver reaches its ordinary failed-increment rollback. Do
-                # not leave an unaccepted material or displacement trial live.
-                restore_pending_acceptance()
-                self.solution.x.array[:] = initial_solution
-                self.solution.x.scatter_forward()
-                if self.state_transaction is not None:
-                    self.state_transaction.restore_accepted_boundary(
-                        initial_transaction_state
-                    )
+            # The serial solver restores nodal and material state for the
+            # interrupted trial. Undo Step-level initialization only if this
+            # call never advanced to a new accepted Operator boundary.
+            if (initial_boundary is not None
+                    and self.accepted_load_factor == initial_boundary["accepted_load_factor"]):
                 self.snapshots[:] = initial_snapshots
                 self.execution_events[:] = initial_events
                 _restore_accepted_observers(initial_observer_state)

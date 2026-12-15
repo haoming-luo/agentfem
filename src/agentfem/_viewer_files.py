@@ -98,6 +98,24 @@ class ResultDirectory:
 
     def result(self, name):
         path = self.resolve(name)
+        scope = self
+        if path.name == "result.json" and path.is_file():
+            from ._project_records import load_record
+            from ._result_menu import visualization_path
+
+            record, _ = load_record(path, require_result=True)
+            if record.get("status") != "completed":
+                raise ValueError("Select a completed result or a saved field file.")
+            selected = visualization_path(record, path)
+            if not selected:
+                raise ValueError("No primary visualization recorded. Select a field file.")
+            # Even if the project is open, a moved manifest cannot choose
+            # another run. Validate its companions under the normal rules.
+            target = self.resolve(selected)
+            if not target.is_relative_to(path.parent):
+                raise ValueError("Choose a visualization inside this run directory.")
+            scope = ResultDirectory(path.parent)
+            path = target
         if not path.is_file() or path.suffix.lower() not in SUFFIXES:
             raise ValueError("Select XDMF, VTU, VTK or PVD output.")
         pending, seen = [path], set()
@@ -125,7 +143,7 @@ class ResultDirectory:
                     if node.get("href") or node.get("xpointer") != pointer:
                         raise ValueError("External XML includes are not supported; select a self-contained result index.")
                 if reference is not None:
-                    companion = self.resolve(source.parent / reference)
+                    companion = scope.resolve(source.parent / reference)
                     if not companion.is_file():
                         raise ValueError("Result companion is not a file.")
                     if source.suffix.lower() == ".pvd" and companion.suffix.lower() != ".vtu":

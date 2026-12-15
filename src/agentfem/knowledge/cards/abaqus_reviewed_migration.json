@@ -64,7 +64,8 @@
     ]
   },
   "usage": {
-    "minimal_example": "agentfem inspect-abaqus model.inp --json; agentfem migrate-abaqus model.inp migrated --json; agentfem lower-abaqus migrated --reviewed-by REVIEWER --unit-system SI --json; agentfem inspect-user-material material.for --json",
+    "minimal_example_language": "bash",
+    "minimal_example": "agentfem inspect-abaqus model.inp --json\nagentfem migrate-abaqus model.inp migrated --json\n# Only after reviewing the migration and confirming SI units, set REVIEWER.\nagentfem lower-abaqus migrated --reviewed-by \"${REVIEWER:?Set the reviewer name}\" --unit-system SI --json\n# Optional source inspection:\nagentfem inspect-user-material material.for --json",
     "examples": [
       "tests/fixtures/abaqus_native_lowering/static.inp",
       "tests/test_abaqus_migration.py",

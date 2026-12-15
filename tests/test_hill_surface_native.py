@@ -38,7 +38,7 @@ def test_load_reverse_and_rotate_against_3d_return():
         np.testing.assert_allclose(z, old_z, rtol=0., atol=1e-11)
         np.testing.assert_allclose(A, old_A, rtol=1e-6, atol=2e-3)
         # Fixed old state, perturb all six prescribed entries independently.
-        def stresses(delta):
+        def stresses(delta, f=f, req=req):
             trial = f.copy()
             trial[:,:2] += delta.reshape(3, 2)
             data = replace(req, deformation_gradient_new=trial[None])

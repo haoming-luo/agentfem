@@ -140,3 +140,101 @@ def test_space_mismatch_rejected_before_target_mutation(method, target, source):
     with pytest.raises(ValueError, match="same function space"):
         getattr(integrator, method)(.001)
     np.testing.assert_array_equal(destination.x.array, before)
+
+
+@pytest.mark.parametrize("workers", [1, 4])
+def test_central_fields_preserve_order_and_validate_before_writing(workers):
+    pool = pytest.importorskip("agentfem._body_pipeline").create_pool(workers)
+    try:
+        rng = np.random.default_rng(1102)
+        x, y, z = rng.normal(size=(3, 8201))
+        x[:2], y[:2], z[:2] = [-0., 2.**53], [0., -2.**55], [-0., 1.]
+        dt = .25
+        first, second, saved = np.empty((3, x.size))
+        update = pool._central_fields
+        assert update(dt, .5*dt**2, x, y, z, first, second)
+        assert first.tobytes() == (x + dt*y + .5*dt**2*z).tobytes()
+        assert second.tobytes() == (y + .5*dt*z).tobytes()
+        assert update(dt, 0., x, y, z, first, second, saved)
+        assert first.tobytes() == (-x*y).tobytes()
+        assert second.tobytes() == (z + .5*dt*(-x*y)).tobytes()
+        assert saved.tobytes() == x.tobytes()
+        saved.flags.writeable = False
+        before = first.tobytes()
+        odd = np.ndarray(x.size, dtype=float, buffer=bytearray(x.nbytes+1), offset=1)
+        for bad in (first, x, second[:-1], saved, odd, y.reshape(1, -1), z.astype('f')):
+            with pytest.raises(ValueError):
+                update(dt, .5*dt**2, x, y, z, first, bad)
+            assert first.tobytes() == before
+        x[-1] = np.inf
+        assert not update(dt, .5*dt**2, x, y, z, first, second)
+    finally:
+        pool.close()
+    assert not update(dt, .5*dt**2, x, y, z, first, second)
+
+
+def test_coupled_increment_respects_assembly_and_constraint_boundaries(monkeypatch):
+    from types import SimpleNamespace
+    from agentfem import operators
+    from agentfem.diagnostics import PerformanceLedger
+
+    pool = pytest.importorskip("agentfem._body_pipeline").create_pool(3)
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 48, 48)
+    space = fem.functionspace(domain, ("Lagrange", 1, (2,)))
+    rng = np.random.default_rng(108)
+    u, v, a, r = rng.normal(size=(4, 49*49*2))
+    calls = []
+
+    def run(native, projected=False, decline=None):
+        def dispatch(*args):
+            calls.append(len(args))
+            return pool._central_fields(*args) and len(args) != decline
+
+        history = state.second_order_state(fem.Function(space))
+        for f, x in zip((history.u, history.v, history.a), (u, v, a)):
+            f.x.array[:] = x
+        mass = SimpleNamespace(inv_mass=np.ones_like(u))
+        integrator = time.explicit.central_difference(state=history, mass=mass)
+        integrator.performance = PerformanceLedger()
+        if native:
+            integrator._field_executor = SimpleNamespace(_central_fields=dispatch)
+
+        def assemble(op):
+            np.testing.assert_array_equal(history.v_mid.x.array, v + .005*a)
+            mass.inv_mass = np.full_like(u, .375)
+            values = r.copy()
+            return SimpleNamespace(array=values, destroy=lambda: values.fill(np.nan))
+
+        monkeypatch.setattr(operators, "assemble_vector", assemble)
+        integrator.step(.01, projections=(lambda f: None,) if projected else ())
+        assert integrator.last_residual_owned.tobytes() == r.tobytes()
+        values = {k: x.tobytes() for k, x in history.snapshot()["fields"].items()}
+        return values, integrator.performance.summary().get("dispatch_counts")
+
+    try:
+        reference, absent = run(False)
+        assert absent is None
+        assert run(True) == (reference, {"central_predictor_fused": 1,
+                                        "central_corrector_fused": 1})
+        assert calls == [7, 8]
+        calls.clear()
+        # A working pool dispatcher does not need the optional single-field
+        # extension. Declined operations must still replay through NumPy.
+        monkeypatch.setattr(time, "_explicit_update", None)
+        assert run(False) == (reference, None)
+        assert run(True) == (reference, {"central_predictor_fused": 1,
+                                        "central_corrector_fused": 1})
+        assert calls == [7, 8]
+        calls.clear()
+        assert run(True, decline=7) == (reference, {"central_predictor_fallback": 1})
+        assert calls == [7]
+        calls.clear()
+        assert run(True, decline=8) == (reference, {"central_predictor_fused": 1,
+                                                   "central_corrector_fallback": 1})
+        assert calls == [7, 8]
+        calls.clear()
+        assert run(True, projected=True) == (reference, None) and not calls
+        with np.errstate(over="raise"):
+            assert run(True) == (reference, None) and not calls
+    finally:
+        pool.close()

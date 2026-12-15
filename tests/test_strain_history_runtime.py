@@ -139,11 +139,12 @@ def test_constant_columns_are_local_and_do_not_share_view_metadata(tmp_path):
     np.testing.assert_array_equal(old[1], 1.)
 
 
-def test_paired_history_retains_scalar_lanes_and_original_restart(tmp_path, monkeypatch):
+@pytest.mark.parametrize("ns,tile", [(9, 17), (18, 32)])
+def test_paired_history_retains_scalar_lanes_and_original_restart(tmp_path, monkeypatch, ns, tile):
     native = pytest.importorskip("agentfem._body_pipeline")
     if not hasattr(native, "_run_paired_history_checked"):
         pytest.skip("Native paired history is unavailable")
-    path = manifest(tmp_path, ns=9, maximum_stretch_increment=.9)
+    path = manifest(tmp_path, ns=ns, maximum_stretch_increment=.9)
     reused, repaired, reference = [], [], []
 
     def observe(dispatch, result):
@@ -166,7 +167,7 @@ def test_paired_history_retains_scalar_lanes_and_original_restart(tmp_path, monk
     geometry = elements.ExplicitHexGeometry(rng.normal(size=(n,8,3)),
         rng.normal(size=(n,8,4)), np.ones(n), np.full(n, .01))
     disp = rng.normal(size=(n,8,3))
-    with runtime(path) as scalar, runtime(path, workers=3, tile_size=17) as pair:
+    with runtime(path) as scalar, runtime(path, workers=3, tile_size=tile) as pair:
         assert scalar.kernel.restart_identity == pair.kernel.restart_identity
         assert pair.kernel.identity["history_scheduling"] == "paired_binary64.v1"
         old = np.eye(3) + rng.normal(size=(n,3,3)) * .032
@@ -175,7 +176,10 @@ def test_paired_history_retains_scalar_lanes_and_original_restart(tmp_path, monk
         old[2] = np.eye(3)
         new[2] = np.diag([1.09, 1., 1.])  # original spectral branch
         old[5] = new[5] = np.diag([1.6, 1., 1.])  # exact point repair
-        trial = replace(request(pair, n), deformation_gradient_old=old, deformation_gradient_new=new)
+        # Distinguish points and history columns, including the final partial tile.
+        initial = rng.normal(size=(n, pair.state_schema.size))
+        trial = replace(request(pair, n), deformation_gradient_old=old,
+                        deformation_gradient_new=new, state_old=initial)
 
         def compare(r):
             expected = scalar.kernel.evaluate(scalar.material, r, geometry, disp)
@@ -200,6 +204,8 @@ def test_paired_history_retains_scalar_lanes_and_original_restart(tmp_path, monk
 
 
 def test_overlap_repairs_joins_on_failure_and_preserves_every_point(tmp_path, monkeypatch):
+    from agentfem.diagnostics import PerformanceLedger
+
     native = pytest.importorskip("agentfem._body_pipeline")
     if not hasattr(native, "_run_staged_history_checked"):
         pytest.skip("Native paired history is unavailable")
@@ -227,8 +233,10 @@ def test_overlap_repairs_joins_on_failure_and_preserves_every_point(tmp_path, mo
     disp = np.frombuffer(rng.normal(size=(n, 8, 3)).tobytes()).reshape(n, 8, 3)
     with runtime(manifest(tmp_path, ns=9, maximum_stretch_increment=.9),
                  workers=3, tile_size=127) as rt:
+        counts = PerformanceLedger().dispatch_counts
+
         def advance(r, u=disp):
-            return rt.kernel.evaluate(rt.material, r, geometry, u)
+            return rt.kernel.evaluate(rt.material, r, geometry, u, _counts=counts)
 
         trial = request(rt, n)
         moved = trial.deformation_gradient_new.copy()
@@ -241,8 +249,14 @@ def test_overlap_repairs_joins_on_failure_and_preserves_every_point(tmp_path, mo
         assert not calls
         with pytest.raises(ArithmeticError, match="reference calculation failed"):
             advance(follow)
+        assert counts["paired_history_batches"] == 1
+        assert "staged_history_batches" not in counts
+        repaired = counts["material_repaired_points"]
         actual = advance(follow)
+        assert counts["staged_history_batches"] == 1
+        assert counts["material_repaired_points"] == repaired + len(calls[-1])
         expected = advance(follow)  # cache miss: ordinary fused execution
+        assert counts["paired_history_batches"] == 2
         assert calls == [list(range(0, n, 16))]*2
         for key in ("cauchy_stress", "state_new", "internal_work_density_increment"):
             assert getattr(actual.material_response, key).tobytes() == (
@@ -484,6 +498,87 @@ def test_history_screen_reuses_only_the_checked_payload(tmp_path, monkeypatch):
         # Neither a failed trial nor a replacement changes the old values.
         rt._check_state(state)
         assert len(calls) == 6
+
+
+def test_tiled_bounds_cover_final_repairs_and_retry(tmp_path, monkeypatch):
+    from agentfem.diagnostics import PerformanceLedger
+
+    native = pytest.importorskip("agentfem._body_pipeline")
+    if not hasattr(native, "_run_paired_history_checked") or not hasattr(native, "_TILED_STATE_BOUNDS"):
+        pytest.skip("Tiled native history checks are unavailable")
+    path = manifest(tmp_path, maximum_stretch_increment=.9)
+    with path.open("a") as f:
+        f.write("\nstate_bounds = [{index=1, minimum=0.0, maximum=1.0, tolerance=0.0}]\n")
+    n = 8193
+    g = elements.ExplicitHexGeometry(np.zeros((n,8,3)), np.zeros((n,8,4)),
+                                    np.ones(n), np.zeros(n))
+    paired = native._run_paired_history_checked
+    corrupt = True
+    def observe(*args):
+        assert len(args) == 14 and args[-1]
+        def repair(ids):
+            stress, state, work = args[7](ids)
+            if corrupt:
+                assert np.frombuffer(ids, dtype=np.int64)[-1] == n-1
+                state = state.copy()
+                state[-1, 1] = 2.
+            return stress, state, work
+        return paired(*args[:7], repair, *args[8:])
+    monkeypatch.setattr(native, "_run_paired_history_checked", observe)
+    with runtime(path, workers=3, tile_size=127) as rt:
+        trial = request(rt, n)
+        moved = trial.deformation_gradient_new.copy()
+        moved[-1, 0, 0] = 1.6
+        trial = replace(trial, deformation_gradient_new=moved)
+        counts = PerformanceLedger().dispatch_counts
+
+        def evaluate(r):
+            return rt.kernel.evaluate(rt.material, r, g, np.zeros((n,8,3)),
+                                      _counts=counts).material_response
+        with pytest.raises(ValueError, match="outside declared domain at batch point 8192"):
+            evaluate(trial)
+        corrupt = False
+        stale = trial.state_old.copy()
+        stale[[151, 7000],1] = .999
+        with pytest.raises(ValueError, match="outside declared domain at batch point 151"):
+            evaluate(replace(trial, state_old=stale))
+        assert rt._screened_payload is None
+        assert not counts
+        actual = evaluate(trial)
+        assert counts["tiled_state_bounds_batches"] == 1
+        np.testing.assert_array_equal(actual.state_new, rt.update(trial).state_new)
+        np.testing.assert_array_equal(trial.state_old, 0.)
+
+        # An older paired dispatcher accepts only the original 13 arguments.
+        # Its full-batch validator must remain active, without a tiled hit.
+        with monkeypatch.context() as prior:
+            def legacy(*args):
+                assert len(args) == 13
+                return paired(*args)
+
+            prior.delattr(native, "_TILED_STATE_BOUNDS")
+            prior.setattr(native, "_run_paired_history_checked", legacy)
+            np.testing.assert_array_equal(evaluate(trial).state_new, actual.state_new)
+            with pytest.raises(ValueError, match="outside declared domain at batch point 151"):
+                evaluate(replace(trial, state_old=stale))
+            assert counts["tiled_state_bounds_batches"] == 1
+            assert counts["native_material_batches"] == 2
+
+        # A Python hook cannot be passed to a native worker. It still has
+        # to see the final batch, including rows replaced during repair.
+        monkeypatch.setattr(native, "_run_paired_history_checked", paired)
+        original = rt._state_screen
+
+        def reject_last(count, state, status):
+            original(count, state, status)
+            if count == n:
+                np.testing.assert_array_equal(state, actual.state_new)
+                status[-1] = 0
+
+        monkeypatch.setattr(rt, "_state_screen", reject_last)
+        with pytest.raises(ValueError, match="outside declared domain at batch point 8192"):
+            evaluate(trial)
+        assert counts["tiled_state_bounds_batches"] == 1
 
 
 def test_bound_and_missing_work_reject_unpublished_response(tmp_path):

@@ -1,2 +1,15 @@
-Use the public Python workflow in case.py. Preserve physical assumptions and declared outputs.
-Run agentfem check, agentfem run, then agentfem show --json.
+# AgentFEM Case Instructions
+
+- Preserve the physical assumptions and outputs in `case.py`. To review
+  the model without solving, use `python case.py --review`.
+- Read the `tip_U2` history in metres at accepted times in seconds.
+  The sparse displacement frames are not the history sampling grid.
+
+- For saved results, use `agentfem show PATH --summary --json` without rerunning.
+- Check edits with `agentfem check` without solving. A requested
+  `agentfem run --json` includes that check. On exit 0 with `completed` and
+  `structured_result: true`, use `result_summary`. Completion is not verification.
+- For more detail, use `agentfem show PATH --json` with this run's
+  `result_manifest`, not the shared `latest` pointer.
+- Report failures or pauses as such. Diagnose a failure with
+  `agentfem diagnose PATH --json` using its `execution_record` if available.

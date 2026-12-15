@@ -35,6 +35,7 @@ from .step_providers import (
     StepOptionContract,
     StepProvider,
     StepRequest,
+    _ModelMaterialProvider,
     register_step_provider,
 )
 
@@ -104,6 +105,64 @@ def _lower_response_uniform_hex(model, request):
 def _lower_elastic_interface(model, request):
     from ._step_nonmatching import lower
     return lower(model, request)
+
+
+def _model_material_rejection(model, request: StepRequest) -> str | None:
+    """Here material= confirms an assignment; it cannot replace a partition."""
+
+    selected = request.material
+    if selected is None:
+        return None
+    records = getattr(model, "materials", ())
+    if not records:
+        return (
+            "This Step cannot assign material=. Register it with model.material(...) "
+            "or omit material= when supplying a complete operator system."
+        )
+    if len(records) != 1:
+        return (
+            "This Step cannot select one material= from multiple assignments. "
+            "Omit material= to use the complete registered partition."
+        )
+    record = records[0]
+    if selected is record.item or selected is getattr(record, "definition", None):
+        return None
+    return (
+        "This Step cannot override the registered material. Omit material= or "
+        "pass the registered definition or the behavior returned by model.material(...)."
+    )
+
+
+def _model_material_provider(*, accepts, description, methods=(), **declaration):
+    """Check the same Model assignments used by assembly and result recovery."""
+
+    def matches_method(model, request):
+        if not methods:
+            return True
+        method = _procedure_method(model, request)
+        return (None if method is None else _normalize(method)) in methods
+
+    def accepts_assignment(model, request):
+        return (
+            matches_method(model, request)
+            and _model_material_rejection(model, request) is None
+            and accepts(model, _ModelMaterialProvider.assembly_request(request))
+        )
+
+    def rejection_reason(model, request):
+        if matches_method(model, request):
+            return _model_material_rejection(model, request)
+        return None
+
+    return _ModelMaterialProvider(
+        accepts=accepts_assignment,
+        rejection_reason=rejection_reason,
+        description=(
+            f"{description} material= can confirm the sole registered definition "
+            "or behavior, not override the Model's material assignments."
+        ),
+        **declaration,
+    )
 
 
 def _accept_linear_static(model, request: StepRequest) -> bool:
@@ -211,23 +270,34 @@ def _accept_transient_heat(model, request: StepRequest) -> bool:
         and getattr(getattr(model, "study", None), "physics", None) == "heat_transfer"
         and _all_materials_support(model, request, _supports_conduction)
         and _all_materials_support(model, request, _supports_heat_capacity)
+        and _transient_heat_rejection(model, request) is None
     )
+
+
+def _transient_heat_rejection(model, request: StepRequest) -> str | None:
+    if getattr(getattr(model, "study", None), "physics", None) != "heat_transfer":
+        return None
+    if request.option("Q") is not None and request.option("F") is not None:
+        return "Pass Q= or F= for the transient heat source, not both."
+    if request.option("C") is not None or request.option("K") is not None:
+        from ._step_builders_thermal import heat_operator_rejection
+
+        return heat_operator_rejection(
+            _registered_materials(model, request), C=request.option("C"), K=request.option("K")
+        )
+    return None
 
 
 def _lower_transient_heat(model, request: StepRequest):
     from . import _step_builders
 
-    options = dict(request.options)
-    options.pop("K", None)
-    options.pop("F", None)
-    material = options.pop("material", None)
-    options.pop("output", None)
-    options.pop("history", None)
+    options = request.lowering_options("F", "output", "history")
+    if request.option("F") is not None:
+        options["Q"] = request.option("F")
     name = options.pop("name", None) or "transient_heat"
     return _step_builders.heat_transfer(
         model,
         target=request.target,
-        material=material,
         name=name,
         **options,
     )
@@ -1271,7 +1341,6 @@ def _accept_explicit_dynamics(model, request: StepRequest) -> bool:
             or is_composite_space(getattr(request.target, "function_space", None))):
         return False  # Unsupported composite options must not fall back to P2.
 
-    method = _procedure_method(model, request)
     materials = _registered_materials(model, request)
     explicit_residual = request.options.get("residual") is not None
     return (
@@ -1292,10 +1361,6 @@ def _accept_explicit_dynamics(model, request: StepRequest) -> bool:
                 for item in materials
             )
         )
-        and (
-            method is None
-            or _normalize(method) in {"explicit_dynamics", "central_difference"}
-        )
     )
 
 
@@ -1310,6 +1375,7 @@ def _accept_finite_strain_explicit_dynamics(model, request: StepRequest) -> bool
         and _is_vector_target(request.target)
         and getattr(study, "physics", None) == "solid_mechanics"
         and getattr(study, "analysis", None) == "second_order_dynamics"
+        and (request.material is None or len(getattr(model, "materials", ())) <= 1)
         and bool(materials)
         and all(
             hyperelasticity.is_finite_strain_hyperelastic(material)
@@ -1370,7 +1436,6 @@ def _lower_explicit_dynamics(model, request: StepRequest):
 def _accept_implicit_dynamics(model, request: StepRequest) -> bool:
     from .constitutive import hyperelasticity
 
-    method = _procedure_method(model, request)
     complete_system = all(
         request.options.get(item) is not None for item in ("M", "K", "F")
     )
@@ -1387,7 +1452,6 @@ def _accept_implicit_dynamics(model, request: StepRequest) -> bool:
             complete_system
             or not hyperelasticity.is_finite_strain_hyperelastic(selected_material)
         )
-        and _normalize(method or "") in {"newmark", "generalized_alpha"}
     )
 
 
@@ -1456,6 +1520,39 @@ def _option_contract(
         exactly_one_of=tuple(tuple(group) for group in exactly_one_of),
         inelastic_increment_feedback=inelastic_increment_feedback,
     )
+
+
+class _ExplicitDynamicsOptions(StepOptionContract):
+    """Central difference uses a force residual, not a global K/F solve."""
+
+    def __init__(self, *extra, required):
+        common = tuple(
+            key for key in _COMMON_STEP_OPTIONS if key not in {"K", "F", "solver_options"}
+        )
+        super().__init__(accepted=(*common, *extra), required=required)
+
+    def issues(self, options, *, require_required=True):
+        # Model.step forwards unset common arguments; keep those defaults
+        # compatible without advertising ignored operators as supported.
+        defaults = {"K", "F", "solver_options", "residual", "cohesive_force"}
+        supplied = {
+            key: value for key, value in options.items()
+            if key not in defaults or value is not None
+        }
+        issues = super().issues(supplied, require_required=require_required)
+        if "residual" in self.accepted and supplied.get("dt") == "auto" and (
+            supplied.get("residual") is not None or isinstance(supplied.get("mass"), np.ndarray)
+        ):
+            issues += ({
+                "code": "AFM-STEP-EXPLICIT-DT",
+                "option": "dt",
+                "message": (
+                    "An expert residual or bare inverse diagonal requires a positive "
+                    "numeric dt; no automatic stability bound is available."
+                ),
+                "suggestions": (),
+            },)
+        return issues
 
 
 register_step_provider(StepProvider(
@@ -1676,11 +1773,10 @@ register_step_provider(
             "difference."
         ),
         procedure="explicit/central_difference/total_lagrangian",
-        option_contract=_option_contract(
+        option_contract=_ExplicitDynamicsOptions(
             "dt",
             "steps",
             "method",
-            "residual",
             "state",
             "mass",
             "cohesive_force",
@@ -1850,9 +1946,13 @@ register_step_provider(
         name="implicit_euler_heat_transfer",
         analyses=("first_order_transient",),
         accepts=_accept_transient_heat,
+        rejection_reason=_transient_heat_rejection,
         lower=_lower_transient_heat,
         priority=100,
-        description="Lower heat capacity/conduction/source to implicit Euler.",
+        description=(
+            "Implicit Euler heat transfer. Use Q or F for the source, not both. "
+            "C and K overrides require temperature-independent thermal properties."
+        ),
         procedure="standard/implicit_euler",
         option_contract=_option_contract(
             "dt",
@@ -1872,7 +1972,7 @@ register_step_provider(
     )
 )
 register_step_provider(
-    StepProvider(
+    _model_material_provider(
         name="linear_static_operators",
         analyses=("linear_static",),
         accepts=_accept_linear_static,
@@ -2082,7 +2182,7 @@ register_step_provider(
     )
 )
 register_step_provider(
-    StepProvider(
+    _model_material_provider(
         name="linear_structural_modes",
         analyses=("modal",),
         accepts=_accept_modal,
@@ -2102,8 +2202,9 @@ register_step_provider(
     )
 )
 register_step_provider(
-    StepProvider(
+    _model_material_provider(
         name="implicit_structural_dynamics",
+        methods=("newmark", "generalized_alpha"),
         analyses=("second_order_dynamics",),
         accepts=_accept_implicit_dynamics,
         lower=_lower_implicit_dynamics,
@@ -2131,22 +2232,25 @@ register_step_provider(
     )
 )
 register_step_provider(
-    StepProvider(
+    _model_material_provider(
         name="central_difference_explicit_dynamics",
+        methods=(None, "explicit_dynamics", "central_difference"),
         analyses=("explicit_dynamics", "second_order_dynamics"),
         accepts=_accept_explicit_dynamics,
         lower=_lower_explicit_dynamics,
         priority=100,
-        description="Lower a second-order study to explicit central difference.",
+        description=(
+            "Central difference with registered elastic materials, or an expert "
+            "residual and mass (lumped operator or inverse diagonal) with numeric dt."
+        ),
         procedure="explicit/central_difference",
-        option_contract=_option_contract(
+        option_contract=_ExplicitDynamicsOptions(
             "dt",
             "steps",
             "method",
             "residual",
             "state",
             "mass",
-            "cohesive_force",
             "prescribed",
             "update_load",
             "save_every",

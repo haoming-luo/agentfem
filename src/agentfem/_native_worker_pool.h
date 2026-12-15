@@ -105,7 +105,9 @@ static void native_pool_dealloc(NativePool *pool) {
 #undef AFM_WORK_POOL
 #include "_history_screen.h"
 #include "_hex_node_gather.h"
+#include "_central_fields.h"
 static PyMethodDef native_pool_methods[]={
+    {"_central_fields",(PyCFunction)central_fields,METH_VARARGS,"Central difference predictor or corrector on independent rows"},
     {"_secant_fields",(PyCFunction)secant_fields,METH_VARARGS,"Compute immutable increments and secants"},
     {"_kinetic_products",(PyCFunction)kinetic_products,METH_VARARGS,"Form mass times squared velocity"},
     {"_node_gather",(PyCFunction)node_gather,METH_VARARGS,"Sum forces in fixed nodal incidence order"},

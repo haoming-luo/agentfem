@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Small implicit structural-dynamics AgentFEM project."""
+"""Implicit Newmark beam: tip motion and mechanical energy histories."""
 
 import os
 from pathlib import Path

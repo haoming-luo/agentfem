@@ -109,6 +109,7 @@
     ]
   },
   "usage": {
+    "minimal_example_language": "text",
     "minimal_example": "Register J2LinearIsotropicHardening in a 3D nonlinear_static Model, add supports and traction, then call model.step(target=u, material=steel, incrementation=steps.automatic()).",
     "examples": [
       "examples/j2_plasticity_3d.py"

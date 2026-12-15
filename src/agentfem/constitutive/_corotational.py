@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .._small_matrix import determinants_3x3
+
 
 def _transpose(value):
     return np.swapaxes(value, -1, -2)
@@ -60,7 +62,9 @@ def _polar(gradient, *, include_roots=False, split=None):
 
 def _polar_factors(left, stretches, right, include_roots):
     rotation = left @ right
-    if np.any(np.linalg.det(rotation) <= 0):
+    # Only the orientation sign is used. Retain LU for uncertain signs;
+    # do not change the determinants used for density or work.
+    if np.any(determinants_3x3(rotation) <= 0):
         raise ValueError("Deformation gradients must preserve orientation.")
     if np.any(stretches[:, -1] <= 1.0e-12 * stretches[:, 0]):
         raise ValueError("Deformation gradients are singular or ill-conditioned.")
@@ -132,7 +136,7 @@ def _polar_path(gradient_old, gradient_new, *, reference_frame=None, integration
             np.broadcast_to(np.eye(3), old.shape),
             rtol=0,
             atol=1.0e-12,
-        ) or np.any(np.linalg.det(frame) <= 0):
+        ) or np.any(determinants_3x3(frame) <= 0):
             raise ValueError("Reference frames must be proper orthonormal axes.")
     if count == 0:
         return CorotationalIncrement(
@@ -208,7 +212,7 @@ def push_corotational_stress(stress, frame):
         np.broadcast_to(np.eye(3), frame.shape),
         rtol=0,
         atol=1.0e-12,
-    ) or np.any(np.linalg.det(frame) <= 0):
+    ) or np.any(determinants_3x3(frame) <= 0):
         raise ValueError("Frames must be proper orthonormal axes.")
     scale = np.maximum(np.max(np.abs(stress), axis=(1, 2)), np.finfo(float).tiny)
     if np.any(

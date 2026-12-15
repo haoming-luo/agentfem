@@ -84,8 +84,9 @@ def _disjoint_real_fields(target, *sources):
                     for a in sources))
 
 
-def _streamable(*arrays):
-    return (_explicit_update is not None and np.geterr()["under"] == "ignore"
+def _streamable(dispatch, *arrays):
+    """Check the requested operation: the two native extensions are independent."""
+    return (dispatch is not None and np.geterr()["under"] == "ignore"
             and all(a.flags.c_contiguous and a.flags.aligned for a in arrays))
 
 
@@ -95,7 +96,8 @@ def central_difference_predict_displacement(u_next, u, velocity, acceleration, d
     dst, x, v, a = u_next.x.array, u.x.array, velocity.x.array, acceleration.x.array
     if _direct_update(dst, dt, x, v, a):
         coefficient = 0.5 * dt**2
-        if not (_streamable(dst, x, v, a) and _explicit_update(dst, x, v, dt, a, coefficient)):
+        if not (_streamable(_explicit_update, dst, x, v, a)
+                and _explicit_update(dst, x, v, dt, a, coefficient)):
             correction = coefficient * a
             np.multiply(dt, v, out=dst)
             np.add(x, dst, out=dst)
@@ -119,7 +121,8 @@ def _assign_acceleration(target, residual, inverse):
     from .. import fields
 
     dst = dofs.owned_array(target)
-    if (_disjoint_real_fields(dst, residual, inverse) and _streamable(dst, residual, inverse)
+    if (_disjoint_real_fields(dst, residual, inverse)
+            and _streamable(_explicit_update, dst, residual, inverse)
             and _explicit_update(dst, residual, inverse)):
         fields.unwrap(target).x.scatter_forward()
     else:
@@ -129,7 +132,7 @@ def _assign_acceleration(target, residual, inverse):
 def _velocity_half_step(target, source, acceleration, dt):
     dst, v, a = target.x.array, source.x.array, acceleration.x.array
     if _direct_update(dst, dt, v, a):
-        if not (_streamable(dst, v, a) and _explicit_update(dst, v, a, 0.5 * dt)):
+        if not (_streamable(_explicit_update, dst, v, a) and _explicit_update(dst, v, a, 0.5 * dt)):
             np.multiply(0.5 * dt, a, out=dst)
             np.add(v, dst, out=dst)
     else:

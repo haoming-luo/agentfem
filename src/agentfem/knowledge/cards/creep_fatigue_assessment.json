@@ -120,6 +120,7 @@
     ]
   },
   "usage": {
+    "minimal_example_language": "text",
     "minimal_example": "For existing result histories, declare DwellInterval records and call assessments.creep_fatigue_from_result(...) with named stress/temperature histories, a fatigue curve, and a source-identified rupture callable; direct CreepDamageBlock composition remains available.",
     "examples": [
       "examples/creep_fatigue_assessment.py"

@@ -1,11 +1,10 @@
 # {{PROJECT_NAME}}
 
-Run this installed AgentFEM project with:
+Run `agentfem run` for a 2D plane-strain cantilever in SI units.
+The left edge is clamped and the right edge carries a downward traction
+of 1 MPa. The summary reports `displacement_max_abs` in metres: the largest
+absolute displacement component, not the displacement at a named point.
 
-```bash
-agentfem check
-agentfem run
-```
-
-The same case remains ordinary Python and can also be executed with
-`python case.py`. Results are written below `outputs/`.
+Edit `case.py` to change the model. You can also run it with `python case.py`.
+Each run has its own folder under `outputs/`. To read the latest saved
+result without solving again, use `agentfem show latest`.

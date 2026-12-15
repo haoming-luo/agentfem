@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Bounded compatibility seam for reentrant communicator finalization.
+"""Small shared MPI reductions and safeguards for communicator finalization.
 
 mpi4py 4.1.2 creates object-collective locks under a non-reentrant global
 lock. An allocation there can run Python cyclic GC, release an old DOLFINx
@@ -15,6 +15,19 @@ from threading import Lock
 _state_lock = Lock()
 _active_calls = 0
 _restore_gc = False
+
+
+def coordinate_bounds(comm, points):
+    """Reduce even on empty partitions. All ranks use the same real dtype."""
+    import numpy as np
+    from mpi4py import MPI
+
+    points = np.asarray(points, dtype=np.float64)
+    lower = points.min(axis=0, initial=np.inf)
+    upper = points.max(axis=0, initial=-np.inf)
+    comm.Allreduce(MPI.IN_PLACE, lower, op=MPI.MIN)
+    comm.Allreduce(MPI.IN_PLACE, upper, op=MPI.MAX)
+    return lower, upper
 
 
 @contextmanager

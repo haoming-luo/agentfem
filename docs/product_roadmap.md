@@ -1,10 +1,33 @@
 # AgentFEM product roadmap
 
-Updated 2026-12-12. This page owns current priorities, not historical run logs.
+Updated 2026-12-16. This page owns current priorities, not historical run logs.
 
-## Ordered whole-repository program: 0.5.3, then an optional 0.5.4
+## 0.5.4: one modeling workflow, less work per answer
 
-This is the active execution order. The M1–M5 evidence and earlier plans below
+[0.5.3](release_053.md) is the released comparison point. The performance
+and case-workflow branches are development work. Test their combined commit
+before freezing a package. Do not transfer an approval between builds.
+
+1. **Model once.** Keep the load path and measurements readable in the case.
+   Check that each physical option reaches the calculation or is rejected
+   before it starts. Verify both changed inputs and a failed trial.
+2. **Solve efficiently.** Compare the same material, controls, precision and
+   sampling. Distinguish installed accelerators from calls actually executed.
+   Check force, work, accepted state and restart, not just a kernel's time.
+3. **Read the right result.** Follow the run identity through summary,
+   verification and visualization. Move a project, interrupt a solve and
+   try again from a clean install. No source-code reading for a routine task.
+4. **Freeze once.** Compare the public surface and installed examples with
+   0.5.3. Repeat independent checks and affected MPI jobs on the combined
+   build. Record untested platforms separately. See the
+   [core audit](reference/core_audit_054.md) and [user path](workflow_usability.md).
+
+Keep four-node shells and explicit forming as separate validation projects;
+they do not follow from a faster implicit shell or an explicit solid run.
+
+## Ordered whole-repository program: starting at 0.5.3
+
+These are the original review gates. The M1–M5 evidence and earlier plans below
 remain valid historical records, not competing work queues. A time budget is
 not an acceptance criterion. Stop opening later architecture work if an earlier
 design gate fails; continue independent diagnostics, documentation and tests.
@@ -25,7 +48,7 @@ disposable treatment of historical results, or default full-plate reruns.
 The numerical kernel remains FEniCSx/DOLFINx/PETSc/MPI. Keep a single source
 of truth for what a person edits, what an agent inspects and what executes.
 
-Current implementation (not release authorization): the repository inventory
+At the 0.5.3 baseline, the repository inventory
 and branch delta are recorded. The draw-bend project now declares the model
 and its four phases directly; early installed restart, five shell layers and
 tool-work comparisons have passed. From the frozen 69.875 mm state the
@@ -42,12 +65,17 @@ The scope, wheel hash and per-project checks are in
 forming run; the deep forming/release comparison is separate. Independent
 first-use feedback and the latest remote platform checks are separate gates.
 
-Handoff check: copies of all 23 projects from both pointer formats were
+Historical 0.5.3 handoff check: copies of all 23 projects from both pointer formats were
 inspected and verified locally. Moving the run no longer redirects a reader
 to the original project. All 633 HDF5 arrays and reported quantities matched
 the baseline in the 23 installed runs. See the [handoff and restart
 record](reference/benchmark_architecture.md#project-handoff). These results
 do not substitute for a blind first-use trial or native WSL2 acceptance.
+
+The [0.5.4 development comparison](reference/core_audit_054.md#installed-cross-check-2026-12-16-performance-branch-before-integration)
+uses a different package pair. It retains six small forming-array differences
+and one work difference for review, rather than carrying forward an earlier
+exact match.
 
 **[0.5.2 is published](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.2):** contact trial recovery and fixed-plane solid
 J2 MPI (M1/M2), together with the installation guide and release checks.

@@ -1,11 +1,15 @@
 # {{PROJECT_NAME}}
 
-3D SI linear cantilever: U/S fields, interpolated tip_U2, fixed support-on-body reaction. Reaction y is positive under negative-y traction. Use the manifest-recommended visualization file; Warp uses reference geometry exactly once.
+Run `agentfem run` for a 3D linear-elastic cantilever in SI units.
+The model writes displacement and stress fields. Open the recommended
+file and apply Warp once to the reference geometry.
 
-agentfem check
-agentfem run
-agentfem show --json
+In the run's `result.json`, `tip_U2` is the vertical displacement at
+(1, 0.1, 0.1) m. It should be negative. The vector `fixed_reaction` is the
+support force on the body: its y-component should be +40,000 N to balance
+the downward traction of 1 MPa on the 0.2 m × 0.2 m end face.
 
-Small composition/teaching fixture, not a mesh-convergence certificate.
-
-Before solving, run `python case.py --review` in the installed environment. This builds the actual model and prints a JSON review card; boundary quadrature may compile, but no Step is solved or run result published. Ordinary `agentfem check` remains a structure/runtime check.
+To review the model without solving, use `python case.py --review`.
+It builds the model and may compile boundary integrals, but publishes no
+run. `agentfem check` only checks the project without executing `case.py`.
+This small example does not establish mesh convergence.

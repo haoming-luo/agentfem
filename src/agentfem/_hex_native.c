@@ -316,6 +316,33 @@ static PyObject *determinants(PyObject *self, PyObject *object) {
 
 #include "_hex_body_native.h"
 
+/* The caller separately certifies |X| <= DBL_MAX/2 on immutable reference
+ * coordinates. Then |u| <= DBL_MAX/2 proves X + u finite on every axis.
+ * An inconclusive result must use the ordinary summed-coordinate screen. */
+static PyObject *bounded_motion(PyObject *self, PyObject *args) {
+    PyObject *motion;
+    Py_buffer u={0};
+    int axis;
+    double budget;
+    if(!PyArg_ParseTuple(args,"Oid",&motion,&axis,&budget))return NULL;
+    if(finite_view(motion,&u)<0)return NULL;
+    if(axis<0 || axis>2 || !isfinite(budget) || budget<=0 ||
+       u.len%24 || (uintptr_t)u.buf%8) {
+        PyBuffer_Release(&u);
+        PyErr_SetString(PyExc_ValueError,"Invalid nodal motion screen");return NULL;
+    }
+    const double *du=u.buf;
+    double limit[3]={DBL_MAX/2,DBL_MAX/2,DBL_MAX/2};
+    limit[axis]=fmin(budget,limit[axis]);
+    unsigned int invalid=0;
+    Py_BEGIN_ALLOW_THREADS
+    for(Py_ssize_t k=0;k<u.len/8;k+=3)
+        for(int j=0;j<3;j++)invalid |= !(fabs(du[k+j])<=limit[j]);
+    Py_END_ALLOW_THREADS
+    PyBuffer_Release(&u);
+    return PyBool_FromLong(!invalid);
+}
+
 /* Check *all* nodes (including those outside a reduced rigid trace), without
  * allocating either the current configuration or a vector of projections.
  * Only for a signed Cartesian direction, so there is no dot-product drift. */
@@ -350,6 +377,7 @@ static PyObject *bounded_shift(PyObject *self, PyObject *args) {
 
 static PyMethodDef methods[]={
     {"bounded_shift",bounded_shift,METH_VARARGS,"Check finite current positions and Cartesian travel."},
+    {"_bounded_motion",bounded_motion,METH_VARARGS,"Screen Cartesian travel and coordinate headroom."},
     {"_trial_matches",trial_matches,METH_VARARGS,"Compare a field or indexed nodal triples to a trial."},
     {"_trace_snapshot",trace_snapshot,METH_VARARGS,"Gather indexed triples directly into immutable storage."},
     {"_finite_difference",finite_difference,METH_VARARGS,"Check a displacement increment without storing it."},

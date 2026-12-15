@@ -236,7 +236,8 @@ def test_streaming_frames_and_completion_retention(tmp_path, steps):
     report = project.execute_step(step, context=run,
         policy=project.RunPolicy(field_intervals=3, completed_checkpoint_keep=1),
         frames=results.AcceptedResponseSeries(run.artifact('process.xdmf'),
-            state_fields={'clock': ('clock', None)}, velocity=True, acceleration=True))
+            state_fields={'clock': ('clock', None)}, velocity=True, acceleration=True,
+            units={"stress":"MPa", "clock":"s", "displacement":"mm"}))
     assert report['complete']
     assert report['visualization']['primary'] == str(run.artifact('process.xdmf'))
     timing = report['timings_seconds']
@@ -245,6 +246,12 @@ def test_streaming_frames_and_completion_retention(tmp_path, steps):
     assert len(list(run.output_directory.rglob('*.checkpoint.json'))) == 1
     manifest = json.loads(run.manifest_path.read_text())
     assert len(manifest['checkpoint_records']) == 1
+    saved = {item['name']: item for item in manifest['field_records']}
+    assert saved['cauchy_stress']['location'] == 'cells'
+    assert saved['cauchy_stress']['unit'] == 'MPa'
+    assert saved['clock']['unit'] == 's' and saved['clock']['location'] == 'cells'
+    assert saved['UMAG']['unit'] == 'mm' and saved['UMAG']['location'] == 'nodes'
+    assert saved['clock']['artifact'] == 'process.xdmf'
     assert (run.output_directory / manifest['checkpoint_records'][0]['path']).is_file()
     assert provenance.verify_manifest(run.manifest_path).verified
     assert not (run.output_directory/'accepted-final.checkpoint.json').exists()

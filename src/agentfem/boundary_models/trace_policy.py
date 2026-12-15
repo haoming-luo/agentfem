@@ -7,15 +7,26 @@ from .contact_trace import ContactTrace, ContactTraceEvaluation
 from .dolfinx_contact_trace import DolfinxContactTraceAdapter
 
 try:
-    from .._hex_native import bounded_shift as _bounded_shift
+    from .. import _hex_native
 except ImportError:
-    _bounded_shift = None
+    _hex_native = None
+
+_bounded_shift = getattr(_hex_native, "bounded_shift", None)
+_bounded_motion = getattr(_hex_native, "_bounded_motion", None)
 
 
 @dataclass(frozen=True, eq=False)
 class _BoundedTraceAdapter(DolfinxContactTraceAdapter):
     bound_direction: tuple = (1., 0., 0.)
     displacement_budget: float = 1.
+
+    def __post_init__(self):
+        super().__post_init__()
+        # The base adapter freezes these finite coordinates on a bytes owner.
+        x = self.reference_nodal_positions
+        half = np.finfo(float).max / 2
+        object.__setattr__(self, "_has_headroom",
+                           bool(x.min(initial=0.) >= -half and x.max(initial=0.) <= half))
 
     def evaluate(self, displacement):
         """For serial nodal traces, materialize only the requested rows."""
@@ -29,9 +40,12 @@ class _BoundedTraceAdapter(DolfinxContactTraceAdapter):
         displacement.x.scatter_forward()
         u = np.asarray(displacement.x.array)
         x = self.reference_nodal_positions
-        if (u.size != x.size or u.dtype != np.dtype(float)
-                or not all(a.flags.c_contiguous and a.flags.aligned for a in (u, x))
-                or not _bounded_shift(u, x, axis, self.displacement_budget)):
+        if (u.size != x.size or u.dtype != np.dtype(float) or x.dtype != np.dtype(float)
+                or not all(a.flags.c_contiguous and a.flags.aligned for a in (u, x))):
+            return super().evaluate(displacement)
+        proven = (self._has_headroom and _bounded_motion is not None
+                  and _bounded_motion(u, axis, self.displacement_budget))
+        if not proven and not _bounded_shift(u, x, axis, self.displacement_budget):
             # Use the full path for the original diagnostic on failure.
             return super().evaluate(displacement)
         points = np.take(x, nodes, axis=0) + np.take(u.reshape(-1, 3), nodes, axis=0)

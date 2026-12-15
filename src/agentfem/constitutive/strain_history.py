@@ -235,7 +235,7 @@ class StrainHistoryRuntime:
             trusted=True, compiler=compiler)
         self._bundle = _build(path, spec, Path(cache_directory)/"native", compiler,
                               direct_stretch=direct_stretch)
-        self._kinematics = CompiledCorotationalIncrement(self._bundle, "kinematics", _workers=workers)
+        self._kinematics = CompiledCorotationalIncrement._for_workers(self._bundle, "kinematics", workers)
         self._library = ctypes.CDLL(str(self._bundle.library("fused")))
         real = np.ctypeslib.ndpointer(dtype=np.float64, flags="C_CONTIGUOUS")
         integer = np.ctypeslib.ndpointer(dtype=np.int32, flags="C_CONTIGUOUS")
@@ -265,7 +265,7 @@ class StrainHistoryRuntime:
         paired = None if direct_stretch or tile_size is None else (
             self._library.polar_increment, self._library.history_update)
         self.kernel = _bind_native_hex(self.material, function, direct_stretch=direct_stretch,
-            history_functions=paired,
+            history_functions=paired, history_bounds=self._tile_bounds,
             properties=self._properties, density=self._density, identity=self._identity,
             fallback=self.update, validate=self._validate_native_state,
             close_repair=self._kinematics.close if workers > 1 else None,
@@ -275,7 +275,19 @@ class StrainHistoryRuntime:
     def summary(self):
         return json.loads(json.dumps(self._identity))
 
-    def _validate_native_state(self, response):
+    def _tile_bounds(self):
+        if self._spec.get("state_bounds") and self._state_screen is self._library.history_state_screen:
+            return self._state_screen
+        return None
+
+    def _validate_native_state(self, response, *, screened=None):
+        # Reuse only the complete bytes checked by this material's own code.
+        # A replaced Python screen must still observe the assembled batch.
+        if screened is not None and self._tile_bounds() is not None:
+            from .material_array_batch import _immutable_payload
+            if _immutable_payload(response.state_new) is screened:
+                self._screened_payload = screened
+                return
         self._check_state(response.state_new, remember=True)
 
     def _screen_points(self, first, second=None):

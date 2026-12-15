@@ -76,6 +76,40 @@ def test_reduced_query_matches_full_and_guards_omitted_nodes(monkeypatch, sign):
         monkeypatch.setattr(trace_policy, "_bounded_shift", None)
 
 
+def test_coordinate_headroom_only_skips_proven_finite_sums(monkeypatch):
+    from dataclasses import replace
+    from agentfem.boundary_models import trace_policy
+
+    if trace_policy._bounded_motion is None:
+        pytest.skip("Native motion screen not built")
+    policy = boundary_models.RigidContactTracePolicy("nodal_lumped", True, (0, 0, 1), .01)
+    step = contact_step(cylinder=True, contact_trace_policy=policy)
+    adapter = step.residual.adapter
+    u = step.state.u.value
+    calls = []
+    original = trace_policy._bounded_shift
+
+    def summed(*args):
+        calls.append(1)
+        return original(*args)
+
+    monkeypatch.setattr(trace_policy, "_bounded_shift", summed)
+    expected = adapter.evaluate(u).query_points
+    assert not calls
+    omitted = np.setdiff1d(np.arange(len(u.x.array) // 3), adapter.trace._direct_nodes)[0]
+    large = np.finfo(float).max
+    u.x.array[3*omitted] = large
+    np.testing.assert_array_equal(adapter.evaluate(u).query_points, expected)
+    u.x.array[3*omitted] = 0.
+    x = adapter.reference_nodal_positions.copy()
+    x[omitted, 0] = large
+    other = replace(adapter, reference_nodal_positions=x)
+    np.testing.assert_array_equal(other.evaluate(u).query_points, expected)
+    monkeypatch.setattr(trace_policy, "_bounded_motion", None)
+    np.testing.assert_array_equal(adapter.evaluate(u).query_points, expected)
+    assert len(calls) == 3
+
+
 def test_reduction_does_not_accept_gauss_quadrature():
     with pytest.raises(ValueError, match="nodal_lumped"):
         boundary_models.RigidContactTracePolicy(coalesce_nodes=True)

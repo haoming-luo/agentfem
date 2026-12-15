@@ -511,15 +511,22 @@ class UnifiedXDMFTimeSeries:
         times = [float(grid.find("Time").get("Value")) for grid in self._temporal.findall("Grid")]
         info = dict(frame_times=times,frame_count=len(times),
                     geometry="reference" if self._effective_scale==0. else "deformed")
-        for name,center,_,physical_shape in self._field_contract:
-            result.add_field(name,unit=units.get(name),location="nodes" if center=="Node" else "cells",
+        for name, location, shape in self._saved_fields():
+            result.add_field(name,unit=units.get(name),location=location,
                              artifact=self.path.name,processing=processing.get(name),
-                             artifact_value_shape=physical_shape)
+                             artifact_value_shape=shape)
         for name,path in artifacts.items():
             result.add_artifact(name,path)
         result.metadata.setdefault("visualization",{}).update(primary_artifact="fields_xdmf")
         result.metadata.setdefault("field_output",{}).update(info)
         return result
+
+    def _saved_fields(self):
+        """Use physical shapes, not the padded arrays written for display."""
+        if not self._published or self._close_error is not None:
+            raise ValueError("Only a successfully closed series describes saved fields.")
+        return tuple((name, "nodes" if center == "Node" else "cells", shape)
+                     for name, center, _, shape in self._field_contract)
 
     def _series_artifacts(self):
         return {"fields_xdmf":self.path,"fields_hdf5":self.h5_path}

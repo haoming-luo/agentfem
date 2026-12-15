@@ -94,6 +94,7 @@
     ]
   },
   "usage": {
+    "minimal_example_language": "text",
     "minimal_example": "Create A = operators.advection_operator(u, v, beta); add operators.streamline_upwind_operator(R, v, beta, domain=domain) when the declared transport policy requires SUPG.",
     "examples": [
       "docs/pdeagent_bench.md"

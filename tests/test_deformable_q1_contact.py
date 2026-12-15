@@ -102,6 +102,7 @@ def test_zero_resolution_contract_rejects_missing_or_false_bounds():
 
 
 def test_closed_solid_keeps_far_candidates_without_fake_projections():
+    from dataclasses import replace
     from test_closed_q1_surface import solid
 
     vertices, faces = solid()
@@ -125,6 +126,15 @@ def test_closed_solid_keeps_far_candidates_without_fake_projections():
     us, up = np.zeros_like(secondary.vertices), np.zeros_like(vertices)
     result = op.evaluate(us, up)
     np.testing.assert_array_equal(result.projection_indices, np.arange(4))
+    # Equal gaps make all these rows individually valid. Duplicating a
+    # destination is still invalid, even when the omitted row is separated.
+    bounds = result.separation_lower_bounds.copy()
+    bounds[3] = 1.
+    with pytest.raises(ValueError, match="separation lower bounds"):
+        replace(result, projection_indices=np.array([0, 1, 2, 0]),
+                separation_lower_bounds=bounds)
+    shuffled = replace(result, projection_indices=np.array([2, 0, 3, 1]))
+    np.testing.assert_array_equal(shuffled.projection_indices, [2, 0, 3, 1])
     assert len(result.projection.signed_gaps) == 4
     assert result.path_gaps.shape == (8,)
     assert np.all(result.path_gaps[:4] < 0) and np.all(result.path_gaps[4:] > 0)

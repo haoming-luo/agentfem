@@ -189,9 +189,10 @@ def execute_step(step, *, context, policy=None, metadata=None, observations=None
             if frames.stations[-1]["increment"] != step.completed_steps:
                 timed("terminal_fields", frames.write, step)
             artifacts.update({k: str(v) for k, v in timed("terminal_fields", frames.close, complete=complete).items()})
-            report["visualization"] = {"primary": str(frames.path),
-                "primary_artifact": "process_fields",
-                "kind": "accepted_time_series", "includes_endpoint": True}
+            series = {"primary_artifact": "process_fields", "kind": "accepted_time_series",
+                      "includes_endpoint": True, "frame_count": len(frames.stations),
+                      "storage": frames.storage}
+            report["visualization"] = {"primary": str(frames.path), **series}
         if export is not None and (complete or policy.export_partial):
             exported = dict(timed("terminal_export", export, step, output))
             if set(exported) & set(artifacts):
@@ -219,10 +220,8 @@ def execute_step(step, *, context, policy=None, metadata=None, observations=None
                     result.artifacts = {name: path for name, path in result.artifacts.items()
                         if Path(path).resolve() not in planned}
             if frames is not None:
-                result.metadata["visualization"] = {
-                    "primary_artifact": "process_fields", "kind": "accepted_time_series",
-                    "includes_endpoint": True,
-                }
+                frames._register_fields(result)
+                result.metadata["visualization"] = series
             for name, path in artifacts.items():
                 result.add_artifact(name, path)
             publication_options = (

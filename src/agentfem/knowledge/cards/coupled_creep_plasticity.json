@@ -89,6 +89,7 @@
     ]
   },
   "usage": {
+    "minimal_example_language": "text",
     "minimal_example": "Register constitutive.CreepPlasticityMaterial(creep=creep_law, plastic=plastic_law) on a studies.creep_solid model, then use model.step(target=u, duration=duration, temperature=temperature_history).solve_result().",
     "examples": ["examples/thermal_cyclic_creep/case.py"]
   },

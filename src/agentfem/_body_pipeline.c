@@ -38,6 +38,8 @@ typedef struct {
 #endif
     const double *prior;
     double *saved;
+    StateScreen bounds;
+    int *admitted;
     int n, repair, has_rejected, checked, invalid; Py_ssize_t state_width; const double *in[9]; double *out[6]; int *status; double dt,rho;
     int damped, nodal; Py_ssize_t velocity_nodes;
     enum history_stage stage;
@@ -59,6 +61,7 @@ static body_job body_slice(const body_job *base,int start,int count) {
     const Py_ssize_t ow[6]={9,base->state_width,1,9,24,1};
     part.n=count;part.has_rejected=0;part.invalid=0;
     part.status=base->status+start;
+    if(base->admitted)part.admitted=base->admitted+start;
     if(base->prior)part.prior=base->prior+6*(Py_ssize_t)start;
     if(base->saved)part.saved=base->saved+6*(Py_ssize_t)start;
     for(int k=0;k<9;k++)part.in[k]=base->in[k]+iw[k]*start;
@@ -195,12 +198,17 @@ static void *execute_body(void *raw) {
             j->material(j->n,j->in[0],j->in[1],j->in[2],j->in[3],j->dt,j->rho,
                         j->out[0],j->out[1],j->out[2],j->status);
     }
+    /* A paired tile has just written contiguous history. Its rejected rows
+     * are provisional; replace their decisions after the reference repair. */
+    if(j->bounds && !j->repair)j->bounds(j->n,j->out[1],j->admitted);
     for(int k=0;k<j->n;k++) {
         /* Keep successful points local to the material pass. After the exact
          * repair callback, revisit only rejected points, never the whole
          * batch. No buffer is published until both phases have joined. */
         if(!j->repair && j->status[k]) { j->has_rejected=1; continue; }
         if(j->repair && !j->status[k]) continue;
+        if(j->bounds && j->repair)
+            j->bounds(1,j->out[1]+k*j->state_width,j->admitted+k);
         double velocity[24],local[24];
         if(j->damped && !gather_hex(j->cell_nodes+8*(Py_ssize_t)k,j->velocity_nodes,
                    j->velocity,velocity,j->nodal?j->in[4]:NULL,local)) {
@@ -333,11 +341,13 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
     int workers,*status=NULL,acquired=0,tile=0; double dt,rho;
     PyObject *executor=Py_None, *viscous=Py_None;NativePool *pool=NULL;
     PyObject *prior=NULL,*saved=NULL;
+    unsigned long long bounds_address=0;
 #ifdef AFM_PAIRED_HISTORY
     unsigned long long history_address=0;
     if(mode==PAIRED_HISTORY) {
-        if(!PyArg_ParseTuple(args,"KOddinnOOiOOK",&ma,&inputs,&dt,&rho,&workers,&state_width,
-                &property_count,&callback,&executor,&tile,&viscous,&prior,&history_address))return NULL;
+        if(!PyArg_ParseTuple(args,"KOddinnOOiOOK|K",&ma,&inputs,&dt,&rho,&workers,&state_width,
+                &property_count,&callback,&executor,&tile,&viscous,&prior,&history_address,
+                &bounds_address))return NULL;
         if(!history_address || tile<2 || tile>1024 || state_width<7 || state_width>70) {
             PyErr_SetString(PyExc_ValueError,"Invalid paired history kernel or tile size");return NULL;
         }
@@ -420,7 +430,7 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
             if(!viscous_out[i])goto cleanup;
         }
     }
-    status=PyMem_Calloc((size_t)n,sizeof(int));
+    status=PyMem_Calloc((size_t)n,bounds_address?2*sizeof(int):sizeof(int));
     if(!status) { PyErr_NoMemory(); goto cleanup; }
     if(workers>n) workers=(int)n;
     body_job jobs[16]={{0}}; int failed=0,tiled_invalid=0;
@@ -441,6 +451,10 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
         } else jobs[i].material=(material_fn)(uintptr_t)ma;
         jobs[i].n=(int)(end-start); jobs[i].dt=dt; jobs[i].rho=rho;
         jobs[i].status=status+start;
+        if(bounds_address) {
+            jobs[i].bounds=(StateScreen)(uintptr_t)bounds_address;
+            jobs[i].admitted=status+n+start;
+        }
         for(int k=0;k<9;k++) jobs[i].in[k]=(const double*)buffers[k].buf+iw[k]*start;
         for(int k=0;k<6;k++) jobs[i].out[k]=(double*)PyBytes_AS_STRING(out[k])+ow[k]*start;
         if(viscous!=Py_None) {
@@ -532,6 +546,13 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
     for(int j=0;j<workers;j++)if(jobs[j].invalid||tiled_invalid) {
         PyErr_SetString(PyExc_ValueError,"Nonfinite or inadmissible native material/body output");goto cleanup;
     }
+    if(bounds_address) {
+        for(Py_ssize_t i=0;i<n;i++) if(status[n+i]!=1) {
+            PyErr_Format(PyExc_ValueError,
+                "AFM-HISTORY-STATE: history outside declared domain at batch point %zd",i);
+            goto cleanup;
+        }
+    }
     /* The Python material/body constructors validate all immutable buffers
      * before they can enter a trial. Avoid an identical full-array scan here. */
     if(increment.obj) {
@@ -587,6 +608,7 @@ PyMODINIT_FUNC PyInit__body_pipeline(void) {
     if(PyType_Ready(&NativePoolType)<0)return NULL;
     PyObject *m=PyModule_Create(&module);
     if(m && (PyModule_AddType(m,&NativePoolType)<0 ||
+             PyModule_AddIntConstant(m,"_TILED_STATE_BOUNDS",1)<0 ||
              PyModule_AddIntConstant(m,"_DAMPED_WORK_BLOCK",HEX_WORK_BLOCK)<0 ||
              PyModule_AddIntConstant(m,"_GRADIENT_WITH_MARGIN",GRADIENT_WITH_MARGIN)<0 ||
              PyModule_AddIntConstant(m,"_GRADIENT_WITH_J",GRADIENT_WITH_J)<0)) {

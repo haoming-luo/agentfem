@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from contextlib import contextmanager
 import os
@@ -34,10 +35,16 @@ def resource_budget(model, *, target=None, step_options=None, fields=(), frames=
 
 @dataclass
 class PerformanceLedger:
-    """Low-overhead, rank-local timing evidence for one solver lifecycle."""
+    """Low-overhead, rank-local execution evidence for one solver lifecycle.
+
+    Dispatch counts describe completed operations (including work on trials
+    later rolled back), not accepted increments, timings or configured options.
+    Only the owner thread records them, after any worker join.
+    """
 
     seconds: dict[str, float] = field(default_factory=dict)
     counts: dict[str, int] = field(default_factory=dict)
+    dispatch_counts: Counter[str] = field(default_factory=Counter, init=False)
 
     def add(self, name: str, elapsed: float) -> None:
         selected = str(name).strip()
@@ -52,6 +59,7 @@ class PerformanceLedger:
     def reset(self) -> None:
         self.seconds.clear()
         self.counts.clear()
+        self.dispatch_counts.clear()
 
     @contextmanager
     def measure(self, name: str):
@@ -88,6 +96,7 @@ class PerformanceLedger:
             "kind": "rank_local_solver_performance",
             "run_wall_seconds": wall,
             "stages": stages,
+            **({"dispatch_counts": dict(self.dispatch_counts)} if self.dispatch_counts else {}),
             "interpretation": "nested stages may overlap and must not be summed",
         }
 

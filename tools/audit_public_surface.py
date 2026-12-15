@@ -41,14 +41,38 @@ def snapshot():
     return {"modules": sorted(modules), "calls": calls}
 
 
+def _optional_keywords(before, after):
+    """Identify a strictly additive call shape, without certifying semantics."""
+    if not before or not after or "parameters" not in before or "parameters" not in after:
+        return []
+    previous, current = before["parameters"], after["parameters"]
+    if {**before, "parameters": current} != after or any("name" not in p for p in previous):
+        return []
+    known = {p["name"] for p in previous}
+    if [p for p in current if p.get("name") in known] != previous:
+        return []
+    additions = [p for p in current if p.get("name") not in known]
+    if not all(p.get("name") and not p["name"].startswith("_")
+               and p.get("kind") == "keyword_only" and p.get("required") is False
+               for p in additions):
+        return []
+    return [p["name"] for p in additions]
+
+
 def compare(old, new):
     before, after = old["calls"], new["calls"]
-    return {
+    report = {
         "removed_modules": sorted(set(old["modules"]) - set(new["modules"])),
         "removed": sorted(before.keys() - after.keys()),
         "changed": sorted(k for k in before.keys() & after.keys() if before[k] != after[k]),
         "added": sorted(after.keys() - before.keys()),
     }
+    # Keep every difference in the strict review gate, including additions.
+    additions = {k: keys for k in report["changed"]
+                 if (keys := _optional_keywords(before[k], after[k]))}
+    if additions:
+        report["optional_keywords_only"] = additions
+    return report
 
 
 def main():

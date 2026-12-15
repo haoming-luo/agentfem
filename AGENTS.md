@@ -72,5 +72,15 @@ Every built-in Step provider must publish and enforce a
 `StepOptionContract`; capability inspection and execution must consume the
 same contract.
 
+For each accepted physical option, prove with an independent small problem
+that changing it changes the expected observable. Reject unsupported
+combinations before the first increment. Include a failing trial when state
+is involved. Do not fix a mismatch by silently picking another material.
+
+For an agent workflow, test from outside the checkout. A request to read a
+result must not run the case. Report by run identity, not by newest file.
+Prefer a short answer with units and a path to the full record. Measure
+commands and returned bytes alongside accuracy and elapsed time.
+
 Read `WORKFLOW.md`, `CONCEPTS.md`, `AGENT_GUIDE.md`, and focused files under
 `docs/` before extending a scientific concept.

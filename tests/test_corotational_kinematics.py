@@ -43,6 +43,16 @@ def test_paired_polar_batch_keeps_distinct_endpoints_and_rejects_bad_orientation
         _polar_path(old, new, split=dispatch)
 
 
+def test_reflected_axes_are_rejected_even_when_orthonormal():
+    identity = np.broadcast_to(np.eye(3), (19, 3, 3))
+    axes = identity.copy()
+    axes[-1, [0, 1]] = axes[-1, [1, 0]]
+    with pytest.raises(ValueError, match="proper orthonormal"):
+        polar_strain_increment(identity, identity, reference_frame=axes)
+    with pytest.raises(ValueError, match="proper orthonormal"):
+        push_corotational_stress(identity, axes)
+
+
 def test_public_and_legacy_routes_share_arithmetic():
     from agentfem import constitutive
     from agentfem.constitutive import _corotational, corotational

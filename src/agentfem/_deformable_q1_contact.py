@@ -102,13 +102,16 @@ class DeformableContactResponse:
                 or indices.shape != self.projection.signed_gaps.shape
                 or np.any(indices < 0)
                 or np.any(indices >= len(bound))
-                or len(np.unique(indices)) != len(indices)
                 or not np.isfinite(bound).all()
                 or np.any(bound[indices] > self.projection.signed_gaps)
             ):
                 raise ValueError("Contact separation lower bounds are inconsistent.")
             unprojected = np.ones(len(bound), dtype=bool)
             unprojected[indices] = False
+            # This mask already records the distinct destinations. Count them
+            # before marking zero-gap rows; no second index table or sort.
+            if len(bound) - np.count_nonzero(unprojected) != len(indices):
+                raise ValueError("Contact separation lower bounds are inconsistent.")
             if np.any(~unprojected[zero]):
                 raise ValueError("Zero-gap evidence must not invent a projection.")
             unprojected[zero] = False

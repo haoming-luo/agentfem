@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import argparse
 import ast
-from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from importlib import resources
 import json
 import os
@@ -24,6 +24,7 @@ from . import platforms
 from . import presentation
 from . import provenance
 from . import upgrades
+from ._project_records import load_record as _load_record
 from ._cli_entry import _positive_int, _positive_finite_float
 from .mpi_runtime import audit_mpi_runtime, mpi_command, run_mpi_command
 from .project import (
@@ -31,8 +32,6 @@ from .project import (
     RUN_SCHEMA,
     ProjectConfig,
     RunContext,
-    _latest_pointer,
-    _record_target,
     discover,
     new_run_id,
     protect_workspace,
@@ -136,21 +135,6 @@ def _copy_template(template: str, target: Path, name: str, *, force: bool) -> No
 
 def _project(value: str | None) -> ProjectConfig:
     return discover(value)
-
-
-def _record_path(value: str | None, project_path: str | None) -> Path:
-    if value and str(value).strip().lower() != "latest":
-        selected = Path(value).expanduser().resolve()
-    else:
-        selected = _latest_pointer(_project(project_path))
-    if selected.is_dir():
-        candidates = (
-            selected / "result.json",
-            selected / "execution.json",
-            selected / "latest.json",
-        )
-        selected = next((item for item in candidates if item.is_file()), selected)
-    return selected
 
 
 def _check_project(project: ProjectConfig, *, runtime: bool = False, writable: bool = False) -> dict[str, object]:
@@ -359,6 +343,33 @@ def _collect_rank_errors(comm, local_error) -> tuple[dict[str, object], ...]:
     return tuple(item for item in comm.allgather(local_error) if item is not None)
 
 
+@contextmanager
+def _case_streams(context, rank):
+    """Keep both Python and native case output out of the CLI JSON document."""
+    import ctypes
+
+    # Gmsh, PETSc and child processes can write to fd 1/2 directly. Python
+    # redirection alone misses them. Drain libc before restoring the fds.
+    flush = ctypes.CDLL(None).fflush if os.name == "posix" else None
+    with ExitStack() as stack:
+        if flush:
+            flush(None)
+        for fd, stream, redirect in ((1, "stdout", redirect_stdout), (2, "stderr", redirect_stderr)):
+            getattr(sys, stream).flush()
+            path = context.artifact(f"logs/{stream}.rank-{rank}.log")
+            log = stack.enter_context(path.open("w", encoding="utf-8", buffering=1))
+            saved = os.dup(fd)
+            stack.callback(os.close, saved)
+            stack.callback(os.dup2, saved, fd, inheritable=os.get_inheritable(fd))
+            os.dup2(log.fileno(), fd)
+            stack.enter_context(redirect(log))
+        try:
+            yield
+        finally:
+            if flush:
+                flush(None)
+
+
 def _completed_execution_record(context):
     """Finish root-owned operational I/O before publishing a shared status."""
 
@@ -496,19 +507,7 @@ def _command_run(args) -> int:
                 print(f"  warning: {output_warning}", flush=True)
         with ExitStack() as stack:
             if args.json:
-                rank = MPI.COMM_WORLD.rank
-                stdout_log = stack.enter_context(
-                    context.artifact(f"logs/stdout.rank-{rank}.log").open(
-                        "w", encoding="utf-8", buffering=1
-                    )
-                )
-                stderr_log = stack.enter_context(
-                    context.artifact(f"logs/stderr.rank-{rank}.log").open(
-                        "w", encoding="utf-8", buffering=1
-                    )
-                )
-                stack.enter_context(redirect_stdout(stdout_log))
-                stack.enter_context(redirect_stderr(stderr_log))
+                stack.enter_context(_case_streams(context, MPI.COMM_WORLD.rank))
             runpy.run_path(str(project.entrypoint), run_name="__main__")
     except SystemExit as exc:
         if exc.code is not None and exc.code != 0:
@@ -548,7 +547,7 @@ def _command_run(args) -> int:
         if MPI.COMM_WORLD.rank == 0:
             context.write_execution("failed", error=error, structured_result=False)
         _emit(
-            {**context.summary(), "status": "failed", "error": error},
+            {**context.summary(), "status": "failed", "structured_result": False, "error": error},
             as_json=args.json,
             human=(
                 f"Run failed on MPI rank {primary['rank']}: "
@@ -578,13 +577,18 @@ def _command_run(args) -> int:
                     and step_report.get("schema") == "agentfem.step-execution"
                     and step_report.get("status") == status):
                 human = presentation.format_record(step_report, step_report_path)
-    if MPI.COMM_WORLD.rank == 0 and context.manifest_path.is_file():
-        result_record = json.loads(context.manifest_path.read_text(encoding="utf-8"))
+    if MPI.COMM_WORLD.rank == 0 and status == "completed" and record.get("structured_result"):
+        from ._project_records import published_result
+        result_record, manifest = published_result(record, context.execution_path)
         try:
-            displayed_manifest = context.manifest_path.relative_to(project.root)
+            displayed_manifest = manifest.relative_to(project.root)
         except ValueError:
-            displayed_manifest = context.manifest_path
-        human = presentation.format_result(result_record, context.manifest_path, display_path=displayed_manifest)
+            displayed_manifest = manifest
+        if args.json and result_record.get("schema") == "agentfem.simulation-result":
+            from ._result_menu import result_summary
+            record = {**record, "result_summary": result_summary(result_record, manifest)}
+        elif not args.json:
+            human = presentation.format_result(result_record, manifest, display_path=displayed_manifest)
     _emit(
         record,
         as_json=args.json,
@@ -593,52 +597,37 @@ def _command_run(args) -> int:
     return 1 if status == "failed" else 0
 
 
-def _load_record(value, project_path=None):
-    selected = _record_path(value, project_path)
-    if not selected.is_file():
-        raise FileNotFoundError(f"No inspectable AgentFEM record found at {selected}.")
-    record = json.loads(selected.read_text(encoding="utf-8"))
-    if not isinstance(record, dict):
-        raise ValueError("AFM-RECORD-FORMAT: expected a JSON object")
-    if record.get("schema") == "agentfem.latest-run":
-        latest = record
-        target = _record_target(selected, record, "result_manifest")
-        if target.is_file():
-            selected = target
-            record = json.loads(target.read_text(encoding="utf-8"))
-            if not isinstance(record, dict):
-                raise ValueError("AFM-RECORD-FORMAT: expected a JSON object")
-            # Inspecting ``latest`` returns the scientific result, but run
-            # identity remains part of that answer.  This keeps humans,
-            # automation and release acceptance from having to reopen the
-            # pointer merely to learn which immutable run was selected.
-            for name in ("run_id", "run_name", "run_number", "directory_name"):
-                if latest.get(name) is not None:
-                    record.setdefault(name, latest[name])
-    if not isinstance(record, dict):
-        raise ValueError("AFM-RECORD-FORMAT: expected a JSON object")
-    return record, selected
-
-
 def _command_inspect(args) -> int:
     record, selected = _load_record(args.path, args.project)
+    if getattr(args, "quantity", None):
+        from ._result_menu import result_summary
+        if record.get("schema") != "agentfem.simulation-result":
+            raise ValueError(f"AFM-RECORD-RESULT: no result values at {selected} "
+                             f"(status: {record.get('status', 'unknown')}).")
+        brief = result_summary(record, selected, names=args.quantity)
+        human = "\n".join(f"{item['name']}: {item['value']} {item['unit'] or ''}".rstrip()
+                          for item in brief["key_quantities"]) if not args.json else None
+        _emit(brief, as_json=args.json, human=human)
+        return 0
     if getattr(args, "files", False):
-        files = []
-        artifacts = record.get("artifacts", {})
-        if not isinstance(artifacts, dict) or any(not isinstance(v, str) or not v for v in artifacts.values()):
-            raise ValueError("AFM-RECORD-ARTIFACTS: expected named file paths")
-        for name, value in artifacts.items():
-            path = Path(value).expanduser()
-            path = path if path.is_absolute() else selected.parent / path
-            files.append({"name": name, "path": str(path.resolve()), "exists": path.is_file()})
+        from ._result_menu import result_files
+        files = result_files(record, selected)
         record = {"schema": "agentfem.result-files", "schema_version": "0.1.0", "record": str(selected), "files": files}
         human = "Result files (keep XDMF and its HDF5 companions together):\n" + (
             "\n".join(f"  {'OK' if f['exists'] else 'MISSING'}  {f['path']}" for f in files)
             or "  No artifacts recorded. Use agentfem show for execution status.")
         _emit(record, as_json=args.json, human=human)
         return 2 if any(not f["exists"] for f in files) else 0
+    if args.json and getattr(args, "summary", False) and record.get("schema") in (
+            RUN_SCHEMA, "agentfem.latest-run"):
+        from ._project_records import execution_summary
+        _emit(execution_summary(record, selected), as_json=True)
+        return 0
     if record.get("schema") == "agentfem.simulation-result":
-        from ._result_menu import result_menu
+        from ._result_menu import result_menu, result_summary
+        if args.json and getattr(args, "summary", False):
+            _emit(result_summary(record, selected), as_json=True)
+            return 0
         record = {**record, "result_menu": result_menu(record, selected)}
     _emit(record, as_json=args.json, human=presentation.format_record(record, selected))
     return 0
@@ -840,36 +829,9 @@ def _command_lower_abaqus(args) -> int:
     return 0
 
 
-def _result_manifest_path(path: str | None, project_path: str | None) -> Path:
-    """Resolve a result manifest from a file, run directory, or latest pointer."""
-
-    selected = None
-    if path and str(path).strip().lower() != "latest":
-        selected = Path(path).expanduser().resolve()
-    if selected is None:
-        selected = _latest_pointer(_project(project_path))
-    if selected.is_dir():
-        selected = selected / "result.json"
-    for _ in range(3):
-        if not selected.is_file():
-            raise FileNotFoundError(
-                f"No AgentFEM result manifest found at {selected}."
-            )
-        record = json.loads(selected.read_text(encoding="utf-8"))
-        if record.get("schema") == "agentfem.simulation-result":
-            return selected
-        target = record.get("result_manifest")
-        if target is None:
-            raise ValueError(
-                f"{selected} is not an AgentFEM result manifest or result pointer."
-            )
-        selected = _record_target(selected, record, "result_manifest")
-    raise ValueError("AgentFEM result pointer chain is unexpectedly deep.")
-
-
 def _command_verify(args) -> int:
-    path = _result_manifest_path(args.path, args.project)
-    report = provenance.verify_manifest(path)
+    record, path = _load_record(args.path, args.project, require_result=True)
+    report = provenance._verify_record(path.resolve(), record)
     _emit(report.summary(), as_json=args.json, human=report.format())
     return 0 if report.verified else 2
 
@@ -1098,7 +1060,10 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     show.add_argument("path", nargs="?", default="latest")
     show.add_argument("--project")
     show.add_argument("--json", action="store_true")
-    show.add_argument("--files", action="store_true", help="List resolved artifact paths and missing files without opening applications.")
+    detail = show.add_mutually_exclusive_group()
+    detail.add_argument("--files", action="store_true", help="List resolved artifact paths and missing files without opening applications.")
+    detail.add_argument("--summary", action="store_true", help="With --json, return key values and file status without field or history arrays.")
+    detail.add_argument("--quantity", action="append", metavar="NAME", help="Read a named result with its unit. Repeat for more values.")
 
     compare = sub.add_parser("compare", help="Compare selected result quantities or histories, without modifying results.")
     compare.add_argument("reference")
@@ -1298,8 +1263,17 @@ def _dispatch(argv: list[str] | None = None, *, parsed=None) -> int:
         if args.command == "workspace":
             return _command_workspace(args)
         if args.command == "templates":
-            record = {"schema": "agentfem.templates", "schema_version": "0.1.0", "templates": _templates()}
-            _emit(record, as_json=args.json, human="Available templates:\n" + "\n".join(f"  - {item}" for item in _templates()))
+            root = resources.files(TEMPLATE_PACKAGE)
+            descriptions = {}
+            for name in _templates():
+                if not isinstance(name, str) or not name:
+                    raise ValueError("Expected a nonempty template name.")
+                source = (root / name / "case.py").read_text(encoding="utf-8")
+                descriptions[name] = (ast.get_docstring(ast.parse(source)) or "").partition("\n")[0]
+            record = {"schema": "agentfem.templates", "schema_version": "0.1.0",
+                      "templates": tuple(descriptions), "descriptions": descriptions}
+            lines = (f"  - {name}: {title}" for name, title in descriptions.items())
+            _emit(record, as_json=args.json, human="Available templates:\n" + "\n".join(lines))
             return 0
         if args.command == "init":
             target = Path(args.path).expanduser().resolve()

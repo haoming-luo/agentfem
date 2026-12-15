@@ -446,6 +446,27 @@ def _execution_identity(*, runtime_version: str | None = None) -> dict[str, obje
     }
 
 
+def _q1_native_library(module):
+    """Check the runtime ABI without importing boundary models or starting workers."""
+    import ctypes
+
+    if getattr(module, "projection_policy", None) != "scale-conditioned-margin+bernstein-gmp-v1":
+        raise ImportError("Native Q1 module has an unsupported projection policy. "
+                          "Rebuild the Q1 extension for this version of AgentFEM.")
+    path = getattr(module, "__file__", None)
+    if not path:
+        raise ImportError("Native Q1 module has no library path.")
+    library = ctypes.CDLL(path)
+    # Older editable builds can declare the same policy but lack project_rows.
+    # Compact search, indexed sweeps and refit are optional optimizations.
+    for name in ("convex_q1", "winding_batch_n", "batch_boxes", "project_rows",
+                 "distance_bounds", "swept_candidates"):
+        if not callable(getattr(library, name, None)):
+            raise ImportError(f"Native Q1 module lacks required entry point {name!r}. "
+                              "Rebuild the Q1 extension for this version of AgentFEM.")
+    return library
+
+
 def _native_accelerators() -> dict[str, object]:
     """Probe packaged stateless extensions without starting execution workers.
 
@@ -466,10 +487,8 @@ def _native_accelerators() -> dict[str, object]:
             module = import_module(module_name)
             if entry_point is not None and not callable(getattr(module, entry_point, None)):
                 raise ImportError(f"Native module lacks required entry point {entry_point!r}.")
-            if name == "q1_geometry" and getattr(module, "projection_policy", None) != (
-                "scale-conditioned-margin+bernstein-gmp-v1"
-            ):
-                raise ImportError("Native Q1 module has an unsupported projection policy.")
+            if name == "q1_geometry":
+                _q1_native_library(module)
             record.update(available=True, status="available", path=str(module.__file__))
         except Exception as error:
             missing = isinstance(error, ModuleNotFoundError) and error.name == module_name

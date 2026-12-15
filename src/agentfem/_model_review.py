@@ -6,7 +6,7 @@ import numpy as np
 import ufl
 from mpi4py import MPI
 from ._model_support import domain, describe
-from ._mpi_collectives import _defer_automatic_gc
+from ._mpi_collectives import _defer_automatic_gc, coordinate_bounds
 
 
 def _review_communication_plan(model, mesh, target, step_options):
@@ -61,10 +61,7 @@ def _review_communication_plan(model, mesh, target, step_options):
 
 
 def _bounds(mesh, points):
-    lower = points.min(axis=0) if len(points) else np.full(mesh.geometry.dim, np.inf)
-    upper = points.max(axis=0) if len(points) else np.full(mesh.geometry.dim, -np.inf)
-    mesh.comm.Allreduce(MPI.IN_PLACE, lower, op=MPI.MIN)
-    mesh.comm.Allreduce(MPI.IN_PLACE, upper, op=MPI.MAX)
+    lower, upper = coordinate_bounds(mesh.comm, points)
     return [lower.tolist(), upper.tolist()] if np.isfinite(lower).all() else None
 
 

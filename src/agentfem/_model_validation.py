@@ -42,10 +42,12 @@ def validate_model(model, *, target=None, step_options=None):
                 )
             )
 
+    algorithm = None
     if study is not None and model.fields:
         from .step_providers import step_capability
 
         capability = step_capability(model, target=target, options=step_options)
+        algorithm = (capability["procedure"] or {}).get("algorithm")
         if not capability["supported"]:
             issues.append(
                 issue(
@@ -109,6 +111,13 @@ def validate_model(model, *, target=None, step_options=None):
         "modal": ("K", "M"),
         "second_order_dynamics": ("K", "M", "F"),
     }.get(analysis, ("K", "F"))
+    # Explicit and implicit procedures share a Study. The resolved algorithm
+    # (including a Step override) determines what a complete system means.
+    if (
+        analysis in {"second_order_dynamics", "explicit_dynamics"}
+        and algorithm == "central_difference"
+    ):
+        required_operators = ("mass", "residual")
     complete_operator_system = bool(
         step_options
         and all(step_options.get(name) is not None for name in required_operators)

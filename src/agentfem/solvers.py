@@ -1467,14 +1467,14 @@ def _snapshot_affine_accepted_state(transaction):
 
 
 def _restore_affine_accepted_state(transaction, snapshot) -> None:
-    """Restore a committed boundary after post-commit lifecycle failure."""
+    """Restore a committed boundary after a failed trial or commit."""
 
     if transaction is None:
         return
     transaction.restore_accepted_boundary(snapshot)
 
 
-def _rollback_post_commit_failure(
+def _restore_affine_increment(
     *,
     function,
     nodal_state,
@@ -1486,7 +1486,7 @@ def _rollback_post_commit_failure(
     attempted_history_state,
     on_acceptance_failure,
 ) -> None:
-    """Undo every mutation made after one nonlinear increment converged."""
+    """Restore the accepted boundary preceding an interrupted increment."""
 
     function.x.array[:] = nodal_state
     function.x.scatter_forward()
@@ -1781,98 +1781,105 @@ def solve_affine_nonlinear_path(
         accepted_transaction_state = _snapshot_affine_accepted_state(state_transaction)
         accepted_history_state = list(history)
         attempted_history_state = list(attempt_history)
-        _set_affine_operator_factor(operators, factor)
-        reduction = constraint.reduction(factor)
-        T = reduction.matrix(function.function_space.mesh.comm)
-        current_F = constraint.deformation_gradient_at(factor)
-        if hasattr(constraint, "initial_reduced_values"):
-            current_affine = constraint.initial_reduced_values(
-                reduction,
-                current_F,
-            )
-        else:
-            current_affine = reduction.initial_reduced_values(
-                coordinates,
-                current_F,
-                block_size=block_size,
-            )
-        if previous_reduced is None:
-            reduced_values = current_affine.copy()
-        else:
-            if previous_reduced.size != reduction.reduced_size:
-                raise RuntimeError(
-                    "Affine reduction topology changed between load increments."
-                )
-            reduced_values = previous_reduced + current_affine - previous_affine
-        _assign_reconstructed(function, reduction, reduced_values)
+        # One rollback boundary covers reconstruction, equilibrium, acceptance
+        # checks and publication. Only the frozen solve needs the PETSc matrix.
+        trial_start = accepted_factor
         try:
-            solve_equilibrium = (
-                solve_serial_affine_equilibrium if equilibrium_procedure is None
-                else equilibrium_procedure.solve
-            )
-            equilibrium = solve_equilibrium(
-                residual, jacobian, function, reduction, T, reduced_values,
-                options=selected, operators=operators,
-                transaction=state_transaction, start_factor=accepted_factor,
-                target_factor=factor, reporter=reporter, step_name=step_name,
-                step_number=step_number, increment_number=increment_number,
-                attempt_number=attempt_number,
-            )
-        except BaseException:
-            T.destroy()
-            raise
-        reduced_values = equilibrium.reduced_values
-        initial_norm = equilibrium.initial_norm
-        current_norm = equilibrium.residual_norm
-        threshold = equilibrium.threshold
-        converged = equilibrium.converged
-        iteration = equilibrium.iterations
-        accepted_steps = equilibrium.step_lengths
-        linear_solve_iterations = equilibrium.linear_iterations
-        linear_solve_reasons = equilibrium.linear_reasons
-        constitutive_message = equilibrium.message
-
-        checks = dict(equilibrium.procedure_checks)
-        acceptance_message = constitutive_message
-        if converged and acceptance_check is not None:
-            checks.update(acceptance_check())
-            if not bool(checks.get("accepted", True)):
-                converged = False
-                acceptance_message = str(
-                    checks.get(
-                        "message",
-                        "increment failed its physical acceptance check",
+            _set_affine_operator_factor(operators, factor)
+            reduction = constraint.reduction(factor)
+            current_F = constraint.deformation_gradient_at(factor)
+            if hasattr(constraint, "initial_reduced_values"):
+                current_affine = constraint.initial_reduced_values(
+                    reduction,
+                    current_F,
+                )
+            else:
+                current_affine = reduction.initial_reduced_values(
+                    coordinates,
+                    current_F,
+                    block_size=block_size,
+                )
+            if previous_reduced is None:
+                reduced_values = current_affine.copy()
+            else:
+                if previous_reduced.size != reduction.reduced_size:
+                    raise RuntimeError(
+                        "Affine reduction topology changed between load increments."
                     )
-                )
-        mismatch = float(constraint.mismatch(factor))
-        increment_info = AffineLoadIncrementInfo(
-            load_factor=factor,
-            converged=converged,
-            iterations=iteration,
-            initial_residual_norm=initial_norm,
-            residual_norm=current_norm,
-            accepted_step_lengths=tuple(accepted_steps),
-            reduced_dofs=reduction.reduced_size,
-            equation_mismatch=mismatch,
-            increment=increment_number,
-            attempt=attempt_number,
-            start_load_factor=accepted_factor,
-            message=acceptance_message,
-            checks=checks,
-            total_seconds=float(
-                function.function_space.mesh.comm.allreduce(
-                    time.perf_counter() - increment_started,
-                    op=MPI.MAX,
-                )
-            ),
-            linear_solve_calls=len(linear_solve_reasons),
-            linear_iterations=sum(linear_solve_iterations),
-            linear_converged_reasons=tuple(linear_solve_reasons),
-        )
-        attempt_history.append(increment_info)
-        T.destroy()
-        if converged:
+                reduced_values = previous_reduced + current_affine - previous_affine
+            _assign_reconstructed(function, reduction, reduced_values)
+            T = reduction.matrix(function.function_space.mesh.comm)
             try:
+                solve_equilibrium = (
+                    solve_serial_affine_equilibrium if equilibrium_procedure is None
+                    else equilibrium_procedure.solve
+                )
+                equilibrium = solve_equilibrium(
+                    residual, jacobian, function, reduction, T, reduced_values,
+                    options=selected, operators=operators,
+                    transaction=state_transaction, start_factor=accepted_factor,
+                    target_factor=factor, reporter=reporter, step_name=step_name,
+                    step_number=step_number, increment_number=increment_number,
+                    attempt_number=attempt_number,
+                )
+            except BaseException as original:
+                try:
+                    T.destroy()
+                except Exception as cleanup:
+                    original.add_note(f"Failed to release affine transformation: {cleanup}")
+                raise
+            else:
+                T.destroy()
+            reduced_values = equilibrium.reduced_values
+            initial_norm = equilibrium.initial_norm
+            current_norm = equilibrium.residual_norm
+            threshold = equilibrium.threshold
+            converged = equilibrium.converged
+            iteration = equilibrium.iterations
+            accepted_steps = equilibrium.step_lengths
+            linear_solve_iterations = equilibrium.linear_iterations
+            linear_solve_reasons = equilibrium.linear_reasons
+            constitutive_message = equilibrium.message
+
+            checks = dict(equilibrium.procedure_checks)
+            acceptance_message = constitutive_message
+            if converged and acceptance_check is not None:
+                checks.update(acceptance_check())
+                if not bool(checks.get("accepted", True)):
+                    converged = False
+                    acceptance_message = str(
+                        checks.get(
+                            "message",
+                            "increment failed its physical acceptance check",
+                        )
+                    )
+            mismatch = float(constraint.mismatch(factor))
+            increment_info = AffineLoadIncrementInfo(
+                load_factor=factor,
+                converged=converged,
+                iterations=iteration,
+                initial_residual_norm=initial_norm,
+                residual_norm=current_norm,
+                accepted_step_lengths=tuple(accepted_steps),
+                reduced_dofs=reduction.reduced_size,
+                equation_mismatch=mismatch,
+                increment=increment_number,
+                attempt=attempt_number,
+                start_load_factor=accepted_factor,
+                message=acceptance_message,
+                checks=checks,
+                total_seconds=float(
+                    function.function_space.mesh.comm.allreduce(
+                        time.perf_counter() - increment_started,
+                        op=MPI.MAX,
+                    )
+                ),
+                linear_solve_calls=len(linear_solve_reasons),
+                linear_iterations=sum(linear_solve_iterations),
+                linear_converged_reasons=tuple(linear_solve_reasons),
+            )
+            attempt_history.append(increment_info)
+            if converged:
                 _commit_affine_trial_state(
                     state_transaction,
                     start_factor=accepted_factor,
@@ -1936,8 +1943,10 @@ def solve_affine_nonlinear_path(
                             factor,
                         ),
                     )
-            except BaseException:
-                _rollback_post_commit_failure(
+                continue
+        except BaseException as original:
+            try:
+                _restore_affine_increment(
                     function=function,
                     nodal_state=rollback,
                     transaction=state_transaction,
@@ -1948,9 +1957,10 @@ def solve_affine_nonlinear_path(
                     attempted_history_state=attempted_history_state,
                     on_acceptance_failure=on_acceptance_failure,
                 )
-                _set_affine_operator_factor(operators, increment_info.start_load_factor)
-                raise
-            continue
+                _set_affine_operator_factor(operators, trial_start)
+            except Exception as cleanup:
+                original.add_note(f"Failed to restore accepted affine state: {cleanup}")
+            raise
 
         function.x.array[:] = rollback
         function.x.scatter_forward()
@@ -2447,7 +2457,7 @@ def _solve_distributed_affine_nonlinear_path(
                         ),
                     )
             except BaseException:
-                _rollback_post_commit_failure(
+                _restore_affine_increment(
                     function=function,
                     nodal_state=rollback,
                     transaction=state_transaction,

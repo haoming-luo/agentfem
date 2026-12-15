@@ -10,6 +10,12 @@ AI agent → seven typed MCP tools → AgentFEM CLI
          → FEniCSx / PETSc / MPI
 ```
 
+Read the connected adapter's tool schemas. For a completed run, use
+`result_summary` if present. Request the named record only for missing detail.
+If the adapter offers no summary option, use its existing read tool; CLI
+options are not automatically MCP parameters. A failed or paused run is
+not a request to launch a second solve.
+
 ## Install for Codex
 
 Install AgentFEM first and confirm `agentfem doctor`. Then choose the project

@@ -7,6 +7,32 @@ import pytest
 native=pytest.importorskip('agentfem._hex_native')
 
 
+@pytest.mark.parametrize("axis", range(3))
+def test_trace_shift_budget_and_all_current_coordinates(axis):
+    for count in range(1, 10):
+        ref = np.zeros((count, 3))
+        u = np.full_like(ref, 2.)
+        u[:, axis] = -1.
+        assert native.bounded_shift(u, ref, axis, 1.)
+        assert native._bounded_motion(u, axis, 1.)
+        transverse = (axis + 1) % 3
+        for i in range(count):
+            u[i, axis] = np.nextafter(-1., -np.inf)
+            assert not native.bounded_shift(u, ref, axis, 1.)
+            assert not native._bounded_motion(u, axis, 1.)
+            u[i, axis] = -1.
+            u[i, transverse] = np.nan
+            assert not native._bounded_motion(u, axis, 1.)
+            u[i, transverse] = np.finfo(float).max
+            assert not native._bounded_motion(u, axis, 1.)
+            assert native.bounded_shift(u, ref, axis, 1.)
+            ref[i, transverse] = np.nan
+            assert not native.bounded_shift(u, ref, axis, 1.)
+            ref[i, transverse] = np.finfo(float).max
+            assert not native.bounded_shift(u, ref, axis, 1.)
+            ref[i, transverse], u[i, transverse] = 0., 2.
+
+
 def test_finite_snapshot_owns_exact_bits_and_rejects_partial_copies():
     storage = bytearray(8*4099 + 1)
     x = np.frombuffer(storage, np.float64, offset=1)

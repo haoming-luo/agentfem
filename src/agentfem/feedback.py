@@ -877,8 +877,8 @@ def _success_sample_allowed(now: datetime | None = None) -> bool:
 
 def _load_execution_for_project(project: str | Path | None) -> dict[str, object] | None:
     try:
-        execution = _resolve_execution(project=project)
-        return json.loads(execution.read_text(encoding="utf-8"))
+        from ._project_records import load_execution
+        return load_execution(project_path=project)[0]
     except (FileNotFoundError, KeyError, OSError, ValueError, json.JSONDecodeError):
         return None
 
@@ -985,29 +985,8 @@ def record_failure(error: Mapping[str, object], *, command: str = "run") -> dict
 
 
 def _resolve_execution(path: str | Path | None = None, *, project: str | Path | None = None) -> Path:
-    from .project import _latest_pointer, _record_target, discover
-
-    if path is None:
-        candidate = _latest_pointer(discover(project))
-    else:
-        candidate = Path(path).expanduser().resolve()
-    if candidate.is_dir():
-        direct = candidate / "execution.json"
-        candidate = direct if direct.is_file() else candidate / "latest.json"
-    for _ in range(4):
-        if not candidate.is_file():
-            raise FileNotFoundError(f"No AgentFEM execution evidence found at {candidate}.")
-        record = json.loads(candidate.read_text(encoding="utf-8"))
-        if record.get("schema") == "agentfem.run" and "status" in record:
-            return candidate
-        target = record.get("execution_record")
-        if target is None:
-            sibling = candidate.parent / "execution.json"
-            if sibling.is_file():
-                return sibling
-            raise ValueError(f"{candidate} does not reference an AgentFEM execution record.")
-        candidate = _record_target(candidate, record, "execution_record")
-    raise ValueError("AgentFEM execution pointer chain is unexpectedly deep.")
+    from ._project_records import load_execution
+    return load_execution(path, project)[1]
 
 
 def _support_suggestions(error: Mapping[str, object] | None) -> tuple[str, ...]:
@@ -1052,8 +1031,8 @@ def _support_suggestions(error: Mapping[str, object] | None) -> tuple[str, ...]:
 def diagnose(path: str | Path | None = None, *, project: str | Path | None = None) -> dict[str, object]:
     """Explain one execution locally without uploading or modifying the case."""
 
-    selected = _resolve_execution(path, project=project)
-    record = json.loads(selected.read_text(encoding="utf-8"))
+    from ._project_records import load_execution
+    record, selected = load_execution(path, project)
     error = record.get("error") if isinstance(record.get("error"), Mapping) else None
     fingerprint = failure_fingerprint(error, command="run")
     repetition = None

@@ -241,7 +241,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `NativeLibraryBundle` | Public AgentFEM object. |
 | function | `build_native_libraries(manifest, *, cache_directory, trusted = False, compiler = 'gfortran', timeout = 180)` | Build a reviewed GNU Fortran bundle on macOS/Linux/WSL2. |
 | class | `CompiledCorotationalIncrement(bundle, target)` | Bind an explicitly built polar_increment C ABI, keeping its library alive. |
-| class | `StrainHistoryRuntime(manifest, *, parameters, density, cache_directory, trusted = False, workers = 1, cell_workers = 1, compiler = 'gfortran', tile_size = None, fuse_viscosity = False)` | Experimental 3D strain-history source and optional fused Hex execution. |
+| class | `StrainHistoryRuntime(manifest, *, parameters, density, cache_directory, trusted = False, workers = 1, cell_workers = 1, compiler = 'gfortran', tile_size = None, fuse_viscosity = False, direct_stretch = False)` | Experimental 3D strain-history source and optional fused Hex execution. |
 | class | `ExplicitUserMaterial` | A named, restart-identifiable batch response without synthetic tangent. |
 | function | `explicit_user_material(*, state_schema, update, identity, name = 'user_explicit_material', increment_limit = None, increment_policy_identity = None, density = None)` | Public AgentFEM object. |
 | class | `ArrheniusPowerLawCreep` | Temperature-dependent Mises power-law creep. |
@@ -1681,7 +1681,7 @@ and evidence remain in the linked guides and scientific function reference.
 | Kind | Public object | Purpose |
 | --- | --- | --- |
 | function | `resource_budget(model, *, target = None, step_options = None, fields = (), frames = None, output_directory = None)` | Inspect global DOFs, rank limits and declared output payload without solving. |
-| class | `PerformanceLedger` | Low-overhead, rank-local timing evidence for one solver lifecycle. |
+| class | `PerformanceLedger` | Low-overhead, rank-local execution evidence for one solver lifecycle. |
 | class | `DiscreteInfSupEvidence` | Basis-normalized singular evidence for one mixed discretization. |
 | class | `DiscreteInfSupSample` | One normalized mixed-stability measurement on a declared mesh. |
 | class | `DiscreteInfSupStudy` | Coarse-to-fine evidence for one family of mixed discretizations. |

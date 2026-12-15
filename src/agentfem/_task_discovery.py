@@ -11,6 +11,12 @@ def _normalize(text):
     return re.sub(r"[\W_]+", " ", text.casefold()).strip()
 
 
+def _contains(text, term):
+    # Chinese phrases may touch surrounding words. ASCII aliases such as
+    # "point" must not select a probe when the question is about checkpoints.
+    return term and re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", text)
+
+
 def task_record(query):
     tasks = json.loads(resources.files("agentfem.knowledge").joinpath("catalog.json").read_text())["tasks"]
     query = str(query).strip()
@@ -25,8 +31,8 @@ def task_record(query):
         ranked = []
         for task in tasks:
             terms = [_normalize(term) for term in [task["title"], *task["aliases"]]]
-            score = max((len(term) if term and term in normalized else
-                len(normalized)/2 if normalized and normalized in term else 0) for term in terms)
+            score = max((len(term) if _contains(normalized, term) else
+                len(normalized)/2 if _contains(term, normalized) else 0) for term in terms)
             if score:
                 ranked.append((score, task))
         matches = [task for _, task in sorted(ranked, key=lambda row: (-row[0], row[1]["id"]))[:3]]
@@ -41,7 +47,9 @@ def task_record(query):
 def format_task(record):
     lines = [f"AgentFEM task guidance: {record['status']}"]
     for task in record["matches"]:
+        start = (f"agentfem init my-project --template {task['template']}"
+                 if task.get("template") else task["snippet"])
         lines += [f"{task['id']}: {task['title']}", f"  requires: {task['prerequisites']}",
-            f"  limits: {task['limitations']}", task['snippet']]
+            f"  limits: {task['limitations']}", start]
     lines.append(record['next'])
     return "\n".join(lines)

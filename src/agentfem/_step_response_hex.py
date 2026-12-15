@@ -384,6 +384,8 @@ def lower(model, request):
         step.mass_scaling_policy = scaling_policy
         step.mass_scaling_preparation = mass_preparation
         step.execution_kernel = execution_kernel
+        # Borrow idle workers between assemblies; no second pool or checkpoint state.
+        step.integrator._field_executor = getattr(execution_kernel, "_work_executor", None)
         step.material_storage = storage
         step.contact_execution = contact_execution
         step.deformable_residual = deformable_residual

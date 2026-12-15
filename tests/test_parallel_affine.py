@@ -407,6 +407,17 @@ def test_transient_heat_step_uses_exact_mpc_on_every_increment():
     assert problem_summary["linear_lifecycle"]["matrix_allocation_reused"] is True
 
 
+def test_bounds_include_empty_partitions_without_moving_a_positive_domain_to_zero():
+    from agentfem._mpi_collectives import coordinate_bounds
+
+    comm = MPI.COMM_WORLD
+    local = (np.array([[4., -6.], [7., -1.]], dtype=np.float32) if comm.rank == 0
+             else np.empty((0, 2)))
+    lower, upper = coordinate_bounds(comm, local)
+    np.testing.assert_array_equal(lower, [4., -6.])
+    np.testing.assert_array_equal(upper, [7., -1.])
+
+
 def test_model_step_rejects_multiple_exact_mpc_providers():
     domain = dolfinx_mesh.create_unit_square(MPI.COMM_WORLD, 2, 2)
     model = models.create(

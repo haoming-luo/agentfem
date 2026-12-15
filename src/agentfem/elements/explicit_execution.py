@@ -145,8 +145,8 @@ class ExplicitHexBodyKernel:
     evaluate_damped: Callable | None = None
     # Both callbacks may consume a frozen (nodes, 3) displacement with
     # geometry.cell_nodes. Ordinary/custom cell providers stay unchanged.
-    nodal_damping: bool = False
-    _work_executor: object = field(default=None, repr=False, compare=False)
+    nodal_damping: bool = field(default=False, kw_only=True)
+    _work_executor: object = field(default=None, init=False, repr=False, compare=False)
     _scalar_columns: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     _identity_json: str = field(init=False, repr=False)
     _restart_identity_json: str | None = field(init=False, repr=False)
@@ -256,6 +256,15 @@ def prepare_kernel_viscosity(kernel, geometry, gradient, velocity, options, refe
     return _validated_kernel_viscosity(response, n)
 
 
+def _call_body(kernel, owner, callback, *args, **kwargs):
+    # A kernel can serve several Steps. Bind evidence to this call only;
+    # neither a replacement callback nor a custom provider receives the ledger.
+    if (callback is getattr(kernel, "_native_body", None)
+            or callback is getattr(kernel, "_native_damped", None)):
+        kwargs["_counts"] = getattr(getattr(owner, "performance", None), "dispatch_counts", None)
+    return callback(*args, **kwargs)
+
+
 def prepare_kernel_damped_response(kernel, geometry, owner, material, displacement, gradient,
                                    *, nodal_velocity, options, deformation_gradient_old,
                                    time, time_increment, _increment=None):
@@ -285,8 +294,8 @@ def prepare_kernel_damped_response(kernel, geometry, owner, material, displaceme
 
     def evaluate(selected, checked, layout, u):
         args = selected, checked, layout, u, velocity, coefficients
-        result = (kernel.evaluate_damped(*args, _increment=_increment) if combined
-                  else kernel.evaluate_damped(*args))
+        result = _call_body(kernel, owner, kernel.evaluate_damped, *args,
+                            **({"_increment": _increment} if combined else {}))
         if not isinstance(result, tuple) or len(result) != 2:
             raise TypeError("Damped kernel must return body and viscosity responses separately")
         body, viscous = result
@@ -382,7 +391,8 @@ def prepare_kernel_response(kernel, geometry, owner, material, displacement, gra
     outputs = []
 
     def evaluate(checked):
-        output = (kernel.evaluate if _evaluate is None else _evaluate)(material, checked, geometry, u)
+        callback = kernel.evaluate if _evaluate is None else _evaluate
+        output = _call_body(kernel, owner, callback, material, checked, geometry, u)
         if not isinstance(output, ExplicitHexBodyOutput):
             raise TypeError("Body kernel must return ExplicitHexBodyOutput")
         outputs.append(output)

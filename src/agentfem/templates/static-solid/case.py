@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Minimal cantilever-like linear-static AgentFEM project."""
+"""2D plane-strain cantilever: displacement, stress and strain energy."""
 
 import os
 from pathlib import Path

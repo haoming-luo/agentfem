@@ -18,20 +18,26 @@ class CompiledCorotationalIncrement:
     reference path, not an approximate or zero increment. This neither chooses
     a VUMAT strain convention nor establishes whole-path stability.
     """
-    def __init__(self, bundle, target, *, _workers=1):
+    def __init__(self, bundle, target):
         if not isinstance(bundle, NativeLibraryBundle):
             raise TypeError("Expected a reviewed NativeLibraryBundle")
-        if type(_workers) is not int or _workers < 1:
-            raise ValueError("Expected a positive worker count")
         self._library = ctypes.CDLL(str(bundle.library(target)))
         self._function = self._library.polar_increment
         array = np.ctypeslib.ndpointer(dtype=np.float64, ndim=3, flags="C_CONTIGUOUS")
         self._function.argtypes = [ctypes.c_int] + [array] * 5 + [
             np.ctypeslib.ndpointer(dtype=np.int32, ndim=1, flags="C_CONTIGUOUS")]
         self._function.restype = None
-        # Small spectral batches saturate before the full material team.
-        self._lanes = min(_workers, 4)
+        self._lanes = 1
         self._pool = None
+
+    @classmethod
+    def _for_workers(cls, bundle, target, workers):
+        if type(workers) is not int or workers < 1:
+            raise ValueError("Expected a positive worker count")
+        increment = cls(bundle, target)
+        # Small spectral batches saturate before the full material team.
+        increment._lanes = min(workers, 4)
+        return increment
 
     def _decompose(self, function, matrices):
         """Split only the independent 3x3 problems of an exact repair.

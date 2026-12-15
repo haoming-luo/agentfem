@@ -306,34 +306,16 @@ def format_result(record: Mapping[str, object], path: Path, *, maximum_quantitie
     ]
     if accepted is not None:
         suffix = f" ({policy})" if policy else ""
-        unassessed = (
-            accepted is False
-            and verification.get("claims") == []
-            and not policy
-            and not verification.get("minimum_trust_level")
-        )
-        decision = "not assessed" if unassessed else "accepted" if accepted else "not accepted"
+        from ._result_menu import verification_decision
+        decision = ("not assessed" if verification_decision(verification) is None
+                    else "accepted" if accepted else "not accepted")
         lines.append(f"  verification: {decision}{suffix}")
 
-    quantities = tuple(record.get("quantity_records", ()))
-    scalar = [item for item in quantities if item.get("shape") in (None, [], ())]
-    priorities = (
-        "relative_force_balance_error",
-        "relative_energy_balance_error",
-        "energy_balance_error",
-        "displacement_max_abs",
-        "temperature_maximum",
-        "temperature_minimum",
-        "reaction_force",
-        "maximum",
-    )
-    ordered = sorted(
-        scalar,
-        key=lambda item: next(
-            (index for index, name in enumerate(priorities) if name in str(item.get("name", ""))),
-            len(priorities),
-        ),
-    )[:maximum_quantities]
+    from ._result_menu import _key_quantities, scaled_inertia
+    inertia = scaled_inertia(record)
+    if inertia is not None:
+        lines.append(f"  added numerical mass / physical mass: {inertia['added_mass_ratio']:.6g}")
+    ordered = _key_quantities(record, maximum_quantities)
     if ordered:
         lines.append("  key results:")
         for item in ordered:
@@ -357,14 +339,25 @@ def format_result(record: Mapping[str, object], path: Path, *, maximum_quantitie
             lines.append(f"  + {len(paths) - 6} more files; use agentfem show <record-or-run> --files")
     lines.append(f"  record: {path if display_path is None else display_path}")
     from ._result_menu import result_menu, format_menu
-    lines.extend(format_menu(result_menu(record, path)))
+    lines.extend(format_menu(record.get("result_menu") or result_menu(record, path)))
     return "\n".join(lines)
 
 
 def result_summary_markdown(record: Mapping[str, object], path: Path) -> str:
     """Create a disposable human index whose source of truth is result.json."""
 
-    text = format_result(record, path)
+    from ._result_menu import result_menu
+
+    # Check files beside the real manifest, not in the caller's working
+    # directory. Only the displayed names should be relative to the summary.
+    path = Path(path)
+    menu = result_menu(record, path)
+    recommended = menu["recommended_visualization"]
+    if recommended:
+        base = path.parent.resolve()
+        if Path(recommended).is_relative_to(base):
+            menu["recommended_visualization"] = Path(recommended).relative_to(base).as_posix()
+    text = format_result({**record, "result_menu": menu}, path, display_path=Path(path.name))
     return "# AgentFEM run summary\n\n```text\n" + text + "\n```\n\n"
 
 

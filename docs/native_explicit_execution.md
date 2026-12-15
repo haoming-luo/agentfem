@@ -415,6 +415,20 @@ pool and does not select a backend. The Step's execution identity remains the
 authority for actual use; availability is neither a speed claim nor a validation
 badge. Optional absence does not disable the reference solver.
 
+For a completed explicit run, use `agentfem show RUN --summary --json`.
+When available, `dispatch_counts` reports what ran in **this invocation**.
+A restart starts new counters; it does not charge the previous increments
+again. The same counts live in `performance.solver.dispatch_counts` of
+`result.json` and `summary.performance.dispatch_counts` of `report.json`.
+
+For example, a material batch can include points that need a second, exact
+evaluation. Compare `material_repaired_points` with
+`material_dispatched_points`, not with the number of time steps. A missing
+counter in a historical record is unknown. It is not evidence of zero work.
+Read the measured added mass ratio under `numerical_inertia` separately
+from the allowed budget. Check sensitivity to the inertia and loading rate
+before drawing a physical conclusion from a faster computation.
+
 ## Verification and performance
 
 `tools/check_hex_cell.cu` is a standalone double-precision check for the

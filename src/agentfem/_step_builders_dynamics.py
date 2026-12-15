@@ -14,6 +14,30 @@ from . import loads as load_api
 from . import state as state_api
 
 
+def _explicit_inertia(mass, state):
+    """Keep the integrator's inverse diagonal distinct from physical mass."""
+
+    if not isinstance(mass, np.ndarray):
+        return mass
+    from . import assembly, operators
+    from .kernel import dofs
+
+    space = state.u.function_space
+    comm = space.mesh.comm
+    owned = dofs.owned_size(state.u)
+    if comm.allreduce(int(mass.ndim != 1 or mass.size < owned)):
+        raise ValueError("Explicit inverse mass requires one entry per owned degree of freedom.")
+    # A bare array is M^-1 by central_difference's public contract. Energy,
+    # work and mass-proportional terms instead need M, on the same owned DOFs.
+    inverse = mass[:owned].copy()
+    return operators.LumpedMassOperator(
+        mass=assembly.inverse_diagonal(inverse, comm=comm),
+        inv_mass=inverse,
+        function_space=space,
+        scheme="inverse_diagonal",
+    )
+
+
 def explicit_dynamics(
     model,
     *,
@@ -76,6 +100,11 @@ def explicit_dynamics(
             checkpoint=checkpoint,
             name=name,
         )
+    if cohesive_force is not None:
+        raise ValueError(
+            "A separate cohesive_force requires automatic finite-strain Explicit. "
+            "For an expert residual, include the cohesive force in the residual."
+        )
     selected_constraints = model.constraints if constraints is None else constraints
     model.check(
         target=target,
@@ -91,7 +120,9 @@ def explicit_dynamics(
     selected_state = (
         state if state is not None else state_api.second_order_state(target)
     )
-    selected_mass = mass if mass is not None else model.lumped_mass(target)
+    selected_mass = (
+        model.lumped_mass(target) if mass is None else _explicit_inertia(mass, selected_state)
+    )
     integrator = time_api.explicit.central_difference(
         state=selected_state,
         mass=selected_mass,
@@ -102,7 +133,7 @@ def explicit_dynamics(
         energy_stiffness = model.stiffness(target)
         from .time.stability import linear_solid_stability
 
-        if hasattr(selected_mass, "mass"):
+        if not isinstance(mass, np.ndarray) and hasattr(selected_mass, "mass"):
             stability = linear_solid_stability(energy_stiffness, selected_mass)
         if dt == "auto":
             if stability is None:
@@ -134,6 +165,10 @@ def explicit_dynamics(
             internal=model.internal_force(selected_state.u),
             external=external,
         )
+    else:
+        dt = float(dt)
+        if not np.isfinite(dt) or dt <= 0.0:
+            raise ValueError("An expert residual requires a finite positive dt.")
     selected_prescribed = tuple(_as_tuple(prescribed)) + tuple(
         constraint_api.dirichlet_constraints(selected_constraints)
     )
@@ -165,10 +200,6 @@ def explicit_dynamics(
     ):
         from .diagnostics import LinearDynamicWorkMonitor
 
-        if cohesive_force is not None:
-            raise NotImplementedError(
-                "AFM-NODAL-FORCE: cohesive energy accounting is not available in this linear route."
-            )
         # This bounded route excludes prescribed support motion: its work
         # would need a separate reaction channel.
         if any(hasattr(item, "update") for item in selected_prescribed):
@@ -247,6 +278,7 @@ def finite_strain_explicit_dynamics(
             "Saint-Venant--Kirchhoff currently supports static solid studies only."
         )
 
+    records = _finite_strain_material_records(model, material)
     selected_constraints = model.constraints if constraints is None else constraints
     model.check(
         target=target,
@@ -260,7 +292,6 @@ def finite_strain_explicit_dynamics(
     )
     if hasattr(model.study, "require"):
         model.study.require(analysis="second_order_dynamics", physics="solid_mechanics")
-    records = _finite_strain_material_records(model, material)
     for record in records:
         properties = record.item
         if not hyperelasticity.is_finite_strain_hyperelastic(properties):
@@ -294,7 +325,8 @@ def finite_strain_explicit_dynamics(
     if cohesive_force is not None:
         cohesive_force = cohesive_force.for_displacement(selected_state.u)
     selected_mass = (
-        mass if mass is not None else model.lumped_mass(target, material=material)
+        model.lumped_mass(target, material=material)
+        if mass is None else _explicit_inertia(mass, selected_state)
     )
     selected_contact_pairs = _finite_strain_explicit_contact_pairs(
         model,
