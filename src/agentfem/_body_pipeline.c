@@ -24,6 +24,7 @@
 #include "_hex_auxiliary.h"
 #include "_native_worker_pool.h"
 #include "_history_pair.h"
+enum history_stage { FUSED_TILE, PREPARE_MOTION, USE_MOTION };
 typedef void (*material_fn)(int,const double*,const double*,const double*,const double*,double,double,double*,double*,double*,int*);
 /* Internal stretch adapter only: last two arguments are an optional previous
  * symmetric stretch and the derived stretch of the proposed configuration. */
@@ -39,6 +40,7 @@ typedef struct {
     double *saved;
     int n, repair, has_rejected, checked, invalid; Py_ssize_t state_width; const double *in[9]; double *out[6]; int *status; double dt,rho;
     int damped, nodal; Py_ssize_t velocity_nodes;
+    enum history_stage stage;
     const double *velocity, *viscosity[6]; const int32_t *cell_nodes;
     double *viscous_out[5]; int *viscous_status;
 } body_job;
@@ -109,10 +111,19 @@ static void *execute_body(void *raw) {
     }
     if(!j->repair) {
 #ifdef AFM_PAIRED_HISTORY
+        if(j->stage==PREPARE_MOTION) {
+            /* Borrow 16 of 24 doubles per cell from unpublished force storage.
+             * The next pass consumes this entire tile before writing forces. */
+            double *tile=j->out[4];
+            history_motion(j->history,j->n,j->in[0],j->in[1],j->rho,j->status,
+                           j->prior,j->saved,tile,tile+6*j->n,tile+15*j->n);
+            return NULL;
+        }
         if(j->history.update)
             history_tile(j->history,j->n,(int)j->state_width-6,j->history_tile_buffer,
                          j->in[0],j->in[1],j->in[2],j->in[3],j->dt,j->rho,
-                         j->out[0],j->out[1],j->out[2],j->status,j->prior,j->saved);
+                         j->out[0],j->out[1],j->out[2],j->status,j->prior,j->saved,
+                         j->stage==USE_MOTION?j->out[4]:NULL);
         else
 #endif
         if(j->stretch)
@@ -188,7 +199,7 @@ static void *execute_queued_body(void *raw) {
     queued_body_job *worker=raw;body_queue *q=worker->queue;
 #ifdef AFM_PAIRED_HISTORY
     double *scratch=NULL;
-    if(q->base.history.update) {
+    if(q->base.history.update && q->base.stage!=PREPARE_MOTION) {
         /* 6 strain + 12 stress + 9 frame + 4 scalars + old/new history. */
         size_t width=31+2*(q->base.state_width-6);
         scratch=malloc(sizeof(double)*width*q->tile);
@@ -214,13 +225,24 @@ static void *execute_queued_body(void *raw) {
 #endif
     return NULL;
 }
-static int execute_tiled(body_job *base,int workers,int tile,NativePool *pool,int *invalid) {
+/* Only an internal paired-history call may submit its independent
+ * reference calculation here. It enters with the GIL and cannot return
+ * or propagate an exception before all tile readers and writers join. */
+static int execute_tiled(body_job *base,int workers,int tile,NativePool *pool,int *invalid,
+                         PyObject *callback,PyObject *ids,PyObject **replacement) {
     body_queue queue;queue.base=*base;queue.next=0;queue.tile=tile;
     if(pthread_mutex_init(&queue.mutex,NULL))return 1;
     queued_body_job jobs[16];
     for(int i=0;i<workers;i++){jobs[i].queue=&queue;jobs[i].invalid=0;}
     int failed=0,started=0;pthread_t threads[16];
-    if(workers==1)execute_queued_body(&jobs[0]);
+    if(callback) {
+        native_pool_start(pool,jobs,sizeof(queued_body_job),workers,execute_queued_body);
+        *replacement=PyObject_CallOneArg(callback,ids);
+        Py_BEGIN_ALLOW_THREADS
+        native_pool_join(pool);
+        Py_END_ALLOW_THREADS
+    }
+    else if(workers==1)execute_queued_body(&jobs[0]);
     else if(pool)native_pool_dispatch(pool,jobs,sizeof(queued_body_job),workers,execute_queued_body);
     else {
         for(int i=0;i<workers;i++) {
@@ -233,8 +255,10 @@ static int execute_tiled(body_job *base,int workers,int tile,NativePool *pool,in
     pthread_mutex_destroy(&queue.mutex);
     return failed;
 }
-enum body_mode { CELL_INPUT, NODAL_INPUT, STRETCH_INPUT, PAIRED_HISTORY };
+enum body_mode { CELL_INPUT, NODAL_INPUT, STRETCH_INPUT, PAIRED_HISTORY, STAGED_HISTORY };
 static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mode mode) {
+    int staged=mode==STAGED_HISTORY;
+    if(staged)mode=PAIRED_HISTORY;
     int nodal=mode==NODAL_INPUT;
     unsigned long long ma; Py_ssize_t state_width,property_count; PyObject *inputs,*callback;
     Py_buffer buffers[9]={{0}}, viscous_buffers[8]={{0}};
@@ -350,13 +374,22 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
         }
     }
     body_job base=jobs[0];base.n=(int)n;
+    staged=staged && pool && workers>1;
+    if(staged) {
+        for(int i=0;i<9;i++)staged &= buffers[i].readonly;
+        if(viscous!=Py_None)
+            for(int i=0;i<8;i++)staged &= viscous_buffers[i].readonly;
+    }
+    if(staged)base.stage=PREPARE_MOTION;
     Py_BEGIN_ALLOW_THREADS
-    failed=tile?execute_tiled(&base,workers,tile,pool,&tiled_invalid):execute_jobs(jobs,workers,pool);
+    failed=tile?execute_tiled(&base,workers,tile,pool,&tiled_invalid,NULL,NULL,NULL):execute_jobs(jobs,workers,pool);
     Py_END_ALLOW_THREADS
     if(PyErr_CheckSignals()) goto cleanup;
     if(tiled_invalid&2) {PyErr_NoMemory();goto cleanup;}
     if(failed) { PyErr_SetString(PyExc_RuntimeError,"Native body thread creation failed"); goto cleanup; }
-    /* Join every worker before exact fallback. Output bytes remain unpublished. */
+    /* For staged execution the status array is complete after motion.
+     * Both passes use exactly the same tile boundaries and point order. */
+    if(staged)base.stage=USE_MOTION;
     Py_ssize_t bad=0;
     for(Py_ssize_t i=0;i<n;i++) if(status[i]) bad++;
     if(bad) {
@@ -365,7 +398,16 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
         int64_t *ids=(int64_t*)PyBytes_AS_STRING(indices);
         Py_ssize_t k=0;
         for(Py_ssize_t i=0;i<n;i++) if(status[i]) ids[k++]=i;
-        PyObject *replacement=PyObject_CallOneArg(callback,indices);
+        PyObject *replacement=NULL;
+        if(staged) {
+            failed=execute_tiled(&base,workers,tile,pool,&tiled_invalid,callback,indices,&replacement);
+            if(failed || (tiled_invalid&2)) {
+                Py_XDECREF(replacement);Py_DECREF(indices);
+                if(failed)PyErr_SetString(PyExc_RuntimeError,"Native body queue failed");
+                else if(!PyErr_Occurred())PyErr_NoMemory();
+                goto cleanup;
+            }
+        } else replacement=PyObject_CallOneArg(callback,indices);
         if(!replacement) { Py_DECREF(indices); goto cleanup; }
         Py_buffer fixed[3]={{0}}; int valid=1;
         if(!PyTuple_Check(replacement)||PyTuple_GET_SIZE(replacement)!=3) {
@@ -398,6 +440,13 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
         Py_END_ALLOW_THREADS
         if(PyErr_CheckSignals()) goto cleanup;
         if(failed) {PyErr_SetString(PyExc_RuntimeError,"Native repair thread creation failed");goto cleanup;}
+    } else if(staged) {
+        Py_BEGIN_ALLOW_THREADS
+        failed=execute_tiled(&base,workers,tile,pool,&tiled_invalid,NULL,NULL,NULL);
+        Py_END_ALLOW_THREADS
+        if(PyErr_CheckSignals())goto cleanup;
+        if(tiled_invalid&2) {PyErr_NoMemory();goto cleanup;}
+        if(failed) {PyErr_SetString(PyExc_RuntimeError,"Native body queue failed");goto cleanup;}
     }
     for(int j=0;j<workers;j++)if(jobs[j].invalid||tiled_invalid) {
         PyErr_SetString(PyExc_ValueError,"Nonfinite or inadmissible native material/body output");goto cleanup;
@@ -427,11 +476,13 @@ static PyObject *run_nodal(PyObject *self,PyObject *args) {return run_impl(self,
 static PyObject *run_stretch(PyObject *self,PyObject *args) {return run_impl(self,args,1,STRETCH_INPUT);}
 #ifdef AFM_PAIRED_HISTORY
 static PyObject *run_paired_history(PyObject *self,PyObject *args) {return run_impl(self,args,1,PAIRED_HISTORY);}
+static PyObject *run_staged_history(PyObject *self,PyObject *args) {return run_impl(self,args,1,STAGED_HISTORY);}
 #endif
 #include "_hex_auxiliary_dispatch.h"
 static PyMethodDef methods[]={
 #ifdef AFM_PAIRED_HISTORY
     {"_run_paired_history_checked",run_paired_history,METH_VARARGS,"Private tiled strain-history adapter"},
+    {"_run_staged_history_checked",run_staged_history,METH_VARARGS,"Overlap exact repair with independent history tiles"},
 #endif
     {"_run_stretch_checked",run_stretch,METH_VARARGS,"Private derived-stretch material adapter"},
     {"create_pool",native_pool_create,METH_O,"Create an instance-owned sleeping native executor"},

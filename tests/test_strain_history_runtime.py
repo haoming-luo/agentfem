@@ -199,6 +199,79 @@ def test_paired_history_retains_scalar_lanes_and_original_restart(tmp_path, monk
         assert len(repaired) == 4 and all(5 in ids for ids in repaired)
 
 
+def test_overlap_repairs_joins_on_failure_and_preserves_every_point(tmp_path, monkeypatch):
+    native = pytest.importorskip("agentfem._body_pipeline")
+    if not hasattr(native, "_run_staged_history_checked"):
+        pytest.skip("Native paired history is unavailable")
+    staged = native._run_staged_history_checked
+    calls = []
+
+    def observe(*args):
+        calls.append([])
+
+        def repair(indices):
+            calls[-1].extend(np.frombuffer(indices, dtype=np.int64))
+            if len(calls) == 1:
+                with pytest.raises(RuntimeError, match="busy"):
+                    args[8].close()
+                raise ArithmeticError("reference calculation failed")
+            return args[7](indices)
+
+        return staged(*args[:7], repair, *args[8:])
+
+    monkeypatch.setattr(native, "_run_staged_history_checked", observe)
+    n = 8193  # odd final tile; include its last cell in the repair
+    rng = np.random.default_rng(2026)
+    geometry = elements.ExplicitHexGeometry(
+        rng.normal(size=(n, 8, 3)), rng.normal(size=(n, 8, 4)), np.ones(n), np.full(n, .01))
+    disp = np.frombuffer(rng.normal(size=(n, 8, 3)).tobytes()).reshape(n, 8, 3)
+    with runtime(manifest(tmp_path, ns=9, maximum_stretch_increment=.9),
+                 workers=3, tile_size=127) as rt:
+        def advance(r, u=disp):
+            return rt.kernel.evaluate(rt.material, r, geometry, u)
+
+        trial = request(rt, n)
+        moved = trial.deformation_gradient_new.copy()
+        moved[::16, 0, 0] = 1.6
+        trial = replace(trial, deformation_gradient_new=moved)
+        first = advance(trial)
+        follow = replace(trial, deformation_gradient_old=trial.deformation_gradient_new,
+                         deformation_gradient_new=moved + np.eye(3)*.001,
+                         state_old=first.material_response.state_new)
+        assert not calls
+        with pytest.raises(ArithmeticError, match="reference calculation failed"):
+            advance(follow)
+        actual = advance(follow)
+        expected = advance(follow)  # cache miss: ordinary fused execution
+        assert calls == [list(range(0, n, 16))]*2
+        for key in ("cauchy_stress", "state_new", "internal_work_density_increment"):
+            assert getattr(actual.material_response, key).tobytes() == (
+                getattr(expected.material_response, key).tobytes())
+        for key in ("first_piola_stress", "internal_force", "hourglass_energy"):
+            assert getattr(actual, key).tobytes() == getattr(expected, key).tobytes()
+
+        # Read-only view of mutable storage must not admit concurrent repair.
+        advance(trial)
+        mutable = disp.copy()
+        alias = mutable.view()
+        alias.flags.writeable = False
+        advance(follow, alias)
+        assert len(calls) == 2
+
+        # Last motion had many repairs; this one has none. The second pass
+        # must still replace all of its staging space with real forces.
+        back = replace(follow, deformation_gradient_new=trial.deformation_gradient_old)
+        settled = advance(back)
+        near = replace(request(rt, n), deformation_gradient_old=back.deformation_gradient_new,
+                       state_old=settled.material_response.state_new)
+        staged_near = advance(near)
+        fused_near = advance(near)
+        assert len(calls) == 3 and calls[-1] == []
+        assert staged_near.internal_force.tobytes() == fused_near.internal_force.tobytes()
+        assert staged_near.material_response.state_new.tobytes() == (
+            fused_near.material_response.state_new.tobytes())
+
+
 def test_reference_kinematics_still_advances_material_clock_and_warm_departure(tmp_path):
     n = 11
     geom = elements.ExplicitHexGeometry(np.zeros((n, 8, 3)), np.zeros((n, 8, 4)),

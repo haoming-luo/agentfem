@@ -14,6 +14,13 @@ from .explicit_execution import ExplicitHexBodyKernel, ExplicitHexBodyOutput
 from ..constitutive._explicit_material import ExplicitMaterialBatchOutput, ExplicitMaterialCutbackRequest
 
 
+def _frozen_storage(value):
+    """A read-only ndarray alone can still have a writable backing array."""
+    while type(value) is np.ndarray:
+        value = value.base
+    return type(value) is bytes
+
+
 def native_explicit_hex_kernel(material, function, *, properties, density,
                                identity, fallback, validate=None, workers=1, cell_workers=1,
                                tile_size=None, fuse_viscosity=False):
@@ -74,6 +81,7 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
               and 2 <= tile_size <= 1024 and 7 <= width <= 70
               and hasattr(_body_pipeline, '_run_paired_history_checked'))
     if paired:
+        from ..constitutive.compiled_corotational import _MATRICES_PER_LANE
         if (len(history_functions) != 2
                 or not all(isinstance(fn, ctypes._CFuncPtr) for fn in history_functions)):
             raise TypeError("Two trusted strain-history functions required")
@@ -86,7 +94,7 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
 
     # A single derived value of F, never a constitutive state or a trial
     # decision. A retried/rolled-back step can miss but cannot get stale U.
-    stretch_cache = (None, None)
+    stretch_cache = (None, None, 0)
 
     def close():
         nonlocal stretch_cache
@@ -94,7 +102,7 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
             if executor is not None:
                 executor.close()
         finally:
-            stretch_cache = (None, None)
+            stretch_cache = (None, None, 0)
             if close_repair is not None:
                 close_repair()
 
@@ -103,8 +111,12 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
         # Capturing function pins the executable, not just its numerical address.
         if function is None or selected is not material or request.state_schema != material.state_schema:
             raise ValueError('Native binding and material schema/owner differ')
+        repair_count = 0
+
         def repair(index_bytes):
+            nonlocal repair_count
             ids = np.frombuffer(index_bytes, dtype=np.int64)
+            repair_count = len(ids)
             part = replace(request, deformation_gradient_old=request.deformation_gradient_old[ids],
                 deformation_gradient_new=request.deformation_gradient_new[ids], state_old=request.state_old[ids])
             response = fallback(part)
@@ -125,22 +137,28 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
                    _body_pipeline.run_checked if checked else _body_pipeline.run)
         extra = ((tile_size or 0, _damping) if _damping is not None else
                  (tile_size,) if tile_size is not None else ())
+        inputs = (request.deformation_gradient_old, request.deformation_gradient_new,
+                  request.state_old, parameters, displacement, geometry.average_gradient,
+                  geometry.hourglass_modes, geometry.volume, geometry.hourglass_coefficient)
         if cache_stretch:
-            owner, saved = stretch_cache
+            owner, saved, previous_repairs = stretch_cache
             old = _immutable_payload(request.deformation_gradient_old)
             prior = saved if old is not None and old is owner else None
             extra = (tile_size or 0, _damping, prior)
             if paired and history_functions is not None:  # pin both functions in this closure
                 execute = _body_pipeline._run_paired_history_checked
+                # Only overlap substantial spectral work on a continuing batch.
+                # This hint never chooses which points need exact repair.
+                if (prior is not None and workers > 1 and request.point_count >= 8192
+                        and previous_repairs >= 2 * _MATRICES_PER_LANE
+                        and all(map(_frozen_storage, inputs))
+                        and all(map(_frozen_storage, _damping or ()))):
+                    execute = getattr(_body_pipeline, '_run_staged_history_checked', execute)
                 extra += (update,)
             else:
                 execute = _body_pipeline._run_stretch_checked
-        raw = execute(address,
-            (request.deformation_gradient_old, request.deformation_gradient_new,
-             request.state_old, parameters, displacement, geometry.average_gradient,
-             geometry.hourglass_modes, geometry.volume, geometry.hourglass_coefficient),
-            request.time_increment, density, workers, width, len(parameters), repair, executor,
-            *extra)
+        raw = execute(address, inputs, request.time_increment, density, workers, width,
+                      len(parameters), repair, executor, *extra)
         n = request.point_count
         if checked:
             from ._checked_body_transport import checked_body_transport
@@ -149,7 +167,7 @@ def _bind_native_hex(material, function, *, properties, density, identity, fallb
                 validate(output.material_response)
             if cache_stretch:
                 key = _immutable_payload(request.deformation_gradient_new)
-                stretch_cache = (key, raw[-1]) if key is not None else (None, None)
+                stretch_cache = (key, raw[-1], repair_count) if key is not None else (None, None, 0)
                 raw = raw[:-1]
             return (output, raw[6:]) if _damping is not None else output
         shapes = ((n,3,3), (n,width), (n,), (n,3,3), (n,8,3), (n,))

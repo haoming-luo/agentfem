@@ -6,6 +6,8 @@ import numpy as np
 from ._corotational import CorotationalIncrement, _polar_path
 from .native_build import NativeLibraryBundle
 
+_MATRICES_PER_LANE = 192
+
 
 class CompiledCorotationalIncrement:
     """Bind an explicitly built polar_increment C ABI, keeping its library alive.
@@ -34,10 +36,10 @@ class CompiledCorotationalIncrement:
     def _decompose(self, function, matrices):
         """Split only the independent 3x3 problems of an exact repair.
 
-        The native material workers have joined. Keep the caller as one
-        lane; no material callback, solver object or MPI call enters a worker.
+        Keep the caller as one lane; only detached matrices enter the
+        spectral workers, never a material callback, solver or MPI call.
         """
-        lanes = min(self._lanes, len(matrices) // 192)
+        lanes = min(self._lanes, len(matrices) // _MATRICES_PER_LANE)
         if lanes < 2:
             return function(matrices)
         if self._pool is None:

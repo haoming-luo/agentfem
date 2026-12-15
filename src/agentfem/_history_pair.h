@@ -188,15 +188,12 @@ static inline double history_det(const double *a) {
            +a[6]*(a[1]*a[5]-a[4]*a[2]);
 }
 
-/* One worker-private tile. Pack the six independent components at the
- * point of integration, then unpack directly into the body response. No
- * full-batch frame0, frame1, strain or transposed STATEV allocation. */
-static void history_tile(HistoryFunctions functions, int n, int ns, double *scratch,
-        const double *old, const double *current, const double *state,
-        const double *props, double dt, double rho0, double *stress, double *next,
-        double *work, int *status, const double *prior, double *saved) {
-    double *de=scratch, *so=de+6*n, *sn=so+6*n, *qo=sn+6*n, *qn=qo+ns*n;
-    double *rho=qn+ns*n, *zero=rho+n, *r=zero+n, *en=r+9*n, *inn=en+n;
+/* Kinematics is point-local. Large batches with expensive repairs stage
+ * 6 increments, 9 frame entries and density in the unfilled 24-entry
+ * element-force tile. Its writer consumes these before producing forces. */
+static void history_motion(HistoryFunctions functions, int n, const double *old,
+        const double *current, double rho0, int *status, const double *prior,
+        double *saved, double *de, double *r, double *rho) {
     for(int k=0;k<n;k+=2) {
         double strain[18];
         if(k+1<n) {
@@ -211,18 +208,31 @@ static void history_tile(HistoryFunctions functions, int n, int ns, double *scra
             double jmid=(history_det(old+9*i)+history_det(current+9*i))*.5;
             if(!(jmid>0.) || !isfinite(jmid)) { status[i]=2; jmid=1.; }
             rho[i]=rho0/jmid;
-            zero[i]=0.;
-            for(int j=0;j<6;j++) {
+            for(int j=0;j<6;j++)
                 de[n*j+i]=status[i]?0.:strain[9*(i-k)+history_slot[j]];
-                so[n*j+i]=state[(ns+6)*i+ns+j];
-                sn[n*j+i]=NAN;
-            }
-            for(int j=0;j<ns;j++) {
-                qo[n*j+i]=state[(ns+6)*i+j];
-                qn[n*j+i]=NAN;
-            }
-            en[i]=inn[i]=NAN;
         }
+    }
+}
+
+static void history_tile(HistoryFunctions functions, int n, int ns, double *scratch,
+        const double *old, const double *current, const double *state,
+        const double *props, double dt, double rho0, double *stress, double *next,
+        double *work, int *status, const double *prior, double *saved, double *staged) {
+    double *de=scratch, *so=de+6*n, *sn=so+6*n, *qo=sn+6*n, *qn=qo+ns*n;
+    double *rho=qn+ns*n, *zero=rho+n, *r=zero+n, *en=r+9*n, *inn=en+n;
+    if(staged) { de=staged; r=de+6*n; rho=r+9*n; }
+    else history_motion(functions,n,old,current,rho0,status,prior,saved,de,r,rho);
+    for(int i=0;i<n;i++) {
+        zero[i]=0.;
+        for(int j=0;j<6;j++) {
+            so[n*j+i]=state[(ns+6)*i+ns+j];
+            sn[n*j+i]=NAN;
+        }
+        for(int j=0;j<ns;j++) {
+            qo[n*j+i]=state[(ns+6)*i+j];
+            qn[n*j+i]=NAN;
+        }
+        en[i]=inn[i]=NAN;
     }
     functions.update(n,props,rho,&dt,de,so,qo,zero,zero,sn,qn,en,inn);
     for(int k=0;k<n;k++) {
