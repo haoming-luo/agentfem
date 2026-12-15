@@ -315,7 +315,7 @@ class FiniteUniformHexResidual:
                         displacement = nodal.reshape(-1, 3)
                     else:
                         displacement = self._gather_cell_vectors(nodal.reshape(-1, 3))
-                from ._bulk_viscosity_policy import BulkViscosityPolicy
+                from ._bulk_viscosity_policy import BulkViscosityPolicy, _NodalSecant
                 need_volume = isinstance(bulk_viscosity, BulkViscosityPolicy)
                 jacobian = None
                 with measure('body_kinematics_admission'):
@@ -339,9 +339,15 @@ class FiniteUniformHexResidual:
                 if bulk_viscosity is not None:
                     from ..fields import unwrap
                     from .._small_matrix import determinants_3x3
-                    velocity_field = unwrap(velocity)
-                    if velocity_field.function_space is not self.displacement.function_space:
-                        raise ValueError("Velocity and displacement must share the function space.")
+                    if isinstance(velocity, _NodalSecant):
+                        if velocity.displacement is not self.displacement:
+                            raise ValueError("Damping secant belongs to a different displacement.")
+                        rates = velocity.velocity
+                    else:
+                        velocity_field = unwrap(velocity)
+                        if velocity_field.function_space is not self.displacement.function_space:
+                            raise ValueError("Velocity and displacement must share the function space.")
+                        rates = velocity_field.x.array
                     options = bulk_viscosity
                     if need_volume:
                         if jacobian is None:
@@ -353,7 +359,7 @@ class FiniteUniformHexResidual:
                         prepared, element, viscosity = prepare_kernel_damped_response(
                             self.execution_kernel, self._execution_geometry, self, material,
                             displacement, gradient,
-                            nodal_velocity=velocity_field.x.array.reshape(-1, 3), options=options,
+                            nodal_velocity=rates.reshape(-1, 3), options=options,
                             deformation_gradient_old=deformation_gradient_old,
                             time=time, time_increment=time_increment)
                 else:
@@ -371,7 +377,7 @@ class FiniteUniformHexResidual:
                     from ._bulk_viscosity import _bulk_viscosity_from_checked_gradient
 
                     with measure('body_bulk_viscosity'):
-                        cell_velocity = self._gather_cell_vectors(velocity_field.x.array.reshape(-1, 3))
+                        cell_velocity = self._gather_cell_vectors(rates.reshape(-1, 3))
                         def reference_viscosity():
                             return _bulk_viscosity_from_checked_gradient(
                                 self.cells, gradient, cell_velocity, **options)

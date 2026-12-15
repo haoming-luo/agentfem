@@ -158,14 +158,11 @@ class ResponseHexExplicitResidual:
                     "Response numerical inertia has different physical mass."
                 )
         self.bulk_viscosity = bulk_viscosity
-        self._secant_velocity = None
         if bulk_viscosity is not None:
             from ..elements._bulk_viscosity_policy import BulkViscosityPolicy
-            from dolfinx import fem
 
             if not isinstance(bulk_viscosity, BulkViscosityPolicy):
                 raise TypeError("Expected a BulkViscosityPolicy.")
-            self._secant_velocity = fem.Function(internal.displacement.function_space)
         self.cohesive = cohesive
         if cohesive is not None:
             from .._elastic_cohesive import ElasticCohesiveLaw
@@ -277,15 +274,19 @@ class ResponseHexExplicitResidual:
         dt = self.time - self.accepted_time
         self.validate_time_increment(dt)
         self._trial = None
-        increment = self.internal.displacement.x.array - self.accepted_displacement
+        secant = None
         if self.bulk_viscosity is not None:
-            np.divide(increment, dt, out=self._secant_velocity.x.array)
+            from ..elements._bulk_viscosity_policy import _NodalSecant
+
+            executor = getattr(getattr(self.internal, "execution_kernel", None), "_work_executor", None)
+            secant = _NodalSecant.evaluate(
+                self.internal.displacement, self.accepted_displacement, dt, executor)
         with self.internal.explicit_trial_evaluation(
             self.material,
             deformation_gradient_old=self.accepted_gradient,
             time=self.accepted_time,
             time_increment=dt,
-            velocity=self._secant_velocity,
+            velocity=secant,
             bulk_viscosity=self.bulk_viscosity,
         ) as (vector, trial):
             viscosity_work = self.viscosity_work
@@ -295,9 +296,7 @@ class ResponseHexExplicitResidual:
                 from ..elements._bulk_viscosity import _cell_increment_work
                 contribution, absolute_products = _cell_increment_work(
                     viscous.internal_force, self.internal.cell_nodes,
-                    increment.reshape(-1, 3),
-                    _executor=getattr(getattr(self.internal, "execution_kernel", None),
-                                      "_work_executor", None),
+                    secant.increment.reshape(-1, 3), _executor=executor,
                 )
                 expected = dt * float(viscous.artificial_power.sum())
                 roundoff = 128 * np.finfo(float).eps * absolute_products

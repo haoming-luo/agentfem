@@ -21,6 +21,28 @@ def test_implicit_axes_match_identity_for_stationary_and_moving_points(rule):
         np.testing.assert_array_equal(getattr(result, key), getattr(expected, key))
 
 
+def test_paired_polar_batch_keeps_distinct_endpoints_and_rejects_bad_orientation():
+    from agentfem.constitutive._corotational import _polar_path
+
+    rng = np.random.default_rng(2301)
+    old = np.eye(3) + rng.normal(scale=.03, size=(521, 3, 3))
+    new = old + rng.normal(scale=.015, size=old.shape)
+    calls = []
+
+    def dispatch(fn, rows):
+        calls.append((fn, len(rows)))
+        return fn(rows)
+
+    expected = polar_strain_increment(old, new)
+    got = _polar_path(old, new, split=dispatch)
+    assert calls == [(np.linalg.svd, 2*len(old)), (np.linalg.eigh, len(old))]
+    for name in ("frame_old", "frame_new", "strain_increment"):
+        assert getattr(got, name).tobytes() == getattr(expected, name).tobytes()
+    new[-1, 0, :] *= -1
+    with pytest.raises(ValueError, match="orientation"):
+        _polar_path(old, new, split=dispatch)
+
+
 def test_public_and_legacy_routes_share_arithmetic():
     from agentfem import constitutive
     from agentfem.constitutive import _corotational, corotational

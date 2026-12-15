@@ -126,6 +126,82 @@ def test_fused_body_damping_equals_separate_cells(native, workers, tile, rejecte
             executor.close()
 
 
+@pytest.mark.parametrize("tile", [0, 13])
+@pytest.mark.parametrize("indices", [(256,), (233, 234, 235, 236, 237), (0, 124, 256)])
+def test_sparse_repair_preserves_global_order_and_first_pass_errors(native, tile, indices):
+    fn, body, damp, repair = inputs(n=257)
+    selected = set(indices)
+
+    @type(fn)
+    def reject(*args):
+        fn(*args)
+        count, old, stress, status = args[0], args[3], args[7], args[-1]
+        for i in range(count):
+            if int(old[3*i]) // 3 in selected:
+                status[i] = 1
+                stress[9*i] = np.nan
+
+    calls = []
+
+    def recover(raw):
+        calls.append(tuple(np.frombuffer(raw, dtype=np.int64)))
+        return repair(raw)
+
+    pool = native.create_pool(4)
+
+    def run(callback):
+        return native.run_damped_checked(ctypes.cast(callback, ctypes.c_void_p).value,
+            body, .001, 1., 4, 3, 0, recover, pool, tile, damp)
+
+    try:
+        reference = run(fn)
+        assert run(reject) == reference
+        assert calls == [indices]
+        # A rejected point must not hide errors in another cell, even when
+        # its worker is reused for repair or idle during the second pass.
+        for cell in (1, 255):
+            node = damp[1][cell, 0]
+            damp[1][cell, 0] = -1
+            with pytest.raises(ValueError, match="inadmissible"):
+                run(reject)
+            damp[1][cell, 0] = node
+        assert run(reject) == reference
+    finally:
+        pool.close()
+
+
+def test_secant_preserves_work_increment_and_rate_and_replays_float_errors(native):
+    from types import SimpleNamespace
+    from agentfem.elements._bulk_viscosity_policy import _NodalSecant
+
+    rng = np.random.default_rng(504)
+    current, previous = rng.normal(size=(2, 8195))
+    current[0], previous[0] = -0., 0.
+    u = SimpleNamespace(x=SimpleNamespace(array=current))
+    pool = native.create_pool(3)
+    try:
+        expected = _NodalSecant.evaluate(u, previous, 7.e-7, None)
+        with np.errstate(under="ignore"):
+            got = _NodalSecant.evaluate(u, previous, 7.e-7, pool)
+        current[:] = 0.
+        previous[:] = 0.
+        for name in ("increment", "velocity"):
+            a = getattr(got, name)
+            assert a.tobytes() == getattr(expected, name).tobytes()
+            assert not a.flags.writeable
+        with pytest.raises(ValueError, match="matching"):
+            pool._secant_fields(current, previous[:-1], .1)
+        with pytest.raises(ValueError, match="positive"):
+            pool._secant_fields(current, previous, 0.)
+        current[-1] = np.finfo(float).max
+        with np.errstate(over="raise", under="ignore"), pytest.raises(FloatingPointError):
+            _NodalSecant.evaluate(u, previous, .1, pool)
+        current[-1] = 1.
+        assert _NodalSecant.evaluate(u, previous, .5, pool).velocity[-1] == 2.
+    finally:
+        pool.close()
+
+
 def test_viscosity_conditioning_keeps_explicit_fallback_status(native):
     function, body, damp, repair = inputs(ill_conditioned=True)
     output = native.run_damped_checked(ctypes.cast(function, ctypes.c_void_p).value,

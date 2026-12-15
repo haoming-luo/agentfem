@@ -12,6 +12,32 @@ import numpy as np
 
 
 @dataclass(frozen=True)
+class _NodalSecant:
+    """One trial's displacement change and end-configuration damping rate."""
+    displacement: object
+    increment: np.ndarray
+    velocity: np.ndarray
+
+    @classmethod
+    def evaluate(cls, displacement, accepted, dt, executor):
+        current = displacement.x.array
+        batch = getattr(executor, "_secant_fields", None)
+        if (batch is not None and current.size >= 8192 and type(dt) in (float, np.float64)
+                and np.geterr()["under"] == "ignore"
+                and all(type(a) is np.ndarray and a.dtype == np.float64
+                        and a.shape == current.shape and a.flags.c_contiguous and a.flags.aligned
+                        for a in (current, accepted))):
+            pair = batch(current, accepted, dt)
+            if pair is not None:
+                return cls(displacement, *(np.frombuffer(b, dtype=float).reshape(current.shape)
+                                           for b in pair))
+        increment = current - accepted
+        velocity = np.empty_like(current)
+        np.divide(increment, dt, out=velocity)
+        return cls(displacement, increment, velocity)
+
+
+@dataclass(frozen=True)
 class BulkViscosityPolicy:
     reference_density: float
     wave_speed: float

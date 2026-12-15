@@ -26,6 +26,70 @@ static int finite_view(PyObject *object, Py_buffer *b) {
 }
 
 #ifdef AFM_WORK_POOL
+/* The increment drives the work check, the secant drives bulk damping.
+ * Produce both from the same subtraction, without a mutable field copy. */
+typedef struct {
+    const double *current, *accepted;
+    double *increment, *velocity;
+    double dt;
+    Py_ssize_t first, end;
+    int valid;
+} SecantJob;
+
+static void *compute_secant(void *raw) {
+    SecantJob *j=raw;
+    int valid=1;
+    for(Py_ssize_t i=j->first;i<j->end;i++) {
+        double du=j->current[i]-j->accepted[i];
+        double v=du/j->dt;
+        j->increment[i]=du;
+        j->velocity[i]=v;
+        valid &= isfinite(du) & isfinite(v);
+    }
+    j->valid=valid;
+    return NULL;
+}
+
+static PyObject *secant_fields(NativePool *pool,PyObject *args) {
+    PyObject *current,*accepted,*du=NULL,*velocity=NULL,*result=NULL;
+    Py_buffer a={0},b={0};
+    double dt;
+    if(!PyArg_ParseTuple(args,"OOd",&current,&accepted,&dt))return NULL;
+    int workers=pool->count;
+    if(native_pool_acquire(pool,workers))return NULL;
+    if(finite_view(current,&a)<0 || finite_view(accepted,&b)<0)goto done;
+    if(!isfinite(dt) || dt<=0 || a.len!=b.len || (uintptr_t)a.buf%8 || (uintptr_t)b.buf%8) {
+        PyErr_SetString(PyExc_ValueError,"Secant requires aligned matching fields and positive finite dt");
+        goto done;
+    }
+    du=PyBytes_FromStringAndSize(NULL,a.len);
+    if(!du)goto done;
+    velocity=PyBytes_FromStringAndSize(NULL,a.len);
+    if(!velocity)goto done;
+    SecantJob jobs[16];
+    Py_ssize_t n=a.len/sizeof(double);
+    for(int i=0;i<workers;i++) {
+        jobs[i]=(SecantJob){a.buf,b.buf,(double *)PyBytes_AS_STRING(du),
+            (double *)PyBytes_AS_STRING(velocity),dt,n*i/workers,n*(i+1)/workers,0};
+    }
+    Py_BEGIN_ALLOW_THREADS
+    native_pool_dispatch(pool,jobs,sizeof(SecantJob),workers,compute_secant);
+    Py_END_ALLOW_THREADS
+    for(int i=0;i<workers;i++)if(!jobs[i].valid) {
+        /* Replay through NumPy to preserve the caller's error policy. */
+        result=Py_NewRef(Py_None);
+        goto done;
+    }
+    result=PyTuple_Pack(2,du,velocity);
+done:
+    Py_XDECREF(du);
+    Py_XDECREF(velocity);
+    if(a.obj)PyBuffer_Release(&a);
+    if(b.obj)PyBuffer_Release(&b);
+    pool->busy=0;
+    return result;
+}
+
 typedef struct {
     Py_buffer *views;
     unsigned char **dest;

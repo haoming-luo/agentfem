@@ -55,6 +55,10 @@ def _polar(gradient, *, include_roots=False, split=None):
         return tuple(outputs)
     left, stretches, right = (np.linalg.svd(gradient) if split is None
                               else split(np.linalg.svd, gradient))
+    return _polar_factors(left, stretches, right, include_roots)
+
+
+def _polar_factors(left, stretches, right, include_roots):
     rotation = left @ right
     if np.any(np.linalg.det(rotation) <= 0):
         raise ValueError("Deformation gradients must preserve orientation.")
@@ -65,11 +69,12 @@ def _polar(gradient, *, include_roots=False, split=None):
     if include_roots:
         # Right singular vectors already diagonalize U. Do not diagonalize
         # the reconstructed stretch a second time just to obtain its roots.
+        roots = np.sqrt(stretches)
         return (
             rotation,
             stretch,
-            _spectral(vectors, np.sqrt(stretches)),
-            _spectral(vectors, 1 / np.sqrt(stretches)),
+            _spectral(vectors, roots),
+            _spectral(vectors, 1 / roots),
         )
     return rotation, stretch
 
@@ -162,8 +167,18 @@ def _polar_path(gradient_old, gradient_new, *, reference_frame=None, integration
             np.linalg.solve(_transpose((u0 + u1) / 2), _transpose(u1 - u0))
         )
     else:
-        r0, u0, root, inverse_root = _polar(old, include_roots=True, split=split)
-        r1, u1 = _polar(new, split=split)
+        # Moving, non-identity endpoints share one worker dispatch. Only
+        # the initial stretch needs roots. Preserve the identity shortcut.
+        if (split is not None and count >= 192
+                and not np.any(np.all(old == np.eye(3), axis=(1, 2)))
+                and not np.any(np.all(new == np.eye(3), axis=(1, 2)))):
+            left, values, right = split(np.linalg.svd, np.concatenate((old, new)))
+            r0, u0, root, inverse_root = _polar_factors(
+                left[:count], values[:count], right[:count], True)
+            r1, u1 = _polar_factors(left[count:], values[count:], right[count:], False)
+        else:
+            r0, u0, root, inverse_root = _polar(old, include_roots=True, split=split)
+            r1, u1 = _polar(new, split=split)
         # Form B-I directly: log1p retains very small increments accurately.
         delta = inverse_root @ (u1 - u0) @ inverse_root
         symmetric = 0.5 * (delta + _transpose(delta))
