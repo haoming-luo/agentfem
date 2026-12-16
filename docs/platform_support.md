@@ -68,7 +68,15 @@ promoted, and platform evidence additionally rejects a dirty source tree.
 Historical acceptance records remain useful release history but cannot be
 reused to promote a later candidate.
 
-### Real WSL2 acceptance (supported, non-blocking for 0.3)
+### Real WSL2 acceptance
+
+For a hosted trial, dispatch **Platform acceptance** with the WSL2 option.
+It starts Ubuntu on a Windows runner and tests the exact Linux wheel from
+the same workflow. The runner checks the kernel, both archive digests and
+the checkout revision before accepting an installed two-rank solve.
+This is separate from the PowerShell installer contract tests.
+
+For a local build, follow the steps below.
 
 From Windows PowerShell, first prove that the selected distribution is WSL2:
 

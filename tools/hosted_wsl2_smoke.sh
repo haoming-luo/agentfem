@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-# Only for a disposable GitHub-hosted WSL2 distribution. No system package install.
+# Only for a disposable GitHub-hosted WSL2 distribution.
 set -euo pipefail
 [[ $(uname -r) == *[Ww][Ss][Ll]2* ]] || { echo "Expected WSL2" >&2; exit 2; }
 dist="$PWD/dist"
 root=$(mktemp -d)
 cd "$root"
-curl -fsSL --retry 3 https://conda.anaconda.org/conda-forge/linux-64/micromamba-2.10.0-0.tar.bz2 -o mm.tar.bz2
-echo "9a97976244929bbae28fb1fae504e74a3e7e6d1932870e3a03321f01b7fbd07b  mm.tar.bz2" | sha256sum -c -
-tar xjf mm.tar.bz2 bin/micromamba
+# The hosted Windows step extracted this binary from the pinned archive.
+install -Dm755 "$dist/micromamba" bin/micromamba
 export MAMBA_ROOT_PREFIX="$root/mamba" AGENTFEM_TELEMETRY=off OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 export PATH="$root/bin:/usr/bin:/bin"
 # Extract the environment specification before installing Linux git.
 # Use the very same manifest shipped in the source distribution.
 tar xOf "$dist"/agentfem-*.tar.gz --wildcards 'agentfem-*/environment.yml' > environment.yml
-micromamba create --no-rc -y -p "$root/env" -f environment.yml git
+micromamba create --no-rc -y -p "$root/env" -f environment.yml git c-compiler
+# Conda compiler activation scripts can reference unset environment variables.
+set +u
 eval "$(micromamba shell hook --shell bash)"
 micromamba activate "$root/env"
+set -u
 git clone --quiet "$dist/source.bundle" source
 cd source
 test "$(git rev-parse HEAD)" = "$1"

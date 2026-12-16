@@ -29,18 +29,20 @@ the strip accumulating permanent deformation as they pass the tooling.
 
 *Section point 1. Values are means over the two triangles of each 1 mm strip
 segment. The maximum segment mean occurs at 32–33 mm from the centerline.
-The two plots use the same integration-preview run.*
+Both plots were reproduced from the RC output.*
 
 For aligned Hill48 sections, AgentFEM eliminates the thickness unknown
 locally and differentiates the converged equations for the Newton tangent.
 Native code updates integration points in batches. The general material
 update remains available outside that specialization.
 
-The integration preview completed **560 implicit increments and springback
-in 138 seconds** on one Apple Silicon Mac with native acceleration.
-It retained 70 checkpoints and 141 frames. In the same compiler environment,
-a restart from 0.125 mm reproduced the saved fields, five-layer states
-and 702 profile points. Compiler settings matter for fine-grained tangent
+The installed RC completed **560 implicit increments and springback in
+3 min 04 s**, including first-time form compilation and output on one
+Apple Silicon Mac. An earlier integration preview took 138 s under
+different run conditions. With the same compiler, restarting the RC
+from 0.125 mm reproduced all 1,128 field arrays across 141 frames,
+2,520 state arrays across 70 checkpoints and the 702-point profile file
+byte for byte. Compiler settings matter for fine-grained tangent
 comparisons. See the [shell verification record](reference/benchmark_architecture.md)
 and [reproduction procedure](development_testing.md).
 
