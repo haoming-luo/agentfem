@@ -118,6 +118,25 @@ def test_release_gate_ignores_source_archive_directory_records(tmp_path):
     }
 
 
+@pytest.mark.parametrize("missing", [
+    "examples/thermal_cylinder/agentfem.toml",
+    "examples/numisheet93_draw_bend/steel.csv",
+    "examples/numisheet93_draw_bend/case.py",
+    "tests/fixtures/abaqus_native_lowering/static.inp",
+])
+def test_checkout_cannot_mask_missing_source_distribution_inputs(missing):
+    inputs = {
+        path.relative_to(PROJECT_ROOT).as_posix()
+        for folder in ("examples", "tests", "evidence/installed_projects")
+        for path in (PROJECT_ROOT / folder).rglob("*")
+        if path.is_file()
+    }
+    release_gate._check_source_examples(inputs)
+    inputs.remove(missing)
+    with pytest.raises(RuntimeError, match=missing):
+        release_gate._check_source_examples(inputs)
+
+
 def test_release_contract_is_complete_and_references_real_workflows():
     contract = release_gate.check_release_contract(source_root=PROJECT_ROOT)
 
@@ -411,7 +430,10 @@ def test_pypi_publication_requires_exact_wheel_foundation_audit():
     assert "python -m build" not in macos_job
     assert "build_platform_wheel.py --source-dir dist" in macos_job
     assert "--dist /tmp/agentfem-release-macos-dist" in macos_job
-    assert "import agentfem._hex_native, agentfem._body_pipeline" in macos_job
+    linux_job = workflow.split("  verify:", 1)[1].split("  foundation-verify:", 1)[0]
+    for job in (linux_job, macos_job):
+        assert "import agentfem._hex_native, agentfem._body_pipeline, agentfem._hill_surface" in job
+        assert "tests/test_hill_surface_native.py" in job
 
 
 def test_platform_acceptance_distinguishes_native_and_wsl_routes(tmp_path, monkeypatch):

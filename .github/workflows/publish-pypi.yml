@@ -168,6 +168,8 @@ jobs:
 
       - name: Check release identity and reader dependencies first
         run: |
+          python -I -c "import agentfem._hex_native, agentfem._body_pipeline, agentfem._hill_surface"
+          python -m pytest -q -o pythonpath='' tests/test_hill_surface_native.py
           python -c "import vtk, pyvista, trame, trame_vtk, trame_vuetify; assert hasattr(vtk, 'vtkXdmfReader')"
           python -m pytest -q tests/test_attribution.py tests/test_packaging.py tests/test_ci_validation_scope.py tests/test_release_goldens.py::test_bundled_cases_use_the_canonical_model_language
 
@@ -390,15 +392,16 @@ jobs:
 
       - name: Build the macOS native wheel from the shared immutable source
         run: |
+          python -m pip install --no-deps --force-reinstall "pip==26.2.2"
           python tools/build_platform_wheel.py --source-dir dist --output /tmp/agentfem-release-macos-dist
 
       - name: Verify installed macOS workflows and MPI
         run: |
           python -m pip install meshio
           python -m pip install --no-deps --force-reinstall /tmp/agentfem-release-macos-dist/*.whl
-          python -c "import agentfem._hex_native, agentfem._body_pipeline"
+          python -I -c "import agentfem._hex_native, agentfem._body_pipeline, agentfem._hill_surface"
           python -m pytest -o pythonpath='' -q \
-            tests/test_hex_native.py tests/test_native_material_execution.py \
+            tests/test_hill_surface_native.py tests/test_hex_native.py tests/test_native_material_execution.py \
             tests/test_builtin_hex_execution.py tests/test_native_hex_auxiliary.py
           GITHUB_SHA="$(git rev-parse HEAD)" \
           python release_gate.py --dist /tmp/agentfem-release-macos-dist --tag "${RELEASE_TAG}" --smoke --mpi-ranks 2 \
