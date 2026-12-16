@@ -296,4 +296,20 @@ def export_accepted_contact_points(
     return paths
 
 
-__all__ = ["export_accepted_contact_points"]
+__all__ = ["export_accepted_contact_points", "record_contact"]
+
+
+def record_contact(result, step, names, *, work_unit, key="contact_resultants"):
+    """Record accepted tool forces, moments about the origin and accumulated work."""
+    if isinstance(names, str):
+        names = (names,)
+    names = tuple(names)
+    if not names or len(set(names)) != len(names) or key in result.metadata:
+        raise ValueError("Supply distinct contact names and an unused metadata key.")
+    if any(f"{name}_work" in result.quantities for name in names):
+        raise ValueError("Contact work has already been registered.")
+    wrenches = {name: step.contact_resultant(name).as_dict() for name in names}
+    work = {name: step.contact_work(name) for name in names}
+    for name, value in work.items():
+        result.add_quantity(f"{name}_work", value, unit=work_unit)
+    result.metadata[key] = wrenches

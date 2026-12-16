@@ -2,6 +2,25 @@
 
 Updated 2026-12-16. This page owns current priorities, not historical run logs.
 
+
+## 0.5.4 case and API review (development track)
+
+This work follows the ordered program below. Keep release packaging and
+0.5.3 evidence separate. For new code use the
+[case review matrix](reference/benchmark_architecture.md#review-a-new-case-or-a-migration).
+
+| Track | First change | Next acceptance |
+| --- | --- | --- |
+| Modeling and numerical parity | NUMISHEET and end bending share mesh, selectors, shell kinematics and accepted output. [Full draw and release](reference/benchmark_architecture.md#full-draw-and-release-regression) matched at 70 checkpoints and 141 frames. The wheel reproduced all 71 peak and release frames. Two columns and two Norton projects reuse public field and mesh factories. | Further separate execution controls from editable physics. Retain the continuous comparison for release qualification. Check rejected increments and independent measurement. |
+| Interaction and solver configuration | Shared contact properties bind existing rigid pairs and shell tools. Stage reviews resolve declared contacts. NonlinearStaticPlan reuses model.step. See [migration checks](reference/benchmark_architecture.md#interaction-migration-against-579efb4b). | Apply the same review to a second staged benchmark. Keep general search and self-contact separate from this API change. |
+| API and benchmark review | Check all editable cases for direct backend imports. Retain independent formulations in their reference modules. | Review LE10, fracture, delamination, contact and thermal histories by owner. Inventory public names, duplicate implementations and temporary tools. Quote each caller, replacement, compatibility test and rollback before removal. |
+| Native workflow integration | [Combined wheel evidence](reference/core_audit_054.md#combined-workflow-and-native-build-2026-12-14) covers the full implicit draw, restart and J2 regression. | Verify native delivery on supported platforms and distinguish installed acceleration from fallback. |
+| Joint release review | Require a reviewer outside the implementing track. | Reconcile 0.5.3 final changes, run installed workflows, MPI and release checks, compare changed inputs and agree the supported surface before tagging. |
+
+Do not add a parallel stage framework. UniformPath addresses fixed travel
+only. Review any further generalization against at least one adaptive or
+history-dependent application with a different control variable.
+
 ## 0.5.4: one modeling workflow, less work per answer
 
 [0.5.3](release_053.md) is the released comparison point. The performance

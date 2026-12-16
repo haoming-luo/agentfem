@@ -172,6 +172,61 @@ conclusion; the comparison never changes a tolerance or starts a solve.
   and boundary temperatures (400 and 364.285714 K). Verification of an
   artifact is a separate question from the numerical checks.
 
+## Combined workflow and native build, 2026-12-14
+
+Integrated workflow `01d6fc69` and core `d3cab05d`. The 127-line project and
+steel data match the previous continuous run at `31b66c17`. No change to
+Step, element, integration rule, solver tolerances, or loading schedule.
+This local build retains the 0.5.3 version metadata from main. Identify it
+by the revisions above and wheel SHA256
+`6d864f02eb828dbbe8fb6ae54fee3398e3bb43d6ee3412c5410096d9a138865c`.
+It is not the published 0.5.3 package.
+
+Built a CPython 3.11 arm64 wheel with AGENTFEM_BUILD_NATIVE=1 and installed
+it into a fresh virtual environment sharing the FEniCSx dependencies.
+Verified the native Hill extension's installed location. Outside the
+checkout with PYTHONPATH unset, one thread per math runtime and a new
+XDG_CACHE_HOME, the CLI took **189.97 s** including initial JIT and
+output, excluding installation, check and verify. The original 560 fixed
+draw increments on the 70 mm path and adaptive unload completed. Restart
+from the new 69 mm checkpoint took **30.05 s**. Both manifests verified.
+The 72 overlapping frames had equal times and zero point/cell array
+differences. Released CSV files were byte-identical. The installed reader
+recovered U, UMAG, UR_CELL and five equivalent plastic strain fields.
+
+Against the archived 31b66c17 reference, compare by absolute stroke
+(1 to 70 mm), layer, and field at identical accepted coordinates.
+Verify checkpoint payload digests before reading. Compare the full
+141-frame HDF5 sequence (1,129 datasets) and both profile edges (702 points).
+The two implementations use different local return algorithms. This is
+a numerical comparison, not a paired performance experiment.
+
+| Quantity | Maximum absolute difference |
+| --- | ---: |
+| Five-layer equivalent plastic strain at saved stations | 1.781e-11 |
+| Five-layer plastic deformation gradient | 1.072e-11 |
+| Three tool work histories | 1.202e-8 N mm |
+| Tool forces at peak | 7.608e-9 N |
+| Tool moments at peak | 4.468e-7 N mm |
+| Stored displacement and released profile | 5.051e-9 mm |
+| Signed right flange angle (−16.585344876 degrees) | 3.084e-9 degrees |
+
+The prior workflow-only 1e-8 absolute screen flagged two internal arrays.
+Section resultants differed by up to 6.542e-8 and the tangent by 6.209e-4
+in stored units. Dividing each station's maximum difference by the larger
+of 1 and the reference maximum absolute entry gave at most 1.065e-9
+and 3.517e-9 respectively. These diagnostics do not replace the independent
+3D and central-difference tests in tests/test_hill_surface_native.py.
+See [kernel scope and reference tolerances](https://github.com/haoming-luo/agentfem/blob/e949722d6d05c974c7547cb97559eb9b6ab6d7a7/evidence/contact/numisheet93-condensed-hill.md).
+
+Installed regression selection: 289 serial tests passed. The MPI-only
+rank disagreement test skipped in serial and passed with the signed bar
+and path export on two and four ranks. A pytest temporary-directory cleanup
+warning on four ranks did not affect the assertions. The public surface
+screen against the prior installed workflow found no removals. Two fracture
+helpers were added. The UpgradeReport runtime_version default followed the
+upstream change from 0.5.3.dev0 to 0.5.3. Eight opaque exceptions remain.
+
 ## Numerical tracks and stop conditions
 
 1. Keep the [implicit shell acceleration](https://github.com/haoming-luo/agentfem/blob/e6f4b41ec150a2f7eb8305b3b0d6383cc889ae96/evidence/contact/numisheet93-condensed-hill.md)

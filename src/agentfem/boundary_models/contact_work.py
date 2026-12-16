@@ -113,6 +113,12 @@ class PrescribedRigidMotionSchedule:
                     "Rigid motion amplitude must span factors zero to one over its physical interval."
                 )
 
+    @classmethod
+    def translation(cls, vector, *, start_time=0., end_time):
+        """Translate by the signed components of vector over the given interval."""
+        from .rigid import prescribed_rigid_motion
+        return cls(prescribed_rigid_motion(translation=vector), start_time, end_time)
+
     def factor_at(self, time_value: float) -> float:
         selected = float(time_value)
         if not np.isfinite(selected) or selected < 0.0:

@@ -3,7 +3,6 @@
 """Stress-free imperfect cantilever, N/mm/MPa, axial reference dead traction."""
 
 import numpy as np
-from dolfinx import fem
 from agentfem import (
     mesh,
     models,
@@ -41,7 +40,7 @@ def solve_column(
             mesh.tagged_boundary_region(domain, boundary.facet_tags, tag=tag, name=name)
         )
     left, right = ends
-    mode = fem.Function(fields.displacement(domain, degree=2).space)
+    mode = fields.displacement(domain, degree=2).value
     # First Euler cantilever mode; transverse amplitude is exactly imperfection.
     mode.interpolate(
         lambda x: np.vstack(
@@ -89,8 +88,9 @@ def solve_column(
         added_tip_displacement_mm=response["monitor_displacement"],
         support_reaction_N=response["reaction"] * thickness,
     )
-    for name in ("added_tip_displacement_mm", "support_reaction_N"):
-        result.add_history(name, curve["load_N"], curve[name], abscissa_name="load_N")
+    for name, unit in (("added_tip_displacement_mm", "mm"), ("support_reaction_N", "N")):
+        result.add_history(name, curve["load_N"], curve[name], unit=unit,
+                           abscissa_name="load_N", abscissa_unit="N")
     result.metadata["geometry"] = dict(
         length_mm=length,
         height_mm=height,

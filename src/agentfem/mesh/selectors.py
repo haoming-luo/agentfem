@@ -162,3 +162,8 @@ def _axis_name(axis_id: int) -> str:
     if axis_id < len(names):
         return names[axis_id]
     return f"axis{axis_id}"
+
+
+def everywhere() -> Selector:
+    """Select all coordinates, including interior points."""
+    return Selector(lambda x: np.ones(x.shape[1], dtype=bool), name="everywhere")

@@ -128,3 +128,51 @@ def load_python(
         source=f"python:{source}",
         metadata=provenance,
     )
+
+
+def read_table(path: str | Path, *columns: str) -> tuple[tuple[float, ...], ...]:
+    """Read named numeric CSV columns in the requested order, without conversion.
+
+    Names are case-sensitive and include any unit suffix. Unused columns may
+    contain text. Keep row order intact for history data. The constitutive
+    model owns monotonicity, admissible ranges and extrapolation.
+    """
+    import csv
+    from math import isfinite
+
+    if not columns or any(not isinstance(c, str) or not c.strip() for c in columns):
+        raise ValueError("Request at least one non-empty material column name.")
+    if len(set(columns)) != len(columns):
+        raise ValueError("Request distinct material columns.")
+    source = Path(path)
+    values = [[] for _ in columns]
+    with source.open(encoding="utf-8-sig", newline="") as stream:
+        rows = csv.reader(stream, strict=True)
+        try:
+            header = [field.strip() for field in next(rows, [])]
+            if not header or not all(header) or len(set(header)) != len(header):
+                raise ValueError(f"{source}: expected unique non-empty CSV headers.")
+            missing = [c for c in columns if c not in header]
+            if missing:
+                raise ValueError(f"{source}: missing {missing}, available columns {header}.")
+            indices = [header.index(c) for c in columns]
+            for row in rows:
+                if not row:
+                    continue
+                if len(row) != len(header):
+                    raise ValueError(f"{source}:{rows.line_num}: expected {len(header)} fields.")
+                for index, output in zip(indices, values):
+                    try:
+                        value = float(row[index])
+                        if not isfinite(value):
+                            raise ValueError
+                    except ValueError as exc:
+                        raise ValueError(
+                            f"{source}:{rows.line_num}: {header[index]} requires a finite number."
+                        ) from exc
+                    output.append(value)
+        except csv.Error as exc:
+            raise ValueError(f"{source}:{rows.line_num}: invalid material CSV: {exc}") from exc
+    if not values[0]:
+        raise ValueError(f"{source}: no material data rows.")
+    return tuple(tuple(column) for column in values)

@@ -4,12 +4,12 @@
 """Displacement-controlled imperfect clamped-guided column, using public platform functions."""
 
 import numpy as np
-from dolfinx import fem
 from agentfem import (
     mesh,
     models,
     studies,
     fields,
+    spaces,
     constitutive,
     mechanics,
     steps,
@@ -45,7 +45,7 @@ def solve_column(
         on=mesh.boundary(domain, lambda x: np.isclose(x[0], 0.0), name="clamp"),
     )
     linear.fix(mode_target, on=right, component=0, value=0.0)
-    reference = fem.Function(mode_target.space)
+    reference = spaces.named_function(mode_target.space, "reference_displacement")
     reference.interpolate(lambda x: np.vstack((-x[0] / 1000.0, np.zeros_like(x[0]))))
     buckling = linear.step(
         target=mode_target,
@@ -85,13 +85,13 @@ def solve_column(
         "compression_force",
         -curve["displacement"],
         -curve["reaction"],
-        abscissa_name="end_shortening",
+        abscissa_name="end_shortening", abscissa_unit=None,
     )
     result.add_history(
         "lateral_displacement",
         -curve["displacement"],
         curve["monitor_displacement"],
-        abscissa_name="end_shortening",
+        abscissa_name="end_shortening", abscissa_unit=None,
     )
     result.metadata["imperfection"] = {
         "amplitude": imperfection,

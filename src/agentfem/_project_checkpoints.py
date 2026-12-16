@@ -71,3 +71,40 @@ def retain_completed(step, output, final, keep, comm):
         step.checkpoints[:] = [r for r in step.checkpoints if str(Path(r.path).resolve()) not in removed]
     return {"keep": keep, "removed_manifests": removed, "final": str(Path(final).resolve()),
             "scope": "current_run_owned_transient_checkpoints", "recoverable": False}
+
+
+class StationCheckpoints:
+    """Serial path checkpoints for providers with save/load(path, path_identity=...).
+
+    Files defining the path are hashed in order. The provider owns its payload,
+    compatibility checks and committed state. The run owns all new paths.
+    """
+
+    def __init__(self, run, *, inputs, directory, coordinate, filename):
+        from .provenance import scientific_input_manifest
+
+        files = [Path(p) for p in inputs]
+        if not files or not all(p.is_file() for p in files):
+            raise ValueError("Provide existing scientific input files for restart.")
+        for part in (coordinate, filename):
+            if not part or Path(part).name != part or part in (".", ".."):
+                raise ValueError("Use a single coordinate label and checkpoint filename.")
+        self.run = run
+        self.directory = Path(directory)
+        self.coordinate = coordinate
+        self.filename = filename
+        self.identity = scientific_input_manifest(files)["fingerprint"]
+
+    def load(self, state, source):
+        path = Path(source)
+        state.load(path / self.filename if path.is_dir() else path, path_identity=self.identity)
+
+    def save(self, state, value):
+        import math
+
+        value = float(value)
+        if not math.isfinite(value):
+            raise ValueError("Station coordinate must be finite.")
+        label = str(int(value)) if value.is_integer() else repr(value)
+        path = self.run.artifact(self.directory / f"{self.coordinate}-{label}" / self.filename)
+        state.save(path, path_identity=self.identity)

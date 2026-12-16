@@ -290,7 +290,7 @@ def format_record(record: Mapping[str, object], path: Path) -> str:
     return "\n".join(lines)
 
 
-def format_result(record: Mapping[str, object], path: Path, *, maximum_quantities: int = 6, display_path: Path | None = None) -> str:
+def format_result(record: Mapping[str, object], path: Path, *, maximum_quantities: int = 6, display_path: Path | None = None, portable: bool = False) -> str:
     """Return the small result view most users need after a run."""
 
     verification = record.get("verification")
@@ -339,25 +339,21 @@ def format_result(record: Mapping[str, object], path: Path, *, maximum_quantitie
             lines.append(f"  + {len(paths) - 6} more files; use agentfem show <record-or-run> --files")
     lines.append(f"  record: {path if display_path is None else display_path}")
     from ._result_menu import result_menu, format_menu
-    lines.extend(format_menu(record.get("result_menu") or result_menu(record, path)))
+    menu = None if portable else record.get("result_menu")
+    menu = menu or result_menu(record, path)
+    if portable and menu["recommended_visualization"]:
+        target = Path(menu["recommended_visualization"])
+        base = path.parent.resolve()
+        if target.is_relative_to(base):
+            menu["recommended_visualization"] = target.relative_to(base).as_posix()
+    lines.extend(format_menu(menu))
     return "\n".join(lines)
 
 
 def result_summary_markdown(record: Mapping[str, object], path: Path) -> str:
     """Create a disposable human index whose source of truth is result.json."""
 
-    from ._result_menu import result_menu
-
-    # Check files beside the real manifest, not in the caller's working
-    # directory. Only the displayed names should be relative to the summary.
-    path = Path(path)
-    menu = result_menu(record, path)
-    recommended = menu["recommended_visualization"]
-    if recommended:
-        base = path.parent.resolve()
-        if Path(recommended).is_relative_to(base):
-            menu["recommended_visualization"] = Path(recommended).relative_to(base).as_posix()
-    text = format_result({**record, "result_menu": menu}, path, display_path=Path(path.name))
+    text = format_result(record, path, display_path=Path(path.name), portable=True)
     return "# AgentFEM run summary\n\n```text\n" + text + "\n```\n\n"
 
 
