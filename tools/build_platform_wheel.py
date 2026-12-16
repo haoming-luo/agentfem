@@ -39,14 +39,22 @@ def inspect_wheel(wheel: Path, *, require_portable_linux: bool = False) -> dict:
         raise ValueError("Linux publication requires a repaired portable platform tag")
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
+    required = ("_hex_native", "_body_pipeline", "_hill_surface")
     modules = {
         name: any(path.startswith(f"agentfem/{name}.") and path.endswith((".so", ".pyd"))
                   for path in names)
-        for name in ("_hex_native", "_body_pipeline", "_q1_native")
+        for name in (*required, "_q1_native")
     }
-    if not all(modules[name] for name in ("_hex_native", "_body_pipeline")):
-        raise ValueError("Platform candidate silently omitted required body accelerators")
-    return {"tags": sorted(str(tag) for tag in tags), "packaged_native_modules": modules}
+    missing = [name for name in required if not modules[name]]
+    if missing:
+        raise ValueError(f"Platform candidate omitted required accelerators: {', '.join(missing)}")
+    return {
+        "tags": sorted(str(tag) for tag in tags),
+        "packaged_native_modules": modules,
+        "q1_geometry": "native packaged" if modules["_q1_native"] else (
+            "Python fallback for auto; check GMP headers and library at build time"
+        ),
+    }
 
 
 def build(source_directory: Path, output: Path, *, repair: str = "none") -> dict:
