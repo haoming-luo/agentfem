@@ -85,7 +85,10 @@ wsl --list --verbose
 ```
 
 Then enter that distribution, keep the checkout in its Linux filesystem,
-activate the FEniCSx environment, and run:
+activate the FEniCSx environment and check `agentfem workspace --json`.
+If the workspace is unprotected, follow the [Windows installation
+guide](windows_agent_installation.md) to protect it before acceptance.
+The hosted job uses a fresh home and a separate mounted Windows directory.
 
 ```bash
 bash tools/run_wsl2_acceptance.sh wsl2-acceptance

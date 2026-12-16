@@ -9,6 +9,7 @@ root=$(mktemp -d)
 cd "$root"
 # The hosted Windows step extracted this binary from the pinned archive.
 install -Dm755 "$dist/micromamba" bin/micromamba
+export UCX_TLS=tcp,sm,self
 export MAMBA_ROOT_PREFIX="$root/mamba" AGENTFEM_TELEMETRY=off OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 export PATH="$root/bin:/usr/bin:/bin"
 # Extract the environment specification before installing Linux git.
@@ -33,5 +34,12 @@ PY
 python -m pip install meshio
 python -m pip install --no-deps "$dist"/*.whl
 python -I -c "import agentfem._hex_native, agentfem._body_pipeline, agentfem._hill_surface, agentfem._q1_native"
+# Exercise the real installed Windows custody step on the mounted drive.
+# Isolate HOME so this test cannot migrate a pre-existing project directory.
+export HOME="$root/trial-home"
+mkdir -p "$HOME"
+agentfem workspace --protect --path "$dist/AgentFEMProjects" --json
+agentfem workspace --json
+test "$HOME/AgentFEMProjects" -ef "$dist/AgentFEMProjects"
 python release_gate.py --dist "$dist" --smoke --mpi-ranks 2 --require-platform wsl2 \
   --report "$dist/agentfem-agent-acceptance.json" --platform-report "$dist/agentfem-platform-acceptance.json"
