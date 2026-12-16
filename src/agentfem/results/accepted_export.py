@@ -210,6 +210,29 @@ class AcceptedResponseSeries:
             self._pending_metadata = None
         return self.artifacts()
 
+    def _register_fields(self, result):
+        """Describe the accepted series alongside any live endpoint fields."""
+        from dataclasses import replace
+
+        if not self._published:
+            raise ValueError("Close the accepted series before registering fields.")
+        saved = self._writer._saved_fields()
+        primary = saved[0][0]
+        # The first field is the displacement; UMAG is derived by this writer.
+        aliases = {primary: "displacement", "UMAG": "displacement", "cauchy_stress": "stress"}
+        for name, location, shape in saved:
+            key = aliases.get(name)
+            unit = self.units.get(name, self.units.get(key))
+            if not isinstance(unit, str):
+                unit = None
+            current = result.fields.get(name)
+            if current is None:
+                result.add_field(name, unit=unit, location=location, artifact=self.path.resolve(),
+                                 artifact_value_shape=shape)
+            elif current.artifact is None and current.location == location:
+                result.fields[name] = replace(current, artifact=self.path.resolve(), unit=current.unit or unit,
+                                              artifact_value_shape=shape)
+
     def artifacts(self):
         if not self._published:
             return {}

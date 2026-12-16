@@ -89,3 +89,29 @@ def test_structural_benchmarks_use_canonical_step_entry():
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in legacy:
                 failures.append(f"{path.name}:{node.lineno}: {node.func.attr}")
     assert not failures, "Declare physics in Study and call model.step: " + str(failures)
+
+
+def test_editable_projects_use_public_modeling_vocabulary():
+    """An independent formulation belongs with the reference, not in an ordinary project."""
+    examples = ROOT.parents[2] / "examples"
+    projects = list(examples.rglob("case.py"))
+    assert projects
+    failures = []
+    for path in projects:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+                if node.module == "agentfem":
+                    names += ["agentfem." + item.name for item in node.names]
+            elif isinstance(node, ast.Import):
+                names = [item.name for item in node.names]
+            else:
+                continue
+            for name in names:
+                root, *parts = name.split(".")
+                if root in {"dolfinx", "ufl", "basix", "petsc4py"} or (
+                    root == "agentfem" and any(part.startswith("_") for part in parts)
+                ):
+                    failures.append(f"{path.relative_to(examples)}:{node.lineno}: {name}")
+    assert not failures, "Use public APIs or document an independent reference: " + str(failures)

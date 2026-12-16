@@ -68,7 +68,15 @@ promoted, and platform evidence additionally rejects a dirty source tree.
 Historical acceptance records remain useful release history but cannot be
 reused to promote a later candidate.
 
-### Real WSL2 acceptance (supported, non-blocking for 0.3)
+### Real WSL2 acceptance
+
+For a hosted trial, dispatch **Platform acceptance** with the WSL2 option.
+It starts Ubuntu on a Windows runner and tests the exact Linux wheel from
+the same workflow. The runner checks the kernel, both archive digests and
+the checkout revision before accepting an installed two-rank solve.
+This is separate from the PowerShell installer contract tests.
+
+For a local build, follow the steps below.
 
 From Windows PowerShell, first prove that the selected distribution is WSL2:
 
@@ -77,7 +85,10 @@ wsl --list --verbose
 ```
 
 Then enter that distribution, keep the checkout in its Linux filesystem,
-activate the FEniCSx environment, and run:
+activate the FEniCSx environment and check `agentfem workspace --json`.
+If the workspace is unprotected, follow the [Windows installation
+guide](windows_agent_installation.md) to protect it before acceptance.
+The hosted job uses a fresh home and a separate mounted Windows directory.
 
 ```bash
 bash tools/run_wsl2_acceptance.sh wsl2-acceptance

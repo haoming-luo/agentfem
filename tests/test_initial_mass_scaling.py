@@ -37,6 +37,17 @@ def test_generated_mass_matches_explicit_factor_execution(storage):
     assert not report['nonlinear_material_tangent_included']
     physical = report['increment_diagnostics']['physical_mass']
     numerical = report['increment_diagnostics']['numerical_mass']
+    costs = physical['initial_mass_costs']
+    assert costs[0]['added_mass_ratio'] == report['plan']['added_mass_ratio']
+    assert costs[0]['nodes_scaled'] == report['plan']['nodes_scaled']
+    assert 'initial_mass_costs' not in numerical
+    assert 'regional_screen' not in physical
+    screen = numerical['regional_screen']
+    assert screen['protected_nodes'] == 0
+    assert all(row['interior_cells'] == 0 for row in screen['candidates'])
+    assert not costs[0]['exceeds_added_mass_budget']
+    assert set(report['declared_increment_ceilings']) == {'step', 'body'}
+    assert not physical['nonlinear_path_certified']
     assert physical['classification'] == 'outside_supplied_bound'
     assert numerical['classification'] in ('inside_supplied_bound', 'roundoff_boundary')
     assert not numerical['nonlinear_path_certified']
@@ -66,11 +77,37 @@ def test_initial_planner_restart_identity(tmp_path):
     assert changed.completed_steps == 0
 
 
+def test_cost_estimate_is_not_permission_to_override_material_or_step():
+    from agentfem.time._initial_mass_scaling import describe_increment_limits
+
+    rows = [{"target_increment": dt} for dt in (.8, 1., 1.2)]
+    report = {"increment_diagnostics": {"physical_mass": {"initial_mass_costs": rows}}}
+    limits = {"step": 1., "body": 2.}
+    regional = {"target_increment": .9}
+    report["increment_diagnostics"]["numerical_mass"] = {
+        "regional_screen": {"candidates": [regional]}}
+    metadata = {"identity": {"kind": "strain_history_runtime",
+                             "spec": {"increment_ceiling": .8}}}
+    describe_increment_limits(report, {**limits, "deformable_contact": .8}, metadata, "policy")
+    assert regional["exceeds_shared_ceilings"] == ["material"]
+    describe_increment_limits(report, limits, metadata, "policy")
+    assert [r["exceeds_declared_ceilings"] for r in rows] == [
+        [], ["material"], ["step", "material"]]
+    assert report["material_increment_check_at_runtime"]
+    assert "material" not in limits
+    describe_increment_limits(report, limits, {"identity": "custom"}, "dynamic")
+    assert report["material_increment_check_at_runtime"]
+    assert report["declared_increment_ceilings"] == limits
+    assert regional["exceeds_shared_ceilings"] == []
+    assert rows[-1]["exceeds_declared_ceilings"] == ["step"]
+
+
 @pytest.mark.parametrize('cylinder', (False, True))
 def test_actual_bond_tools_and_damping_are_present(cylinder):
     step = contact_step(bond=True, cylinder=cylinder, mass_scaling=policy(),
                         bulk_viscosity=elements.BulkViscosityPolicy(1., 1., 1.))
     preparation = step.summary()['mass_scaling_preparation']
+    assert set(preparation['declared_increment_ceilings']) == {'step', 'body', 'rigid_contact'}
     assert preparation['plan']['stiffness_contributions'] == [
         'body_hourglass', 'cohesive', 'rigid_contact:contact_0', 'rigid_contact:contact_1']
     assert preparation['plan']['damping_contributions'] == ['initial_bulk_viscosity']
@@ -82,6 +119,9 @@ def test_deformable_neighborhood_is_not_silently_omitted():
     step = deformable_step(mass_scaling=policy())
     report = step.summary()['mass_scaling_preparation']
     assert len(report['operator_details']) == 1
+    assert set(report['declared_increment_ceilings']) == {'step', 'body', 'deformable_contact'}
+    screen = report['increment_diagnostics']['numerical_mass']['regional_screen']
+    assert screen['protected_nodes'] > 0
     detail = next(iter(report['operator_details'].values()))
     assert detail['points_with_initial_neighborhood'] == detail['candidate_points'] > 0
     assert detail['maximum_candidate_facets'] > 0

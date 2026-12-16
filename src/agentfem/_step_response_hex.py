@@ -16,7 +16,9 @@ from ._transient_problems import ExplicitDynamicsStep
 class ResponseMaterialHexStep(ExplicitDynamicsStep):
     def run(self, *args, **kwargs):
         if self.contact_execution == 'overlap':
-            with self.deformable_residual.overlap_execution():
+            from .boundary_models.dolfinx_explicit_contact import _overlap_rigid_tools
+            with (self.deformable_residual.overlap_execution(),
+                  _overlap_rigid_tools(self.residual, self.deformable_residual)):
                 return super().run(*args, **kwargs)
         return super().run(*args, **kwargs)
 
@@ -126,6 +128,14 @@ class ResponseMaterialHexStep(ExplicitDynamicsStep):
                 "force_convention": "physical_force_opposite_potential_gradient",
                 "jump_convention": "positive_displacement_minus_negative_displacement",
                 "scientifically_validated": False}
+
+    def _increment_snapshot(self):
+        # Reuse the idle material pool only during a live increment. Public
+        # snapshots and checkpointing remain independent of executor lifetime.
+        from .state import SecondOrderDynamicsState
+        if type(self.state) is SecondOrderDynamicsState:
+            return self.state._snapshot_with(getattr(self.execution_kernel, "_work_executor", None))
+        return super()._increment_snapshot()
 
     def _advance_one(self, t, *, increment_size=None):
         if self.substep_policy is None or increment_size is not None:
@@ -328,6 +338,15 @@ def lower(model, request):
             stress_free_initial_state=True, bulk_viscosity=viscosity,
             numerical_inertia=numerical_inertia, cohesive=cohesive)
         material_residual = residual
+        if mass_preparation is not None:
+            from .time._initial_mass_scaling import describe_increment_limits
+            active = {"step": ceiling, "body": roles["body"]}
+            if pairs:
+                active["rigid_contact"] = roles["rigid_contact"]
+            if deformable:
+                active["deformable_contact"] = roles["deformable_contact"]
+            describe_increment_limits(mass_preparation, active, material_identity,
+                                      material_residual.material_increment_policy)
         if storage == "owned_arrays":
             response.enable_owned_arrays()
         for pair in deformable:
@@ -365,6 +384,8 @@ def lower(model, request):
         step.mass_scaling_policy = scaling_policy
         step.mass_scaling_preparation = mass_preparation
         step.execution_kernel = execution_kernel
+        # Borrow idle workers between assemblies; no second pool or checkpoint state.
+        step.integrator._field_executor = getattr(execution_kernel, "_work_executor", None)
         step.material_storage = storage
         step.contact_execution = contact_execution
         step.deformable_residual = deformable_residual

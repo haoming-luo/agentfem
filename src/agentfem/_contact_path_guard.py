@@ -37,60 +37,70 @@ def outside_gap_lower_bounds(gaps_old, secondary_increment, primary_increment):
     Positive returned values certify separation THROUGH the increment, not
     exact endpoint distances. Nonpositive bounds request fresh narrow phase.
     """
-    raw = tuple(
-        np.asarray(x) for x in (gaps_old, secondary_increment, primary_increment)
-    )
-    if any(np.iscomplexobj(x) or not np.isfinite(x).all() for x in raw):
-        raise ValueError("Contact separation bound requires finite real geometry.")
-    gaps, secondary, primary = raw
-    if (
-        gaps.ndim != 1
-        or secondary.shape != (len(gaps), 3)
-        or primary.ndim != 2
-        or primary.shape[1:] != (3,)
-        or not len(primary)
-    ):
-        raise ValueError("Contact separation bound geometry layout differs.")
-    translation = primary.mean(axis=0)
-    travel = np.linalg.norm(secondary - translation, axis=1) + np.max(
-        np.linalg.norm(primary - translation, axis=1)
-    )
-    scale = np.maximum(np.abs(gaps), travel)
-    scale = np.maximum(scale, np.max(np.abs(primary)))
-    if len(secondary):
-        scale = np.maximum(scale, np.max(np.abs(secondary), axis=1))
-    lower = gaps - travel - 128 * np.finfo(float).eps * scale
-    if not np.isfinite(lower).all():
-        raise ValueError("Contact separation bound overflowed.")
-    return lower
+    motion = _PathMotion(secondary_increment, primary_increment)
+    return motion.lower_bounds(gaps_old)
 
 
 def unresolved_outside_paths(
     gaps_old, gaps_new, secondary_increment, primary_increment
 ):
-    raw = tuple(
-        np.asarray(x)
-        for x in (gaps_old, gaps_new, secondary_increment, primary_increment)
-    )
-    if any(np.iscomplexobj(x) or not np.isfinite(x).all() for x in raw):
-        raise ValueError("Contact path guard requires finite real geometry.")
-    old, new, secondary, primary = raw
-    if (
-        old.ndim != 1
-        or new.shape != old.shape
-        or secondary.shape != (len(old), 3)
-        or primary.ndim != 2
-        or primary.shape[1:] != (3,)
-        or not len(primary)
-    ):
-        raise ValueError("Contact path guard geometry layout differs.")
-    # Remove a common linear translation without assuming either body fixed.
-    translation = primary.mean(axis=0)
-    bound = np.linalg.norm(secondary - translation, axis=1) + np.max(
-        np.linalg.norm(primary - translation, axis=1)
-    )
-    pad = 128 * np.finfo(float).eps * np.maximum(bound, old + new)
-    return (old > 0) & (new > 0) & (bound + pad >= old + new)
+    motion = _PathMotion(secondary_increment, primary_increment)
+    return motion.unresolved(gaps_old, gaps_new)
+
+
+def _norm3(rows):
+    """Vectorize over points, preserving the three-term binary64 sum."""
+    if rows.dtype != np.float64:
+        return np.linalg.norm(rows, axis=1)
+    x, y, z = rows.T
+    return np.sqrt(x*x + y*y + z*z)
+
+
+class _PathMotion:
+    """One linear increment, shared by screening and the final crossing check."""
+
+    def __init__(self, secondary, primary, *, _kernel=None):
+        self.regionally_clear = None
+        secondary, primary = np.asarray(secondary), np.asarray(primary)
+        if any(np.iscomplexobj(x) or not np.isfinite(x).all() for x in (secondary, primary)):
+            raise ValueError("Contact path guard requires finite real geometry.")
+        if (secondary.ndim != 2 or secondary.shape[1] != 3 or primary.ndim != 2
+                or primary.shape[1] != 3 or not len(primary)):
+            raise ValueError("Contact path guard geometry layout differs.")
+        translation = primary.mean(axis=0)
+        if _kernel is not None:
+            result = _kernel(secondary, primary, translation)
+            if result is not None:
+                self.travel, self.scale = result
+                return
+        self.travel = _norm3(secondary - translation) + _norm3(primary - translation).max()
+        x, y, z = secondary.T
+        secondary_scale = np.maximum(np.maximum(np.abs(x), np.abs(y)), np.abs(z))
+        self.scale = np.maximum(np.max(np.abs(primary)), secondary_scale)
+
+    def _gaps(self, values):
+        gaps = np.asarray(values)
+        if np.iscomplexobj(gaps) or not np.isfinite(gaps).all():
+            raise ValueError("Contact path guard requires finite real geometry.")
+        if gaps.shape != self.travel.shape:
+            raise ValueError("Contact path guard geometry layout differs.")
+        return gaps
+
+    def lower_bounds(self, gaps_old):
+        gaps = self._gaps(gaps_old)
+        scale = np.maximum(np.maximum(np.abs(gaps), self.travel), self.scale)
+        lower = gaps - self.travel - 128 * np.finfo(float).eps * scale
+        if not np.isfinite(lower).all():
+            raise ValueError("Contact separation bound overflowed.")
+        return lower
+
+    def unresolved(self, gaps_old, gaps_new):
+        old, new = self._gaps(gaps_old), self._gaps(gaps_new)
+        pad = 128 * np.finfo(float).eps * np.maximum(self.travel, old + new)
+        pending = (old > 0) & (new > 0) & (self.travel + pad >= old + new)
+        if self.regionally_clear is not None:
+            pending[self.regionally_clear] = False
+        return pending
 
 
 class AnchoredSeparationBounds:

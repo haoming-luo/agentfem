@@ -9,9 +9,10 @@ from time import monotonic
 import numpy as np
 
 from .._deformable_q1_contact import DeformableQ1Penalty, DeformableContactResponse
-from .._contact_path_guard import unresolved_outside_paths, outside_gap_lower_bounds
+from .._contact_path_guard import _PathMotion
 from ..fields import unwrap
 from ..provenance import content_fingerprint
+from .._resident_field_records import _freeze, _same_values, _trace_values
 
 
 class DeformableQ1ContactResidual:
@@ -115,7 +116,13 @@ class DeformableQ1ContactResidual:
 
     def _values(self):
         values = self.displacement.x.array.reshape(-1, 3)
-        return values[self.secondary_dofs].copy(), values[self.primary_dofs].copy()
+        # One detached gather per trace. The worker never sees the live field.
+        return _trace_values(values, self.secondary_dofs), _trace_values(values, self.primary_dofs)
+
+    def _matches(self, state):
+        live = self.displacement.x.array.reshape(-1, 3)
+        return (_same_values(live, state[0], self.secondary_dofs)
+                and _same_values(live, state[1], self.primary_dofs))
 
     def initialize_accepted_state(self, *, time=0.0):
         if not np.isfinite(time) or time != self.accepted_time:
@@ -142,8 +149,12 @@ class DeformableQ1ContactResidual:
 
     def _add(self, vector, response):
         values = vector.array.reshape(-1, 3)
-        values[self.secondary_dofs] += response.secondary_residual
-        values[self.primary_dofs] += response.primary_residual
+        # Each mapped node occurs exactly once across both traces. Accumulate
+        # in place by component instead of gathering two temporary (n, 3) arrays.
+        for nodes, forces in ((self.secondary_dofs, response.secondary_residual),
+                              (self.primary_dofs, response.primary_residual)):
+            for axis in range(3):
+                np.add.at(values[:, axis], nodes, forces[:, axis])
 
     def assemble_vector(self):
         if getattr(self, '_geometry_executor', None) is not None:
@@ -233,6 +244,7 @@ class DeformableQ1ContactResidual:
         Does not access PETSc vectors or commit a physical trial. The operator's
         geometry cache is mutable, so callers must retain exclusive ownership.
         """
+        motion = self._path_motion(values)
         response = (
             self.accepted[2]
             if self.accepted is not None
@@ -240,18 +252,10 @@ class DeformableQ1ContactResidual:
                 np.array_equal(a, b)
                 for a, b in zip(values, self.accepted[:2], strict=True)
             )
-            else self._evaluate_current(values)
+            else self._evaluate_current(values, motion)
         )
-        if (
-            self.accepted is not None
-            and self.operator.geometry_policy == "reviewed_closed_solid"
-        ):
-            uncertain = unresolved_outside_paths(
-                self.accepted[2].path_gaps,
-                response.path_gaps,
-                (values[0] - self.accepted[0])[self.operator.nodes],
-                values[1] - self.accepted[1],
-            )
+        if motion is not None:
+            uncertain = motion.unresolved(self.accepted[2].path_gaps, response.path_gaps)
             if np.any(uncertain):
                 from .._q1_swept_separation import separated_q1_paths
 
@@ -275,18 +279,51 @@ class DeformableQ1ContactResidual:
                 raise ContactPathResolutionError(np.flatnonzero(uncertain))
         return response
 
-    def _evaluate_current(self, values):
+    def _path_motion(self, values):
+        if self.accepted is None or self.operator.geometry_policy != "reviewed_closed_solid":
+            return None
+        nodes = self.operator.nodes
+        secondary = values[0] - self.accepted[0]
+        if len(nodes) != len(secondary):
+            secondary = secondary[nodes]
+        execution = self.operator.execution
+        return _PathMotion(secondary, values[1] - self.accepted[1],
+                           _kernel=getattr(getattr(execution, "distance_bounds", None),
+                                           "_relative_motion", None))
+
+    def _regional_clearance(self, values, motion, lower):
+        """Check exhausted exterior bounds against nearby moving Q1 patches."""
+        sweep = getattr(self.operator.execution, "separated_paths", None)
+        kernel = getattr(sweep, "_exterior_clearance", None)
+        # A tree refit is not worthwhile for a handful of queries. Both
+        # thresholds affect cost only: smaller batches keep the full search.
+        if kernel is None or len(lower) < 512:
+            return
+        old = self.accepted[2].gap_lower_bounds
+        rows = np.flatnonzero((old > 0) & (lower <= 0))
+        if len(rows) < 128:
+            return
+        nodes = self.operator.nodes[rows]
+        primary = self.operator.primary
+        points = self.operator.secondary.vertices[nodes]
+        bound = kernel(primary.vertices + self.accepted[1], primary.vertices + values[1],
+                       primary.quadrilaterals, points + self.accepted[0][nodes],
+                       points + values[0][nodes], old[rows])
+        if bound is not None:
+            proved = bound > 0
+            motion.regionally_clear = rows[proved]
+            lower[motion.regionally_clear] = bound[proved]
+
+    def _evaluate_current(self, values, motion=None):
         # Only a closed solid supplies signed-distance separation evidence.
         # Keep bounds distinct from fabricated closest points or normals.
         if (
             self.accepted is not None
             and self.operator.geometry_policy == "reviewed_closed_solid"
         ):
-            lower = outside_gap_lower_bounds(
-                self.accepted[2].gap_lower_bounds,
-                (values[0] - self.accepted[0])[self.operator.nodes],
-                values[1] - self.accepted[1],
-            )
+            if motion is None:
+                motion = self._path_motion(values)
+            lower = motion.lower_bounds(self.accepted[2].gap_lower_bounds)
             execution = self.operator.execution
             if execution is not None and execution.separation_reuse == "anchored":
                 from .._contact_path_guard import AnchoredSeparationBounds
@@ -301,6 +338,8 @@ class DeformableQ1ContactResidual:
                     # Reset only at acceptance, never by committing a speculative
                     # geometry query. An exhausted certificate is not an error.
                     self._reset_separation_anchor = not np.any(anchored > 0)
+            if execution is not None:
+                self._regional_clearance(values, motion, lower)
             if np.all(lower > 0):
                 return DeformableContactResponse(
                     np.zeros_like(values[0]),
@@ -319,10 +358,7 @@ class DeformableQ1ContactResidual:
         if (
             self.accepted is None
             or self.trial is not None
-            or any(
-                not np.array_equal(a, b)
-                for a, b in zip(self._values(), self.accepted[:2], strict=True)
-            )
+            or not self._matches(self.accepted)
         ):
             raise RuntimeError("Contact force requires its accepted configuration.")
         vector = self.base.assemble_accepted_vector()
@@ -372,10 +408,7 @@ class DeformableQ1ContactResidual:
         )
 
     def commit(self):
-        if self.trial is None or any(
-            not np.array_equal(a, b)
-            for a, b in zip(self._values(), self.trial[:2], strict=True)
-        ):
+        if self.trial is None or not self._matches(self.trial):
             raise RuntimeError("Contact trial is absent or its configuration changed.")
         self.base.commit()
         self.accepted, self.trial = self.trial, None
@@ -401,7 +434,8 @@ class DeformableQ1ContactResidual:
             "time": self.accepted_time,
             "accepted": None
             if self.accepted is None
-            else tuple(v.copy() for v in self.accepted[:2]),
+            else tuple(_freeze(v) if method == "transaction_snapshot" and not v.flags.writeable
+                       else v.copy() for v in self.accepted[:2]),
             "base": getattr(self.base, method, self.base.snapshot)(),
         }
 
@@ -503,8 +537,7 @@ class DeformableQ1ContactResidual:
         """
         if (self.accepted is None or self.trial is not None
                 or self.time != self.accepted_time
-                or any(not np.array_equal(a, b) for a, b in
-                       zip(self._values(), self.accepted[:2], strict=True))):
+                or not self._matches(self.accepted)):
             raise RuntimeError("Deformable contact observation requires an accepted station")
         secondary, primary, response = self.accepted
         forces = (-response.secondary_residual, -response.primary_residual)

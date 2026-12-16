@@ -23,6 +23,10 @@ rejects common ambiguous forms such as bare `Delta`, `delta`, `sum`, `max`,
 `dot`, parenthesized subscripts, and double-pipe norms before they reach the
 website.
 
+`usage.minimal_example` defaults to Python. The builder checks its syntax
+without running it. Set `usage.minimal_example_language` to `bash` for shell
+commands or `text` for a prose outline; the reference uses the same label.
+
 ## Definition of done
 
 A new public scientific feature is not complete merely because code executes.

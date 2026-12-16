@@ -156,6 +156,48 @@ def test_native_inventory_rejects_incomplete_modules_and_wrong_q1_policy(monkeyp
     assert all(item["status"] == "load_failed" for item in platforms._native_accelerators().values())
 
 
+@pytest.mark.parametrize("missing", [
+    None, "projection_policy", "convex_q1", "winding_batch_n", "batch_boxes",
+    "project_rows", "distance_bounds", "swept_candidates",
+])
+def test_q1_inventory_and_runtime_share_worker_free_abi_check(monkeypatch, missing):
+    from agentfem import boundary_models
+    from agentfem.boundary_models import _native_library, native_execution
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Checking a Q1 library must not execute geometry or create workers")
+
+    module = SimpleNamespace(__file__="installed/_q1_native.so",
+                             projection_policy="scale-conditioned-margin+bernstein-gmp-v1")
+    library = SimpleNamespace(convex_q1=forbidden, winding_batch_n=forbidden,
+                              batch_boxes=forbidden, project_rows=forbidden,
+                              distance_bounds=forbidden, swept_candidates=forbidden)
+    if missing == "projection_policy":
+        module.projection_policy = "unsupported"
+    elif missing:
+        delattr(library, missing)
+    monkeypatch.setitem(sys.modules, "agentfem._q1_native", module)
+    monkeypatch.setattr(_native_library.ctypes, "CDLL", lambda path: library)
+    monkeypatch.setattr(native_execution, "CellBatches", forbidden)
+    monkeypatch.setattr(native_execution, "ProjectionWorkers", forbidden)
+
+    record = platforms._native_accelerators()["q1_geometry"]
+    if missing is None:
+        # The older full-width search is valid without compact_search_lane.
+        assert record["available"] and record["path"] == module.__file__
+        assert _native_library.load_library() is library
+        return
+    assert not record["available"] and record["status"] == "load_failed"
+    assert record["error"]["code"] == "native_extension_load_failed"
+    reason = "projection policy" if missing == "projection_policy" else missing
+    assert reason in record["error"]["message"]
+    with boundary_models.q1_contact_runtime(backend="auto", geometry_workers=1) as runtime:
+        assert runtime.execution.summary()["identity"]["arithmetic"] == "reference"
+    with pytest.raises(RuntimeError, match=reason) as caught:
+        boundary_models.q1_contact_runtime(backend="native")
+    assert str(caught.value.__cause__) == record["error"]["message"]
+
+
 def test_native_inventory_does_not_mislabel_a_missing_dependency(monkeypatch):
     def broken(name):
         raise ModuleNotFoundError("dependency unavailable", name="external_dependency")

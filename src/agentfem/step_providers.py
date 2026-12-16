@@ -10,7 +10,7 @@ keeps case-specific choices out of user scripts and out of ``Model.step``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from copy import deepcopy
 from difflib import get_close_matches
 from os import PathLike
@@ -420,6 +420,18 @@ class StepProvider:
             self.option_contract.validate(request.options, provider=self.name)
 
 
+class _ModelMaterialProvider(StepProvider):
+    """An operator builder that consumes the Model's full material partition."""
+
+    @staticmethod
+    def assembly_request(request: StepRequest) -> StepRequest:
+        # After checking the explicit selection, use the registered behavior
+        # (including any orientation), not its named material definition.
+        if request.material is None:
+            return request
+        return replace(request, options=request.lowering_options("material"))
+
+
 class StepProviderRegistry(ProviderSelectionRegistry):
     """Compatibility facade adding lowering to the selection-only registry."""
 
@@ -562,6 +574,8 @@ def step_capability(
             selected_target = candidate_target
             if provider is not None and provider.option_contract is not None:
                 readiness_issues = provider.option_contract.issues(request.options)
+            if isinstance(provider, _ModelMaterialProvider):
+                selected_options = provider.assembly_request(request).options
             break
     from ._physical_semantics import model_physics
     from . import __version__
@@ -632,6 +646,8 @@ def _bind_execution_context(
                 f"procedure {request.procedure.summary()!r}."
             )
         created.procedure = request.procedure
+    if isinstance(provider, _ModelMaterialProvider):
+        request = provider.assembly_request(request)
     context_material = _selected_material(model, request)
     if context_material is None:
         context_material = getattr(created, "material", None)

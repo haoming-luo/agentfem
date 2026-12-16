@@ -26,8 +26,9 @@ Read installation.onboarding in agentfem.json for the shared contract.
 
 ## Everyday use
 
-For an existing project: read its instructions and case, check, run, inspect.
-For a result-only request: show the existing result without a new solve.
+For an existing project: read its instructions and case, run --json, read status and result_summary. Run includes preflight.
+For a result-only request: agentfem show RUN --summary --json. No new solve.
+Use agentfem capabilities --task QUERY for an example or --api MODULE.CALLABLE for a signature.
 Reuse a healthy environment; doctor is for installation, environment changes
 or runtime failures. Read only the relevant physics/API references.
 Use installed capabilities when web documentation describes a newer version.

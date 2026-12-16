@@ -11,6 +11,33 @@ from ._nodal_inertia import plan_nodal_inertia, diagnose_nodal_increment
 from ._scaled_inertia import FixedScaledInertia
 
 
+def describe_increment_limits(report, active, material_summary, policy_id):
+    """Annotate estimates only. Never call a provider or infer a missing limit."""
+    from collections.abc import Mapping
+
+    limits = dict(active)
+    identity = material_summary.get("identity")
+    if (policy_id is not None and isinstance(identity, Mapping)
+            and identity.get("kind") == "strain_history_runtime"
+            and isinstance(identity.get("spec"), Mapping)):
+        value = identity["spec"].get("increment_ceiling")
+        if type(value) in (float, int) and 0 < value < float("inf"):
+            limits["material"] = value
+    report["declared_increment_ceilings"] = limits
+    report["material_increment_check_at_runtime"] = policy_id is not None
+    numeric = report["increment_diagnostics"].get("numerical_mass", {})
+    for row in numeric.get("regional_screen", {}).get("candidates", ()):
+        # A contact-only ceiling is not a ceiling for contact-free interiors.
+        row["exceeds_shared_ceilings"] = [
+            name for name in ("step", "body", "material")
+            if name in limits and row["target_increment"] > limits[name]
+        ]
+    for row in report["increment_diagnostics"]["physical_mass"]["initial_mass_costs"]:
+        row["exceeds_declared_ceilings"] = [
+            name for name, cap in limits.items() if row["target_increment"] > cap
+        ]
+
+
 def _deformable_reference_rows(pair, count):
     """Enclose any frozen interpolation in the initial search neighborhood.
 
@@ -77,6 +104,9 @@ def lower_initial_mass_scaling(policy, internal, history, *, dt, cohesive,
     contributions = {'body_hourglass': assemble(
         internal.cells.tangent_envelope_cell_row_majorant(
             positive_modulus=policy.reference_modulus))}
+    # Protect declared traces, not just initially loaded rows: a new patch
+    # can enter contact as the surface moves.
+    protected = np.zeros(count, dtype=bool)
     details = {}
     unit_mass = np.ones((count, 3))  # request unscaled stiffness, not M^-1/2 K M^-1/2
     if cohesive is not None:
@@ -87,6 +117,8 @@ def lower_initial_mass_scaling(policy, internal, history, *, dt, cohesive,
         ):
             raise NotImplementedError('Initial finite bond planning requires isotropic elasticity')
         pairing = cohesive.assembler.pairing
+        protected[cohesive.negative_dofs] = True
+        protected[cohesive.positive_dofs] = True
         contributions['cohesive'] = penalty_stencil_row_sums(
             np.concatenate((cohesive.negative_dofs[pairing.negative_nodes],
                             cohesive.positive_dofs[pairing.positive_nodes]), axis=1),
@@ -94,9 +126,12 @@ def lower_initial_mass_scaling(policy, internal, history, *, dt, cohesive,
             pairing.weights, law.normal_stiffness, unit_mass)
     for pair, adapter in rigid_adapters:
         trace = adapter.trace
+        protected[trace.node_ids] = True
         contributions[f'rigid_contact:{pair.name}'] = penalty_stencil_row_sums(
             trace.node_ids, trace.shape_values, trace.weights, pair.law.penalty, unit_mass)
     for pair in deformable:
+        protected[pair.secondary_dofs] = True
+        protected[pair.primary_dofs] = True
         name = f'deformable_contact:{pair.name}'
         contributions[name], details[name] = _deformable_reference_rows(pair, count)
     damping = {}
@@ -116,7 +151,9 @@ def lower_initial_mass_scaling(policy, internal, history, *, dt, cohesive,
                              ('numerical_mass', plan.numerical_nodal_mass)):
         diagnostic = diagnose_nodal_increment(
             nodal_mass, stiffness_rows=contributions, damping_rows=damping,
-            requested_increment=dt, safety_factor=policy.safety_factor)
+            requested_increment=dt, safety_factor=policy.safety_factor,
+            initial_policy=policy if name == 'physical_mass' else None,
+            _regions=(nodes, protected) if name == 'numerical_mass' else None)
         for controller in diagnostic['controllers']:
             controller['reference_coordinates'] = coordinates[controller['node_index']].tolist()
         diagnostic['node_identity_scope'] = 'current_serial_displacement_node_order'

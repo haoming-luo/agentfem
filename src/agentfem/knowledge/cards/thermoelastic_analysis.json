@@ -129,6 +129,33 @@
     ]
   },
   "usage": {
+    "minimal_example_language": "text",
+    "tasks": [
+      {
+        "id": "steady-heat",
+        "title": "稳态导热 / steady heat conduction",
+        "aliases": [
+          "稳态传热",
+          "稳态热传导",
+          "稳态导热",
+          "稳态温度",
+          "对流换热",
+          "steady heat",
+          "steady conduction",
+          "steady thermal",
+          "heat conduction",
+          "convection"
+        ],
+        "entrypoints": [
+          "agentfem.studies.steady_heat_transfer",
+          "agentfem.fields.temperature",
+          "agentfem.constitutive.thermoelastic"
+        ],
+        "prerequisites": "2D wall in SI. Prescribe temperature at one end and convection at the other.",
+        "limitations": "Ambient temperature is not the surface temperature. No transient history or mechanical load.",
+        "template": "steady-heat"
+      }
+    ],
     "minimal_example": "Use materials.temperature_property(..., extrapolation='constant') for k(T) or cp(T), then call heat_step = model.step(target=temperature, dt=..., steps=...); capture its accepted temperature history and pass it to the Arrhenius creep step.",
     "examples": [
       "examples/thermal_stress_wall_2d.py"

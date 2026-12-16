@@ -13,7 +13,7 @@ from typing import Callable, Mapping
 import numpy as np
 
 from ..constitutive._explicit_material import ExplicitMaterialBatchOutput
-from ..constitutive.material_array_batch import _array
+from ..constitutive.material_array_batch import _AdmittedGradient, _AdmittedHistory, _array, _constant_column
 
 
 @dataclass(frozen=True)
@@ -78,44 +78,47 @@ class ExplicitHexBodyOutput:
 
 
 def _body_transport_stamp(output):
+    return _array_stamp(output, output.material_response.point_count,
+                        ('first_piola_stress', 'internal_force', 'hourglass_energy'))
+
+
+def _array_stamp(output, count, names):
     records = []
-    for name in ('first_piola_stress', 'internal_force', 'hourglass_energy'):
+    for name in names:
         value = getattr(output, name)
         owner = value
         while isinstance(owner, np.ndarray):
             owner = owner.base
         records.append((name, value, owner, value.shape, value.strides,
                         value.dtype.str, value.ctypes.data))
-    return output.material_response.point_count, tuple(records)
+    return count, tuple(records)
+
+
+def _detached_arrays(output, expected, count):
+    """Reuse only exact immutable buffers; never share mutable view metadata."""
+    stamp = getattr(output, '_transport_stamp', None)
+    if type(output) is not expected or stamp is None or stamp[0] != count:
+        return None
+    result = {}
+    for name, original, owner, shape, strides, dtype, pointer in stamp[1]:
+        value = getattr(output, name)
+        if (value is not original or type(owner) is not bytes or value.flags.writeable
+                or value.shape != shape or value.strides != strides
+                or value.dtype.str != dtype or value.ctypes.data != pointer):
+            return None
+        offset = pointer - np.frombuffer(owner, dtype=np.uint8).ctypes.data
+        result[name] = np.frombuffer(owner, dtype=float, count=value.size, offset=offset).reshape(shape)
+    return result
 
 
 def _owned_body_output(output, response):
-    """Re-own unchanged immutable payload metadata, otherwise fully recheck.
-
-    No accepted state is cached here. As for material response transport, this
-    avoids rescanning constructor-validated byte storage and does not sandbox
-    malicious Python callbacks.
-    """
-    stamp = getattr(output, '_transport_stamp', None)
-    if type(output) is ExplicitHexBodyOutput and stamp is not None:
-        count, entries = stamp
-        unchanged = count == response.point_count
-        for name, original, owner, shape, strides, dtype, pointer in entries:
-            value = getattr(output, name)
-            unchanged = unchanged and (value is original and isinstance(owner, bytes)
-                and not value.flags.writeable and value.shape == shape
-                and value.strides == strides and value.dtype.str == dtype
-                and value.ctypes.data == pointer)
-        if unchanged:
-            result = object.__new__(ExplicitHexBodyOutput)
-            object.__setattr__(result, 'material_response', response)
-            for name, original, owner, shape, strides, dtype, pointer in entries:
-                offset = pointer - np.frombuffer(owner, dtype=np.uint8).ctypes.data
-                value = np.frombuffer(owner, dtype=float, count=original.size, offset=offset).reshape(shape)
-                object.__setattr__(result, name, value)
-            # This internal transfer is consumed immediately, not republished
-            # as a callback-owned validated record.
-            return result
+    arrays = _detached_arrays(output, ExplicitHexBodyOutput, response.point_count)
+    if arrays is not None:
+        result = object.__new__(ExplicitHexBodyOutput)
+        object.__setattr__(result, 'material_response', response)
+        for name, value in arrays.items():
+            object.__setattr__(result, name, value)
+        return result
     return ExplicitHexBodyOutput(response, output.first_piola_stress,
                                  output.internal_force, output.hourglass_energy)
 
@@ -140,6 +143,11 @@ class ExplicitHexBodyKernel:
     release_resources: Callable | None = field(default=None, repr=False, compare=False)
     restart_identity: Mapping | None = None
     evaluate_damped: Callable | None = None
+    # Both callbacks may consume a frozen (nodes, 3) displacement with
+    # geometry.cell_nodes. Ordinary/custom cell providers stay unchanged.
+    nodal_damping: bool = field(default=False, kw_only=True)
+    _work_executor: object = field(default=None, init=False, repr=False, compare=False)
+    _scalar_columns: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     _identity_json: str = field(init=False, repr=False)
     _restart_identity_json: str | None = field(init=False, repr=False)
 
@@ -166,9 +174,13 @@ class ExplicitHexBodyKernel:
             raise TypeError("release_resources must be callable or None")
         if self.evaluate_damped is not None and not callable(self.evaluate_damped):
             raise TypeError("evaluate_damped must be callable or None")
+        if type(self.nodal_damping) is not bool or (
+                self.nodal_damping and (self.prepare_kinematics is None or self.evaluate_damped is None)):
+            raise TypeError("Nodal damping requires kinematic and damped callbacks")
 
     def close(self):
         """Release instance execution resources, never solver state."""
+        self._scalar_columns.clear()
         if self.release_resources is not None:
             self.release_resources()
 
@@ -199,24 +211,33 @@ class ExplicitHexBodyKernel:
                 "restart_contract": "agentfem.hex-kernel-restart.v1"}
 
 
-def _viscosity_coefficients(options, n):
+def _viscosity_coefficients(options, n, columns):
     from types import MappingProxyType
     coefficients = {}
     for name in ('density', 'wave_speed', 'characteristic_length', 'linear', 'quadratic'):
         raw = np.asarray(options[name])
         if raw.shape not in ((), (n,)):
             raise ValueError("Bulk coefficients require scalar or cellwise values")
-        values = _array(np.broadcast_to(raw, (n,)), (n,), name)
+        values = _array(raw, raw.shape, name)
         if np.any(values < 0 if name in ('linear', 'quadratic') else values <= 0):
             raise ValueError("Invalid bulk viscosity coefficient sign")
+        if raw.ndim == 0:
+            values = _constant_column(columns, name, values[()], n)
         coefficients[name] = values
     return MappingProxyType(coefficients)
+
+
+_VISCOSITY_FIELDS = ('internal_force', 'artificial_power', 'volumetric_rate',
+                     'isotropic_stress', 'mass_scaled_damping_bound')
 
 
 def _validated_kernel_viscosity(response, n):
     from ._bulk_viscosity import BulkViscosityResponse
     if not isinstance(response, BulkViscosityResponse) or response.damping_row_majorant is not None:
         raise TypeError("Bulk kernel requires the bounded BulkViscosityResponse contract")
+    arrays = _detached_arrays(response, BulkViscosityResponse, n)
+    if arrays is not None:
+        return BulkViscosityResponse(**arrays)
     result = BulkViscosityResponse(*(_array(getattr(response, name), shape, name)
         for name,shape in (('internal_force',(n,8,3)), ('artificial_power',(n,)),
                            ('volumetric_rate',(n,)), ('isotropic_stress',(n,)),
@@ -228,16 +249,25 @@ def _validated_kernel_viscosity(response, n):
 
 def prepare_kernel_viscosity(kernel, geometry, gradient, velocity, options, reference):
     n = len(geometry.volume)
-    coefficients = _viscosity_coefficients(options, n)
+    coefficients = _viscosity_coefficients(options, n, kernel._scalar_columns)
     f = _array(gradient, (n,3,3), 'admitted_gradient')
     v = _array(velocity, (n,8,3), 'cell_velocity')
     response = kernel.evaluate_viscosity(geometry, f, v, coefficients, reference)
     return _validated_kernel_viscosity(response, n)
 
 
+def _call_body(kernel, owner, callback, *args, **kwargs):
+    # A kernel can serve several Steps. Bind evidence to this call only;
+    # neither a replacement callback nor a custom provider receives the ledger.
+    if (callback is getattr(kernel, "_native_body", None)
+            or callback is getattr(kernel, "_native_damped", None)):
+        kwargs["_counts"] = getattr(getattr(owner, "performance", None), "dispatch_counts", None)
+    return callback(*args, **kwargs)
+
+
 def prepare_kernel_damped_response(kernel, geometry, owner, material, displacement, gradient,
                                    *, nodal_velocity, options, deformation_gradient_old,
-                                   time, time_increment):
+                                   time, time_increment, _increment=None):
     """One detached execution, two physical contributions, one state transaction.
 
     The optional callback receives immutable nodal velocity and named damping
@@ -250,15 +280,27 @@ def prepare_kernel_damped_response(kernel, geometry, owner, material, displaceme
             or geometry.lumped_mass is None or geometry._maximum_cell_node >= len(raw)):
         raise ValueError("Damped execution requires a complete nodal velocity and prepared Hex8 layout")
     velocity = _array(raw, raw.shape, 'nodal_velocity')
-    coefficients = _viscosity_coefficients(options, n)
+    coefficients = _viscosity_coefficients(options, n, kernel._scalar_columns)
     damping = []
 
+    combined = (_increment is not None and n >= 8192 and kernel.nodal_damping
+                and getattr(kernel, '_assembled_damped', None) is kernel.evaluate_damped)
+    if combined:
+        from .native_material_execution import _frozen_storage
+        from ._bulk_viscosity import _AssembledDamping
+        combined = (_increment.shape == velocity.shape and _increment.dtype == np.float64
+                    and _increment.flags.c_contiguous and _increment.flags.aligned
+                    and _frozen_storage(_increment))
+
     def evaluate(selected, checked, layout, u):
-        result = kernel.evaluate_damped(selected, checked, layout, u, velocity, coefficients)
+        args = selected, checked, layout, u, velocity, coefficients
+        result = _call_body(kernel, owner, kernel.evaluate_damped, *args,
+                            **({"_increment": _increment} if combined else {}))
         if not isinstance(result, tuple) or len(result) != 2:
             raise TypeError("Damped kernel must return body and viscosity responses separately")
         body, viscous = result
-        damping.append(_validated_kernel_viscosity(viscous, n))
+        damping.append(viscous if combined and type(viscous) is _AssembledDamping
+                       else _validated_kernel_viscosity(viscous, n))
         return body
 
     prepared, element = prepare_kernel_response(kernel, geometry, owner, material, displacement, gradient,
@@ -267,23 +309,38 @@ def prepare_kernel_damped_response(kernel, geometry, owner, material, displaceme
     return prepared, element, damping[0]
 
 
-def prepare_kernel_kinematics(kernel, geometry, displacement):
+def prepare_kernel_kinematics(kernel, geometry, displacement, *, _owner=None, _with_jacobian=False):
     """Optional fused gradient/reference-ball screen with unchanged fallbacks.
 
 The trusted callback returns F and a boolean mask certifying the core's
-reference-ball or orientation-preserving affine-remainder condition. It cannot use a
-positive mean determinant alone to certify the entire cell. Uncertified cells
+reference-ball, orientation-preserving affine-remainder or positive edge-triple
+condition. A positive mean determinant alone cannot certify a cell. Uncertified cells
 retain affine/Bernstein checks; every mean F still needs positive determinant.
 """
     from ._hex_validity import admits_affine_perturbation, require_positive_hex_jacobian
-    from .._orientation import positive_finite_determinants
-    u = _array(displacement, geometry.coordinates.shape, 'cell_displacement')
-    result = kernel.prepare_kinematics(geometry, u)
+    nodal = kernel.nodal_damping and np.ndim(displacement) == 2
+    if nodal and (geometry.cell_nodes is None or len(displacement) <= geometry._maximum_cell_node):
+        raise ValueError("Incomplete nodal displacement")
+    n = len(geometry.volume)
+    u = _array(displacement, (len(displacement), 3) if nodal else geometry.coordinates.shape,
+               'nodal_displacement' if nodal else 'cell_displacement')
+    joined = getattr(kernel.prepare_kinematics, "_with_jacobian", None)
+    certified = getattr(kernel.prepare_kinematics, "_with_margin", None)
+    if (_with_jacobian and certified is not None and nodal and _owner is not None
+            and type(geometry) is ExplicitHexGeometry and n >= 8192):
+        result, jacobian = certified(geometry, u, owner=_owner)
+    elif _with_jacobian and joined is not None:
+        result, jacobian = joined(geometry, u)
+    else:
+        result, jacobian = kernel.prepare_kinematics(geometry, u), None
     if not isinstance(result, (tuple, list)) or len(result) != 2:
         raise TypeError("Kinematic kernel must return gradient and certified mask")
-    f = _array(result[0], (len(u),3,3), 'deformation_gradient')
+    proof = result[0] if type(result[0]) is _AdmittedGradient else None
+    f = proof.view() if proof is not None else _array(result[0], (n,3,3), 'deformation_gradient')
+    if f.shape != (n,3,3):
+        raise ValueError("Expected one mean deformation gradient per cell.")
     admitted = np.asarray(result[1])
-    if admitted.dtype.kind != 'b' or admitted.shape != (len(u),):
+    if admitted.dtype.kind != 'b' or admitted.shape != (n,):
         raise ValueError("Kinematic kernel needs one boolean reference certificate per cell")
     admitted = admitted.copy()
     pending = ~admitted
@@ -292,13 +349,17 @@ retain affine/Bernstein checks; every mean F still needs positive determinant.
         indices = np.flatnonzero(pending)
         for start in range(0, len(indices), 2048):
             selected = indices[start:start + 2048]
+            local = u[geometry.cell_nodes[selected]] if nodal else u[selected]
             admitted[selected] = admits_affine_perturbation(geometry.coordinates[selected],
-                u[selected], f[selected], geometry.reference_perturbation_radius[selected])
+                local, f[selected], geometry.reference_perturbation_radius[selected])
     if np.any(~admitted):
-        require_positive_hex_jacobian(geometry.coordinates[~admitted]+u[~admitted])
-    if not positive_finite_determinants(f).all():
-        raise ValueError("Mean deformation gradient must have positive determinant.")
-    return f
+        local = u[geometry.cell_nodes[~admitted]] if nodal else u[~admitted]
+        require_positive_hex_jacobian(geometry.coordinates[~admitted]+local)
+    if proof is None:
+        proof = _AdmittedGradient(f)
+    if _owner is not None:
+        _owner._gradient_proof = proof
+    return (f, jacobian) if _with_jacobian else f
 
 
 def prepare_kernel_response(kernel, geometry, owner, material, displacement, gradient,
@@ -308,13 +369,30 @@ def prepare_kernel_response(kernel, geometry, owner, material, displacement, gra
     from ..constitutive._explicit_material_driver import ExplicitQuadratureTrial
     from ._finite_uniform_hex import FiniteUniformHexResponse
 
+    # Cache a proof, never a decision to accept a trial. A rejected step,
+    # retry or checkpoint restore can cost another check, not stale history.
+    current = getattr(owner, "_gradient_proof", None)
+    previous = getattr(owner, "_last_gradient_proof", None)
+    if type(current) is _AdmittedGradient and current.matches(gradient):
+        gradient = current
+        owner._last_gradient_proof = current
+    if type(previous) is _AdmittedGradient and previous.matches(deformation_gradient_old):
+        deformation_gradient_old = previous
+    history = owner.response.committed_history()
+    proof = getattr(owner, "_history_proof", None)
+    if type(proof) is _AdmittedHistory and proof.matches(history):
+        history = proof
     request = MaterialPointArrayBatchInput(deformation_gradient_old, gradient,
-        owner.response.committed_history(), material.state_schema, time, time_increment)
-    u = _array(displacement, (request.point_count, 8, 3), "cell_displacement")
+        history, material.state_schema, time, time_increment)
+    if _evaluate is not None and kernel.nodal_damping and np.ndim(displacement) == 2:
+        u = _array(displacement, (len(displacement), 3), "nodal_displacement")
+    else:
+        u = _array(displacement, (request.point_count, 8, 3), "cell_displacement")
     outputs = []
 
     def evaluate(checked):
-        output = (kernel.evaluate if _evaluate is None else _evaluate)(material, checked, geometry, u)
+        callback = kernel.evaluate if _evaluate is None else _evaluate
+        output = _call_body(kernel, owner, callback, material, checked, geometry, u)
         if not isinstance(output, ExplicitHexBodyOutput):
             raise TypeError("Body kernel must return ExplicitHexBodyOutput")
         outputs.append(output)
@@ -328,6 +406,9 @@ def prepare_kernel_response(kernel, geometry, owner, material, displacement, gra
     # Repeat transport validation at the execution boundary, including mutated
     # NumPy shape metadata, without copying immutable byte-backed payloads.
     output = _owned_body_output(output, response)
+    if (getattr(owner.response, "_owned", None) is not None
+            and type(response) is ExplicitMaterialBatchOutput):
+        owner._history_proof = _AdmittedHistory(response)
     energy = None if response.stored_energy_density is None else response.stored_energy_density * geometry.volume
     return ExplicitQuadratureTrial(response, output.first_piola_stress), FiniteUniformHexResponse(
         output.internal_force, energy, output.hourglass_energy)

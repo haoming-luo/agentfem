@@ -26,6 +26,7 @@ from .. import amplitudes
 from .. import checkpointing
 from .. import procedures
 from .. import steps as step_controls
+from .._problem_fields import compiled_reaction_field
 from ..assembly import _assemble_newton_rhs
 from ..backends._harmonic import PreparedHarmonicLinearProblem
 from ..constitutive import elasticity
@@ -1846,16 +1847,7 @@ class QuasistaticViscoelasticStep:
         )
 
     def reaction_field(self, *, name: str = "RF"):
-        residual = fem_petsc.assemble_vector(self.residual_form)
-        residual.ghostUpdate(
-            addv=PETSc.InsertMode.ADD,
-            mode=PETSc.ScatterMode.REVERSE,
-        )
-        reaction = fem.Function(self.solution.function_space, name=name)
-        reaction.x.array[: len(residual.array_r)] = residual.array_r
-        reaction.x.scatter_forward()
-        residual.destroy()
-        return reaction
+        return compiled_reaction_field(self.residual_form, self.solution, name=name)
 
     def _finalize_scheduled_checkpoint(self, boundary) -> None:
         """Publish a due checkpoint or restore the previous accepted boundary."""

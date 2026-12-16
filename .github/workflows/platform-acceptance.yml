@@ -5,11 +5,34 @@ permissions:
 
 on:
   workflow_dispatch:
+    inputs:
+      wsl2:
+        type: boolean
+        description: Run the tested Linux wheel on a real hosted WSL2 kernel
+        default: false
   push:
     tags: ["v*"]
 
 jobs:
+  candidate-source:
+    name: Build one source distribution for both platforms
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install build
+          python -m build --sdist --outdir /tmp/source-dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: platform-candidate-source
+          path: /tmp/source-dist/*.tar.gz
+          if-no-files-found: error
+
   installed-wheel:
+    needs: candidate-source
     name: Installed wheel (${{ matrix.platform }})
     strategy:
       fail-fast: false
@@ -38,12 +61,25 @@ jobs:
           channels: conda-forge
           channel-priority: strict
 
-      - name: Build and install one immutable candidate
+      - uses: actions/download-artifact@v8
+        with:
+          name: platform-candidate-source
+          path: /tmp/source-dist
+
+      - name: Build and install the platform candidate from the shared archive
         run: |
-          python -m pip install --upgrade build
-          python -m build
+          # Keep PEP 517 isolation and the same pip CA handling as Test.
+          python -m pip install --no-deps --force-reinstall "pip==26.2.2"
           python -m pip install meshio
+          export AGENTFEM_GMP_PREFIX="${CONDA_PREFIX}"
+          test -f "${AGENTFEM_GMP_PREFIX}/include/gmp.h"
+          python tools/build_platform_wheel.py --source-dir /tmp/source-dist --output dist
           python -m pip install --no-deps --force-reinstall dist/*.whl
+
+      - name: Verify installed accelerators in the GMP-enabled environment
+        run: |
+          python -I -c "import agentfem._hex_native, agentfem._body_pipeline, agentfem._hill_surface, agentfem._q1_native"
+          python -m pytest -q -o pythonpath='' tests/test_hill_surface_native.py tests/test_q1_affine_fast_path.py tests/test_q1_convex_recovery.py
 
       - name: Run installed-use platform acceptance
         run: |
@@ -51,6 +87,17 @@ jobs:
             --report /tmp/agentfem-agent-acceptance.json \
             --platform-report /tmp/agentfem-platform-acceptance.json \
             --require-platform "${{ matrix.platform }}"
+
+      # Host-specific acceptance builds. Publication has a separate Linux repair gate.
+      - name: Retain the tested distributions and SHA-256 build record
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-platform-candidate-${{ matrix.platform }}
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/platform-build.json
+          if-no-files-found: error
 
       - name: Prepare the exact fresh-agent release trial
         if: matrix.platform == 'linux'
@@ -80,9 +127,68 @@ jobs:
             /tmp/agentfem-platform-acceptance.json
           if-no-files-found: error
 
+  wsl2:
+    name: Installed Linux wheel on Windows (WSL2)
+    if: github.event_name == 'workflow_dispatch' && inputs.wsl2
+    needs: installed-wheel
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: tested-platform-candidate-linux
+          path: dist
+      # Minimal Ubuntu WSL images lack bzip2. Extract only the verified
+      # executable on the host, without modifying the user's Linux image.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Prepare the pinned Linux environment manager
+        shell: python
+        run: |
+          import hashlib, io, pathlib, tarfile, urllib.request
+          url = "https://conda.anaconda.org/conda-forge/linux-64/micromamba-2.10.0-0.tar.bz2"
+          data = urllib.request.urlopen(url, timeout=90).read()
+          if hashlib.sha256(data).hexdigest() != "9a97976244929bbae28fb1fae504e74a3e7e6d1932870e3a03321f01b7fbd07b":
+              raise RuntimeError("Unexpected micromamba archive")
+          with tarfile.open(fileobj=io.BytesIO(data), mode="r:bz2") as archive:
+              member = archive.getmember("bin/micromamba")
+              if not member.isfile():
+                  raise RuntimeError("Missing Linux executable")
+              pathlib.Path("dist/micromamba").write_bytes(archive.extractfile(member).read())
+      - name: Start an actual WSL2 kernel on the hosted machine
+        shell: pwsh
+        run: |
+          wsl.exe --version
+          wsl.exe --set-default-version 2
+          if ($LASTEXITCODE) { throw "WSL2 is unavailable" }
+          wsl.exe --install -d Ubuntu-24.04 --web-download --no-launch
+          if ($LASTEXITCODE) { throw "WSL installation failed or requires reboot" }
+          wsl.exe -d Ubuntu-24.04 -u root -- uname -r
+          if ($LASTEXITCODE) { throw "WSL2 kernel did not start" }
+      - name: Check the exact Linux wheel, solve and verify on two ranks
+        shell: pwsh
+        run: |
+          # Use an isolated clone on the Linux filesystem, with no Windows line endings.
+          git bundle create dist/source.bundle HEAD
+          if ($LASTEXITCODE) { throw "Could not capture checkout" }
+          $script = Get-Content -Raw tools/hosted_wsl2_smoke.sh
+          [IO.File]::WriteAllText("$PWD/dist/check.sh", $script.Replace("`r", ""))
+          wsl.exe -d Ubuntu-24.04 -u root -- bash dist/check.sh "${{ github.sha }}"
+          if ($LASTEXITCODE) { throw "WSL2 acceptance failed" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: platform-acceptance-wsl2
+          path: dist/*-acceptance.json
+          if-no-files-found: error
+
   evidence-audit:
     name: Aggregate hosted platform evidence
-    needs: installed-wheel
+    needs: [installed-wheel, wsl2]
     if: always()
     runs-on: ubuntu-latest
     env:

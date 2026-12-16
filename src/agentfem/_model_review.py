@@ -6,7 +6,7 @@ import numpy as np
 import ufl
 from mpi4py import MPI
 from ._model_support import domain, describe
-from ._mpi_collectives import _defer_automatic_gc
+from ._mpi_collectives import _defer_automatic_gc, coordinate_bounds
 
 
 def _review_communication_plan(model, mesh, target, step_options):
@@ -61,10 +61,7 @@ def _review_communication_plan(model, mesh, target, step_options):
 
 
 def _bounds(mesh, points):
-    lower = points.min(axis=0) if len(points) else np.full(mesh.geometry.dim, np.inf)
-    upper = points.max(axis=0) if len(points) else np.full(mesh.geometry.dim, -np.inf)
-    mesh.comm.Allreduce(MPI.IN_PLACE, lower, op=MPI.MIN)
-    mesh.comm.Allreduce(MPI.IN_PLACE, upper, op=MPI.MAX)
+    lower, upper = coordinate_bounds(mesh.comm, points)
     return [lower.tolist(), upper.tolist()] if np.isfinite(lower).all() else None
 
 
@@ -139,6 +136,25 @@ class _ReviewRegions:
             self.cache[key] = region_evidence(region, study=self.study)
         # Report entries remain detached even when they refer to one region.
         return deepcopy(self.cache[key])
+
+
+def _contact_stages(model):
+    """Resolve active declarations without solving, advancing or transferring fields."""
+    from .boundary_models import (
+        DeformableContactPair, RigidContactPair, RigidObstaclePenaltyContact, ShellProfileContact,
+    )
+
+    types = (ShellProfileContact, RigidContactPair, DeformableContactPair, RigidObstaclePenaltyContact)
+    rows = []
+    for stage in model.engineering_steps:
+        try:
+            active = stage.resolve_boundaries(model.boundary_models)
+        except ValueError as exc:
+            rows.append({"stage": stage.name, "status": "unresolved", "reason": str(exc)})
+            continue
+        rows.append({"stage": stage.name, "status": "declared",
+                     "contacts": [describe(b) for b in active if isinstance(b, types)]})
+    return rows
 
 
 def review_model(model, *, target=None, step_options=None, output_fields=(), output_frames=None, output_directory=None):
@@ -229,6 +245,7 @@ def review_model(model, *, target=None, step_options=None, output_fields=(), out
     return {
         'schema': 'agentfem.model-review.v1', 'agentfem_version': __version__,
         'model': model.summary(), 'physics': physics,
+        'contact_stages': _contact_stages(model),
         'discretization': grid, 'resource_budget': resources,
         'material_regions': [{'definition': describe(item),
             'region': ({'status': 'whole_domain'} if item.region is None else

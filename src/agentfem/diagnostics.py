@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from contextlib import contextmanager
 import os
@@ -34,10 +35,16 @@ def resource_budget(model, *, target=None, step_options=None, fields=(), frames=
 
 @dataclass
 class PerformanceLedger:
-    """Low-overhead, rank-local timing evidence for one solver lifecycle."""
+    """Low-overhead, rank-local execution evidence for one solver lifecycle.
+
+    Dispatch counts describe completed operations (including work on trials
+    later rolled back), not accepted increments, timings or configured options.
+    Only the owner thread records them, after any worker join.
+    """
 
     seconds: dict[str, float] = field(default_factory=dict)
     counts: dict[str, int] = field(default_factory=dict)
+    dispatch_counts: Counter[str] = field(default_factory=Counter, init=False)
 
     def add(self, name: str, elapsed: float) -> None:
         selected = str(name).strip()
@@ -52,6 +59,7 @@ class PerformanceLedger:
     def reset(self) -> None:
         self.seconds.clear()
         self.counts.clear()
+        self.dispatch_counts.clear()
 
     @contextmanager
     def measure(self, name: str):
@@ -88,6 +96,7 @@ class PerformanceLedger:
             "kind": "rank_local_solver_performance",
             "run_wall_seconds": wall,
             "stages": stages,
+            **({"dispatch_counts": dict(self.dispatch_counts)} if self.dispatch_counts else {}),
             "interpretation": "nested stages may overlap and must not be summed",
         }
 
@@ -800,9 +809,27 @@ def _coordinate(event) -> str:
 def kinetic_energy(mass_lumped: np.ndarray, velocity: fem.Function) -> float:
     """Global kinetic energy from a lumped mass vector and velocity field."""
 
+    return _kinetic_energies(velocity, mass_lumped)[0]
+
+
+def _kinetic_energies(velocity, *diagonals, _executor=None):
+    """Share the velocity square, retaining each original sum and MPI reduction."""
     velocity = field_api.unwrap(velocity)
-    local = 0.5 * float(np.sum(mass_lumped * dofs.owned_array(velocity) ** 2))
-    return velocity.function_space.mesh.comm.allreduce(local, op=MPI.SUM)
+    speed = dofs.owned_array(velocity)
+    comm = velocity.function_space.mesh.comm
+    batch = getattr(_executor, "_kinetic_products", None)
+    products = None
+    if (batch is not None and speed.size >= 8192 and len(diagonals) in (1, 2)
+            and np.geterr()["under"] == "ignore"
+            and all(type(a) is np.ndarray and a.dtype == np.float64 and a.shape == speed.shape
+                    and a.flags.c_contiguous and a.flags.aligned for a in (speed, *diagonals))):
+        buffers = batch(speed, *diagonals)
+        if buffers is not None:
+            products = (np.frombuffer(b, dtype=float) for b in buffers)
+    if products is None:
+        square = speed ** 2
+        products = (mass * square for mass in diagonals)
+    return tuple(comm.allreduce(0.5 * float(np.sum(item)), op=MPI.SUM) for item in products)
 
 
 @dataclass(frozen=True)

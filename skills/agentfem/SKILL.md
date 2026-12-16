@@ -17,9 +17,10 @@ project runs without AI. Choose the shortest path that satisfies the request.
   offer an optional example. Create or run one only when requested; an existing
   request to install and try a model is sufficient.
 - **Run or edit a project:** read its instructions, `case.py` and
-  `agentfem.toml`; use `check → run → inspect`. Model edits follow the workflow
-  reference below. `check` already includes migration findings.
-- **View results:** use `agentfem show latest --json` and the recorded artifacts.
+  `agentfem.toml`. Use `check` for review alone. `agentfem run --json` includes
+  preflight. Read status and `result_summary`; retain the run directory.
+- **View results:** use `agentfem show RUN --summary --json` (run directory or
+  `latest`). Omit `--summary` for details or earlier versions.
   For interactive viewing, read `references/viewer.md`. Do not run a new
   simulation just to answer a result question.
 - **Diagnose or upgrade:** inspect the specific failure or migration findings.
@@ -30,6 +31,7 @@ project runs without AI. Choose the shortest path that satisfies the request.
 Reuse context already checked within the task. Read one relevant capability
 topic before requesting the full inventory. The installed API/options are
 authoritative when online documentation describes a newer version.
+Find a starting point with `agentfem capabilities --task "support reaction"`.
 For an uncertain keyword, query `agentfem capabilities --api MODULE.CALLABLE --json`;
 for a concrete Step use `models.step_capability(...)`. Missing query
 support in an older install calls for its installed help, not an automatic upgrade.

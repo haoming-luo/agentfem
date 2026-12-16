@@ -41,6 +41,41 @@ thermal study → mesh/regions → temperature field → conductivity/capacity
               → temperature/flux histories → verification → optional stress handoff
 ```
 
+## Transient operator overrides
+
+For constant thermal properties, `model.step(target=T, dt=dt, steps=n)` builds
+the capacity `C` and conduction `K` from the registered material regions. You
+can override either matrix with a compatible operator on the temperature
+space. The same `C` acts on both the new and the last accepted temperature:
+
+\[
+(C/\Delta t + K) T_{n+1} = C T_n/\Delta t + Q.
+\]
+
+Use `Q=` for an explicit heat-source vector. The common `model.step` keyword
+`F=` is an alias for `Q=` here; supplying both is an error. Either replaces
+the source assembled from registered loads. Convection still contributes its
+own matrix and source. Without an explicit source, registered loads apply
+as usual. For the compatibility method `model.heat_transfer_step`, use `Q=`.
+
+For example, on an insulated domain with uniform initial temperature, a
+volumetric source of 8 and volumetric heat capacity of 4 give a uniform
+temperature rise of 1.5 over three increments of 0.25:
+
+```python
+from agentfem import operators
+
+step = model.step(
+    target=T, dt=0.25, steps=3,
+    C=operators.capacity_operator(T, 4.0),
+    Q=operators.heat_source_vector(8.0, T),
+)
+```
+
+When conductivity or specific heat depends on temperature, the enthalpy
+formulation below owns both terms. Capability inspection and Step construction
+reject `C=` and `K=` on that route.
+
 ## Temperature history handoff
 
 The transient step can retain the solved field as a physical-time object:
@@ -94,7 +129,9 @@ material = constitutive.temperature_dependent_thermoelastic(
     conductivity=45.0,
     specific_heat=500.0,
 )
-K = mechanical_model.stiffness(displacement, temperature=temperature)
+K = mechanical_model.stiffness(
+    displacement, material=material, temperature=temperature
+)
 ```
 
 The explicit `constant` extrapolation is required for a bounded UFL

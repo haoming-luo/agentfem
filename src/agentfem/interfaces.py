@@ -1880,12 +1880,14 @@ def _validate_tangential_mode(mode: str, stiffness, law) -> tuple[str, float]:
 
 
 def _point_interface_response(
-    *, state, law, jump_global, normals, tangential, tangential_stiffness, begin
+    *, state, law, jump_global, normals, tangential, tangential_stiffness, begin,
+    frames=None, residual_only=False,
 ):
     """Evaluate one shared vector kinematics contract for every assembler."""
 
     facets, points, dimension = jump_global.shape
-    frames = _interface_frames(normals)
+    if frames is None:
+        frames = _interface_frames(normals)
     local_jump = np.einsum("fdi,fqd->fqi", frames, jump_global)
     flat_local = local_jump.reshape((-1, dimension))
     if tangential == "mixed":
@@ -1946,6 +1948,12 @@ def _point_interface_response(
         denominator = np.maximum(local_jump[:, :, 0] ** 2 + shear_measure, np.finfo(float).tiny)
         mixity = shear_measure / denominator
     traction_global = np.einsum("fdi,fqi->fqd", frames, local_traction)
+    if residual_only:
+        # Force and work need no rotation of the algorithmic tangent or
+        # tangential diagnostics. The law still owns the full trial state.
+        return {"jump": jump_global, "traction_vector": traction_global,
+                "stored_energy": stored, "dissipated_energy": dissipated,
+                "damage": damage}
     tangent_global = np.einsum(
         "fdi,fqij,fej->fqde", frames, local_tangent, frames
     )

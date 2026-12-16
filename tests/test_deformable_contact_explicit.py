@@ -22,6 +22,22 @@ from test_nonmatching_global import _blocks
 from test_quadrilateral_global import _trace
 
 
+def test_disjoint_trace_force_scatter_is_exact_on_unsorted_maps():
+    from types import SimpleNamespace
+
+    rng = np.random.default_rng(42)
+    mapping = rng.permutation(503)
+    pair = SimpleNamespace(secondary_dofs=mapping[:111], primary_dofs=mapping[124:433])
+    response = SimpleNamespace(secondary_residual=rng.normal(size=(111, 3)),
+                               primary_residual=rng.normal(size=(309, 3)))
+    vector = SimpleNamespace(array=rng.normal(size=503*3))
+    expected = vector.array.reshape(-1, 3).copy()
+    expected[pair.secondary_dofs] += response.secondary_residual
+    expected[pair.primary_dofs] += response.primary_residual
+    DeformableQ1ContactResidual._add(pair, vector, response)
+    assert vector.array.tobytes() == expected.tobytes()
+
+
 def make_step(dt=1e-4, steps=20, *, closed=False, separated=False, exclude_first=False,
               execution=None):
     domain = _blocks(1, 2, cell_type="hexahedron")
@@ -287,6 +303,31 @@ def test_outside_to_outside_tunneling_is_rejected_before_material_update(reuse):
     np.testing.assert_array_equal(
         residual.base.internal.response.state.committed_state_vectors(), before_material
     )
+
+
+def test_contact_path_reuses_motion_only_within_one_evaluation(monkeypatch):
+    step = make_step(closed=True)
+    residual = step.residual
+    live = step.state.u.value.x.array.reshape(-1, 3)
+    live[residual.secondary_dofs, 2] = -0.1
+    residual.initialize_accepted_state()
+    original = residual._path_motion
+    motions = []
+
+    def measured(values):
+        motion = original(values)
+        motions.append(motion)
+        return motion
+
+    monkeypatch.setattr(residual, "_path_motion", measured)
+    values = residual._values()
+    assert not any(np.shares_memory(live, v) for v in values)
+    values[0][:, 2] += .01
+    assert residual._evaluate_contact(values).projection is None
+    values[0][:, 2] += .1
+    assert residual._evaluate_contact(values).potential_energy > 0
+    assert len(motions) == 2 and motions[0] is not motions[1]
+    assert residual.trial is None
 
 
 def test_proved_separation_skips_search_without_fabricating_projection(monkeypatch):

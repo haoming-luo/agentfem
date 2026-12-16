@@ -189,9 +189,10 @@ def execute_step(step, *, context, policy=None, metadata=None, observations=None
             if frames.stations[-1]["increment"] != step.completed_steps:
                 timed("terminal_fields", frames.write, step)
             artifacts.update({k: str(v) for k, v in timed("terminal_fields", frames.close, complete=complete).items()})
-            report["visualization"] = {"primary": str(frames.path),
-                "primary_artifact": "process_fields",
-                "kind": "accepted_time_series", "includes_endpoint": True}
+            series = {"primary_artifact": "process_fields", "kind": "accepted_time_series",
+                      "includes_endpoint": True, "frame_count": len(frames.stations),
+                      "storage": frames.storage}
+            report["visualization"] = {"primary": str(frames.path), **series}
         if export is not None and (complete or policy.export_partial):
             exported = dict(timed("terminal_export", export, step, output))
             if set(exported) & set(artifacts):
@@ -210,15 +211,17 @@ def execute_step(step, *, context, policy=None, metadata=None, observations=None
             if policy.completed_checkpoint_keep is not None:
                 planned = set(timed("terminal_checkpoint", completed_retention_paths,
                     step, output, checkpoint, policy.completed_checkpoint_keep))
-                # Publish only retained restart references, but keep every
-                # payload and the Step's records intact until publication succeeds.
-                result.checkpoints = {name: record for name, record in result.checkpoints.items()
-                    if Path(record.path).resolve() not in planned}
+                # add_checkpoint registers both a restart record and a sealed
+                # artifact. Exclude the same files from both before sealing;
+                # leave the Step and its files intact until publication succeeds.
+                if planned:
+                    result.checkpoints = {name: record for name, record in result.checkpoints.items()
+                        if Path(record.path).resolve() not in planned}
+                    result.artifacts = {name: path for name, path in result.artifacts.items()
+                        if Path(path).resolve() not in planned}
             if frames is not None:
-                result.metadata["visualization"] = {
-                    "primary_artifact": "process_fields", "kind": "accepted_time_series",
-                    "includes_endpoint": True,
-                }
+                frames._register_fields(result)
+                result.metadata["visualization"] = series
             for name, path in artifacts.items():
                 result.add_artifact(name, path)
             publication_options = (

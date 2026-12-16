@@ -102,13 +102,16 @@ class DeformableContactResponse:
                 or indices.shape != self.projection.signed_gaps.shape
                 or np.any(indices < 0)
                 or np.any(indices >= len(bound))
-                or len(np.unique(indices)) != len(indices)
                 or not np.isfinite(bound).all()
                 or np.any(bound[indices] > self.projection.signed_gaps)
             ):
                 raise ValueError("Contact separation lower bounds are inconsistent.")
             unprojected = np.ones(len(bound), dtype=bool)
             unprojected[indices] = False
+            # This mask already records the distinct destinations. Count them
+            # before marking zero-gap rows; no second index table or sort.
+            if len(bound) - np.count_nonzero(unprojected) != len(indices):
+                raise ValueError("Contact separation lower bounds are inconsistent.")
             if np.any(~unprojected[zero]):
                 raise ValueError("Zero-gap evidence must not invent a projection.")
             unprojected[zero] = False
@@ -143,6 +146,40 @@ class DeformableContactResponse:
             if self.projection is not None
             else self.separation_lower_bounds
         )
+
+
+def _distribute_forces(vertices, nodes, weights, forces):
+    """Scatter the opposite traction in query/corner order, including repeats."""
+    ids = nodes.ravel()
+    if (vertices.dtype == np.float64 and len(ids) >= max(1024, len(vertices))
+            and ids.min() >= 0 and ids.max() < len(vertices)):
+        # Only one scalar per contribution at a time. Avoid the indexed
+        # 3-vector update and a separate (n, 4, 3) temporary on dense surfaces.
+        result = np.empty_like(vertices)
+        for i in range(3):
+            values = weights * (-forces[:, i, None])
+            result[:, i] = np.bincount(ids, values.ravel(), minlength=len(vertices))
+    else:
+        result = np.zeros_like(vertices)
+        np.add.at(result, ids, (-weights[:, :, None] * forces[:, None, :]).reshape(-1, 3))
+    return result
+
+
+def _uncertain_queries(selected, query, vertices, hint, radius, pad):
+    """Skip only broad-phase exclusions proven impossible on the current mesh."""
+    limit = .5 * radius - max(pad, np.finfo(float).tiny)
+    if hint is None or not len(selected) or limit <= 0:
+        return selected
+    # Both index sets are sorted subsets of the same candidate list. Keep
+    # storage proportional to the projections, not the entire boundary.
+    previous, nodes, weights = hint
+    slots = np.minimum(np.searchsorted(previous, selected), len(previous) - 1)
+    # Even after rollback, the old parametric point on a *current* patch
+    # is a surface point. The half-radius cube lies inside the search ball.
+    with np.errstate(over="ignore", invalid="ignore"):
+        witness = np.einsum("ij,ijk->ik", weights[slots], vertices[nodes[slots]])
+        near = np.all(np.abs(query[selected] - witness) < limit, axis=1)
+    return selected[~near | (previous[slots] != selected)]
 
 
 class DeformableQ1Penalty:
@@ -186,6 +223,7 @@ class DeformableQ1Penalty:
             raise ValueError("Unknown deformable contact geometry policy.")
         self.geometry_policy = geometry_policy
         self.execution = execution
+        self._range_witness = None
         if geometry_policy == "reviewed_closed_solid":
             from ._closed_q1_surface import ClosedQ1Surface
 
@@ -250,7 +288,8 @@ class DeformableQ1Penalty:
                 )
             current.append(trace.vertices + raw)
         xs, xp = current
-        query = xs[self.nodes]
+        # flatnonzero of the full trace is already in vertex order.
+        query = xs if len(self.nodes) == len(xs) else xs[self.nodes]
         selected = np.arange(len(query))
         zero_indices = []
         zero_tolerance = 0.0
@@ -265,10 +304,7 @@ class DeformableQ1Penalty:
             # Outside the complete current solid box is provably outside the
             # solid. Far candidates remain in the domain, with a distance bound
             # rather than a fabricated closest point or a silently missing pair.
-            distance = np.linalg.norm(
-                np.maximum(np.maximum(search.lower - query, query - search.upper), 0),
-                axis=1,
-            )
+            from ._contact_path_guard import _norm3
             pad = (
                 256
                 * np.finfo(float).eps
@@ -276,14 +312,21 @@ class DeformableQ1Penalty:
                     float(np.max(np.abs(xp))), float(np.max(np.abs(query), initial=0))
                 )
             )
-            lower = np.maximum(0.0, distance - pad)
-            if path_lower_bounds is not None:
-                lower[certified] = np.maximum(lower[certified], bound[certified])
+            box = getattr(getattr(self.execution, "distance_bounds", None), "_outside_box", None)
+            lower = None if box is None else box(query, search.lower, search.upper, pad, path_lower_bounds)
+            if lower is None:
+                distance = _norm3(np.maximum(np.maximum(search.lower - query, query - search.upper), 0))
+                lower = np.maximum(0.0, distance - pad)
+                if path_lower_bounds is not None:
+                    lower[certified] = np.maximum(lower[certified], bound[certified])
             selected = np.flatnonzero((lower <= self.search_radius) & ~certified)
-            if len(selected):
-                geometric = search.search.distance_lower_bounds(query[selected])
+            uncertain = _uncertain_queries(
+                selected, query, xp, self._range_witness, self.search_radius, pad
+            )
+            if len(uncertain):
+                geometric = search.search.distance_lower_bounds(query[uncertain])
                 for local in np.flatnonzero(geometric > self.search_radius):
-                    index = selected[local]
+                    index = uncertain[local]
                     if not search._inside(query[index]):
                         lower[index] = geometric[local]
                 selected = np.flatnonzero((lower <= self.search_radius) & ~certified)
@@ -382,19 +425,26 @@ class DeformableQ1Penalty:
         )
         secondary_force = np.zeros_like(xs)
         secondary_force[self.nodes[selected]] = point_force
-        primary_force = np.zeros_like(xp)
         nodes = self.primary.quadrilaterals[found["facet_indices"]]
-        np.add.at(
-            primary_force,
-            nodes.ravel(),
-            (-found["weights"][:, :, None] * point_force[:, None, :]).reshape(-1, 3),
-        )
+        primary_force = _distribute_forces(xp, nodes, found["weights"], point_force)
         if lower is not None:
             lower[selected] = found["separation_lower_bounds"]
+            # Reconstruct bounded bilinear coordinates, never reuse an old gap.
+            w = found["weights"]
+            u = np.clip(w[:, 1] + w[:, 2], 0., 1.)
+            v = np.clip(w[:, 2] + w[:, 3], 0., 1.)
+            weights = np.column_stack(((1-u)*(1-v), u*(1-v), u*v, (1-u)*v))
+            self._range_witness = selected, nodes, weights
+            # Varying the number of certified exterior points must not change
+            # the reduction order for the same physical contact patch.
+            active = gaps < 0
+            energy = self.weights[selected[active]] @ response.potential_densities[active]
+        else:
+            energy = self.weights[selected] @ response.potential_densities
         return DeformableContactResponse(
             secondary_force,
             primary_force,
-            float(self.weights[selected] @ response.potential_densities),
+            float(energy),
             projection,
             nodes,
             found["weights"],

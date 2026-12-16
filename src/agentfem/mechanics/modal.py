@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from operator import index as integer_index
 from time import perf_counter
 
 from dolfinx import fem
@@ -16,19 +15,7 @@ import numpy as np
 
 from .._modal import cluster_summaries, selected_clusters_are_complete
 from ..backends._modal import ModalBackendResult, solve_modal_eigenproblem
-from ..dynamics import ModalSolveInfo
-
-
-def _positive_integer(value, *, name: str) -> int:
-    if isinstance(value, (bool, np.bool_)):
-        raise ValueError(f"{name} must be a positive integer.")
-    try:
-        selected = integer_index(value)
-    except TypeError as exc:
-        raise ValueError(f"{name} must be a positive integer.") from exc
-    if selected <= 0:
-        raise ValueError(f"{name} must be a positive integer.")
-    return int(selected)
+from ..dynamics import ModalSolveInfo, _positive_integer
 
 
 def _validated_modal_request(step) -> dict[str, object]:

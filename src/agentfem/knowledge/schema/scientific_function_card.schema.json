@@ -76,7 +76,16 @@
     },
     "usage": {
       "type": "object",
+      "required": ["minimal_example"],
       "properties": {
+        "minimal_example": {
+          "type": "string",
+          "minLength": 1
+        },
+        "minimal_example_language": {
+          "enum": ["python", "bash", "text"],
+          "default": "python"
+        },
         "tasks": {
           "type": "array",
           "items": {

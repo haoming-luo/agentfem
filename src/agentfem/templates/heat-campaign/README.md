@@ -1,11 +1,9 @@
 # Heat campaign
 
-Create and run with the installed software:
+Run from this project directory:
 
 ```sh
-agentfem check --runtime
 agentfem run --name baseline -- --samples 6
-agentfem show latest --files
 ```
 
 This runs six actual steady heat finite-element models and writes a dataset
@@ -15,7 +13,9 @@ boundaries are insulated. The output is a scalar dataset, not field training
 data or a trained surrogate. Its simple maximum-temperature check is not
 general physical validation.
 
-Repeat the same command to reuse completed cases from `campaign-data/`.
+The summary reports `sample_count`. To list the dataset and audit files,
+pass the reported run directory to `agentfem show PATH --files`.
+Repeat the same run command to reuse completed cases from `campaign-data/`.
 Each CLI run publishes a separate dataset snapshot under `outputs/`.
 Keep the ledger for resume; do not edit it to force incompatible reuse.
 For a different scientific experiment use a new project or deliberately

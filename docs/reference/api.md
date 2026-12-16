@@ -103,6 +103,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `nodal_selection(**kwargs)` | Select unique physical nodes by source labels or exact coordinates. |
 | function | `split_tetrahedral_seam(*args, **kwargs)` | Split a complete matching Tet4/Tet10 interface without a finite gap. |
 | function | `mapped_grid(*, axes, mapping = None, cell_type = 'hexahedron', geometry_degree = 1, comm = MPI.COMM_WORLD)` | Map a structured parameter grid into a 2D/3D physical domain. |
+| function | `rectangular_surface(lower, upper, cells, *, diagonal = '00-11', comm = MPI.COMM_WORLD)` | Triangulate an XY rectangle at constant Z, normal +Z. |
 | function | `triangle_grid_connectivity(shape, *, diagonal = '00-11')` | Connect a structured vertex array [i,j] in its NumPy (C) order. |
 | function | `reentrant_honeycomb(*, angle = -30.0, ligament = 1.0, vertical = 1.5, thickness = 0.12, repeats = (1, 1), mesh_size = 0.06, comm = MPI.COMM_WORLD, connected_specimen = False)` | Mesh a rectangular cut of a periodic rounded-joint honeycomb. |
 | class | `CellCompatibility` | One meshio-style source cell mapped to an AgentFEM solver topology. |
@@ -137,6 +138,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `ball(center, radius: float) -> Selector` | Select points inside a 3D ball. |
 | function | `box(lower, upper) -> Selector` | Select points inside an axis-aligned box. |
 | function | `disk(center, radius: float) -> Selector` | Select points inside a 2D disk. |
+| function | `everywhere() -> Selector` | Select all coordinates, including interior points. |
 | function | `layer(axis: str \| int, lower = None, upper = None) -> Selector` | Select points inside a coordinate interval along one axis. |
 | function | `plane(axis: str \| int, value: float, *, tolerance: float = 1e-12) -> Selector` | Select points near a coordinate plane such as ``x = 0``. |
 | function | `where(predicate, *, name: str \| None = None) -> Selector` | Create a selector from a vectorized coordinate predicate. |
@@ -187,6 +189,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `MaterialAssetError` | A project material asset could not be loaded unambiguously. |
 | function | `load(source: str \| Path, *, model: str \| None = None, symbol: str \| None = None, role: str = 'mechanical') -> MaterialDefinition` | Load a packaged card by name or an explicitly selected Python asset. |
 | function | `load_python(path: str \| Path, *, symbol: str \| None = None, role: str = 'mechanical') -> MaterialDefinition` | Load one trusted project-owned Python material with source provenance. |
+| function | `read_table(path: str \| Path, *columns: str) -> tuple[tuple[float, ...], ...]` | Read named numeric CSV columns in the requested order, without conversion. |
 | class | `MaterialBehavior` | One named behavior carried by a physical material definition. |
 | class | `MaterialCompatibility` | Pre-solve explanation of one material/Study pairing. |
 | class | `MaterialDefinition` | Physical material identity plus independently reusable behaviors. |
@@ -241,7 +244,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `NativeLibraryBundle` | Public AgentFEM object. |
 | function | `build_native_libraries(manifest, *, cache_directory, trusted = False, compiler = 'gfortran', timeout = 180)` | Build a reviewed GNU Fortran bundle on macOS/Linux/WSL2. |
 | class | `CompiledCorotationalIncrement(bundle, target)` | Bind an explicitly built polar_increment C ABI, keeping its library alive. |
-| class | `StrainHistoryRuntime(manifest, *, parameters, density, cache_directory, trusted = False, workers = 1, cell_workers = 1, compiler = 'gfortran', tile_size = None, fuse_viscosity = False)` | Experimental 3D strain-history source and optional fused Hex execution. |
+| class | `StrainHistoryRuntime(manifest, *, parameters, density, cache_directory, trusted = False, workers = 1, cell_workers = 1, compiler = 'gfortran', tile_size = None, fuse_viscosity = False, direct_stretch = False)` | Experimental 3D strain-history source and optional fused Hex execution. |
 | class | `ExplicitUserMaterial` | A named, restart-identifiable batch response without synthetic tangent. |
 | function | `explicit_user_material(*, state_schema, update, identity, name = 'user_explicit_material', increment_limit = None, increment_policy_identity = None, density = None)` | Public AgentFEM object. |
 | class | `ArrheniusPowerLawCreep` | Temperature-dependent Mises power-law creep. |
@@ -514,6 +517,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `gaussian_modulated_sine(amplitude: float, frequency: float, width: float, *, center: float \| None = None, phase: float = 0.0, name: str = 'gaussian_modulated_sine') -> Amplitude` | Create a Gaussian-windowed sinusoidal pulse. |
 | class | `AmplitudeBasis` | Named, serializable loading modes with a declared coefficient order. |
 | function | `basis(*components: Amplitude, name: str = 'amplitude_basis', coefficient_names: Sequence[str] \| None = None, coordinate_name: str = 'time', coordinate_unit: str \| None = 's', value_unit: str \| None = None) -> AmplitudeBasis` | Create a named basis for control, inverse, and transient studies. |
+| class | `UniformPath` | Positive travel measured from a stage origin, one path tick per increment. |
 
 ## `agentfem.loads`
 
@@ -572,11 +576,16 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `discover(start: str \| Path \| None = None) -> ProjectConfig` | Find the nearest ``agentfem.toml`` from ``start`` upward. |
 | class | `RunContext` | Filesystem and identity contract shared by scripts, CLIs, GUIs, and agents. |
 | function | `current_run(*, project_root: str \| Path \| None = None, project_name: str \| None = None) -> RunContext` | Return the CLI-provided context or create one for direct Python use. |
+| function | `station_run(entrypoint, *, unit, description = None, until_help = None, argv = None)` | Open a project and parse optional --until and --resume for a path case. |
 
 ## `agentfem.results`
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
+| function | `export_deformed_paths(displacement, path, *, paths, count, reference_axes, current_axes)` | Write ordered material paths to CSV, one block per polyline. |
+| function | `record_contact(result, step, names, *, work_unit, key = 'contact_resultants')` | Record accepted tool forces, moments about the origin and accumulated work. |
+| class | `AcceptedFields(write_fields, *, section_fields = None)` | Callback for providers implementing write_accepted_fields and accepted_time. |
+| function | `profile_orientation(points)` | Signed and unsigned line angles in degrees to horizontal, weighted by profile arc length. |
 | class | `AcceptedMaterialFields(*, time, coordinate, coordinates, weights, cell_keys, fields, metadata, comm)` | Owned integration-point snapshot; arrays cannot mutate the live Step. |
 | class | `GaugeMeasurement` | Two-point length strain and separately named axial projection. |
 | function | `gauge(displacement, *, start, end, padding = 1e-10)` | Measure two reference material points using FE displacement interpolation. |
@@ -1172,6 +1181,13 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `field_history(source, **kwargs) -> FieldHistory` | Create a generic field-history recorder. |
 | function | `temperature(source, *, name: str = 'temperature', unit: str = 'K', **kwargs) -> FieldHistory` | Create a physical-time temperature history. |
 
+## `agentfem.interactions`
+
+| Kind | Public object | Purpose |
+| --- | --- | --- |
+| class | `ContactProperty` | Share local laws across boundaries, never tool motion or contact history. |
+| class | `ShellContact` | Bind profiles in an ordered plane. Offset is measured from the midsurface. |
+
 ## `agentfem.interfaces`
 
 | Kind | Public object | Purpose |
@@ -1430,6 +1446,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `cyclic_fatigue() -> SolutionProcedure` | Quasi-static peak/valley equilibrium with independent cycle blocks. |
 | function | `for_step(*, analysis: str, method: str \| None = None, stateful: bool = False)` | Resolve a procedure without coupling ``Study`` to one solver route. |
 | function | `resolve(*, analysis: str, requested: SolutionProcedure \| str \| None = None, preferred: str \| None = None, stateful: bool = False) -> SolutionProcedure` | Resolve and validate the numerical procedure for one analysis request. |
+| class | `NonlinearStaticPlan` | Reuse a nonlinear static configuration across existing model stages. |
 
 ## `agentfem.responses`
 
@@ -1681,7 +1698,7 @@ and evidence remain in the linked guides and scientific function reference.
 | Kind | Public object | Purpose |
 | --- | --- | --- |
 | function | `resource_budget(model, *, target = None, step_options = None, fields = (), frames = None, output_directory = None)` | Inspect global DOFs, rank limits and declared output payload without solving. |
-| class | `PerformanceLedger` | Low-overhead, rank-local timing evidence for one solver lifecycle. |
+| class | `PerformanceLedger` | Low-overhead, rank-local execution evidence for one solver lifecycle. |
 | class | `DiscreteInfSupEvidence` | Basis-normalized singular evidence for one mixed discretization. |
 | class | `DiscreteInfSupSample` | One normalized mixed-stability measurement on a declared mesh. |
 | class | `DiscreteInfSupStudy` | Coarse-to-fine evidence for one family of mixed discretizations. |

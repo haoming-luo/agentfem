@@ -280,6 +280,19 @@ def _validate_card(
             f"{label}.usage.minimal_example",
             errors,
         )
+        language = usage.get("minimal_example_language", "python")
+        if language not in ("python", "bash", "text"):
+            errors.append(
+                f"{label}.usage.minimal_example_language must be python, bash or text"
+            )
+        elif language == "python" and isinstance(minimal_example, str):
+            try:
+                compile(minimal_example, label, "exec")
+            except SyntaxError as exc:
+                errors.append(
+                    f"{label}.usage.minimal_example: invalid Python on line "
+                    f"{exc.lineno}: {exc.msg}"
+                )
         if card["status"] != "deprecated" and isinstance(minimal_example, str):
             legacy = sorted(
                 name
@@ -599,6 +612,9 @@ def build_reference(
         "is simultaneously a human manual, a review surface, and the source for",
         "the compact machine-readable `agentfem/knowledge/catalog.json`.",
         "",
+        "Python examples may use objects already defined in a case. Replace",
+        "`...` with case-specific inputs before running a snippet.",
+        "",
         "## Function index",
         "",
     ]
@@ -702,7 +718,7 @@ def build_reference(
                 "",
                 "### Minimal example",
                 "",
-                "```python",
+                f"```{usage.get('minimal_example_language', 'python')}",
                 usage["minimal_example"].rstrip(),
                 "```",
                 "",

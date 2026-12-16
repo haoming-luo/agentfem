@@ -29,7 +29,23 @@ class BulkViscosityResponse:
     damping_row_majorant: np.ndarray | None = None
 
 
-def _cell_increment_work(force, cell_nodes, nodal_increment, *, chunk_size=4096):
+@dataclass(frozen=True)
+class _AssembledDamping:
+    """Solver-only: damping is in the cell force; work is still independent."""
+    artificial_power: np.ndarray
+    mass_scaled_damping_bound: np.ndarray
+    work: tuple[float, float]
+    internal_force = None
+
+
+def _finish_cell_work(signed, absolute):
+    result = fsum(signed), fsum(absolute)
+    if not np.isfinite(result).all():
+        raise ValueError("Cell increment work overflowed.")
+    return result
+
+
+def _cell_increment_work(force, cell_nodes, nodal_increment, *, chunk_size=4096, _executor=None):
     """Contract admitted cell forces with nodal motion using bounded scratch.
 
     Returns signed work and absolute-product sum for the caller's roundoff
@@ -56,11 +72,15 @@ def _cell_increment_work(force, cell_nodes, nodal_increment, *, chunk_size=4096)
     if (_native_cell_work is not None and force.dtype == np.dtype(float)
         and nodes.dtype in (np.dtype('int32'),np.dtype('int64'))
         and all(a.flags.c_contiguous and a.flags.aligned for a in (force,nodes,increment))):
-        signed, absolute = _native_cell_work(force,nodes,increment,min(chunk_size,1024))
-        result = (fsum(np.frombuffer(signed,dtype=float)),fsum(np.frombuffer(absolute,dtype=float)))
-        if not np.isfinite(result).all():
-            raise ValueError('Cell increment work overflowed.')
-        return result
+        contract = _native_cell_work
+        if _executor is not None:
+            # Only the core may compute the independent work check.
+            from .._body_pipeline import _NativePool
+            if type(_executor) is not _NativePool:
+                raise TypeError("Cell work requires the native body executor")
+            contract = _executor.cell_work
+        signed, absolute = contract(force,nodes,increment,min(chunk_size,1024))
+        return _finish_cell_work(np.frombuffer(signed, float), np.frombuffer(absolute, float))
     signed_parts, absolute_parts = [], []
     for start in range(0, len(nodes), chunk_size):
         selected = nodes[start:start + chunk_size]
@@ -73,10 +93,7 @@ def _cell_increment_work(force, cell_nodes, nodal_increment, *, chunk_size=4096)
         signed_parts.append(float(products.sum()))
         np.abs(products, out=products)
         absolute_parts.append(float(products.sum()))
-    work, absolute = fsum(signed_parts), fsum(absolute_parts)
-    if not np.isfinite([work, absolute]).all():
-        raise ValueError("Cell increment work overflowed.")
-    return work, absolute
+    return _finish_cell_work(signed_parts, absolute_parts)
 
 
 def bulk_viscosity_response(

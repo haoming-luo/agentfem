@@ -44,6 +44,26 @@ def test_fixed_eligibility_and_true_q1_weights():
     assert pair.fingerprint != different.fingerprint
 
 
+def test_force_only_trial_matches_full_response_and_keeps_tangent():
+    negative, positive = trace(2), trace(1)
+    pair = initial_nodal_q1_pairing(
+        negative, positive, eligible_nodes=np.ones(9, dtype=bool), tolerance=1e-10
+    )
+    assembler = FixedReferenceCohesiveAssembler(pair, ElasticCohesiveLaw(100, 100),
+                                                tangential="mixed")
+    rng = np.random.default_rng(29)
+    u, v = rng.normal(size=(9, 3)), rng.normal(size=(4, 3))
+    full = assembler._point_response(u, v, begin=False)
+    expected = assembler._response(full)
+    for actual in (assembler.evaluate(u, v), assembler.begin(u, v)):
+        for field in vars(expected):
+            np.testing.assert_array_equal(getattr(actual, field), getattr(expected, field))
+    assembler.rollback()
+    for actual, ref in zip(assembler.tangent_action(u, v, u, v),
+                           pair.tangent_action(full["tangent"][:, 0], u, v), strict=True):
+        np.testing.assert_array_equal(actual, ref)
+
+
 def test_bond_large_rotation_work_and_current_moment():
     negative, positive = trace(2), trace(1)
     pair = initial_nodal_q1_pairing(

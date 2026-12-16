@@ -18,7 +18,7 @@ from petsc4py import PETSc
 
 from . import fields as field_api
 from . import interfaces as interface_api
-from .cohesive_path import MonotonicCohesivePath
+from .cohesive_path import MonotonicCohesivePath, damage_lengths, damage_weighted_mode_ii
 from . import operators
 from .constitutive import hyperelasticity
 from .operators.core import OperatorForm
@@ -63,6 +63,11 @@ from .fracture_fem import (
     dolfinx_interaction_integral_report,
     dolfinx_interaction_integral_samples,
 )
+
+try:
+    from ._hex_native import _finite_difference
+except ImportError:
+    _finite_difference = None
 
 
 # The classes keep their historical ``agentfem.fracture`` public location
@@ -3386,8 +3391,11 @@ class DynamicEnergyLedger:
         acceleration_function = field_api.unwrap(acceleration)
         owned = self._owned_size(displacement)
         current = np.asarray(function.x.array[:owned], dtype=float).copy()
-        natural = self._assemble_owned(self.natural_force, displacement)
-        prescribed_force = np.zeros(owned, dtype=float)
+        # An absent endpoint force is exactly zero. Keep the distinction
+        # from an assembled force (even one whose current values are zero).
+        natural = (None if self.natural_force is None else
+                   self._assemble_owned(self.natural_force, displacement))
+        prescribed_force = None
         constrained = self._prescribed_dofs(displacement)
         # Residual assembly is collective even on ranks with no constrained
         # DOFs. A rank-local branch here can hang the initial/restart sample.
@@ -3421,11 +3429,12 @@ class DynamicEnergyLedger:
                 self.mass.mass if hasattr(self.mass, "mass") else self.mass,
                 dtype=float,
             )[:owned]
-            inertia = diagonal * np.asarray(
+            inertia = np.broadcast_to(diagonal, (owned,))[constrained] * np.asarray(
                 acceleration_function.x.array[:owned], dtype=float
-            )
+            )[constrained]
+            prescribed_force = np.zeros(owned, dtype=float)
             prescribed_force[constrained] = (
-                residual[constrained] + inertia[constrained]
+                residual[constrained] + inertia
             )
         return current, natural, prescribed_force
 
@@ -3434,10 +3443,16 @@ class DynamicEnergyLedger:
         return tuple(provider()) if callable(provider) else ()
 
     @staticmethod
-    def _global_dot(displacement, left, right) -> float:
+    def _endpoint_work(displacement, previous, current, increment, zero_work) -> float:
+        """Trapezoidal work; retain the nonzero end on load entry or exit."""
         function = field_api.unwrap(displacement)
-        local = float(np.dot(left, right))
-        return float(function.function_space.mesh.comm.allreduce(local, op=MPI.SUM))
+        if previous is None or current is None:
+            force = current if previous is None else previous
+        else:
+            force = previous + current
+        local = zero_work if force is None else float(np.dot(force, increment))
+        # Ranks without a local load must participate in the same reductions.
+        return 0.5 * float(function.function_space.mesh.comm.allreduce(local, op=MPI.SUM))
 
     @staticmethod
     def _accounted(values: dict[str, float]) -> float:
@@ -3528,16 +3543,25 @@ class DynamicEnergyLedger:
             residual_owned=residual_owned,
         )
         if self._previous_displacement is not None:
-            increment = current - self._previous_displacement
-            self._natural_work += 0.5 * self._global_dot(
-                displacement,
-                self._previous_natural_force + natural,
-                increment,
+            previous = self._previous_displacement
+            unloaded = (natural is None and prescribed_force is None
+                        and self._previous_natural_force is None
+                        and self._previous_prescribed_force is None)
+            # A genuinely absent force needs no local dot product. Do not
+            # skip either collective, or hide exceptional NumPy arithmetic.
+            if (unloaded and _finite_difference is not None and current.size >= 4096
+                    and previous.shape == current.shape and previous.dtype == np.float64
+                    and previous.flags.aligned and previous.flags.c_contiguous
+                    and _finite_difference(current, previous)):
+                increment, zero_work = None, 0.0
+            else:
+                increment = current - previous
+                zero_work = 0.0 if np.isfinite(increment).all() else np.nan
+            self._natural_work += self._endpoint_work(
+                displacement, self._previous_natural_force, natural, increment, zero_work,
             )
-            self._prescribed_work += 0.5 * self._global_dot(
-                displacement,
-                self._previous_prescribed_force + prescribed_force,
-                increment,
+            self._prescribed_work += self._endpoint_work(
+                displacement, self._previous_prescribed_force, prescribed_force, increment, zero_work,
             )
         self._previous_displacement = current
         self._previous_natural_force = natural
@@ -5378,6 +5402,8 @@ def minimum_cell_nodal_spacing(domain) -> float:
 
 __all__ = [
     "MonotonicCohesivePath",
+    "damage_lengths",
+    "damage_weighted_mode_ii",
     "CrackSegment2D",
     "CrackSet2D",
     "CrackTip2D",

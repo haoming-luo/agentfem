@@ -106,6 +106,7 @@
     ]
   },
   "usage": {
+    "minimal_example_language": "text",
     "minimal_example": "Create constitutive.chaboche(...). For a material test, pass a tensor-valued constitutive.material_strain_path(...) to material.history(path).solve_result(). For a global model, register it in studies.static_solid(dimension=3, nonlinear=True) or an axisymmetric nonlinear-static Study, declare a tabular cyclic amplitude, and call model.step(target=u, material=steel, amplitude=history).",
     "examples": [
       "examples/chaboche_cyclic_3d.py"

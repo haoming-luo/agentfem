@@ -62,6 +62,15 @@ def test_equivalent_shared_boundary_does_not_pay_for_exact_proof(monkeypatch):
     assert result['facet_indices'][0] == 0
 
 
+@pytest.mark.parametrize("exponent", [-1070, -800, 0, 700, 1010])
+def test_shared_edge_tie_and_strict_order_are_scale_independent(exponent):
+    # At either extreme a binary64 squared distance would underflow/overflow.
+    first, second = np.ldexp(patches(), exponent)
+    for y in (0., .25):
+        p = np.ldexp([4.25, y, 2.125], exponent)
+        assert witness_beats_boundary_minimum(first, p, [.25, y], second) == (y > 0)
+
+
 def test_other_patch_interior_minimum_is_not_an_edge_certificate():
     v = patches()
     assert not witness_beats_boundary_minimum(v[0], [4.25, -.2, 2.01], [.25, 0.], v[1])
@@ -73,6 +82,20 @@ def test_infeasible_witness_and_nonconvex_patch_rejected():
     folded = v[1].copy()
     folded[2] = folded[0]
     assert not witness_beats_boundary_minimum(v[0], [4.25, .2, 2.01], [.25, .2], folded)
+
+
+@pytest.mark.parametrize("x,y", [
+    (-.01, .3), (1.02, .7), (.23, -.01), (.8, 1.1),
+    (-.1, -.1), (-.1, 1.2), (1.1, -.2), (1.1, 1.2),
+])
+def test_exact_order_on_every_clamped_edge_and_corner(x, y):
+    other = patches()[0]
+    point = other[0] + [x, y, 0.]
+    witness = other + [x - .5, y - .5, 0.]
+    assert witness_beats_boundary_minimum(witness, point, [.5, .5], other)
+    assert not witness_beats_boundary_minimum(
+        witness + [0., 0., 3.], point, [.5, .5], other,
+    )
 
 
 def test_loose_witness_cannot_claim_closer_than_other_patch():

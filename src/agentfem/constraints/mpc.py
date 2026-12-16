@@ -267,21 +267,10 @@ def rectangular_periodic_mpc(
         raise ValueError(
             f"axes must select dimensions in [0, {dimension}); got {selected_axes!r}."
         )
-    coordinates = np.asarray(domain.geometry.x[:, :dimension], dtype=float)
-    lower = np.asarray(
-        [
-            domain.comm.allreduce(float(coordinates[:, axis].min()), op=MPI.MIN)
-            for axis in range(dimension)
-        ]
-    )
-    upper = np.asarray(
-        [
-            domain.comm.allreduce(float(coordinates[:, axis].max()), op=MPI.MAX)
-            for axis in range(dimension)
-        ]
-    )
+    from .._mpi_collectives import coordinate_bounds
+    lower, upper = coordinate_bounds(domain.comm, domain.geometry.x[:, :dimension])
     span = upper - lower
-    if np.any(span <= 0.0):
+    if not np.isfinite(span).all() or np.any(span <= 0.0):
         raise ValueError("Rectangular periodic bounds must have positive span.")
     selected_tolerance = (
         # Match dolfinx_mpc's default basis-value tolerance: higher-order

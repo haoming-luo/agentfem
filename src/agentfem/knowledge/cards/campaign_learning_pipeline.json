@@ -92,7 +92,7 @@
     ]
   },
   "usage": {
-    "minimal_example": "dataset = report.require_dataset(quality='engineering'); training = surrogates.train(dataset); guarded = training.guard(fallback=run_fem).",
+    "minimal_example": "dataset = report.require_dataset(quality='engineering', minimum_samples=3)\ntraining = surrogates.train(dataset)\nguarded = training.guard(fallback=run_fem)",
     "examples": [
       "examples/static_elasticity_surrogate_campaign.py",
       "examples/campaign_from_json.py"

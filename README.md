@@ -185,37 +185,44 @@ From a directory where you keep projects (on WSL,
 ```bash
 agentfem init beam --template static-solid
 cd beam
-agentfem check
 agentfem run --name baseline
-agentfem show latest
-agentfem verify
 ```
 
-Open the reported XDMF in ParaView to view the fields. `show` summarizes the
-result; `verify` checks its provenance. The generated `case.py` is ordinary,
-editable Python. The core modeling portion reads like an engineering analysis:
+The run prints key results and the file to open in ParaView. Look for
+`displacement_max_abs`: the largest absolute displacement component in
+metres, not a measurement at a particular point.
+
+The generated `case.py` models a 2D plane-strain cantilever with a fixed
+left edge and a downward traction of 1 MPa on the right. Here is the same
+model in compact form; the command above has already solved it.
 
 ```python
-study = studies.static_solid(dimension=2, assumption="plane_strain")
-model = models.create(study=study, mesh=domain, name="cantilever")
-u = model.field(fields.displacement(domain, degree=1))
+from agentfem import constitutive, fields, mesh, models, project, studies, units
 
-model.material(elasticity.isotropic_elastic(young=210e9, poisson=0.30))
+run = project.current_run()
+study = studies.static_solid(dimension=2, assumption="plane_strain")
+domain = mesh.rectangle((0.0, 0.0), (1.0, 0.2), (20, 4))
+model = models.create(study=study, mesh=domain, name="cantilever", units=units.si())
+u = model.field(fields.displacement(domain, degree=1))
+model.material(constitutive.isotropic_elastic(young=210e9, poisson=0.30, density=7800.0))
+
+left = mesh.face(domain, axis="x", value=0.0, name="left", tag=1)
+right = mesh.face(domain, axis="x", value=1.0, name="right", tag=2)
 model.clamp(u, on=left)
 model.traction((0.0, -1.0e6), on=right)
+model.check()
 
-result = model.step(target=u, name="static_load").solve_result()
-result.verify("engineering").require()
+step = model.step(target=u, name="static_load", output=run.artifact("fields.xdmf"))
+result = step.solve_result()
+result.add_dof_statistics(u, prefix="displacement", unit="m")
+run.publish(result, comm=domain.comm)
 ```
 
-The CLI gives the same model a readable run folder such as
-`outputs/001-baseline/`, an immutable evidence identity, a concise result
-summary, an MPI launch path, and a machine-readable interface. Use
-`agentfem runs` to find earlier runs and `--json` when an agent or GUI needs the
-complete record.
-You can also run `case.py` directly with Python. Once the environment works,
-daily use is **edit → check → run → view**. Run `doctor` after environment
-changes or to diagnose a runtime problem, not before every model edit.
+Edit `case.py` and run again for a new result folder. Use `agentfem check`
+to check edits without solving, `agentfem runs` to find earlier runs and
+`agentfem show latest` to reopen the latest summary. `agentfem verify` checks
+saved file integrity, not physical accuracy. See the [project guide](docs/getting_started.md)
+for MPI, machine-readable results and running `case.py` directly.
 
 ## What Works Today
 
@@ -329,8 +336,8 @@ Please cite the AgentFEM version used. GitHub's **Cite this repository** uses
   author  = {Luo, Haoming},
   title   = {AgentFEM},
   year    = {2026},
-  version = {0.5.3},
-  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.5.3}
+  version = {0.5.4},
+  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.5.4}
 }
 ```
 

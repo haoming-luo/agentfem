@@ -18,6 +18,11 @@ try:
 except ImportError:
     _native_all_finite = None
 
+try:
+    from .._hex_native import _frozen_finite
+except ImportError:
+    _frozen_finite = None
+
 from .._orientation import positive_finite_determinants
 
 from .user_material import (
@@ -30,6 +35,78 @@ from .user_material import (
     _symmetric_tensors,
     _real_material_scalar,
 )
+
+
+def _immutable_payload(value):
+    """Return the complete immutable binary64 owner, not a view or pointer."""
+    owner = value
+    while type(owner) is np.ndarray:
+        owner = owner.base
+    if (type(owner) is bytes and value.dtype == np.float64
+            and value.flags.c_contiguous and value.nbytes == len(owner)):
+        return owner
+    return None
+
+
+@dataclass(frozen=True, slots=True, eq=False, repr=False)
+class _AdmittedGradient:
+    """Proof of orientation for one whole immutable batch, not an ndarray view."""
+
+    payload: bytes | None
+
+    def __init__(self, value):
+        if not positive_finite_determinants(value).all():
+            raise ValueError("Mean deformation gradient must have positive determinant.")
+        object.__setattr__(self, "payload", _immutable_payload(value))
+
+    @classmethod
+    def _from_native_batch(cls, payload, screen):
+        """Paired immutable outputs of the trusted gradient dispatcher only."""
+        from .._orientation import _resolve_orientation
+        if type(payload) is not bytes or type(screen) is not bytes:
+            raise TypeError("Expected immutable gradient and orientation buffers.")
+        value = np.frombuffer(payload, dtype=float).reshape(-1, 3, 3)
+        if not _resolve_orientation(value, screen).all():
+            raise ValueError("Mean deformation gradient must have positive determinant.")
+        proof = object.__new__(cls)
+        object.__setattr__(proof, "payload", payload)
+        return proof
+
+    def matches(self, value):
+        return (self.payload is not None and type(value) is np.ndarray
+                and value.ndim == 3 and value.shape[1:] == (3, 3)
+                and _immutable_payload(value) is self.payload)
+
+    def view(self):
+        if self.payload is None:
+            raise ValueError("Cannot reuse gradient admission for partial or mutable storage.")
+        return np.frombuffer(self.payload, dtype=float).reshape(-1, 3, 3)
+
+
+@dataclass(frozen=True, slots=True, eq=False, repr=False)
+class _AdmittedHistory:
+    """Finiteness of one explicit output, never permission to commit it."""
+
+    payload: bytes | None
+    shape: tuple
+
+    def __init__(self, response):
+        from ._explicit_material import ExplicitMaterialBatchOutput, _owned_validated_response
+
+        if type(response) is not ExplicitMaterialBatchOutput:
+            raise TypeError("History admission requires a checked explicit response.")
+        state = _owned_validated_response(response).state_new
+        object.__setattr__(self, "payload", _immutable_payload(state))
+        object.__setattr__(self, "shape", state.shape)
+
+    def matches(self, value):
+        return (self.payload is not None and type(value) is np.ndarray
+                and value.shape == self.shape and _immutable_payload(value) is self.payload)
+
+    def view(self, shape):
+        if self.payload is None or self.shape != shape:
+            raise ValueError(f"state_old must have shape {shape} and complete immutable storage.")
+        return np.frombuffer(self.payload, dtype=float).reshape(shape)
 
 
 def _array(value, shape, label):
@@ -57,6 +134,13 @@ def _array(value, shape, label):
                   - np.frombuffer(owner, dtype=np.uint8).__array_interface__["data"][0])
         if offset < 0 or offset + selected.nbytes > len(owner):
             raise ValueError(f"{label} has invalid immutable storage bounds.")
+    elif _frozen_finite is not None and selected.flags.c_contiguous and selected.size >= 4096:
+        # One pass over a live value. Validate the bits copied, not a later
+        # read of the provider's potentially mutable array.
+        payload = _frozen_finite(selected)
+        if payload is None:
+            raise ValueError(f"{label} must be finite with shape {shape}.")
+        return np.frombuffer(payload, dtype=float).reshape(shape)
     else:
         owner = selected.tobytes(order="C")
     # Freeze mutable inputs before checking: validation describes the detached
@@ -68,6 +152,15 @@ def _array(value, shape, label):
         raise ValueError(f"{label} must be finite with shape {shape}.")
     # Fresh metadata prevents caller-side shape/dtype edits from propagating.
     return result
+
+
+def _constant_column(columns, name, scalar, count):
+    """One immutable payload per scalar on this kernel; never share array metadata."""
+    bits = np.float64(scalar).tobytes()
+    data = columns.get(name)
+    if type(data) is not bytes or len(data) != count * len(bits) or data[:len(bits)] != bits:
+        data = columns[name] = bits * count
+    return np.frombuffer(data, dtype=float)
 
 
 @dataclass(frozen=True)
@@ -87,22 +180,29 @@ class MaterialPointArrayBatchInput:
     def __post_init__(self):
         if not isinstance(self.state_schema, MaterialStateSchema):
             raise TypeError("state_schema must be a MaterialStateSchema.")
-        values = np.asarray(self.deformation_gradient_new)
+        current = self.deformation_gradient_new
+        values = current.view() if type(current) is _AdmittedGradient else np.asarray(current)
         if values.ndim != 3 or len(values) == 0:
             raise ValueError(
                 "An array batch requires at least one deformation gradient."
             )
         count = len(values)
         for name in ("deformation_gradient_old", "deformation_gradient_new"):
-            value = _array(getattr(self, name), (count, 3, 3), name)
-            if not positive_finite_determinants(value).all():
-                raise ValueError(f"{name} must have positive determinants.")
+            raw = getattr(self, name)
+            if type(raw) is _AdmittedGradient:
+                value = raw.view()
+                if len(value) != count:
+                    raise ValueError(f"{name} must have shape ({count}, 3, 3).")
+            else:
+                value = _array(raw, (count, 3, 3), name)
+                if not positive_finite_determinants(value).all():
+                    raise ValueError(f"{name} must have positive determinants.")
             object.__setattr__(self, name, value)
-        object.__setattr__(
-            self,
-            "state_old",
-            _array(self.state_old, (count, self.state_schema.size), "state_old"),
-        )
+        shape = (count, self.state_schema.size)
+        state = self.state_old
+        history = (state.view(shape) if type(state) is _AdmittedHistory
+                   else _array(state, shape, "state_old"))
+        object.__setattr__(self, "state_old", history)
         time = _real_material_scalar(self.time, label="time")
         increment = _real_material_scalar(self.time_increment, label="time_increment")
         if increment <= 0:

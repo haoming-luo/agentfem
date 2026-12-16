@@ -38,7 +38,7 @@ def _status_encoding(status):
     return catalog, np.repeat(run_codes, np.diff(np.r_[starts, len(status)]))
 
 
-def numeric_projection_state_snapshot(record):
+def numeric_projection_state_snapshot(record, *, _transaction=False):
     """Encode a fixed partition without millions of Python point dictionaries.
 
     Invalid geometry is zero-filled under an explicit validity mask; the shared
@@ -49,10 +49,15 @@ def numeric_projection_state_snapshot(record):
         raise TypeError("Projection checkpoint requires ContactProjectionRecord.")
     p = record.projection
     catalog, codes = _status_encoding(p.status_codes)
+    all_valid = _transaction and type(p) is SurfaceProjection and p.all_valid
 
     def masked(values):
         if values is None:
             return None
+        if all_valid:
+            # SurfaceProjection owns immutable bytes. Share only that
+            # payload, not the live array's shape/stride metadata.
+            return values.view()
         return np.where(p.valid if values.ndim == 1 else p.valid[:, None], values, 0.0)
 
     return {

@@ -7,6 +7,7 @@
  * the exact normal-cone residual / Hessian bound certifies their error. */
 #include <gmp.h>
 #include <math.h>
+#include <float.h>
 #ifndef Q1_EXACT_ITERATIONS
 #define Q1_EXACT_ITERATIONS 12
 #endif
@@ -163,8 +164,38 @@ int exact_convex_failure_reason(const double*x,const double*p,double*out){
 }
 
 extern int fast_convex_q1(const double*,const double*,double*);
+/* A negative Hessian determinant at even one corner rules out the
+ * positive global modulus required by the rational solver. Do not discard
+ * the candidate: hand it to the full stationary-point search instead.
+ *
+ * Scale all inputs to [-1,1]. In units of DBL_EPSILON the absolute errors
+ * in an edge, residual and mixed difference are bounded by 4, 4 and 12.
+ * The diagonal entries (magnitudes <= 12) then cost < 100 units each,
+ * the mixed entry (<= 36) < 512. The determinant costs < 2^16 units.
+ * Leave another factor of two; near-zero signs go through GMP as before. */
+static int indefinite_corner(const double *x,const double *p){
+ double scale=0.,v[4][3],q[3];
+ for(int i=0;i<12;i++)scale=fmax(scale,fabs(x[i]));
+ for(int i=0;i<3;i++)scale=fmax(scale,fabs(p[i]));
+ if(!(scale>=DBL_MIN) || !isfinite(scale))return 0;
+ for(int j=0;j<3;j++){
+  q[j]=p[j]/scale;
+  for(int i=0;i<4;i++)v[i][j]=x[3*i+j]/scale;
+ }
+ for(int i=0;i<4;i++){
+  double a=0.,b=0.,c=0.;
+  for(int j=0;j<3;j++){
+   double u=v[(i+1)%4][j]-v[i][j],w=v[(i+3)%4][j]-v[i][j];
+   double d=(v[(i+2)%4][j]-v[(i+3)%4][j])-u;
+   a+=u*u;b+=w*w;c+=u*w+(v[i][j]-q[j])*d;
+  }
+  if(a*b-c*c < -131072.*DBL_EPSILON)return 1;
+ }
+ return 0;
+}
 int convex_q1(const double*x,const double*p,double*out){
  if(fast_convex_q1(x,p,out))return 1;
+ if(indefinite_corner(x,p))return 0;
  if(!exact_convex_parameters(x,p,out))return 0;
  double u=out[0],v=out[1],a[3],b[3],d[3],du[3],dv[3];
  out[2]=(1-u)*(1-v);out[3]=u*(1-v);out[4]=u*v;out[5]=(1-u)*v;

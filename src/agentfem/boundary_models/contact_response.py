@@ -34,6 +34,15 @@ def _penalty_values(value, point_count: int) -> np.ndarray:
     return selected
 
 
+def _normal_traction(projection, pressures):
+    if projection.all_valid:
+        return pressures[:, None] * projection.normals
+    valid = projection.valid
+    result = np.zeros_like(projection.normals)
+    result[valid] = pressures[valid, None] * projection.normals[valid]
+    return result
+
+
 @dataclass(frozen=True, eq=False)
 class FrictionlessPenaltyContactResponse:
     """Immutable pointwise response to one reviewed surface projection.
@@ -131,11 +140,7 @@ class FrictionlessPenaltyContactResponse:
             atol=0.0,
         ):
             raise ValueError("Contact action and reaction tractions do not balance.")
-        expected_surface = np.zeros((count, dimension), dtype=float)
-        valid = self.projection.valid
-        expected_surface[valid] = (
-            self.pressures[valid, None] * self.projection.normals[valid]
-        )
+        expected_surface = _normal_traction(self.projection, self.pressures)
         if not np.allclose(
             self.surface_generalized_tractions,
             expected_surface,
@@ -233,16 +238,15 @@ class FrictionlessPenaltyContactLaw:
         penalties = _penalty_values(self.penalty, projection.point_count)
         valid = np.asarray(projection.valid, dtype=bool)
         gaps = np.asarray(projection.signed_gaps, dtype=float)
-        penetration = np.zeros(projection.point_count, dtype=float)
-        penetration[valid] = np.maximum(-gaps[valid], 0.0)
+        if projection.all_valid:
+            penetration = np.maximum(-gaps, 0.0)
+        else:
+            penetration = np.zeros(projection.point_count, dtype=float)
+            penetration[valid] = np.maximum(-gaps[valid], 0.0)
         active = valid & (penetration > 0.0)
         pressures = penalties * penetration
         potential_densities = 0.5 * penalties * penetration**2
-        surface_generalized = np.zeros(
-            (projection.point_count, projection.dimension),
-            dtype=float,
-        )
-        surface_generalized[valid] = pressures[valid, None] * projection.normals[valid]
+        surface_generalized = _normal_traction(projection, pressures)
         structural_residual = -surface_generalized
 
         return FrictionlessPenaltyContactResponse(

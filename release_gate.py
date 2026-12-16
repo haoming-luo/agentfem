@@ -290,6 +290,23 @@ def _archive_members(path: Path) -> set[str]:
         return members
 
 
+def _check_source_examples(members: set[str]) -> None:
+    """Check the archive even when every example exists in the checkout."""
+    contract = check_release_contract(source_root=ROOT)
+    required = {workflow["example"] for workflow in contract["workflows"]}
+    required.update(path for path, _ in SMOKE_COMMANDS)
+    required.add("examples/numisheet93_draw_bend/steel.csv")
+    # Use the same reviewed project set as tools/check_installed_projects.py.
+    inventory = "evidence/installed_projects/2026-12-11-macos.json"
+    required.add(inventory)
+    for record in json.loads((ROOT / inventory).read_text(encoding="utf-8"))["records"]:
+        project = Path("examples") / record["project"]
+        required.update((project / name).as_posix() for name in ("agentfem.toml", "case.py"))
+    missing = sorted(required - members)
+    if missing:
+        raise RuntimeError(f"Source distribution omits example inputs: {missing}.")
+
+
 def check_distributions(directory: Path) -> Path:
     wheels = sorted(directory.glob("agentfem-*.whl"))
     sdists = sorted(directory.glob("agentfem-*.tar.gz"))
@@ -312,6 +329,7 @@ def check_distributions(directory: Path) -> Path:
             f"{forbidden[:8]}."
         )
     sdist_members = _archive_members(sdists[0])
+    _check_source_examples(sdist_members)
     for required in (
         "README.md",
         "CHANGELOG.md",
@@ -337,6 +355,7 @@ def check_distributions(directory: Path) -> Path:
         "skills/agentfem/agents/openai.yaml",
         "skills/agentfem/references/workflow.md",
         "skills/agentfem/references/scientific_workflows.md",
+        "tools/check_installed_projects.py",
         "examples/extensions/reference_material/pyproject.toml",
         "examples/extensions/reference_material/project/agentfem.toml",
         "examples/extensions/reference_material/project/case.py",

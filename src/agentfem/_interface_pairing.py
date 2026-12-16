@@ -328,7 +328,7 @@ class FixedReferenceCohesiveAssembler:
     """
 
     def __init__(self, pairing, law, *, tangential="free", tangential_stiffness=None):
-        from .interfaces import _transaction_for_law, _validate_tangential_mode
+        from .interfaces import _interface_frames, _transaction_for_law, _validate_tangential_mode
 
         if not isinstance(pairing, FixedReferencePairing):
             raise TypeError("Assembler requires FixedReferencePairing.")
@@ -348,6 +348,10 @@ class FixedReferenceCohesiveAssembler:
                     "Original-node finite bond requires isotropic elastic stiffness."
                 )
         self.pairing = pairing
+        # These are reference frames, not evolving contact geometry. Reuse
+        # them only while the original normal components are unchanged.
+        self._frames = _interface_frames(pairing.normals)
+        self._frames.setflags(write=False)
         self.law = law
         self.tangential, self.tangential_stiffness = _validate_tangential_mode(
             tangential, tangential_stiffness, law
@@ -364,7 +368,7 @@ class FixedReferenceCohesiveAssembler:
         self._block_order = np.argsort(groups, kind="stable")
         self._block_offsets = np.concatenate(([0], np.cumsum(np.bincount(groups))))
 
-    def _point_response(self, negative, positive, *, begin):
+    def _point_response(self, negative, positive, *, begin, residual_only=False):
         from .interfaces import _point_interface_response
 
         return _point_interface_response(
@@ -372,6 +376,9 @@ class FixedReferenceCohesiveAssembler:
             law=self.law,
             jump_global=self.pairing.jump(negative, positive)[:, None, :],
             normals=self.pairing.normals,
+            frames=(self._frames if np.array_equal(self._frames[:, :, 0], self.pairing.normals)
+                    else None),
+            residual_only=residual_only,
             tangential=self.tangential,
             tangential_stiffness=self.tangential_stiffness,
             begin=begin,
@@ -379,7 +386,7 @@ class FixedReferenceCohesiveAssembler:
 
     def begin(self, negative, positive):
         try:
-            point = self._point_response(negative, positive, begin=True)
+            point = self._point_response(negative, positive, begin=True, residual_only=True)
             self._trial = self._response(point)
             return self._trial
         except BaseException:
@@ -388,7 +395,7 @@ class FixedReferenceCohesiveAssembler:
 
     def evaluate(self, negative, positive):
         """Read the current response at fixed committed history, without a trial."""
-        return self._response(self._point_response(negative, positive, begin=False))
+        return self._response(self._point_response(negative, positive, begin=False, residual_only=True))
 
     def _response(self, point):
         traction = point["traction_vector"][:, 0]

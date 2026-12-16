@@ -11,6 +11,69 @@ def field(values):
     return SimpleNamespace(x=SimpleNamespace(array=values))
 
 
+@pytest.mark.parametrize("indexed", [False, True])
+@pytest.mark.parametrize("native", [False, True])
+def test_trial_comparison_matches_numpy(monkeypatch, indexed, native):
+    from agentfem import _resident_field_records as records
+    if not native:
+        monkeypatch.setattr(records, "_trial_matches", None)
+    elif records._trial_matches is None:
+        pytest.skip("Native field comparison unavailable")
+    live = np.arange(10003 * 3, dtype=float).reshape(-1, 3)
+    ids = np.arange(0, len(live), 3, dtype=np.int64) if indexed else None
+    saved = live[ids].copy() if indexed else live.copy()
+    live[0, 0] = -0.
+    assert records._same_values(live, saved, ids)
+    if indexed:
+        live[1] *= 2  # outside the trace
+        assert records._same_values(live, saved, ids)
+    live[-1, -1] = np.nextafter(live[-1, -1], np.inf)
+    assert not records._same_values(live, saved, ids)
+    live[-1, -1] = saved[-1, -1] = np.nan
+    assert not records._same_values(live, saved, ids)
+    if native and indexed:
+        ids[-1] = len(live)
+        with pytest.raises(IndexError):
+            records._same_values(live, saved, ids)
+        with pytest.raises(ValueError):
+            records._trial_matches(live, saved, ids.astype(np.int32))
+    if not indexed:
+        assert not records._same_values(live, saved.ravel())
+
+
+def test_trace_snapshot_reuses_only_detached_bytes(monkeypatch):
+    from agentfem import _resident_field_records as records
+    from agentfem.mechanics._deformable_contact_explicit import DeformableQ1ContactResidual
+    if records._trace_snapshot is None:
+        pytest.skip("Native immutable trace gather unavailable")
+    live = np.arange(4096*3, dtype=float).reshape(-1, 3)
+    live[0, 0] = -0.
+    ids = np.arange(0, len(live), 2, dtype=np.int64)
+    original = live[ids]
+    values = records._trace_values(live, ids)
+    assert values.tobytes() == original.tobytes()
+    with pytest.raises(ValueError):
+        values.setflags(write=True)
+    base = SimpleNamespace(transaction_snapshot=dict, checkpoint_snapshot=dict, snapshot=dict)
+    state = SimpleNamespace(accepted=(values, values, None), trial=None, accepted_time=1.,
+                            identity="a", restart_identity="b", base=base)
+    saved = DeformableQ1ContactResidual._snapshot(state, "transaction_snapshot")["accepted"]
+    backup = DeformableQ1ContactResidual._snapshot(state, "checkpoint_snapshot")["accepted"]
+    assert np.shares_memory(saved[0], values) and saved[0] is not values
+    backup[0][:] = 3.
+    live[:] = 4.
+    values.shape = (-1,)
+    assert saved[0].shape == original.shape and saved[0].tobytes() == original.tobytes()
+    for invalid in (-1, len(live)):
+        ids[-1] = invalid
+        with pytest.raises(IndexError):
+            records._trace_values(live, ids)
+    with pytest.raises(ValueError):
+        records._trace_snapshot(live, ids.astype(np.int32))
+    monkeypatch.setattr(records, "_trace_snapshot", None)
+    np.testing.assert_array_equal(records._trace_values(live, ids[:-1]), live[ids[:-1]])
+
+
 def owner(value):
     while isinstance(value, np.ndarray):
         value = value.base

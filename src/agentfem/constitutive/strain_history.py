@@ -19,13 +19,13 @@ from ._explicit_material import (
     ExplicitMaterialIncrementLimit,
 )
 from .explicit_user_material import explicit_user_material
-from .material_array_batch import MaterialPointArrayBatchInput
+from .material_array_batch import MaterialPointArrayBatchInput, _constant_column
 from ._vumat_build import _WRAPPER, _check_signature
 from .compiled_corotational import CompiledCorotationalIncrement
 from .corotational import push_corotational_stress
 from .native_build import build_native_libraries
 from .user_material import MaterialStateSchema, MaterialStateVariable, inspect_abaqus_user_material
-from .vumat import VumatBatchInput, compile_vumat
+from .vumat import compile_vumat
 
 _UNUSED = frozenset({"coordinates", "characteristic_length", "relative_spin",
     "temperature", "stretch", "deformation_gradient", "fields", "absolute_time",
@@ -130,11 +130,27 @@ def _source_payload(source):
     return payload
 
 
-def _build(path, spec, cache, compiler):
+def _build(path, spec, cache, compiler, *, direct_stretch=False):
     source = path.parent / spec.get("accelerated_source", spec["source"])
     payload = {"law/" + k: v for k, v in _source_payload(source).items()}
     native = Path(__file__).parent / "native"
     template = (native / "strain_history.f90").read_text()
+    # The default expansion stays byte-for-byte compatible with existing
+    # compiled libraries and checkpoint identities. Only the kinematics vary.
+    substitutions = {
+        "@KERNEL_NAME@": "fused_stretch" if direct_stretch else "fused_material",
+        "@STRETCH_ARGS@": ",prior,saved" if direct_stretch else "",
+        "@STRETCH_USE@": " use direct_stretch\n" if direct_stretch else "",
+        "@STRETCH_DECL@": (" type(c_ptr),value :: prior\n real(c_double),intent(out) :: saved(6,n)\n"
+                           if direct_stretch else ""),
+        "@OLD_FRAME@": "" if direct_stretch else "r0(3,3,n),",
+        "@INCREMENT@": ("stretch_increment(n,old,new,strain,r1,status,prior,saved)"
+                        if direct_stretch else "polar_increment(n,old,new,strain,r0,r1,status)"),
+    }
+    for token, replacement in substitutions.items():
+        template = template.replace(token, replacement)
+    if direct_stretch:
+        template = (native / "direct_stretch.f90").read_text() + "\n" + template
     for token, value in {"@NS@": str(spec["state_count"]), "@NP@": str(len(spec["property_names"])),
                          "@LIMIT@": format(spec["maximum_stretch_increment"], ".17e").replace("e", "d")}.items():
         template = template.replace(token, value)
@@ -178,14 +194,18 @@ class StrainHistoryRuntime:
     The chosen polar path is not a claim of arbitrary VUMAT equivalence.
     fuse_viscosity is an opt-in core execution policy, not a material parameter;
     it retains separate damping evidence and the ordinary accepted-state owner.
+    direct_stretch evaluates the same path integral with a guarded matrix
+    logarithm and a derived stretch cache. It requires a new run identity.
     """
     def __init__(self, manifest, *, parameters, density, cache_directory,
                  trusted=False, workers=1, cell_workers=1, compiler="gfortran",
-                 tile_size=None, fuse_viscosity=False):
+                 tile_size=None, fuse_viscosity=False, direct_stretch=False):
         if trusted is not True:
             raise ValueError("AFM-HISTORY-TRUST: source and channel review required")
         if type(fuse_viscosity) is not bool:
             raise TypeError("AFM-HISTORY-EXECUTION: fuse_viscosity must be boolean")
+        if type(direct_stretch) is not bool:
+            raise TypeError("AFM-HISTORY-EXECUTION: direct_stretch must be boolean")
         path, spec = _read_spec(manifest)
         if type(workers) is not int or not 1 <= workers <= 16:
             raise ValueError("AFM-HISTORY-WORKERS: require integer in [1,16]")
@@ -204,6 +224,7 @@ class StrainHistoryRuntime:
                 raise ValueError(f"AFM-HISTORY-PARAMETERS: {bound['name']} outside declared domain")
         self._density = _real(density, "density", positive=True)
         self._spec = spec
+        self._screened_payload = None
         self._ns = spec["state_count"]
         source_schema = MaterialStateSchema("vumat_history", (
             (MaterialStateVariable("history", shape=(self._ns,)),) if self._ns else ()))
@@ -212,13 +233,16 @@ class StrainHistoryRuntime:
         self._reference = compile_vumat(path.parent / spec["source"], state_schema=source_schema,
             properties=self._properties, cache_directory=Path(cache_directory)/"reference",
             trusted=True, compiler=compiler)
-        self._bundle = _build(path, spec, Path(cache_directory)/"native", compiler)
-        self._kinematics = CompiledCorotationalIncrement(self._bundle, "kinematics")
+        self._bundle = _build(path, spec, Path(cache_directory)/"native", compiler,
+                              direct_stretch=direct_stretch)
+        self._kinematics = CompiledCorotationalIncrement._for_workers(self._bundle, "kinematics", workers)
         self._library = ctypes.CDLL(str(self._bundle.library("fused")))
         real = np.ctypeslib.ndpointer(dtype=np.float64, flags="C_CONTIGUOUS")
         integer = np.ctypeslib.ndpointer(dtype=np.int32, flags="C_CONTIGUOUS")
-        function = self._library.fused_material
+        function = self._library.fused_stretch if direct_stretch else self._library.fused_material
         function.argtypes = [ctypes.c_int] + [real]*4 + [ctypes.c_double]*2 + [real]*3 + [integer]
+        if direct_stretch:
+            function.argtypes = [*function.argtypes, ctypes.c_void_p, real]
         function.restype = None
         self._screen = self._library.history_increment_screen
         self._screen.argtypes = [ctypes.c_int, real, real, integer]
@@ -229,29 +253,82 @@ class StrainHistoryRuntime:
         self._identity = {"kind": "strain_history_runtime", "revision": 1, "spec": spec,
                           "reference": self._reference.summary(), "native": self._bundle.summary(),
                           "density": self._density}
+        if direct_stretch:
+            self._identity["stretch_integral"] = "direct_log_guarded.v1"
         self._policy_id = hashlib.sha256(json.dumps(self._identity, sort_keys=True).encode()).hexdigest()
         self.material = explicit_user_material(state_schema=self.state_schema, update=self.update,
             density=self._density, identity=self._identity, increment_limit=self.increment_limit,
             increment_policy_identity=self._policy_id)
-        from ..elements import native_explicit_hex_kernel
-        self.kernel = native_explicit_hex_kernel(self.material, function,
+        from ..elements.native_material_execution import _bind_native_hex
+        # Only this adapter owns both typed entry points. Arbitrary material
+        # providers and the alternative logarithm use their existing ABI.
+        paired = None if direct_stretch or tile_size is None else (
+            self._library.polar_increment, self._library.history_update)
+        self.kernel = _bind_native_hex(self.material, function, direct_stretch=direct_stretch,
+            history_functions=paired, history_bounds=self._tile_bounds,
             properties=self._properties, density=self._density, identity=self._identity,
-            fallback=self.update, validate=lambda response: self._check_state(response.state_new),
+            fallback=self.update, validate=self._validate_native_state,
+            close_repair=self._kinematics.close if workers > 1 else None,
             workers=workers, cell_workers=cell_workers, tile_size=tile_size,
             fuse_viscosity=fuse_viscosity)
 
     def summary(self):
         return json.loads(json.dumps(self._identity))
 
-    def _check_state(self, state):
+    def _tile_bounds(self):
+        if self._spec.get("state_bounds") and self._state_screen is self._library.history_state_screen:
+            return self._state_screen
+        return None
+
+    def _validate_native_state(self, response, *, screened=None):
+        # Reuse only the complete bytes checked by this material's own code.
+        # A replaced Python screen must still observe the assembled batch.
+        if screened is not None and self._tile_bounds() is not None:
+            from .material_array_batch import _immutable_payload
+            if _immutable_payload(response.state_new) is screened:
+                self._screened_payload = screened
+                return
+        self._check_state(response.state_new, remember=True)
+
+    def _screen_points(self, first, second=None):
+        """Run the declared checks, retaining indices even on partial batches."""
+        n = len(first)
+        function = self._state_screen if second is None else self._screen
+        if n >= 8192 and first.flags.aligned and (second is None or second.flags.aligned):
+            dispatch = getattr(self.kernel._work_executor, "_screen_history", None)
+            # The loaded library owns both entry points. Instrumented or
+            # replaced Python callables must use their regular calling path.
+            expected = (self._library.history_state_screen if second is None
+                        else self._library.history_increment_screen)
+            if dispatch is not None and function is expected:
+                raw = dispatch(ctypes.cast(function, ctypes.c_void_p).value,
+                               self._ns + 6 if second is None else 9, first, second)
+                if raw is not None:
+                    return np.frombuffer(raw, dtype=np.int32)
+        status = np.empty(n, dtype=np.int32)
+        if second is None:
+            function(n, first, status)
+        else:
+            function(n, first, second, status)
+        return status
+
+    def _check_state(self, state, *, remember=False):
         if not isinstance(state, np.ndarray) or state.dtype != np.float64 or np.ndim(state) != 2 or np.shape(state)[1:] != (self._ns + 6,) or len(state) > np.iinfo(np.int32).max:
             raise ValueError("AFM-HISTORY-STATE: invalid state width")
         if self._spec.get("state_bounds"):
-            status = np.empty(len(state), dtype=np.int32)
-            self._state_screen(len(state), np.ascontiguousarray(state, dtype=np.float64), status)
+            # The next request normally wraps the exact checked output in
+            # fresh NumPy metadata. Reuse only the same full immutable payload,
+            # never a pointer, writable backing store, subset or strided view.
+            from .material_array_batch import _immutable_payload
+            owner = _immutable_payload(state)
+            if owner is not None and owner is self._screened_payload:
+                return
+            status = self._screen_points(np.ascontiguousarray(state, dtype=np.float64))
             if np.any(status != 1):
                 point = int(np.flatnonzero(status != 1)[0])
                 raise ValueError(f"AFM-HISTORY-STATE: history outside declared domain at batch point {point}")
+            if remember:
+                self._screened_payload = owner
 
     def increment_limit(self, request):
         if not isinstance(request, MaterialPointArrayBatchInput) or request.state_schema != self.state_schema:
@@ -263,8 +340,7 @@ class StrainHistoryRuntime:
                     (request.deformation_gradient_old, request.deformation_gradient_new))
         if old.shape != (request.point_count, 3, 3) or new.shape != old.shape or request.point_count > np.iinfo(np.int32).max:
             raise ValueError("AFM-HISTORY-STATE: invalid native batch shape")
-        status = np.empty(request.point_count, dtype=np.int32)
-        self._screen(request.point_count, old, new, status)
+        status = self._screen_points(old, new)
         pending = np.flatnonzero(status != 1)
         if len(pending):
             relative = np.linalg.solve(old[pending].swapaxes(1, 2), new[pending].swapaxes(1, 2)).swapaxes(1, 2)
@@ -273,7 +349,9 @@ class StrainHistoryRuntime:
             if np.any(bad):
                 point = int(pending[np.flatnonzero(bad)[0]])
                 raise ExplicitMaterialCutbackRequest(f"AFM-HISTORY-INCREMENT: stretch limit exceeded at batch point {point}")
-        return ExplicitMaterialIncrementLimit(np.full(request.point_count, self._spec["increment_ceiling"]), self._policy_id)
+        limits = _constant_column(self.kernel._scalar_columns, "increment_ceiling",
+                                  self._spec["increment_ceiling"], request.point_count)
+        return ExplicitMaterialIncrementLimit(limits, self._policy_id)
 
     def update(self, request):
         if not isinstance(request, MaterialPointArrayBatchInput) or request.state_schema != self.state_schema:
@@ -285,18 +363,20 @@ class StrainHistoryRuntime:
         strain = np.stack([kin.strain_increment[:, i, j] for i, j in _COMPONENTS], axis=1)
         n = len(strain)
         jmid = (np.linalg.det(request.deformation_gradient_old) + np.linalg.det(request.deformation_gradient_new))/2
-        stretch = np.tile([1., 1., 1., 0., 0., 0.], (n, 1))
-        gradient = np.pad(stretch, ((0, 0), (0, 3)))
-        r = VumatBatchInput(step_time=request.time_increment, total_time=request.time_increment,
+        gradient = np.zeros((n, 9))
+        gradient[:, :3] = 1.
+        stretch = gradient[:, :6]
+        zero = np.zeros(n)
+        out = self._reference._update_columns(
+            step_time=request.time_increment, total_time=request.time_increment,
             time_increment=request.time_increment, density=self._density/jmid,
             coordinates=np.zeros((n, 3)), characteristic_length=np.ones(n),
             strain_increment=strain, relative_spin_increment=np.zeros((n, 3)),
-            temperature_old=np.zeros(n), temperature_new=np.zeros(n), stretch_old=stretch, stretch_new=stretch,
+            temperature_old=zero, temperature_new=zero, stretch_old=stretch, stretch_new=stretch,
             deformation_gradient_old=gradient, deformation_gradient_new=gradient,
             field_old=np.zeros((n, 1)), field_new=np.zeros((n, 1)),
             stress_old=request.state_old[:, self._ns:], state_old=request.state_old[:, :self._ns],
-            internal_energy_old=np.zeros(n), inelastic_energy_old=np.zeros(n))
-        out = self._reference.update(r)
+            internal_energy_old=zero, inelastic_energy_old=zero)
         if out.internal_energy_new is None:
             raise ValueError("AFM-HISTORY-ENERGY: source must supply incremental internal work")
         stress = np.zeros((n, 3, 3))
@@ -309,6 +389,7 @@ class StrainHistoryRuntime:
 
     def close(self):
         self.kernel.close()
+        self._screened_payload = None
 
     def __enter__(self):
         return self

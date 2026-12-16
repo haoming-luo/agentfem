@@ -28,24 +28,37 @@ include logo/AgentFEM_logo_transparent.png
 include logo/README.md
 recursive-include src/agentfem/materials/data *.json
 recursive-include docs *.md
+recursive-include docs/assets/images/release054 *.png
 recursive-include src/agentfem/release *.json
 recursive-include skills *.md *.yaml
 recursive-include src/agentfem/templates *.py *.toml *.md
 recursive-include examples *.py *.md *.json *.inp *.dat *.mpc
+include examples/*/agentfem.toml
+include examples/numisheet93_draw_bend/steel.csv
 recursive-include examples/extensions *.toml
+include evidence/installed_projects/2026-12-11-macos.json
 recursive-include src/agentfem/benchmarks *.py *.md
 recursive-include src/agentfem/knowledge *.json *.md *.csv
 recursive-include src/agentfem/elements *.md
 include src/agentfem/_hex_native.c
+include src/agentfem/_hill_surface.cpp
 include src/agentfem/_hex_body_native.h
+include src/agentfem/_hex_cell.h
+include src/agentfem/_hex_work.h
+include tools/check_hex_cell.cu
 include src/agentfem/_hex_auxiliary.h
 include src/agentfem/_hex_auxiliary_dispatch.h
 include src/agentfem/_hex_affine_native.h
 include src/agentfem/_native_worker_pool.h
+include src/agentfem/_central_fields.h
+include src/agentfem/_finite_snapshot.h
+include src/agentfem/_screened_jacobians.h
+include src/agentfem/_history_screen.h
 include src/agentfem/_body_pipeline.c
 recursive-include src/agentfem/native *.c
 recursive-include src/agentfem/operators *.md
 recursive-include tests *.py
+recursive-include tests/fixtures *.inp *.inc
 recursive-include tools *.py *.sh *.md Dockerfile
 recursive-include services *.js *.cjs *.mjs *.json *.jsonc *.sql *.md *.example
 prune site

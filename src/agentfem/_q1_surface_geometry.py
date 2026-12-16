@@ -13,6 +13,10 @@ from functools import lru_cache
 import basix
 import numpy as np
 
+# Match Polynomial.roots, including the companion orientation used in
+# NumPy through 2.2. Reversing it preserves exact roots but not rounding.
+_ROTATED_COMPANION = np.lib.NumpyVersion(np.__version__) < "2.3.0"
+
 
 def _projection_roots(equation):
     """Avoid cancellation of a tiny root beside a huge quadratic root.
@@ -20,8 +24,18 @@ def _projection_roots(equation):
     Nearly affine Q1 patches often reduce to this case. Obtain the smaller
     root from the root product rather than subtracting nearly equal numbers
     (Kahan's quadratic formula). Physical stationarity checks still follow.
-    Higher degrees retain the existing companion solver.
+    Higher degrees retain the existing companion solver. An array is a
+    batch of full-degree quintics with the leading terms already checked.
     """
+    if isinstance(equation, np.ndarray):
+        companion = np.zeros((len(equation), 5, 5))
+        companion[:, 1:, :4] = np.eye(4)
+        companion[:, :, -1] -= equation[:, :5] / equation[:, 5:]
+        if _ROTATED_COMPANION:
+            companion = companion[:, ::-1, ::-1]
+        roots = np.linalg.eigvals(companion)
+        roots.sort(axis=1)
+        return roots
     if equation.degree() != 2:
         return equation.roots()
     c, b, a = equation.coef / np.max(np.abs(equation.coef))
@@ -109,30 +123,159 @@ def _q1_closest_point_polynomial(vertices, point):
     Returns (uv, Q1 basis, position, normal, distance). Tied distinct positions
     are rejected; no arbitrary branch is used to define a contact normal.
     """
-    from numpy.polynomial import Polynomial as P
-
     physical = _real(vertices, (4, 3), "vertices")
     query = _real(point, (3,), "point")
     q1_surface_pull_back(physical[None], physical.mean(axis=0)[None])
     scale = np.linalg.norm(np.ptp(physical, axis=0))
     x = (physical - physical[0]) / scale
-    q = (query - physical[0]) / scale
+    return _project_warped(physical, query, scale, x)
+
+
+def _warped_recovery(vertices, points):
+    """Batch unambiguous warped patch minima; keep scalar ordering on ties."""
+    result = [None] * len(points)
+    try:
+        q1_surface_pull_back(vertices, vertices.mean(axis=1))
+        # Keep the scalar three-vector norm (same rounding as q1_closest_point).
+        scales = np.array([np.linalg.norm(v) for v in np.ptp(vertices, axis=1)])
+        x = (vertices - vertices[:, :1]) / scales[:, None, None]
+        q = (points - vertices[:, 0]) / scales[:, None]
+        normal = np.cross(x[:, 1], x[:, 3])
+        length = np.linalg.norm(normal, axis=1)
+        safe = length > 1e-12
+        normal[safe] /= length[safe, None]
+        safe &= np.linalg.norm(x[:, 2] - x[:, 1] - x[:, 3], axis=1) > 1e-12
+        safe &= np.abs(_row_dot(x[:, 2], normal)) > 1e-12
+        indices = np.flatnonzero(safe)
+        if len(indices):
+            _collect_warped(result, indices, vertices, points, scales, q[indices], x[indices])
+    except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+        pass  # Re-evaluate unresolved rows in the original scalar query order.
+    return result
+
+
+def _collect_warped(result, indices, vertices, points, scales, q, x):
+    roots = []
+    unresolved = set()
+    batched = _quintic_candidates(q, x) if len(indices) >= 8 else {}
+    for i in range(len(indices)):
+        try:
+            roots.append(batched[i] if i in batched else _interior_candidates(q[i], x[i]))
+        except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+            roots.append([])
+            unresolved.add(i)
+    uv, valid = _constrained_candidates(q, x, roots)
+    unique = valid.sum(axis=1) == 1
+    rows = np.flatnonzero(unique)
+    if len(rows):
+        best = uv[rows, valid[rows].argmax(axis=1)]
+        # Basix may switch BLAS kernels with the point count, changing even
+        # zero edge weights. Match the scalar single-candidate tabulation
+        # for each face, then batch the geometry operations as before.
+        basis = np.stack([_warped_basis(point[None])[:, 0] for point in best])
+        positions = (basis[:, :1] @ x[rows])[:, 0]
+        tangents = basis[:, 1:] @ x[rows]
+        normals = np.cross(tangents[:, 0], tangents[:, 1])
+        normals /= np.array([np.linalg.norm(n) for n in normals])[:, None]
+        distances = np.linalg.norm(positions - q[rows], axis=1)
+        for k, i in enumerate(rows):
+            if i not in unresolved:
+                j = indices[i]
+                result[j] = (best[k], basis[k, 0], vertices[j, 0] + scales[j] * positions[k],
+                             normals[k], float(scales[j] * distances[k]))
+    for i in np.flatnonzero(~unique):
+        if i not in unresolved:
+            j = indices[i]
+            try:
+                result[j] = _resolve_minimum(vertices[j], points[j], q[i], scales[j], x[i], uv[i, valid[i]])
+            except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+                pass
+
+
+def _row_dot(a, b):
+    """Match scalar vector @ vector rounding, including near patch boundaries."""
+    return (a[..., None, :] @ b[..., :, None])[..., 0, 0]
+
+
+def _constrained_candidates(q, x, interior):
+    """Check the same four edge minima and polished roots for each patch."""
+    count = max(map(len, interior))
+    uv = np.zeros((len(x), count + 4, 2))
+    valid = np.ones(uv.shape[:2], dtype=bool)
+    for i, roots in enumerate(interior):
+        if roots:
+            uv[i, :len(roots)] = roots
+        valid[i, len(roots):count] = False
+
+    edges = np.roll(x, -1, axis=1) - x
+    t = np.clip(_row_dot(q[:, None] - x, edges) / _row_dot(edges, edges), 0, 1)
+    # Cyclic edges (0,0) -> (1,0) -> (1,1) -> (0,1) -> (0,0).
+    uv[:, -4, 0] = t[:, 0]
+    uv[:, -3, 0], uv[:, -3, 1] = 1, t[:, 1]
+    uv[:, -2, 0], uv[:, -2, 1] = 1 - t[:, 2], 1
+    uv[:, -1, 1] = 1 - t[:, 3]
+
+    # Reject apparent ties beside a minimum that fail one-sided stationarity.
+    b, c = x[:, 1:2], x[:, 3:4]
+    d = x[:, 2:3] - b - c
+    u, v = uv[..., :1], uv[..., 1:]
+    residual = -q[:, None] + u * b + v * c + (u * v) * d
+    for coordinate, tangent in ((u, b + v * d), (v, c + u * d)):
+        s = coordinate[..., 0]
+        g = np.einsum("...i,...i->...", tangent, residual)
+        valid &= np.where(s == 0, g >= -1e-12, np.where(s == 1, g <= 1e-12, np.abs(g) <= 1e-9))
+    return uv, valid
+
+
+def _stationary_equation(q, x):
     a, b, c, d = -q, x[1], x[3], x[2] - x[1] - x[3]
     # x-query = (a+c*v) + (b+d*v)*u; optimal u=-A/B.
     ac, cc, ab, ad, bc, cd, bb, bd, dd = (
         a @ c, c @ c, a @ b, a @ d, b @ c, c @ d, b @ b, b @ d, d @ d
     )
-    A = P([ab, ad + bc, cd])
-    B = P([bb, 2*bd, dd])
+    A = [ab, ad + bc, cd]
+    B = [bb, 2*bd, dd]
     # Expand vector dot products before polynomial construction. The same
     # elimination equation is (e.c)B² - A(e.d+f.c)B + A²(f.d), e=a+cv,
     # f=b+dv. Fixed-size convolutions avoid thousands of temporary Polynomial
     # objects per contact query without changing the root/polishing policy.
-    equation = P(
-        np.convolve([ac, cc], np.convolve(B.coef, B.coef))
-        - np.convolve([ad + bc, 2*cd], np.convolve(A.coef, B.coef))
-        + np.convolve([bd, dd], np.convolve(A.coef, A.coef))
+    equation = (
+        np.convolve([ac, cc], np.convolve(B, B))
+        - np.convolve([ad + bc, 2*cd], np.convolve(A, B))
+        + np.convolve([bd, dd], np.convolve(A, A))
     )
+    return equation, A, B
+
+
+def _quintic_candidates(q, x):
+    """One companion solve over full-degree rows; keep scalar degree reduction."""
+    rows = [_stationary_equation(p, face) for p, face in zip(q, x, strict=True)]
+    coefficients = np.stack([row[0] for row in rows])
+    tol = 64 * np.finfo(float).eps * np.max(np.abs(coefficients), axis=1)
+    ids = np.flatnonzero(np.abs(coefficients[:, -1]) > tol)
+    if not len(ids):
+        return {}
+    try:
+        roots = _projection_roots(coefficients[ids])
+    except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+        return {}
+    if np.shape(roots) != (len(ids), 5):
+        return {}
+    output = {}
+    for i, values in zip(ids, roots, strict=True):
+        if not np.isfinite(values).all():
+            continue
+        try:
+            output[i] = _polished_candidates(q[i], x[i], *rows[i][1:], values)
+        except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+            continue  # let the scalar path report or recover that row
+    return output
+
+
+def _interior_candidates(q, x):
+    from numpy.polynomial import Polynomial as P
+    coefficients, A, B = _stationary_equation(q, x)
+    equation = P(coefficients)
     # Geometry can reduce this polynomial's degree (e.g. a planar trapezoid).
     # Roundoff-only leading coefficients produce enormous companion roots and
     # can erase a finite root. Trim only relative coefficient roundoff, then
@@ -140,12 +283,17 @@ def _q1_closest_point_polynomial(vertices, point):
     equation = equation.trim(
         tol=64 * np.finfo(float).eps * np.max(np.abs(equation.coef))
     )
+    return _polished_candidates(q, x, A, B, _projection_roots(equation))
+
+
+def _polished_candidates(q, x, A, B, roots):
+    a, b, c, d = -q, x[1], x[3], x[2] - x[1] - x[3]
     candidates = []
-    for root in _projection_roots(equation):
+    for root in roots:
         if abs(root.imag) > 1e-8 or not 0 < root.real < 1:
             continue
         v = float(root.real)
-        u = float(-A(v) / B(v))
+        u = float(-(A[0] + v*(A[1] + v*A[2])) / (B[0] + v*(B[1] + v*B[2])))
         if 0 < u < 1:
             # Near degree reduction, polynomial roots need polishing in the
             # original stationarity equations rather than the eliminated one.
@@ -168,29 +316,22 @@ def _q1_closest_point_polynomial(vertices, point):
                 raise ValueError("Unresolved Q1 stationary root.")
             if 0 < u < 1 and 0 < v < 1:
                 candidates.append([u, v])
-    corners = np.array([[0.0, 0], [1, 0], [1, 1], [0, 1]])
-    for i in range(4):
-        j = (i + 1) % 4
-        edge = x[j] - x[i]
-        t = np.clip((q - x[i]) @ edge / (edge @ edge), 0, 1)
-        candidates.append((1 - t) * corners[i] + t * corners[j])
-    uv = np.asarray(candidates)
-    # Boundary candidates must satisfy the one-sided minimum conditions.
-    # Otherwise an edge just beside an interior minimum can look numerically
-    # tied in distance while not being a constrained stationary point at all.
-    residual = a + uv[:, :1] * b + uv[:, 1:] * c + uv.prod(axis=1)[:, None] * d
-    gradient = np.column_stack(
-        (
-            np.einsum("ni,ni->n", b + uv[:, 1:] * d, residual),
-            np.einsum("ni,ni->n", c + uv[:, :1] * d, residual),
-        )
-    )
-    admissible = np.where(
-        uv == 0,
-        gradient >= -1e-12,
-        np.where(uv == 1, gradient <= 1e-12, np.abs(gradient) <= 1e-9),
-    )
-    uv = uv[np.all(admissible, axis=1)]
+    return candidates
+
+
+def _project_warped(physical, query, scale, x):
+    q = (query - physical[0]) / scale
+    roots = _interior_candidates(q, x)
+    uv, valid = _constrained_candidates(q[None], x[None], [roots])
+    return _resolve_minimum(physical, query, q, scale, x, uv[valid])
+
+
+def _warped_basis(uv):
+    """Values and first derivatives in cyclic vertex order for one face."""
+    return _element().tabulate(1, uv)[..., 0][:, :, [0, 1, 3, 2]]
+
+
+def _resolve_minimum(physical, query, q, scale, x, uv):
     if not len(uv):
         from ._q1_exact_order import convex_closest_parameters
 
@@ -198,7 +339,7 @@ def _q1_closest_point_polynomial(vertices, point):
         if recovered is None:
             raise ValueError("No resolved constrained Q1 minimum.")
         uv = np.asarray([recovered])
-    basis = _element().tabulate(1, uv)[..., 0][:, :, [0, 1, 3, 2]]
+    basis = _warped_basis(uv)
     positions = basis[0] @ x
     distances = np.linalg.norm(positions - q, axis=1)
     best = int(np.argmin(distances))
@@ -356,7 +497,8 @@ def q1_surface_pull_back(
     )
 
 
-def _pull_back(vertices, points, *, relative_tolerance, max_iterations, planar_only):
+def _pull_back(vertices, points, *, relative_tolerance, max_iterations, planar_only,
+               diameter=None):
     """Return local coordinates and cyclic Q1 weights for one query per facet.
 
     Input shapes are (queries, 4, 3) and (queries, 3). Tolerance is relative
@@ -382,7 +524,8 @@ def _pull_back(vertices, points, *, relative_tolerance, max_iterations, planar_o
         return np.empty((0, 2)), np.empty((0, 4))
     # Normalize to avoid units-dependent singularity thresholds and cancellation
     # in basis sums at large coordinate origins.
-    diameter = np.linalg.norm(np.ptp(x, axis=1), axis=1)
+    if diameter is None:
+        diameter = np.linalg.norm(np.ptp(x, axis=1), axis=1)
     if np.any(diameter <= 0):
         raise ValueError("Degenerate Q1 facet.")
     q = (query - x[:, 0]) / diameter[:, None]
@@ -472,16 +615,31 @@ def q1_triangulation_distance_bound(vertices):
     length units. This is a geometry-search diagnostic, not permission to use
     triangular interpolation for Q1 fields or a surface-coverage certificate.
     """
+    return _facet_enclosures(vertices)[0]
+
+
+def _corner_extrema(values):
+    """Reduce four corners without a separate NumPy reduction per facet."""
+    a, b, c, d = values.swapaxes(0, 1)
+    return (np.minimum(np.minimum(a, b), np.minimum(c, d)),
+            np.maximum(np.maximum(a, b), np.maximum(c, d)))
+
+
+def _facet_enclosures(vertices):
+    """Compute padding, length scale and search boxes from the same geometry."""
     raw = np.asarray(vertices)
     if raw.ndim != 3 or raw.shape[1:] != (4, 3):
         raise ValueError("vertices must have shape (facets, 4, 3).")
     x = _real(vertices, raw.shape, "vertices")
-    q1_surface_pull_back(x, x.mean(axis=1))
+    lower, upper = _corner_extrema(x)
+    scale = np.linalg.norm(upper - lower, axis=1)
+    _pull_back(x, x.mean(axis=1), relative_tolerance=1e-11,
+               max_iterations=30, planar_only=False, diameter=scale)
     shifted = x - x[:, :1]
     # Normalize first, as in the inverse map, to avoid unit-dependent products.
-    scale = np.linalg.norm(np.ptp(x, axis=1), axis=1)
     normalized = shifted / scale[:, None, None]
     normal = np.cross(normalized[:, 1], normalized[:, 3])
     normal /= np.linalg.norm(normal, axis=1)[:, None]
     heights = np.einsum("nki,ni->nk", normalized, normal)
-    return np.ptp(heights, axis=1) * scale
+    low, high = _corner_extrema(heights)
+    return (high - low) * scale, scale, lower, upper

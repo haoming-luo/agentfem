@@ -1,10 +1,54 @@
 # AgentFEM product roadmap
 
-Updated 2026-12-12. This page owns current priorities, not historical run logs.
+Updated 2026-12-16. This page owns current priorities, not historical run logs.
 
-## Ordered whole-repository program: 0.5.3, then an optional 0.5.4
 
-This is the active execution order. The M1–M5 evidence and earlier plans below
+## 0.5.4 case and API review
+
+This work follows the ordered program below. Keep release packaging and
+0.5.3 evidence separate. For new code use the
+[case review matrix](reference/benchmark_architecture.md#review-a-new-case-or-a-migration).
+
+| Track | First change | Next acceptance |
+| --- | --- | --- |
+| Modeling and numerical parity | NUMISHEET and end bending share mesh, selectors, shell kinematics and accepted output. [Full draw and release](reference/benchmark_architecture.md#full-draw-and-release-regression) matched at 70 checkpoints and 141 frames. The wheel reproduced all 71 peak and release frames. Two columns and two Norton projects reuse public field and mesh factories. | Further separate execution controls from editable physics. Retain the continuous comparison for release qualification. Check rejected increments and independent measurement. |
+| Interaction and solver configuration | Shared contact properties bind existing rigid pairs and shell tools. Stage reviews resolve declared contacts. NonlinearStaticPlan reuses model.step. See [migration checks](reference/benchmark_architecture.md#interaction-migration-against-579efb4b). | Apply the same review to a second staged benchmark. Keep general search and self-contact separate from this API change. |
+| API and benchmark review | Check all editable cases for direct backend imports. Retain independent formulations in their reference modules. | Review LE10, fracture, delamination, contact and thermal histories by owner. Inventory public names, duplicate implementations and temporary tools. Quote each caller, replacement, compatibility test and rollback before removal. |
+| Native workflow integration | [Combined wheel evidence](reference/core_audit_054.md#combined-workflow-and-native-build-2026-12-14) covers the full implicit draw, restart and J2 regression. | Verify native delivery on supported platforms and distinguish installed acceleration from fallback. |
+| Joint release review | Require a reviewer outside the implementing track. | Reconcile 0.5.3 final changes, run installed workflows, MPI and release checks, compare changed inputs and agree the supported surface before tagging. |
+
+Do not add a parallel stage framework. UniformPath addresses fixed travel
+only. Review any further generalization against at least one adaptive or
+history-dependent application with a different control variable.
+
+## 0.5.4: one modeling workflow, less work per answer
+
+[PR #212](https://github.com/haoming-luo/agentfem/pull/212) integrates both
+branches. The [combined RC](https://github.com/haoming-luo/agentfem/actions/runs/49728426323)
+passed seven templates and two-rank MPI on Linux, macOS and WSL2. See the
+[0.5.4 measurements](release_054.md) and [0.5.3 baseline](release_053.md).
+Recheck each distribution against its own version, commit and package hash.
+
+1. **Model once.** Keep the load path and measurements readable in the case.
+   Check that each physical option reaches the calculation or is rejected
+   before it starts. Verify both changed inputs and a failed trial.
+2. **Solve efficiently.** Compare the same material, controls, precision and
+   sampling. Distinguish installed accelerators from calls actually executed.
+   Check force, work, accepted state and restart, not just a kernel's time.
+3. **Read the right result.** Follow the run identity through summary,
+   verification and visualization. Move a project, interrupt a solve and
+   try again from a clean install. No source-code reading for a routine task.
+4. **Freeze once.** Compare the public surface and installed examples with
+   0.5.3. Repeat independent checks and affected MPI jobs on the combined
+   build. Record untested platforms separately. See the
+   [core audit](reference/core_audit_054.md) and [user path](workflow_usability.md).
+
+Keep four-node shells and explicit forming as separate validation projects;
+they do not follow from a faster implicit shell or an explicit solid run.
+
+## Ordered whole-repository program: starting at 0.5.3
+
+These are the original review gates. The M1–M5 evidence and earlier plans below
 remain valid historical records, not competing work queues. A time budget is
 not an acceptance criterion. Stop opening later architecture work if an earlier
 design gate fails; continue independent diagnostics, documentation and tests.
@@ -25,7 +69,7 @@ disposable treatment of historical results, or default full-plate reruns.
 The numerical kernel remains FEniCSx/DOLFINx/PETSc/MPI. Keep a single source
 of truth for what a person edits, what an agent inspects and what executes.
 
-Current implementation (not release authorization): the repository inventory
+At the 0.5.3 baseline, the repository inventory
 and branch delta are recorded. The draw-bend project now declares the model
 and its four phases directly; early installed restart, five shell layers and
 tool-work comparisons have passed. From the frozen 69.875 mm state the
@@ -42,17 +86,22 @@ The scope, wheel hash and per-project checks are in
 forming run; the deep forming/release comparison is separate. Independent
 first-use feedback and the latest remote platform checks are separate gates.
 
-Handoff check: copies of all 23 projects from both pointer formats were
+Historical 0.5.3 handoff check: copies of all 23 projects from both pointer formats were
 inspected and verified locally. Moving the run no longer redirects a reader
 to the original project. All 633 HDF5 arrays and reported quantities matched
 the baseline in the 23 installed runs. See the [handoff and restart
 record](reference/benchmark_architecture.md#project-handoff). These results
 do not substitute for a blind first-use trial or native WSL2 acceptance.
 
+The [0.5.4 development comparison](reference/core_audit_054.md#installed-cross-check-2026-12-16-performance-branch-before-integration)
+uses a different package pair. It retains six small forming-array differences
+and one work difference for review, rather than carrying forward an earlier
+exact match.
+
 **[0.5.2 is published](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.2):** contact trial recovery and fixed-plane solid
 J2 MPI (M1/M2), together with the installation guide and release checks.
 See the [fixed-plane workflow and reproducible check](guide/incremental_numerical_controls.md#fixed-plane-j2-contact-on-mpi).
-See [0.5.3](release_053.md) for the beam, shell and forming scope. Real Windows/WSL2 first-use acceptance remains a follow-up.
+See [0.5.3](release_053.md) for the beam, shell and forming scope. First use on an unmanaged Windows PC remains separate from hosted WSL2 checks.
 
 AgentFEM keeps one public workflow:
 

@@ -140,6 +140,24 @@ class PlasticShellAssembly:
         self.residual = stable(residual+extra)
         self.jacobian = stable(jacobian+ufl.derivative(extra, state, du))
 
+    @property
+    def displacement(self):
+        """Live translational field for constraints and sampling."""
+        return self.state.sub(0)
+
+    @property
+    def rotation(self):
+        """Live rotational field for constraints."""
+        return self.state.sub(1)
+
+    def guess_translation(self, *, component, value):
+        """Initialize one displacement component before the first accepted increment."""
+        if self.accepted_time != 0. or component not in ("x", "y", "z") or not np.isfinite(float(value)):
+            raise ValueError("Use a finite initial translation on x, y or z before loading.")
+        field = self.displacement.sub(("x", "y", "z").index(component))
+        field.interpolate(lambda x: np.full(x.shape[1], float(value)))
+        field.x.scatter_forward()
+
     def face_position(self, *, signed_offset):
         """Physical point on the same reference surface used for section integration."""
         return shell_face_position(self.state, self._reference_director, signed_offset=signed_offset,
@@ -395,6 +413,14 @@ class PlasticShellAssembly:
             raise ValueError("Shell load paths do not yet measure the inelastic increment limit.")
         start = self.accepted_time
         points = None if adaptive else iter(incrementation.load_factors)
+        # For an increment-indexed path, n * (i / n) can depend on where
+        # the run was split. Keep physical controls on the same exact ticks;
+        # never round a user-supplied nonuniform or adaptive schedule.
+        unit_ticks = (
+            not adaptive and duration == incrementation.increments
+            and all(f == i / incrementation.increments
+                    for i, f in enumerate(incrementation.load_factors, 1))
+        )
         size = incrementation.initial if adaptive else None
         fraction = 0.
         committed_count = cuts = 0
@@ -410,7 +436,7 @@ class PlasticShellAssembly:
                 raise ValueError("Shell load amplitude must be finite.")
             old_value = float(coefficient.value)
             old = self.state.x.array.copy() if adaptive else None
-            time = start+duration*end
+            time = start + (committed_count + 1 if unit_ticks else duration * end)
             controls = [(c,float(c.value),float(history(time))) for c,history in time_controls]
             if any(not np.isfinite(new) for _,_,new in controls):
                 raise ValueError("Prescribed shell tool motion must be finite.")

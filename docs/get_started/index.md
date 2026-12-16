@@ -5,8 +5,8 @@ description: "Set up an AgentFEM environment, create a first project and inspect
 
 # Getting started
 
-Install once, then **edit → check → run → view**. Start with a small working
-project; learn the underlying concepts as your model needs them.
+Start with a small 2D cantilever. If AgentFEM is already installed, go
+straight to [your first project](#first-project).
 
 ## Let your agent install it
 
@@ -33,22 +33,20 @@ When you want to try a small model, run these commands from your project directo
 ```bash
 agentfem init beam --template static-solid
 cd beam
-agentfem check
 agentfem run --name baseline
-agentfem show latest
-agentfem verify
 ```
 
-`check` checks project structure; `run` executes the model; `show` summarizes
-the latest result; `verify` checks the saved record's provenance.
-The generated `case.py` defines the physics, while `agentfem.toml` holds the
-project name, entrypoint and output location.
+The summary shows the result path and `displacement_max_abs` in metres.
+This is the largest absolute displacement component over all displacement
+degrees of freedom, not the displacement magnitude or a tip measurement.
+The generated `case.py` defines the physics. `agentfem.toml` holds the project
+name, entrypoint and output location.
 
 ## View and change the result
 
-Open the reported XDMF file in ParaView. For displacement/stress plots, apply
-Warp By Vector to the reference geometry and color by the stress field.
-Keep the companion HDF5 file next to the XDMF.
+Open the reported XDMF file in ParaView, keeping the HDF5 file next to it.
+Apply **Warp By Vector** once to the reference geometry using displacement.
+The left edge should stay fixed and the loaded right edge should move down.
 
 ```text
 outputs/001-baseline/
@@ -57,20 +55,23 @@ outputs/001-baseline/
 ├── summary.md           readable summary
 ├── fields.xdmf          ParaView entrypoint for this template
 ├── fields.h5            field arrays
-└── logs/                execution logs
+└── logs/                case logs when running with --json
 ```
 
-To change the load or material, edit `case.py` and repeat `check` and `run`.
-Each run gets its own folder. Use `agentfem runs` to browse earlier results,
-or `agentfem show latest --files` to list artifact paths.
-Other analyses may use different field filenames; follow the result record.
+Edit the load or material in `case.py` and run `agentfem run --name trial`
+for a separate result. To check edits without solving, use `agentfem check`.
+To revisit the baseline, use `agentfem show outputs/001-baseline`.
+Add `--files` to list the registered artifacts.
 
 ## Check what matters
 
-For the first beam, compare displacement and reaction with the expected
-physical behavior. For engineering conclusions, add the relevant reference
-comparison and mesh/time convergence checks. A provenance check confirms the
-saved record, not the physical accuracy of every model.
+For this linear model, halving the traction should halve
+`displacement_max_abs` if nothing else changes. For a tip probe and support
+reaction, the [3D static-results template](../workflow_usability.md#find-a-task-and-use-its-installed-project)
+records both. It is a different model from this 2D plane-strain example.
+
+`agentfem verify outputs/001-baseline` checks that the saved files are intact.
+Engineering conclusions need an appropriate reference and mesh convergence.
 
 A healthy installation does not need to be checked or rebuilt for each edit.
 Use `doctor` after environment changes or a runtime failure; use the

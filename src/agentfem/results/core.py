@@ -721,6 +721,9 @@ class SimulationResult:
                 name: _portable_artifact_path(path, base)
                 for name, path in self.artifacts.items()
             }
+            for item in record["field_records"]:
+                if item.get("artifact") and Path(item["artifact"]).is_absolute():
+                    item["artifact"] = _portable_artifact_path(item["artifact"], base)
         return record
 
     def collective_manifest(

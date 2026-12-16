@@ -850,26 +850,14 @@ def enf_cohesive_propagation_curve(
     initial_failed_length = represented_crack
 
     def observe_damage(response):
-        damage_at_points = np.asarray(response.damage, dtype=float)
-        damage = np.max(damage_at_points, axis=1)
-        damaged_mask = damage > 1.0e-10
-        failed_mask = damage >= 1.0 - 1.0e-8
-        process_mask = damaged_mask & ~failed_mask
-        active_points = np.broadcast_to((~initial_mask)[:, None], damage_at_points.shape)
-        weights = np.where(active_points, damage_at_points, 0.0)
-        weight_sum = float(np.sum(weights))
-        mode_ii_fraction = (
-            float(np.sum(weights * np.asarray(response.mode_mixity)) / weight_sum)
-            if weight_sum > np.finfo(float).eps
-            else 0.0
+        observed = fracture.damage_lengths(
+            response.damage, facet_length=dx, onset=1.e-10, failure=1.-1.e-8,
         )
-        return {
-            "damage": damage,
-            "damaged_length": float(np.count_nonzero(damaged_mask) * dx),
-            "failed_length": float(np.count_nonzero(failed_mask) * dx),
-            "process_length": float(np.count_nonzero(process_mask) * dx),
-            "mode_ii_fraction": mode_ii_fraction,
-        }
+        mode_ii = fracture.damage_weighted_mode_ii(
+            response.damage, response.mode_mixity, precrack=initial_mask,
+        )
+        observed["mode_ii_fraction"] = mode_ii
+        return observed
 
     path = fracture.MonotonicCohesivePath(
         equilibrium, residual, cohesive, observe=observe_damage,

@@ -22,6 +22,16 @@ from . import fields, spaces, time
 from .kernel import dofs
 from ._field_rollback_scope import _borrowed_field_snapshot, _reject_field_scope
 
+try:
+    from ._hex_native import finite_snapshot as _native_snapshot
+except ImportError:
+    _native_snapshot = None
+
+try:
+    from ._hex_native import _frozen_finite
+except ImportError:
+    _frozen_finite = None
+
 
 @contextmanager
 def field_transaction(**named_fields):
@@ -32,8 +42,19 @@ def field_transaction(**named_fields):
     inside an unfinished backend collective still require backend handling.
     """
 
-    if not named_fields:
+    with _field_savepoints(named_fields):
         yield
+
+
+@contextmanager
+def _field_savepoints(named_fields):
+    """Lend only this transaction's own entry values to internal assembly.
+
+    A borrowed rollback buffer can predate this trial. It stays private to
+    rollback; never use it as the current configuration of a child operation.
+    """
+    if not named_fields:
+        yield {}
         return
     functions = {name: fields.unwrap(value) for name, value in named_fields.items()}
     first = next(iter(functions.values()))
@@ -44,14 +65,19 @@ def field_transaction(**named_fields):
         raise ValueError("AFM-TRANSFER-001: field transaction names differ across ranks.")
     failure = None
     snapshots = {}
+    local = {}
     try:
         for name in names:
             function = functions[name]
             if function.function_space.mesh is not domain:
                 raise ValueError("Field transactions require one shared mesh.")
             borrowed = _borrowed_field_snapshot(function)
-            current = _array(function)
-            snapshots[name] = current.copy() if borrowed is None else borrowed
+            if borrowed is None:
+                # Internal savepoints can also feed read-only assembly.
+                local[name] = snapshots[name] = _array(function, copy=True, frozen=True)
+            else:
+                _array(function)
+                snapshots[name] = borrowed
     except Exception as exc:
         failure = exc
     errors = comm.allgather(None if failure is None else str(failure))
@@ -60,7 +86,7 @@ def field_transaction(**named_fields):
         raise ValueError(f"AFM-TRANSFER-001: invalid transaction fields: {errors}") from failure
     failure = None
     try:
-        yield
+        yield local
         for name in names:
             _array(functions[name])
     except BaseException as exc:
@@ -174,9 +200,18 @@ def require_replaceable(value: object, *, name: str = "state") -> ReplaceableSta
     return value  # type: ignore[return-value]
 
 
-def _array(value) -> np.ndarray:
+def _array(value, *, copy=False, frozen=False) -> np.ndarray:
     selected = fields.unwrap(value)
     array = np.asarray(selected.x.array)
+    if (copy and _native_snapshot is not None and array.dtype == np.float64
+            and array.flags.c_contiguous and array.size >= 4096):
+        capture = _frozen_finite if frozen and _frozen_finite is not None else _native_snapshot
+        data = capture(array)
+        if data is None:
+            raise ValueError("State fields must remain finite before snapshot.")
+        return np.frombuffer(data, dtype=array.dtype).reshape(array.shape)
+    if copy:
+        array = array.copy()
     if not np.all(np.isfinite(array)):
         raise ValueError("State fields must remain finite before snapshot.")
     return array
@@ -231,8 +266,8 @@ class TransientState:
     def snapshot(self) -> dict[str, object]:
         return {
             "schema": "agentfem.transient-state.v1",
-            "current": _array(self.current).copy(),
-            "next": _array(self.next).copy(),
+            "current": _array(self.current, copy=True),
+            "next": _array(self.next, copy=True),
         }
 
     def restore(self, snapshot: object) -> None:
@@ -326,10 +361,24 @@ class SecondOrderDynamicsState:
         dofs.copy_function(self.v_mid, self.v)
 
     def snapshot(self) -> dict[str, object]:
+        return self._snapshot_with(None)
+
+    def _snapshot_with(self, executor) -> dict[str, object]:
         names = ("u", "v", "a", "v_mid", "u_next", "v_next", "a_next")
+        batch = getattr(executor, "_snapshot_fields", None)
+        if batch is not None:
+            values = tuple(np.asarray(fields.unwrap(getattr(self, k)).x.array) for k in names)
+            if all(v.dtype == np.float64 and v.flags.c_contiguous and v.size >= 4096
+                   for v in values):
+                buffers = batch(values)
+                if buffers is None:
+                    raise ValueError("State fields must remain finite before snapshot.")
+                copies = {k: np.frombuffer(b, dtype=v.dtype).reshape(v.shape)
+                          for k, v, b in zip(names, values, buffers, strict=True)}
+                return {"schema": "agentfem.second-order-dynamics-state.v1", "fields": copies}
         return {
             "schema": "agentfem.second-order-dynamics-state.v1",
-            "fields": {name: _array(getattr(self, name)).copy() for name in names},
+            "fields": {name: _array(getattr(self, name), copy=True) for name in names},
         }
 
     def restore(self, snapshot: object) -> None:

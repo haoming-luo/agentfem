@@ -7,6 +7,52 @@ from agentfem.constitutive import (
 )
 
 
+@pytest.mark.parametrize("rule", ["midpoint", "exact"])
+def test_implicit_axes_match_identity_for_stationary_and_moving_points(rule):
+    axes = np.broadcast_to(np.eye(3), (5, 3, 3))
+    old = axes.copy()
+    old[0] = rotation(.7)
+    new = old.copy()
+    new[2, 0, 1] += .07
+    new[3] = rotation(-.4)
+    expected = polar_strain_increment(old, new, reference_frame=axes, integration_rule=rule)
+    result = polar_strain_increment(old, new, integration_rule=rule)
+    for key in ("frame_old", "frame_new", "strain_increment"):
+        np.testing.assert_array_equal(getattr(result, key), getattr(expected, key))
+
+
+def test_paired_polar_batch_keeps_distinct_endpoints_and_rejects_bad_orientation():
+    from agentfem.constitutive._corotational import _polar_path
+
+    rng = np.random.default_rng(2301)
+    old = np.eye(3) + rng.normal(scale=.03, size=(521, 3, 3))
+    new = old + rng.normal(scale=.015, size=old.shape)
+    calls = []
+
+    def dispatch(fn, rows):
+        calls.append((fn, len(rows)))
+        return fn(rows)
+
+    expected = polar_strain_increment(old, new)
+    got = _polar_path(old, new, split=dispatch)
+    assert calls == [(np.linalg.svd, 2*len(old)), (np.linalg.eigh, len(old))]
+    for name in ("frame_old", "frame_new", "strain_increment"):
+        assert getattr(got, name).tobytes() == getattr(expected, name).tobytes()
+    new[-1, 0, :] *= -1
+    with pytest.raises(ValueError, match="orientation"):
+        _polar_path(old, new, split=dispatch)
+
+
+def test_reflected_axes_are_rejected_even_when_orthonormal():
+    identity = np.broadcast_to(np.eye(3), (19, 3, 3))
+    axes = identity.copy()
+    axes[-1, [0, 1]] = axes[-1, [1, 0]]
+    with pytest.raises(ValueError, match="proper orthonormal"):
+        polar_strain_increment(identity, identity, reference_frame=axes)
+    with pytest.raises(ValueError, match="proper orthonormal"):
+        push_corotational_stress(identity, axes)
+
+
 def test_public_and_legacy_routes_share_arithmetic():
     from agentfem import constitutive
     from agentfem.constitutive import _corotational, corotational

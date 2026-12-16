@@ -155,7 +155,7 @@
     ]
   },
   "usage": {
-    "minimal_example": "modal = model.step(target=u, modes=6).solve_result(); harmonic = model.step(target=u, K=K, M=M, C=C, K_loss=K_loss, F=F, frequencies=(...)).solve_result()",
+    "minimal_example": "# modal_model uses studies.modal_solid(dimension=3), with density and supports.\nmodal = modal_model.step(target=u_modal, modes=6).solve_result()\n\n# harmonic_model uses studies.harmonic_solid(dimension=3).\n# Build K, M, C, K_loss and F on its supported displacement field u_harmonic.\nharmonic = harmonic_model.step(\n    target=u_harmonic, K=K, M=M, C=C, K_loss=K_loss, F=F,\n    frequencies=(40.0, 45.0),  # Hz\n).solve_result()",
     "examples": [
       "examples/modal_cantilever_2d.py",
       "examples/wave_packet_plate_2d.py",

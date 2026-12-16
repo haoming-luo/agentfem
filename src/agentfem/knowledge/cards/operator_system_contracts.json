@@ -92,6 +92,7 @@
     ]
   },
   "usage": {
+    "minimal_example_language": "text",
     "minimal_example": "Create C = operators.capacity_operator(T, rho_c), K = operators.conduction_operator(T, k), then system = operators.first_order_system(C, K, Q) and call system.check().",
     "examples": [
       "examples/static_elasticity_2d.py",

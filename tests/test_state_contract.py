@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 from dolfinx import fem, mesh
 from mpi4py import MPI
 
@@ -10,6 +11,102 @@ from agentfem import state
 def _space():
     domain = mesh.create_unit_interval(MPI.COMM_SELF, 2)
     return fem.functionspace(domain, ("Lagrange", 1))
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_large_second_order_snapshot_is_detached_and_restores_all_fields(monkeypatch, fallback):
+    from types import SimpleNamespace
+
+    if fallback:
+        monkeypatch.setattr(state, "_native_snapshot", None)
+    fields = [SimpleNamespace(x=SimpleNamespace(array=np.arange(4099.) + j))
+              for j in range(7)]
+    obj = state.SecondOrderDynamicsState(*fields)
+    record = obj.snapshot()
+    for j, field in enumerate(fields):
+        field.x.array.fill(-1.)
+        assert list(record["fields"].values())[j][-1] == 4098. + j
+    obj.restore(record)
+    for j, field in enumerate(fields):
+        np.testing.assert_array_equal(field.x.array, np.arange(4099.) + j)
+    obj.a_next.x.array[-1] = np.nan
+    with pytest.raises(ValueError, match="finite"):
+        obj.snapshot()
+
+
+def test_private_immutable_savepoint_can_restore_after_field_failure():
+    pytest.importorskip("agentfem._hex_native")
+    from agentfem._resident_field_records import _freeze
+
+    domain = mesh.create_unit_interval(MPI.COMM_SELF, 4099)
+    u = fem.Function(fem.functionspace(domain, ("Lagrange", 1)))
+    source = np.arange(u.x.array.size, dtype=float)
+    u.x.array[:] = source
+    with pytest.raises(RuntimeError, match="reject"):
+        with state._field_savepoints({"u": u}) as snapshots:
+            saved = snapshots["u"]
+            if u.x.array.dtype == np.float64:
+                assert not saved.flags.writeable
+                assert np.shares_memory(_freeze(saved), saved)
+            u.x.array[:] = -1.
+            np.testing.assert_array_equal(saved, source)
+            raise RuntimeError("reject")
+    np.testing.assert_array_equal(u.x.array, source)
+    assert state._array(u, copy=True).flags.writeable
+
+
+def test_snapshot_workers_reject_entire_batch_then_recover():
+    from types import SimpleNamespace
+
+    pool = pytest.importorskip("agentfem._body_pipeline").create_pool(3)
+    arrays = [np.full(4099, float(i)) for i in range(7)]
+    obj = state.SecondOrderDynamicsState(*(SimpleNamespace(x=SimpleNamespace(array=a))
+                                          for a in arrays))
+    try:
+        arrays[-1][-1] = np.inf
+        with pytest.raises(ValueError, match="finite"):
+            obj._snapshot_with(pool)
+        with pytest.raises(ValueError, match="float64"):
+            pool._snapshot_fields((arrays[0], np.zeros(10, dtype=np.int64)))
+        arrays[-1][-1] = 6.
+        saved = obj._snapshot_with(pool)
+        for array in arrays:
+            array.fill(-1.)
+        obj.restore(saved)
+        for i, a in enumerate(arrays):
+            np.testing.assert_array_equal(a, float(i))
+    finally:
+        pool.close()
+    # A normal snapshot never requires a live material executor.
+    assert obj.snapshot()["fields"]["a_next"][-1] == 6.
+
+
+def test_native_dynamic_snapshot_shares_only_bitwise_identical_immutable_fields():
+    from types import SimpleNamespace
+
+    pool = pytest.importorskip("agentfem._body_pipeline").create_pool(3)
+    arrays = [np.arange(4101, dtype=float) for _ in range(7)]
+    obj = state.SecondOrderDynamicsState(*(SimpleNamespace(x=SimpleNamespace(array=a))
+                                          for a in arrays))
+    try:
+        arrays[5][0] = -0.
+        arrays[6][-1] = 13.
+        record = obj._snapshot_with(pool)
+        saved = record["fields"]
+        assert np.shares_memory(saved["u"], saved["u_next"])
+        assert not np.shares_memory(saved["v"], saved["v_next"])
+        assert not np.shares_memory(saved["a"], saved["a_next"])
+        with pytest.raises(ValueError):
+            saved["u_next"].flags.writeable = True
+        arrays[0][0] = arrays[4][0] = np.nan
+        with pytest.raises(ValueError, match="finite"):
+            obj._snapshot_with(pool)
+        obj.restore(record)
+        assert arrays[0][0] == arrays[4][0] == 0.
+        assert np.signbit(arrays[5][0]) and not np.signbit(arrays[1][0])
+        assert arrays[2][-1] == 4100. and arrays[6][-1] == 13.
+    finally:
+        pool.close()
 
 
 def test_first_order_state_has_atomic_accept_reject_and_restart():

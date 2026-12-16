@@ -135,14 +135,14 @@ class SurfaceProjection:
             raise ValueError("Invalid surface projections require a failure code.")
         if not np.all(np.isfinite(query)):
             raise ValueError("Surface query points must be finite.")
-        if np.any(valid) and not (
-            np.all(np.isfinite(closest[valid]))
-            and np.all(np.isfinite(normals[valid]))
-            and np.all(np.isfinite(gaps[valid]))
-        ):
-            raise ValueError("Valid surface projection values must be finite.")
+        # Boolean indexing copies even when every query succeeded.
+        rows = slice(None) if valid.all() else valid
         if np.any(valid):
-            normal_norms = np.linalg.norm(normals[valid], axis=1)
+            directions = normals[rows]
+            if not (np.isfinite(closest[rows]).all() and np.isfinite(directions).all()
+                    and np.isfinite(gaps[rows]).all()):
+                raise ValueError("Valid surface projection values must be finite.")
+            normal_norms = np.linalg.norm(directions, axis=1)
             if not np.allclose(normal_norms, 1.0, rtol=0.0, atol=1.0e-12):
                 raise ValueError("Surface projection normals must be unit vectors.")
 
@@ -153,7 +153,7 @@ class SurfaceProjection:
                 raise ValueError(
                     "Surface entity identifiers must contain one value per point."
                 )
-            if np.any(entity_ids[valid] < 0):
+            if np.any(entity_ids[rows] < 0):
                 raise ValueError(
                     "Valid discrete projections require non-negative entity IDs."
                 )
@@ -1074,13 +1074,14 @@ class RigidCylinderSurface(SmoothRigidSurface):
         scale = max(self.radius, 1.0)
         singular = radial_distances <= np.finfo(float).eps * scale * 64.0
         valid = ~singular
-        unit_radial = np.full_like(query, np.nan)
-        unit_radial[valid] = radial[valid] / radial_distances[valid, None]
+        unit_radial = np.divide(radial, radial_distances[:, None],
+                                out=np.full_like(query, np.nan), where=valid[:, None])
         closest = axis_closest + self.radius * unit_radial
         side_direction = 1.0 if self.admissible_side == "exterior" else -1.0
         normals = side_direction * unit_radial
         gaps = side_direction * (radial_distances - self.radius)
-        statuses = np.where(valid, "ok", "singular_projection").astype("<U20")
+        statuses = np.full(len(valid), "ok", dtype="<U20")
+        statuses[singular] = "singular_projection"
 
         if self.axial_interval is not None:
             low, high = self.axial_interval
@@ -1313,9 +1314,9 @@ class TriangulatedRigidSurface(RigidSurface):
             raise ValueError("Surface vertices must have shape (count >= 3, 3).")
         if not np.all(np.isfinite(vertices)):
             raise ValueError("Surface vertices must be finite.")
-        from .._coordinate_identity import has_duplicate_coordinates
+        from .._coordinate_identity import DuplicateCoordinates, has_duplicate_coordinates
         if has_duplicate_coordinates(vertices):
-            raise ValueError(
+            raise DuplicateCoordinates(
                 "Surface contains duplicate vertices; weld the reviewed "
                 "triangle topology before creating a rigid surface."
             )
@@ -1331,7 +1332,7 @@ class TriangulatedRigidSurface(RigidSurface):
             if not np.array_equal(triangles_raw, triangles):
                 raise ValueError("Surface triangle indices must be integers.")
         else:
-            triangles = triangles_raw.astype(np.int64, copy=True)
+            triangles = _readonly_array(triangles_raw, dtype=np.int64)
         from ._triangle_topology import reviewed_triangle_topology, reviewed_edge_neighbors
 
         edge_count, boundary_edge_count = reviewed_triangle_topology(

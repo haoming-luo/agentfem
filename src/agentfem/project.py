@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import tomllib
 from typing import Mapping
+from ._project_checkpoints import StationCheckpoints
 from ._project_execution import RunPolicy, execute_step
 
 
@@ -816,7 +817,13 @@ class RunContext:
         def prepare():
             if not callable(getattr(result, "write_manifest", None)):
                 raise TypeError("RunContext.publish requires a SimulationResult-like object.")
-            result.metadata.setdefault("run", self.summary())
+            from ._project_records import check_run
+            identity = self.summary()
+            check_run(identity, {"metadata": result.metadata})
+            previous = result.metadata.get("run", {})
+            if not isinstance(previous, Mapping):
+                raise ValueError("AFM-RECORD-IDENTITY: run metadata must be a mapping.")
+            result.metadata["run"] = {**previous, **identity}
 
         if comm is None:
             prepare()
@@ -835,8 +842,7 @@ class RunContext:
             if comm is not None and comm.rank != 0:
                 return
             record = json.loads(path.read_text(encoding="utf-8"))
-            atomic_write_text(self.artifact("summary.md"),
-                              result_summary_markdown(record, Path("result.json")))
+            atomic_write_text(self.artifact("summary.md"), result_summary_markdown(record, path))
             self.write_execution("completed", result_manifest=path, structured_result=True)
             from ._run_observation import phase
             phase("result_saved", directory=self.output_directory)
@@ -900,7 +906,28 @@ def _write_json(path: Path, record: Mapping[str, object]) -> None:
     atomic_write_text(path, text + "\n")
 
 
+def station_run(entrypoint, *, unit, description=None, until_help=None, argv=None):
+    """Open a project and parse optional --until and --resume for a path case.
+
+    Return (run, coordinate, checkpoint). Units label the argument only.
+    The model validates its coordinate grid and owns the decision to unload.
+    """
+    import argparse
+    import math
+
+    parser = argparse.ArgumentParser(description=description, allow_abbrev=False)
+    parser.add_argument("--until", type=float, metavar=unit, help=until_help)
+    parser.add_argument("--resume", type=Path, metavar="CHECKPOINT")
+    args = parser.parse_args(argv)
+    if args.until is not None and not math.isfinite(args.until):
+        parser.error("--until requires a finite station coordinate")
+    run = current_run(project_root=Path(entrypoint).resolve().parent)
+    return run, args.until, args.resume
+
+
 __all__ = [
+    "station_run",
+    "StationCheckpoints",
     "RunPolicy",
     "execute_step",
     "CURRENT_PROJECT_SCHEMA_VERSION",

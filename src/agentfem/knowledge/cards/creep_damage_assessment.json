@@ -97,6 +97,7 @@
     ]
   },
   "usage": {
+    "minimal_example_language": "text",
     "minimal_example": "Create KachanovRabotnovCreep with traceable parameters, advance CreepDamageState over stress intervals, and store strain/damage histories in SimulationResult.",
     "examples": [
       "examples/creep_hot_wall_assessment.py",

@@ -8,6 +8,39 @@ Old records stay valid across commits, rollback, and cache replacement.
 """
 import numpy as np
 
+try:
+    from ._hex_native import _trial_matches
+except ImportError:
+    _trial_matches = None
+
+try:
+    from ._hex_native import _trace_snapshot
+except ImportError:
+    _trace_snapshot = None
+
+
+def _trace_values(current, nodes):
+    """Detach once; a transaction can reuse the immutable bytes, not the live field."""
+    if (_trace_snapshot is not None and len(nodes) >= 1024
+            and current.dtype == np.float64 and current.ndim == 2 and current.shape[1] == 3
+            and nodes.dtype == np.int64 and nodes.ndim == 1
+            and all(a.flags.c_contiguous and a.flags.aligned for a in (current, nodes))):
+        return np.frombuffer(_trace_snapshot(current, nodes), float).reshape(-1, 3)
+    return np.take(current, nodes, axis=0)
+
+
+def _same_values(current, saved, nodes=None):
+    """Numerical equality for trial guards; rollback still needs _same_bits."""
+    if (_trial_matches is not None and saved.size >= 4096
+            and all(a.dtype == np.float64 and a.flags.c_contiguous and a.flags.aligned
+                    for a in (current, saved))
+            and (nodes is None or (
+                nodes.dtype == np.int64 and nodes.flags.c_contiguous and nodes.flags.aligned
+                and current.ndim == 2 and current.shape[1] == 3
+                and nodes.ndim == 1 and saved.shape == (len(nodes), 3)))):
+        return _trial_matches(current, saved, nodes)
+    return np.array_equal(current if nodes is None else np.take(current, nodes, axis=0), saved)
+
 
 def _freeze(value):
     value = np.asarray(value)

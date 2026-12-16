@@ -1,18 +1,10 @@
 # {{PROJECT_NAME}}
 
-This template uses an implicit Newmark structural-dynamics procedure. Change
-the Study procedure to `generalized_alpha` or use the explicit-dynamics Study
-when that numerical route is appropriate.
+Run `agentfem run` for a small implicit Newmark beam. Read the `tip_U2`
+probe in metres, the mechanical-energy histories and final displacement
+statistics. To change the sampling, edit the field output interval or
+the `history` request in `case.py`.
 
-The compact starter publishes built-in mechanical-energy histories, a
-user-declared `tip_U2` probe, and final displacement statistics. Adjust
-`save_every`, `fields=...`, and `history=...` on `solve_result()` when more
-field frames or compact engineering histories are required.
-
-It is intentionally a small API and installation smoke case, not a spatial or
-temporal convergence example.
-
-```bash
-agentfem check
-agentfem run
-```
+Other procedures include generalized-alpha and explicit dynamics.
+Select them for their stability and accuracy properties. This small
+example does not establish spatial or temporal convergence.

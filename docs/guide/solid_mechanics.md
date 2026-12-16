@@ -62,15 +62,22 @@ Solver convergence alone is not used to invent any missing dual quantity.
 
 ## Axisymmetric solids
 
-Declare the formulation on the Study; do not manually insert cylindrical
-weights into an ordinary planar model:
+This pressurized cylinder has inner radius 1 and outer radius 2. The
+meridian mesh uses `x` for radius and `y` for axial position. The long-cylinder
+assumption fixes axial displacement throughout the mesh. Axisymmetry alone
+does not impose that constraint.
 
 ```python
+from agentfem import constitutive, constraints, fields, mesh, models, studies
+
 study = studies.static_solid(dimension=2, assumption="axisymmetric")
+meridian = mesh.rectangle((1.0, 0.0), (2.0, 0.2), (8, 1))
 model = models.create(study=study, mesh=meridian)
 u = model.field(fields.displacement(meridian, degree=2))
-model.material(constitutive.isotropic_elastic(young=E, poisson=nu))
-model.pressure(p, on=inner_wall)
+model.material(constitutive.isotropic_elastic(young=1000.0, poisson=0.3, density=1.0))
+model.constraint(constraints.axisymmetric_plane_strain(u))  # Long cylinder only
+inner_wall = mesh.face(meridian, axis="x", value=1.0, name="inner_wall")
+model.pressure(10.0, on=inner_wall)
 result = model.step(target=u).solve_result()
 ```
 
@@ -79,9 +86,9 @@ Coordinates and displacement are \((r,z)\); `S` and `E` are full
 projection automatically use \(2\pi r\). When calling a public result integral
 directly, pass `study=study` to request the same physical measure. See the
 [axisymmetric thick-cylinder source](https://github.com/haoming-luo/agentfem/blob/main/examples/axisymmetric_thick_cylinder.py).
-If the meridian reaches `r=0`, register
-`constraints.axisymmetric_axis(u, on=axis)`; model validation warns when that
-regularity declaration is absent.
+For a different meridian reaching `r=0`, register
+`model.constraint(constraints.axisymmetric_axis(u))` to impose zero radial
+displacement on the axis.
 
 ## Finite-strain J2 plasticity
 

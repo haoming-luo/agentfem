@@ -11,7 +11,7 @@ from hashlib import sha256
 
 from ..provenance import content_fingerprint
 from ..state import field_transaction
-from .._resident_field_records import _freeze
+from .._resident_field_records import _freeze, _same_values
 
 
 class ResponseHexWorkMonitor:
@@ -36,21 +36,24 @@ class ResponseHexWorkMonitor:
 
     def evaluate(self, *, displacement, velocity):
         from ..fields import unwrap
-        from ..diagnostics import kinetic_energy
+        from ..diagnostics import _kinetic_energies
 
         r = self.residual
         if r._trial is not None or r.time != r.accepted_time:
             raise RuntimeError("Work monitor requires an accepted material state.")
         if unwrap(displacement) is not r.internal.displacement:
             raise ValueError("Work monitor displacement identity differs.")
-        if not np.array_equal(r.internal.displacement.x.array, r.accepted_displacement):
+        if not _same_values(r.internal.displacement.x.array, r.accepted_displacement):
             raise RuntimeError("Work monitor requires the accepted configuration.")
-        physical_kinetic = kinetic_energy(r.internal.mass_diagonal, velocity)
-        kinetic = (
-            physical_kinetic
-            if self.numerical_inertia is None
-            else kinetic_energy(self.numerical_inertia.mass_diagonal, velocity)
-        )
+        kernel = getattr(r.internal, "execution_kernel", None)
+        executor = getattr(kernel, "_work_executor", None)
+        if self.numerical_inertia is None:
+            kinetic, = _kinetic_energies(velocity, r.internal.mass_diagonal, _executor=executor)
+        else:
+            physical_kinetic, kinetic = _kinetic_energies(
+                velocity, r.internal.mass_diagonal, self.numerical_inertia.mass_diagonal,
+                _executor=executor,
+            )
         return {
             "kinetic_energy": kinetic,
             **(
@@ -158,14 +161,11 @@ class ResponseHexExplicitResidual:
                     "Response numerical inertia has different physical mass."
                 )
         self.bulk_viscosity = bulk_viscosity
-        self._secant_velocity = None
         if bulk_viscosity is not None:
             from ..elements._bulk_viscosity_policy import BulkViscosityPolicy
-            from dolfinx import fem
 
             if not isinstance(bulk_viscosity, BulkViscosityPolicy):
                 raise TypeError("Expected a BulkViscosityPolicy.")
-            self._secant_velocity = fem.Function(internal.displacement.function_space)
         self.cohesive = cohesive
         if cohesive is not None:
             from .._elastic_cohesive import ElasticCohesiveLaw
@@ -277,26 +277,33 @@ class ResponseHexExplicitResidual:
         dt = self.time - self.accepted_time
         self.validate_time_increment(dt)
         self._trial = None
-        increment = self.internal.displacement.x.array - self.accepted_displacement
+        secant = None
         if self.bulk_viscosity is not None:
-            self._secant_velocity.x.array[:] = increment / dt
+            from ..elements._bulk_viscosity_policy import _NodalSecant
+
+            executor = getattr(getattr(self.internal, "execution_kernel", None), "_work_executor", None)
+            secant = _NodalSecant.evaluate(
+                self.internal.displacement, self.accepted_displacement, dt, executor)
         with self.internal.explicit_trial_evaluation(
             self.material,
             deformation_gradient_old=self.accepted_gradient,
             time=self.accepted_time,
             time_increment=dt,
-            velocity=self._secant_velocity,
+            velocity=secant,
             bulk_viscosity=self.bulk_viscosity,
         ) as (vector, trial):
             viscosity_work = self.viscosity_work
             damping_bound = 0.0
             if self.bulk_viscosity is not None:
                 viscous = trial.bulk_viscosity_response
-                from ..elements._bulk_viscosity import _cell_increment_work
-                contribution, absolute_products = _cell_increment_work(
-                    viscous.internal_force, self.internal.cell_nodes,
-                    increment.reshape(-1, 3),
-                )
+                from ..elements._bulk_viscosity import _AssembledDamping, _cell_increment_work
+                if type(viscous) is _AssembledDamping:
+                    contribution, absolute_products = viscous.work
+                else:
+                    contribution, absolute_products = _cell_increment_work(
+                        viscous.internal_force, self.internal.cell_nodes,
+                        secant.increment.reshape(-1, 3), _executor=executor,
+                    )
                 expected = dt * float(viscous.artificial_power.sum())
                 roundoff = 128 * np.finfo(float).eps * absolute_products
                 if (
@@ -328,8 +335,13 @@ class ResponseHexExplicitResidual:
                 except BaseException:
                     self.cohesive.rollback()
                     raise
-            if not np.isfinite(vector.array).all():
-                raise ValueError("Nonfinite response-only force.")
+            from ..constitutive.material_array_batch import _array as _finite_payload
+
+            force = vector.array
+            try:
+                force = _finite_payload(force, force.shape, "response-only force")
+            except ValueError:
+                raise ValueError("Nonfinite response-only force.") from None
             work = self.internal_work + float(
                 self.internal.cells.volume
                 @ trial.material_response.internal_work_density_increment
@@ -344,8 +356,8 @@ class ResponseHexExplicitResidual:
                 work,
                 hg,
                 self.time,
-                _freeze(self.internal.displacement.x.array),
-                _freeze(vector.array),
+                _freeze(trial.nodal_displacement),
+                force,
                 interface_energy,
                 viscosity_work,
                 damping_bound,
@@ -366,7 +378,7 @@ class ResponseHexExplicitResidual:
             viscosity_work,
             damping_bound,
         ) = self._trial
-        if time != self.time or not np.array_equal(
+        if time != self.time or not _same_values(
             displacement, self.internal.displacement.x.array
         ):
             raise RuntimeError("Configuration changed after response-only trial.")
@@ -392,7 +404,7 @@ class ResponseHexExplicitResidual:
         if (
             self._trial is not None
             or self.time != self.accepted_time
-            or not np.array_equal(
+            or not _same_values(
                 self.internal.displacement.x.array, self.accepted_displacement
             )
         ):

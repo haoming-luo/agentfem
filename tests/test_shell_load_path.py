@@ -9,10 +9,10 @@ from agentfem.diagnostics import ComputationalFailure
 from agentfem.operators._plastic_shell import PlasticShellAssembly
 
 
-def advance(control, *, fail=None, duration=4., time_controls=()):
+def advance(control, *, fail=None, duration=4., time_controls=(), start=3.):
     factor = SimpleNamespace(value=0.)
     field = SimpleNamespace(x=SimpleNamespace(array=np.array([0.]),scatter_forward=lambda: None))
-    assembly = SimpleNamespace(accepted_time=3., state=field)
+    assembly = SimpleNamespace(accepted_time=start, state=field)
     history, attempts = [], []
 
     def solve(work,bcs,*,time,dt,options):
@@ -31,6 +31,24 @@ def advance(control, *, fail=None, duration=4., time_controls=()):
             options={},accepted=lambda shell,f: history.append((f,shell.accepted_time,factor.value)),
             time_controls=time_controls)
     return run,history,attempts,factor
+
+
+def test_unit_clock_reaches_identical_stations_after_split():
+    def segment(start, count):
+        run, _, attempts, _ = advance(steps.fixed(count), start=start, duration=count)
+        assert run() == count
+        return [(time, dt) for time, dt, _ in attempts]
+
+    full = segment(17., 560)
+    split = segment(17., 1) + segment(18., 559)
+    assert full == split == [(float(i), 1.) for i in range(18, 578)]
+
+
+def test_nonuniform_grid_is_not_quantized_even_when_duration_equals_count():
+    control = steps.at(.25, .50, .750000000001, 1.)
+    run, history, _, _ = advance(control, duration=4.)
+    assert run() == 4
+    assert [r[1] for r in history] == [3. + 4. * f for f in control.load_factors]
 
 
 def test_fixed_path_preserves_requested_station_close_to_endpoint():
@@ -95,7 +113,9 @@ def test_permanent_error_restores_load_without_retry():
 
 
 @pytest.mark.parametrize("force_controlled",[False,True])
-def test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier(force_controlled,tmp_path):
+@pytest.mark.parametrize("use_plan", [False, True])
+def test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier(force_controlled,tmp_path,use_plan):
+    from agentfem import interactions, procedures, solvers
     from mpi4py import MPI
     from dolfinx import fem
     from agentfem import boundary_models as bm
@@ -118,13 +138,23 @@ def test_two_moving_shell_face_contacts_use_physical_clock_not_load_multiplier(f
             bm.prescribed_rigid_motion(translation=(0.,-.02)),0.,2.)
         control = bm.ForceControlledTranslation((0.,-1.),amplitudes.as_amplitude(lambda t:10*t),
             (0.,.05),.005,1.e-8) if force_controlled and side>0 else None
-        model.add_boundary_model(bm.ShellProfileContact(
-            body=bm.rigid_body(surface,motion_schedule=schedule),
-            law=bm.frictionless_penalty_contact_law(1000.),axes=(0,2),signed_offset=side*.1,
-            name=name,force_control=control))
+        law = bm.frictionless_penalty_contact_law(1000.)
+        if use_plan:
+            binding = interactions.ShellContact(
+                property=interactions.ContactProperty(normal=law), plane="xz", signed_offset=side*.1)
+            model.add_boundary_model(binding.tool(surface, motion=schedule, name=name, force_control=control))
+        else:
+            model.add_boundary_model(bm.ShellProfileContact(
+                body=bm.rigid_body(surface,motion_schedule=schedule),
+                law=law,axes=(0,2),signed_offset=side*.1, name=name,force_control=control))
     # No applied reference load. A zero load factor must NOT turn off contact.
-    load = model.step(kind="nonlinear_static",target=shell,amplitude=amplitudes.constant(0.),
-                      duration=2.,incrementation=steps.fixed(2))
+    if use_plan:
+        plan = procedures.NonlinearStaticPlan(model, shell, solvers.NonlinearSolverOptions(),
+                                              amplitude=amplitudes.constant(0.))
+        load = plan.step(model.stage("compression"), steps.fixed(2), duration=2.)
+    else:
+        load = model.step(kind="nonlinear_static",target=shell,amplitude=amplitudes.constant(0.),
+                          duration=2.,incrementation=steps.fixed(2))
     rows = []
     def accepted(s,f):
         displacement = s.state.sub(0).sub(2).collapse().x.array

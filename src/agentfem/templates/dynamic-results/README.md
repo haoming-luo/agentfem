@@ -1,11 +1,11 @@
 # {{PROJECT_NAME}}
 
-SI linear Newmark beam: six accepted increments, tip_U2 at every accepted station, and sparse field output every three increments. History time is in seconds; frame cadence does not change the solver clock.
+Run `agentfem run` for a linear Newmark beam in SI units. Compare the
+`tip_U2` history in metres with the saved displacement fields. The initial
+state plus six increments give seven history samples, but only three
+field frames. Changing the frame interval does not change the time step.
 
-agentfem check
-agentfem run
-agentfem show --json
-
-Small composition/teaching fixture, not a mesh-convergence certificate.
-
-Before solving, run `python case.py --review` in the installed environment. This builds the actual model and prints a JSON review card; boundary quadrature may compile, but no Step is solved or run result published. Ordinary `agentfem check` remains a structure/runtime check.
+To review the model without solving, use `python case.py --review`.
+It builds the model and may compile boundary integrals, but publishes no
+run. `agentfem check` only checks the project without executing `case.py`.
+This small example does not establish mesh convergence.

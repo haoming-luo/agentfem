@@ -77,7 +77,7 @@
     ]
   },
   "usage": {
-    "minimal_example": "result.verify('engineering', required_quantities=('response',)).require(); dataset = report.require_dataset(quality='engineering').",
+    "minimal_example": "result.verify('engineering', required_quantities=('response',)).require()\ndataset = report.require_dataset(quality='engineering')",
     "examples": [
       "tests/test_verification.py",
       "tests/test_history_errors.py",

@@ -17,6 +17,7 @@ class FiniteHexMaterialTrial:
     element_response: object
     material_response: object
     bulk_viscosity_response: object | None = None
+    nodal_displacement: np.ndarray | None = None
 
 
 def response_fields(response):

@@ -609,10 +609,8 @@ class ContactTraceEvaluation:
             np.bincount(scatter_nodes, weights=contributions[:, component],
                         minlength=storage_count)
             for component in range(int(dimension))])
-        surface_generalized = np.sum(
-            surface * weights[:, None],
-            axis=0,
-        )
+        point_surface_generalized = surface * weights[:, None]
+        surface_generalized = np.sum(point_surface_generalized, axis=0)
         force_on_structure = -np.sum(point_residual, axis=0)
         force_on_surface = -surface_generalized
         moment = None
@@ -624,18 +622,15 @@ class ContactTraceEvaluation:
                 raise ValueError(
                     "Surface reference point must match the spatial dimension."
                 )
-            point_surface_generalized = surface * weights[:, None]
-            arms = record.projection.closest_points[selected_valid] - reference
+            rows = slice(None) if selected_valid.all() else selected_valid
+            arms = record.projection.closest_points[rows] - reference
+            vectors = point_surface_generalized[rows]
             if int(dimension) == 2:
-                vectors = point_surface_generalized[selected_valid]
                 moment = np.asarray(
                     [np.sum(arms[:, 0] * vectors[:, 1] - arms[:, 1] * vectors[:, 0])]
                 )
             else:
-                moment = np.sum(
-                    np.cross(arms, point_surface_generalized[selected_valid]),
-                    axis=0,
-                )
+                moment = np.sum(np.cross(arms, vectors), axis=0)
         return ContactTraceAssembly(
             point_ids=self.trace.point_ids,
             nodal_structural_residual=nodal_residual,

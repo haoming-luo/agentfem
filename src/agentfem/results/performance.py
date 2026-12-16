@@ -75,10 +75,17 @@ def performance_evidence(
     comm = _solution_comm(solution)
     normalized = _local_stage_records(stages)
     collective = _collective_stages(comm, normalized)
+    solver = _solver_evidence(source)
+    # These dispatchers are serial-only. Never publish one rank's local
+    # counters as if they described an entire distributed simulation.
+    if scope == "transient_run_and_result_call" and int(getattr(comm, "size", 1)) == 1:
+        counts = getattr(getattr(source, "performance", None), "dispatch_counts", None)
+        if counts:
+            solver["dispatch_counts"] = dict(counts)
     return PerformanceEvidence(
         stages=collective,
         workload=_workload(solution),
-        solver=_solver_evidence(source),
+        solver=solver,
         parallel={
             "rank_count": int(getattr(comm, "size", 1)),
             "timing_aggregation": "min_mean_max_across_ranks",

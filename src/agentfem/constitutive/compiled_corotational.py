@@ -3,8 +3,10 @@
 """Reviewed optional native polar-path response with per-point exact repair."""
 import ctypes
 import numpy as np
-from .corotational import CorotationalIncrement, polar_strain_increment
+from ._corotational import CorotationalIncrement, _polar_path
 from .native_build import NativeLibraryBundle
+
+_MATRICES_PER_LANE = 192
 
 
 class CompiledCorotationalIncrement:
@@ -25,6 +27,46 @@ class CompiledCorotationalIncrement:
         self._function.argtypes = [ctypes.c_int] + [array] * 5 + [
             np.ctypeslib.ndpointer(dtype=np.int32, ndim=1, flags="C_CONTIGUOUS")]
         self._function.restype = None
+        self._lanes = 1
+        self._pool = None
+
+    @classmethod
+    def _for_workers(cls, bundle, target, workers):
+        if type(workers) is not int or workers < 1:
+            raise ValueError("Expected a positive worker count")
+        increment = cls(bundle, target)
+        # Small spectral batches saturate before the full material team.
+        increment._lanes = min(workers, 4)
+        return increment
+
+    def _decompose(self, function, matrices):
+        """Split only the independent 3x3 problems of an exact repair.
+
+        Keep the caller as one lane; only detached matrices enter the
+        spectral workers, never a material callback, solver or MPI call.
+        """
+        lanes = min(self._lanes, len(matrices) // _MATRICES_PER_LANE)
+        if lanes < 2:
+            return function(matrices)
+        if self._pool is None:
+            from concurrent.futures import ThreadPoolExecutor
+            self._pool = ThreadPoolExecutor(self._lanes - 1, thread_name_prefix="agentfem-polar")
+        n = len(matrices)
+        futures = []
+        try:
+            for i in range(1, lanes):
+                futures.append(self._pool.submit(function, matrices[i*n//lanes:(i+1)*n//lanes]))
+            parts = [function(matrices[:n//lanes])]
+            parts.extend(job.result() for job in futures)
+        except BaseException:
+            self.close()
+            raise
+        return tuple(np.concatenate(rows) for rows in zip(*parts, strict=True))
+
+    def close(self):
+        if self._pool is not None:
+            self._pool.shutdown(wait=True)
+            self._pool = None
 
     def __call__(self, old, new):
         if np.iscomplexobj(old) or np.iscomplexobj(new) or np.ma.isMaskedArray(old) or np.ma.isMaskedArray(new):
@@ -39,7 +81,7 @@ class CompiledCorotationalIncrement:
         self._function(len(old), old, new, strain, r0, r1, status)
         rejected = status != 0
         if np.any(rejected):
-            repair = polar_strain_increment(old[rejected], new[rejected])
+            repair = _polar_path(old[rejected], new[rejected], split=self._decompose)
             strain[rejected] = repair.strain_increment
             r0[rejected], r1[rejected] = repair.frame_old, repair.frame_new
         for array in (strain, r0, r1):

@@ -20,6 +20,7 @@
 [Installation](getting_started.md) ·
 [Examples](examples/index.md) ·
 [Python API](reference/api.md) ·
+[0.5.4 · Steel springback and composite repair](release_054.md) ·
 [Release notes](https://github.com/haoming-luo/agentfem/releases) ·
 [Apache-2.0 license](licensing.md)
 
@@ -81,14 +82,12 @@ Run the installed cantilever template from your project directory:
 ```bash
 agentfem init beam --template static-solid
 cd beam
-agentfem check
 agentfem run --name baseline
-agentfem show latest
-agentfem verify
 ```
 
-Edit `case.py` to change the model. Results appear under `outputs/001-baseline/`;
-open the reported XDMF in ParaView, keeping its HDF5 companion alongside it.
+The summary reports `displacement_max_abs` in metres. Open the reported
+XDMF in ParaView, keeping its HDF5 companion alongside it. Edit `case.py`
+to change the model; each run gets its own folder under `outputs/`.
 The same project runs with or without an AI agent.
 
 The [first-project guide](get_started/index.md) explains the files and next

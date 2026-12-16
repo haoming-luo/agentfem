@@ -162,6 +162,11 @@ class ResultWriter:
             self._series.primary_name = field_api.unwrap(selected[0]).name
         self._series.write_fields(time, *(field_api.unwrap(field) for field in selected))
 
+    def _saved_fields(self):
+        if not self._unified:
+            raise NotImplementedError("Only unified serial XDMF provides a field inventory.")
+        return self._series._saved_fields()
+
     def artifacts(self) -> dict[str, Path]:
         """Inventory an emitted serial unified XDMF view and its heavy data.
 

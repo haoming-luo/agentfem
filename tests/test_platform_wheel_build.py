@@ -15,12 +15,14 @@ builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
 
 
-def wheel(tmp_path, platform, *, body=True, q1=False):
+def wheel(tmp_path, platform, *, body=True, hill=True, q1=False):
     path = tmp_path / f"agentfem-0.4.2-cp311-cp311-{platform}.whl"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("agentfem/_hex_native.cpython-311.so", b"fixture, not executable")
         if body:
             archive.writestr("agentfem/_body_pipeline.cpython-311.so", b"fixture")
+        if hill:
+            archive.writestr("agentfem/_hill_surface.cpython-311.so", b"fixture")
         if q1:
             archive.writestr("agentfem/_q1_native.cpython-311.so", b"fixture")
     return path
@@ -30,6 +32,8 @@ def test_native_silence_and_wrong_platform_are_rejected(tmp_path, monkeypatch):
     monkeypatch.setattr(builder, "sys_tags", lambda: [Tag("cp311", "cp311", "linux_x86_64")])
     with pytest.raises(ValueError, match="omitted required"):
         builder.inspect_wheel(wheel(tmp_path, "linux_x86_64", body=False))
+    with pytest.raises(ValueError, match="omitted required.*_hill_surface"):
+        builder.inspect_wheel(wheel(tmp_path, "linux_x86_64", hill=False))
     with pytest.raises(ValueError, match="compatible"):
         builder.inspect_wheel(wheel(tmp_path, "macosx_11_0_arm64"))
 
@@ -44,8 +48,12 @@ def test_portable_candidate_records_optional_geometry_truthfully(tmp_path, monke
     monkeypatch.setattr(builder, "sys_tags", lambda: [Tag("cp311", "cp311", "manylinux_2_28_x86_64")])
     record = builder.inspect_wheel(wheel(tmp_path, "manylinux_2_28_x86_64"), require_portable_linux=True)
     assert record["packaged_native_modules"] == {
-        "_hex_native": True, "_body_pipeline": True, "_q1_native": False,
+        "_hex_native": True, "_body_pipeline": True, "_hill_surface": True, "_q1_native": False,
     }
+    assert "Python fallback" in record["q1_geometry"]
+    native = builder.inspect_wheel(wheel(tmp_path, "manylinux_2_28_x86_64", q1=True))
+    assert native["packaged_native_modules"]["_q1_native"] is True
+    assert native["q1_geometry"] == "native packaged"
 
 
 def test_source_selection_and_candidate_overwrite_are_fail_closed(tmp_path):

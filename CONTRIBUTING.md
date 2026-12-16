@@ -100,3 +100,10 @@ require their affected consumers and scientific evidence.
 The open-source AgentFEM core is Apache-2.0 licensed. Commercial services,
 validated industrial workflows, proprietary plugins, and hosted products may be
 developed separately from the core package.
+
+## Reviewing editable finite-element projects
+
+Use the [case review matrix](docs/reference/benchmark_architecture.md#review-a-new-case-or-a-migration)
+before introducing a public name, combining functions or migrating an example.
+Review the physics that a reader can change, the layer that owns the operation
+and the numerical evidence that survives the change.

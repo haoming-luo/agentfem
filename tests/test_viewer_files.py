@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
+import json
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,61 @@ def test_lists_only_directories_and_supported_results(tmp_path):
     directory = ResultDirectory(tmp_path)
     assert [entry["value"] for entry in directory.entries()] == ["frames", "result.vtu"]
     assert directory.result("result.vtu") == tmp_path / "result.vtu"
+
+
+@pytest.mark.parametrize("file,xml,other", [
+    ("mesh.xdmf", '<Xdmf><DataItem Format="HDF">../elsewhere.h5:/X</DataItem></Xdmf>', "elsewhere.h5"),
+    ("series.pvd", '<VTKFile><DataSet file="../elsewhere.vtu"/></VTKFile>', "elsewhere.vtu"),
+])
+def test_manifest_cannot_read_companions_from_another_run(tmp_path, file, xml, other):
+    directory = ResultDirectory(tmp_path)
+    run = tmp_path/"run"
+    run.mkdir()
+    (tmp_path/other).touch()
+    (run/file).write_text(xml)
+    manifest = run/"result.json"
+    manifest.write_text(json.dumps({
+        "schema": "agentfem.simulation-result", "status": "completed",
+        "metadata": {"visualization": {"primary_artifact": "display"}},
+        "artifacts": {"display": file}}))
+    with pytest.raises(ValueError, match="inside"):
+        directory.result(manifest)
+    # Direct viewing retains the explicitly chosen folder scope.
+    assert directory.result(run/file) == run/file
+
+
+def test_result_manifest_uses_the_same_local_file_as_show(tmp_path):
+    from agentfem._result_menu import result_summary
+
+    directory = ResultDirectory(tmp_path)
+    run = tmp_path/"copied"
+    run.mkdir()
+    manifest = run/"result.json"
+    old = tmp_path/"mesh.xdmf"
+    old.write_text("<Xdmf/>")
+    field = run/old.name
+    field.write_text('<Xdmf><DataItem Format="HDF">mesh.h5:/p</DataItem></Xdmf>')
+    record = {"schema":"agentfem.simulation-result", "status":"completed",
+              "metadata":{"field_output":{"recommended_visualization_artifact":str(old)}},
+              "artifacts":{"custom_view":field.name}}
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(FileNotFoundError):
+        directory.result(manifest)
+    (run/"mesh.h5").touch()
+    assert directory.result(manifest) == field
+    assert result_summary(record, manifest)["recommended_visualization"] == str(field)
+    record["artifacts"]["custom_view"] = "../mesh.xdmf"
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match="inside this run"):
+        directory.result(manifest)
+    record["artifacts"] = {}
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match="No primary"):
+        directory.result(manifest)
+    record["status"] = "paused"
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match="completed result"):
+        directory.result(manifest)
 
 
 def test_reject_parent_and_symlink_escape(tmp_path):

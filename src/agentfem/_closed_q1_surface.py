@@ -61,7 +61,7 @@ class ClosedQ1Surface:
                     stack.extend(adjacency[face] - seen)
             if len(seen) != len(adjacency):
                 raise ValueError("Closed Q1 solid has a nonmanifold vertex.")
-        self.search = Q1SurfaceSearch(x[cells], node_ids=cells, execution=execution)
+        self.search = Q1SurfaceSearch(x, node_ids=cells, execution=execution, _indexed=True)
         self.lower, self.upper = x.min(axis=0), x.max(axis=0)
         self.scale = float(np.linalg.norm(self.upper - self.lower))
         self._vertex_shape = x.shape
@@ -88,8 +88,8 @@ class ClosedQ1Surface:
         result = object.__new__(ClosedQ1Surface)
         result.execution = self.execution
         result.search = Q1SurfaceSearch(
-            x[self.search.node_ids], node_ids=self.search.node_ids, _previous=self.search,
-            execution=self.execution)
+            x, node_ids=self.search.node_ids, _previous=self.search,
+            execution=self.execution, _indexed=True)
         result.lower, result.upper = x.min(axis=0), x.max(axis=0)
         result.scale = float(np.linalg.norm(result.upper - result.lower))
         result._vertex_shape = x.shape
@@ -99,7 +99,9 @@ class ClosedQ1Surface:
         if result._interior_sign and result._connected_shell:
             from ._q1_interior_sign import outward_volume
 
-            result._interior_sign_eligible = outward_volume(result.search.vertices)[1]
+            result._interior_sign_eligible = outward_volume(
+                result.search.vertices,
+                _kernel=getattr(self.execution.distance_bounds, "_flux_rows", None))[1]
         return result
 
     def _inside(self, point):
@@ -184,17 +186,22 @@ class ClosedQ1Surface:
                 from ._q1_interior_sign import interior_sign
 
                 use, inside = interior_sign(
-                    self.search.vertices, found, resolved, delta, distance, tolerance
+                    self.search.vertices, found, resolved, delta, distance, tolerance,
+                    _kernel=getattr(self.execution.distance_bounds, "_normal_rows", None),
                 )
                 if np.any(~use):
                     inside[~use] = self._inside_batch(query[resolved[~use]])
             else:
                 inside = self._inside_batch(query[resolved])
-            gaps[resolved] = np.where(inside, -distance[resolved], distance[resolved])
+            # No advanced-index copies of the full (n,3) arrays when every
+            # query cleared the zero-gap check. Keep exact zeros untouched.
+            take = slice(None) if len(resolved) == len(query) else resolved
+            lengths = distance[take]
+            gaps[take] = np.where(inside, -lengths, lengths)
             # Signed-distance gradients, not averaged facet normals: pair
             # forces remain central even at edges/corners. Zero-gap points
             # are not classified by artificial rays launched on the surface.
-            normal[resolved] = delta[resolved] / gaps[resolved, None]
+            normal[take] = delta[take] / gaps[take, None]
         # Numerical closest distance controls refinement effort only. Returned
         # admission evidence comes exclusively from convex Q1 enclosures.
         # Only exterior points consume a positive separation certificate.

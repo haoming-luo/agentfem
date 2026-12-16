@@ -94,11 +94,13 @@ in any user-owned directory.
 ```bash
 agentfem init beam --template static-solid
 cd beam
-agentfem check
 agentfem run --name baseline
-agentfem show latest
-agentfem verify
 ```
+
+The run prints the result path and key quantities. For this 2D cantilever,
+`displacement_max_abs` is the largest absolute displacement component in
+metres. To measure displacement at a specific point and the support reaction,
+see the separate [3D static-results project](workflow_usability.md#find-a-task-and-use-its-installed-project).
 
 Initial templates include `static-solid`, `steady-heat`, and
 `structural-dynamics`; use `agentfem templates` to browse others.
@@ -130,7 +132,7 @@ arguments are forwarded under `--mpi N`. A case's unsuccessful `SystemExit`
 (including argument-parser errors) produces a failed execution record and a
 nonzero command status. A planned pause remains `paused`, not `completed`.
 Running a prepared project requires no AI service, account, or skill.
-In a working environment, edit the case, check, run and view the result.
+In a working environment, edit the case and run it to see the new result.
 Environment diagnostics and migration review are for setup, upgrades or a
 relevant failure—not a mandatory preamble to each run.
 
@@ -256,13 +258,12 @@ outputs/001-baseline/
 ├── summary.md
 ├── fields.xdmf
 ├── fields.h5
-└── logs/
+└── logs/                case logs when running with --json
 ```
 
-- `execution.json` answers whether the application completed or failed. A
-  failed run records its stage, stable validation/error code when available,
-  MPI rank evidence, and complete traceback; numerical result files are not
-  required in order to diagnose a preflight or execution failure.
+- `execution.json` records run status, including a pause or failure. For a
+  failed case, inspect the stage, error code, rank and traceback when available.
+  A failed preflight can return errors before any run directory is created.
 - `result.json` is the published `SimulationResult`, including quantities,
   histories, artifacts, checkpoints, metadata, and verification evidence.
 - `outputs/latest.json` points to the most recent run without a
@@ -281,24 +282,19 @@ latest run by default and checks both the manifest and all registered files.
 It detects changed or incomplete output; it does not replace convergence,
 mesh-sensitivity, or engineering validation checks.
 
-`agentfem run --json` reserves standard output for the final machine record and
-writes case and solver logs into the run directory. A GUI or agent can parse
-the response without scraping progress prose.
+`agentfem run --json` reserves standard output for the final machine record
+and writes case and solver logs into the run directory. A completed,
+published result includes `result_summary` with key scalar quantities and
+the recommended visualization path when available. To [read more detail](workflow_usability.md#follow-one-run-from-an-agent),
+use the returned `result_manifest` path, since another run can change `latest`.
 
 ## Check before solving
 
-The first `agentfem check` validates project structure and Python syntax
-without solving. For a case created with an earlier release, also run:
-
-```bash
-agentfem upgrade --json
-```
-
-This is a dry-run migration plan. `--apply-safe` is limited to deterministic
-project metadata; findings marked `semantic_review=true` require inspection of
-the finite-element meaning and renewed evidence. Model construction should
-additionally call `model.check()` before the step. The evidence layers are
-separate:
+Use `agentfem check` to check project structure, Python syntax and migration
+findings without solving. `run` includes this check. For a version migration
+or to review findings, see [project upgrades](project_upgrades.md).
+Use `model.check()` in `case.py` for the constructed model.
+The evidence layers are separate:
 
 1. project and entrypoint checks;
 2. model, region, material, load, and capability checks;

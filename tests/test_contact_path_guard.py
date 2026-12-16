@@ -7,6 +7,23 @@ from agentfem._contact_path_guard import unresolved_outside_paths
 from agentfem._contact_path_guard import outside_gap_lower_bounds
 
 
+@pytest.mark.parametrize("count", [0, 1, 1031])
+def test_path_bounds_keep_reference_order_at_separation_threshold(count):
+    from agentfem._contact_path_guard import _PathMotion
+    rng = np.random.default_rng(314)
+    primary = rng.normal(size=(93, 3)) * 1.e-6
+    secondary = rng.normal(size=(count, 6))[:, ::2] * 1.e-5
+    shift = primary.mean(axis=0)
+    travel = np.linalg.norm(secondary-shift, axis=1) + np.linalg.norm(primary-shift, axis=1).max()
+    scale = np.maximum(np.abs(primary).max(), np.abs(secondary).max(axis=1))
+    motion = _PathMotion(secondary, primary)
+    np.testing.assert_array_equal(motion.travel, travel)
+    np.testing.assert_array_equal(motion.scale, scale)
+    for gap in (np.nextafter(travel, 0.), travel, np.nextafter(travel, np.inf)):
+        pad = 128 * np.finfo(float).eps * np.maximum(np.maximum(gap, travel), scale)
+        np.testing.assert_array_equal(motion.lower_bounds(gap), gap-travel-pad)
+
+
 def test_anchored_bound_covers_entire_linear_segment_and_owns_inputs():
     from agentfem._contact_path_guard import AnchoredSeparationBounds
     rng = np.random.default_rng(41)

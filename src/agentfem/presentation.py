@@ -290,7 +290,7 @@ def format_record(record: Mapping[str, object], path: Path) -> str:
     return "\n".join(lines)
 
 
-def format_result(record: Mapping[str, object], path: Path, *, maximum_quantities: int = 6, display_path: Path | None = None) -> str:
+def format_result(record: Mapping[str, object], path: Path, *, maximum_quantities: int = 6, display_path: Path | None = None, portable: bool = False) -> str:
     """Return the small result view most users need after a run."""
 
     verification = record.get("verification")
@@ -306,34 +306,16 @@ def format_result(record: Mapping[str, object], path: Path, *, maximum_quantitie
     ]
     if accepted is not None:
         suffix = f" ({policy})" if policy else ""
-        unassessed = (
-            accepted is False
-            and verification.get("claims") == []
-            and not policy
-            and not verification.get("minimum_trust_level")
-        )
-        decision = "not assessed" if unassessed else "accepted" if accepted else "not accepted"
+        from ._result_menu import verification_decision
+        decision = ("not assessed" if verification_decision(verification) is None
+                    else "accepted" if accepted else "not accepted")
         lines.append(f"  verification: {decision}{suffix}")
 
-    quantities = tuple(record.get("quantity_records", ()))
-    scalar = [item for item in quantities if item.get("shape") in (None, [], ())]
-    priorities = (
-        "relative_force_balance_error",
-        "relative_energy_balance_error",
-        "energy_balance_error",
-        "displacement_max_abs",
-        "temperature_maximum",
-        "temperature_minimum",
-        "reaction_force",
-        "maximum",
-    )
-    ordered = sorted(
-        scalar,
-        key=lambda item: next(
-            (index for index, name in enumerate(priorities) if name in str(item.get("name", ""))),
-            len(priorities),
-        ),
-    )[:maximum_quantities]
+    from ._result_menu import _key_quantities, scaled_inertia
+    inertia = scaled_inertia(record)
+    if inertia is not None:
+        lines.append(f"  added numerical mass / physical mass: {inertia['added_mass_ratio']:.6g}")
+    ordered = _key_quantities(record, maximum_quantities)
     if ordered:
         lines.append("  key results:")
         for item in ordered:
@@ -357,14 +339,21 @@ def format_result(record: Mapping[str, object], path: Path, *, maximum_quantitie
             lines.append(f"  + {len(paths) - 6} more files; use agentfem show <record-or-run> --files")
     lines.append(f"  record: {path if display_path is None else display_path}")
     from ._result_menu import result_menu, format_menu
-    lines.extend(format_menu(result_menu(record, path)))
+    menu = None if portable else record.get("result_menu")
+    menu = menu or result_menu(record, path)
+    if portable and menu["recommended_visualization"]:
+        target = Path(menu["recommended_visualization"])
+        base = path.parent.resolve()
+        if target.is_relative_to(base):
+            menu["recommended_visualization"] = target.relative_to(base).as_posix()
+    lines.extend(format_menu(menu))
     return "\n".join(lines)
 
 
 def result_summary_markdown(record: Mapping[str, object], path: Path) -> str:
     """Create a disposable human index whose source of truth is result.json."""
 
-    text = format_result(record, path)
+    text = format_result(record, path, display_path=Path(path.name), portable=True)
     return "# AgentFEM run summary\n\n```text\n" + text + "\n```\n\n"
 
 

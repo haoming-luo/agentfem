@@ -41,6 +41,15 @@ construction with the existing sufficient geometry screen and provide bounded
 bulk-viscosity arithmetic. Ambiguous geometry retains the Bernstein checks;
 ill-conditioned bulk conversion retains the reference implementation.
 
+For a trilinear Hex8, each Jacobian column is a convex combination of four
+parallel-reference-edge differences in the current configuration. By
+multilinearity, its determinant is a convex combination of 64 scalar triple
+products. After the cheaper affine screens, the native path can therefore
+accept a warped cell if **every** product clears a roundoff margin. A failed
+screen is not a rejection: it passes the cell to the existing validity tests.
+The material and bulk force kernels reuse a single cofactor and determinant
+per cell, with separate forces, work and acceptance checks.
+
 `cell_workers=1` is the reproducible default for native gradient, validity
 screen, bulk-viscosity and nodal-to-cell gathering. A larger explicit budget
 (1–16) partitions only disjoint cells, preserves arithmetic order inside each
@@ -67,6 +76,20 @@ projections and paths retain the reference algorithm; ambiguity is not resolved
 by arbitrarily choosing the first face. Use the context manager to join workers.
 Defaults are conservative: no process workers and one batch worker. Select and
 measure larger worker budgets per machine; do not infer them from another case.
+
+The native refit checks each face on the current geometry, without caching
+contact forces. Uncertain enclosures fall back to the reference batch. A
+fixed cohesive interface can reuse its reference basis for residual-only
+evaluation, but still evaluates separation, traction and trial history.
+When several warped patches need polynomial projection, the fallback checks
+their inverse maps together. It preserves the scalar stationary-root, edge,
+tie and normal rules. Errors are replayed in the original query order.
+On a strongly convex patch a certified interior minimum needs no edge
+search. A strictly negative corner Hessian determinant rules out strong
+convexity, **not** contact: the full stationary-point search is still
+required. Uncertain signs retain the rational check. Full-degree quintics
+share a companion solve; reduced degrees and failed rows use the scalar
+solver. The dense force scatter preserves query and corner order.
 
 Reference-projection process workers are isolated numeric services: they do
 not reimport `case.py` or initialize another FEM/MPI runtime. They remain asleep
@@ -196,12 +219,71 @@ This revision is recorded in execution identity; retain the previous runtime
 for an old checkpoint rather than rewriting that identity. Local equivalence
 tests alone are not a whole-run timing claim.
 
+### Optional direct stretch integration
+
+Keep the default `direct_stretch=False` for coupled contact and damage.
+In a closed-loop comparison, changing the order of the arithmetic altered
+which points carried contact force before the first damage was visible.
+Small errors in prescribed-motion tests did not predict that difference.
+
+To test the alternative on a **new** calculation, pass `direct_stretch=True`
+to `constitutive.StrainHistoryRuntime`. Only the native fused Hex8 evaluation
+uses it. The material law, increment checks, trial state, standalone reference
+update and public C provider ABI are unchanged. The arithmetic has a distinct
+restart identity, `direct_log_guarded.v1`. Compare the active contact region,
+reactions, work and damage history against a reference run, not just the
+last frame.
+
+For the linear path from right stretch U to U + D, set A = D inv(U).
+Since U + t D = (I + t A) U, integrating D inv(U + t D) gives log(I + A).
+Take the symmetric part **after** integration. Subtracting the logarithms
+of the endpoints is not equivalent for changing principal directions.
+Near identity, keep the original congruence arithmetic and rounding order.
+For the square-root iteration the residual E = I − ZY updates to
+E²(3I + E)/4. When its initial norm is at most one, the exact residual
+after two updates is bounded by the fourth power of that norm. Retain the
+short path if this bound is within the original 16-epsilon tolerance.
+Otherwise the direct series requires a checked inverse, Frobenius norm below 0.05,
+and a tail bound no larger than binary64 epsilon times the norm. Otherwise
+use the original symmetric congruence integral. Unresolved points still get
+reference repair. The polar decomposition and its acceptance tests are unchanged.
+
+Each runtime can retain the last gradient's immutable storage and six
+derived doubles per point. Only the same complete, ordered binary64 buffer
+can hit. A different input, restart or retry may recompute the stretch;
+it cannot advance history. No cache is saved to the checkpoint. Closing
+the kernel releases it. Checked native damping arrays follow the same
+read-only handoff as body forces; changed metadata or external results
+still take the full validation path.
+
 `tile_size=N` is an opt-in material scheduling experiment. Instead of assigning
 one equal slice to every worker, joined workers claim disjoint contiguous tiles
 from an instance-local queue. This can reduce slow-worker tails on heterogeneous
 CPUs or uneven material workloads; small tiles can instead increase dispatch
 overhead. The default `None` preserves static slices and existing execution
 identity. No automatic hardware tuning or speed guarantee is implied.
+
+With the default stretch integral, supported native builds process two
+independent points per binary64 vector inside a tile. See the
+[deal.II example of vectorizing across cells](https://dealii.org/9.1.1/doxygen/deal.II/step_37.html)
+for the scheduling idea. Each point stops separately. Spectral cases,
+uncertain truncation decisions and odd tails use the original scalar
+routine. Only the strain-history adapter uses this private pair of entry
+points; the material and ordinary native-provider interfaces do not change.
+Look for `history_scheduling: paired_binary64.v1` in the kernel identity.
+This requires an eligible compiler/CPU, 2–1024 points per tile and 1–64
+history variables excluding stress. Other sizes use the original implementation.
+Scratch is local to a worker: (31 + 2 × history width) doubles per tile
+point. A restart can recompute stretch from F without storing it.
+
+For a large explicit model, compare the unmodified schedule against
+`tile_size=128`, `256` and `512` with the same worker count. Measure the
+whole increment on both initial loading and a late, damaged state. For a
+viscous model, also compare `fuse_viscosity=True` with the split evaluation.
+Keep contact sign policy fixed when measuring scheduling. Compare accepted
+history, two-sided contact residuals, material and viscous work, and the
+terminal kinematics, stress and history before using a faster schedule.
+Body and contact times overlap: their sum is not a wall-clock estimate.
 
 The trusted provider must produce the same pointwise response independently of
 batch partitioning. Stress, state, work and body arithmetic retain original cell
@@ -233,6 +315,33 @@ All workers and exact material repairs finish before publication; invalid
 body or damping output rejects the entire trial. Ill-conditioned viscosity
 conversion retains the reference fallback without repeating material updates.
 No extra state owner, time integrator or global worker pool is introduced.
+
+When the installed dispatcher supports nodal input, the gradient and body
+passes read the same frozen nodal displacement. Each worker gathers eight
+nodes at a time. The fast path avoids an expanded displacement array (192
+bytes per Hex8); uncertain geometries still take the full validity checks.
+Earlier damped dispatchers retain the expanded layout. The independent
+force–increment work check can use the existing workers, splitting only
+between complete reduction blocks so that summation order stays fixed.
+
+For Q1 contact, candidate search and projection share a worker budget.
+Search rows have private traversal scratch. Candidate overflow still takes
+the reference path. The separation filter and crossing check share a motion
+bound for one trial only, never across increments or retries.
+For candidates near an edge, a separating plane can rule out the entire
+bilinear patch: every patch point is a convex combination of its four
+corners. A tie or an uncertain bound still goes through projection. This
+does not change the search radius, contact law or exact ordering rules.
+
+Large strain-history screening batches can reuse the material worker pool
+when the compiled bundle supplies its own screening routine. Each worker
+writes a disjoint range in cell order. Small batches, older installations
+and custom screening callables retain the serial path.
+
+When a strain-history point needs exact repair, the adapter builds one
+validated input batch from its columns. External VUMAT calls still receive
+private copies. Public requests are checked again at dispatch because array
+metadata can change after construction.
 
 Execution provenance records the selected policy. The versioned restart
 contract permits switching this policy because the per-cell arithmetic and
@@ -306,7 +415,27 @@ pool and does not select a backend. The Step's execution identity remains the
 authority for actual use; availability is neither a speed claim nor a validation
 badge. Optional absence does not disable the reference solver.
 
+For a completed explicit run, use `agentfem show RUN --summary --json`.
+When available, `dispatch_counts` reports what ran in **this invocation**.
+A restart starts new counters; it does not charge the previous increments
+again. The same counts live in `performance.solver.dispatch_counts` of
+`result.json` and `summary.performance.dispatch_counts` of `report.json`.
+
+For example, a material batch can include points that need a second, exact
+evaluation. Compare `material_repaired_points` with
+`material_dispatched_points`, not with the number of time steps. A missing
+counter in a historical record is unknown. It is not evidence of zero work.
+Read the measured added mass ratio under `numerical_inertia` separately
+from the allowed budget. Check sensitivity to the inertia and loading rate
+before drawing a physical conclusion from a faster computation.
+
 ## Verification and performance
+
+`tools/check_hex_cell.cu` is a standalone double-precision check for the
+Hex8 force and hourglass arithmetic. Its header gives CPU and CUDA commands.
+The CPU build checks an identity case and rejection of an inverted cell;
+the CUDA build also compares results against the host on the same inputs.
+It is not a GPU solver. Neither installation nor simulation requires CUDA.
 
 `examples/elastic_bar_wave.py` is a public free-bar standing-wave example with
 an independent small-amplitude analytical reference, XDMF output and elapsed
@@ -336,6 +465,55 @@ It avoids copying these three arrays again for every rollback capture. It does
 not remove validation, callback isolation, or copies of mutable solver fields.
 Both field-backed and owned-array material modes retain the same numerical
 results in the targeted regression tests; full-run throughput is a separate gate.
+
+### Reuse in large explicit Hex8 steps
+
+The nodal, damped native path can keep one immutable displacement and a
+per-cell margin from an earlier geometric check. For Q1, each Jacobian
+column is a convex combination of parallel edge differences. If no nodal
+component changed by more than d, each entry changed by at most 2d and
+the Frobenius change is at most 6d. The fast check requires d strictly
+below one eighth of the remaining guarded singular-value bound. It
+compares to one fixed anchor, never a chain of approximate updates.
+Cells without a positive margin or beyond that bound take the ordinary
+checks. The mean gradient and determinant are recomputed on **every**
+step. This cache is not material history or checkpoint data.
+
+While computing each mean gradient, the native worker can also check its
+orientation. The same near-identity test applies even on a margin hit;
+unresolved matrices still go to LU. The result belongs only to that batch
+of immutable gradients. A positive mean determinant never replaces the
+cell validity check.
+
+For large batches (at least 8192 cells), a stable node-to-cell table lets
+workers assemble different nodes without concurrent writes. The additions
+at each node retain the original cell order. The table and geometric
+anchor together cost about 28 bytes per node and 40 per cell (int32
+indices, binary64 displacements and margins). The contact search reuses
+tree topology only: it refits boxes using current vertices, not previous
+distances or normals. Older extensions can still use the separate paths.
+
+In owned-array mode, a checked explicit material output can certify the
+next input's finiteness **only** for the same full, immutable binary64
+history with the same shape. The input gets its own array descriptor.
+A slice, changed storage or restored field goes through ordinary validation.
+The solver still reads the committed history, checks the material's domain
+and increment limits, and evaluates every new trial.
+
+With `contact_execution="overlap"`, the serial Hex8 path can also prepare
+frictionless plane and cylinder contributions alongside deformable contact.
+One worker per run receives detached query coordinates, never solver fields.
+The owner thread admits projections, adds forces in the original order and
+commits or rejects work. A failed step joins pending calculations before
+retry. Friction, custom projectors and distributed tools keep the serial
+ordering. A fast uniqueness screen during surface refit only rules out
+distinct coordinate tags; ties always use exact coordinate comparison.
+
+Compare accepted histories, current fields and contact records before
+timing. Measure wall time without profiling and alternate baseline and
+candidate runs from the same checkpoint. The body and contact timers
+overlap; use their difference and join wait to locate the critical path,
+not their sum to predict wall time.
 
 The design follows the separation of operator action from global matrix
 storage described in [MFEM's assembly levels](https://mfem.org/howto/assembly_levels/)

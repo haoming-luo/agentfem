@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 from ._finite_uniform_hex import FiniteUniformHexBatch
 from ._finite_uniform_hex_material import material_trial
-from ._hex_dolfinx_layout import prepare_layout
+from ._hex_dolfinx_layout import _node_incidence, prepare_layout
 from ..provenance import collective_call
 
 try:
@@ -89,6 +89,13 @@ class FiniteUniformHexResidual:
             self.cells.lumped_mass, self.cell_nodes)
         self._execution_cell_nodes = (None if execution_kernel is None else
             self._execution_geometry.cell_nodes)
+        self._incidence = None
+        pool = getattr(execution_kernel, "_work_executor", None)
+        if (hasattr(pool, "_node_gather") and 8192 <= len(self.cell_nodes)
+                and self.cell_nodes.size <= np.iinfo(np.int32).max):
+            self.cell_nodes = self._execution_cell_nodes.view()
+            self._incidence = (self.cell_nodes, _node_incidence(
+                self.cell_nodes, self.displacement.x.array.size // 3))
 
     def _prepare_cells(self, density, hourglass_modulus, hourglass_scale, chunk_size):
         if self.response.domain is not self.displacement.function_space.mesh:
@@ -122,7 +129,9 @@ class FiniteUniformHexResidual:
                 ):
                     raise ValueError("Additional Hex8 forces require matching finite cell vectors.")
                 with vector.localForm() as local:
-                    local.set(0)
+                    # Both direct paths overwrite every row, including isolated nodes.
+                    if chunked:
+                        local.set(0)
                     values = local.array.reshape(-1, 3)
                     native = (_native_scatter is not None and not chunked
                               and cell_values.dtype == np.dtype(float)
@@ -135,8 +144,15 @@ class FiniteUniformHexResidual:
                                   and additional_cell_values.flags.aligned)))
                     if native:
                         try:
-                            raw = _native_scatter(cell_values, self.cell_nodes,
-                                                  additional_cell_values, len(values))
+                            plan = getattr(self, "_incidence", None)
+                            if (plan is not None and self.cell_nodes is plan[0]
+                                    and self.cell_nodes.dtype == np.int32
+                                    and self.cell_nodes.shape == cell_values.shape[:2]):
+                                raw = self.execution_kernel._work_executor._node_gather(
+                                    cell_values, additional_cell_values, *plan[1])
+                            else:
+                                raw = _native_scatter(cell_values, self.cell_nodes,
+                                                      additional_cell_values, len(values))
                         except ValueError:
                             if not np.isfinite(cell_values).all():
                                 raise ValueError('Finite Hex8 scatter requires finite cell vectors.') from None
@@ -269,7 +285,8 @@ class FiniteUniformHexResidual:
             ExplicitQuadratureResponse,
         )
         from ._finite_uniform_hex_material import FiniteHexMaterialTrial
-        from ..state import field_transaction
+        from ..state import _field_savepoints
+        from .._resident_field_records import _freeze, _same_values
         from contextlib import nullcontext
 
         ledger = getattr(self, 'performance', None)
@@ -284,41 +301,72 @@ class FiniteUniformHexResidual:
         self._tangent_available = False
         vector = None
         try:
-            with field_transaction(_kinematics=self.displacement, **self.response.trial_fields()):
-                nodal = self.displacement.x.array.copy()
-                # Axis-specific gather creates detached cell storage without
-                # the generic multi-axis advanced-indexing overhead.
+            fields = dict(_kinematics=self.displacement, **self.response.trial_fields())
+            with _field_savepoints(fields) as saved:
+                fused = (bulk_viscosity is not None and self.execution_kernel is not None
+                         and self.execution_kernel.evaluate_damped is not None)
                 with measure('body_cell_gather'):
-                    displacement = self._gather_cell_vectors(nodal.reshape(-1, 3))
+                    # On the native path the checked savepoint is already
+                    # backed by immutable bytes. Share data, not view metadata.
+                    initial = saved.get('_kinematics')
+                    nodal = _freeze(self.displacement.x.array if initial is None else initial)
+                    if fused and self.execution_kernel.nodal_damping:
+                        if nodal.dtype != np.float64 or initial is None:
+                            from ..constitutive.material_array_batch import _array
+                            nodal = _array(nodal, nodal.shape, 'nodal_displacement')
+                        displacement = nodal.reshape(-1, 3)
+                    else:
+                        displacement = self._gather_cell_vectors(nodal.reshape(-1, 3))
+                from ._bulk_viscosity_policy import BulkViscosityPolicy, _NodalSecant
+                need_volume = isinstance(bulk_viscosity, BulkViscosityPolicy)
+                jacobian = None
                 with measure('body_kinematics_admission'):
                     if self.execution_kernel is not None and self.execution_kernel.prepare_kinematics is not None:
                         from .explicit_execution import prepare_kernel_kinematics
-                        from ..constitutive.material_array_batch import _array
-                        displacement = _array(displacement, displacement.shape, 'cell_displacement')
-                        gradient = prepare_kernel_kinematics(self.execution_kernel,
-                                                             self._execution_geometry, displacement)
+                        # Native gather already detached and checked the batch.
+                        # The NumPy path needs the same immutable snapshot.
+                        if self.execution_kernel.gather_cell_vectors is None:
+                            from ..constitutive.material_array_batch import _array
+                            displacement = _array(displacement, displacement.shape, 'cell_displacement')
+                        prepared = prepare_kernel_kinematics(
+                            self.execution_kernel, self._execution_geometry, displacement,
+                            _owner=self, _with_jacobian=need_volume)
+                        if need_volume:
+                            gradient, jacobian = prepared
+                        else:
+                            gradient = prepared
                     else:
                         gradient = self.cells.deformation_gradient(displacement)
                 viscosity = None
-                fused = (bulk_viscosity is not None and self.execution_kernel is not None
-                         and self.execution_kernel.evaluate_damped is not None)
                 if bulk_viscosity is not None:
                     from ..fields import unwrap
-                    from ._bulk_viscosity_policy import BulkViscosityPolicy
                     from .._small_matrix import determinants_3x3
-                    velocity_field = unwrap(velocity)
-                    if velocity_field.function_space is not self.displacement.function_space:
-                        raise ValueError("Velocity and displacement must share the function space.")
-                    options = (bulk_viscosity.options(determinants_3x3(gradient))
-                               if isinstance(bulk_viscosity, BulkViscosityPolicy)
-                               else bulk_viscosity)
+                    if isinstance(velocity, _NodalSecant):
+                        if velocity.displacement is not self.displacement:
+                            raise ValueError("Damping secant belongs to a different displacement.")
+                        rates = velocity.velocity
+                    else:
+                        velocity_field = unwrap(velocity)
+                        if velocity_field.function_space is not self.displacement.function_space:
+                            raise ValueError("Velocity and displacement must share the function space.")
+                        rates = velocity_field.x.array
+                    options = bulk_viscosity
+                    if need_volume:
+                        if jacobian is None:
+                            jacobian = determinants_3x3(gradient)
+                        options = bulk_viscosity.options(jacobian)
                 if fused:
                     from .explicit_execution import prepare_kernel_damped_response
+                    plan = getattr(self, "_incidence", None)
+                    compact = (isinstance(velocity, _NodalSecant) and plan is not None
+                               and self.cell_nodes is plan[0] and self.cell_nodes.dtype == np.int32
+                               and self.cell_nodes.shape == self._execution_geometry.cell_nodes.shape)
                     with measure('body_material_force_and_viscosity'):
                         prepared, element, viscosity = prepare_kernel_damped_response(
                             self.execution_kernel, self._execution_geometry, self, material,
                             displacement, gradient,
-                            nodal_velocity=velocity_field.x.array.reshape(-1, 3), options=options,
+                            nodal_velocity=rates.reshape(-1, 3), options=options,
+                            _increment=velocity.increment.reshape(-1, 3) if compact else None,
                             deformation_gradient_old=deformation_gradient_old,
                             time=time, time_increment=time_increment)
                 else:
@@ -329,14 +377,14 @@ class FiniteUniformHexResidual:
                             time=time, time_increment=time_increment)
                 self.response._assign_prepared(prepared)
                 response = prepared.response
-                if not np.array_equal(self.displacement.x.array, nodal):
+                if not _same_values(self.displacement.x.array, nodal):
                     raise RuntimeError("Material callback changed the admitted Hex8 configuration.")
                 cell_force = element.internal_force
                 if bulk_viscosity is not None and not fused:
                     from ._bulk_viscosity import _bulk_viscosity_from_checked_gradient
 
                     with measure('body_bulk_viscosity'):
-                        cell_velocity = self._gather_cell_vectors(velocity_field.x.array.reshape(-1, 3))
+                        cell_velocity = self._gather_cell_vectors(rates.reshape(-1, 3))
                         def reference_viscosity():
                             return _bulk_viscosity_from_checked_gradient(
                                 self.cells, gradient, cell_velocity, **options)
@@ -354,8 +402,8 @@ class FiniteUniformHexResidual:
                         additional_cell_values=None if viscosity is None else viscosity.internal_force,
                     )
                 gradient.setflags(write=False)
-                yield vector, FiniteHexMaterialTrial(gradient, element, response, viscosity)
-                if not np.array_equal(self.displacement.x.array, nodal):
+                yield vector, FiniteHexMaterialTrial(gradient, element, response, viscosity, _freeze(nodal))
+                if not _same_values(self.displacement.x.array, nodal):
                     raise RuntimeError("Hex8 configuration changed before trial scope acceptance.")
         except BaseException:
             if vector is not None:

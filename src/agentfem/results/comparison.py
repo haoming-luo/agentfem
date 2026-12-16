@@ -39,21 +39,13 @@ def compare_records(reference: Mapping, candidate: Mapping, *,
                 or record.get("status") != "completed"):
             raise ValueError("AFM-COMPARE-RECORD: require completed supported SimulationResult manifests")
 
+    from .._result_menu import observable_index
+
     checks = []
     for kind, names, key in (("quantity", quantities, "quantity_records"),
                              ("history", histories, "history_records")):
-        def index(record, key=key):
-            items = record.get(key, [])
-            if not isinstance(items, (list, tuple)) or any(not isinstance(x, Mapping) for x in items):
-                raise ValueError("AFM-COMPARE-RECORD: malformed observable records")
-            result = {}
-            for item in items:
-                name = item.get("name")
-                if not isinstance(name, str) or name in result:
-                    raise ValueError("AFM-COMPARE-RECORD: invalid or duplicate observable name")
-                result[name] = item
-            return result
-        left, right = index(reference), index(candidate)
+        left = observable_index(reference, key, code="AFM-COMPARE-RECORD")
+        right = observable_index(candidate, key, code="AFM-COMPARE-RECORD")
         for name in names:
             item = {"name": name, "kind": kind, "status": "incompatible"}
             checks.append(item)

@@ -98,7 +98,7 @@
     ]
   },
   "usage": {
-    "minimal_example": "study = studies.static_solid(dimension=2, assumption='axisymmetric')\nmodel = models.create(study=study, mesh=meridian)\nu = model.field(fields.displacement(meridian, degree=2))\nmodel.material(constitutive.isotropic_elastic(young=E, poisson=nu))\nmodel.pressure(p, on=inner_wall)\nresult = model.step(target=u).solve_result()",
+    "minimal_example": "from agentfem import constitutive, constraints, fields, mesh, models, studies\n\nstudy = studies.static_solid(dimension=2, assumption=\"axisymmetric\")\nmeridian = mesh.rectangle((1.0, 0.0), (2.0, 0.2), (8, 1))\nmodel = models.create(study=study, mesh=meridian)\nu = model.field(fields.displacement(meridian, degree=2))\nmodel.material(constitutive.isotropic_elastic(young=1000.0, poisson=0.3, density=1.0))\nmodel.constraint(constraints.axisymmetric_plane_strain(u))  # Long cylinder only\ninner_wall = mesh.face(meridian, axis=\"x\", value=1.0, name=\"inner_wall\")\nmodel.pressure(10.0, on=inner_wall)\nresult = model.step(target=u).solve_result()",
     "examples": ["examples/axisymmetric_thick_cylinder.py"]
   },
   "verification": {

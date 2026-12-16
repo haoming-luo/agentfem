@@ -78,10 +78,21 @@ output_directory = "outputs"
     )
     simulation = results.SimulationResult("portable")
     simulation.add_quantity("response", 2.0, unit="m")
+    field = run.artifact("fields/result.xdmf")
+    field.parent.mkdir(exist_ok=True)
+    field.write_text("<Xdmf/>")
+    simulation.add_artifact("fields_xdmf", field)
+    simulation.metadata["visualization"] = {"primary_artifact": "fields_xdmf"}
     run.publish(simulation)
-    assert "AgentFEM result · portable" in (
-        run.output_directory / "summary.md"
-    ).read_text(encoding="utf-8")
+    summary = (run.output_directory / "summary.md").read_text(encoding="utf-8")
+    assert "AgentFEM result · portable" in summary
+    assert "MISSING files" not in summary
+    assert "visualization: fields/result.xdmf" in summary
+    assert str(tmp_path) not in summary
+    field.unlink()
+    from agentfem.presentation import result_summary_markdown
+    assert "MISSING files: fields_xdmf" in result_summary_markdown(
+        json.loads(run.manifest_path.read_text()), run.manifest_path)
 
     manifest = json.loads(run.manifest_path.read_text(encoding="utf-8"))
     execution = json.loads(run.execution_path.read_text(encoding="utf-8"))

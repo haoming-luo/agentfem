@@ -9,7 +9,6 @@ import numpy as np
 
 from . import constraints as constraint_api
 from . import loads as load_api
-from .materials.properties import constant_volumetric_heat_capacity
 
 
 def linear_static(
@@ -200,6 +199,21 @@ def linear_static(
     return model.add_step(step)
 
 
+def _uses_enthalpy(materials):
+    return any(getattr(item, "state_dependent_heat_transfer", False) for item in materials)
+
+
+def heat_operator_rejection(materials, *, C, K) -> str | None:
+    """Shared admission rule for discovery and the compatibility builder."""
+
+    if (C is not None or K is not None) and _uses_enthalpy(materials):
+        return (
+            "Temperature-dependent heat transfer builds one consistent "
+            "enthalpy/conduction residual. Do not also pass C= or K=."
+        )
+    return None
+
+
 def heat_transfer(
     model,
     *,
@@ -228,13 +242,23 @@ def heat_transfer(
 
     from . import operators, problems
 
+    records = (
+        (model._material_record(material),)
+        if material is not None
+        else tuple(model.materials)
+    )
+    materials = tuple(record.item for record in records)
+    rejection = heat_operator_rejection(materials, C=C, K=K)
+    if rejection is not None:
+        raise ValueError(rejection)
     selected_constraints = model.constraints if constraints is None else constraints
     model.check(
         target=target,
         step_options={
             "material": material,
+            "C": C,
             "K": K,
-            "F": Q,
+            "Q": Q,
             "dt": dt,
             "steps": steps,
             "constraints": selected_constraints,
@@ -245,25 +269,12 @@ def heat_transfer(
             analysis="first_order_transient",
             physics="heat_transfer",
         )
-    records = (
-        (model._material_record(material),)
-        if material is not None
-        else tuple(model.materials)
-    )
     if not records:
         raise ValueError("A transient heat Step requires at least one material.")
     previous = fem.Function(target.space, name="TemperaturePrevious")
     previous.x.array[:] = target.value.x.array
     previous.x.scatter_forward()
-    if any(
-        bool(getattr(record.item, "state_dependent_heat_transfer", False))
-        for record in records
-    ):
-        if C is not None or K is not None:
-            raise ValueError(
-                "Temperature-dependent heat transfer builds one consistent "
-                "enthalpy/conduction residual. Do not also pass C= or K=."
-            )
+    if _uses_enthalpy(materials):
         return model.add_step(
             _nonlinear_heat_transfer(
                 model,
@@ -287,6 +298,11 @@ def heat_transfer(
         )
     capacity = model.heat_capacity(target, material) if C is None else C
     stiffness = model.conduction(target, material) if K is None else K
+    if isinstance(capacity, ufl.Form):
+        capacity = operators.from_ufl(capacity, name="C", role="matrix")
+    if isinstance(stiffness, ufl.Form):
+        stiffness = operators.from_ufl(stiffness, name="K", role="matrix")
+    operators.first_order_system(capacity, stiffness, Q).check()
     boundary_stiffness, boundary_source = _thermal_boundary_terms(model, target)
     if boundary_stiffness:
         stiffness = operators.combine(
@@ -304,32 +320,14 @@ def heat_transfer(
             name="Q_thermal",
             kind="thermal_source",
         )
-    history_parts = []
-    for index, record in enumerate(records):
-        if len(records) > 1 and record.region is None:
-            raise ValueError(
-                "Multiple-material heat history requires a region for every material."
-            )
-        history_parts.append(
-            operators.heat_capacity_vector(
-                previous,
-                target,
-                constant_volumetric_heat_capacity(record.item),
-                measure=record.region.measure if record.region is not None else ufl.dx,
-            ).renamed(
-                "Q_capacity_history"
-                if len(records) == 1
-                else f"Q_capacity_{getattr(record.region, 'name', index)}"
-            )
-        )
-    history = (
-        history_parts[0]
-        if len(history_parts) == 1
-        else operators.combine(
-            *history_parts,
-            name="Q_capacity_history",
-            kind="partitioned_heat_capacity_history",
-        )
+    # Use the same C on both sides of implicit Euler. Keep the action symbolic:
+    # the accepted temperature changes between solves even when C is reused.
+    history = operators.from_ufl(
+        ufl.action(capacity.expression, previous),
+        name="Q_capacity_history",
+        kind="heat_capacity_vector",
+        family="heat_capacity",
+        role="vector",
     )
     return model.add_step(
         problems.first_order_transient_run(

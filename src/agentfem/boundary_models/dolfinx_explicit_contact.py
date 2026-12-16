@@ -11,6 +11,7 @@ assembled DOLFINx residual. An implicit tangent remains a separate gate.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
@@ -248,6 +249,58 @@ def _reviewed_projector_for_rigid_surface(surface, communicator):
         return triangle_surface_bvh(surface)
     partition = partition_triangle_surface(surface, communicator)
     return routed_distributed_triangle_surface_bvh(partition, communicator)
+
+
+@contextmanager
+def _overlap_rigid_tools(residual, stop):
+    """Share one run-scoped worker across eligible serial tool contributions."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import get_ident
+    from .contact_trace import ContactTrace
+    from .rigid import RigidPlaneSurface, RigidCylinderSurface
+    from .trace_policy import _BoundedTraceAdapter
+
+    tools = []
+    while residual is not stop and type(residual) is DolfinxExplicitContactResidual:
+        if (residual.friction_law is None and residual.communicator.size == 1
+                and type(residual.adapter) in (DolfinxContactTraceAdapter, _BoundedTraceAdapter)
+                and type(residual.adapter.trace) is ContactTrace
+                and type(residual.lifecycle) is ContactProjectionLifecycle
+                and residual.lifecycle.require_all_valid
+                and type(residual.lifecycle.projector) in (RigidPlaneSurface, RigidCylinderSurface)
+                and type(residual.law) is FrictionlessPenaltyContactLaw):
+            tools.append(residual)
+        residual = residual.base
+    if not tools or residual is not stop:
+        yield
+        return
+    if any(getattr(t, "_tool_executor", None) is not None for t in tools):
+        raise RuntimeError("Rigid tool overlap already active")
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="agentfem-tool") as pool:
+        try:
+            for tool in tools:
+                tool._tool_executor = (get_ident(), pool)
+            yield
+        finally:
+            for tool in tools:
+                tool._tool_executor = None
+
+
+def _project_tool(trace, surface, options, reference, law):
+    """Only detached NumPy geometry. No field, communicator or lifecycle access."""
+    from .contact_state import ContactProjectionRecord
+
+    projection = surface.project(trace.query_points, **options)
+    if not projection.all_valid:
+        return projection, None  # the lifecycle owns the rejection
+    try:
+        record = ContactProjectionRecord(trace.trace.point_ids, projection)
+        response = law.evaluate(record.projection)
+        assembly = trace.assemble(record, response, surface_reference_point=reference, compact=True)
+    except Exception as error:
+        # Do not count a law or assembly failure as a rejected projection.
+        return projection, error
+    return projection, (assembly, response, None, None)
 
 
 class DolfinxExplicitContactResidual:
@@ -587,11 +640,19 @@ class DolfinxExplicitContactResidual:
             )
         return assembly, response, friction_assembly, friction_response
 
-    def _collective_local_contact(self):
+    def _collective_local_contact(self, prepared=None):
         local_error = None
         outcome = None
         try:
-            outcome = self._evaluate_local_contact()
+            if prepared is None:
+                outcome = self._evaluate_local_contact()
+            elif isinstance(prepared, Exception):
+                raise prepared
+            else:
+                self.lifecycle._receive(lambda: (prepared.result()[0], None))
+                _, outcome = prepared.result()
+                if isinstance(outcome, Exception):
+                    raise outcome
         except Exception as exc:
             local_error = f"{type(exc).__name__}: {exc}"
         messages = tuple(self.communicator.allgather(local_error))
@@ -773,7 +834,28 @@ class DolfinxExplicitContactResidual:
     def assemble_vector(self):
         """Assemble base and contact residuals without double-counting ghosts."""
 
-        return self._assemble_with_base(accepted=False)
+        execution = getattr(self, "_tool_executor", None)
+        if execution is None:
+            return self._assemble_with_base(accepted=False)
+        from threading import get_ident
+        from ._cell_batches import join_batches
+
+        owner, pool = execution
+        if get_ident() != owner:
+            raise RuntimeError("Rigid tool assembly requires the owner thread")
+        try:
+            trace = self.adapter.evaluate(self.displacement)
+            options, reference = self._projection_context()
+        except Exception as error:
+            # Like a worker failure, report it only after the base succeeds.
+            return self._assemble_with_base(accepted=False, prepared=error)
+        future = pool.submit(_project_tool, trace, self.lifecycle.projector,
+                             options, reference, self.law)
+        try:
+            return self._assemble_with_base(accepted=False, prepared=future)
+        finally:
+            if not future.done() and not future.cancel():
+                join_batches([future])
 
     def assemble_accepted_vector(self):
         """Sample reactions without reintegrating a history material at dt=0."""
@@ -791,7 +873,7 @@ class DolfinxExplicitContactResidual:
         finally:
             self.rollback()
 
-    def _assemble_with_base(self, *, accepted):
+    def _assemble_with_base(self, *, accepted, prepared=None):
         cached = getattr(self.base, "assemble_accepted_vector", None)
         vector = (
             cached()
@@ -800,7 +882,7 @@ class DolfinxExplicitContactResidual:
         )
         try:
             assembly, response, friction_assembly, friction_response = (
-                self._collective_local_contact()
+                self._collective_local_contact(prepared)
             )
             values = np.asarray(
                 assembly.nodal_structural_residual,
@@ -867,7 +949,7 @@ class DolfinxExplicitContactResidual:
                         "Moving contact residual time precedes its accepted work State."
                     )
             return vector
-        except Exception:
+        except BaseException:
             vector.destroy()
             self.rollback()
             raise
@@ -1100,7 +1182,9 @@ class DolfinxExplicitContactResidual:
             ),
             "friction_state": self._global_friction_records(),
             "projection_state": (
-                numeric_projection_state_snapshot(accepted_projection)
+                numeric_projection_state_snapshot(
+                    accepted_projection, _transaction=base_method == "transaction_snapshot"
+                )
                 if numeric and accepted_projection is not None
                 else None
                 if numeric

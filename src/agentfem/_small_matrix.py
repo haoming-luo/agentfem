@@ -9,6 +9,22 @@ except ImportError:
     _native_determinants = None
 
 
+def _resolve_determinants(a, values, flags, *, copy=True):
+    """Use the same LU fallback for separately or jointly computed Jacobians."""
+    status = np.frombuffer(flags,dtype=np.uint8)
+    if np.any(status==2):
+        raise ValueError('Determinants require finite matrices.')
+    result = np.frombuffer(values,dtype=float)
+    pending = status==0
+    if not copy and not np.any(pending):
+        return result
+    result = result.copy()
+    if np.any(pending):
+        with np.errstate(over='ignore',invalid='ignore',under='ignore'):
+            result[pending] = np.linalg.det(a[pending])
+    return result
+
+
 def determinants_3x3(matrices):
     """Batch determinants, retaining LU for cancellation/overflow-sensitive rows.
 
@@ -21,16 +37,7 @@ def determinants_3x3(matrices):
         raise ValueError("Determinants require real (count,3,3) matrices.")
     a = np.asarray(raw, dtype=float)
     if _native_determinants is not None and a.flags.c_contiguous and a.flags.aligned:
-        values, flags = _native_determinants(a)
-        status = np.frombuffer(flags,dtype=np.uint8)
-        if np.any(status==2):
-            raise ValueError('Determinants require finite matrices.')
-        result = np.frombuffer(values,dtype=float).copy()
-        pending = status==0
-        if np.any(pending):
-            with np.errstate(over='ignore',invalid='ignore',under='ignore'):
-                result[pending] = np.linalg.det(a[pending])
-        return result
+        return _resolve_determinants(a, *_native_determinants(a))
     if not np.isfinite(a).all():
         raise ValueError("Determinants require finite matrices.")
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):

@@ -374,6 +374,28 @@ irreversible state and global checkpoint times need a reviewed synchronization
 contract. Do not confuse the existing global cutback subdivision with this
 missing multirate capability.
 
+#### Screening a two-rate trial
+
+For initial Hex8 mass planning, inspect the numerical-mass
+`regional_screen` before timing a prototype. Count only cells with headroom
+at **every** node, protect the entire declared contact and bond traces,
+and remove a ring of neighbours. For a trial also protect evolving damage.
+No row headroom, or a shared material ceiling at the current increment,
+rules out taking larger interior steps under the existing bounds. Making
+the surface clock *faster* can test accuracy, not demonstrate fewer updates
+than today's run. Compare equal physical durations, not event counts.
+
+The private clock in `time/_regional_explicit.py` is for experiments only.
+At a shared node, independent kicks can move an equilibrated, prestressed
+mesh. Freeze half the difference of the two residuals at synchronization
+and apply it with the difference of the impulse weights. The extra impulse
+cancels over the interval. Check the two-spring exact modes and stationary
+prestress in `tests/test_regional_explicit.py`. Also test damage onset,
+reaction, work and refined clocks on the intended problem. This does not
+establish stability, energy conservation or safe repartitioning.
+See [Lew et al.](https://authors.library.caltech.edu/records/87fjr-qhc90)
+for local clocks, not validation of this particular correction.
+
 ### 3. Contact temporal coherence, extending what already exists
 
 BVH refit, analytical rollers, exterior separation bounds, swept checks and
@@ -673,6 +695,67 @@ References for the process boundary (the measured CPU behavior is local evidence
 - [Python spawn main-module imports](https://docs.python.org/3/library/multiprocessing.html#safe-importing-of-main-module)
 - [PETSc signal handler implementation](https://petsc.org/release/src/sys/error/signal.c.html)
 
+### Overlapping material and contact work
+
+Measure **accepted increments** after restore. Record body and contact
+intervals on one monotonic clock, including the owner's wait for contact.
+Compute wall time outside both from their **union**, not their sum. Faster
+contact may free cores for the material even with little direct wait; prove
+this with paired end-to-end runs. Compare like-for-like accepted records,
+contact reactions and energy, internal and damping work, and terminal fields.
+Time a second pair without diagnostic hooks. Keep bootstrap, restore and
+output costs visible separately when quoting a whole-run budget.
+
+- A cached Q1 parametric point gives an **upper** bound on current distance
+  only after reconstruction on the current surface. It may disprove an
+  early exclusion; it cannot select the active face or replace a path
+  guard, sign check or force evaluation. Exercise motion, changing candidate
+  sets and failed increments in `tests/test_deformable_q1_contact.py`.
+- Identity motion can simplify kinematics; it cannot freeze a rate-dependent
+  law. Keep advancing history and work. A different constitutive source
+  requires a new run. Use prescribed-input replay to test local equivalence,
+  not to claim coupled trajectory or wall-time equivalence.
+- Check and copy rollback values together. Share idle workers, never writable
+  state. Keep the original summation order in each Hex8 gradient and verify
+  with cancellation-sensitive data in `tests/test_native_hex_auxiliary.py`.
+
+### Separate arithmetic changes from scheduling
+
+1. Freeze the initial state, time grid, contact law, output times and
+   thresholds before testing. Change one option at a time. If the arithmetic
+   identity changes, start from the same physical initial conditions, not a
+   checkpoint with an edited identity.
+2. Replay identical gradient histories with each material. Compare both
+   the same old state and independently evolved histories. Then release the
+   imposed motion: a small force difference can change a later contact event.
+3. Record the first mismatch as well as the maximum. Separate search counters
+   (points projected or proven separated) from loaded points, area, reactions,
+   moments and work. Compare damage magnitudes **and** the active cell masks.
+   Check both sides of a restart at the same accepted step.
+4. For an implementation-only change, check array bytes and terminal state
+   in addition to physical tolerances. Test native and legacy callback paths.
+   Do not promote a faster local kernel on the strength of replay alone.
+
+### Regional separation for moving Q1 solids
+
+For a valid closed solid with linear nodal paths, first use the cheap
+whole-surface motion bound. A large displacement far from a query can
+exhaust that bound. Only for a previously certified exterior query, refit
+the swept tree and prove separation from **every** subtree. Disjoint
+boxes supply a distance bound. At overlapping leaves, subtract the
+largest relative corner travel from the old clearance (Q1 weights are
+convex), or bound the eight relative endpoint controls by a separating
+plane. Use the minimum guarded clearance across the tree. No positive
+proof means ordinary projection and the existing crossing check.
+
+Reuse connectivity, never old positions, forces or normals. Discard trial
+proofs on retry. Reduce penalty energy in active-node order, independent
+of the number of screened zero contributions. Test first touch, a warped
+patch crossing, a translated solid and retry in
+`tests/test_builtin_q1_execution.py`. This is spatial screening, not
+subcycling. Measure the full increment separately from contact time;
+body and contact can overlap.
+
 ### Algorithm sources
 
 - https://docs.lammps.org/stable/neigh_modify.html
@@ -704,3 +787,44 @@ References for the process boundary (the measured CPU behavior is local evidence
 - [Abaqus explicit stability and time incrementation](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEANLRefMap/simaanl-c-expdynamic.htm):
   nonlinear stiffness and damping affect the stable increment; material-update
   admissibility and a fixed requested step are not substitutes for that limit.
+
+### Installed comparison · 2026-12-16
+
+Separate a version effect from a change of case. On one arm64 Mac, A was the
+0.5.3 release wheel and B the 0.5.4.dev0 wheel from `8833a176`. Run A, B, B, A
+as separate processes. Restore the same accepted state at increment 95,000
+and advance 1,000 increments, including the first increment after restore.
+Use the same precomputed material, 255,041 Hex8 cells, binary64, fixed 1 µs
+step, mass scaling, contact and worker budgets (8 material, 8 cell, 2 geometry,
+4 projection, 128-cell tile). Measure `Step.run` without setup, checkpoint
+import or final export. Keep competing solves off the measurement host.
+
+| Milliseconds per step | A | B |
+| --- | ---: | ---: |
+| Runs, in order within version | 101.97, 103.46 | 36.64, 37.36 |
+| Whole step, mean | 102.71 | 37.00 |
+| body residual inclusive | 72.93 | 27.66 |
+| deformable contact inclusive | 72.71 | 26.09 |
+| body material force and viscosity | 40.71 | 17.78 |
+| history snapshot | 3.80 | 1.54 |
+| residual assembly | 87.74 | 30.09 |
+
+The body and contact overlap. Adding their times would double count work.
+The 2.78× ratio applies only to this late damage window. Both remain close
+to the critical path; shortening only the faster one need not reduce wall time.
+
+Compare every accepted energy record and the end-of-window forces, moments,
+active contacts, damage and array digests. Displacement, velocity, acceleration,
+gradient, state and stress bytes matched. Maximum step contact potential
+difference was below 1.12e-16 N mm. At the last step 712 queries switched
+between projection and proven separation, with no change in active points.
+Keep private inputs, identifiers and raw records outside the public tree.
+
+A separate end-to-end run took 4,009.23 s for 100,000 steps with 25 output
+frames. Its 175 saved field arrays and 12 final restart arrays matched the
+historical project. The two project timers cover material preparation,
+model execution and export. They recorded 14,932.09 s and 4,008.17 s
+respectively (73.2% less time). The 4,009.23 s process timer also includes
+startup and exit. Only the window above compares directly with 0.5.3.
+The unchanged numerical mass is large; equivalence to the prior computation
+does not establish rate or inertia independence, or agreement with a test.

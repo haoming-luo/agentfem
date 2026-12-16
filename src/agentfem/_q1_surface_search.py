@@ -6,8 +6,8 @@ import heapq
 
 import numpy as np
 
-from ._coordinate_identity import has_duplicate_coordinates, weld_coordinates_first
-from ._q1_surface_geometry import q1_closest_point, q1_triangulation_distance_bound
+from ._coordinate_identity import DuplicateCoordinates, weld_coordinates_first
+from ._q1_surface_geometry import _corner_extrema, _facet_enclosures, q1_closest_point
 from .boundary_models.rigid import TriangulatedRigidSurface, _readonly_array
 from .boundary_models.search import TriangleSurfaceBVH, _bbox_squared_distance
 
@@ -33,8 +33,7 @@ class SurfaceOutsideSearchRadius(ValueError):
         super().__init__(f"Q1 query {query_index}: no surface within search radius.")
 
 
-def _interior_dominates_shared_edge(vertices, node_ids, point, interior, edge,
-                                  *, allow_exact=True):
+def _interior_dominates_shared_edge(vertices, node_ids, point, interior, edge):
     """Resolve a candidate versus a neighboring patch sharing a physical edge.
 
     Near an edge, distance differences are quadratic in edge distance and can
@@ -47,38 +46,47 @@ def _interior_dominates_shared_edge(vertices, node_ids, point, interior, edge,
         return False
     fi, ri = interior
     fe, re = edge
-    shared = set(node_ids[fi]) & set(node_ids[fe])
+    s, t = ri[0]
+    eps = np.finfo(float).eps
+    margin = min(s, t, 1 - s, 1 - t)
+    labels, neighbors = node_ids[fi].tolist(), node_ids[fe].tolist()
+    shared = set(labels).intersection(neighbors)
     if len(shared) not in (1, 2):
         return False
     for node in shared:
-        vi = vertices[fi, np.flatnonzero(node_ids[fi] == node)]
-        ve = vertices[fe, np.flatnonzero(node_ids[fe] == node)]
-        if vi.shape != (1, 3) or not np.array_equal(vi, ve):
+        if labels.count(node) != 1 or neighbors.count(node) != 1:
+            return False
+        if not np.array_equal(vertices[fi, labels.index(node)], vertices[fe, neighbors.index(node)]):
             return False
     if len(shared) == 1:
         # Corner-adjacent patches need no invented common edge. The exact
         # comparison proves global ordering independently on the other patch.
         from ._q1_exact_order import witness_beats_boundary_minimum
 
-        return allow_exact and witness_beats_boundary_minimum(
+        return witness_beats_boundary_minimum(
             vertices[fi], point, ri[0], vertices[fe])
-    for row in (node_ids[fi], node_ids[fe]):
+    for row in (labels, neighbors):
         positions = [i for i, node in enumerate(row) if node in shared]
         if (positions[1] - positions[0]) % 4 not in (1, 3):
             return False
     from ._q1_exact_order import witness_beats_boundary_minimum
 
     def exact_order():
-        return allow_exact and witness_beats_boundary_minimum(
+        return witness_beats_boundary_minimum(
             vertices[fi], point, ri[0], vertices[fe])
 
-    eps = np.finfo(float).eps
-    outside = [w for node, w in zip(node_ids[fe], re[1], strict=True)
+    # A witness on the very same edge belongs to both Q1 surfaces,
+    # hence cannot strictly beat the other patch's minimum. Use exact
+    # parameter equality here, not a tolerance or rounded weights.
+    if ((t == 0 and labels[0] in shared and labels[1] in shared)
+            or (s == 1 and labels[1] in shared and labels[2] in shared)
+            or (t == 1 and labels[2] in shared and labels[3] in shared)
+            or (s == 0 and labels[3] in shared and labels[0] in shared)):
+        return False
+    outside = [w for node, w in zip(neighbors, re[1], strict=True)
                if node not in shared]
     if max(map(abs, outside), default=1.) > 64 * eps:
         return exact_order()
-    s, t = ri[0]
-    margin = min(s, t, 1 - s, 1 - t)
     if margin <= 256 * eps:
         return exact_order()
     v = vertices[fi]
@@ -176,9 +184,21 @@ class Q1SurfaceSearch:
     a performance-qualified production search.
     """
 
-    def __init__(self, vertices, *, node_ids=None, _previous=None, execution=None):
+    def __init__(self, vertices, *, node_ids=None, _previous=None, execution=None,
+                 _indexed=False):
         self.execution = execution
-        self.vertices = np.array(vertices, dtype=float, copy=True)
+        if _indexed:
+            # Gather into owned storage here. A single row per node proves
+            # consistency of shared corners, unlike arbitrary per-face input.
+            nodes = np.asarray(vertices)
+            ids = np.asarray(node_ids)
+            if (nodes.ndim != 2 or nodes.shape[1:] != (3,) or nodes.dtype != float
+                    or ids.ndim != 2 or ids.shape[1:] != (4,) or ids.dtype.kind not in "iu"
+                    or np.any(ids < 0) or np.any(ids >= len(nodes))):
+                raise ValueError("Invalid indexed Q1 surface.")
+            self.vertices = vertices = np.take(nodes, ids.astype(np.intp, copy=False), axis=0)
+        else:
+            self.vertices = np.array(vertices, dtype=float, copy=True)
         if _previous is not None and (
             not isinstance(_previous, Q1SurfaceSearch)
             or self.vertices.shape != _previous.vertices.shape
@@ -187,6 +207,7 @@ class Q1SurfaceSearch:
             raise ValueError("Q1 refit requires unchanged ordered trace topology.")
         self.node_ids = None
         self._node_order = None
+        self._distinct_ids = None
         if node_ids is not None:
             ids = np.asarray(node_ids)
             if (
@@ -203,50 +224,65 @@ class Q1SurfaceSearch:
             order = (np.argsort(ids.ravel(), kind="stable") if _previous is None
                      else _previous._node_order)
             self._node_order = _readonly_array(order, dtype=np.int64)
-            ordered_ids = ids.ravel()[order]
-            ordered_points = self.vertices.reshape(-1, 3)[order]
-            if np.any(
-                (ordered_ids[1:] == ordered_ids[:-1])[:, None]
-                & (ordered_points[1:] != ordered_points[:-1])
-            ):
-                raise ValueError("One Q1 node identity has inconsistent coordinates.")
-        bounds = q1_triangulation_distance_bound(vertices)
+            if _indexed and _previous is not None:
+                self._distinct_ids = _previous._distinct_ids
+            else:
+                ordered_ids = ids.ravel()[order]
+                shared = ordered_ids[1:] == ordered_ids[:-1]
+                self._distinct_ids = ids.size - np.count_nonzero(shared)
+                if not _indexed:
+                    ordered_points = self.vertices.reshape(-1, 3)[order]
+                    if np.any(shared[:, None] & (ordered_points[1:] != ordered_points[:-1])):
+                        raise ValueError("One Q1 node identity has inconsistent coordinates.")
+        prepare = getattr(getattr(execution, "distance_bounds", None), "_prepare_enclosures", None)
+        prepared = None if prepare is None or np.iscomplexobj(vertices) else prepare(self.vertices)
+        bounds, self.facet_scales, self._bound_lower, self._bound_upper = (
+            _facet_enclosures(vertices) if prepared is None else prepared[:4]
+        )
         if not len(bounds):
             raise ValueError("Q1 search requires a nonempty surface.")
         self.padding = float(bounds.max())
-        self.facet_scales = np.linalg.norm(np.ptp(self.vertices, axis=1), axis=1)
         self.vertices.flags.writeable = False
-        ids = np.arange(len(bounds) * 4).reshape(-1, 4)
-        triangles = np.stack((ids[:, [0, 1, 2]], ids[:, [0, 2, 3]]), axis=1).reshape(
-            -1, 3
-        )
         # Coordinate welding is unchanged, but storage follows first facet
         # occurrence rather than lexicographic current coordinates. Ordinary
         # motion must not gratuitously renumber unchanged triangle topology.
         points = self.vertices.reshape(-1, 3)
-        reused = False
+        surface = None
         if _previous is not None:
             inverse, first = _previous._weld_inverse, _previous._weld_first
             nodes = points[first]
             # Coordinate equality, not small motion, licenses reuse. Existing
             # weld classes must remain equal and distinct classes must not meet.
             # Splitting/merging classes follows the original fresh-weld path.
-            reused = (np.array_equal(points, nodes[inverse])
-                      and not has_duplicate_coordinates(nodes))
-        if not reused:
+            # One weld class per distinct node means none can split under
+            # indexed motion. The constructor below still checks for mergers.
+            if (_indexed and len(first) == self._distinct_ids) or np.array_equal(points, nodes[inverse]):
+                try:
+                    # Construction already checks distinctness. Only a new
+                    # coincidence warrants welding; propagate topology errors.
+                    surface = TriangulatedRigidSurface(nodes, _previous._weld_triangles)
+                except DuplicateCoordinates:
+                    pass
+        if surface is None:
             nodes, inverse = _weld_coordinates(points)
+            # Only a new weld needs a new pair of triangles per Q1 facet.
+            triangles = inverse.reshape(-1, 4)[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3)
+            surface = TriangulatedRigidSurface(nodes, triangles)
             first = np.full(len(nodes), len(points), dtype=np.int64)
             np.minimum.at(first, inverse, np.arange(len(points)))
         self._weld_inverse = _readonly_array(inverse, dtype=np.int64)
         self._weld_first = _readonly_array(first, dtype=np.int64)
-        surface = TriangulatedRigidSurface(nodes, inverse[triangles])
+        # Keep metadata independent of the public surface's array views.
+        self._weld_triangles = _readonly_array(surface.triangles, dtype=np.int64)
         if _previous is not None:
-            self.tree = _previous.tree._refitted(surface)
+            refit = getattr(getattr(execution, "distance_bounds", None), "_refit_boxes", None)
+            self.tree = _previous.tree._refitted(surface, _refit_boxes=refit)
         else:
             self.tree = TriangleSurfaceBVH(surface)
-        self._bound_lower = self.vertices.min(axis=1)
-        self._bound_upper = self.vertices.max(axis=1)
         self._bound_origins = self.vertices[:, 0]
+        if prepared is not None:
+            self._bound_normals, self._slab_lower, self._slab_upper = prepared[4:]
+            return
         normals = np.cross(
             self.vertices[:, 2] - self.vertices[:, 0],
             self.vertices[:, 3] - self.vertices[:, 1],
@@ -269,7 +305,7 @@ class Q1SurfaceSearch:
             self.vertices - self._bound_origins[:, None],
             self._bound_normals,
         )
-        self._slab_lower, self._slab_upper = offsets.min(axis=1), offsets.max(axis=1)
+        self._slab_lower, self._slab_upper = _corner_extrema(offsets)
 
     def distance_lower_bounds(self, points, *, refinement_distance=None):
         if self.execution is not None:
@@ -477,18 +513,23 @@ class Q1SurfaceSearch:
                             for node, weight in zip(self.node_ids[facet], record[1], strict=True):
                                 coefficients[int(node)] = coefficients.get(int(node), 0.) + sign*weight
                         coincident_boundary = max(map(abs, coefficients.values()), default=0.) <= 1e-10
+                    if coincident_boundary:
+                        # Both parameters already lie on the boundary:
+                        # neither can be a strict interior witness. Geometry,
+                        # trace and (when requested) normal already agree.
+                        if candidate[0] < best[0]:
+                            best = candidate
+                        continue
                     if _interior_dominates_shared_edge(
                         self.vertices, self.node_ids, point, best, candidate,
-                        allow_exact=not coincident_boundary,
                     ):
                         continue
                     if _interior_dominates_shared_edge(
                         self.vertices, self.node_ids, point, candidate, best,
-                        allow_exact=not coincident_boundary,
                     ):
                         best = candidate
                         continue
-                    if not coincident_boundary and np.linalg.norm(
+                    if np.linalg.norm(
                         candidate[1][2] - best[1][2]
                     ) > point_tolerance:
                         from ._q1_exact_order import convex_minimum_precedes

@@ -1,9 +1,8 @@
 # {{PROJECT_NAME}}
 
-This template demonstrates steady conduction with a prescribed temperature
-and convection to an ambient environment.
+Run `agentfem run` for steady heat conduction. The hot edge is fixed at
+400 K. The opposite edge exchanges heat by convection with a 300 K
+environment; its temperature is not fixed at 300 K.
 
-```bash
-agentfem check
-agentfem run
-```
+Read `temperature_minimum` and `temperature_maximum` in kelvin.
+Open the reported XDMF to see where the temperature changes.

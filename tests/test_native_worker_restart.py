@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Worker tuning is operational only for declared partition-invariant kernels."""
 from contextlib import ExitStack
+import json
 
 import numpy as np
 import pytest
@@ -12,8 +13,8 @@ from agentfem import elements, fields, models, studies
 from test_strain_history_runtime import manifest, runtime
 
 
-def build(rt, storage="owned_arrays"):
-    domain = mesh.create_unit_cube(MPI.COMM_SELF, 3, 2, 1, cell_type=mesh.CellType.hexahedron)
+def build(rt, storage="owned_arrays", *, cells=(3, 2, 1)):
+    domain = mesh.create_unit_cube(MPI.COMM_SELF, *cells, cell_type=mesh.CellType.hexahedron)
     model = models.create(study=studies.dynamic_solid(dimension=3), mesh=domain)
     u = model.field(fields.displacement(domain))
     model.material(rt.material)
@@ -27,12 +28,87 @@ def build(rt, storage="owned_arrays"):
     return step
 
 
+def test_native_dispatches_reach_both_project_records(tmp_path):
+    from agentfem import project
+
+    with runtime(manifest(tmp_path), workers=2, tile_size=32) as rt:
+        # 4,335 DOFs enable independent row updates. Use the ordinary Step
+        # without fused viscosity so the direct body callback is also covered.
+        step = build(rt, cells=(16, 16, 4))
+        run = project.current_run(project_root=tmp_path, project_name="native_evidence")
+        project.execute_step(step, context=run, policy=project.RunPolicy(journal_every=1))
+        report = json.loads((run.output_directory / "report.json").read_text())
+        result = json.loads(run.manifest_path.read_text())
+        counts = result["performance"]["solver"]["dispatch_counts"]
+        from agentfem._result_menu import result_summary
+        assert counts == result_summary(result, run.manifest_path)["dispatch_counts"]
+        assert counts == report["summary"]["performance"]["dispatch_counts"]
+        assert counts["central_predictor_fused"] == counts["central_corrector_fused"] == 4
+        assert counts["native_material_batches"] == report["advanced_steps_this_run"] == 4
+        assert counts["material_dispatched_points"] == 4 * 1024
+        if "history_scheduling" in rt.kernel.identity:
+            assert counts["paired_history_batches"] == 4
+        assert "damping_native_batches" not in counts
+
+
+def test_native_dispatch_counts_belong_to_one_step_and_not_restart(tmp_path):
+    with runtime(manifest(tmp_path), workers=2, tile_size=2, fuse_viscosity=True) as rt:
+        identity = rt.kernel.checkpoint_summary()
+        first = build(rt)
+        assert "dispatch_counts" not in first.performance.summary()
+        first.run(until_step=2)
+        partial = first.performance.summary()["dispatch_counts"]
+        assert partial["native_material_batches"] == 2
+        assert partial["material_dispatched_points"] == 12
+        checkpoint = first.save_checkpoint(tmp_path / "accepted")
+        resumed = build(rt)
+        resumed.load_checkpoint(checkpoint)
+        assert "dispatch_counts" not in resumed.performance.summary()
+        result = resumed.solve_result()
+        counts = result.performance["solver"]["dispatch_counts"]
+        assert counts == resumed.performance.summary()["dispatch_counts"] == partial
+        assert counts["damping_native_batches"] == 2
+        assert "damping_fallback_batches" not in counts
+        # The pool is available, but this tiny mesh is not eligible.
+        assert not any(name.startswith("central_") for name in counts)
+        assert rt.kernel.checkpoint_summary() == identity
+        resumed.performance.reset()
+        assert "dispatch_counts" not in resumed.performance.summary()
+        assert result.performance["solver"]["dispatch_counts"] == partial
+        assert first.performance.summary()["dispatch_counts"] == partial
+
+
+def test_damping_fallback_is_not_a_second_material_batch(tmp_path, monkeypatch):
+    native = pytest.importorskip("agentfem._body_pipeline")
+    with runtime(manifest(tmp_path), fuse_viscosity=True) as rt:
+        step = build(rt)
+        name = "run_nodal_damped_checked" if rt.kernel.nodal_damping else "run_damped_checked"
+        execute = getattr(native, name)
+
+        def decline(*args):
+            # One conditioning rejection replays damping for the entire batch.
+            raw = execute(*args)
+            status = np.frombuffer(raw[-1], dtype=np.int32).copy()
+            status[-1] = 1
+            return (*raw[:-1], status.tobytes())
+
+        monkeypatch.setattr(native, name, decline)
+        step.run(until_step=1)
+        counts = step.performance.summary()["dispatch_counts"]
+        assert counts["native_material_batches"] == counts["damping_fallback_batches"] == 1
+        assert "damping_native_batches" not in counts
+
+
 @pytest.mark.parametrize("storage", ["fields", "owned_arrays"])
 @pytest.mark.parametrize("old,new", [
     (dict(workers=1, cell_workers=1), dict(workers=3, cell_workers=2, tile_size=2)),
     (dict(workers=3, cell_workers=2, tile_size=2), dict(workers=1, cell_workers=1)),
     (dict(workers=1), dict(workers=3, cell_workers=2, tile_size=2, fuse_viscosity=True)),
     (dict(workers=3, cell_workers=2, tile_size=2, fuse_viscosity=True), dict(workers=1)),
+    (dict(workers=1, direct_stretch=True),
+     dict(workers=3, tile_size=2, fuse_viscosity=True, direct_stretch=True)),
+    (dict(workers=3, tile_size=2, fuse_viscosity=True, direct_stretch=True),
+     dict(workers=1, direct_stretch=True)),
 ])
 def test_native_worker_change_preserves_restart_and_actual_provenance(tmp_path, storage, old, new):
     if old.get('fuse_viscosity') or new.get('fuse_viscosity'):
@@ -61,6 +137,18 @@ def test_native_worker_change_preserves_restart_and_actual_provenance(tmp_path, 
         expected = reference.material_residual.snapshot()
         assert actual.pop("identity") != expected.pop("identity")
         assert actual == expected
+
+
+def test_stretch_arithmetic_change_rejects_legacy_restart(tmp_path):
+    path = manifest(tmp_path)
+    with runtime(path) as a, runtime(path, direct_stretch=True) as b:
+        partial = build(a)
+        partial.run(until_step=2)
+        checkpoint = partial.save_checkpoint(tmp_path / "legacy")
+        target = build(b)
+        with pytest.raises(ValueError, match="identity mismatch"):
+            target.load_checkpoint(checkpoint)
+        assert target.completed_steps == 0
 
 
 def test_legacy_native_checkpoint_remains_exact_and_can_be_resaved(tmp_path, monkeypatch):

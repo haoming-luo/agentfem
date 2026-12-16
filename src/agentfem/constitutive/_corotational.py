@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .._small_matrix import determinants_3x3
+
 
 def _transpose(value):
     return np.swapaxes(value, -1, -2)
@@ -40,7 +42,7 @@ def _spectral(vectors, values):
     return (vectors * values[..., None, :]) @ _transpose(vectors)
 
 
-def _polar(gradient, *, include_roots=False):
+def _polar(gradient, *, include_roots=False, split=None):
     identity = np.all(gradient == np.eye(3), axis=(1, 2))
     if np.any(identity):
         rotation = np.broadcast_to(np.eye(3), gradient.shape).copy()
@@ -49,13 +51,20 @@ def _polar(gradient, *, include_roots=False):
         if include_roots:
             outputs.extend((rotation.copy(), rotation.copy()))
         if not np.all(identity):
-            selected = _polar(gradient[~identity], include_roots=include_roots)
+            selected = _polar(gradient[~identity], include_roots=include_roots, split=split)
             for output, values in zip(outputs, selected, strict=True):
                 output[~identity] = values
         return tuple(outputs)
-    left, stretches, right = np.linalg.svd(gradient)
+    left, stretches, right = (np.linalg.svd(gradient) if split is None
+                              else split(np.linalg.svd, gradient))
+    return _polar_factors(left, stretches, right, include_roots)
+
+
+def _polar_factors(left, stretches, right, include_roots):
     rotation = left @ right
-    if np.any(np.linalg.det(rotation) <= 0):
+    # Only the orientation sign is used. Retain LU for uncertain signs;
+    # do not change the determinants used for density or work.
+    if np.any(determinants_3x3(rotation) <= 0):
         raise ValueError("Deformation gradients must preserve orientation.")
     if np.any(stretches[:, -1] <= 1.0e-12 * stretches[:, 0]):
         raise ValueError("Deformation gradients are singular or ill-conditioned.")
@@ -64,11 +73,12 @@ def _polar(gradient, *, include_roots=False):
     if include_roots:
         # Right singular vectors already diagonalize U. Do not diagonalize
         # the reconstructed stretch a second time just to obtain its roots.
+        roots = np.sqrt(stretches)
         return (
             rotation,
             stretch,
-            _spectral(vectors, np.sqrt(stretches)),
-            _spectral(vectors, 1 / np.sqrt(stretches)),
+            _spectral(vectors, roots),
+            _spectral(vectors, 1 / roots),
         )
     return rotation, stretch
 
@@ -98,6 +108,12 @@ def polar_strain_increment(
     It is second order under subdivision, not an exact finite logarithmic
     increment. Providers must include this choice in their numerical identity.
     """
+    return _polar_path(gradient_old, gradient_new, reference_frame=reference_frame,
+                       integration_rule=integration_rule)
+
+
+def _polar_path(gradient_old, gradient_new, *, reference_frame=None, integration_rule="exact",
+                split=None):
     if integration_rule not in ("exact", "midpoint"):
         raise ValueError("Unknown polar right-stretch integration rule.")
     method = (
@@ -110,21 +126,18 @@ def polar_strain_increment(
     if old.shape != new.shape:
         raise ValueError("Old and new batches must have equal shape.")
     count = len(old)
-    frame = (
-        np.broadcast_to(np.eye(3), old.shape)
-        if reference_frame is None
-        else reference_frame
-    )
-    frame = _checked(frame, "reference_frame")
-    if frame.shape != old.shape:
-        raise ValueError("Reference frames must match the point count.")
-    if not np.allclose(
-        _transpose(frame) @ frame,
-        np.broadcast_to(np.eye(3), old.shape),
-        rtol=0,
-        atol=1.0e-12,
-    ) or np.any(np.linalg.det(frame) <= 0):
-        raise ValueError("Reference frames must be proper orthonormal axes.")
+    frame = None
+    if reference_frame is not None:
+        frame = _checked(reference_frame, "reference_frame")
+        if frame.shape != old.shape:
+            raise ValueError("Reference frames must match the point count.")
+        if not np.allclose(
+            _transpose(frame) @ frame,
+            np.broadcast_to(np.eye(3), old.shape),
+            rtol=0,
+            atol=1.0e-12,
+        ) or np.any(determinants_3x3(frame) <= 0):
+            raise ValueError("Reference frames must be proper orthonormal axes.")
     if count == 0:
         return CorotationalIncrement(
             *(_readonly(np.empty((0, 3, 3))) for _ in range(3)), method=method
@@ -134,14 +147,17 @@ def polar_strain_increment(
         strain = np.zeros_like(old)
         r0 = np.empty_like(old)
         r1 = np.empty_like(old)
-        stationary_rotation, _ = _polar(old[stationary])
-        r0[stationary] = r1[stationary] = stationary_rotation @ frame[stationary]
+        stationary_rotation, _ = _polar(old[stationary], split=split)
+        if frame is not None:
+            stationary_rotation = stationary_rotation @ frame[stationary]
+        r0[stationary] = r1[stationary] = stationary_rotation
         if not np.all(stationary):
-            moving = polar_strain_increment(
+            moving = _polar_path(
                 old[~stationary],
                 new[~stationary],
-                reference_frame=frame[~stationary],
+                reference_frame=None if frame is None else frame[~stationary],
                 integration_rule=integration_rule,
+                split=split,
             )
             strain[~stationary] = moving.strain_increment
             r0[~stationary], r1[~stationary] = moving.frame_old, moving.frame_new
@@ -155,18 +171,33 @@ def polar_strain_increment(
             np.linalg.solve(_transpose((u0 + u1) / 2), _transpose(u1 - u0))
         )
     else:
-        r0, u0, root, inverse_root = _polar(old, include_roots=True)
-        r1, u1 = _polar(new)
+        # Moving, non-identity endpoints share one worker dispatch. Only
+        # the initial stretch needs roots. Preserve the identity shortcut.
+        if (split is not None and count >= 192
+                and not np.any(np.all(old == np.eye(3), axis=(1, 2)))
+                and not np.any(np.all(new == np.eye(3), axis=(1, 2)))):
+            left, values, right = split(np.linalg.svd, np.concatenate((old, new)))
+            r0, u0, root, inverse_root = _polar_factors(
+                left[:count], values[:count], right[:count], True)
+            r1, u1 = _polar_factors(left[count:], values[count:], right[count:], False)
+        else:
+            r0, u0, root, inverse_root = _polar(old, include_roots=True, split=split)
+            r1, u1 = _polar(new, split=split)
         # Form B-I directly: log1p retains very small increments accurately.
         delta = inverse_root @ (u1 - u0) @ inverse_root
-        values, vectors = np.linalg.eigh(0.5 * (delta + _transpose(delta)))
+        symmetric = 0.5 * (delta + _transpose(delta))
+        values, vectors = (np.linalg.eigh(symmetric) if split is None
+                           else split(np.linalg.eigh, symmetric))
         if np.any(values <= -1):
             raise ValueError("Right-stretch path is numerically singular.")
         logarithm = _spectral(vectors, np.log1p(values))
         integral = root @ logarithm @ inverse_root
-    strain = _transpose(frame) @ (0.5 * (integral + _transpose(integral))) @ frame
+    strain = 0.5 * (integral + _transpose(integral))
+    if frame is not None:
+        strain = _transpose(frame) @ strain @ frame
+        r0, r1 = r0 @ frame, r1 @ frame
     return CorotationalIncrement(
-        _readonly(strain), _readonly(r0 @ frame), _readonly(r1 @ frame), method
+        _readonly(strain), _readonly(r0), _readonly(r1), method
     )
 
 
@@ -181,7 +212,7 @@ def push_corotational_stress(stress, frame):
         np.broadcast_to(np.eye(3), frame.shape),
         rtol=0,
         atol=1.0e-12,
-    ) or np.any(np.linalg.det(frame) <= 0):
+    ) or np.any(determinants_3x3(frame) <= 0):
         raise ValueError("Frames must be proper orthonormal axes.")
     scale = np.maximum(np.max(np.abs(stress), axis=(1, 2)), np.finfo(float).tiny)
     if np.any(

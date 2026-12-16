@@ -214,3 +214,34 @@ def test_accepted_project_has_one_hundred_frames_and_one_entry(tmp_path):
     assert Path(report["artifacts"]["process_arrays"]).is_dir()
     assert len(list(run.output_directory.glob("*.xdmf"))) == 1
     assert len(list((run.output_directory / "results-data").glob("frame-*.h5"))) == 100
+
+    from agentfem import provenance
+    from agentfem._result_menu import result_menu
+
+    moved = tmp_path / "moved"
+    run.output_directory.rename(moved)
+    manifest = moved / "result.json"
+    record = json.loads(manifest.read_text())
+    menu = result_menu(record, manifest)
+    assert menu["frame_count"] == 100 and not menu["missing_files"]
+    assert provenance.verify_manifest(manifest).verified
+    data = moved / "results-data"
+    frame = data / "frame-0051.h5"
+    other = data / "frame-0052.h5"
+    # Unrelated files are not results. Replacing one frame with a second
+    # legitimate HDF5 file must still invalidate the seal.
+    spare = frame.rename(data / "spare.h5")
+    assert result_menu(record, manifest)["missing_files"] == ["process_arrays"]
+    assert provenance.verify_manifest(manifest).status == "modified"
+    frame.write_bytes(other.read_bytes())
+    assert provenance.verify_manifest(manifest).status == "modified"
+    spare.replace(frame)
+    assert provenance.verify_manifest(manifest).verified
+
+    legacy = record["metadata"]["visualization"]
+    legacy.pop("storage")
+    legacy.pop("frame_count")
+    assert not result_menu(record, manifest)["missing_files"]
+    (data / "mesh.h5").rename(data / "missing.h5")
+    assert result_menu(record, manifest)["missing_files"] == ["process_arrays"]
+    assert provenance.verify_manifest(manifest).status == "modified"

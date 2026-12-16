@@ -47,9 +47,37 @@ class NodalInertiaPlan:
         }
 
 
+def _required_mass(k, c, h):
+    # Re-select the controlling component at every h. Damping scales as h
+    # and stiffness as h², so even the controlling direction can change.
+    return np.max((h * h * k + 2 * h * c) / 4, axis=1)
+
+
+def _increment_costs(mass, k, c, policy):
+    """Counterfactual initial plans; no projection, material call or mass update."""
+    total = float(mass.sum())
+    costs = []
+    for factor in (1., 1.1, 1.25, 1.5, 2.):
+        dt = factor * policy.target_increment
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            needed = _required_mass(k, c, dt / policy.safety_factor)
+            value = float(np.maximum(mass, needed).sum()) / total - 1
+        # A hypothetical larger step must not invalidate a usable base plan.
+        if not np.isfinite(dt) or not np.isfinite(value):
+            break
+        costs.append({
+            "target_increment": dt,
+            "nodes_scaled": int(np.count_nonzero(needed > mass)),
+            "added_mass_ratio": value,
+            "exceeds_added_mass_budget": value > policy.maximum_added_mass_ratio,
+        })
+    return costs
+
+
 def diagnose_nodal_increment(
     nodal_mass, *, stiffness_rows, damping_rows=None,
-    requested_increment, safety_factor=0.8, top_count=10,
+    requested_increment, safety_factor=0.8, top_count=10, initial_policy=None,
+    _regions=None,
 ):
     """Explain a fixed-coefficient row bound, without changing mass or state.
 
@@ -109,7 +137,7 @@ def diagnose_nodal_increment(
         "roundoff_boundary" if maximum_demand >= 1 - band else
         "inside_supplied_bound"
     )
-    return {
+    report = {
         "schema": "agentfem.fixed_operator_increment_diagnostic.v1",
         "scope": "supplied_fixed_symmetric_PSD_operator_diagonal_majorants",
         "nonlinear_path_certified": False,
@@ -132,6 +160,13 @@ def diagnose_nodal_increment(
         ),
         "controllers": controllers,
     }
+    if initial_policy is not None:
+        report["initial_mass_costs"] = _increment_costs(mass, k, c, initial_policy)
+    if _regions is not None:
+        from ._regional_explicit import screen_regions
+        report["regional_screen"] = screen_regions(
+            node_limits, *_regions, float(requested_increment))
+    return report
 
 
 def plan_nodal_inertia(
@@ -205,7 +240,7 @@ def plan_nodal_inertia(
         totals.append(np.zeros(shape) if total is None else total)
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         h = float(target_increment) / float(safety_factor)
-        needed = np.max((h * h * totals[0] + 2 * h * totals[1]) / 4, axis=1)
+        needed = _required_mass(*totals, h)
         numerical = np.maximum(physical, needed)
     if minimum_nodal_factors is not None:
         previous = np.asarray(minimum_nodal_factors)

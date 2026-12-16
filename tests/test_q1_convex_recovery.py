@@ -42,6 +42,35 @@ def test_missing_polynomial_candidate_recovers_only_with_certificate(monkeypatch
     actual = geometry._q1_closest_point_polynomial(x, point)
     np.testing.assert_allclose(actual[0], reference[0], atol=1e-13, rtol=0)
     np.testing.assert_allclose(actual[2], reference[2], atol=1e-13, rtol=0)
+    batch = geometry._warped_recovery(np.tile(x, (8, 1, 1)), np.tile(point, (8, 1)))
+    for row in batch:
+        for result, expected in zip(row, actual, strict=True):
+            np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_mixed_quintic_batch_preserves_reduced_degree_and_scalar_retry(monkeypatch, failure):
+    face = np.array([[0., 0, 0], [1, 0, 0], [1, 1, .2], [0, 1, 0]])
+    x = np.tile(face, (12, 1, 1))
+    x[::3, 2, 2] = 1.e-9
+    points = np.random.default_rng(111).uniform(.15, .65, (len(x), 3))
+    expected = [geometry.q1_closest_point(f, p) for f, p in zip(x, points, strict=True)]
+    original = np.linalg.eigvals
+    batches = []
+
+    def solve(matrix):
+        if matrix.ndim == 3:
+            batches.append(matrix.shape)
+            if failure:
+                raise np.linalg.LinAlgError("retry individually")
+        return original(matrix)
+
+    monkeypatch.setattr(np.linalg, "eigvals", solve)
+    recovered = geometry._warped_recovery(x, points)
+    assert batches == [(8, 5, 5)]
+    for row, oracle in zip(recovered, expected, strict=True):
+        for value, scalar in zip(row, oracle, strict=True):
+            np.testing.assert_array_equal(value, scalar)
 
 
 def test_skew_anisotropic_comparison_bound_is_positive_and_conservative():

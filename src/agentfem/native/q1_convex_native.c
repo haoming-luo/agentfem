@@ -37,7 +37,8 @@ int fast_convex_q1(const double *vertices,const double *point,double *out){
  double u=.5,v=.5,z[3],ju[3],jv[3];int converged=0;
  for(int iteration=0;iteration<20;iteration++){
   delta(a,b,c,d,u,v,z,ju,jv);double g0=dot(z,ju),g1=dot(z,jv);
-  if(hypot(g0,g1)<16.*DBL_EPSILON*curvature){converged=1;break;}
+  double tol=16.*DBL_EPSILON*curvature;
+  if(fabs(g0)<tol && fabs(g1)<tol && hypot(g0,g1)<tol){converged=1;break;}
   double h00=dot(ju,ju),h11=dot(jv,jv),h01=dot(ju,jv)+dot(z,d),det=h00*h11-h01*h01;
   if(!(det>1e-16))break;
   double du=(h11*g0-h01*g1)/det,dv=(h00*g1-h01*g0)/det;
@@ -45,23 +46,23 @@ int fast_convex_q1(const double *vertices,const double *point,double *out){
   if(u<-.1||u>1.1||v<-.1||v>1.1)break;
  }
  double best=INFINITY,bu=0.,bv=0.;
- double interior_margin=1e-8;
-#ifdef Q1_ADAPTIVE_MARGIN
- double coordinate=0.;for(int j=0;j<12;j++)coordinate=fmax(coordinate,fabs(vertices[j]));
- for(int j=0;j<3;j++)coordinate=fmax(coordinate,fabs(point[j]));
- double rounding=64.*DBL_EPSILON*fmax(1.,coordinate/scale)*(1.+sqrt(dot(a,a)))
-                 *(1.+sqrt(dot(b,b))+sqrt(dot(c,c))+sqrt(dot(d,d)));
- delta(a,b,c,d,u,v,z,ju,jv);
- /* Strong convexity bounds distance from this stationary approximation to
-  * the constrained minimizer. Translation/scale-conditioned roundoff is
-  * included instead of admitting all points within a fixed seam margin. */
- interior_margin=16.*(hypot(dot(z,ju),dot(z,jv))+rounding)/curvature;
-#endif
- if(converged&&u>interior_margin&&u<1.-interior_margin&&v>interior_margin&&v<1.-interior_margin){
-  delta(a,b,c,d,u,v,z,ju,jv);best=dot(z,z);bu=u;bv=v;
+ if(converged && u>0. && u<1. && v>0. && v<1.){
+  double coordinate=0.;for(int j=0;j<12;j++)coordinate=fmax(coordinate,fabs(vertices[j]));
+  for(int j=0;j<3;j++)coordinate=fmax(coordinate,fabs(point[j]));
+  double rounding=64.*DBL_EPSILON*fmax(1.,coordinate/scale)*(1.+sqrt(dot(a,a)))
+                  *(1.+sqrt(dot(b,b))+sqrt(dot(c,c))+sqrt(dot(d,d)));
+  /* Strong convexity bounds distance from this stationary approximation to
+   * the constrained minimizer. Translation/scale-conditioned roundoff is
+   * included instead of admitting all points within a fixed seam margin. */
+  double margin=16.*(hypot(dot(z,ju),dot(z,jv))+rounding)/curvature;
+  if(u>margin&&u<1.-margin&&v>margin&&v<1.-margin){
+   /* The entire error ball is interior. Strict convexity excludes
+    * any competing minimum on the boundary of this patch. */
+   best=dot(z,z);bu=u;bv=v;
+  }
  }
  const double corners[8]={0.,0.,1.,0.,1.,1.,0.,1.};
- for(int e=0;e<4;e++){
+ if(!isfinite(best))for(int e=0;e<4;e++){
   int next=(e+1)%4;double z0[3],z1[3],edge[3],dummy[3],dummy2[3];
   delta(a,b,c,d,corners[2*e],corners[2*e+1],z0,dummy,dummy2);
   delta(a,b,c,d,corners[2*next],corners[2*next+1],z1,dummy,dummy2);

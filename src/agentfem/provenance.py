@@ -518,7 +518,11 @@ def _artifact_inventory(
     artifacts: Mapping[str, object],
     *,
     base: Path,
+    metadata=None,
 ) -> tuple[dict[str, object], ...]:
+    from ._series_artifacts import frame_file_count, frame_files
+
+    count = frame_file_count(metadata)
     records = []
     for name, value in sorted(artifacts.items()):
         path = _artifact_path(value, base=base)
@@ -528,6 +532,19 @@ def _artifact_inventory(
         }
         if not path.exists():
             record["status"] = "missing"
+        elif name == "process_arrays" and count is not None:
+            if not count or not path.is_dir() or path.is_symlink():
+                record["status"] = "invalid_series"
+            else:
+                entries = []
+                for member in frame_files(path, count):
+                    if member.is_symlink() or not member.is_file():
+                        record.update(status="missing", member=member.name)
+                        break
+                    entries.append((member.name, member.stat().st_size, _file_digest(member)))
+                else:
+                    record.update(status="hashed", size_bytes=sum(item[1] for item in entries),
+                                  sha256=_digest(entries), layout="frame_files.v1")
         elif not path.is_file():
             record["status"] = "not_a_file"
         else:
@@ -555,6 +572,7 @@ def seal_manifest(
     artifacts = _artifact_inventory(
         content.get("artifacts", {}),
         base=Path(base),
+        metadata=content.get("metadata"),
     )
     complete = all(item["status"] == "hashed" for item in artifacts)
     payload: dict[str, object] = {
@@ -811,6 +829,12 @@ def verify_manifest(path: str | Path) -> SealVerification:
 
     selected = Path(path).expanduser().resolve()
     record = json.loads(selected.read_text(encoding="utf-8"))
+    return _verify_record(selected, record)
+
+
+def _verify_record(selected: Path, record: dict) -> SealVerification:
+    """Verify the exact observation selected by the caller, not a later read."""
+    record = dict(record)
     stored = record.pop("provenance_seal", None)
     if not isinstance(stored, dict):
         return SealVerification(
@@ -845,6 +869,7 @@ def verify_manifest(path: str | Path) -> SealVerification:
     current_artifacts = _artifact_inventory(
         record.get("artifacts", {}),
         base=selected.parent,
+        metadata=record.get("metadata"),
     )
     if stored_artifacts != current_artifacts:
         issues.append(

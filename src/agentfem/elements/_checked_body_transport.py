@@ -9,11 +9,12 @@ callbacks and ordinary constructors keep full validation. This is trusted
 implementation code, not a security boundary against arbitrary Python code.
 """
 import numpy as np
+from ..constitutive.material_array_batch import _constant_column
 from ..constitutive._explicit_material import ExplicitMaterialBatchOutput, _response_transport_stamp
 from .explicit_execution import ExplicitHexBodyOutput, _body_transport_stamp
 
 
-def checked_body_transport(raw, schema, count):
+def checked_body_transport(raw, schema, count, columns):
     shapes = ((count, 3, 3), (count, schema.size), (count,),
               (count, 3, 3), (count, 8, 3), (count,))
     if type(raw) is not tuple or len(raw) != len(shapes):
@@ -28,7 +29,7 @@ def checked_body_transport(raw, schema, count):
     for name, value in dict(cauchy_stress=stress, state_new=state, state_schema=schema,
             internal_work_density_increment=work, stored_energy_density=None,
             dissipation_density_increment=None,
-            requested_time_scale=np.frombuffer(np.ones(count).tobytes(), dtype=float)).items():
+            requested_time_scale=_constant_column(columns, "requested_time_scale", 1., count)).items():
         object.__setattr__(response, name, value)
     object.__setattr__(response, '_transport_stamp', _response_transport_stamp(response))
     output = object.__new__(ExplicitHexBodyOutput)

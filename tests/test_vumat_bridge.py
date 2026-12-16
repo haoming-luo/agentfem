@@ -71,6 +71,20 @@ def build(tmp_path, source=SOURCE, ns=2, **options):
                            cache_directory=tmp_path / "cache", trusted=True, **options)
 
 
+def test_internal_columns_and_public_requests_share_validation(tmp_path):
+    material = build(tmp_path)
+    r = request(n=13, nf=1)
+    direct = material._update_columns(**vars(r))
+    public = material.update(r)
+    for name in vars(direct):
+        np.testing.assert_array_equal(getattr(direct, name), getattr(public, name))
+    r.stress_old.shape = (6, 13)
+    with pytest.raises(ValueError, match="stress_old"):
+        material.update(r)
+    with pytest.raises(ValueError, match="stress_old"):
+        material._update_columns(**vars(r))
+
+
 def test_native_elastic_response_arbitrary_state_and_tensor_shear(tmp_path):
     material = build(tmp_path, ns=7)
     r = request(ns=7)

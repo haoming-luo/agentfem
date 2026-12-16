@@ -8,6 +8,12 @@ For ordinary installed use: **edit → check → run → view**. Use the
 sequence below is a modeling reference, not a checklist to repeat before
 every operation.
 
+For example, to find the support force, start with
+`agentfem capabilities --task "support reaction"`. After a requested solve,
+`agentfem run --json` includes the key values and units in `result_summary`.
+For an existing run use `agentfem show RUN --summary --json` instead. Replace
+`RUN` with its directory; omit `--summary` for the full record.
+
 ## Specialized entry paths
 
 Read this section for history output, restart or Abaqus migration; otherwise

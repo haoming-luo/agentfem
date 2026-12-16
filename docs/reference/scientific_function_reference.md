@@ -11,6 +11,9 @@ This reference is generated from versioned Scientific Function Cards. It
 is simultaneously a human manual, a review surface, and the source for
 the compact machine-readable `agentfem/knowledge/catalog.json`.
 
+Python examples may use objects already defined in a case. Replace
+`...` with case-specific inputs before running a snippet.
+
 ## Function index
 
 | Stable ID | Title | Kind | Status |
@@ -331,11 +334,16 @@ The same 2 pi r measure is used by stiffness, body force, traction, energy, proj
 ### Minimal example
 
 ```python
-study = studies.static_solid(dimension=2, assumption='axisymmetric')
+from agentfem import constitutive, constraints, fields, mesh, models, studies
+
+study = studies.static_solid(dimension=2, assumption="axisymmetric")
+meridian = mesh.rectangle((1.0, 0.0), (2.0, 0.2), (8, 1))
 model = models.create(study=study, mesh=meridian)
 u = model.field(fields.displacement(meridian, degree=2))
-model.material(constitutive.isotropic_elastic(young=E, poisson=nu))
-model.pressure(p, on=inner_wall)
+model.material(constitutive.isotropic_elastic(young=1000.0, poisson=0.3, density=1.0))
+model.constraint(constraints.axisymmetric_plane_strain(u))  # Long cylinder only
+inner_wall = mesh.face(meridian, axis="x", value=1.0, name="inner_wall")
+model.pressure(10.0, on=inner_wall)
 result = model.step(target=u).solve_result()
 ```
 
@@ -562,7 +570,7 @@ Q and b are both zero or both positive in the public material contract.
 
 ### Minimal example
 
-```python
+```text
 Create constitutive.chaboche(...). For a material test, pass a tensor-valued constitutive.material_strain_path(...) to material.history(path).solve_result(). For a global model, register it in studies.static_solid(dimension=3, nonlinear=True) or an axisymmetric nonlinear-static Study, declare a tabular cyclic amplitude, and call model.step(target=u, material=steel, amplitude=history).
 ```
 
@@ -800,7 +808,7 @@ Cp is the plastic algorithmic tangent and L is the creep flow derivative at the 
 
 ### Minimal example
 
-```python
+```text
 Register constitutive.CreepPlasticityMaterial(creep=creep_law, plastic=plastic_law) on a studies.creep_solid model, then use model.step(target=u, duration=duration, temperature=temperature_history).solve_result().
 ```
 
@@ -921,7 +929,7 @@ Primary and tertiary terms project a creep strain-time curve.
 
 ### Minimal example
 
-```python
+```text
 Create KachanovRabotnovCreep with traceable parameters, advance CreepDamageState over stress intervals, and store strain/damage histories in SimulationResult.
 ```
 
@@ -1846,7 +1854,7 @@ A declared creep_strain_error_tolerance may reject an otherwise converged increm
 
 ### Minimal example
 
-```python
+```text
 Create studies.creep_solid(), register constitutive.isotropic_power_law(...) or isotropic_arrhenius_power_law(...), add supports and loads, then call model.step(target=u, material=steel, duration=..., incrementation=steps.automatic(), temperature=T).
 ```
 
@@ -1977,7 +1985,7 @@ Newton iterations use trial state based on the last committed increment.
 
 ### Minimal example
 
-```python
+```text
 Register J2LinearIsotropicHardening in a 3D nonlinear_static Model, add supports and traction, then call model.step(target=u, material=steel, incrementation=steps.automatic()).
 ```
 
@@ -2103,7 +2111,17 @@ A linear strain path over one increment has an exact branch update and algorithm
 ### Minimal example
 
 ```python
-material = constitutive.IsotropicGeneralizedMaxwell.from_prony(...); model.material(material); result = model.step(target=u, duration=..., time_points=(...)).solve_result()
+# model uses studies.viscoelastic_solid(dimension=3), with displacement u, supports and loads.
+material = constitutive.IsotropicGeneralizedMaxwell.from_prony(
+    instantaneous_young_modulus=1.0e9,  # Pa
+    instantaneous_poisson_ratio=0.3,
+    shear_relaxation_ratios=(0.2,),
+    relaxation_times=(1.0,),  # s
+)
+model.material(material)
+result = model.step(
+    target=u, duration=2.0, time_points=(0.0, 0.5, 1.0, 2.0),  # s
+).solve_result()
 ```
 
 ### Verification
@@ -2729,7 +2747,7 @@ This closure is valid only when the supplied expression g defines the intended s
 
 ### Minimal example
 
-```python
+```text
 Define w = -laplacian(u); solve split_laplacian_operator(w, q) = f*q and then split_laplacian_operator(u, v) = w*v with an explicit auxiliary boundary condition.
 ```
 
@@ -3046,7 +3064,7 @@ The pressure test field enforces the divergence constraint in the mixed weak for
 
 ### Minimal example
 
-```python
+```text
 Create vp = fields.velocity_pressure(domain); compose viscous_flow_operator, pressure_coupling_operator, and incompressibility_operator; add convective_momentum_operator to a Navier--Stokes residual.
 ```
 
@@ -3166,7 +3184,7 @@ The first public policy uses the cellwise advective scale and rejects zero veloc
 
 ### Minimal example
 
-```python
+```text
 Create A = operators.advection_operator(u, v, beta); add operators.streamline_upwind_operator(R, v, beta, domain=domain) when the declared transport policy requires SUPG.
 ```
 
@@ -3288,7 +3306,7 @@ A named weak residual is differentiated by UFL and recorded as the source of its
 
 ### Minimal example
 
-```python
+```text
 Create C = operators.capacity_operator(T, rho_c), K = operators.conduction_operator(T, k), then system = operators.first_order_system(C, K, Q) and call system.check().
 ```
 
@@ -3565,8 +3583,13 @@ Only the final linear equilibrium state is lowered; intermediate Abaqus incremen
 
 ### Minimal example
 
-```python
-agentfem inspect-abaqus model.inp --json; agentfem migrate-abaqus model.inp migrated --json; agentfem lower-abaqus migrated --reviewed-by REVIEWER --unit-system SI --json; agentfem inspect-user-material material.for --json
+```bash
+agentfem inspect-abaqus model.inp --json
+agentfem migrate-abaqus model.inp migrated --json
+# Only after reviewing the migration and confirming SI units, set REVIEWER.
+agentfem lower-abaqus migrated --reviewed-by "${REVIEWER:?Set the reviewer name}" --unit-system SI --json
+# Optional source inspection:
+agentfem inspect-user-material material.for --json
 ```
 
 ### Verification
@@ -3675,7 +3698,9 @@ A learned model never silently extrapolates beyond its declared domain.
 ### Minimal example
 
 ```python
-dataset = report.require_dataset(quality='engineering'); training = surrogates.train(dataset); guarded = training.guard(fallback=run_fem).
+dataset = report.require_dataset(quality='engineering', minimum_samples=3)
+training = surrogates.train(dataset)
+guarded = training.guard(fallback=run_fem)
 ```
 
 ### Verification
@@ -4245,7 +4270,7 @@ The allowable boundary is a declared piecewise-linear scientific input.
 
 ### Minimal example
 
-```python
+```text
 For existing result histories, declare DwellInterval records and call assessments.creep_fatigue_from_result(...) with named stress/temperature histories, a fatigue curve, and a source-identified rupture callable; direct CreepDamageBlock composition remains available.
 ```
 
@@ -6094,7 +6119,8 @@ A first convergence diagnostic; it is not silently presented as a full uncertain
 ### Minimal example
 
 ```python
-result.verify('engineering', required_quantities=('response',)).require(); dataset = report.require_dataset(quality='engineering').
+result.verify('engineering', required_quantities=('response',)).require()
+dataset = report.require_dataset(quality='engineering')
 ```
 
 ### Verification
@@ -6352,7 +6378,15 @@ Algorithmic parameters control stability, accuracy, and high-frequency dissipati
 ### Minimal example
 
 ```python
-modal = model.step(target=u, modes=6).solve_result(); harmonic = model.step(target=u, K=K, M=M, C=C, K_loss=K_loss, F=F, frequencies=(...)).solve_result()
+# modal_model uses studies.modal_solid(dimension=3), with density and supports.
+modal = modal_model.step(target=u_modal, modes=6).solve_result()
+
+# harmonic_model uses studies.harmonic_solid(dimension=3).
+# Build K, M, C, K_loss and F on its supported displacement field u_harmonic.
+harmonic = harmonic_model.step(
+    target=u_harmonic, K=K, M=M, C=C, K_loss=K_loss, F=F,
+    frequencies=(40.0, 45.0),  # Hz
+).solve_result()
 ```
 
 ### Verification
@@ -6760,7 +6794,7 @@ The local creep coefficient retains its fitted meaning at the declared reference
 
 ### Minimal example
 
-```python
+```text
 Use materials.temperature_property(..., extrapolation='constant') for k(T) or cp(T), then call heat_step = model.step(target=temperature, dt=..., steps=...); capture its accepted temperature history and pass it to the Arrhenius creep step.
 ```
 

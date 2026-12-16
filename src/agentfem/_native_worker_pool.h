@@ -42,7 +42,7 @@ static void *native_pool_worker(void *raw) {
 }
 
 /* Caller holds the GIL for admission/release of a complete operation, including
- * any Python repair callback between joined batches. Recursive use is refused. */
+ * any Python repair callback. Recursive use is refused even between batches. */
 static int native_pool_acquire(NativePool *pool,int workers) {
     if(pool->process!=getpid()) {
         PyErr_SetString(PyExc_RuntimeError,"Native executor cannot be reused after fork");return -1;
@@ -53,17 +53,28 @@ static int native_pool_acquire(NativePool *pool,int workers) {
     pool->busy=1;return 0;
 }
 
-/* GIL detached. Stack jobs stay alive until every active worker has joined the
- * batch; the pool retains no input/output references between batches. */
-static void native_pool_dispatch(NativePool *pool,void *jobs,size_t stride,
+/* The caller holds the pool lease until join. Workers never need the GIL.
+ * Stack jobs stay alive until every active worker has joined the batch. */
+static void native_pool_start(NativePool *pool,void *jobs,size_t stride,
                                  int active,void *(*execute)(void *)) {
     pthread_mutex_lock(&pool->mutex);
     pool->jobs=jobs;pool->stride=stride;pool->execute=execute;
     pool->active=active;pool->remaining=active;pool->generation++;
     pthread_cond_broadcast(&pool->ready);
+    pthread_mutex_unlock(&pool->mutex);
+}
+
+static void native_pool_join(NativePool *pool) {
+    pthread_mutex_lock(&pool->mutex);
     while(pool->remaining)pthread_cond_wait(&pool->done,&pool->mutex);
     pool->jobs=NULL;pool->execute=NULL;pool->active=0;
     pthread_mutex_unlock(&pool->mutex);
+}
+
+static void native_pool_dispatch(NativePool *pool,void *jobs,size_t stride,
+                                 int active,void *(*execute)(void *)) {
+    native_pool_start(pool,jobs,stride,active,execute);
+    native_pool_join(pool);
 }
 
 static void native_pool_shutdown(NativePool *pool) {
@@ -88,7 +99,21 @@ static PyObject *native_pool_close(NativePool *pool,PyObject *unused) {
 static void native_pool_dealloc(NativePool *pool) {
     native_pool_shutdown(pool);Py_TYPE(pool)->tp_free((PyObject *)pool);
 }
+#define AFM_WORK_POOL
+#include "_finite_snapshot.h"
+#include "_hex_work.h"
+#undef AFM_WORK_POOL
+#include "_history_screen.h"
+#include "_hex_node_gather.h"
+#include "_central_fields.h"
 static PyMethodDef native_pool_methods[]={
+    {"_central_fields",(PyCFunction)central_fields,METH_VARARGS,"Central difference predictor or corrector on independent rows"},
+    {"_secant_fields",(PyCFunction)secant_fields,METH_VARARGS,"Compute immutable increments and secants"},
+    {"_kinetic_products",(PyCFunction)kinetic_products,METH_VARARGS,"Form mass times squared velocity"},
+    {"_node_gather",(PyCFunction)node_gather,METH_VARARGS,"Sum forces in fixed nodal incidence order"},
+    {"_snapshot_fields",(PyCFunction)snapshot_fields,METH_O,"Copy and validate disjoint rollback fields"},
+    {"_screen_history",(PyCFunction)screen_history,METH_VARARGS,"Check independent history points in order"},
+    {"cell_work",cell_work,METH_VARARGS,"Compute ordered work blocks using the existing workers"},
     {"close",(PyCFunction)native_pool_close,METH_NOARGS,"Join and close the instance workers"},
     {NULL,NULL,0,NULL}};
 static PyTypeObject NativePoolType={

@@ -35,17 +35,17 @@ subroutine history_update(n,props,rho,dt,de,so,qo,eo,io,sn,qn,en,inn) bind(C)
  temp,stretch,grad,field,so,qo,eo,io,temp,stretch,grad,field,sn,qn,en,inn,name)
 end subroutine
 
-subroutine fused_material(n,old,new,state,props,dt,rho0,stress,nextstate,work,status) bind(C)
+subroutine @KERNEL_NAME@(n,old,new,state,props,dt,rho0,stress,nextstate,work,status@STRETCH_ARGS@) bind(C)
  use native_polar_tools
  use strain_history_policy
  use, intrinsic :: ieee_arithmetic
- implicit none
+@STRETCH_USE@ implicit none
  integer(c_int),value :: n
  real(c_double),intent(in) :: old(3,3,n),new(3,3,n),state(ns+6,n),props(np)
  real(c_double),value :: dt,rho0
  real(c_double),intent(out) :: stress(3,3,n),nextstate(ns+6,n),work(n)
  integer(c_int),intent(out) :: status(n)
- real(c_double) :: strain(3,3,n),r0(3,3,n),r1(3,3,n)
+@STRETCH_DECL@ real(c_double) :: strain(3,3,n),@OLD_FRAME@r1(3,3,n)
  real(c_double) :: de(n,6),so(n,6),qo(n,ns),sn(n,6),qn(n,ns),en(n),inn(n),rho(n),zero(n)
  real(c_double) :: s(3,3),rotated(3,3),jmid
  integer :: k
@@ -68,7 +68,7 @@ subroutine fused_material(n,old,new,state,props,dt,rho0,stress,nextstate,work,st
  work=ieee_value(0d0,ieee_quiet_nan)
  sn=ieee_value(0d0,ieee_quiet_nan); qn=ieee_value(0d0,ieee_quiet_nan)
  en=ieee_value(0d0,ieee_quiet_nan); inn=ieee_value(0d0,ieee_quiet_nan)
- call polar_increment(n,old,new,strain,r0,r1,status)
+ call @INCREMENT@
  do k=1,n
   if(status(k)/=0) then
    strain(:,:,k)=0d0; r1(:,:,k)=ident()
