@@ -11,10 +11,9 @@ complete, compatible finite-element environment without solving packages or
 cloning a repository.
 
 For a new installation, start with the [online route](getting_started.md).
-The latest published release, **0.4.4**, provides a Linux wheel and source
-archive, not a Complete Runtime ZIP or macOS PKG. Use the instructions below
-only for an existing compatible bundle; check a release's asset list before
-offering an offline download.
+Offline bundles have a separate release process. Check the assets on the
+[release page](https://github.com/haoming-luo/agentfem/releases) for a
+compatible Complete Runtime ZIP or macOS PKG before using this guide.
 
 ## Runtime targets
 

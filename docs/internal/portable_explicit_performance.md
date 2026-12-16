@@ -822,6 +822,9 @@ Keep private inputs, identifiers and raw records outside the public tree.
 
 A separate end-to-end run took 4,009.23 s for 100,000 steps with 25 output
 frames. Its 175 saved field arrays and 12 final restart arrays matched the
-historical project. This was not a paired full-run comparison with 0.5.3.
+historical project. The two project timers cover material preparation,
+model execution and export. They recorded 14,932.09 s and 4,008.17 s
+respectively (73.2% less time). The 4,009.23 s process timer also includes
+startup and exit. Only the window above compares directly with 0.5.3.
 The unchanged numerical mass is large; equivalence to the prior computation
 does not establish rate or inertia independence, or agreement with a test.

@@ -3,7 +3,7 @@
 Updated 2026-12-16. This page owns current priorities, not historical run logs.
 
 
-## 0.5.4 case and API review (development track)
+## 0.5.4 case and API review
 
 This work follows the ordered program below. Keep release packaging and
 0.5.3 evidence separate. For new code use the
@@ -23,9 +23,11 @@ history-dependent application with a different control variable.
 
 ## 0.5.4: one modeling workflow, less work per answer
 
-[0.5.3](release_053.md) is the released comparison point. The performance
-and case-workflow branches are development work. Test their combined commit
-before freezing a package. Do not transfer an approval between builds.
+[PR #212](https://github.com/haoming-luo/agentfem/pull/212) integrates both
+branches. The [combined RC](https://github.com/haoming-luo/agentfem/actions/runs/49728426323)
+passed seven templates and two-rank MPI on Linux, macOS and WSL2. See the
+[0.5.4 measurements](release_054.md) and [0.5.3 baseline](release_053.md).
+Recheck each distribution against its own version, commit and package hash.
 
 1. **Model once.** Keep the load path and measurements readable in the case.
    Check that each physical option reaches the calculation or is rejected
@@ -99,7 +101,7 @@ exact match.
 **[0.5.2 is published](https://github.com/haoming-luo/agentfem/releases/tag/v0.5.2):** contact trial recovery and fixed-plane solid
 J2 MPI (M1/M2), together with the installation guide and release checks.
 See the [fixed-plane workflow and reproducible check](guide/incremental_numerical_controls.md#fixed-plane-j2-contact-on-mpi).
-See [0.5.3](release_053.md) for the beam, shell and forming scope. Real Windows/WSL2 first-use acceptance remains a follow-up.
+See [0.5.3](release_053.md) for the beam, shell and forming scope. First use on an unmanaged Windows PC remains separate from hosted WSL2 checks.
 
 AgentFEM keeps one public workflow:
 

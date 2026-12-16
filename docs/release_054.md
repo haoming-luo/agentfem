@@ -1,7 +1,5 @@
 # AgentFEM 0.5.4 · What happens when the tools let go?
 
-**Release candidate · 0.5.4rc1**
-
 A punch draws a steel strip 70 mm into a die. The tools withdraw.
 The tip drops **26.88 mm** and the flange settles at **−16.585°**.
 How much of the deformation stayed in the steel?
@@ -14,7 +12,7 @@ measured on the right flange between the 130 and 165 mm material positions.*
 
 ## From the section to the final shape
 
-In the [editable project](https://github.com/haoming-luo/agentfem/tree/e949722d6d05c974c7547cb97559eb9b6ab6d7a7/examples/numisheet93_draw_bend),
+In the [editable project](https://github.com/haoming-luo/agentfem/tree/77edb67e100b94160447f1b7b37e2f016dd283c7/examples/numisheet93_draw_bend),
 read the steel properties, friction and tool geometry, then follow four
 operations: seat the holder, apply 175 N, draw and release. Change the
 material table or a contact property without editing the solver.
@@ -36,17 +34,31 @@ locally and differentiates the converged equations for the Newton tangent.
 Native code updates integration points in batches. The general material
 update remains available outside that specialization.
 
-The installed RC completed **560 implicit increments and springback in
-3 min 04 s**, including first-time form compilation and output on one
-Apple Silicon Mac. An earlier integration preview took 138 s under
-different run conditions. With the same compiler, restarting the RC
+The installed 0.5.4rc1 wheel completed **560 implicit increments and
+springback in 2 min 53 s**. The cold run took 173.30 s on an Apple Silicon
+Mac with Clang 22, including form compilation and output. An earlier run
+took 183.70 s. With Apple Clang 21 the same wheel took 186.14 s. Some
+intermediate section tangents exceeded the original absolute tolerance
+across compilers. The final profiles differed by at most 2.45 × 10⁻¹³ mm.
+
+With the same compiler, restarting the RC
 from 0.125 mm reproduced all 1,128 field arrays across 141 frames,
 2,520 state arrays across 70 checkpoints and the 702-point profile file
 byte for byte. Compiler settings matter for fine-grained tangent
 comparisons. See the [shell verification record](reference/benchmark_architecture.md)
 and [reproduction procedure](development_testing.md).
 
-## 2.78× faster in the damage stage
+## Four-point bending of a repaired composite plate
+
+The development build advanced 255,041 Hex8 elements through 100,000
+explicit steps in **66 min 49 s** from launch to exit. All 175 field arrays
+saved in 25 frames and 12 final restart arrays matched the original run
+byte for byte. Using the project timers shared by both runs, preparation
+through export fell from **4 h 08 min 52 s to 1 h 06 min 48 s** (73% less).
+Both runs retained the same mass scaling. Assessing its effect on physical
+predictions requires a separate inertia and rate study.
+
+### Version comparison · 2.78× faster in the damage stage
 
 The explicit solver now shares geometry calculations across Hex8 elements,
 avoids repeated contact projections when separation is established and
@@ -62,13 +74,6 @@ Four separate processes restored the same composite damage state at step
 and export. End-state displacement, velocity, acceleration, deformation
 gradient, material state and stress arrays matched byte for byte.
 [Measurement protocol and limits](internal/portable_explicit_performance.md#installed-comparison-2026-12-16).
-
-A separate development run advanced 255,041 solid elements through 100,000
-steps in **66 min 49 s**, including 25 output frames. All 175 saved field
-arrays and 12 final restart arrays matched the historical run. This timing
-has no paired full-run baseline against 0.5.3. The test retained the original
-mass scaling and measures numerical reproducibility. Physical validation
-of that scaling requires a separate inertia and rate study.
 
 ## One call to read the answer
 

@@ -6,6 +6,8 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+## [0.5.4]
+
 - Define a steel strip, contact properties, tools, loading, release and
   measurements directly in a project. Reuse interaction definitions,
   material tables and nonlinear controls across cases. Fixed uniform
@@ -19,6 +21,9 @@ experimental formulation to a validated one.
   again, even when the most recent attempt failed.
 - Handle empty MPI partitions in global bounds and keep mesher output
   separate from machine-readable results.
+- Preserve scalar interpolation weights for independent warped Q1 surface
+  projections. Ship the example inputs required to run from source archives
+  and check that the Windows project directory is writable under WSL2.
 
 ## [0.5.3] - 2026-12-12
 

@@ -101,7 +101,7 @@ def test_publication_installs_result_reader_before_complete_regression():
     workflow = (ROOT / ".github/workflows/publish-pypi.yml").read_text()
     job = re.search(r"(?ms)^  verify:\n(.*?)(?=^  [\w-]+:\s*$|\Z)", workflow)
     assert job is not None
-    assert "timeout-minutes: 90" in job.group(1)
+    assert "timeout-minutes: 110" in job.group(1)
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         assert f'{name}: "1"' in job.group(1)
     setup, regression = job.group(1).split("- name: Run the complete serial suite", 1)
@@ -109,7 +109,26 @@ def test_publication_installs_result_reader_before_complete_regression():
                         "trame-vtk>=2.10,<3", "trame-vuetify>=3,<4"):
         assert requirement in setup
     assert "--no-deps --force-reinstall dist/*.whl" in setup
-    assert "python -m pytest" in regression
+    # The tag must run the same two disjoint groups as full pull-request CI.
+    pull_request = (ROOT / ".github/workflows/test.yml").read_text()
+    for command in (
+        "second=(tests/test_[n-z]*.py)",
+        "omit=()",
+        'for path in "${second[@]}"; do omit+=("--ignore=$path"); done',
+        'python -m pytest --durations=20 "${omit[@]}"',
+        'python -m pytest --durations=20 "${second[@]}"',
+    ):
+        assert command in regression and command in pull_request
+
+
+def test_release_uses_installed_code_for_contact_and_optional_learning():
+    jobs = _publication_jobs()
+    for name in ("verify", "foundation-verify"):
+        blocks = jobs[name].split("python -m pytest")
+        for test in ("test_q1_affine_fast_path.py", "test_q1_convex_recovery.py"):
+            command, = [block for block in blocks if test in block]
+            assert "-o pythonpath=''" in command.split(test)[0]
+    assert "python -m pytest -o pythonpath='' tests/test_datasets.py tests/test_surrogates.py" in jobs["ml-verify"]
 
 
 def test_publication_recovery_binds_platform_evidence_to_checked_out_tag():
