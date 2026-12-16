@@ -5,6 +5,7 @@ capability-specific: a package release does not silently promote an
 experimental formulation to a validated one.
 
 ## [Unreleased]
+
 - Define a steel strip, contact properties, tools, loading, release and
   measurements directly in a project. Reuse interaction definitions,
   material tables and nonlinear controls across cases. Fixed uniform

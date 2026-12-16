@@ -28,6 +28,7 @@ include logo/AgentFEM_logo_transparent.png
 include logo/README.md
 recursive-include src/agentfem/materials/data *.json
 recursive-include docs *.md
+recursive-include docs/assets/images/release054 *.png
 recursive-include src/agentfem/release *.json
 recursive-include skills *.md *.yaml
 recursive-include src/agentfem/templates *.py *.toml *.md
