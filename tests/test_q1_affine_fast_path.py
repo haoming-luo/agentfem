@@ -28,6 +28,29 @@ def test_warped_batch_reuses_validation_not_positions(scale):
     assert geometry._warped_recovery(faces, queries) == [None] * len(faces)
 
 
+def test_warped_projection_does_not_depend_on_basix_batch_rounding(monkeypatch):
+    # Some BLAS builds change the last bits of Q1 values and derivatives
+    # when unrelated points are tabulated in the same call.
+    element = geometry._element()
+
+    class BatchRounding:
+        def tabulate(self, order, uv):
+            table = element.tabulate(order, uv)
+            if len(uv) > 1 and order == 1:
+                table = table.copy()
+                table[:, :, 2, 0] -= np.finfo(float).eps / 8
+            return table
+
+    face = np.array([[0., 0., 0.], [1., 0., 0.], [1., 1., .2], [0., 1., 0.]])
+    points = np.array([[.5, 0., 0.], [1., 0., 0.], [.3, .4, .15], [1.2, .6, .1]])
+    monkeypatch.setattr(geometry, "_element", BatchRounding)
+    expected = [geometry.q1_closest_point(face, point) for point in points]
+    actual = geometry._warped_recovery(np.tile(face, (len(points), 1, 1)), points)
+    for row, reference in zip(actual, expected, strict=True):
+        for value, target in zip(row, reference, strict=True):
+            np.testing.assert_array_equal(value, target)
+
+
 def test_one_unresolved_root_does_not_reuse_neighbors_or_hide_other_projections(monkeypatch):
     face = np.array([[0., 0., 0.], [1., 0., 0.], [1., 1., .2], [0., 1., 0.]])
     points = np.array([[.3, .4, .15], [.8, .1, .05], [1.2, .6, .1]])

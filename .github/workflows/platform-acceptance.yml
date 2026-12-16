@@ -79,7 +79,7 @@ jobs:
       - name: Verify installed accelerators in the GMP-enabled environment
         run: |
           python -I -c "import agentfem._hex_native, agentfem._body_pipeline, agentfem._hill_surface, agentfem._q1_native"
-          python -m pytest -q -o pythonpath='' tests/test_hill_surface_native.py
+          python -m pytest -q -o pythonpath='' tests/test_hill_surface_native.py tests/test_q1_affine_fast_path.py tests/test_q1_convex_recovery.py
 
       - name: Run installed-use platform acceptance
         run: |

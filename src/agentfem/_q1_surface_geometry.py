@@ -169,16 +169,19 @@ def _collect_warped(result, indices, vertices, points, scales, q, x):
     rows = np.flatnonzero(unique)
     if len(rows):
         best = uv[rows, valid[rows].argmax(axis=1)]
-        basis = _element().tabulate(1, best)[..., 0][:, :, [0, 1, 3, 2]]
-        positions = (basis[0, :, None, :] @ x[rows])[:, 0]
-        tangents = basis[1:3].transpose(1, 0, 2) @ x[rows]
+        # Basix may switch BLAS kernels with the point count, changing even
+        # zero edge weights. Match the scalar single-candidate tabulation
+        # for each face, then batch the geometry operations as before.
+        basis = np.stack([_warped_basis(point[None])[:, 0] for point in best])
+        positions = (basis[:, :1] @ x[rows])[:, 0]
+        tangents = basis[:, 1:] @ x[rows]
         normals = np.cross(tangents[:, 0], tangents[:, 1])
         normals /= np.array([np.linalg.norm(n) for n in normals])[:, None]
         distances = np.linalg.norm(positions - q[rows], axis=1)
         for k, i in enumerate(rows):
             if i not in unresolved:
                 j = indices[i]
-                result[j] = (best[k], basis[0, k], vertices[j, 0] + scales[j] * positions[k],
+                result[j] = (best[k], basis[k, 0], vertices[j, 0] + scales[j] * positions[k],
                              normals[k], float(scales[j] * distances[k]))
     for i in np.flatnonzero(~unique):
         if i not in unresolved:
@@ -323,6 +326,11 @@ def _project_warped(physical, query, scale, x):
     return _resolve_minimum(physical, query, q, scale, x, uv[valid])
 
 
+def _warped_basis(uv):
+    """Values and first derivatives in cyclic vertex order for one face."""
+    return _element().tabulate(1, uv)[..., 0][:, :, [0, 1, 3, 2]]
+
+
 def _resolve_minimum(physical, query, q, scale, x, uv):
     if not len(uv):
         from ._q1_exact_order import convex_closest_parameters
@@ -331,7 +339,7 @@ def _resolve_minimum(physical, query, q, scale, x, uv):
         if recovered is None:
             raise ValueError("No resolved constrained Q1 minimum.")
         uv = np.asarray([recovered])
-    basis = _element().tabulate(1, uv)[..., 0][:, :, [0, 1, 3, 2]]
+    basis = _warped_basis(uv)
     positions = basis[0] @ x
     distances = np.linalg.norm(positions - q, axis=1)
     best = int(np.argmin(distances))
