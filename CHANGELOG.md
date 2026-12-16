@@ -5,6 +5,19 @@ capability-specific: a package release does not silently promote an
 experimental formulation to a validated one.
 
 ## [Unreleased]
+- Define a steel strip, contact properties, tools, loading, release and
+  measurements directly in a project. Reuse interaction definitions,
+  material tables and nonlinear controls across cases. Fixed uniform
+  travel now keeps the same increment positions across restarts.
+- Condense aligned Hill48 plane-stress updates, batch shell material work
+  and reuse J2 tangent products. The general material path remains available.
+- Reduce repeated Hex8 geometry, history and Q1 contact work in explicit
+  dynamics. Execution records distinguish native calls from installed modules.
+- Read signed quantities, units and field paths from the run response.
+  A moved project resolves its own results. Inspect saved runs without solving
+  again, even when the most recent attempt failed.
+- Handle empty MPI partitions in global bounds and keep mesher output
+  separate from machine-readable results.
 
 ## [0.5.3] - 2026-12-12
 

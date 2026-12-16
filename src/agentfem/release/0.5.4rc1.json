@@ -1,7 +1,7 @@
 {
   "schema": "agentfem.release-contract",
   "schema_version": "0.2.0",
-  "target_version": "0.5.4.dev0",
+  "target_version": "0.5.4rc1",
   "channel": "development",
   "status": "candidate",
   "supported_python": "3.11",
