@@ -26,6 +26,8 @@ def setup_panel(*, cell="quadrilateral", thickness=2., assumption="shell"):
 @pytest.mark.parametrize("moment,t", [(20., 2.), (-20., 2.), (20., 4.)])
 def test_pure_moment_and_saved_layers(tmp_path, moment, t):
     pytest.importorskip("pyvista")
+    from agentfem import viewer
+
     model, target, op, edges = setup_panel(thickness=t)
     model.clamp(target, on=edges["root"])
     model.load(loads.shell_edge_moment((0., moment, 0.), on=edges["tip"]))
@@ -38,15 +40,21 @@ def test_pure_moment_and_saved_layers(tmp_path, moment, t):
     curvature = 12*moment/(200_000*t**3)
     assert grid.n_cells == 80 and grid.n_points == 105
     np.testing.assert_allclose(grid.points[:, 2], 0., atol=1.e-12)
-    np.testing.assert_allclose(grid.point_data["U"][:, 2], -.5*curvature*x**2, atol=2.e-9)
-    np.testing.assert_allclose(grid.point_data["UR"][:, 1], curvature*x, atol=2.e-10)
+    np.testing.assert_allclose(grid.point_data["U"][:, 2], -.5*curvature*x**2, atol=2.e-9, rtol=0.)
+    np.testing.assert_allclose(grid.point_data["UR"][:, 1], curvature*x, atol=2.e-10, rtol=0.)
     for i, sign in enumerate((-1., 0., 1.), start=1):
         field = result.fields[f"S_SP{i}"]
         assert field.unit == "N/mm^2"
+        assert field.processing["interpolation"] == "MITC4_Q1_Q1"
         assert field.processing["reference_offset"] == sign*t/2
-        np.testing.assert_allclose(grid.cell_data[field.name][:, 0],
-                                   sign*6*moment/t**2, atol=2.e-7)
-    np.testing.assert_allclose(grid.cell_data["SM"][:, 0], moment, atol=1.e-7)
+        choice = ("cell", field.name, 0)
+        assert viewer.component_label(grid, choice) == "XX"
+        view = {"choice": choice, "reference_geometry": True, "displacement": "U", "scale": 1.}
+        warped, colors = viewer.display_frame(None, 0, view, grid=grid)
+        np.testing.assert_allclose(warped.points[:, 2], -.5*curvature*x**2, atol=2.e-9, rtol=0.)
+        np.testing.assert_allclose(colors, sign*6*moment/t**2, atol=2.e-7, rtol=0.)
+    np.testing.assert_allclose(grid.points[:, 2], 0., atol=1.e-12)
+    np.testing.assert_allclose(grid.cell_data["SM"][:, 0], moment, atol=1.e-7, rtol=0.)
     assert result.quantity("strain_energy") == pytest.approx(.5*moment*20*curvature*100, rel=1.e-8)
 
 

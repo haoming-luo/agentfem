@@ -84,7 +84,7 @@ def section_fields(step, solution, requested=None):
                                              a[4]*ufl.dot(dr, axis1), a[5]*ufl.dot(dr, axis2)))}
         basis = "beam_section_frame_rows"
     names = tuple(expressions) if requested is None else tuple(requested)
-    # Keep defaults unchanged. Only the internal isotropic four-node shell
+    # Keep defaults unchanged. Only the isotropic four-node shell
     # checks material-side orientation, and admits signed layer recovery.
     layers = (_SHELL_POINTS if kind == "linear_shell" and
               data.get("interpolation") in {"MITC4_Q1_Q1", "MITC4_PLUS_Q1_Q1"} else {})
@@ -108,9 +108,10 @@ def section_fields(step, solution, requested=None):
             "measure": "force" if name != "SM" else "moment",
             "per_unit_width": kind != "timoshenko_beam",
         }
+        if kind == "linear_shell" and data.get("interpolation"):
+            field._agentfem_processing["interpolation"] = data["interpolation"]
         if warped:
-            field._agentfem_processing.update(
-                interpolation=data["interpolation"], quadrature_degree=2)
+            field._agentfem_processing["quadrature_degree"] = 2
         if name in layers:
             xi = layers[name]
             field._agentfem_processing.update(

@@ -26,7 +26,8 @@ def main():
     stiffness = operators.linear_shell_operator(
         shell.trial, shell.test, young=young, poisson=poisson, thickness=thickness)
     model.clamp(shell, on=edges["root"])
-    model.load(loads.shell_edge_moment((0., moment, 0.), on=edges["tip"]))
+    couple = loads.shell_edge_moment((0., moment, 0.), on=edges["tip"])
+    model.load(couple)
 
     step = model.step(target=shell, K=stiffness)
     result = step.solve_result(output=run.artifact("results.xdmf"), strict_output=True,
@@ -34,6 +35,9 @@ def main():
     # For nu=0 the section rigidity per unit width is E*t^3/12.
     curvature = 12*moment/(young*thickness**3)
     reference = .5*moment*width*curvature*length
+    result.add_scientific_inputs(case=Path(__file__), section=stiffness.metadata,
+                                 load=couple, clamp=edges["root"].name,
+                                 length_mm=length, width_mm=width)
     result.add_quantity("reference_energy", reference, unit=system.energy)
     result.add_quantity("relative_energy_error", abs(result.quantity("strain_energy")/reference-1.))
     run.publish(result, comm=panel.comm)
