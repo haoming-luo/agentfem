@@ -200,6 +200,19 @@ mpiexec -n 2 python -m pytest -q tests/test_mitc4_warp.py -k import
 mpiexec -n 4 python -m pytest -q tests/test_mitc4_warp.py -k import
 ```
 
+Local installation evidence, 2026-12-17: archive `3c80f80d`, CPython 3.11,
+macOS arm64, FEniCSx environment, one OpenBLAS and OpenMP thread per rank.
+Built `agentfem-0.5.5.dev0-cp311-cp311-macosx_11_0_arm64.whl` without
+dependency downloads (SHA-256
+`205abffc4457722c94649cae3c1c25e2dd596436bb3d29d5a5b5ba0b49b262f8`).
+Installed into an empty target and checked the imported operator path
+on every rank with the repository pytest path setting disabled.
+The two test files above plus `tests/test_xdmf_layout.py` passed 52 tests
+in 5.01 s with warm forms. All 24 beam deflections matched the source
+run. Two and four ranks each passed both import tests, including
+rejection of a reversed element. These are local regression timings,
+not cold-start measurements or a public CLI acceptance run.
+
 Before public exposure, agree on element selection and admissible
 combinations with the model owner. No plastic, contact or explicit shell
 admission follows from these elastic results.
