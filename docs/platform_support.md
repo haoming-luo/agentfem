@@ -53,7 +53,7 @@ python release_gate.py --dist dist --smoke \
 
 The platform report records the route, exact wheel hash, Python/FEniCSx/PETSc/
 MPI identity, clean source commit and verified installed templates. GitHub's
-platform-acceptance workflow produces Linux and macOS artifacts, including a
+manually dispatched Platform acceptance workflow produces Linux and macOS artifacts, including a
 two-rank installed-wheel smoke, and aggregates them into a promotion snapshot.
 These are the required 0.3 platform gates. A first clean-host WSL2 installation
 and finite-element solve is recorded in
@@ -71,7 +71,8 @@ reused to promote a later candidate.
 ### Real WSL2 acceptance
 
 For a hosted trial, dispatch **Platform acceptance** with the WSL2 option.
-It starts Ubuntu on a Windows runner and tests the exact Linux wheel from
+It starts Ubuntu on a Windows runner as soon as Linux passes, even if macOS
+is still queued. It tests the exact Linux wheel from
 the same workflow. The runner checks the kernel, both archive digests and
 the checkout revision before accepting an installed two-rank solve.
 This is separate from the PowerShell installer contract tests.

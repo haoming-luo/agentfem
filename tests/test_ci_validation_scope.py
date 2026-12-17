@@ -80,7 +80,7 @@ def test_p92_nonuniform_sources_select_bounded_composition_test(path):
 
 
 @pytest.mark.parametrize("filename", (
-    "test.yml", "platform-acceptance.yml", "publish-pypi.yml",
+    "test.yml", "platform-wheel.yml", "publish-pypi.yml",
     "runtime-installers.yml",
 ))
 def test_macos_acceptance_and_distribution_use_supported_arm64_runner(filename):
@@ -89,6 +89,9 @@ def test_macos_acceptance_and_distribution_use_supported_arm64_runner(filename):
     workflow = Path(__file__).resolve().parents[1] / ".github/workflows" / filename
     labels = re.findall(r"(?m)^\s*(?:runs-on|runner):\s*(macos-[\w-]+)\s*$",
                         workflow.read_text(encoding="utf-8"))
+    if filename == "platform-wheel.yml":
+        assert "inputs.platform == 'macos' && 'macos-15' || 'ubuntu-latest'" in workflow.read_text()
+        return
     # All current Mac jobs build/test ARM64 packages; do not accidentally
     # migrate to an Intel or floating '-latest' label when retiring Sonoma.
     assert labels
@@ -109,7 +112,7 @@ def test_publication_installs_result_reader_before_complete_regression():
                         "trame-vtk>=2.10,<3", "trame-vuetify>=3,<4"):
         assert requirement in setup
     assert "--no-deps --force-reinstall dist/*.whl" in setup
-    # The tag must run the same two disjoint groups as full pull-request CI.
+    # Keep the tag and single-runner core fallback in two fresh processes.
     pull_request = (ROOT / ".github/workflows/test.yml").read_text()
     for command in (
         "second=(tests/test_[n-z]*.py)",
@@ -178,7 +181,8 @@ def test_publication_platforms_overlap_but_publication_requires_both():
         return set(re.findall(r"[\w-]+", match.group(1))) if match else set()
 
     assert needs("verify") == needs("foundation-verify") == {"build"}
-    assert needs("foundation-audit") == {"verify", "foundation-verify"}
+    assert needs("native-linux") == {"build"}
+    assert needs("foundation-audit") == {"build", "verify", "foundation-verify", "native-linux"}
     assert needs("attest") == {"foundation-audit", "ml-verify", "chaboche-release-verify"}
     assert needs("publish") == {"attest"}
     for name in ("foundation-audit", "attest", "publish"):
@@ -222,7 +226,7 @@ def test_core_release_job_has_bounded_runtime_and_no_nested_blas_oversubscriptio
     # PyYAML dependency merely to inspect this checked-in workflow.
     workflow = Path(__file__).resolve().parents[1] / ".github/workflows/test.yml"
     text = workflow.read_text(encoding="utf-8")
-    match = re.search(r"(?ms)^  fenicsx:\n(.*?)(?=^  [\w-]+:\s*$|\Z)", text)
+    match = re.search(r"(?ms)^  linux-solver:\n(.*?)(?=^  [\w-]+:\s*$|\Z)", text)
     assert match is not None
     job = match.group(1)
     assert re.search(r"(?m)^    timeout-minutes: 110$", job)
@@ -232,8 +236,9 @@ def test_core_release_job_has_bounded_runtime_and_no_nested_blas_oversubscriptio
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         assert f'      {name}: "1"\n' in environment.group(1)
     names = set(re.findall(r"(?m)^      - name: (.+)$", job))
-    assert {"Run unit and interface tests", "Run release demo smoke suite",
-            "Record the candidate-bound 0.4 foundation acceptance"} <= names
+    assert {"Run unit and interface tests", "Run release demo smoke suite"} <= names
+    audit = text.split("  foundation-audit:\n", 1)[1].split("  ml-optional:", 1)[0]
+    assert audit.index("tools.ci_serial audit") < audit.index("--validated complete_serial")
 
 
 @pytest.mark.parametrize(

@@ -26,6 +26,10 @@ _RELEASE_FILES = {
     "pyproject.toml",
     "environment.yml",
     "release_gate.py",
+    ".github/workflows/test.yml",
+    ".github/workflows/platform-wheel.yml",
+    "tools/ci_serial.py",
+    "tools/ci_serial_seconds.json",
 }
 _RELEASE_PREFIXES = (
     "packaging/runtime/",
@@ -35,6 +39,7 @@ _RELEASE_PREFIXES = (
     ".github/workflows/platform-acceptance",
 )
 _TARGETED_SOURCE_FILES = {
+    "tools/retry_release_runner.py",
     "tools/p92_db_cohort_screen.py",
     "evidence/creep/p92-db-cohort.json",
     "tools/p92_local_evaluation_benchmark.py",
@@ -88,6 +93,7 @@ _TARGETED_PREFIXES = (
     "src/agentfem/surrogates/",
 )
 _SOURCE_TEST_MAP = {
+    "tools/retry_release_runner.py": ("tests/test_ci_delivery.py",),
     "tools/p92_db_cohort_screen.py": ("tests/test_p92_db_cohort_screen.py",),
     "evidence/creep/p92-db-cohort.json": ("tests/test_p92_db_cohort_screen.py",),
     "tools/p92_local_evaluation_benchmark.py": ("tests/test_p92_tensor_normalization.py",),

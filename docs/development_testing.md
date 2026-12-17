@@ -366,7 +366,60 @@ claim a measured end-to-end speedup before a hosted candidate rehearsal.
 The additional audit environment has a cost: measure runner minutes as well
 as elapsed time, including queue and environment setup time.
 
+### Parallel validation after 0.5.4
+
+The [0.5.4 main run](https://github.com/haoming-luo/agentfem/actions/runs/49804252951)
+spent 86 minutes on Linux before macOS could start. The serial groups took
+45m15s and 27m05s. The [first split](https://github.com/haoming-luo/agentfem/actions/runs/49953736719)
+finished in 47m43s. The two Linux jobs still differed by almost 19 minutes.
+
+For the **Test** release tier, one candidate job schedules whole files on
+three Linux runners. Assign the longest estimated file to the least loaded
+runner and repeat. Reserve 510 seconds on the solver runner for its other
+checks, including MPI and restart. Each process retains pytest collection
+order. All three use the same Linux wheel. macOS can start immediately
+after the candidate checks.
+
+The initial estimates in `tools/ci_serial_seconds.json` are median file
+times of at least three seconds, derived from pytest progress timestamps in
+runs 49728433021, 49784237951, 49804252951 and 49953736719. Unlisted files
+start at 0.5 seconds. After an accepted non-PR audit, the timing cache stores
+the mean of each previous estimate and the latest setup, call and teardown
+total. No executable or pass result is cached. An empty or malformed timing
+file falls back to the reviewed seed. To inspect a run, download the
+`serial-coverage-*` artifacts into one directory and the tested distributions
+into `dist/` at the same revision. Run `python -m tools.ci_serial audit DIR`.
+
+- `tools/ci_serial.py` records default discovery, terminal outcomes and skips.
+  The audit requires disjoint groups covering the complete node list, the same
+  source commit, source archive and Linux wheel. Only then may it record
+  `complete_serial`. The protected `fenicsx` status waits for this audit.
+- Focused core changes keep one numerical environment. Documentation and
+  targeted changes do not request the full candidate build.
+- Only **Publish to PyPI** handles version tags. Build one source archive.
+  Exercise both the portable Linux wheel and a separate GMP-enabled Linux
+  build. One macOS ARM job verifies GMP/Q1, installed workflows and MPI.
+  The platform-specific builds never enter the PyPI upload. Recovery uses
+  the original build's tagged revision and distribution checksums.
+- Keep the two groups sequential in the final publication job while collecting
+  three comparable Test runs. Record elapsed time, queue delays, setup time,
+  total runner minutes and retries separately. An overlap saves wall time
+  but extra environment setup can increase compute time.
+
 ### Recovery rules
+
+For tagged releases, inspect a completed run from the maintainer checkout:
+
+```bash
+python tools/retry_release_runner.py RUN_ID EXPECTED_FULL_COMMIT
+```
+
+The default is read-only. Add `--apply` only to resume an authorized release.
+It retries a single unassigned macOS job and its dependants, including upload
+if all gates pass. The helper requires a hosted-capacity annotation, zero
+executed steps, no other failed jobs, the same tag and commit, and at most
+two retries. A user cancellation, test failure or failed upload is ineligible.
+See [GitHub job reruns](https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-job-from-a-workflow-run).
 
 For a diagnosed transient runner/network failure with unchanged code, environment
 policy and tests, rerun the failed job and its dependants, not the entire run:

@@ -319,6 +319,7 @@ def test_release_gate_exercises_every_installed_project_template():
 @pytest.mark.parametrize("step", [
     "Build and install the wheel under test",
     "Build and install the wheel users receive",
+    "Install the release candidate or build the core wheel",
     "Install optional mesh interoperability used by release smoke",
     "Install the wheel and official CPU-only PyTorch build",
 ])
@@ -398,7 +399,7 @@ def test_release_workflow_fans_in_linux_and_macos_foundation_evidence():
     )
 
     assert "macos-foundation-platform:" in workflow
-    assert "needs:\n      - change-scope\n      - fenicsx" in workflow
+    assert "needs: [linux-solver, serial-regression, macos-foundation-platform, portable-distribution]" in workflow
     assert "name: tested-python-package-distributions" in workflow
     assert 'name: agent-acceptance-evidence' in workflow
     assert "release_gate.py --dist dist --smoke --mpi-ranks 2" in workflow
@@ -410,7 +411,7 @@ def test_release_workflow_fans_in_linux_and_macos_foundation_evidence():
         "--evidence /tmp/agentfem-macos-platform-acceptance.json"
         in workflow
     )
-    assert 'report.get("status") != "passed"' in workflow
+    assert "--target 0.4-foundation --require-complete" in workflow
 
 
 def test_pypi_publication_requires_exact_wheel_foundation_audit():
@@ -418,7 +419,7 @@ def test_pypi_publication_requires_exact_wheel_foundation_audit():
         encoding="utf-8"
     )
     assert "needs: [foundation-audit, ml-verify, chaboche-release-verify]" in workflow
-    assert "needs: [verify, foundation-verify]" in workflow
+    assert "needs: [build, verify, foundation-verify, native-linux]" in workflow
     assert "foundation_gate.py" in workflow
     assert "extension_gate.py" in workflow
     assert "--target 0.4-foundation --require-complete" in workflow
@@ -517,8 +518,9 @@ def test_release_facing_examples_never_insert_the_checkout_into_sys_path():
 
 def test_history_integration_checks_installed_project_and_release_tag_history():
     workflow = (PROJECT_ROOT / ".github/workflows/test.yml").read_text()
-    numerical = workflow.split("  fenicsx:\n", 1)[1].split("  macos", 1)[0]
-    assert "fetch-depth: 0" in numerical
+    numerical = workflow.split("  linux-solver:\n", 1)[1].split("  macos", 1)[0]
+    assert "- *history" in numerical
+    assert "fetch-depth: 0" in workflow.split("- &history", 1)[1].split("- &fenics-environment", 1)[0]
     assert "tools/check_installed_history_project.py" in numerical
     checker = (PROJECT_ROOT / "tools/check_installed_history_project.py").read_text()
     assert 'environment.pop("PYTHONPATH", None)' in checker
@@ -552,7 +554,7 @@ def test_publish_workflow_verifies_the_same_artifacts_it_builds_once():
     assert "--site-dir /tmp/agentfem-release-site" in workflow
     assert "python release_gate.py --dist dist --tag \"${RELEASE_TAG}\" --smoke" in workflow
     assert "needs: [foundation-audit, ml-verify, chaboche-release-verify]" in workflow
-    assert "needs: [verify, foundation-verify]" in workflow
+    assert "needs: [build, verify, foundation-verify, native-linux]" in workflow
     assert "Verify every published ratcheting cycle" in workflow
     assert "needs: attest" in workflow
 

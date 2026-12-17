@@ -10,127 +10,51 @@ on:
         type: boolean
         description: Run the tested Linux wheel on a real hosted WSL2 kernel
         default: false
-  push:
-    tags: ["v*"]
 
 jobs:
   candidate-source:
     name: Build one source distribution for both platforms
+    outputs:
+      source_sha256: ${{ steps.source.outputs.digest }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - run: |
+      - id: source
+        run: |
           python -m pip install build
           python -m build --sdist --outdir /tmp/source-dist
+          echo "digest=$(sha256sum /tmp/source-dist/*.tar.gz | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: platform-candidate-source
           path: /tmp/source-dist/*.tar.gz
           if-no-files-found: error
 
-  installed-wheel:
+  linux:
     needs: candidate-source
-    name: Installed wheel (${{ matrix.platform }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux
-            runner: ubuntu-latest
-          - platform: macos
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
-    env:
-      UCX_TLS: tcp,sm,self
-    defaults:
-      run:
-        shell: bash -el {0}
-    steps:
-      - uses: actions/checkout@v6
+    uses: ./.github/workflows/platform-wheel.yml
+    with:
+      platform: linux
+      source_artifact: platform-candidate-source
+      revision: ${{ github.sha }}
+      source_sha256: ${{ needs.candidate-source.outputs.source_sha256 }}
 
-      - name: Create FEniCSx environment
-        uses: conda-incubator/setup-miniconda@v4
-        with:
-          activate-environment: agentfem-platform
-          environment-file: environment.yml
-          miniforge-version: latest
-          use-mamba: true
-          channels: conda-forge
-          channel-priority: strict
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: platform-candidate-source
-          path: /tmp/source-dist
-
-      - name: Build and install the platform candidate from the shared archive
-        run: |
-          # Keep PEP 517 isolation and the same pip CA handling as Test.
-          python -m pip install --no-deps --force-reinstall "pip==26.2.2"
-          python -m pip install meshio
-          export AGENTFEM_GMP_PREFIX="${CONDA_PREFIX}"
-          test -f "${AGENTFEM_GMP_PREFIX}/include/gmp.h"
-          python tools/build_platform_wheel.py --source-dir /tmp/source-dist --output dist
-          python -m pip install --no-deps --force-reinstall dist/*.whl
-
-      - name: Verify installed accelerators in the GMP-enabled environment
-        run: |
-          python -I -c "import agentfem._hex_native, agentfem._body_pipeline, agentfem._hill_surface, agentfem._q1_native"
-          python -m pytest -q -o pythonpath='' tests/test_hill_surface_native.py tests/test_q1_affine_fast_path.py tests/test_q1_convex_recovery.py
-
-      - name: Run installed-use platform acceptance
-        run: |
-          python release_gate.py --dist dist --smoke --mpi-ranks 2 \
-            --report /tmp/agentfem-agent-acceptance.json \
-            --platform-report /tmp/agentfem-platform-acceptance.json \
-            --require-platform "${{ matrix.platform }}"
-
-      # Host-specific acceptance builds. Publication has a separate Linux repair gate.
-      - name: Retain the tested distributions and SHA-256 build record
-        uses: actions/upload-artifact@v7
-        with:
-          name: tested-platform-candidate-${{ matrix.platform }}
-          path: |
-            dist/*.whl
-            dist/*.tar.gz
-            dist/platform-build.json
-          if-no-files-found: error
-
-      - name: Prepare the exact fresh-agent release trial
-        if: matrix.platform == 'linux'
-        run: |
-          wheel="$(find dist -maxdepth 1 -name 'agentfem-*.whl' -print -quit)"
-          test -n "$wheel"
-          python tools/prepare_agent_trial.py \
-            --wheel "$wheel" \
-            --source-commit "$(git rev-parse HEAD)" \
-            --output /tmp/agentfem-fresh-agent-trial
-
-      - name: Upload the fresh-agent release trial
-        if: matrix.platform == 'linux'
-        uses: actions/upload-artifact@v7
-        with:
-          name: fresh-agent-release-trial
-          path: /tmp/agentfem-fresh-agent-trial/
-          if-no-files-found: error
-
-      - name: Upload platform evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: platform-acceptance-${{ matrix.platform }}
-          path: |
-            /tmp/agentfem-agent-acceptance.json
-            /tmp/agentfem-platform-acceptance.json
-          if-no-files-found: error
+  macos:
+    needs: candidate-source
+    uses: ./.github/workflows/platform-wheel.yml
+    with:
+      platform: macos
+      source_artifact: platform-candidate-source
+      revision: ${{ github.sha }}
+      source_sha256: ${{ needs.candidate-source.outputs.source_sha256 }}
 
   wsl2:
     name: Installed Linux wheel on Windows (WSL2)
     if: github.event_name == 'workflow_dispatch' && inputs.wsl2
-    needs: installed-wheel
+    needs: linux
     runs-on: windows-2025
     timeout-minutes: 35
     steps:
@@ -188,7 +112,7 @@ jobs:
 
   evidence-audit:
     name: Aggregate hosted platform evidence
-    needs: [installed-wheel, wsl2]
+    needs: [linux, macos, wsl2]
     if: always()
     runs-on: ubuntu-latest
     env:
