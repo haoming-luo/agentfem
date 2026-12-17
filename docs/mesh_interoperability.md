@@ -331,6 +331,28 @@ Reduced integration, hybrid pressure, incompatible modes, hourglass control,
 shell directors, beam sections, and cohesive kinematics require dedicated
 AgentFEM formulations; importing the connectivity does not reproduce them.
 
+### Choosing a solid interpolation for bending
+
+Passing a Jacobian check does not rule out an artificially stiff bending
+response. Check both the spanwise pitch and the number of layers through
+the thickness. Compare a quadratic displacement field on the same geometry
+before attributing excess stiffness to the material.
+
+`tests/test_hex_bending_resolution.py` imposes a constant-curvature plane
+strain field on a 4 × 1 × 1 block. For rectangular cells, the ratio of
+interpolated to exact strain energy with full-integration Q1 displacement is
+`1 + (1-nu)/2 * (4/nx)^2 + nu^2/(1-2*nu)/nz^2`. The two excess terms are
+parasitic shear and transverse normal strain error. The latter grows rapidly
+near incompressibility. This diagnostic does not use the explicit reduced
+integration element or predict a force-controlled beam's deflection.
+
+On the distorted block with one cell across the width, refining both
+length and thickness from 4 to 8 cells reduced the ratio from 1.406 to
+1.093 at Poisson ratio 0.3, but only from 12.161 to 3.189 at 0.499.
+Q2 displacement reproduced the analytical energy to relative tolerance
+1e-10 on the coarse distorted geometry in both cases. This control checks
+one prescribed field, not general freedom from locking.
+
 ### C3D10 and C3D10H are not the same solver formulation
 
 Both Abaqus `C3D10` and `C3D10H` have ten-node quadratic tetrahedral geometry,
