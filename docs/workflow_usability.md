@@ -333,7 +333,9 @@ agentfem-view outputs/001-run/result.json --frame 0 --field U --association poin
 recorded claims are separate. Missing values are unknown. For Cartesian
 linear solids with blocked nodal displacement and strong reactions, the
 moment is computed about the reference origin using owned load and reaction
-DOFs. A zero moment scale has no relative error. No planar moment is inferred
+DOFs. Read `result.metadata["static_equilibrium"]["moment_about_origin"]`
+or `inspect --evidence` for these diagnostics. They do not change the default
+quantity list. A zero moment scale has no relative error. No planar moment is inferred
 for axisymmetry, shells or missing provider reactions.
 
 For parallel PVD output, the viewer and probe validate the PVTU index and

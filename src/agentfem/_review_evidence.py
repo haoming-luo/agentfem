@@ -124,6 +124,14 @@ def result_evidence(record, path, *, integrity=None):
         keys = (f"{kind}_balance_error", f"relative_{kind}_balance_error")
         checks[kind] = {key: {"value": quantities[key].get("value"), "unit": quantities[key].get("unit")}
                         for key in keys if key in quantities} or None
+    equilibrium = meta.get("static_equilibrium")
+    moment = equilibrium.get("moment_about_origin") if isinstance(equilibrium, dict) else None
+    if checks["moment"] is None and isinstance(moment, dict) and moment.get("absolute_error") is not None:
+        checks["moment"] = {
+            "moment_balance_error": {"value": moment["absolute_error"], "unit": moment.get("unit")}
+        }
+        if moment.get("relative_error") is not None:
+            checks["moment"]["relative_moment_balance_error"] = {"value": moment["relative_error"], "unit": "1"}
     verification = record.get("verification") or {}
     step = meta.get("step") or {}
     attempts = step.get("attempted_increments") if isinstance(step, dict) else None

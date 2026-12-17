@@ -262,20 +262,31 @@ def test_collective_quality_switch():
 
 
 def test_cartesian_moment_against_known_lever_arm():
+    from agentfem import units
+    from agentfem._review_evidence import result_evidence
     _, m, u, right = model()
+    m.unit_system = units.consistent(length="mm", time="s", force="N")
     m.traction((0., -5.), on=right)
     result = m.step(target=u).solve_result()
     moment = result.metadata["static_equilibrium"]["moment_about_origin"]
     assert moment["external"] == pytest.approx(-10.)
     assert moment["reaction"] == pytest.approx(10.)
-    assert result.quantity("relative_moment_balance_error") < 1e-10
+    assert "moment_balance_error" not in result.quantities
+    assert "relative_moment_balance_error" not in result.quantities
+    evidence = result_evidence(result.manifest(), "result.json")["balances"]["moment"]
+    assert evidence["moment_balance_error"] == {"value": moment["absolute_error"], "unit": "N mm"}
+    assert evidence["relative_moment_balance_error"] == {"value": moment["relative_error"], "unit": "1"}
+    assert moment["relative_error"] < 1e-10
 
 
 def test_moment_unloaded_has_no_relative_error():
     _, m, u, _ = model()
     result = m.step(target=u).solve_result()
-    assert result.quantity("moment_balance_error") == 0.
-    assert "relative_moment_balance_error" not in result.quantities
+    from agentfem._review_evidence import result_evidence
+    moment = result.metadata["static_equilibrium"]["moment_about_origin"]
+    assert moment["absolute_error"] == 0. and moment["relative_error"] is None
+    evidence = result_evidence(result.manifest(), "result.json")
+    assert evidence["balances"]["moment"] == {"moment_balance_error": {"value": 0., "unit": None}}
 
 
 def test_3d_static_moment_against_face_centroid():
@@ -290,4 +301,4 @@ def test_3d_static_moment_against_face_centroid():
     moment = result.metadata["static_equilibrium"]["moment_about_origin"]
     np.testing.assert_allclose(moment["external"], [-1., 4., 0.], atol=1e-10)
     np.testing.assert_allclose(moment["reaction"], [1., -4., 0.], atol=1e-10)
-    assert result.quantity("relative_moment_balance_error") < 1e-10
+    assert moment["relative_error"] < 1e-10
