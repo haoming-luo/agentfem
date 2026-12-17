@@ -143,6 +143,11 @@ the displacement criterion but **failed** the 0.5% last-change criterion
 | Roof 32→64 change relative to 0.302 | 0.237% | 0.360% |
 | Pinched cylinder, 64 | -1.836812e-5 | -1.836777e-5 |
 
+At the free-edge midpoint the regular and distorted 64-grid results differ
+by 0.20% and 0.27% from the −0.302 m fine mapped-mesh value in
+[COMSOL 6.4, Table 1](https://doc.comsol.com/6.4/doc/com.comsol.help.models.sme.scordelis_lo_roof/scordelis_lo_roof.html).
+This compares the same physical measurement across different meshes.
+
 The free distorted roof has six rigid modes; the next normalized eigenvalue
 is 3.46e-6. The membrane, constant bending, drilling sensitivity and rotated
 thin-plate checks passed. Pure bending recovers the prescribed moment with
