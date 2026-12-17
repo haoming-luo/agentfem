@@ -1326,6 +1326,19 @@ def _unified_field_values(
             f"({values.size} values for {point_count} points)."
         )
     shaped = values.reshape(point_count, value_size)
+    # Collapsing a mixed field may renumber its nodes. Interpolation fixes
+    # the basis, not the ordering: pair the same local node on each cell.
+    # Coordinate matching would merge distinct nodes at a shared interface.
+    primary = np.asarray(solution_space.dofmap.list)
+    auxiliary = np.asarray(target_space.dofmap.list)
+    if not np.array_equal(primary, auxiliary):
+        if primary.shape != auxiliary.shape:
+            raise ValueError("Point fields must share the output element's local nodes.")
+        order = np.full(point_count, -1, dtype=auxiliary.dtype)
+        order[primary] = auxiliary
+        if np.any(order < 0) or not np.array_equal(order[primary], auxiliary):
+            raise ValueError("Inconsistent point numbering in the output mesh.")
+        shaped = shaped[order]
     return "Node", shaped[:, 0] if value_size == 1 else shaped
 
 
