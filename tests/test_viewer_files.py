@@ -192,3 +192,35 @@ def test_result_browser_root_uses_nearest_project(tmp_path):
     (project / "agentfem.toml").write_text("unused")
     assert result_browser_root(result) == project
     assert result_browser_root(result.parent) == result.parent
+
+
+def test_parallel_frame_checks_all_pieces_within_the_selected_run(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "results.pvd").write_text('<VTKFile><Collection><DataSet file="frame.pvtu"/></Collection></VTKFile>')
+    manifest = run / "result.json"
+    manifest.write_text(json.dumps({
+        "schema": "agentfem.simulation-result", "status": "completed",
+        "metadata": {"visualization": {"primary_artifact": "display"}},
+        "artifacts": {"display": "results.pvd"}}))
+    directory = ResultDirectory(tmp_path)
+    index = run / "frame.pvtu"
+
+    def pieces(last):
+        index.write_text('<VTKFile type="PUnstructuredGrid"><PUnstructuredGrid>'
+                         f'<Piece Source="p0.vtu"/><Piece Source="{last}"/>'
+                         '</PUnstructuredGrid></VTKFile>')
+
+    (run / "p0.vtu").touch()
+    pieces("p1.vtu")
+    with pytest.raises(FileNotFoundError):
+        directory.result(manifest)
+    (run / "p1.vtu").touch()
+    assert directory.result(manifest) == run / "results.pvd"
+    (tmp_path / "another.vtu").touch()
+    pieces("../another.vtu")
+    with pytest.raises(ValueError, match="inside"):
+        directory.result(manifest)
+    pieces("frame.pvtu")
+    with pytest.raises(ValueError, match="VTU"):
+        directory.result(manifest)

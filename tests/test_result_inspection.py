@@ -189,3 +189,25 @@ def test_registered_alias_matches_explicit_saved_name(tmp_path):
     via_record = results.probe_visualization(manifest, field="Displacement", node=5)
     assert via_record == results.probe_visualization(manifest, field="U", node=5)
     assert via_record["unit"] == "m"
+
+
+def test_probe_parallel_pvd_uses_saved_partition_fields(tmp_path):
+    from agentfem.results import probe_visualization
+
+    _, grid = fixture(tmp_path)
+    for index in range(2):
+        grid.extract_cells([index]).save(tmp_path / f"piece{index}.vtu")
+    (tmp_path / "frame.pvtu").write_text(
+        '<VTKFile type="PUnstructuredGrid" version="1.0" byte_order="LittleEndian">'
+        '<PUnstructuredGrid GhostLevel="0">'
+        '<PCellData><PDataArray type="Float64" Name="damage"/></PCellData>'
+        '<PPoints><PDataArray type="Float64" NumberOfComponents="3"/></PPoints>'
+        '<Piece Source="piece0.vtu"/><Piece Source="piece1.vtu"/>'
+        '</PUnstructuredGrid></VTKFile>')
+    series = tmp_path / "fields.pvd"
+    series.write_text('<VTKFile type="Collection"><Collection>'
+                      '<DataSet timestep="2.5" part="0" file="frame.pvtu"/>'
+                      '</Collection></VTKFile>')
+    probe = probe_visualization(series, field="damage", cell=1, frame=0)
+    assert probe["value"] == pytest.approx(.8)
+    assert probe["time"] == 2.5

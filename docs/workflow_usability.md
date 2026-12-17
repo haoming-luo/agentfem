@@ -336,6 +336,11 @@ moment is computed about the reference origin using owned load and reaction
 DOFs. A zero moment scale has no relative error. No planar moment is inferred
 for axisymmetry, shells or missing provider reactions.
 
+For parallel PVD output, the viewer and probe validate the PVTU index and
+each referenced VTU piece inside the selected run before reading a frame.
+Partition boundaries may have duplicate display nodes. Do not sum probe
+values to infer global reactions or match node indices between rank counts.
+
 Node and cell indices are zero-based in the saved display mesh, not stable solver
 IDs. Probing requires the optional visualization reader. Only recorded aliases
 resolve names. In the viewer, clipping keeps displayed coordinates up to the
