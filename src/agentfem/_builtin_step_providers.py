@@ -424,20 +424,17 @@ def _finite_strain_user_material_preconditions(model, request: StepRequest) -> b
     from .constitutive.user_material import UserMaterial, MaterialTangentConvention
 
     study = getattr(model, "study", None)
-    material = _selected_material(model, request)
+    providers = _registered_materials(model, request)
     return (
         getattr(study, "analysis", None) == "nonlinear_static"
         and getattr(study, "physics", None) == "solid_mechanics"
         and _is_vector_target(request.target)
-        and isinstance(material, UserMaterial)
-        # Built-in J2 has its own procedure and rejection contracts. A generic
-        # fallback must not bypass those contracts when its options are refused.
-        and not isinstance(material, FiniteStrainJ2Logarithmic)
-        # Runtime protocols share attribute names with small-strain providers;
-        # their physical tangent declarations, not Python duck typing alone,
-        # distinguish the two contracts.
-        and isinstance(material.tangent_convention, MaterialTangentConvention)
-        and material.tangent_convention.kinematic_measure != "small_strain"
+        and bool(providers)
+        # Dedicated J2 and small-strain providers keep their own admission rules.
+        and all(isinstance(m, UserMaterial) and not isinstance(m, FiniteStrainJ2Logarithmic)
+                and isinstance(m.tangent_convention, MaterialTangentConvention)
+                and m.tangent_convention.kinematic_measure != "small_strain"
+                for m in providers)
     )
 
 
@@ -447,8 +444,8 @@ def _finite_strain_user_material_rejection(model, request: StepRequest):
     from . import constraints as constraint_api, loads as load_api
     from .constitutive.user_material import MaterialTangentConvention
 
-    material = _selected_material(model, request)
-    if material.tangent_convention != MaterialTangentConvention.first_piola_deformation_gradient():
+    if any(m.tangent_convention != MaterialTangentConvention.first_piola_deformation_gradient()
+           for m in _registered_materials(model, request)):
         return "AFM-USER-FINITE-TANGENT: the implicit route requires reference 9x9 dP/dF."
     domain = getattr(getattr(getattr(request.target, "value", None), "function_space", None), "mesh", None)
     if domain is None:
@@ -480,7 +477,8 @@ def _finite_strain_user_material_rejection(model, request: StepRequest):
     if model.boundary_models:
         return "AFM-USER-FINITE-BOUNDARY: generic history materials do not yet compose with weak/contact boundaries."
     if len(model.materials) > 1 or any(item.region is not None for item in model.materials):
-        return "AFM-USER-FINITE-REGIONS: one global material is required."
+        if request.material is not None or reduction is not None or np.size(request.option("properties", ())):
+            return "AFM-USER-FINITE-REGIONS: use registered regions with provider-owned parameters in 3D or plane strain."
     constraints = request.option("constraints")
     if constraints is None:
         constraints = model.constraints
@@ -521,8 +519,12 @@ def _lower_finite_strain_user_material(model, request: StepRequest):
     options["unit_system"] = model.unit_system
     if options.get("material_points"):
         options.setdefault("time_unit", getattr(model.unit_system, "time", None))
+    material = _selected_material(model, request)
+    if len(model.materials) > 1 or any(record.region is not None for record in model.materials):
+        from .constitutive._regional_history import RegionalHistory
+        material = RegionalHistory.build(request.target.value.function_space.mesh, model.materials)
     step = FiniteStrainMaterialStep(
-        displacement=request.target, material=_selected_material(model, request),
+        displacement=request.target, material=material,
         external_force=model.external_force(request.target, loads=selected_loads) if selected_loads else None,
         constraints=model.constraints if constraints is None else constraints,
         study=model.study, **options,

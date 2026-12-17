@@ -37,6 +37,7 @@ path = [
   "validation/dynamic_parity/**",
   "validation/plane_stress_batch/**",
   "validation/workflow_inspection/**",
+  "validation/thermal_accuracy/**",
 ]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Haoming Luo and AgentFEM contributors"

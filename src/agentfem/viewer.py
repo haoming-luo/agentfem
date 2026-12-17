@@ -15,6 +15,7 @@ from agentfem.results import (
     deform_visualization_frame, inspect_visualization, read_visualization_frame,
 )
 from agentfem._viewer_files import ResultDirectory, result_browser_root
+from agentfem._viewer_visibility import visible_grid
 from agentfem._viewer_export import (PRESETS, palette_items,
     apply_camera, validate_view, display_frame, color_map, centered_range)
 from agentfem._viewer_jobs import ExportJob
@@ -67,7 +68,24 @@ def component_label(grid, choice):
     return f"Component {component + 1}"
 
 
-def build_viewer(path, *, displacement=None, reference_geometry=False, server=None):
+def _initial_choice(choices, field, association, component):
+    """Resolve a report selection by identity rather than the array's ordinal."""
+    if not field:
+        if association is not None or component is not None:
+            raise ValueError("Supply a field for an association or component.")
+        return -1
+    if isinstance(component, str) and component.isdecimal():
+        component = int(component)
+    matches = [i for i, (where, name, part) in enumerate(choices)
+               if name == field and association in (None, where) and component == part]
+    if len(matches) != 1:
+        raise ValueError("Select one available field, association and component. "
+                         "Vectors require magnitude or a zero-based component index.")
+    return matches[0]
+
+
+def build_viewer(path, *, displacement=None, reference_geometry=False, server=None,
+                 frame=None, field=None, association=None, component=None):
     import pyvista as pv
     from trame.app import get_server
     from trame.ui.vuetify3 import SinglePageWithDrawerLayout
@@ -83,8 +101,14 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
     requested = Path(path).expanduser().resolve(strict=True)
     directory = ResultDirectory(result_browser_root(requested))
     path = None if requested.is_dir() else directory.result(requested)
-    info = inspect_visualization(path) if path else {
+    if path is None and any(v is not None for v in (frame, field, association, component)):
+        raise ValueError("A report selection requires a specific result.json or field file.")
+    info = inspect_visualization(path, frame=-1 if frame is None else frame) if path else {
         "frame": 0, "frame_count": 0, "saved_times": [], "information": []}
+    from .results.inspection import _saved_field
+    field, _ = _saved_field(requested, field)
+    initial_choices = scalar_choices(read_visualization_frame(path, frame=info["frame"])) if field else []
+    selection = _initial_choice(initial_choices, field, association, component)
     server = server or get_server("viewer-" + uuid4().hex, client_type="vue3")
     server.enable_module({"serve": {"viewer-assets": str(Path(__file__).parent / "_viewer_assets")},
                           "scripts": ["viewer-assets/viewer.js"], "styles": ["viewer-assets/viewer.css"],
@@ -102,9 +126,9 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
     # the window therefore paints an opaque inset over the browser scene.
     plotter.render_window.RemoveRenderer(legend)
     plotter.set_background("#f3f5f7")
-    cache = {"frame": None, "grid": None, "choices": [], "actor": None, "bar": None}
+    cache = {"frame": None, "grid": None, "choices": initial_choices, "actor": None, "bar": None}
     state.frame = info["frame"]
-    state.field = -1
+    state.field = selection
     state.scale = 1.
     state.edges = False
     state.error = ""
@@ -188,6 +212,8 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
     state.cell_selected = False
     state.smoothing_region = ""
     state.smoothing_regions = []
+    state.part_field, state.hidden_parts, state.part_ids = "", [], []
+    state.clip_axis, state.clip_at = "", 0.
     state.time_unit = ""
     state.transparent = False
     state.export_busy = False
@@ -284,6 +310,10 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
         if task is not None:
             task.cancel()
 
+    def visibility_settings():
+        return dict(clip_axis=state.clip_axis, clip_at=float(state.clip_at) if state.clip_axis else 0.,
+                    part_field=state.part_field, hidden_parts=[int(v) for v in state.hidden_parts])
+
     def update(**_):
         if path is None:
             return
@@ -340,6 +370,9 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
                          scale=float(state.scale), reference_geometry=True)
                          if state.reference_geometry and state.displacement_field and float(state.scale) != 0.
                          else motion_grid.copy(deep=True))
+            state.part_ids = ([str(v) for v in np.unique(grid.cell_data[state.part_field])]
+                              if state.part_field and state.part_field in grid.cell_data else [])
+            displayed = visible_grid(displayed, visibility_settings())
             scalar = None
             if selected >= 0:
                 association, name, component = choices[selected]
@@ -454,6 +487,8 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
                 state.station_label = position
                 state.time_label = f"{label} {time:.6g} {state.time_unit}" if time is not None else "No saved time coordinate"
                 state.mesh_summary = f"{grid.n_points:,} points · {grid.n_cells:,} cells"
+                if state.clip_axis or state.hidden_parts:
+                    state.mesh_summary += f" · {displayed.n_cells:,} displayed cells"
                 notices = [f"{item['name']}: {item['value']}" for item in info["information"]
                            if item["name"] in {"status", "agentfem_output_status", "source_status", "temporal_coverage"}]
                 state.source_status = " · ".join(notices)
@@ -607,6 +642,8 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
                 state.field_unit = ""
                 state.cell_smoothing = True
                 state.smoothing_region = ""
+                state.part_field, state.hidden_parts = "", []
+                state.clip_axis, state.clip_at = "", 0.
                 # Coordinate semantics belong to this file, not the previously
                 # opened file. Never accidentally warp current coordinates twice.
                 state.reference_geometry = False
@@ -820,7 +857,7 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
                     displacement=state.displacement_field, edges=bool(state.edges), camera=camera_record(),
                     current_coordinates=bool(state.current_coordinates),
                     cell_smoothing=bool(state.cell_smoothing and state.cell_selected), smoothing_region=state.smoothing_region,
-                    smoothing_method=state.smoothing_method,
+                    smoothing_method=state.smoothing_method, **visibility_settings(),
                     title=state.figure_title, unit=state.field_unit, time_unit=state.time_unit)
         if selected >= 0 and not state.fixed_range:
             raise ValueError("Keep colors consistent before saving or exporting a view.")
@@ -886,6 +923,10 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
                 state.field_unit = view_record.get("unit", "")
                 state.cell_smoothing = view_record.get("cell_smoothing", False)
                 state.smoothing_region = view_record.get("smoothing_region", "")
+                state.part_field = view_record.get("part_field", "")
+                state.hidden_parts = [str(v) for v in view_record.get("hidden_parts", [])]
+                state.clip_axis = view_record.get("clip_axis", "")
+                state.clip_at = view_record.get("clip_at", 0.)
                 state.smoothing_method = 'average'
                 state.time_unit = view_record.get("time_unit", "")
             range_owner["choice"] = choice
@@ -1162,6 +1203,20 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
                 with v3.VBtn(icon="mdi-information-outline", size="x-small", variant="text", title="About color smoothing", v_if="cell_selected", **{"aria-label": "About color smoothing"}):
                     v3.VTooltip("Display averaging only; original values and range are retained. Select region IDs to preserve interfaces. Turn off for raw damage/contact jumps.", activator="parent", max_width=300)
                 v3.VDivider(classes="my-2")
+                with v3.VExpansionPanels(variant="accordion", flat=True):
+                    with v3.VExpansionPanel(title="Clip & hide parts"):
+                        with v3.VExpansionPanelText():
+                            v3.VSelect(v_model=("clip_axis", ""), label="Keep coordinates ≤ cut",
+                                       items=("clip_axes", [{"title": "Off", "value": ""}] +
+                                              [{"title": a.upper(), "value": a} for a in "xyz"]),
+                                       hide_details=True, density="compact")
+                            v3.VTextField(v_model=("clip_at", 0.), type="number", label="Cut in displayed coordinates",
+                                          v_if="clip_axis", hide_details=True, density="compact")
+                            v3.VSelect(v_model=("part_field", ""), items=("smoothing_regions",),
+                                       label="Part IDs from", v_if="smoothing_regions.length > 1",
+                                       disabled=("hidden_parts.length > 0",), hide_details=True, density="compact")
+                            v3.VSelect(v_model=("hidden_parts", []), items=("part_ids",), label="Hidden IDs",
+                                       v_if="part_field", multiple=True, chips=True, hide_details=True, density="compact")
                 html.Div("Color & legend", classes="viewer-section")
                 v3.VSelect(v_model=("color_mode", "sequential"),
                            items=("color_modes", [{"title": "Range", "value": "sequential"},
@@ -1345,7 +1400,8 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
             v3.VBtn("Session", click="session_panel = true", variant="text", size="x-small")
     state.change("frame", "field", "scale", "edges", "fixed_range", "range_min", "range_max",
                  "reference_geometry", "current_coordinates", "displacement_field", "preset", "palette", "blend", "time_unit",
-                 "cell_smoothing", "smoothing_region", "smoothing_method")(update)
+                 "cell_smoothing", "smoothing_region", "smoothing_method",
+                 "clip_axis", "clip_at", "part_field", "hidden_parts")(update)
     state.change("color_mode")(change_color_mode)
     state.change("range_min", "range_max")(sync_range_drafts)
     state.change("palette")(remember_palette)
@@ -1399,6 +1455,10 @@ def main(argv=None):
                         help="Field file, result.json or directory to browse (default: current directory)")
     parser.add_argument("--port", type=int, default=0,
                         help="Local port (default: automatically select an available port)")
+    parser.add_argument("--frame", type=int, help="Saved frame, zero-based. Negative indices count from the end.")
+    parser.add_argument("--field", help="Exact saved field name.")
+    parser.add_argument("--association", choices=("point", "cell"))
+    parser.add_argument("--component", help="Zero-based component index or magnitude for a three-vector.")
     parser.add_argument("--displacement")
     parser.add_argument("--reference-geometry", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
@@ -1422,10 +1482,11 @@ def main(argv=None):
         return
     try:
         app = build_viewer(args.path, displacement=args.displacement,
-                           reference_geometry=args.reference_geometry)
+                           reference_geometry=args.reference_geometry, frame=args.frame,
+                           field=args.field, association=args.association, component=args.component)
     except ImportError as exc:
         parser.error(f"Install the optional viewer: python -m pip install 'agentfem[viewer]' ({exc}).")
-    except (ValueError, OSError, ET.ParseError) as exc:
+    except (IndexError, ValueError, OSError, ET.ParseError) as exc:
         parser.error(str(exc))
     # Let the operating system allocate the listening port atomically. Probing
     # and releasing a free socket first races with other viewer launches.

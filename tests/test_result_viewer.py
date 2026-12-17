@@ -671,3 +671,28 @@ def test_refresh_continuation_preserves_station_and_field(tmp_path, monkeypatch)
         assert state.frame_count == 3 and state.frame == 2
     finally:
         ctrl.on_server_exited()
+
+
+def test_exact_report_field_and_frame(tmp_path):
+    from agentfem.viewer import build_viewer
+    grid = pv.ImageData(dimensions=(2, 2, 2)).cast_to_unstructured_grid()
+    for i in range(2):
+        grid.point_data["TEMP"] = np.full(grid.n_points, 300.+i)
+        grid.cell_data["TEMP"] = np.full(grid.n_cells, 330.+i)
+        grid.point_data["U"] = np.ones((grid.n_points, 3))
+        grid.save(tmp_path/f"f{i}.vtu")
+    path = tmp_path/"series.pvd"
+    path.write_text('<VTKFile type="Collection"><Collection><DataSet timestep="0" file="f0.vtu"/><DataSet timestep="1" file="f1.vtu"/></Collection></VTKFile>')
+    with pytest.raises(ValueError, match="association"):
+        build_viewer(path, field="TEMP")
+    with pytest.raises(ValueError, match="component"):
+        build_viewer(path, field="U")
+    with pytest.raises(IndexError):
+        build_viewer(path, frame=2)
+    server = build_viewer(path, frame=0, field="U", association="point", component="1")
+    state = server.state
+    state.ready()
+    server.controller.on_server_ready()
+    assert state.frame == 0 and not state.error
+    assert state.field_items[state.field+1]["title"] == "U[1] · point"
+    server.controller.on_server_exited()

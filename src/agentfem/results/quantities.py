@@ -120,6 +120,7 @@ class StaticForceBalance:
     reaction_scope: str = "strong Dirichlet constraints"
     normalization_force: float = 0.0
     resultant_normalization_force: float = 0.0
+    moment: dict | None = None
 
     def as_dict(self) -> dict[str, object]:
         def value(item):
@@ -127,6 +128,7 @@ class StaticForceBalance:
             return float(array) if array.ndim == 0 else array.tolist()
 
         return {
+            **({"moment_about_origin": self.moment} if self.moment is not None else {}),
             "external_force_resultant": value(self.external),
             "reaction_force_resultant": value(self.reaction),
             "provider_reaction_force_resultant": value(self.provider_reaction),
@@ -612,7 +614,7 @@ def external_force_resultant(problem):
     return _external_force_evidence(problem)[0]
 
 
-def _external_force_evidence(problem):
+def _external_force_evidence(problem, *, nodal_loads=None):
     """Assemble once and retain a force scale before opposite loads cancel."""
     if hasattr(problem, "system") and hasattr(problem.system, "rhs_form"):
         expression = problem.system.rhs_form()
@@ -662,6 +664,8 @@ def _external_force_evidence(problem):
             raise ValueError(
                 "External-force storage is incompatible with its value shape."
             )
+        if nodal_loads is not None:
+            nodal_loads.append(values.copy())
         local = np.sum(values.reshape((-1, components)), axis=0)
         global_values = np.empty_like(local)
         comm.Allreduce(local, global_values, op=MPI.SUM)
@@ -670,14 +674,53 @@ def _external_force_evidence(problem):
         vector.destroy()
 
 
+def _cartesian_moment(reaction, nodal_loads):
+    """Sum owned nodal forces about X=0. Valid only for Cartesian nodal solids."""
+    space = reaction.function_space
+    dim = space.mesh.geometry.dim
+    if (dim not in (2, 3) or space.mesh.topology.dim != dim
+            or reaction.ufl_shape != (dim,) or space.dofmap.index_map_bs != dim
+            or not getattr(space.element, "interpolation_ident", False)):
+        return None
+    forces = dofs.owned_array(reaction).reshape(-1, dim)
+    external = nodal_loads[0].reshape(-1, dim) if nodal_loads else np.zeros_like(forces)
+    positions = space.tabulate_dof_coordinates()[:len(forces), :dim]
+
+    def moment(values):
+        if dim == 2:
+            return (positions[:, 0]*values[:, 1] - positions[:, 1]*values[:, 0])[:, None]
+        return np.cross(positions, values)
+
+    local = np.stack([moment(external), moment(forces)])
+    width = local.shape[-1]
+    # One reduction, with scales retained before cancellation, including pure couples.
+    packed = np.concatenate((local.sum(axis=1), np.abs(local).sum(axis=1)), axis=1)
+    total = np.empty_like(packed)
+    space.mesh.comm.Allreduce(packed, total, op=MPI.SUM)
+    applied, support = total[:, :width]
+    scale = float(np.max(total[:, width:].sum(axis=1)))
+    residual = applied + support
+    error = float(np.linalg.norm(residual))
+
+    def output(value):
+        return float(value[0]) if dim == 2 else value.tolist()
+
+    return {"origin": [0.0]*dim, "configuration": "reference", "external": output(applied),
+            "reaction": output(support), "residual": output(residual), "absolute_error": error,
+            "normalization_moment": scale, "relative_error": error/scale if scale else None}
+
+
 def static_force_balance(
     problem,
     *,
     constraints=(),
     provider_duals=(),
+    cartesian_moment=False,
 ) -> StaticForceBalance:
     """Evaluate ``R + F = 0`` for a converged static solid.
 
+    Request cartesian_moment only for linear Cartesian displacement solids.
+    The moment is unavailable for provider duals and non-nodal fields.
     Strong-Dirichlet reactions come from the unconstrained residual. Affine
     MPC, weak, contact, and multiplier providers must supply both their
     generalized dual and a physical-space resultant. When either is missing,
@@ -697,7 +740,9 @@ def static_force_balance(
             f"{contract['force_balance_gaps']!r}."
         )
 
-    external, load_magnitude = _external_force_evidence(problem)
+    nodal_loads = [] if cartesian_moment and not provider_duals else None
+    external, load_magnitude = (_external_force_evidence(problem) if nodal_loads is None
+                                else _external_force_evidence(problem, nodal_loads=nodal_loads))
     strong_reaction = np.asarray(reaction_resultant(problem))
     reaction_field = problem.reaction_field()
     reaction_magnitude = float(reaction_field.function_space.mesh.comm.allreduce(
@@ -743,6 +788,7 @@ def static_force_balance(
         reaction_scope=str(contract["reaction_scope"]),
         normalization_force=scale,
         resultant_normalization_force=resultant_scale,
+        moment=_cartesian_moment(reaction_field, nodal_loads) if nodal_loads is not None else None,
     )
 
 
