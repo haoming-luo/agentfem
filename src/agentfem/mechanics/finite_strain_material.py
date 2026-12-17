@@ -120,7 +120,8 @@ class FiniteStrainMaterialStep:
             raise NotImplementedError(
                 "AFM-USER-FINITE-REDUCTION: declare plane strain or an admitted plane-stress reduction."
             )
-        if not isinstance(material, UserMaterial):
+        from ..constitutive._regional_history import RegionalHistory
+        if not isinstance(material, (UserMaterial, RegionalHistory)):
             raise TypeError("A finite-strain UserMaterial is required.")
         convention = MaterialTangentConvention.first_piola_deformation_gradient()
         if material.tangent_convention != convention:
@@ -143,10 +144,9 @@ class FiniteStrainMaterialStep:
         self.duration = _real_material_scalar(duration, label="Physical duration")
         if not np.isfinite(self.duration) or self.duration <= 0:
             raise ValueError("Physical duration must be finite and positive.")
-        from ._prescribed_temperature import freeze_uniform_temperature
+        from ._prescribed_temperature import bind_temperature, validate_temperature
         self.time_unit = None if time_unit is None else str(time_unit).strip()
-        self._temperature_input = (temperature if isinstance(temperature, PrescribedField) else
-            freeze_uniform_temperature(temperature, self.duration, time_unit=self.time_unit))
+        self._temperature_input = validate_temperature(temperature, self.duration, self.time_unit)
         self._prescribed_inputs = dict(field_variables or {})
         for key, field in self._prescribed_inputs.items():
             if key in _RESPONSE_CHANNELS:
@@ -155,12 +155,6 @@ class FiniteStrainMaterialStep:
                 or field.name != key or field.value_shape != () or field.time_unit != self.time_unit
                 or field.times[0] > 0 or field.times[-1] < self.duration):
                 raise ValueError("AFM-PRESET-FIELDS: named scalar declarations must cover duration and match time units.")
-        if isinstance(temperature, PrescribedField) and (
-            temperature.unit != "K" or temperature.value_shape != ()
-            or temperature.time_unit != self.time_unit
-            or temperature.times[0] > 0 or temperature.times[-1] < self.duration
-        ):
-            raise ValueError("AFM-PRESET-TEMPERATURE: scalar kelvin field must cover duration and match the Step time unit.")
         if output_every is not None and (
             isinstance(output_every, (bool, np.bool_))
             or not isinstance(output_every, (int, np.integer))
@@ -294,10 +288,7 @@ class FiniteStrainMaterialStep:
         self.state = self.response.state
         self._prescribed_inputs = {key: value.bind(self.state.reference_field)
             for key, value in self._prescribed_inputs.items()}
-        if isinstance(self._temperature_input, PrescribedField):
-            self._temperature_input = self._temperature_input.bind(self.state.reference_field)
-            if np.any(self._temperature_input.values <= 0):
-                raise ValueError("Temperature must be finite and positive in kelvin.")
+        self._temperature_input = bind_temperature(self._temperature_input, self.state)
         self._responses = {
             "P": self.response.first_piola_stress.function,
             "S": self.response.cauchy_stress.function,
@@ -1350,7 +1341,8 @@ class FiniteStrainMaterialStep:
             else self.plane_stress.summary(),
             "limitations": [
                 "serial",
-                "homogeneous material",
+                ("regional material states" if "cell_regions_sha256" in self.material_identity
+                 else "homogeneous material"),
                 "strong BCs",
                 "no contact or MPC",
                 "3D, plane strain or declared reflection-symmetric plane stress; uniform reference thickness in 2D",

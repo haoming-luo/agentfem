@@ -17,13 +17,35 @@ Without `duration`, the existing small-strain route still requires
 The experimental finite-strain history route lets a material author supply a
 local update, not another global solver. An ordinary case still uses
 `Study → Model → material/boundaries → model.step → SimulationResult`.
-The current admission is serial, one homogeneous material, strong prescribed
-displacements and reference dead loads, in 3D or explicitly declared 2D plane
-strain/limited plane stress. It is not a hydrogel-specific solver or automatic multiaxial inference
+The current admission is serial with strong prescribed displacements and
+reference dead loads. Use one material in 3D, plane strain or the declared
+plane-stress reduction. For multiple materials, use 3D or plane strain. It is not a hydrogel-specific solver or automatic multiaxial inference
 from a uniaxial calibration.
 Displacement must be a standalone H1-conforming vector field with one component
 per spatial dimension. DG fields require interface terms, and a mixed-field
 subspace cannot silently discard its pressure equation. Both are rejected.
+
+## Assign different history laws by region
+
+Use disjoint regions covering all cells. Keep properties in the providers.
+
+```python
+zones = mesh.partition_cells(domain, left=mesh.layer("x", upper=0.5),
+                             right=mesh.layer("x", lower=0.5))
+model.material(left_law, region=zones.left)
+model.material(right_law, region=zones.right)
+step = model.step(target=u, duration=2., time_unit="s", temperature=temperature)
+```
+
+Each provider supplies a restart identity through `summary()` and the same
+first Piola tangent convention. Equal state schemas share a layout. Different
+schemas use assignment-order prefixes such as `R1_KAPPA` and `R2_AGE`.
+Outside a variable's own region its entries retain their initial values.
+Filter by region before taking statistics. This layout trades memory for one
+atomic commit. A rejected trial rolls back all regions. Same-layout restart
+checks the assignment at every cell, including swaps that preserve region sizes.
+A shared properties array, explicit material override and per-region plane-stress
+reduction are not supported on this route.
 
 ## Start with the complete example
 
@@ -185,7 +207,13 @@ the material author must choose a compatible initial reference state.
 
 ### Spatial prescribed inputs and accepted observations
 
-Use an explicit reference-coordinate declaration for a spatial temperature:
+For either serial physical-time route, declare spatial temperature in kelvin
+over the full physical duration. A solved temperature field on the same mesh
+can replace the callable as the source of a frozen one-way input. This does
+not run a heat solve or send dissipation back to the heat equation.
+`TEMP` is sampled at quadrature points and `TEMP_CELL` is a recovered cell
+field. The original small-strain uniform input retains its DG0 `TEMP`.
+For the finite-strain route, additional scalar inputs may be declared separately:
 
 ```python
 temperature = fields.prescribed(
@@ -480,7 +508,7 @@ local reduction and real VTK/Warp reading of stress and `F_CELL`.
 None of these tests calibrates a user material or promotes arbitrary laws.
 
 Unsupported combinations fail explicitly: MPI, contact/weak boundaries, MPC,
-regional materials, mixed pressure, undeclared/general plane stress, spatial temperature histories,
+regional plane stress, mixed pressure, undeclared/general plane stress,
 undeclared/spatial tangents, arbitrary UMAT conversion and declarative
 `OutputPlan`. The required Newton policy raises on exhausted increments;
 non-raising failure mode is not admitted yet. Nearly incompressible materials
