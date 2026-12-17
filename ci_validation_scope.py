@@ -29,6 +29,7 @@ _RELEASE_FILES = {
     ".github/workflows/test.yml",
     ".github/workflows/platform-wheel.yml",
     "tools/ci_serial.py",
+    "tools/ci_serial_seconds.json",
 }
 _RELEASE_PREFIXES = (
     "packaging/runtime/",

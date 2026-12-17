@@ -370,10 +370,25 @@ as elapsed time, including queue and environment setup time.
 
 The [0.5.4 main run](https://github.com/haoming-luo/agentfem/actions/runs/49804252951)
 spent 86 minutes on Linux before macOS could start. The serial groups took
-45m15s and 27m05s. The two groups now start from the same installed Linux
-wheel in separate jobs in the `release` tier of **Test**. The shorter n–z
-group shares its runner with MPI and demo checks. macOS starts as soon as
-the source archive passes the candidate checks.
+45m15s and 27m05s. The [first split](https://github.com/haoming-luo/agentfem/actions/runs/49953736719)
+finished in 47m43s. The two Linux jobs still differed by almost 19 minutes.
+
+For the **Test** release tier, one candidate job schedules whole files on
+three Linux runners. Assign the longest estimated file to the least loaded
+runner and repeat. Reserve 510 seconds on the solver runner for its other
+checks, including MPI and restart. Each process retains pytest collection
+order. All three use the same Linux wheel. macOS can start immediately
+after the candidate checks.
+
+The initial estimates in `tools/ci_serial_seconds.json` are median file
+times of at least three seconds, derived from pytest progress timestamps in
+runs 49728433021, 49784237951, 49804252951 and 49953736719. Unlisted files
+start at 0.5 seconds. After an accepted non-PR audit, the timing cache stores
+the mean of each previous estimate and the latest setup, call and teardown
+total. No executable or pass result is cached. An empty or malformed timing
+file falls back to the reviewed seed. To inspect a run, download the
+`serial-coverage-*` artifacts into one directory and the tested distributions
+into `dist/` at the same revision. Run `python -m tools.ci_serial audit DIR`.
 
 - `tools/ci_serial.py` records default discovery, terminal outcomes and skips.
   The audit requires disjoint groups covering the complete node list, the same

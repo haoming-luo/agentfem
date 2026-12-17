@@ -399,7 +399,7 @@ def test_release_workflow_fans_in_linux_and_macos_foundation_evidence():
     )
 
     assert "macos-foundation-platform:" in workflow
-    assert "needs: [linux-solver, serial-remainder, macos-foundation-platform, portable-distribution]" in workflow
+    assert "needs: [linux-solver, serial-regression, macos-foundation-platform, portable-distribution]" in workflow
     assert "name: tested-python-package-distributions" in workflow
     assert 'name: agent-acceptance-evidence' in workflow
     assert "release_gate.py --dist dist --smoke --mpi-ranks 2" in workflow

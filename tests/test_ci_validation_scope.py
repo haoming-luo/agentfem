@@ -112,7 +112,7 @@ def test_publication_installs_result_reader_before_complete_regression():
                         "trame-vtk>=2.10,<3", "trame-vuetify>=3,<4"):
         assert requirement in setup
     assert "--no-deps --force-reinstall dist/*.whl" in setup
-    # The tag must run the same two disjoint groups as full pull-request CI.
+    # Keep the tag and single-runner core fallback in two fresh processes.
     pull_request = (ROOT / ".github/workflows/test.yml").read_text()
     for command in (
         "second=(tests/test_[n-z]*.py)",

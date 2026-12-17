@@ -58,11 +58,18 @@ def test_wsl_waits_only_for_the_linux_wheel():
 
 def test_full_regression_branches_from_one_build_and_preserves_protected_check():
     test = jobs("test.yml")
-    for job in ("serial-remainder", "macos-foundation-platform", "portable-distribution"):
+    for job in ("serial-regression", "macos-foundation-platform", "portable-distribution"):
         assert "needs: release-candidate" in test[job]
-    assert "tools.ci_serial plan" in test["serial-remainder"]
-    assert "tools.ci_serial remainder" in test["serial-remainder"]
-    assert "tools.ci_serial n-z" in test["linux-solver"]
+    assert "tools.ci_serial plan" in test["serial-regression"]
+    assert "tools.ci_serial schedule" in test["release-candidate"]
+    assert "group: [first, second]" in test["serial-regression"]
+    assert "tools.ci_serial ${{ matrix.group }}" in test["serial-regression"]
+    assert "test-serial-${{ matrix.group }}" in test["serial-regression"]
+    assert "with: *schedule-input" in test["linux-solver"]
+    audit = test["foundation-audit"]
+    assert audit.index("--require-complete") < audit.index("actions/cache/save")
+    assert "github.event_name != 'pull_request'" in audit
+    assert "tools.ci_serial solver" in test["linux-solver"]
     assert "needs.change-scope.outputs.level == 'core'" in test["linux-solver"]
     assert 'if [[ "$VALIDATION_LEVEL" == core ]]' in test["linux-solver"]
     assert "needs: [change-scope, linux-solver, foundation-audit]" in test["fenicsx"]
@@ -71,12 +78,13 @@ def test_full_regression_branches_from_one_build_and_preserves_protected_check()
     assert "needs.foundation-audit.result" in test["fenicsx"]
     assert "continue-on-error" not in test["fenicsx"]
     assert classify_changes(["tools/retry_release_runner.py"]).tests == ("tests/test_ci_delivery.py",)
-    for owner in ("tools/ci_serial.py", ".github/workflows/platform-wheel.yml",
+    for owner in ("tools/ci_serial.py", "tools/ci_serial_seconds.json", ".github/workflows/platform-wheel.yml",
                   ".github/workflows/test.yml"):
         assert classify_changes([owner]).level == "release"
 
 
-def test_real_groups_discover_nested_files_and_reject_bad_evidence(tmp_path):
+def test_real_groups_discover_nested_files_and_reject_bad_evidence(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     tests = tmp_path / "tests"
     (tests / "new").mkdir(parents=True)
     (tests / "new/test_nested.py").write_text("def test_nested(): pass\n")
@@ -95,11 +103,12 @@ def test_real_groups_discover_nested_files_and_reject_bad_evidence(tmp_path):
         return subprocess.run([sys.executable, str(ROOT / "tools/ci_serial.py"), group, "records"],
                               cwd=tmp_path, capture_output=True, text=True, timeout=60)
 
-    for group in ("plan", "n-z", "remainder", "audit"):
+    for group in ("schedule", "plan", *ci_serial.GROUPS, "audit"):
         result = run(group)
         assert result.returncode == 0, result.stdout + result.stderr
     records = tmp_path / "records"
-    path = records / "n-z.json"
+    owner = json.loads((records / "schedule.json").read_text())["assignment"]["tests/test_next.py"]
+    path = records / f"{owner}.json"
     record = json.loads(path.read_text())
     assert record["nodes"] == record["skipped"] == ["tests/test_next.py::test_skip"]
     expected = record["candidate"]
@@ -111,11 +120,14 @@ def test_real_groups_discover_nested_files_and_reject_bad_evidence(tmp_path):
     for field in ("revision", "wheel_sha256", "source_sha256"):
         with pytest.raises(ValueError, match="candidate"):
             ci_serial.audit(records, {**expected, field: "wrong"})
+    path.write_text(json.dumps(dict(record, collection_skips=["unexpected.py"])))
+    with pytest.raises(ValueError, match="Skipped modules"):
+        ci_serial.audit(records, expected)
     path.unlink()
     with pytest.raises(FileNotFoundError):
         ci_serial.audit(records, expected)
     (tests / "test_next.py").write_text("def test_broken(): assert False\n")
-    assert run("n-z").returncode == 1
+    assert run(owner).returncode == 1
     assert not path.exists()
 
 
@@ -155,3 +167,51 @@ def test_capacity_recovery_excludes_cancellations_test_failures_and_moved_tags(m
     with pytest.raises(SystemExit, match="capacity"):
         helper.retry(1, sha, apply=True)
     assert len(calls) == 1
+
+
+def test_whole_file_schedule_uses_costs_and_reserves_solver_time():
+    # Two groups run only pytest. The third also handles native/MPI work.
+    times = {f"t{i}": 100 for i in range(36)}
+    groups = ci_serial.distribute(times)
+    assert groups == ci_serial.distribute(dict(reversed(list(times.items()))))
+    assert groups.keys() == times.keys()
+    loads = {group: sum(times[p] for p in times if groups[p] == group)
+             for group in ci_serial.GROUPS}
+    assert loads["solver"] < loads["first"]
+    loads["solver"] += ci_serial.SOLVER_SECONDS
+    assert max(loads.values()) - min(loads.values()) <= 100
+    assert set(ci_serial.distribute({"x": 200, "y": 3, "z": 1}).values()) == set(ci_serial.GROUPS)
+    with pytest.raises(ValueError, match="Insufficient"):
+        ci_serial.distribute({"only": 2})
+
+
+def test_bad_timings_and_removed_paths_cannot_change_discovery(tmp_path):
+    history = tmp_path / "timings.json"
+    files = ["tests/test_one.py", "tests/test_new.py", "tests/new/test_nested.py"]
+    cold = ci_serial.estimates(files, history)
+    for invalid in ("{", "null", "[]", '{"tests/test_one.py": NaN}'):
+        history.write_text(invalid)
+        assert ci_serial.estimates(files, history) == cold
+    history.write_text(json.dumps({files[0]: 23, files[1]: -1, files[2]: True,
+                                   "--collect-only": 200, "tests/removed.py": 11}))
+    assert ci_serial.estimates(files, history) == {**cold, files[0]: 23}
+
+
+def test_schedule_must_cover_current_files_and_candidate(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    for f in ("test_a.py", "test_b.py", "third_test.py"):
+        (tests / f).touch()
+    candidate = {"revision": "123"}
+    files = ci_serial.test_files()
+    assignment = dict(zip(files, ci_serial.GROUPS))
+    (tmp_path / "schedule.json").write_text(json.dumps({
+        "candidate": candidate, "assignment": assignment,
+    }))
+    assert ci_serial.schedule_for(tmp_path, candidate)["assignment"] == assignment
+    with pytest.raises(ValueError, match="schedule"):
+        ci_serial.schedule_for(tmp_path, {"revision": "456"})
+    (tests / "test_new.py").touch()
+    with pytest.raises(ValueError, match="schedule"):
+        ci_serial.schedule_for(tmp_path, candidate)
