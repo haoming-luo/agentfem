@@ -110,6 +110,26 @@ mass_scaling = time.FixedMassScaling(factor=2.0, maximum_added_mass_ratio=1.1)
 ```
 
 The numbers above illustrate the interface, not a universal recommended mass.
+For a measured counterexample see `tests/test_scaled_contact_inertia.py`.
+Push one face of a unit cube with a penalty plane through 0.01 at constant
+speed V. A zero-stress material isolates contact and inertia: the loaded
+nodes carry mass m = 0.5 times the local factor, k = 100, ω = √(k/m).
+Before separation, penetration is V sin(ωt)/ω and tool work is
+m V² (1 − cos(ωt)). Check both reactions and work at ten stations, and
+end velocity, penalty energy, zero friction and work balance at dt = 0.001.
+
+| Travel time | End force change, +0.25% total mass | End force change, +50% total mass |
+| --- | ---: | ---: |
+| 0.1 | 0.19% | 20.47% |
+| 0.2 | 2.43% | 317.44% |
+
+The longer test ends closer to separation and has a smaller reference
+force. Each trajectory closes energy within 0.01% of input work, yet
+the large change fails the physical comparison. The 3% limit on changes
+in final force, work and kinetic energy is for this small-perturbation
+test only. For damage or sliding, also check onset, dissipated energy and
+frictional work against the original mass at matched physical stations.
+
 For the admitted zero-displacement/zero-velocity initial state, the built-in
 `time.InitialMassScaling(target_increment=..., reference_modulus=...,
 maximum_added_mass_ratio=...)` generates a fixed numerical mass directly from
