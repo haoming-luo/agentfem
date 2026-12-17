@@ -994,6 +994,15 @@ def write_result_fields(
         writable[0],
     )
     solution = getattr(primary.field, "value", primary.field)
+    # S2 is a subspace of Q2. Sampling the centre for visualization is
+    # exact on the reference cell and does not add a solver unknown.
+    if (solution.function_space.mesh.topology.cell_name() == "quadrilateral"
+            and solution.function_space.ufl_element().family_name == "custom"):
+        from ..elements._quad8 import quad8_displacement_element
+        from ..io import interpolate_for_xdmf
+
+        if solution.function_space.ufl_element() == quad8_displacement_element():
+            solution = interpolate_for_xdmf(solution, degree=2)
     auxiliary = tuple(
         getattr(item.field, "value", item.field)
         for item in writable

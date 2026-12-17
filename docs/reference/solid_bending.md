@@ -47,9 +47,9 @@ energy and external-work errors at most 1e-7. These are project checks.
   over three levels per face. For 8 × 16 interchange Y and Z as a consistent
   change of axes. Match the prescribed transverse constraint on one face
   except on 1 × 4. See [Abaqus solid elements](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEELMRefMap/simaelm-c-solidcont.htm)
-  on selective volumetric integration. The test evaluates only the bulk
-  term at the midpoint, where divergence equals the mean for these affine
-  bricks. **The public Hex8 default is unchanged.** Plain full integration
+  on selective volumetric integration. The operator projects divergence
+  onto its cell mean, equal to the midpoint value on these affine bricks.
+  **The public Hex8 default is unchanged.** Plain full integration
   misses the rounding gate on 1 × 4 and 8 × 16.
 - [C3D10, 1 × 4](https://docs.software.vt.edu/abaqusv2025/English/SIMAINPRefResources/linbending_c3d10_cant_1x4.inp):
   five tetrahedra per brick, alternating diagonals. Constrain Z on the
@@ -65,9 +65,71 @@ values expose parasitic shear stiffness. Compare with the independent
 imposed-field check in `tests/test_hex_bending_resolution.py` and the
 [elastic shell benchmarks](elastic_shell_foundation.md).
 
+## Track B · distortions and locking (2026-12-18)
+
+The experimental Hex8 matrix keeps the deviator at 2 × 2 × 2 points.
+For each cell the bulk bilinear form is
+`K_bulk (∫ div u)(∫ div v) / V`. The mean comes from the physical
+gradients of the seven nonconstant Q1 monomials. Translating their
+coefficients from the integration point to the reference centre reproduces
+the same mean at every point. Both terms use one integration rule: a
+development variant with two rules failed a scalar-work check even when
+the matrix looked right. Rebuild for any geometry change.
+
+On a warped cell, independently integrate the 24 divergence entries and
+condense a constant pressure. Require matrix agreement (absolute 1e-9,
+relative 1e-11), six rigid modes only and positive Jacobian. In the imposed
+plane-strain bending test at ν = 0.4999, the ratio of discrete strain
+energy to continuum strain energy is:
+
+| Length × depth | Full Q1 | Cell-mean dilatation |
+| --- | ---: | ---: |
+| 4 × 4 | 79.343803 | 1.208387 |
+| 8 × 8 | 20.585951 | 1.052097 |
+
+Target 1. These are prescribed kinematics, not displacement errors.
+The closed-form checks at ν = 0.3 and 0.4999 keep relative tolerance 1e-9.
+Shear stiffness is still present. No claim of general pressure stability,
+pointwise pressure recovery, finite strain or arbitrary material support.
+
+### Quadratic cantilevers
+
+[Abaqus Tables 1–3](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEBMKRefMap/simabmk-c-linbending.htm)
+use a unit end force split 1:4:1. Integrate a constant traction on the end
+edge (−500 per unit area for unit thickness). Use 3 × 3 quadrature for both
+interpolations. Source decks checked 2026-12-18:
+[regular](https://docs.software.vt.edu/abaqusv2025/English/SIMAINPRefResources/linbending_cps8_cant_1x4.inp),
+[parallel](https://docs.software.vt.edu/abaqusv2025/English/SIMAINPRefResources/linbending_cps8_paral_ang30.inp)
+and [alternating](https://docs.software.vt.edu/abaqusv2025/English/SIMAINPRefResources/linbending_cps8_trap_ang15.inp).
+For the latter at 15°, x15 and x815 **both** equal 5.276795; retain the
+lower edge NGEN spacing and the straight middle row. A nominal alternating
+15° mesh gives 0.996772 instead of the tabulated 0.959.
+
+| Shape | Angle | Published CPS8 | Nodal S2 | Q2 control |
+| --- | ---: | ---: | ---: | ---: |
+| 1 × 4 | 0° | .987 | .987289 | .987289 |
+| 1 × 8 | 0° | .998 | .998273 | .998273 |
+| Parallel | 15° | .998 | .997959 | .998030 |
+| Parallel | 30° | .996 | .996246 | .997024 |
+| Parallel | 45° | .988 | .988047 | .993740 |
+| Alternating | 15° | .959 | .958552 | .994694 |
+| Alternating | 30° | .985 | .984989 | .997159 |
+| Alternating | 45° | .915 | .914503 | .993026 |
+
+S2 has eight nodal displacement values per component on a Q2 coordinate
+map. Its space is the Basix serendipity polynomial space with edge midpoint
+values rather than moments. Compare with CPS8 to ±0.0005. Q2 has nine
+nodes; compare with beam theory within 2%, not with CPS8. For visualization,
+interpolate S2 exactly into Q2 on the reference cell. Both 45° trapezoid
+outputs are read back, compared with the solved field at all display
+points and warped with the original cell stresses retained.
+Raw eight-node mesh import remains conditional.
+
 ## Reproduce
 
 ```sh
+python -m pytest -q tests/test_quadratic_quad_bending.py tests/test_hex_bending_resolution.py
+mpiexec -n 4 python -m pytest -q tests/test_hex_bending_resolution.py -k distributed_work
 python -m pytest -q tests/test_static_vertex_load.py tests/test_uniform_hex_step.py tests/test_hex_bending_resolution.py tests/test_elastic_shell_project.py -o junit_family=legacy --junitxml=solid.xml
 mpiexec -n 2 python -m pytest -q tests/test_static_vertex_load.py -k 'shared_nodes or mid_edge'
 mpiexec -n 4 python -m pytest -q tests/test_uniform_hex_step.py -k limiting_cell

@@ -89,8 +89,7 @@ def test_cps4_end_shear(depth, length, expected, record_property):
 
 @pytest.mark.parametrize("depth,length,expected", [(1, 4, .035), (2, 4, .034), (4, 4, .034), (8, 16, .364)])
 def test_c3d8_end_shear(depth, length, expected, record_property):
-    from dataclasses import replace
-    import ufl
+    from agentfem.operators._selective_hex import selective_stiffness
 
     # Use Y for depth throughout (the 8x16 deck interchanges Y and Z).
     grid = mesh.mapped_grid(axes=(np.linspace(0, 6, length+1), np.linspace(0, .2, depth+1), [-.01, 0.]),
@@ -107,12 +106,7 @@ def test_c3d8_end_shear(depth, length, expected, record_property):
         model.nodal_force((0., -weight, 0.), at=point)
     full = normalized_tip(model, u, points, weights)
     record_property("full_tip_ratio", full)
-    # Controlled change on rectangular bricks only. Midpoint divergence
-    # equals its cell mean here, not on arbitrary trilinear geometry.
-    K = model.stiffness(u)
-    volume = 1.e8/3 * ufl.div(u.trial)*ufl.div(u.test)
-    correction = volume*ufl.dx(degree=1) - volume*ufl.dx(degree=2)
-    selective = replace(K, expression=K.expression+correction)
+    selective = selective_stiffness(u, model.materials[0].item)
     ratio = normalized_tip(model, u, points, weights, K=selective)
     record_property("selective_tip_ratio", ratio)
     assert ratio == pytest.approx(expected, abs=.0005)
