@@ -33,6 +33,10 @@ env:
 jobs:
   build:
     name: Build the immutable release artifacts
+    outputs:
+      revision: ${{ steps.identity.outputs.revision }}
+      source_sha256: ${{ steps.identity.outputs.source_sha256 }}
+      wheel_sha256: ${{ steps.identity.outputs.wheel_sha256 }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -87,9 +91,14 @@ jobs:
           test "$(sha256sum dist/*.tar.gz | cut -d ' ' -f1)" = "${EXPECTED_SDIST_SHA256}"
 
       - name: Validate metadata, payload, and release identity
+        id: identity
         run: |
           python -m twine check dist/*.whl dist/*.tar.gz
           python release_gate.py --dist dist --tag "${RELEASE_TAG}"
+
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "source_sha256=$(sha256sum dist/*.tar.gz | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "wheel_sha256=$(sha256sum dist/*.whl | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload immutable candidate distributions
         uses: actions/upload-artifact@v7
@@ -121,6 +130,17 @@ jobs:
           name: source-licensing-evidence
           path: provenance/agentfem-source.spdx
           if-no-files-found: error
+
+  # Exercise the GMP-enabled Linux build separately. The portable PyPI
+  # wheel may use the Python Q1 fallback and must never be replaced by this one.
+  native-linux:
+    needs: build
+    uses: ./.github/workflows/platform-wheel.yml
+    with:
+      platform: linux
+      source_artifact: python-package-distributions
+      revision: ${{ needs.build.outputs.revision }}
+      source_sha256: ${{ needs.build.outputs.source_sha256 }}
 
   verify:
     name: Verify the exact wheel users will receive
@@ -401,13 +421,16 @@ jobs:
       - name: Build the macOS native wheel from the shared immutable source
         run: |
           python -m pip install --no-deps --force-reinstall "pip==26.2.2"
+          export AGENTFEM_GMP_PREFIX="${CONDA_PREFIX}"
+          test -f "${AGENTFEM_GMP_PREFIX}/include/gmp.h"
+          test "$(shasum -a 256 dist/*.tar.gz | cut -d ' ' -f1)" = "${{ needs.build.outputs.source_sha256 }}"
           python tools/build_platform_wheel.py --source-dir dist --output /tmp/agentfem-release-macos-dist
 
       - name: Verify installed macOS workflows and MPI
         run: |
           python -m pip install meshio
           python -m pip install --no-deps --force-reinstall /tmp/agentfem-release-macos-dist/*.whl
-          python -I -c "import agentfem._hex_native, agentfem._body_pipeline, agentfem._hill_surface"
+          python -I -c "import agentfem._hex_native, agentfem._body_pipeline, agentfem._hill_surface, agentfem._q1_native"
           python -m pytest -o pythonpath='' -q \
             tests/test_hill_surface_native.py tests/test_q1_affine_fast_path.py tests/test_q1_convex_recovery.py tests/test_hex_native.py tests/test_native_material_execution.py \
             tests/test_builtin_hex_execution.py tests/test_native_hex_auxiliary.py
@@ -436,7 +459,7 @@ jobs:
 
   foundation-audit:
     name: Audit both platforms against the immutable candidate
-    needs: [verify, foundation-verify]
+    needs: [build, verify, foundation-verify, native-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -471,15 +494,46 @@ jobs:
           name: release-macos-acceptance
           path: /tmp/agentfem-foundation-macos
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: platform-acceptance-linux
+          path: /tmp/agentfem-native-linux
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-macos-package-distributions
+          path: /tmp/agentfem-macos-dist
+
       - name: Require complete candidate-bound foundation evidence
         run: |
           python -m pip install --no-deps --force-reinstall dist/*.whl
+          test "$(git rev-parse HEAD)" = "${{ needs.build.outputs.revision }}"
+          test "$(sha256sum dist/*.whl | cut -d ' ' -f1)" = "${{ needs.build.outputs.wheel_sha256 }}"
+          cmp dist/*.tar.gz /tmp/agentfem-macos-dist/*.tar.gz
+          for platform in linux macos; do
+            if [[ "$platform" == linux ]]; then wheel=(dist/*.whl); else wheel=(/tmp/agentfem-macos-dist/*.whl); fi
+            report=(/tmp/agentfem-foundation-"$platform"/*platform-acceptance.json)
+            test "$(jq -r .wheel_sha256 "${report[@]}")" = "$(sha256sum "${wheel[@]}" | cut -d ' ' -f1)"
+          done
           GITHUB_SHA="$(git rev-parse HEAD)" \
           python promotion_gate.py --target 0.4-foundation --require-complete \
             --evidence-directory /tmp/agentfem-foundation-linux \
             --evidence /tmp/agentfem-foundation-macos/agentfem-macos-agent-acceptance.json \
             --evidence /tmp/agentfem-foundation-macos/agentfem-macos-platform-acceptance.json \
             --report /tmp/agentfem-platform-promotion.json
+
+      - name: Retain the native-platform promotion snapshot
+        run: |
+          GITHUB_SHA="$(git rev-parse HEAD)" python promotion_gate.py \
+            --evidence-directory /tmp/agentfem-native-linux \
+            --evidence-directory /tmp/agentfem-foundation-macos \
+            --report /tmp/agentfem-native-snapshot.json
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: platform-promotion-snapshot
+          path: /tmp/agentfem-native-snapshot.json
+          if-no-files-found: error
 
       - name: Upload the foundation release audit
         if: always()

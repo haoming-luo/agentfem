@@ -74,10 +74,116 @@ jobs:
             --head "${GITHUB_SHA}" \
             --github-output "${GITHUB_OUTPUT}"
 
-  portable-distribution:
-    name: Portable Linux native distribution
+  release-candidate:
+    name: Build and check one Linux candidate
     needs: change-scope
     if: needs.change-scope.outputs.level == 'release'
+    concurrency:
+      group: test-candidate-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      UCX_TLS: tcp,sm,self
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - &history
+        name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          # Version identity acceptance must see the actual release tags;
+          # a shallow checkout silently skips that regression.
+          fetch-depth: 0
+
+      - &fenics-environment
+        name: Create FEniCSx environment
+        uses: conda-incubator/setup-miniconda@v4
+        with:
+          activate-environment: agentfem-dev
+          environment-file: environment.yml
+          miniforge-version: latest
+          use-mamba: true
+          channels: conda-forge
+          channel-priority: strict
+
+      - name: Build and install the wheel users receive
+        run: |
+          python -m pip install --no-deps --force-reinstall "pip==26.2.2"
+          python -m pip install --upgrade build twine
+          # PEP 517 builds in a temporary Python environment. Keep the reviewed
+          # numerical environment's optional GMP headers/library discoverable.
+          export AGENTFEM_GMP_PREFIX="${CONDA_PREFIX}"
+          test -f "${AGENTFEM_GMP_PREFIX}/include/gmp.h"
+          python -m build
+          python -m twine check dist/*
+          python release_gate.py --dist dist
+          python -m pip install meshio
+          python -m pip install --no-deps --force-reinstall dist/*.whl
+
+      - name: Check release identity before numerical regression
+        run: python -m pytest -q tests/test_attribution.py tests/test_packaging.py tests/test_ci_validation_scope.py tests/test_release_goldens.py::test_bundled_cases_use_the_canonical_model_language
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tested-python-package-distributions
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  serial-remainder:
+    name: Serial regression (default discovery except n-z)
+    needs: release-candidate
+    concurrency:
+      group: test-remainder-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      UCX_TLS: tcp,sm,self
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - *history
+
+      - *fenics-environment
+
+      - &candidate-download
+        uses: actions/download-artifact@v8
+        with:
+          name: tested-python-package-distributions
+          path: dist/
+
+      - name: Install the same candidate and optional result readers
+        run: |
+          python -m pip install --no-deps --force-reinstall "pip==26.2.2"
+          python -m pip install meshio build twine
+          python -m pip install "vtk>=9.3,<10" "pyvista>=0.48,<0.50" "trame>=3.12,<4" "trame-vtk>=2.10,<3" "trame-vuetify>=3,<4"
+          python -m pip install --no-deps --force-reinstall dist/*.whl
+
+      - name: Record unfiltered discovery and run the complementary group
+        run: |
+          python -m tools.ci_serial plan /tmp/serial > /tmp/collection.log || { tail -100 /tmp/collection.log; exit 1; }
+          python -m tools.ci_serial remainder /tmp/serial
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: serial-coverage-remainder
+          path: /tmp/serial/*.json
+          if-no-files-found: error
+
+  portable-distribution:
+    name: Portable Linux native distribution
+    needs: release-candidate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -85,11 +191,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+      - *candidate-download
+
       - name: Exercise the publication build and repair path
         run: |
           python -m pip install build auditwheel patchelf packaging twine
-          python -m build --sdist --outdir /tmp/agentfem-portable-source
-          python tools/build_platform_wheel.py --source-dir /tmp/agentfem-portable-source \
+          python tools/build_platform_wheel.py --source-dir dist \
             --output /tmp/agentfem-portable-dist --repair linux
           python -m twine check /tmp/agentfem-portable-dist/*.whl /tmp/agentfem-portable-dist/*.tar.gz
           python -m pip install --no-deps /tmp/agentfem-portable-dist/*.whl
@@ -230,18 +337,16 @@ jobs:
           python examples/static_elasticity_2d.py
           mpirun -n 2 python examples/static_elasticity_2d.py
 
-  fenicsx:
-    needs: change-scope
+  linux-solver:
+    name: Linux solver and MPI
+    needs: [change-scope, release-candidate]
+    # A mapped core edit keeps its single-runner path. A failed release build
+    # must never switch to a local rebuild or silently skip a required check.
     if: >-
-      needs.change-scope.outputs.level == 'core' ||
-      needs.change-scope.outputs.level == 'release'
+      !cancelled() && needs.change-scope.result == 'success' &&
+      (needs.change-scope.outputs.level == 'core' ||
+       (needs.change-scope.outputs.level == 'release' && needs.release-candidate.result == 'success'))
     runs-on: ubuntu-latest
-    # The release tier includes serial scientific-refinement references, MPI
-    # restart checks and installed demos. Run 41218586594 passed 5909 serial
-    # tests in 49m09s plus MPI and release demos, then hit the 60-minute job
-    # limit while preparing the final fresh-agent trial artifact.
-    # Run 47966138337 passed serial and MPI checks, then exhausted 90 min
-    # in the release demos. Keep those checks and bound the complete job.
     timeout-minutes: 110
     concurrency:
       group: test-core-${{ github.event.pull_request.number || github.ref }}
@@ -262,24 +367,17 @@ jobs:
       run:
         shell: bash -el {0}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-        with:
-          # Version identity acceptance must see the actual release tags;
-          # a shallow checkout silently skips that regression.
-          fetch-depth: 0
+      - *history
 
-      - name: Create FEniCSx environment
-        uses: conda-incubator/setup-miniconda@v4
-        with:
-          activate-environment: agentfem-dev
-          environment-file: environment.yml
-          miniforge-version: latest
-          use-mamba: true
-          channels: conda-forge
-          channel-priority: strict
+      - *fenics-environment
 
-      - name: Build and install the wheel users receive
+      - uses: actions/download-artifact@v8
+        if: env.VALIDATION_LEVEL == 'release'
+        with:
+          name: tested-python-package-distributions
+          path: dist/
+
+      - name: Install the release candidate or build the core wheel
         run: |
           python -m pip install --no-deps --force-reinstall "pip==26.2.2"
           python -m pip install --upgrade build twine
@@ -287,13 +385,16 @@ jobs:
           # numerical environment's optional GMP headers/library discoverable.
           export AGENTFEM_GMP_PREFIX="${CONDA_PREFIX}"
           test -f "${AGENTFEM_GMP_PREFIX}/include/gmp.h"
-          python -m build
-          python -m twine check dist/*
-          python release_gate.py --dist dist
+          if [[ "$VALIDATION_LEVEL" == core ]]; then
+            python -m build
+            python -m twine check dist/*
+            python release_gate.py --dist dist
+          fi
           python -m pip install meshio
           python -m pip install --no-deps --force-reinstall dist/*.whl
 
-      - name: Check release identity before numerical regression
+      - name: Check core identity before numerical regression
+        if: env.VALIDATION_LEVEL == 'core'
         run: python -m pytest -q tests/test_attribution.py tests/test_packaging.py tests/test_ci_validation_scope.py tests/test_release_goldens.py::test_bundled_cases_use_the_canonical_model_language
 
       - name: Exercise installed finite-J2 rigid-tool composition
@@ -407,7 +508,9 @@ jobs:
 
       - name: Run unit and interface tests
         run: |
-          if [[ "${VALIDATION_LEVEL}" == "core" && -n "${CHANGED_TESTS}" ]]; then
+          if [[ "$VALIDATION_LEVEL" == release ]]; then
+            python -m tools.ci_serial n-z /tmp/serial
+          elif [[ -n "${CHANGED_TESTS}" ]]; then
             read -r -a selected <<< "${CHANGED_TESTS}"
             python -m pytest -q --durations=20 "${selected[@]}"
           else
@@ -420,6 +523,13 @@ jobs:
             python -m pytest --durations=20 "${omit[@]}"
             python -m pytest --durations=20 "${second[@]}"
           fi
+
+      - uses: actions/upload-artifact@v7
+        if: env.VALIDATION_LEVEL == 'release'
+        with:
+          name: serial-coverage-n-z
+          path: /tmp/serial/n-z.json
+          if-no-files-found: error
 
       - name: Verify the optional stateless native kernels from an installed wheel
         run: |
@@ -715,24 +825,6 @@ jobs:
             --platform-report /tmp/agentfem-platform-acceptance.json \
             --require-platform linux
 
-      - name: Record the candidate-bound 0.4 foundation acceptance
-        if: needs.change-scope.outputs.level == 'release'
-        run: |
-          wheel="$(find dist -maxdepth 1 -name 'agentfem-*.whl' -print -quit)"
-          test -n "$wheel"
-          python foundation_gate.py \
-            --wheel "$wheel" \
-            --agent-acceptance /tmp/agentfem-agent-acceptance.json \
-            --extension-acceptance /tmp/agentfem-extension-acceptance.json \
-            --source-commit "${GITHUB_SHA}" \
-            --validated complete_serial \
-            --validated compatibility_imports \
-            --validated mpi_state \
-            --validated mpi_nonlinear \
-            --validated mpi_output \
-            --validated mpi_checkpoint \
-            --report /tmp/agentfem-foundation-acceptance.json
-
       - name: Prepare the exact fresh-agent candidate trial
         if: needs.change-scope.outputs.level == 'release'
         run: |
@@ -749,13 +841,12 @@ jobs:
           needs.change-scope.outputs.level == 'release'
         uses: actions/upload-artifact@v7
         with:
-          name: agent-acceptance-evidence
+          name: linux-acceptance-inputs
           path: |
             /tmp/agentfem-agent-acceptance.json
             /tmp/agentfem-platform-acceptance.json
             /tmp/agentfem-extension-acceptance.json
-            /tmp/agentfem-foundation-acceptance.json
-          if-no-files-found: warn
+          if-no-files-found: error
 
       - name: Upload the fresh-agent candidate trial
         if: >-
@@ -767,21 +858,9 @@ jobs:
           path: /tmp/agentfem-fresh-agent-trial/
           if-no-files-found: warn
 
-      - name: Upload tested distributions
-        if: >-
-          always() &&
-          needs.change-scope.outputs.level == 'release'
-        uses: actions/upload-artifact@v7
-        with:
-          name: tested-python-package-distributions
-          path: dist/
-
   macos-foundation-platform:
     name: macOS installed-wheel foundation acceptance
-    needs:
-      - change-scope
-      - fenicsx
-    if: needs.change-scope.outputs.level == 'release'
+    needs: release-candidate
     # macOS 14 retires on 2026-11-02 (actions/runner-images#13518).
     # Keep the ARM64 architecture and the full installed-use acceptance gate.
     runs-on: macos-15
@@ -808,17 +887,11 @@ jobs:
           channels: conda-forge
           channel-priority: strict
 
-      - name: Download the Linux-tested source distribution
+      - name: Download the shared source distribution
         uses: actions/download-artifact@v8
         with:
           name: tested-python-package-distributions
           path: /tmp/agentfem-foundation-fan-in/dist
-
-      - name: Download the Linux foundation evidence
-        uses: actions/download-artifact@v8
-        with:
-          name: agent-acceptance-evidence
-          path: /tmp/agentfem-foundation-fan-in/linux
 
       - name: Install optional mesh interoperability used by release smoke
         run: |
@@ -827,6 +900,8 @@ jobs:
 
       - name: Build the macOS native wheel from the same source distribution
         run: |
+          export AGENTFEM_GMP_PREFIX="${CONDA_PREFIX}"
+          test -f "${AGENTFEM_GMP_PREFIX}/include/gmp.h"
           python tools/build_platform_wheel.py \
             --source-dir /tmp/agentfem-foundation-fan-in/dist \
             --output /tmp/agentfem-foundation-fan-in/macos-dist
@@ -834,9 +909,9 @@ jobs:
       - name: Verify the installed macOS native execution paths
         run: |
           python -m pip install --no-deps --force-reinstall /tmp/agentfem-foundation-fan-in/macos-dist/*.whl
-          python -I -c "import agentfem._hex_native, agentfem._body_pipeline, agentfem._hill_surface"
+          python -I -c "import agentfem._hex_native, agentfem._body_pipeline, agentfem._hill_surface, agentfem._q1_native"
           python -m pytest -o pythonpath='' -q \
-            tests/test_hill_surface_native.py tests/test_hex_native.py tests/test_native_material_execution.py \
+            tests/test_hill_surface_native.py tests/test_q1_affine_fast_path.py tests/test_q1_convex_recovery.py tests/test_hex_native.py tests/test_native_material_execution.py \
             tests/test_builtin_hex_execution.py tests/test_native_hex_auxiliary.py
 
       - name: Run installed-use acceptance on macOS
@@ -847,11 +922,99 @@ jobs:
             --platform-report /tmp/agentfem-macos-platform-acceptance.json \
             --require-platform macos
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-acceptance-inputs
+          path: |
+            /tmp/agentfem-macos-agent-acceptance.json
+            /tmp/agentfem-macos-platform-acceptance.json
+          if-no-files-found: error
+
+      - name: Upload the platform-specific tested macOS distributions
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-macos-package-distributions
+          path: /tmp/agentfem-foundation-fan-in/macos-dist/
+          if-no-files-found: error
+
+  foundation-audit:
+    name: Verify serial coverage and both platforms
+    needs: [linux-solver, serial-remainder, macos-foundation-platform, portable-distribution]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UCX_TLS: tcp,sm,self
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v6
+      - *fenics-environment
+      - *candidate-download
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: serial-coverage-*
+          merge-multiple: true
+          path: /tmp/serial
+
+      - name: Require all collected tests exactly once before recording complete_serial
+        run: python -m tools.ci_serial audit /tmp/serial
+
+      - name: Download the Linux foundation evidence
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-acceptance-inputs
+          path: /tmp/agentfem-foundation-fan-in/linux
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-acceptance-inputs
+          path: /tmp
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: tested-macos-package-distributions
+          path: /tmp/macos-dist
+
+      - name: Bind reports to the same archive and the tested wheels
+        run: |
+          cmp dist/*.tar.gz /tmp/macos-dist/*.tar.gz
+          test "$(jq -r .wheel_sha256 /tmp/agentfem-macos-platform-acceptance.json)" = "$(sha256sum /tmp/macos-dist/*.whl | cut -d ' ' -f1)"
+          test "$(jq -r .wheel_sha256 /tmp/agentfem-foundation-fan-in/linux/agentfem-platform-acceptance.json)" = "$(sha256sum dist/*.whl | cut -d ' ' -f1)"
+
+      - name: Record the candidate-bound 0.4 foundation acceptance
+        run: |
+          wheel="$(find dist -maxdepth 1 -name 'agentfem-*.whl' -print -quit)"
+          test -n "$wheel"
+          python foundation_gate.py \
+            --wheel "$wheel" \
+            --agent-acceptance /tmp/agentfem-foundation-fan-in/linux/agentfem-agent-acceptance.json \
+            --extension-acceptance /tmp/agentfem-foundation-fan-in/linux/agentfem-extension-acceptance.json \
+            --source-commit "${GITHUB_SHA}" \
+            --validated complete_serial \
+            --validated compatibility_imports \
+            --validated mpi_state \
+            --validated mpi_nonlinear \
+            --validated mpi_output \
+            --validated mpi_checkpoint \
+            --report /tmp/agentfem-foundation-fan-in/linux/agentfem-foundation-acceptance.json
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agent-acceptance-evidence
+          path: /tmp/agentfem-foundation-fan-in/linux/*.json
+          if-no-files-found: error
+
       - name: Audit the complete Linux and macOS foundation promotion
         run: |
           LINUX=/tmp/agentfem-foundation-fan-in/linux
           python promotion_gate.py \
-            --target 0.4-foundation \
+            --target 0.4-foundation --require-complete \
             --evidence "${LINUX}/agentfem-agent-acceptance.json" \
             --evidence "${LINUX}/agentfem-platform-acceptance.json" \
             --evidence "${LINUX}/agentfem-extension-acceptance.json" \
@@ -859,20 +1022,6 @@ jobs:
             --evidence /tmp/agentfem-macos-agent-acceptance.json \
             --evidence /tmp/agentfem-macos-platform-acceptance.json \
             --report /tmp/agentfem-platform-promotion.json
-          python - <<'PY'
-          import json
-          from pathlib import Path
-
-          report = json.loads(
-              Path("/tmp/agentfem-platform-promotion.json").read_text(
-                  encoding="utf-8"
-              )
-          )
-          if report.get("status") != "passed":
-              raise SystemExit(
-                  "The Linux/macOS 0.4 foundation promotion is incomplete."
-              )
-          PY
 
       - name: Upload the complete foundation promotion evidence
         if: always()
@@ -885,20 +1034,30 @@ jobs:
             /tmp/agentfem-platform-promotion.json
           if-no-files-found: error
 
-      - name: Upload the platform-specific tested macOS distributions
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: tested-macos-package-distributions
-          path: /tmp/agentfem-foundation-fan-in/macos-dist/
-          if-no-files-found: error
+  # Preserve the required status name. A skipped dependency must not turn
+  # a failed candidate build or a missing coverage audit into a green check.
+  fenicsx:
+    needs: [change-scope, linux-solver, foundation-audit]
+    if: >-
+      always() && (needs.change-scope.outputs.level == 'core' ||
+                   needs.change-scope.outputs.level == 'release')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require the selected numerical gate
+        run: |
+          test "${{ needs.linux-solver.result }}" = success
+          if [[ "${{ needs.change-scope.outputs.level }}" == release ]]; then
+            test "${{ needs.foundation-audit.result }}" = success
+          fi
 
   ml-optional:
     name: Optional PyTorch bridge
-    needs: change-scope
+    needs: [change-scope, release-candidate]
     if: >-
-      needs.change-scope.outputs.ml == 'true' ||
-      needs.change-scope.outputs.level == 'release'
+      !cancelled() && needs.change-scope.result == 'success' &&
+      needs.change-scope.outputs.ml == 'true' &&
+      (needs.change-scope.outputs.level != 'release' || needs.release-candidate.result == 'success')
     runs-on: ubuntu-latest
     concurrency:
       group: test-ml-${{ github.event.pull_request.number || github.ref }}
@@ -926,11 +1085,19 @@ jobs:
           channels: conda-forge
           channel-priority: strict
 
+      - uses: actions/download-artifact@v8
+        if: needs.change-scope.outputs.level == 'release'
+        with:
+          name: tested-python-package-distributions
+          path: dist/
+
       - name: Install the wheel and official CPU-only PyTorch build
         run: |
           python -m pip install --no-deps --force-reinstall "pip==26.2.2"
-          python -m pip install --upgrade build
-          python -m build --wheel
+          if [[ "${{ needs.change-scope.outputs.level }}" != release ]]; then
+            python -m pip install --upgrade build
+            python -m build --wheel
+          fi
           python -m pip install --no-deps --force-reinstall dist/*.whl
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 

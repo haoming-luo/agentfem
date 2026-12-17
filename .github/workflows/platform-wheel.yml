@@ -1,0 +1,113 @@
+name: Installed platform wheel
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        required: true
+        type: string
+      source_artifact:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+      source_sha256:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  installed-wheel:
+    name: Installed wheel (${{ inputs.platform }})
+    runs-on: ${{ inputs.platform == 'macos' && 'macos-15' || 'ubuntu-latest' }}
+    timeout-minutes: 35
+    env:
+      UCX_TLS: tcp,sm,self
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision }}
+
+      - name: Create FEniCSx environment
+        uses: conda-incubator/setup-miniconda@v4
+        with:
+          activate-environment: agentfem-platform
+          environment-file: environment.yml
+          miniforge-version: latest
+          use-mamba: true
+          channels: conda-forge
+          channel-priority: strict
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.source_artifact }}
+          path: /tmp/source-dist
+
+      - name: Build and install the platform candidate from the shared archive
+        run: |
+          # Keep PEP 517 isolation and the same pip CA handling as Test.
+          python -m pip install --no-deps --force-reinstall "pip==26.2.2"
+          python -m pip install meshio
+          export AGENTFEM_GMP_PREFIX="${CONDA_PREFIX}"
+          test -f "${AGENTFEM_GMP_PREFIX}/include/gmp.h"
+          test "$(shasum -a 256 /tmp/source-dist/*.tar.gz | cut -d ' ' -f1)" = "${{ inputs.source_sha256 }}"
+          python tools/build_platform_wheel.py --source-dir /tmp/source-dist --output dist
+          python -m pip install --no-deps --force-reinstall dist/*.whl
+
+      - name: Verify installed accelerators in the GMP-enabled environment
+        run: |
+          python -I -c "import agentfem._hex_native, agentfem._body_pipeline, agentfem._hill_surface, agentfem._q1_native"
+          python -m pytest -q -o pythonpath='' tests/test_hill_surface_native.py tests/test_q1_affine_fast_path.py tests/test_q1_convex_recovery.py
+
+      - name: Run installed-use platform acceptance
+        run: |
+          GITHUB_SHA="$(git rev-parse HEAD)" \
+          python release_gate.py --dist dist --smoke --mpi-ranks 2 \
+            --report /tmp/agentfem-agent-acceptance.json \
+            --platform-report /tmp/agentfem-platform-acceptance.json \
+            --require-platform "${{ inputs.platform }}"
+
+      # Host-specific acceptance builds. Publication has a separate Linux repair gate.
+      - name: Retain the tested distributions and SHA-256 build record
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-platform-candidate-${{ inputs.platform }}
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/platform-build.json
+          if-no-files-found: error
+
+      - name: Prepare the exact fresh-agent release trial
+        if: inputs.platform == 'linux'
+        run: |
+          wheel="$(find dist -maxdepth 1 -name 'agentfem-*.whl' -print -quit)"
+          test -n "$wheel"
+          python tools/prepare_agent_trial.py \
+            --wheel "$wheel" \
+            --source-commit "$(git rev-parse HEAD)" \
+            --output /tmp/agentfem-fresh-agent-trial
+
+      - name: Upload the fresh-agent release trial
+        if: inputs.platform == 'linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: fresh-agent-release-trial
+          path: /tmp/agentfem-fresh-agent-trial/
+          if-no-files-found: error
+
+      - name: Upload platform evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: platform-acceptance-${{ inputs.platform }}
+          path: |
+            /tmp/agentfem-agent-acceptance.json
+            /tmp/agentfem-platform-acceptance.json
+          if-no-files-found: error

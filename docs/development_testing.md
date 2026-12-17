@@ -366,7 +366,45 @@ claim a measured end-to-end speedup before a hosted candidate rehearsal.
 The additional audit environment has a cost: measure runner minutes as well
 as elapsed time, including queue and environment setup time.
 
+### Parallel validation after 0.5.4
+
+The [0.5.4 main run](https://github.com/haoming-luo/agentfem/actions/runs/49804252951)
+spent 86 minutes on Linux before macOS could start. The serial groups took
+45m15s and 27m05s. The two groups now start from the same installed Linux
+wheel in separate jobs in the `release` tier of **Test**. The shorter n–z
+group shares its runner with MPI and demo checks. macOS starts as soon as
+the source archive passes the candidate checks.
+
+- `tools/ci_serial.py` records default discovery, terminal outcomes and skips.
+  The audit requires disjoint groups covering the complete node list, the same
+  source commit, source archive and Linux wheel. Only then may it record
+  `complete_serial`. The protected `fenicsx` status waits for this audit.
+- Focused core changes keep one numerical environment. Documentation and
+  targeted changes do not request the full candidate build.
+- Only **Publish to PyPI** handles version tags. Build one source archive.
+  Exercise both the portable Linux wheel and a separate GMP-enabled Linux
+  build. One macOS ARM job verifies GMP/Q1, installed workflows and MPI.
+  The platform-specific builds never enter the PyPI upload. Recovery uses
+  the original build's tagged revision and distribution checksums.
+- Keep the two groups sequential in the final publication job while collecting
+  three comparable Test runs. Record elapsed time, queue delays, setup time,
+  total runner minutes and retries separately. An overlap saves wall time
+  but extra environment setup can increase compute time.
+
 ### Recovery rules
+
+For tagged releases, inspect a completed run from the maintainer checkout:
+
+```bash
+python tools/retry_release_runner.py RUN_ID EXPECTED_FULL_COMMIT
+```
+
+The default is read-only. Add `--apply` only to resume an authorized release.
+It retries a single unassigned macOS job and its dependants, including upload
+if all gates pass. The helper requires a hosted-capacity annotation, zero
+executed steps, no other failed jobs, the same tag and commit, and at most
+two retries. A user cancellation, test failure or failed upload is ineligible.
+See [GitHub job reruns](https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-job-from-a-workflow-run).
 
 For a diagnosed transient runner/network failure with unchanged code, environment
 policy and tests, rerun the failed job and its dependants, not the entire run:
