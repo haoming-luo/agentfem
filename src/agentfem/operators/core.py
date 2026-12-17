@@ -909,6 +909,15 @@ def force_vector(target, loads=None, *, load=None, study=None) -> OperatorForm:
 
         test = _axisymmetric.weighted_test(test, study)
     expression = None
+    if (getattr(study, "analysis", None) == "linear_static"
+            and study.physics == "solid_mechanics"
+            and study.assumption in (None, "three_dimensional", "plane_stress", "plane_strain")):
+        from ..loads import NodalForce
+        nodal = tuple(item for item in selected if isinstance(item, NodalForce))
+        if nodal:
+            from .._nodal import _static_vertex_form
+            expression = _static_vertex_form(target, nodal)
+            selected = tuple(item for item in selected if not isinstance(item, NodalForce))
     for item in selected:
         if not hasattr(item, "form"):
             raise ValueError("force_vector expects load objects with a form(test_function) method.")

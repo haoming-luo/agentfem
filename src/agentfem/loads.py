@@ -1011,8 +1011,8 @@ def _is_ufl_like(value) -> bool:
 class NodalForce:
     """Global force per selected node; no surface-area approximation.
 
-    Initial public lowering is small-strain central difference. Other
-    providers must not interpret this object as a distributed traction.
+    Small-strain central difference uses the selected nodal DOFs. Linear
+    static Cartesian solids use vertex work, not distributed traction.
     """
 
     value: tuple[float, ...]
@@ -1046,7 +1046,7 @@ class NodalForce:
 
     def form(self, test_function):
         raise NotImplementedError(
-            "AFM-NODAL-FORCE-PROVIDER: use small-strain central difference; nodal force is not a UFL surface load."
+            "AFM-NODAL-FORCE-PROVIDER: use linear static solid vertices or small-strain central difference."
         )
 
     def bind(self, target):

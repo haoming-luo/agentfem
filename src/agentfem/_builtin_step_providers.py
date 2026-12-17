@@ -166,8 +166,15 @@ def _model_material_provider(*, accepts, description, methods=(), diagnose=None,
     )
 
 
-def _shell_rejection(model, request):
+def _linear_static_rejection(model, request):
     if getattr(request.target, "kind", None) != "shell":
+        from .loads import NodalForce
+        if any(isinstance(load, NodalForce) for load in model.loads):
+            if request.options.get("F") is not None:
+                return "Use registered nodal forces or an explicit F, not both."
+            if (getattr(model.study, "physics", None) != "solid_mechanics"
+                    or model.study.assumption not in (None, "three_dimensional", "plane_stress", "plane_strain")):
+                return "Linear static vertex loads require a Cartesian solid."
         return None
     from .loads import _shell_load_rejection
 
@@ -205,8 +212,10 @@ def _accept_linear_static(model, request: StepRequest) -> bool:
     if request.target is None:
         return False
     physics = getattr(study, "physics", None)
+    if _linear_static_rejection(model, request):
+        return False
     if getattr(request.target, "kind", None) == "shell":
-        return _shell_rejection(model, request) is None
+        return True
     if physics == "solid_mechanics":
         material_predicate = (
             _supports_axisymmetric_elasticity
@@ -2011,7 +2020,7 @@ register_step_provider(
 register_step_provider(
     _model_material_provider(
         name="linear_static_operators",
-        diagnose=_shell_rejection,
+        diagnose=_linear_static_rejection,
         analyses=("linear_static",),
         accepts=_accept_linear_static,
         lower=_lower_linear_static,
