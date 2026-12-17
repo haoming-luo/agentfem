@@ -32,8 +32,10 @@ computation, data, and AI.
 · [Browser demos, datasets & models](https://lab.haoming-luo.com/open-science/)
 · [Six classroom exercises](https://lab.haoming-luo.com/learn/en.html)
 ([中文](https://lab.haoming-luo.com/learn/) · [Français](https://lab.haoming-luo.com/learn/fr.html)).
-The exercises include prompts, reference results, and downloadable handouts;
-running your own FEM cases requires the AgentFEM runtime below.
+The six exercises include prompts, reference results, and downloadable handouts.
+For a full class without internet access, download the
+[offline kit with 12 worked examples](https://lab.haoming-luo.com/gallery/teach-en.html).
+Running your own FEM cases requires the AgentFEM runtime below.
 
 ## All You Need Is an Agent
 
