@@ -178,22 +178,19 @@ def test_import_rejects_one_reversed_cell():
 
 
 def solve_warped(domain, path):
-    from basix.ufl import element, mixed_element
-    from dolfinx import mesh
-    from agentfem import fields, models, operators, solvers, studies
+    from agentfem import fields, mesh, models, operators, solvers, studies
 
-    Q = element("P", "quadrilateral", 1, shape=(3,))
-    W = fem.functionspace(domain, mixed_element([Q, Q]))
     study = studies.static_solid(dimension=3, assumption="shell")
     model = models.create(study=study, mesh=domain, name="Warped panel")
-    target = model.field(fields.UnknownField(
-        "generalized", W, fem.Function(W), ufl.TrialFunction(W), ufl.TestFunction(W)))
-    op = _mitc4_plus_operator(target.trial, target.test, young=1.e6, poisson=.3, thickness=.02)
+    target = model.field(fields.shell(domain))
+    op = operators.linear_shell_operator(target.trial, target.test,
+                                         young=1.e6, poisson=.3, thickness=.02)
     assert op.metadata["interpolation"] == "MITC4_PLUS_Q1_Q1"
-    facets = mesh.locate_entities_boundary(domain, 1, lambda x: np.ones(x.shape[1], bool))
-    clamp = fem.dirichletbc(fem.Function(W), fem.locate_dofs_topological(W, 1, facets))
-    load = operators.from_ufl(ufl.split(target.test)[0][2]*ufl.dx, name="pressure_axis_z")
-    step = model.step(target=target, K=op, F=load, constraints=[clamp], output=path,
+    tags = mesh.mark_boundary_facets(domain, lambda x: np.ones(x.shape[1], bool), tag=1)
+    edge = mesh.tagged_boundary_region(domain, tags, name="rim", tag=1)
+    model.clamp(target, on=edge)
+    model.body_force((0., 0., 1.))
+    step = model.step(target=target, K=op, output=path,
                       solver_options=solvers.LinearSolverOptions(factor_solver_type="mumps"))
     result = step.solve_result(strict_output=True,
         field_variables=("SF", "SM", "SQ", "S_SP1", "S_SP2", "S_SP3"))

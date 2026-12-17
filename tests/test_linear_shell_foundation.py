@@ -252,9 +252,18 @@ def test_mitc4_shear_against_edge_values_on_skew_quad():
 
 
 def test_mitc4_does_not_relax_triangle_or_nonlinear_admission():
+    from types import SimpleNamespace
+    from agentfem.operators._finite_shell import elastic_shell_energy
+    from agentfem.operators._plastic_shell import PlasticShellAssembly
+
     domain, W, v, _ = roof(2, flat=True, operator=mitc4_operator)
+    state = fem.Function(W)
     with pytest.raises(ValueError, match="triangular"):
-        linear_shell_operator(ufl.TrialFunction(W), v, young=1., poisson=.3, thickness=.1)
+        elastic_shell_energy(state, young=1., poisson=.3, thickness=.1)
+    with pytest.raises(ValueError, match="triangular"):
+        PlasticShellAssembly(state, SimpleNamespace(young=1., poisson=.3), thickness=.1)
+    op = linear_shell_operator(ufl.TrialFunction(W), v, young=1., poisson=.3, thickness=.1)
+    assert op.metadata["interpolation"] == "MITC4_Q1_Q1"
     wrong = fem.functionspace(domain, mixed_element([
         element("P", "quadrilateral", 1, shape=(3,)),
         element("DG", "quadrilateral", 1, shape=(3,))]))

@@ -133,7 +133,7 @@ def _model_material_rejection(model, request: StepRequest) -> str | None:
     )
 
 
-def _model_material_provider(*, accepts, description, methods=(), **declaration):
+def _model_material_provider(*, accepts, description, methods=(), diagnose=None, **declaration):
     """Check the same Model assignments used by assembly and result recovery."""
 
     def matches_method(model, request):
@@ -151,7 +151,8 @@ def _model_material_provider(*, accepts, description, methods=(), **declaration)
 
     def rejection_reason(model, request):
         if matches_method(model, request):
-            return _model_material_rejection(model, request)
+            return _model_material_rejection(model, request) or (
+                diagnose(model, request) if diagnose else None)
         return None
 
     return _ModelMaterialProvider(
@@ -165,11 +166,47 @@ def _model_material_provider(*, accepts, description, methods=(), **declaration)
     )
 
 
+def _shell_rejection(model, request):
+    if getattr(request.target, "kind", None) != "shell":
+        return None
+    from .loads import _shell_load_rejection
+
+    study = model.study
+    if (study is None or study.physics != "solid_mechanics"
+            or study.assumption != "shell" or study.dimension != 3):
+        return "Use studies.static_solid(dimension=3, assumption='shell') with fields.shell."
+    stiffness = request.options.get("K")
+    if getattr(stiffness, "kind", None) != "linear_shell":
+        return "Pass K=operators.linear_shell_operator(shell.trial, shell.test, ...)."
+    if request.target.space.mesh is not model.domain or any(
+            arg.ufl_function_space() != request.target.space for arg in stiffness.expression.arguments()):
+        return "Use this model's shell field for both the stiffness and the target."
+    if model.materials or model.eigenstrains or model.boundary_models:
+        return "Specify the homogeneous section in K without extra materials, eigenstrains or contact."
+    force = request.options.get("F")
+    if force is not None:
+        if model.loads:
+            return "Use either registered shell loads or F, not both."
+        if (getattr(force, "role", None) != "vector"
+                or force.expression.arguments() != (request.target.test,)):
+            return "Use a load vector F built on this model's shell test field."
+        return None
+    if not model.loads:
+        return "Apply a shell edge moment, edge traction or force per midsurface area."
+    for load in model.loads:
+        reason = _shell_load_rejection(load, model.domain)
+        if reason:
+            return reason
+    return None
+
+
 def _accept_linear_static(model, request: StepRequest) -> bool:
     study = getattr(model, "study", None)
     if request.target is None:
         return False
     physics = getattr(study, "physics", None)
+    if getattr(request.target, "kind", None) == "shell":
+        return _shell_rejection(model, request) is None
     if physics == "solid_mechanics":
         material_predicate = (
             _supports_axisymmetric_elasticity
@@ -1974,6 +2011,7 @@ register_step_provider(
 register_step_provider(
     _model_material_provider(
         name="linear_static_operators",
+        diagnose=_shell_rejection,
         analyses=("linear_static",),
         accepts=_accept_linear_static,
         lower=_lower_linear_static,

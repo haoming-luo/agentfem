@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..constitutive._surface_quadrature import SurfaceSectionQuadrature
 from ._finite_shell import rotation_matrix, section_internal_forms, shell_face_position
-from ._linear_shell import linear_shell_operator
+from ._linear_shell import _check_nonlinear_shell
 
 
 def plastic_shell(model, *, thickness, layers=5, local_gradients=False):
@@ -34,8 +34,8 @@ class PlasticShellAssembly:
         W = state.function_space
         domain = W.mesh
         du, test = ufl.TrialFunction(W), ufl.TestFunction(W)
-        linear_shell_operator(du, test, young=material.young, poisson=material.poisson,
-                              thickness=thickness)
+        _check_nonlinear_shell(W, young=material.young, poisson=material.poisson,
+                               thickness=thickness)
         heights = domain.comm.allgather(np.unique(domain.geometry.x[:, 2]))
         if len(np.unique(np.concatenate(heights))) != 1:
             raise ValueError("This private verification route requires a flat XY midsurface.")

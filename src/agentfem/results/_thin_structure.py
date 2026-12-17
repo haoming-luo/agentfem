@@ -136,7 +136,7 @@ def field_unit(step, name):
     if force is None or length is None:
         return None
     if name in _SHELL_POINTS:
-        return f"({force})/({length})^2"
+        return step.result_units.get("S") or f"({force})/({length})^2"
     if step.system.stiffness.kind == "timoshenko_beam":
         return f"({force})*{length}" if name == "SM" else force
     return force if name == "SM" else f"({force})/{length}"

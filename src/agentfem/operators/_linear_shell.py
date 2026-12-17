@@ -37,12 +37,18 @@ def _strains(argument, domain, xi=None, *, warped=False):
 
 def linear_shell_operator(trial, test, *, young, poisson, thickness,
                           shear_correction=5/6, drilling_scale=1., name="K_shell"):
-    """Small-rotation P2/CR shell on affine triangles embedded in 3D.
+    """Small-rotation, isotropic shell on a 3D midsurface.
 
-    Unknowns are global translation and axial rotation vectors. The section
-    is homogeneous, isotropic and symmetric about its reference midsurface.
+    Use fields.shell(domain) for global translation and axial rotation.
+    Affine triangles use P2/CR1. Four-node facets use MITC4 shear with
+    MITC4+ membrane tying on warped meshes. The section is homogeneous
+    and symmetric about its reference midsurface.
     The drilling term is numerical, not an extra material modulus.
     """
+    if ufl.domain.extract_unique_domain(trial).ufl_cell().cellname == "quadrilateral":
+        return _mitc4_plus_operator(trial, test, young=young, poisson=poisson,
+                                    thickness=thickness, shear_correction=shear_correction,
+                                    drilling_scale=drilling_scale, name=name)
     return _elastic_form(trial, test, young, poisson, thickness, shear_correction,
                          drilling_scale, name, quadrilateral=False)
 
@@ -61,13 +67,26 @@ def _mitc4_plus_operator(trial, test, *, young, poisson, thickness,
                          drilling_scale, name, quadrilateral=True, allow_warp=True)
 
 
-def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
-                  drilling_scale, name, *, quadrilateral, allow_warp=False):
+def _section_parameters(young, poisson, thickness, shear_correction, drilling_scale):
     E, nu, t, k, drill = map(float, (young, poisson, thickness,
                                     shear_correction, drilling_scale))
     if (not np.isfinite([E, nu, t, k, drill]).all()
             or min(E, t, k, drill) <= 0 or not -1 < nu < .5):
         raise ValueError("Shell needs positive finite E/t/k/drilling and -1 < nu < 0.5.")
+    return E, nu, t, k, drill
+
+
+def _check_nonlinear_shell(space, *, young, poisson, thickness,
+                           shear_correction=5/6, drilling_scale=1.):
+    """Nonlinear shell kinematics assume affine triangular facets."""
+    _section_parameters(young, poisson, thickness, shear_correction, drilling_scale)
+    _check_triangle(space.mesh.ufl_domain(), space.mesh, space)
+
+
+def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
+                  drilling_scale, name, *, quadrilateral, allow_warp=False):
+    E, nu, t, k, drill = _section_parameters(young, poisson, thickness, shear_correction,
+                                             drilling_scale)
     domain = ufl.domain.extract_unique_domain(trial)
     if ufl.domain.extract_unique_domain(test) != domain:
         raise ValueError("Shell trial/test must share a mesh.")
@@ -79,7 +98,7 @@ def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
         warped = check_space(domain, trial, test, allow_warp=allow_warp)
         xi = reference_coordinates(trial.ufl_function_space().mesh)
     else:
-        _check_triangle(domain, mesh, trial, test)
+        _check_triangle(domain, mesh, trial.ufl_function_space(), test.ufl_function_space())
     e, b, g, d = _strains(trial, domain, xi, warped=warped)
     ev, bv, gv, dv = _strains(test, domain, xi, warped=warped)
 
@@ -102,13 +121,13 @@ def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
                             "experimental_faceted_isotropic_midsurface")})
 
 
-def _check_triangle(domain, mesh, trial, test):
+def _check_triangle(domain, mesh, *spaces):
     if (mesh.topology.dim != 2 or mesh.geometry.dim != 3
             or domain.ufl_cell().cellname != "triangle"
             or domain.ufl_coordinate_element().embedded_superdegree != 1):
         raise ValueError("Shell needs affine triangular surface cells embedded in 3D.")
-    for argument in (trial, test):
-        children = argument.ufl_function_space().ufl_element().sub_elements
+    for space in spaces:
+        children = space.ufl_element().sub_elements
         if (len(children) != 2 or children[0].family_name != "P"
                 or children[0].discontinuous or children[0].embedded_superdegree != 2
                 or children[1].family_name != "CR" or children[1].embedded_superdegree != 1
