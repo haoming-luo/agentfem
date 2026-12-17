@@ -9,14 +9,20 @@ import ufl
 from .core import OperatorForm
 
 
-def _strains(argument, domain):
+def _strains(argument, domain, xi=None):
     normal = ufl.CellNormal(domain)
     tangent = ufl.Identity(3) - ufl.outer(normal, normal)
     u, rotation = ufl.split(argument)
     director_change = ufl.cross(rotation, normal)
     membrane = ufl.sym(tangent * ufl.grad(u) * tangent)
     curvature = ufl.sym(tangent * ufl.grad(director_change) * tangent)
-    shear = tangent * (ufl.grad(u).T * normal + director_change)
+    if domain.ufl_cell().cellname == "quadrilateral":
+        from ._mitc4 import reference_coordinates, tied_shear
+        if xi is None:
+            xi = reference_coordinates(argument.ufl_function_space().mesh)
+        shear = tied_shear(domain, u, rotation, normal, xi)
+    else:
+        shear = tangent * (ufl.grad(u).T * normal + director_change)
     drilling = ufl.dot(rotation - .5*ufl.curl(u), normal)
     return membrane, curvature, shear, drilling
 
@@ -29,6 +35,19 @@ def linear_shell_operator(trial, test, *, young, poisson, thickness,
     is homogeneous, isotropic and symmetric about its reference midsurface.
     The drilling term is numerical, not an extra material modulus.
     """
+    return _elastic_form(trial, test, young, poisson, thickness, shear_correction,
+                         drilling_scale, name, quadrilateral=False)
+
+
+def _mitc4_operator(trial, test, *, young, poisson, thickness,
+                    shear_correction=5/6, drilling_scale=1., name="K_shell"):
+    """Internal elastic four-node candidate. Not admitted for nonlinear shells."""
+    return _elastic_form(trial, test, young, poisson, thickness, shear_correction,
+                         drilling_scale, name, quadrilateral=True)
+
+
+def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
+                  drilling_scale, name, *, quadrilateral):
     E, nu, t, k, drill = map(float, (young, poisson, thickness,
                                     shear_correction, drilling_scale))
     if (not np.isfinite([E, nu, t, k, drill]).all()
@@ -38,19 +57,15 @@ def linear_shell_operator(trial, test, *, young, poisson, thickness,
     if ufl.domain.extract_unique_domain(test) != domain:
         raise ValueError("Shell trial/test must share a mesh.")
     mesh = domain.ufl_cargo()
-    if (mesh.topology.dim != 2 or mesh.geometry.dim != 3
-            or domain.ufl_cell().cellname != "triangle"
-            or domain.ufl_coordinate_element().embedded_superdegree != 1):
-        raise ValueError("Shell needs affine triangular surface cells embedded in 3D.")
-    for argument in (trial, test):
-        children = argument.ufl_function_space().ufl_element().sub_elements
-        if (len(children) != 2 or children[0].family_name != "P"
-                or children[0].discontinuous or children[0].embedded_superdegree != 2
-                or children[1].family_name != "CR" or children[1].embedded_superdegree != 1
-                or any(child.reference_value_shape != (3,) for child in children)):
-            raise ValueError("Shell needs mixed vector P2 / vector CR1 interpolation.")
-    e, b, g, d = _strains(trial, domain)
-    ev, bv, gv, dv = _strains(test, domain)
+    xi = None
+    if quadrilateral:
+        from ._mitc4 import check_space, reference_coordinates
+        check_space(domain, trial, test)
+        xi = reference_coordinates(trial.ufl_function_space().mesh)
+    else:
+        _check_triangle(domain, mesh, trial, test)
+    e, b, g, d = _strains(trial, domain, xi)
+    ev, bv, gv, dv = _strains(test, domain, xi)
 
     def isotropic(a, v):
         return (1-nu)*ufl.inner(a, v) + nu*ufl.tr(a)*ufl.tr(v)
@@ -64,5 +79,20 @@ def linear_shell_operator(trial, test, *, young, poisson, thickness,
         kind="linear_shell", role="matrix", family="elastic_shell",
         metadata={"young": E, "poisson": nu, "thickness": t,
                   "shear_correction": k, "drilling_scale": drill,
-                  "kinematics": "small_rotation", "interpolation": "P2_CR1",
+                  "kinematics": "small_rotation",
+                  "interpolation": "MITC4_Q1_Q1" if quadrilateral else "P2_CR1",
                   "scope": "experimental_faceted_isotropic_midsurface"})
+
+
+def _check_triangle(domain, mesh, trial, test):
+    if (mesh.topology.dim != 2 or mesh.geometry.dim != 3
+            or domain.ufl_cell().cellname != "triangle"
+            or domain.ufl_coordinate_element().embedded_superdegree != 1):
+        raise ValueError("Shell needs affine triangular surface cells embedded in 3D.")
+    for argument in (trial, test):
+        children = argument.ufl_function_space().ufl_element().sub_elements
+        if (len(children) != 2 or children[0].family_name != "P"
+                or children[0].discontinuous or children[0].embedded_superdegree != 2
+                or children[1].family_name != "CR" or children[1].embedded_superdegree != 1
+                or any(child.reference_value_shape != (3,) for child in children)):
+            raise ValueError("Shell needs mixed vector P2 / vector CR1 interpolation.")

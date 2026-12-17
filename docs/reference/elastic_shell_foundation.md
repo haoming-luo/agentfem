@@ -93,6 +93,55 @@ python examples/elastic_shell_roof.py --cells 16 --output shell-results
 mpiexec -n 4 python -m pytest tests/test_parallel_shell_workflow.py -q
 ```
 
+## Four-node candidate · 0.5.5 Track B
+
+Local checks on 2026-12-17, based on main `3960d179`. The internal
+`_mitc4_operator` uses continuous Q1 translations and axial rotations on
+planar, convex quadrilaterals embedded in 3D. The mesh may be faceted.
+Warped, folded and collapsed cells are rejected. The triangle-only
+entry used to validate nonlinear shells is unchanged in scope.
+
+The two covariant transverse shears are tied at opposite edge midpoints
+and interpolated across the element. On a trapezoid, the edge tangent
+and midpoint rotation both vary. Interpolating their product requires
+the correction `s*(1-s)*dot(delta_director, delta_tangent)` on [0,1].
+The tests independently evaluate the four edge differences on a skew cell.
+Assembly and recovery use the same tied shear. A local DG1 coordinate field
+represents reference coordinates for FFCx; it adds no solution unknowns.
+The membrane term is still the compatible Q1 strain. See
+[Ko, Lee and Bathe, 2016, Fig. 2](https://web.mit.edu/kjb/www/Principal_Publications/The_MITC4_plus_shell_element_and_its_performance.pdf)
+for the MITC4 ties and the distinct MITC4+ membrane treatment.
+
+The inputs and tolerances above also apply here. The 32-grid roof passed
+the displacement criterion but **failed** the 0.5% last-change criterion
+(0.547% regular, 1.019% distorted). The 64-grid check retained both limits.
+
+| Quantity | Regular | Distorted |
+| --- | --- | --- |
+| Roof vertical displacement, 8 / 16 | -0.294074 / -0.299028 | -0.287357 / -0.297031 |
+| Roof vertical displacement, 32 / 64 | -0.300680 / -0.301395 | -0.300108 / -0.301194 |
+| Roof 32→64 change relative to 0.302 | 0.237% | 0.360% |
+| Pinched cylinder, 64 | -1.836812e-5 | -1.836777e-5 |
+
+The free distorted roof has six rigid modes; the next normalized eigenvalue
+is 3.46e-6. The membrane, constant bending, drilling sensitivity and rotated
+thin-plate checks passed. Pure bending recovers the prescribed moment with
+zero membrane force and shear. Standard output uses nodal `U` and `UR`,
+not `UR_CELL`. Two and four ranks reproduced serial displacement and work;
+distributed output readback and last-rank failure rollback passed.
+
+```sh
+python -m pytest -q tests/test_linear_shell_foundation.py tests/test_thin_structure_results.py -k mitc4 -o junit_family=legacy --junitxml=mitc4.xml
+mpiexec -n 2 python -m pytest -q tests/test_parallel_shell_workflow.py -k mitc4
+mpiexec -n 4 python -m pytest -q tests/test_parallel_shell_workflow.py -k mitc4
+```
+
+Before public exposure, agree on interpolation selection and admission
+with the model owner, check material-side orientation on imported grids
+and repeat from an installed package. Compare membrane-dominated bending
+before selecting MITC4+. No plastic, contact or explicit shell admission
+follows from these elastic results.
+
 ## Remaining product gates
 
 Point-force injection in the pinched-cylinder

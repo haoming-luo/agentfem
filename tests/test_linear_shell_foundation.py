@@ -10,10 +10,15 @@ from mpi4py import MPI
 
 from agentfem import mesh
 from agentfem.operators._linear_shell import linear_shell_operator
+from agentfem.operators._linear_shell import _mitc4_operator as mitc4_operator
+
+
+shell_operators = pytest.mark.parametrize("operator", [linear_shell_operator, mitc4_operator],
+                                          ids=["triangle", "mitc4"])
 
 
 def roof(n, *, drill=1., distorted=False, flat=False, rotated=False, pinched=False,
-         comm=MPI.COMM_SELF):
+         comm=MPI.COMM_SELF, operator=linear_shell_operator):
     a, b = np.meshgrid(np.linspace(0, 1, n+1), np.linspace(0, 1, n+1), indexing="ij")
     if distorted:
         a = a + .1*np.sin(np.pi*a)*np.sin(2*np.pi*b)
@@ -25,28 +30,34 @@ def roof(n, *, drill=1., distorted=False, flat=False, rotated=False, pinched=Fal
     if rotated:
         frame = np.array([[1, 2, 2], [-2, 2, -1], [-2, -1, 2]])/3
         xyz = xyz @ frame.T
+    quad = operator is mitc4_operator
+    cell = "quadrilateral" if quad else "triangle"
     cells = []
     for i in range(n):
         for j in range(n):
             p = i*(n+1)+j
-            cells.extend(((p, p+n+1, p+1), (p+1, p+n+1, p+n+2)))
+            if quad:
+                cells.append((p, p+n+1, p+1, p+n+2))
+            else:
+                cells.extend(((p, p+n+1, p+1), (p+1, p+n+1, p+n+2)))
     cells = np.asarray(cells)
     if comm.rank != 0:
-        cells, xyz = np.empty((0, 3), dtype=np.int64), np.empty((0, 3))
+        cells, xyz = np.empty((0, cells.shape[1]), dtype=np.int64), np.empty((0, 3))
     domain = mesh.from_arrays(cells=cells, coordinates=xyz,
-        coordinate_element=ufl.Mesh(element("Lagrange", "triangle", 1, shape=(3,))),
+        coordinate_element=ufl.Mesh(element("Lagrange", cell, 1, shape=(3,))),
         comm=comm)
     W = fem.functionspace(domain, mixed_element([
-        element("P", "triangle", 2, shape=(3,)), element("CR", "triangle", 1, shape=(3,))]))
+        element("P", cell, 1 if quad else 2, shape=(3,)),
+        element("P" if quad else "CR", cell, 1, shape=(3,))]))
     u, v = ufl.TrialFunction(W), ufl.TestFunction(W)
-    op = linear_shell_operator(u, v, young=3e6 if pinched else 4.32e8,
+    op = operator(u, v, young=3e6 if pinched else 4.32e8,
                                poisson=.3 if pinched else 0., thickness=3. if pinched else .25,
                                drilling_scale=drill)
     return domain, W, v, op
 
 
-def solve_roof(n, *, distorted=False, drill=1.):
-    domain, W, v, op = roof(n, distorted=distorted, drill=drill)
+def solve_roof(n, *, distorted=False, drill=1., operator=linear_shell_operator):
+    domain, W, v, op = roof(n, distorted=distorted, drill=drill, operator=operator)
     dofs = []
     # Reflection planes constrain polar displacement normal to the plane
     # and axial rotation tangent to it. End diaphragm leaves axial u free.
@@ -76,9 +87,11 @@ def solve_roof(n, *, distorted=False, drill=1.):
 
 
 @pytest.mark.parametrize("distorted", [False, True])
-def test_scordelis_lo_roof(distorted, record_property):
-    values = [solve_roof(n, distorted=distorted) for n in (8, 16, 32)]
-    record_property("deflections_n8_n16_n32", values)
+@shell_operators
+def test_scordelis_lo_roof(distorted, record_property, operator):
+    sizes = (8, 16, 32, 64) if operator is mitc4_operator else (8, 16, 32)
+    values = [solve_roof(n, distorted=distorted, operator=operator) for n in sizes]
+    record_property("deflections_" + "_".join(f"n{n}" for n in sizes), values)
     # COMSOL refined value -0.302; historical -0.3086 is also retained, not
     # substituted into the acceptance test after observing a candidate result.
     record_property("legacy_reference_relative_error", abs(values[-1]/-.3086-1))
@@ -86,14 +99,16 @@ def test_scordelis_lo_roof(distorted, record_property):
     assert abs(values[-1]-values[-2]) < .005*.302, values
 
 
-def test_roof_drilling_sensitivity(record_property):
-    values = [solve_roof(32, drill=factor) for factor in (.1, 1., 10.)]
+@shell_operators
+def test_roof_drilling_sensitivity(record_property, operator):
+    values = [solve_roof(32, drill=factor, operator=operator) for factor in (.1, 1., 10.)]
     record_property("drilling_01_1_10_deflections", values)
     assert np.ptp(values)/abs(values[1]) < .02, values
 
 
-def test_curved_surface_has_only_six_rigid_modes(record_property):
-    _, _, _, op = roof(2, distorted=True)
+@shell_operators
+def test_curved_surface_has_only_six_rigid_modes(record_property, operator):
+    _, _, _, op = roof(2, distorted=True, operator=operator)
     matrix = assemble_matrix(fem.form(op.expression))
     matrix.assemble()
     dense = matrix.convert("dense")
@@ -106,8 +121,9 @@ def test_curved_surface_has_only_six_rigid_modes(record_property):
     matrix.destroy()
 
 
-def test_curved_surface_rigid_motion():
-    domain, W, _, op = roof(3)
+@shell_operators
+def test_curved_surface_rigid_motion(operator):
+    domain, W, _, op = roof(3, operator=operator)
     state = fem.Function(W)
     omega = np.array([.2, -.3, .4])
     state.sub(0).interpolate(lambda x: np.cross(omega, x.T).T + np.array([1, 2, 3])[:, None])
@@ -141,12 +157,13 @@ def test_shell_scope_and_parameter_admission():
 
 @pytest.mark.parametrize("thickness", [.01, .001, .0001])
 @pytest.mark.parametrize("rotated", [False, True])
-def test_embedded_shell_flat_thin_limit(thickness, rotated, record_property):
+@shell_operators
+def test_embedded_shell_flat_thin_limit(thickness, rotated, record_property, operator):
     frame = np.array([[1, 2, 2], [-2, 2, -1], [-2, -1, 2]])/3 if rotated else np.eye(3)
     values = []
     for n in (8, 16, 32):
-        domain, W, v, _ = roof(n, flat=True, rotated=rotated, distorted=True)
-        op = linear_shell_operator(ufl.TrialFunction(W), v, young=1., poisson=.3,
+        domain, W, v, _ = roof(n, flat=True, rotated=rotated, distorted=True, operator=operator)
+        op = operator(ufl.TrialFunction(W), v, young=1., poisson=.3,
                                    thickness=thickness)
         boundary = dm.locate_entities_boundary(domain, 1, lambda x: np.ones(x.shape[1], bool))
         bc = fem.dirichletbc(fem.Function(W), fem.locate_dofs_topological(W, 1, boundary))
@@ -166,10 +183,11 @@ def test_embedded_shell_flat_thin_limit(thickness, rotated, record_property):
         assert abs(values[-1]-.001265319087) < abs(values[0]-.001265319087)/5
 
 
-def test_flat_membrane_patch():
-    domain, W, v, _ = roof(3, flat=True, distorted=True)
+@shell_operators
+def test_flat_membrane_patch(operator):
+    domain, W, v, _ = roof(3, flat=True, distorted=True, operator=operator)
     E, nu, thickness = 100., .3, .2
-    op = linear_shell_operator(ufl.TrialFunction(W), v, young=E, poisson=nu,
+    op = operator(ufl.TrialFunction(W), v, young=E, poisson=nu,
                                thickness=thickness)
     state = fem.Function(W)
     state.sub(0).interpolate(lambda x: np.array([.02*x[0]+.003*x[1],
@@ -179,13 +197,95 @@ def test_flat_membrane_patch():
     assert energy2 == pytest.approx(expected, rel=1e-11)
 
 
+def test_mitc4_constant_bending_and_resultants():
+    from types import SimpleNamespace
+    from agentfem.results._thin_structure import section_fields
+
+    _, W, _, op = roof(4, flat=True, distorted=True, operator=mitc4_operator)
+    state = fem.Function(W)
+    # w = -x.K.x/2, theta x normal = K.x. Along any straight edge the
+    # midpoint slope equals the difference quotient of this quadratic.
+    K = np.array([[.02, .007, 0.], [.007, -.01, 0.], [0., 0., 0.]])
+    state.sub(0).interpolate(lambda x: np.array([0*x[0], 0*x[0], -.5*np.sum(x*(K@x), axis=0)]))
+    state.sub(1).interpolate(lambda x: np.array([-(K@x)[1], (K@x)[0], 0*x[0]]))
+    D = 4.32e8*.25**3/12  # nu = 0
+    energy2 = fem.assemble_scalar(fem.form(ufl.action(ufl.action(op.expression, state), state)))
+    assert energy2 == pytest.approx(D*np.sum(K*K), rel=1e-11)
+    step = SimpleNamespace(system=SimpleNamespace(stiffness=op))
+    fields = {f.name: f.x.array for f in section_fields(step, state)}
+    np.testing.assert_allclose(fields["SM"].reshape(-1, 9), np.tile(D*K.ravel(), (16, 1)), atol=1e-8)
+    np.testing.assert_allclose(fields["SQ"], 0., atol=1e-8)
+    np.testing.assert_allclose(fields["SF"], 0., atol=1e-8)
+
+
+def test_mitc4_shear_against_edge_values_on_skew_quad():
+    # Independent edge differences and midpoint rotations, not derivatives
+    # of the production interpolation. Neither pair of sides is parallel.
+    domain, W, v, _ = roof(1, flat=True, operator=mitc4_operator)
+    xy = np.array([[0., 0.], [1., .1], [.15, .83], [1.32, 1.08]])
+    domain.geometry.x[domain.geometry.dofmaps[0][0], :2] = xy
+    state = fem.Function(W)
+    state.sub(0).interpolate(lambda x: np.array([0*x[0], 0*x[1], x[0]*x[1]]))
+    state.sub(1).interpolate(lambda x: np.array([x[0]**2, x[1]**2, 0*x[0]]))
+    director = np.column_stack((xy[:, 1]**2, -xy[:, 0]**2))
+    w = xy[:, 0]*xy[:, 1]
+
+    def edge(a, b):
+        return w[b]-w[a] + .5*(director[a]+director[b]) @ (xy[b]-xy[a])
+
+    expected = 0.
+    points = .5 + np.array([-1., 1.])/np.sqrt(12.)
+    for s in points:
+        for t in points:
+            J = xy.T @ np.array([[t-1, s-1], [1-t, -s], [-t, 1-s], [t, s]])
+            gamma = np.linalg.solve(J.T, [(1-t)*edge(0, 1)+t*edge(2, 3),
+                                          (1-s)*edge(0, 2)+s*edge(1, 3)])
+            expected += .25*np.linalg.det(J)*(gamma @ gamma)
+
+    def energy2(k):
+        op = mitc4_operator(ufl.TrialFunction(W), v, young=2., poisson=0.,
+                            thickness=1., shear_correction=k)
+        return fem.assemble_scalar(fem.form(ufl.action(ufl.action(op.expression, state), state)))
+
+    # Differencing two positive shear factors isolates shear, G*t = 1.
+    assert energy2(2.) - energy2(1.) == pytest.approx(expected, rel=1e-11)
+
+
+def test_mitc4_does_not_relax_triangle_or_nonlinear_admission():
+    domain, W, v, _ = roof(2, flat=True, operator=mitc4_operator)
+    with pytest.raises(ValueError, match="triangular"):
+        linear_shell_operator(ufl.TrialFunction(W), v, young=1., poisson=.3, thickness=.1)
+    wrong = fem.functionspace(domain, mixed_element([
+        element("P", "quadrilateral", 1, shape=(3,)),
+        element("DG", "quadrilateral", 1, shape=(3,))]))
+    with pytest.raises(ValueError, match="continuous vector Q1"):
+        mitc4_operator(ufl.TrialFunction(wrong), ufl.TestFunction(wrong),
+                       young=1., poisson=.3, thickness=.1)
+
+
+@pytest.mark.parametrize("defect", ["warped", "folded", "collapsed"])
+def test_mitc4_invalid_facets(defect):
+    domain, W, v, _ = roof(1, flat=True, operator=mitc4_operator)
+    points = domain.geometry.x
+    tip = points[domain.geometry.dofmaps[0][0, 3]]
+    if defect == "warped":
+        tip[2] = .01
+    elif defect == "folded":
+        tip[:] = (.2, .2, 0.)
+    else:
+        tip[:] = points[domain.geometry.dofmaps[0][0, 0]]
+    with pytest.raises(ValueError, match="planar, convex"):
+        mitc4_operator(ufl.TrialFunction(W), v, young=1., poisson=.3, thickness=.1)
+
+
 @pytest.mark.parametrize("distorted", [False, True])
-def test_pinched_cylinder(distorted, record_property):
+@shell_operators
+def test_pinched_cylinder(distorted, record_property, operator):
     from agentfem import solvers
 
     values = []
     for n in (8, 16, 32, 64):
-        domain, W, _, op = roof(n, pinched=True, distorted=distorted)
+        domain, W, _, op = roof(n, pinched=True, distorted=distorted, operator=operator)
         dofs = []
         for selector, components in (
             (lambda x: np.isclose(x[0], 0), ((0, 0), (1, 1), (1, 2))),
