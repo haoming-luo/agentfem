@@ -62,6 +62,36 @@ def test_uniform_hex_ordinary_step_result_and_restart(tmp_path):
         np.testing.assert_array_equal(changed.state.snapshot()["fields"][name], array)
 
 
+def test_uniform_hex_reports_limiting_cell(record_property):
+    from agentfem.mesh import mapped_grid
+
+    comm = MPI.COMM_WORLD
+    policy = elements.uniform_strain_hex8(hourglass_modulus=50, hourglass_scale=.1)
+
+    def build(density):
+        domain = mapped_grid(axes=([0., 1., 2., 3., 4., 4.05, 5., 6., 7.], [0., 1.], [0., 1.]),
+                             comm=comm)
+        model = models.create(study=studies.dynamic_solid(dimension=3), mesh=domain)
+        u = model.field(fields.displacement(domain))
+        model.material(constitutive.isotropic_elastic(young=100, poisson=0, density=density))
+        return model.step(target=u, element_policy=policy, dt="auto", steps=2, progress=False)
+
+    step = build(2.)
+    report = step.summary()["stability"]
+    peak = report["bulk_limiting_cell"]
+    assert all(item == peak for item in comm.allgather(peak))
+    assert peak["input_cell_index"] == 4
+    np.testing.assert_allclose(peak["center"], (4.025, .5, .5), rtol=0., atol=1.e-12)
+    bound = peak["physical_omega_squared"] + peak["hourglass_omega_squared"]
+    assert peak["omega_squared_bound"] == pytest.approx(bound, rel=1.e-13)
+    assert step.dt == pytest.approx(1.6/np.sqrt(bound), rel=1.e-13)
+    assert report["bulk_dt_limit"] == pytest.approx(step.dt, rel=1.e-13)
+    record_property("graded_dt", step.dt)
+    # Uniform density sensitivity is a mathematical check, not a mass scaling policy.
+    assert build(8.).dt == pytest.approx(2*step.dt, rel=1.e-13)
+    step.run()
+
+
 def test_uniform_hex_step_checks_time_increment_and_policy():
     model, u, policy = _model()
     with pytest.raises(ValueError, match="conservative bound"):
