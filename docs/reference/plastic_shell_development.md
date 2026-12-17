@@ -21,6 +21,63 @@ atol 1e-10. The bending and restart tests passed on 1, 2 and 4 ranks.
 Separate checks exercise a 1.9 rad rigid rotation on a distorted mesh
 and a plastic tangent against central differences (relative limit 2e-6).
 
+### NUMISHEET '93 · candidate comparison, 2026-12-18
+
+For a developer reproduction, use a fresh copy of
+[`numisheet93_draw_bend`](../../examples/numisheet93_draw_bend/case.py).
+In that copy only, import NumPy as `np`, `fields` from AgentFEM and
+`PlasticShellAssembly` from `agentfem.operators._plastic_shell`.
+Replace only the domain and assembly assignments:
+
+```python
+domain = mesh.mapped_grid(
+    axes=(np.linspace(0., length, nx+1), [0., width]),
+    mapping=lambda xy: np.vstack((xy, 0*xy[0])), cell_type="quadrilateral")
+# ... original Study and steel registration ...
+shell = PlasticShellAssembly(fields.shell(domain).value, model.materials[0].item,
+                             thickness=thickness, layers=layers, local_gradients=True)
+```
+
+Use a single rank. Seat, clamp and draw to 0.25 mm; resume in a fresh
+process without a stop limit so the tools unload completely. Do not reuse
+the triangular solution as an initial condition. Same 175 × 5 × 0.78 mm
+half strip, 1 mm pitch, five Hill layers, friction 0.144, implicit
+0.125 mm increments and unchanged release policy. No fit to angles.
+
+| Observation | Measured |
+| --- | ---: |
+| Maximum holder error, 70 stations from 1 to 70 mm | 2.82e-11 N |
+| Maximum net vertical tool force at these stations | 7.34e-8 N |
+| Punch vertical force and accumulated work at full stroke | −147.4412 N, 9463.8241 N mm |
+| Holder vertical force and accumulated work | −175 N, 16.7352 N mm |
+| Final outer flange, both edges and both measurement windows | −15.688123° |
+| Sidewall angle and radius, both edges | 98.203899°, 262.9369 mm |
+| Released XZ distance to triangular contour, 702 matched points, RMS / max | 0.8720 / 1.6171 mm |
+
+[Abaqus](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm)
+reports a 17.1° unsigned Standard angle and 9–23° experimental range.
+Use the [frozen sign and reference profile](../../evidence/contact/numisheet93-signed-release.md).
+The candidate passes the experimental envelope in both 130–165 and
+135–160 mm windows; its difference from Standard is 1.412°, versus
+0.515° for the existing triangular result. This is not solver parity.
+Keep the current production route pending refinement and integration review.
+
+The resumed series contains 132 frames including the 0.25 mm start,
+70 integer stations and 61 release increments. All 175 × 5 recovered
+equivalent plastic strains are finite and nondecreasing. Read frames
+0/35/70/131 with the installed viewer reader; warp by U and check each
+layer against HDF5. Final warped positions match the profile at all 352
+nodes within 6e-14 mm. The other samples are linear edge interpolations.
+Released CSV SHA-256: `5d3b977eaa30814e54a936d948f0b3a4591cb96781a5f8348b9d0158a0682b26`.
+
+Source run on macOS arm64, Python 3.11, one BLAS/OpenMP thread:
+117.12 s for setup through 0.25 mm and 223.46 s from restart through
+release, including form compilation and frame writes but excluding Python
+startup and final project publication. No speed comparison. Separate
+wheel checks from `05a7326e` outside the checkout passed 51 solid/contact
+and five plastic shell tests. Wheel SHA-256:
+`c352cb2d8efa0b07119a7ec698185d96fa3225cc0b6f49b2339a7768232fb9de`.
+
 ## Public triangular shell
 
 For a flat plastic shell created with `operators.plastic_shell`, a load
