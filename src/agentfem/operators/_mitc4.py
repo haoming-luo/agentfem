@@ -1,14 +1,35 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Internal four-node elastic shell on planar bilinear facets."""
+"""Internal four-node elastic shell on bilinear facets."""
 
 import numpy as np
 import ufl
 from mpi4py import MPI
 
 
-def check_space(domain, trial, test):
+def _consistent_sides(mesh):
+    """Both cells must traverse a common edge in opposite directions."""
+    from dolfinx import la
+
+    topology = mesh.topology
+    topology.create_connectivity(2, 1)
+    length = 4*topology.index_map(2).size_local
+    edges = topology.connectivity(2, 1).array[:length]
+    vertices = topology.index_map(0).local_to_global(
+        topology.connectivity(2, 0).array[:length]).reshape(-1, 4)
+    # Basix quad facets: 01, 02, 13, 23. Traverse the perimeter 0132.
+    forward = vertices[:, [0, 2, 1, 3]] < vertices[:, [1, 0, 3, 2]]
+    # Send two counts to each edge owner. No global mesh or ghost cells
+    # are needed; a repeated direction also catches nonmanifold edges.
+    edge_map = topology.index_map(1)
+    counts = la.vector(edge_map, bs=2, dtype=np.int32)
+    counts.array[:] = np.bincount(2*edges+forward.ravel(), minlength=counts.array.size)
+    counts.scatter_reverse(la.InsertMode.add)
+    return np.all(counts.array[:2*edge_map.size_local] <= 1)
+
+
+def check_space(domain, trial, test, *, allow_warp=False):
     mesh = domain.ufl_cargo()
     if (domain.ufl_cell().cellname != "quadrilateral" or mesh.geometry.dim != 3
             or len(mesh.geometry.dofmaps) != 1
@@ -23,8 +44,8 @@ def check_space(domain, trial, test):
         ):
             raise ValueError("MITC4 needs two continuous vector Q1 fields.")
 
-    # Basix tensor order 00,10,01,11. A bilinear map's signed area
-    # Jacobian is affine, so four corner checks suffice on a planar cell.
+    # Basix tensor order 00,10,01,11. The area vector is affine; require
+    # positive signed area in projection onto the centre tangent plane.
     owned = mesh.topology.index_map(2).size_local
     x = mesh.geometry.x[mesh.geometry.dofmaps[0][:owned]]
     a, b = x[:, 1]-x[:, 0], x[:, 2]-x[:, 0]
@@ -33,11 +54,20 @@ def check_space(domain, trial, test):
     area = np.linalg.norm(normals, axis=2)
     scale = np.max(np.linalg.norm([a, b, c, d], axis=2), axis=0)
     tol = 256*np.finfo(x.dtype).eps
-    valid = (np.isfinite(normals).all() and np.all(area > tol*scale[:, None]**2)
-             and np.all(np.sum(normals*normals[:, :1], axis=2) > 0)
-             and np.all(abs(np.sum(normals[:, 0]*c, axis=1)) <= tol*area[:, 0]*scale))
-    if not mesh.comm.allreduce(bool(valid), op=MPI.LAND):
-        raise ValueError("MITC4 requires planar, convex, nondegenerate quadrilaterals.")
+    centre = normals.mean(axis=1, keepdims=True)
+    signed = np.sum(normals*centre, axis=2)
+    valid = (np.isfinite(normals).all() and np.all(
+        signed > tol*scale[:, None]**2*np.linalg.norm(centre, axis=2)))
+    warped = np.any(abs(np.sum(normals[:, 0]*c, axis=1)) > tol*area[:, 0]*scale)
+    # Ranks without warped cells must compile the same form as all others.
+    local = int(warped) if valid else 2
+    status = mesh.comm.allreduce(local if _consistent_sides(mesh) else 3, op=MPI.MAX)
+    if status == 3:
+        raise ValueError("MITC4 needs consistent element winding across manifold edges.")
+    if status == 2 or (status and not allow_warp):
+        geometry = "" if allow_warp else "planar, "
+        raise ValueError(f"MITC4 requires {geometry}convex, nondegenerate quadrilaterals.")
+    return bool(status)
 
 
 def reference_coordinates(mesh):
@@ -65,4 +95,50 @@ def tied_shear(domain, u, rotation, normal, xi):
         twist = ufl.grad(J[:, i])*J[:, j]
         value = ufl.dot(du[:, i], normal) + ufl.dot(ufl.cross(mid, normal), J[:, i])
         components.append(value + xi[j]*(1-xi[j])*ufl.dot(ufl.cross(slope, normal), twist))
+    return ufl.JacobianInverse(domain).T * ufl.as_vector(components)
+
+
+def assumed_membrane(domain, u, xi, compatible):
+    """Ko, Lee & Bathe (2017), Eqs. 20–26, in distortion-residual form."""
+    J = ufl.Jacobian(domain)
+    du = ufl.grad(u)*J
+    r, s = 2*xi[0]-1, 2*xi[1]-1
+
+    def coefficients(gradient):
+        twist = .25*(ufl.grad(gradient[:, 0])*J[:, 1])
+        return .5*gradient[:, 0]-s*twist, .5*gradient[:, 1]-r*twist, twist
+
+    xr, xs, xd = coefficients(J)
+    ur, us, ud = coefficients(du)
+    area = ufl.cross(xr, xs)
+    cr = ufl.dot(xd, ufl.cross(xs, area))/ufl.dot(area, area)
+    cs = ufl.dot(xd, ufl.cross(area, xr))/ufl.dot(area, area)
+    # Only the out-of-plane distortion contributes. Centre-plane convexity
+    # implies |cr|+|cs| < 1. No fitted factor or additional solution unknown.
+    delta = -ufl.dot(xd-cr*xr-cs*xs, ud-cr*ur-cs*us)/(1-cr**2-cs**2)
+    correction = ufl.as_matrix(((s*s-1, r*s), (r*s, r*r-1)))
+    inverse = 2*ufl.JacobianInverse(domain)
+    return compatible + delta*(inverse.T*correction*inverse)
+
+
+def warped_shear(domain, u, rotation, xi):
+    """Tie each shear using the tangent and normal at that edge midpoint."""
+    J = ufl.Jacobian(domain)
+    du, dr = ufl.grad(u)*J, ufl.grad(rotation)*J
+    twist = ufl.grad(J[:, 0])*J[:, 1]
+    components = []
+    for i, j in ((0, 1), (1, 0)):
+        shift = .5-xi[i]
+        mid = rotation + shift*dr[:, i]
+        slope = dr[:, j] + shift*(ufl.grad(dr[:, i])*J[:, j])
+        mixed = ufl.grad(du[:, i])*J[:, j]
+        transverse = J[:, j] + shift*twist
+
+        def edge(offset):
+            tangent = J[:, i]+offset*twist
+            area = (1-2*i)*ufl.cross(tangent, transverse)
+            difference = du[:, i]+offset*mixed-ufl.cross(mid+offset*slope, tangent)
+            return ufl.dot(difference, area)/ufl.sqrt(ufl.dot(area, area))
+
+        components.append((1-xi[j])*edge(-xi[j])+xi[j]*edge(1-xi[j]))
     return ufl.JacobianInverse(domain).T * ufl.as_vector(components)

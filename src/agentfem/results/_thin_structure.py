@@ -11,6 +11,8 @@ the common writer supplies an explicitly named cell-average representation.
 import ufl
 from dolfinx import fem
 
+_SHELL_POINTS = {"S_SP1": -1., "S_SP2": 0., "S_SP3": 1.}
+
 
 def primary_fields(step, solution):
     kind = getattr(getattr(step.system, "stiffness", None), "kind", None)
@@ -43,15 +45,16 @@ def primary_fields(step, solution):
 
 def section_fields(step, solution, requested=None):
     """Recover resultants, never relabel section forces as solid stress."""
-    from .projection import project
+    from .projection import project, project_piecewise
     from ._field_metadata import projected_field_processing
     operator = step.system.stiffness
     kind, data = operator.kind, operator.metadata
     domain = solution.function_space.mesh
     basis = "global_cartesian"
+    warped = kind == "linear_shell" and data.get("interpolation") == "MITC4_PLUS_Q1_Q1"
     if kind == "linear_shell":
         from ..operators._linear_shell import _strains
-        e, b, g, _ = _strains(solution, domain)
+        e, b, g, _ = _strains(solution, domain, warped=warped)
         n = ufl.CellNormal(domain)
         P = ufl.Identity(3)-ufl.outer(n, n)
         E, nu, t = data["young"], data["poisson"], data["thickness"]
@@ -81,17 +84,40 @@ def section_fields(step, solution, requested=None):
                                              a[4]*ufl.dot(dr, axis1), a[5]*ufl.dot(dr, axis2)))}
         basis = "beam_section_frame_rows"
     names = tuple(expressions) if requested is None else tuple(requested)
+    # Keep defaults unchanged. Only the internal isotropic four-node shell
+    # checks material-side orientation, and admits signed layer recovery.
+    layers = (_SHELL_POINTS if kind == "linear_shell" and
+              data.get("interpolation") in {"MITC4_Q1_Q1", "MITC4_PLUS_Q1_Q1"} else {})
+    for name in names:
+        if name in layers:
+            # Linear through-thickness stress, no transverse shear implied.
+            expressions[name] = expressions["SF"]/t + 6*layers[name]*expressions["SM"]/t**2
     if any(name not in expressions for name in names):
         raise ValueError(f"Section outputs must be selected from {tuple(expressions)}.")
     result = []
     for name in names:
-        field = project(expressions[name], domain=domain, family="DG", degree=0, name=name)
+        if warped:
+            # Use the same four Gauss points as the bilinear shell form.
+            dx = ufl.dx(domain=domain, metadata={"quadrature_degree": 2})
+            field = project_piecewise(((expressions[name], dx),), domain=domain, name=name)
+        else:
+            field = project(expressions[name], domain=domain, family="DG", degree=0, name=name)
         field._agentfem_processing = {
             **projected_field_processing(field), "quantity": "section_resultant",
             "basis": basis, "operator": kind,
             "measure": "force" if name != "SM" else "moment",
             "per_unit_width": kind != "timoshenko_beam",
         }
+        if warped:
+            field._agentfem_processing.update(
+                interpolation=data["interpolation"], quadrature_degree=2)
+        if name in layers:
+            xi = layers[name]
+            field._agentfem_processing.update(
+                quantity="section_stress", measure="in_plane_stress", per_unit_width=False,
+                variable="S", section_point=int(xi)+2, section_points=3, rule="simpson",
+                xi=xi, reference_offset=.5*t*xi, normal="oriented_cell_normal",
+                recovery="linear_elastic_cell_average")
         if kind == "timoshenko_beam":
             field._agentfem_processing.update({"frame": data["frame"],
                 "component_names": ["Axial", "Shear 1", "Shear 2"] if name == "SF"
@@ -109,6 +135,8 @@ def field_unit(step, name):
     length = step.result_units.get("primary")
     if force is None or length is None:
         return None
+    if name in _SHELL_POINTS:
+        return f"({force})/({length})^2"
     if step.system.stiffness.kind == "timoshenko_beam":
         return f"({force})*{length}" if name == "SM" else force
     return force if name == "SM" else f"({force})/{length}"

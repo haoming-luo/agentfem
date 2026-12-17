@@ -9,7 +9,7 @@ import ufl
 from .core import OperatorForm
 
 
-def _strains(argument, domain, xi=None):
+def _strains(argument, domain, xi=None, *, warped=False):
     normal = ufl.CellNormal(domain)
     tangent = ufl.Identity(3) - ufl.outer(normal, normal)
     u, rotation = ufl.split(argument)
@@ -20,7 +20,15 @@ def _strains(argument, domain, xi=None):
         from ._mitc4 import reference_coordinates, tied_shear
         if xi is None:
             xi = reference_coordinates(argument.ufl_function_space().mesh)
-        shear = tied_shear(domain, u, rotation, normal, xi)
+        if warped:
+            from ._mitc4 import assumed_membrane, warped_shear
+            membrane = assumed_membrane(domain, u, xi, membrane)
+            # Differentiate grad(u + z*director_change) on X + z*n at z=0.
+            # The change of basis cancels director rotation in rigid motion.
+            curvature -= ufl.sym(tangent*ufl.grad(u)*ufl.grad(normal)*tangent)
+            shear = warped_shear(domain, u, rotation, xi)
+        else:
+            shear = tied_shear(domain, u, rotation, normal, xi)
     else:
         shear = tangent * (ufl.grad(u).T * normal + director_change)
     drilling = ufl.dot(rotation - .5*ufl.curl(u), normal)
@@ -46,8 +54,15 @@ def _mitc4_operator(trial, test, *, young, poisson, thickness,
                          drilling_scale, name, quadrilateral=True)
 
 
+def _mitc4_plus_operator(trial, test, *, young, poisson, thickness,
+                         shear_correction=5/6, drilling_scale=1., name="K_shell"):
+    """Internal normal-director candidate with 2017 MITC4+ membrane tying."""
+    return _elastic_form(trial, test, young, poisson, thickness, shear_correction,
+                         drilling_scale, name, quadrilateral=True, allow_warp=True)
+
+
 def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
-                  drilling_scale, name, *, quadrilateral):
+                  drilling_scale, name, *, quadrilateral, allow_warp=False):
     E, nu, t, k, drill = map(float, (young, poisson, thickness,
                                     shear_correction, drilling_scale))
     if (not np.isfinite([E, nu, t, k, drill]).all()
@@ -58,14 +73,15 @@ def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
         raise ValueError("Shell trial/test must share a mesh.")
     mesh = domain.ufl_cargo()
     xi = None
+    warped = False
     if quadrilateral:
         from ._mitc4 import check_space, reference_coordinates
-        check_space(domain, trial, test)
+        warped = check_space(domain, trial, test, allow_warp=allow_warp)
         xi = reference_coordinates(trial.ufl_function_space().mesh)
     else:
         _check_triangle(domain, mesh, trial, test)
-    e, b, g, d = _strains(trial, domain, xi)
-    ev, bv, gv, dv = _strains(test, domain, xi)
+    e, b, g, d = _strains(trial, domain, xi, warped=warped)
+    ev, bv, gv, dv = _strains(test, domain, xi, warped=warped)
 
     def isotropic(a, v):
         return (1-nu)*ufl.inner(a, v) + nu*ufl.tr(a)*ufl.tr(v)
@@ -80,8 +96,10 @@ def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
         metadata={"young": E, "poisson": nu, "thickness": t,
                   "shear_correction": k, "drilling_scale": drill,
                   "kinematics": "small_rotation",
-                  "interpolation": "MITC4_Q1_Q1" if quadrilateral else "P2_CR1",
-                  "scope": "experimental_faceted_isotropic_midsurface"})
+                  "interpolation": ("MITC4_PLUS_Q1_Q1" if warped else
+                                    "MITC4_Q1_Q1" if quadrilateral else "P2_CR1"),
+                  "scope": ("experimental_bilinear_normal_director" if warped else
+                            "experimental_faceted_isotropic_midsurface")})
 
 
 def _check_triangle(domain, mesh, trial, test):

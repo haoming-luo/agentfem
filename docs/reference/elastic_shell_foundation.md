@@ -136,11 +136,73 @@ mpiexec -n 2 python -m pytest -q tests/test_parallel_shell_workflow.py -k mitc4
 mpiexec -n 4 python -m pytest -q tests/test_parallel_shell_workflow.py -k mitc4
 ```
 
-Before public exposure, agree on interpolation selection and admission
-with the model owner, check material-side orientation on imported grids
-and repeat from an installed package. Compare membrane-dominated bending
-before selecting MITC4+. No plastic, contact or explicit shell admission
-follows from these elastic results.
+### Warped quadrilateral and twisted beam
+
+The internal `_mitc4_plus_operator` uses the membrane tying of
+[Ko, Lee & Bathe (2017), equations 17–26](https://web.mit.edu/kjb/www/Principal_Publications/A_new_MITC4%2B_shell_element.pdf)
+with a bilinear midsurface and its unit normal as director. It is not a
+replica of the entire continuum shell or an alias for S4/S4R. A direct
+five-sample construction checks the compact membrane formula. On planar
+facets it reduces to the compatible strain. On warped cells, use the
+normal at each shear tie and differentiate the tangent basis in bending.
+Both regular and skew saddle meshes have six rigid modes. For the analytic
+isometry of `X=(x,y,xy)`, the integrated squared curvature approaches the
+independent solution with second-order convergence on 2, 4 and 8 grids.
+
+Twist a 12 × 1.1 in strip by 90°, clamp one end and apply a point load
+at the opposite midpoint. The fixed section spans Z. E = 29 million psi,
+ν = 0.22. Test each direction separately. Limits: each final displacement
+within 2% of reference; change from 8 × 48 to 16 × 96 below 1% of reference.
+These are project gates, not tolerances imposed by the reference authors.
+
+| Thickness (in) | Force (lbf) | Reference Y, Z (in) | 16 × 96 Y, Z (in) | Worst error |
+| --- | --- | --- | --- | --- |
+| 0.32 | 1 | 0.005424, 0.001754 | 0.00541337, 0.00174168 | 0.703% |
+| 0.05 | 1 | 1.390, 0.3431 | 1.38724, 0.342803 | 0.199% |
+| 0.0032 | 1e-6 | 0.00524993, 0.00129514 | 0.00524699, 0.00129248 | 0.206% |
+
+First two rows: [Abaqus twisted beam, tables 1–2](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEBMKRefMap/simabmk-c-twistedbeam.htm).
+Last row: [Benchmarking Computational Shell Models, table 10](https://link.springer.com/article/10.1007/s11831-022-09798-5),
+extrapolated S4 results with transverse axes exchanged to match the clamp.
+On the 2 × 12 ultrathin mesh, changing only the membrane interpolation
+reduced Y/Z errors from 2.05/2.73% to 0.37/1.42%. This does not imply
+an improvement for every geometry. In the thick case the 8 × 48 grid
+missed the last-change gate, so the study retained a fourth mesh.
+
+The ultrathin benchmark reached a relative work gap of 3.50e-6 on the
+initial solve. When the gap exceeds 1e-7 the test reassembles the residual
+from the weak form and applies one correction with the same factorization.
+It checks the original work limit and records both gaps. This correction
+is local to the benchmark, not the default linear solver.
+
+### Material sides and readback
+
+Request `S_SP1`, `S_SP2`, `S_SP3` explicitly for the negative surface,
+midplane and positive surface relative to the oriented cell normal.
+The default remains `SF`, `SM`, `SQ`. These are small-strain elastic,
+cell-averaged in-plane stresses in global axes, not Gauss-point history
+or three-dimensional shear. The stress at signed offset z is
+`SF/t + 12*z*SM/t³`. Reversing the entire mesh exchanges the physical
+sides. Reversing only one adjacent element fails the edge winding check.
+Disconnected components still require a chosen positive side.
+
+A 4 × 4 saddle passes mesh write/import, static solve, XDMF readback,
+and reconstruction of force and moment from the three layers. Compare
+by physical position, not rank or array index. The check also exposed
+two independent output errors: collapsed primary fields may renumber
+the nodes, and a missing XDMF precision can downcast Float64 in VTK.
+The writer pairs local element nodes. The reader adds missing precision
+from dataset headers to the temporary descriptor only.
+
+```sh
+python -m pytest -q tests/test_mitc4_warp.py tests/test_twisted_shell.py -o junit_family=legacy --junitxml=warp.xml
+mpiexec -n 2 python -m pytest -q tests/test_mitc4_warp.py -k import
+mpiexec -n 4 python -m pytest -q tests/test_mitc4_warp.py -k import
+```
+
+Before public exposure, agree on element selection and admissible
+combinations with the model owner. No plastic, contact or explicit shell
+admission follows from these elastic results.
 
 ## Remaining product gates
 
