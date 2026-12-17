@@ -1,11 +1,31 @@
 # Elastic shell foundation
 
-The experimental `operators.linear_shell_operator` adds membrane,
-bending and transverse shear on affine triangular surfaces in 3D. It reuses
-UFL assembly and PETSc rather than adding another solver. Its unknowns are
-global displacement and infinitesimal axial rotation. The section is uniform,
-isotropic and symmetric about the midsurface. This is not yet a public forming
-workflow or a finite-rotation plastic shell.
+Use `fields.shell(domain)` with a midsurface embedded in 3D. The linear
+operator selects P2/CR1 on affine triangles and Q1/Q1 with tied transverse
+shear on four-node quadrilaterals. A warped mesh also uses membrane tying.
+The section is uniform, isotropic and symmetric about the midsurface.
+Rotations are infinitesimal. The four-node route is experimental.
+
+## From a shell mesh to a result
+
+The runnable project is in `examples/shell_edge_bending`. Given a panel
+with two named edges and a static solid study with `assumption="shell"`:
+
+```python
+shell = model.field(fields.shell(panel))
+K = operators.linear_shell_operator(shell.trial, shell.test,
+                                    young=200_000., poisson=0., thickness=2.)
+model.clamp(shell, on=edges["root"])
+model.load(loads.shell_edge_moment((0., 20., 0.), on=edges["tip"]))
+result = model.step(target=shell, K=K).solve_result()
+```
+
+The clamp fixes both translation and rotation on the selected edges.
+For separate supports use `shell.displacement` or `shell.rotation`.
+Edge traction and distributed force act on translation, per reference
+edge length and midsurface area respectively. An edge couple acts on
+rotation, per reference edge length. Use registered loads or an explicit
+load vector, not both. The stiffness already defines the section.
 
 ## Formulation and sources
 
@@ -93,13 +113,13 @@ python examples/elastic_shell_roof.py --cells 16 --output shell-results
 mpiexec -n 4 python -m pytest tests/test_parallel_shell_workflow.py -q
 ```
 
-## Four-node candidate · 0.5.5 Track B
+## Four-node validation · 0.5.5 Track B
 
-Local checks on 2026-12-17, based on main `3960d179`. The internal
-`_mitc4_operator` uses continuous Q1 translations and axial rotations on
-planar, convex quadrilaterals embedded in 3D. The mesh may be faceted.
-Warped, folded and collapsed cells are rejected. The triangle-only
-entry used to validate nonlinear shells is unchanged in scope.
+Local checks on 2026-12-17, based on main `3960d179`. The planar control
+uses continuous Q1 translations and axial rotations on convex facets.
+Only the planar control excludes warped cells. The public linear operator
+also handles bilinear warping as described below. Folded and collapsed
+elements are rejected. Existing nonlinear shells still require triangles.
 
 The two covariant transverse shears are tied at opposite edge midpoints
 and interpolated across the element. On a trapezoid, the edge tangent
@@ -138,7 +158,7 @@ mpiexec -n 4 python -m pytest -q tests/test_parallel_shell_workflow.py -k mitc4
 
 ### Warped quadrilateral and twisted beam
 
-The internal `_mitc4_plus_operator` uses the membrane tying of
+The warped formulation uses the membrane tying of
 [Ko, Lee & Bathe (2017), equations 17–26](https://web.mit.edu/kjb/www/Principal_Publications/A_new_MITC4%2B_shell_element.pdf)
 with a bilinear midsurface and its unit normal as director. It is not a
 replica of the entire continuum shell or an alias for S4/S4R. A direct
@@ -177,7 +197,7 @@ is local to the benchmark, not the default linear solver.
 
 ### Material sides and readback
 
-Request `S_SP1`, `S_SP2`, `S_SP3` explicitly for the negative surface,
+On four-node shells request `S_SP1`, `S_SP2`, `S_SP3` explicitly for the negative surface,
 midplane and positive surface relative to the oriented cell normal.
 The default remains `SF`, `SM`, `SQ`. These are small-strain elastic,
 cell-averaged in-plane stresses in global axes, not Gauss-point history
@@ -213,9 +233,47 @@ run. Two and four ranks each passed both import tests, including
 rejection of a reversed element. These are local regression timings,
 not cold-start measurements or a public CLI acceptance run.
 
-Before public exposure, agree on element selection and admissible
-combinations with the model owner. No plastic, contact or explicit shell
-admission follows from these elastic results.
+### Installed project check · 2026-12-17
+
+From archive `a26579fd`, same platform and thread budget, install the
+development wheel into a fresh target in the existing FEniCSx environment.
+Wheel SHA-256: `542ff74993ee47f543eccbae32fe15b12abdf82dff7b6716463b26b135e32629`.
+In `examples/shell_edge_bending` run:
+
+```sh
+agentfem check --json
+agentfem run --name bending --json
+agentfem inspect --json
+agentfem verify --json
+```
+
+Run `20261217T152706Z-80419d`: 80 cells, 105 nodes, 630 unknowns.
+The recorded public execution call took 0.211 s with warm forms, excluding
+CLI startup. The input record includes the case hash, clamp, edge couple,
+plate dimensions and section. File integrity passed with no issues.
+
+For a 100 × 20 × 2 mm plate with E = 200,000 MPa and ν = 0, the applied
+moment per unit width M = 20 N implies curvature 12 M / (E t³). The
+viewer frame was deformed once with `U`; all three cell fields retained
+their XX labels. Tests use all nodes and cells, not only the tip or means.
+
+| Quantity | Analytical | Installed result | Absolute limit |
+| --- | ---: | ---: | ---: |
+| Tip Z (mm) | −0.75 | −0.749999999934 | 2e-9 |
+| Tip rotation Y (rad) | 0.015 | 0.0149999999991 | 2e-10 |
+| SM XX (N) | 20 | 19.9999999987 | 1e-7 |
+| Mean face / middle / face XX (MPa) | −30 / 0 / 30 | −29.9999999981 / 0 / 29.9999999981 | 2e-7 |
+| Strain energy (N mm) | 3 | 2.99999999973 | 3e-8 |
+
+External work differed from strain energy by 8.70e-11 N mm.
+`test_elastic_shell_project.py` also reverses the moment and doubles the
+thickness separately. With repository path injection disabled, that suite
+and the three readback/warp suites above passed 60 tests. Two and four
+ranks passed the installed import checks. This covers the viewer's data
+and deformation path, not browser controls.
+
+The Track B interface awaits cross-review before integration. The elastic
+checks do not qualify four-node shells for plasticity, contact or dynamics.
 
 ## Remaining product gates
 
