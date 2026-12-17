@@ -1562,7 +1562,7 @@ and evidence remain in the linked guides and scientific function reference.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
-| function | `thermal_cylinder_benchmark(*, radial_cells = 16, angular_cells = 64, metric_degree = 6, output = None, comm = MPI.COMM_WORLD)` | Return analytical evidence and a standard Result from sequential Steps. |
+| function | `thermal_cylinder_benchmark(*, radial_cells = 16, angular_cells = 64, metric_degree = 6, field_degree = 2, output = None, comm = MPI.COMM_WORLD)` | Return analytical evidence and a standard Result from sequential Steps. |
 | class | `BenchmarkSpec` | One verification obligation and its executable evidence. |
 | class | `CapabilityEvidence` | Evidence supporting one declared constitutive maturity boundary. |
 | class | `GoldenBenchmark` | A named collection of numerical observables from a benchmark card. |
