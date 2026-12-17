@@ -1,5 +1,28 @@
 # Nonlinear shell development
 
+## Four-node plastic strip
+
+The Track B candidate uses a flat XY mesh, Q1 translations and rotation
+vectors, 2 × 2 integration and the existing plane-stress layer transaction.
+At each edge midpoint evaluate the rotation vector **before** constructing
+the director. Dot the rotated director with the current covariant tangent,
+interpolate each tied shear across the cell and map it back to the surface.
+This is not an S4R equivalent. The public factory remains triangular.
+
+In `tests/test_plastic_shell_assembly.py`, the same unit strip test loads
+and unloads both formulations. For eight quads, E = 1000, ν = 0, yield
+stress 15, hardening modulus 200, t = 0.1, five Gauss layers and
+M = 1.25 × 15 t²/6, the tip rotates to 0.406172224 rad and returns to
+0.030947934 rad. The recovery differs by 0.060% from M L/(E I) = 0.375
+rad (limit 2%). Relative energy discrepancy 0.0982% (limit 1%);
+support moment error below 1e-6 of peak. Reloading a peak checkpoint
+reproduces displacement, rotation and section histories to rtol 1e-9,
+atol 1e-10. The bending and restart tests passed on 1, 2 and 4 ranks.
+Separate checks exercise a 1.9 rad rigid rotation on a distorted mesh
+and a plastic tangent against central differences (relative limit 2e-6).
+
+## Public triangular shell
+
 For a flat plastic shell created with `operators.plastic_shell`, a load
 stage can publish its last accepted result through the ordinary Step:
 

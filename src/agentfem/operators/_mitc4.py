@@ -80,6 +80,33 @@ def reference_coordinates(mesh):
     return xi
 
 
+def finite_tied_shear(mesh, displacement, rotation, normal):
+    """Covariant MITC shear for a flat Q1 surface with finite director rotations."""
+    from ._finite_shell import rotation_matrix
+
+    xi = reference_coordinates(mesh)
+    domain = mesh.ufl_domain()
+    J = ufl.Jacobian(domain)
+    tangent = J + ufl.grad(displacement)*J
+    dr = ufl.grad(rotation)*J
+    twist = ufl.grad(dr[:, 0])*J[:, 1]
+
+    def component(i, j):
+        slope = ufl.grad(tangent[:, i])*J[:, j]
+
+        def edge(side):
+            # Evaluate the bilinear rotation vector at the tying point
+            # before exponentiation. Interpolating rotated normals is not
+            # equivalent, and generally shortens the director.
+            a, b = .5-xi[i], side-xi[j]
+            theta = rotation + a*dr[:, i] + b*dr[:, j] + a*b*twist
+            return ufl.dot(tangent[:, i]+b*slope, rotation_matrix(theta)*normal)
+
+        return (1-xi[j])*edge(0.) + xi[j]*edge(1.)
+
+    return ufl.JacobianInverse(domain).T*ufl.as_vector((component(0, 1), component(1, 0)))
+
+
 def tied_shear(domain, u, rotation, normal, xi):
     """Interpolate covariant shears at opposite edge midpoints on [0,1]^2."""
     J = ufl.Jacobian(domain)
@@ -126,8 +153,8 @@ def warped_shear(domain, u, rotation, xi):
     J = ufl.Jacobian(domain)
     du, dr = ufl.grad(u)*J, ufl.grad(rotation)*J
     twist = ufl.grad(J[:, 0])*J[:, 1]
-    components = []
-    for i, j in ((0, 1), (1, 0)):
+
+    def component(i, j):
         shift = .5-xi[i]
         mid = rotation + shift*dr[:, i]
         slope = dr[:, j] + shift*(ufl.grad(dr[:, i])*J[:, j])
@@ -140,5 +167,6 @@ def warped_shear(domain, u, rotation, xi):
             difference = du[:, i]+offset*mixed-ufl.cross(mid+offset*slope, tangent)
             return ufl.dot(difference, area)/ufl.sqrt(ufl.dot(area, area))
 
-        components.append((1-xi[j])*edge(-xi[j])+xi[j]*edge(1-xi[j]))
-    return ufl.JacobianInverse(domain).T * ufl.as_vector(components)
+        return (1-xi[j])*edge(-xi[j])+xi[j]*edge(1-xi[j])
+
+    return ufl.JacobianInverse(domain).T*ufl.as_vector((component(0, 1), component(1, 0)))

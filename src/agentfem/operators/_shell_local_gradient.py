@@ -15,18 +15,20 @@ def compensated_add(base, increment):
 
 
 class LocalTranslation:
-    """P2 field with exactly the same cell gradients, not a physical position."""
+    """Discontinuous copy of P2 triangle or Q1 quad translations, modulo a constant."""
 
     def __init__(self, state):
         continuous, parent = state.function_space.sub(0).collapse()
         mesh = continuous.mesh
-        dg = fem.functionspace(mesh, element("DG", mesh.basix_cell(), 2, shape=(3,)))
+        degree = continuous.element.basix_element.degree
+        if (mesh.topology.cell_name(), degree) not in {("triangle", 2), ("quadrilateral", 1)}:
+            raise ValueError("Expected P2 triangle or Q1 quadrilateral translation.")
+        dg = fem.functionspace(mesh, element("DG", mesh.basix_cell(), degree, shape=(3,)))
         self.field = fem.Function(dg)
         self.state = state
         self.tail = fem.Function(state.function_space)
         self.accepted_tail = fem.Function(state.function_space)
-        # Our affine triangular P2 has a single midpoint per edge: local
-        # orientation cannot permute any of its entity-interior values.
+        # Neither space has more than one DOF per edge.
         np.testing.assert_allclose(
             continuous.element.interpolation_points,
             dg.element.interpolation_points,
@@ -34,14 +36,10 @@ class LocalTranslation:
             rtol=0,
         )
         nc = mesh.topology.index_map(2).size_local
-        src = np.array(
-            [continuous.dofmap.cell_dofs(i) for i in range(nc)], dtype=int
-        ).reshape(nc, 6)
-        self.dst = np.array(
-            [dg.dofmap.cell_dofs(i) for i in range(nc)], dtype=int
-        ).reshape(nc, 6)
+        src = continuous.dofmap.list[:nc]
+        self.dst = dg.dofmap.list[:nc].copy()
         if continuous.dofmap.bs != 3 or dg.dofmap.bs != 3:
-            raise ValueError("Expected blocked vector P2 displacement.")
+            raise ValueError("Expected three-component blocked displacement.")
         self.src = np.asarray(parent).ravel()[3 * src[..., None] + np.arange(3)]
         self.translation = np.zeros(state.x.array.shape, dtype=bool)
         self.translation[self.src.ravel()] = True
