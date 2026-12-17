@@ -214,6 +214,9 @@ def test_saved_preflight_does_not_run_case(tmp_path, capsys):
         assert report["saved_review"]["current_case_match"] == "not_checked"
 
     check(0)
+    card["constraints"][0]["status"] = "not_checked"
+    check(0)
+    card["constraints"][0]["status"] = "checked"
     card["model"]["unit_system"]["derived"]["stress"] = "Pa"
     check(2)
     card["model"]["unit_system"]["derived"]["stress"] = "N/mm^2"
@@ -221,6 +224,33 @@ def test_saved_preflight_does_not_run_case(tmp_path, capsys):
     check(2)
     card.pop("element_audit")
     check(2)
+
+
+def test_saved_review_rejects_missing_or_inconsistent_evidence(tmp_path):
+    from agentfem import units
+    from agentfem._review_evidence import check_saved_review
+
+    _, m, u, right = model()
+    m.traction((0., -5.), on=right)
+    m.unit_system = units.consistent(length="mm", time="s", force="N")
+    card = m.review(target=u, check_quality=True)
+    path = tmp_path / "review.json"
+
+    def review():
+        path.write_text(json.dumps(card, allow_nan=False))
+        return check_saved_review(path)
+
+    assert review()["errors"] == []
+    for name in ("material_regions", "constraints", "loads"):
+        row = card[name].pop()
+        assert review()["errors"]
+        card[name].append(row)
+    card["constraints"][0]["owned_scalar_dof_count"] = 0
+    assert review()["errors"]
+    card["constraints"][0]["status"] = "not_checked"
+    assert review()["unchecked"] == ["constraints[0]"]
+    card["loads"][0]["reference_measure"] = 0.
+    assert review()["errors"]
 
 
 def test_collective_quality_switch():

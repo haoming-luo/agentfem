@@ -17,7 +17,8 @@ def _stations(stations, sampling, histories):
     if not histories or stations is None or sampling not in ("exact", "linear"):
         raise ValueError("AFM-COMPARE-STATIONS: specify histories, common stations and exact or linear sampling together")
     raw = np.asarray(stations)
-    if raw.dtype.kind not in "iuf" or raw.ndim != 1 or not raw.size:
+    if (raw.dtype.kind not in "iuf" or raw.ndim != 1 or not raw.size
+            or any(isinstance(x, (bool, np.bool_)) for x in stations)):
         raise ValueError("AFM-COMPARE-STATIONS: provide a nonempty vector of numeric coordinates")
     grid = raw.astype(float)
     if not np.all(np.isfinite(grid)) or not np.all(grid[1:] > grid[:-1]):
@@ -56,7 +57,7 @@ def compare_records(reference: Mapping, candidate: Mapping, *,
     Set include_samples=True to retain aligned values for export.
     """
     for name, tolerance in (("atol", atol), ("rtol", rtol)):
-        if isinstance(tolerance, bool) or not math.isfinite(tolerance) or tolerance < 0:
+        if isinstance(tolerance, (bool, np.bool_)) or not math.isfinite(tolerance) or tolerance < 0:
             raise ValueError(f"AFM-COMPARE-TOLERANCE: {name} must be finite and nonnegative")
     if isinstance(quantities, str) or isinstance(histories, str):
         raise ValueError("AFM-COMPARE-SELECTION: pass a sequence of names, not a string")

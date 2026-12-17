@@ -1351,6 +1351,8 @@ def _dispatch(argv: list[str] | None = None, *, parsed=None) -> int:
                 from ._review_evidence import check_saved_review
                 review = check_saved_review(args.review)
                 record["saved_review"] = review
+                if review["unchecked"]:
+                    record["warnings"] += ("Not checked in snapshot: " + ", ".join(review["unchecked"]),)
                 record["errors"].extend(review["errors"])
                 if record["errors"]:
                     record["status"] = "failed"

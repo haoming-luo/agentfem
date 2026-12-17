@@ -317,6 +317,9 @@ proof of validity between samples. `check --review review.json` inspects this
 snapshot and project syntax separately. It does not execute the case, prove a
 snapshot is current, or infer physical units from numbers. Regenerate the card
 after edits. Declare the unit system and check the physical assumptions.
+The checker compares saved material, load and constraint details with the
+declarations in the same snapshot. Review the `unchecked` list for unsupported
+boundary or rigid-mode checks before accepting the model.
 
 ```bash
 agentfem check --review review.json

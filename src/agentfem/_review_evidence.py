@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 """Read-only projections. No imports of the solver, no execution of case.py."""
+import math
 from pathlib import Path
 import json
 
@@ -21,7 +22,8 @@ def check_saved_review(path):
             or card.get("solver_executed") is not False):
         raise ValueError("AFM-REVIEW-RECORD: expected an unsolved model.review() card")
     errors = []
-    units = _mapping(card, "model").get("unit_system")
+    model = _mapping(card, "model")
+    units = model.get("unit_system")
     from .units import consistent
 
     if not isinstance(units, dict) or units.get("kind") != "consistent_unit_system":
@@ -43,14 +45,38 @@ def check_saved_review(path):
     capability = _mapping(card, "capability")
     if capability.get("ready") is not True or capability.get("supported") is not True:
         errors.append("The selected procedure is not ready.")
-    for name in ("constraints", "material_regions", "findings"):
-        if not isinstance(card.get(name), list):
+    if not isinstance(card.get("findings"), list):
+        raise ValueError("AFM-REVIEW-RECORD: missing findings")
+    unchecked = []
+    for name in ("constraints", "loads", "material_regions"):
+        rows = card.get(name)
+        declarations = model.get("materials" if name == "material_regions" else name)
+        if not isinstance(rows, list) or not isinstance(declarations, list):
             raise ValueError(f"AFM-REVIEW-RECORD: missing {name}")
+        if any(not isinstance(row, dict) or "definition" not in row for row in rows):
+            raise ValueError(f"AFM-REVIEW-RECORD: malformed {name}")
+        if [row["definition"] for row in rows] != declarations:
+            errors.append(f"Saved {name} do not match model declarations.")
+        if name == "material_regions":
+            continue
+        for index, row in enumerate(rows):
+            if row.get("status") == "not_checked":
+                unchecked.append(f"{name}[{index}]")
+            elif row.get("status") != "checked":
+                errors.append(f"Missing check status for {name}[{index}].")
+            elif name == "constraints":
+                n = row.get("owned_scalar_dof_count")
+                if type(n) is not int or n <= 0:
+                    errors.append(f"Empty or invalid constraint at index {index}.")
+            else:
+                area = row.get("reference_measure")
+                if type(area) not in (int, float) or not math.isfinite(area) or area <= 0:
+                    errors.append(f"Empty or invalid load region at index {index}.")
     cells = _mapping(card, "discretization").get("global_cells")
+    if type(cells) is not int or cells <= 0:
+        errors.append("Invalid global mesh cell count.")
     coverage = 0
     for assignment in card["material_regions"]:
-        if not isinstance(assignment, dict):
-            raise ValueError("AFM-REVIEW-RECORD: invalid material assignment")
         region = _mapping(assignment, "region")
         count = cells if region.get("status") == "whole_domain" else region.get("global_owned_entities")
         if (region.get("status") not in ("checked", "whole_domain")
@@ -64,8 +90,11 @@ def check_saved_review(path):
         errors.append(str(finding.get("code", "Unresolved model finding")) if isinstance(finding, dict)
                       else "Invalid model finding")
     rigid = _mapping(card, "rigid_modes")
-    if rigid.get("status") == "checked" and rigid.get("remaining_modes") != 0:
-        errors.append("Unrestrained global rigid modes. Review the supports.")
+    if rigid.get("status") == "not_checked":
+        unchecked.append("rigid_modes")
+    elif (rigid.get("status") != "checked" or rigid.get("remaining_modes") != 0
+          or rigid.get("stable") is not True):
+        errors.append("Invalid rigid mode audit or unrestrained global modes. Review the supports.")
     audit = card.get("element_audit")
     quality = audit.get("quality") if isinstance(audit, dict) else None
     if not isinstance(quality, dict):
@@ -78,7 +107,8 @@ def check_saved_review(path):
     return {"scope": "provided_snapshot_only", "path": str(Path(path).resolve()),
             "current_case_match": "not_checked", "errors": errors, "units": units,
             "quality": quality, "rigid_modes": rigid, "regions": len(card["material_regions"]),
-            "constraints": len(card["constraints"])}
+            "constraints": len(card["constraints"]), "loads": len(card["loads"]),
+            "unchecked": unchecked}
 
 
 def result_evidence(record, path, *, integrity=None):

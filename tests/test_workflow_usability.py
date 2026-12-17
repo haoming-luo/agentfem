@@ -159,7 +159,7 @@ def test_explicit_stations_and_vector_histories(tmp_path, capsys):
     assert compare_records(a, b, **opts)["status"] == "incompatible"
 
 
-@pytest.mark.parametrize("stations", [None, [], [1., 1.], [1., 0.], [float("nan")], [True]])
+@pytest.mark.parametrize("stations", [None, [], [1., 1.], [1., 0.], [float("nan")], [True], [0., True]])
 def test_reject_bad_common_stations(stations):
     with pytest.raises(ValueError, match="AFM-COMPARE-STATIONS"):
         compare_records(record(), record(), histories=["reaction"], stations=stations, sampling="linear")
