@@ -190,3 +190,74 @@ def test_review_resolves_declared_contact_and_release_without_solving():
     assert [row["stage"] for row in rows] == ["press", "hold", "release"]
     assert rows[0]["contacts"] == rows[1]["contacts"] == [m.boundary_models[0].summary()]
     assert rows[2]["contacts"] == []
+
+
+def test_saved_preflight_does_not_run_case(tmp_path, capsys):
+    from agentfem import cli, units
+    _, m, u, _ = model()
+    m.unit_system = units.consistent(length="mm", time="s", force="N")
+    card = m.review(target=u, check_quality=True)
+    assert card["element_audit"]["quality"]["invalid_cells"] == 0
+    (tmp_path/"agentfem.toml").write_text('[project]\nname="review"\n')
+    (tmp_path/"case.py").write_text('raise AssertionError("never run me")')
+    path = tmp_path/"review.json"
+
+    def check(expected):
+        path.write_text(json.dumps(card, allow_nan=False))
+        assert cli.main(["check", "--project", str(tmp_path), "--review", str(path), "--json"]) == expected
+        output = capsys.readouterr().out
+        if MPI.COMM_WORLD.rank:
+            assert not output
+            return
+        report = json.loads(output)
+        assert report["model_executed"] is False
+        assert report["saved_review"]["current_case_match"] == "not_checked"
+
+    check(0)
+    card["model"]["unit_system"]["derived"]["stress"] = "Pa"
+    check(2)
+    card["model"]["unit_system"]["derived"]["stress"] = "N/mm^2"
+    card["element_audit"]["quality"]["invalid_cells"] = 1
+    check(2)
+    card.pop("element_audit")
+    check(2)
+
+
+def test_collective_quality_switch():
+    if MPI.COMM_WORLD.size < 2:
+        pytest.skip("requires multiple ranks")
+    _, m, u, _ = model()
+    with pytest.raises(RuntimeError, match="review communication plan.*differs across MPI ranks"):
+        m.review(target=u, check_quality=MPI.COMM_WORLD.rank == 0)
+
+
+def test_cartesian_moment_against_known_lever_arm():
+    _, m, u, right = model()
+    m.traction((0., -5.), on=right)
+    result = m.step(target=u).solve_result()
+    moment = result.metadata["static_equilibrium"]["moment_about_origin"]
+    assert moment["external"] == pytest.approx(-10.)
+    assert moment["reaction"] == pytest.approx(10.)
+    assert result.quantity("relative_moment_balance_error") < 1e-10
+
+
+def test_moment_unloaded_has_no_relative_error():
+    _, m, u, _ = model()
+    result = m.step(target=u).solve_result()
+    assert result.quantity("moment_balance_error") == 0.
+    assert "relative_moment_balance_error" not in result.quantities
+
+
+def test_3d_static_moment_against_face_centroid():
+    domain = mesh.cuboid((0., 0., 0.), (2., 1., 1.), (4, 2, 2),
+                         cell_type="hexahedron", comm=MPI.COMM_WORLD)
+    m = models.create(study=studies.static_solid(dimension=3), mesh=domain)
+    u = m.field(fields.displacement(domain))
+    m.material(constitutive.isotropic_elastic(young=1000., poisson=.3, density=1.))
+    m.clamp(u, on=mesh.face(domain, axis="x", value=0.))
+    m.traction((0., 0., -2.), on=mesh.face(domain, axis="x", value=2.))
+    result = m.step(target=u).solve_result()
+    moment = result.metadata["static_equilibrium"]["moment_about_origin"]
+    np.testing.assert_allclose(moment["external"], [-1., 4., 0.], atol=1e-10)
+    np.testing.assert_allclose(moment["reaction"], [1., -4., 0.], atol=1e-10)
+    assert result.quantity("relative_moment_balance_error") < 1e-10

@@ -17,6 +17,7 @@ from agentfem._atomic_text import atomic_write_text
 from agentfem._viewer_files import ResultDirectory
 from agentfem._viewer_motion import timeline_sample, interpolate_displacement, reference_frame
 from agentfem._viewer_smoothing import average_cell_colors
+from agentfem._viewer_visibility import visibility, visible_grid
 from agentfem._viewer_style import legend_panel, scalar_bar, background, draw_axes
 from agentfem._viewer_camera import fit_camera, orbit_pose, text_size
 from agentfem.results import read_visualization_frame, deform_visualization_frame, inspect_visualization
@@ -90,6 +91,7 @@ def figure_annotations(view, coordinate, index, size):
 
 def validate_view(view):
     """Validate a view record before using it, including records restored from disk."""
+    visibility(view)
     if view.get("schema") != "agentfem.view.v1":
         raise ValueError("Unsupported saved view schema.")
     if view.get("preset") not in PRESETS or view.get("palette") not in PALETTES:
@@ -170,6 +172,7 @@ def display_frame(source, index, view, *, grid=None, right=None, alpha=0.):
         grid = interpolate_displacement(grid, right, view["displacement"], alpha, view["choice"])
     if view["reference_geometry"]:
         grid = deform_visualization_frame(grid, view["displacement"], scale=view["scale"], reference_geometry=True)
+    grid = visible_grid(grid, view)
     choice = tuple(view["choice"]) if view["choice"] is not None else None
     scalar = None
     if choice is not None:

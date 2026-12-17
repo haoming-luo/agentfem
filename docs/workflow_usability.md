@@ -289,7 +289,7 @@ for two `dynamic-results` runs. Use absolute tolerances in the recorded
 units. Compare observables separately if they need different tolerances.
 
 The comparison requires completed result manifests, identical declared units
-and shapes, and, for histories, stored samples with identical increasing
+and shapes, and, by default for histories, stored samples with identical increasing
 coordinates. It never silently converts units, interpolates histories or maps
 fields between meshes. Missing units are not assumed dimensionless: record `1`
 explicitly. Missing or incompatible data fails closed. Relative error against
@@ -299,6 +299,61 @@ Acceptance is componentwise `abs(candidate-reference) <= atol + rtol*abs(referen
 Exit code 0 means the selected observables meet these tolerances; code 2 means
 failure or incompatibility. Add `--json` for machine-readable output. This is
 not independent scientific validation and does not promote either result's trust.
+
+## Check a saved model and follow a result
+
+```python
+import json
+from pathlib import Path
+
+card = model.review(target=u, check_quality=True)
+if domain.comm.rank == 0:
+    Path("review.json").write_text(json.dumps(card, allow_nan=False))
+```
+
+Call review on every rank with the same options. The optional audit reports
+the mesh metric, cell counts and invalid cells. Quality is sampled, not a
+proof of validity between samples. `check --review review.json` inspects this
+snapshot and project syntax separately. It does not execute the case, prove a
+snapshot is current, or infer physical units from numbers. Regenerate the card
+after edits. Declare the unit system and check the physical assumptions.
+
+```bash
+agentfem check --review review.json
+agentfem inspect outputs/001-run/result.json --evidence --json
+agentfem verify outputs/001-run/result.json --evidence --json
+agentfem inspect outputs/001-run/result.json --node 0 --field Displacement --frame 0
+agentfem-view outputs/001-run/result.json --frame 0 --field U --association point --component 1
+```
+
+`verify` retains its integrity-only exit status. Numerical observations and
+recorded claims are separate. Missing values are unknown. For Cartesian
+linear solids with blocked nodal displacement and strong reactions, the
+moment is computed about the reference origin using owned load and reaction
+DOFs. A zero moment scale has no relative error. No planar moment is inferred
+for axisymmetry, shells or missing provider reactions.
+
+Node and cell indices are zero-based in the saved display mesh, not stable solver
+IDs. Probing requires the optional visualization reader. Only recorded aliases
+resolve names. In the viewer, clipping keeps displayed coordinates up to the
+cut, after deformation. Hiding parts requires an integer cell region array.
+The filters are saved with the view and applied to exports, never to the solve.
+
+## Compare published paths or histories
+
+```bash
+agentfem inspect outputs/001-run --history tip_U2 --plot tip.png --json
+agentfem compare outputs/001-run outputs/002-run --history tip_U2 --atol 1e-8 --station 0.1 --station 0.2 --sampling linear --csv comparison.csv
+```
+
+Use `results.sample_path(...).add_to(result, unit=..., distance_unit=...)`
+to publish a path as a distance history. Save history values or the history
+archive. Plotting retains the declared abscissa. Plot and CSV destinations
+must be new files. A station comparison checks only the requested coordinates,
+in strictly increasing order inside both ranges. Choose `exact` for existing
+stations or `linear` for componentwise interpolation. No extrapolation.
+Select a common physical path and use compatible units. Matching distances
+alone cannot establish that two paths traverse the same part.
 
 ## A small real finite-element campaign
 

@@ -160,3 +160,32 @@ def test_reopen_published_index_finds_new_frames_before_writer_close(tmp_path):
         assert "damage" in grid.cell_data
         warped = deform_visualization_frame(grid, "displacement", reference_geometry=True)
         np.testing.assert_allclose(warped.points, 1.2 * grid.points)
+
+
+def test_saved_probe_preserves_association_and_handles_missing_values(tmp_path):
+    from agentfem.results import probe_visualization
+    path, grid = fixture(tmp_path)
+    cell = probe_visualization(path, cell=1, field="damage")
+    assert cell["value"] == pytest.approx(.8)
+    assert cell["association"] == "cell" and cell["unit"] is None
+    point = probe_visualization(path, frame=0, node=3, field="U")
+    np.testing.assert_array_equal(point["value"], grid.point_data["U"][3])
+    for options in ({"cell": 2}, {"node": 0}, {"cell": 0, "node": 1}, {"cell": 0, "frame": 2}):
+        with pytest.raises(ValueError):
+            probe_visualization(path, field="damage", **options)
+
+
+def test_registered_alias_matches_explicit_saved_name(tmp_path):
+    import json
+    from agentfem import results
+    path, _ = fixture(tmp_path)
+    manifest = tmp_path/"result.json"
+    data = results.SimulationResult("test").manifest()
+    data["metadata"] = {"visualization": {"primary_artifact": "mesh"},
+                        "field_output": {"field_aliases": {"Displacement": "U"}}}
+    data["artifacts"] = {"mesh": path.name}
+    data["field_records"] = [{"name": "Displacement", "location": "nodes", "unit": "m"}]
+    manifest.write_text(json.dumps(data))
+    via_record = results.probe_visualization(manifest, field="Displacement", node=5)
+    assert via_record == results.probe_visualization(manifest, field="U", node=5)
+    assert via_record["unit"] == "m"

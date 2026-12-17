@@ -160,6 +160,8 @@ def _add_static_balance_evidence(step, result) -> None:
     try:
         equilibrium = static_force_balance(
             step.problem,
+            cartesian_moment=(getattr(step.study, "analysis", None) == "linear_static" and
+                              getattr(step.study, "assumption", None) in (None, "plane_strain", "plane_stress")),
             constraints=step.constraint_assets,
             provider_duals=provider_duals,
         )
@@ -214,6 +216,15 @@ def _add_static_balance_evidence(step, result) -> None:
             },
         )
         result.metadata["static_equilibrium"] = equilibrium.as_dict()
+        if equilibrium.moment is not None:
+            moment = equilibrium.moment
+            diagnostics = {"moment_balance_error": moment["absolute_error"]}
+            if moment["relative_error"] is not None:
+                diagnostics["relative_moment_balance_error"] = moment["relative_error"]
+            result.add_quantities(diagnostics, kind="diagnostic", units={
+                "moment_balance_error": step.result_units.get("strain_energy"),
+                "relative_moment_balance_error": "1",
+            })
     if work is not None:
         if step.result_work_basis == "equivalent_eigenstrain":
             # The linear-system identity is useful but u.K.u/2 is not the
