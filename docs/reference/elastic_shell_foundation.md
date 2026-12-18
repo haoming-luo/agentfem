@@ -119,8 +119,9 @@ Local checks on 2026-12-17, based on main `3960d179`. The planar control
 uses continuous Q1 translations and axial rotations on convex facets.
 Only the planar control excludes warped cells. The public linear operator
 also handles bilinear warping as described below. Folded and collapsed
-elements are rejected. The public plastic shell factory still requires
-triangles. See the [four-node finite-rotation tests](plastic_shell_development.md#four-node-plastic-strip).
+elements are rejected. The plastic shell factory accepts flat XY triangles
+and four-node quads, not warped quads. See the
+[four-node finite-rotation tests](plastic_shell_development.md#four-node-plastic-strip).
 
 The two covariant transverse shears are tied at opposite edge midpoints
 and interpolated across the element. On a trapezoid, the edge tangent

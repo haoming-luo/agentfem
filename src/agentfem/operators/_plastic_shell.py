@@ -13,15 +13,19 @@ from ._linear_shell import _check_nonlinear_shell
 
 
 def plastic_shell(model, *, thickness, layers=5, local_gradients=False):
-    """Whole-domain finite-rotation triangular shell with one registered history material."""
+    """Finite rotations on a flat XY triangle or four-node quad midsurface.
+
+    Use one whole-domain history material. Quads use tied transverse shear
+    and 2 x 2 in-plane integration; the triangle uses P2/CR1 as before.
+    """
     from dolfinx import fem
-    from ..spaces import triangular_shell_space
+    from ..spaces import _shell_space
     if model.study.assumption != "shell" or model.study.dimension != 3:
         raise ValueError("Expected a three-dimensional shell study.")
     if len(model.materials) != 1 or model.materials[0].region is not None:
         raise ValueError("Expected one material assigned to the whole shell.")
     material = model.materials[0].item
-    state = fem.Function(triangular_shell_space(model.domain))
+    state = fem.Function(_shell_space(model.domain))
     return PlasticShellAssembly(state, material, thickness=thickness, layers=layers,
                                 local_gradients=local_gradients)
 
@@ -48,7 +52,7 @@ class PlasticShellAssembly:
                                    thickness=thickness)
         heights = domain.comm.allgather(np.unique(domain.geometry.x[:, 2]))
         if len(np.unique(np.concatenate(heights))) != 1:
-            raise ValueError("This private verification route requires a flat XY midsurface.")
+            raise ValueError("Plastic shell parameter meshes require a flat XY midsurface.")
         self.section = SurfaceSectionQuadrature(domain, material, thickness=thickness,
                                                 layers=layers, degree=degree)
         self.z = .5*thickness*np.polynomial.legendre.leggauss(layers)[0]

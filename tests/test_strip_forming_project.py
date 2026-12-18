@@ -86,7 +86,8 @@ def test_same_hill_material_can_bend_without_tools_on_either_end(tmp_path):
         run(tmp_path/"wrong-support", material=material, clamp_x=0., resume=folder/"peak.json")
 
 
-def test_shell_model_steps_resume_to_the_same_unloaded_fields(tmp_path):
+@pytest.mark.parametrize("quad", [False, True])
+def test_shell_model_steps_resume_to_the_same_unloaded_fields(tmp_path, quad):
     import h5py
     from mpi4py import MPI
     if MPI.COMM_WORLD.size != 1:
@@ -94,11 +95,18 @@ def test_shell_model_steps_resume_to_the_same_unloaded_fields(tmp_path):
     run = run_path(str(PROJECT.parent / "plastic_shell_strip.py"))["run"]
     continuous = tmp_path / "continuous"
     resumed = tmp_path / "resumed"
-    run(continuous)
-    run(resumed, resume=continuous/"peak.json")
+    run(continuous, quad=quad)
+    run(resumed, resume=continuous/"peak.json", quad=quad)
+    if quad:
+        # A matching load schedule alone is not a valid restart identity.
+        with pytest.raises(RuntimeError, match="portable mesh/function identity for 'shell' differs"):
+            run(tmp_path/"wrong-element", resume=continuous/"peak.json", quad=False)
     with h5py.File(continuous/"results.h5") as left, h5py.File(resumed/"results.h5") as right:
         # Four unload increments, including the starting committed state.
         assert len(right["Frames"]) == 5
+        if quad:
+            assert len(right["Frames/0000/Point/U"]) == 18
+            assert len(right["Frames/0000/Cell/UR_CELL"]) == 8
         for offset in range(5):
             old = left[f"Frames/{10 + offset:04d}"]
             new = right[f"Frames/{offset:04d}"]
@@ -108,6 +116,19 @@ def test_shell_model_steps_resume_to_the_same_unloaded_fields(tmp_path):
                     np.testing.assert_allclose(new[association][name][:], old[association][name][:],
                                                rtol=1e-11, atol=1e-13)
             assert len(old["Cell"]) >= 6  # Rotation and all five thickness layers.
+
+
+def test_plastic_quad_rejects_a_tilted_reference_before_solving():
+    from agentfem import mesh, models, operators, studies
+    from mpi4py import MPI
+
+    domain = mesh.mapped_grid(axes=([0., 1.], [0., 1.]),
+                              mapping=lambda xy: np.vstack((xy, .1*xy[0])),
+                              cell_type="quadrilateral", comm=MPI.COMM_SELF)
+    model = models.create(study=studies.static_solid(dimension=3, assumption="shell"), mesh=domain)
+    model.material(run_path(str(PROJECT/"case.py"))["steel"](PROJECT/"steel.csv"))
+    with pytest.raises(ValueError, match="flat XY"):
+        operators.plastic_shell(model, thickness=.1)
 
 
 def test_public_draw_bend_accepted_stop_and_resume(tmp_path):

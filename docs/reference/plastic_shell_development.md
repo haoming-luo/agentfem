@@ -7,7 +7,12 @@ vectors, 2 × 2 integration and the existing plane-stress layer transaction.
 At each edge midpoint evaluate the rotation vector **before** constructing
 the director. Dot the rotated director with the current covariant tangent,
 interpolate each tied shear across the cell and map it back to the surface.
-This is not an S4R equivalent. The public factory remains triangular.
+Use `operators.plastic_shell(model, thickness=..., layers=5)` for both
+mesh types. The triangular formulation is unchanged. This is not S4R.
+For a complete loading and unloading example run
+`python examples/plastic_shell_strip.py --quad --output quad`.
+Use an empty directory. Add `--stop-at-peak` and then run with
+`--quad --resume quad/peak.json --output unloaded` to test a restart.
 
 In `tests/test_plastic_shell_assembly.py`, the same unit strip test loads
 and unloads both formulations. For eight quads, E = 1000, ν = 0, yield
@@ -25,17 +30,13 @@ and a plastic tangent against central differences (relative limit 2e-6).
 
 For a developer reproduction, use a fresh copy of
 [`numisheet93_draw_bend`](../../examples/numisheet93_draw_bend/case.py).
-In that copy only, import NumPy as `np`, `fields` from AgentFEM and
-`PlasticShellAssembly` from `agentfem.operators._plastic_shell`.
-Replace only the domain and assembly assignments:
+In that copy only, import NumPy as `np` and replace the domain assignment.
+Leave the existing public operator and loading stages in place:
 
 ```python
 domain = mesh.mapped_grid(
     axes=(np.linspace(0., length, nx+1), [0., width]),
     mapping=lambda xy: np.vstack((xy, 0*xy[0])), cell_type="quadrilateral")
-# ... original Study and steel registration ...
-shell = PlasticShellAssembly(fields.shell(domain).value, model.materials[0].item,
-                             thickness=thickness, layers=layers, local_gradients=True)
 ```
 
 Use a single rank. Seat, clamp and draw to 0.25 mm; resume in a fresh
@@ -60,7 +61,8 @@ Use the [frozen sign and reference profile](../../evidence/contact/numisheet93-s
 The candidate passes the experimental envelope in both 130–165 and
 135–160 mm windows; its difference from Standard is 1.412°, versus
 0.515° for the existing triangular result. This is not solver parity.
-Keep the current production route pending refinement and integration review.
+This 1 mm run predates the public dispatch and constructed the same
+assembly directly. Keep the triangular project default for comparison.
 
 The resumed series contains 132 frames including the 0.25 mm start,
 70 integer stations and 61 release increments. All 175 × 5 recovered
@@ -78,7 +80,64 @@ wheel checks from `05a7326e` outside the checkout passed 51 solid/contact
 and five plastic shell tests. Wheel SHA-256:
 `c352cb2d8efa0b07119a7ec698185d96fa3225cc0b6f49b2339a7768232fb9de`.
 
-## Public triangular shell
+### Longitudinal refinement and tool reactions
+
+For the two finer meshes set `nx` to 280 or 350, leave one cell across
+the width, and set the path export to `count=351` for both. Run without
+a stop. This samples the same two material edges every 0.5 mm. Compare
+the loaded response **at the same punch travel**, not by frame index;
+the adaptive release uses a different number of accepted steps.
+
+| Pitch (mm) | Signed flange (°) | Wall radius (mm) | Punch Fz (N) | Punch work (N mm) | Holder work (N mm) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | −15.688123 | 262.94 | −147.4412 | 9463.8241 | 16.7352 |
+| 0.625 | −16.404474 | 250.60 | −147.3230 | 9457.2073 | 16.8282 |
+| 0.5 | −16.551534 | 248.38 | −147.2595 | 9454.9750 | 16.8380 |
+
+The two finer runs use the public factory. At each of the 70 integer
+stations, check the holder force against −175 N and the sum of vertical
+tool forces against zero. Maximum absolute errors were 2.94e−11 N
+and 7.57e−8 N respectively (limits 1e−5 N). At 70 mm the punch moment
+about global Y changed from −4271.39 to −4278.31 N mm. Maximum change in
+the punch force curve was 0.0815% of the finer peak.
+
+Between the last two meshes the four angle readings changed by 0.1471°
+(limit 0.5°), the 702 XZ distances had RMS 0.1425 mm (limit 0.5 mm)
+and maximum 0.2644 mm, and final punch work changed by 0.0236%
+(limit 2%). The first refinement alone changed the angle by 0.7164°
+and RMS by 0.6846 mm. These are project screens for global response,
+not a tolerance on the experiment or a local pressure convergence test.
+The final angle magnitude differs from Standard by 0.5485°.
+
+Across 140 and 141 frames respectively, every cell's five recovered
+plastic strains were finite and nondecreasing. At frames 0, 35, 70 and
+last, all five arrays read by the viewer matched HDF5. The final warped
+edges, interpolated at the export stations, agreed within 4e−14 mm.
+SHA-256 for each released profile (280 then 350 cells):
+
+- `686bc3b53bee86b9ba2f7c97244d2ca711cc04a43e4b370273f7f4444353839e`
+- `b3b5d7b99c9cb0cd1bab963768d7cd98009f047e8873be0a387e123d58d84d14`
+
+### Explicit loading to implicit release: transfer test only
+
+[`test_quad_shell_handoff.py`](../../tests/test_quad_shell_handoff.py)
+uses a two-cell strip constrained to axial motion. A quintic end displacement
+drives a free centre section with lumped mass and central differences.
+At peak travel, check centre kinetic energy / external work below 1e−4
+and the centre residual norm / end force below 1e−3. In this test the
+fast ramp fails both (0.109 and 0.901). Slower ramps of 30 and 60 time
+units pass. Restore the accepted DOFs and full five-layer snapshot
+exactly in a fresh assembly, remove the end load, and solve statically.
+
+Residual extensions were 0.01075377 and 0.01074539, compared with
+0.01074661 for 120 static increments. Require decreasing relative error
+below 1% and layer plastic strain within 1% of the static result.
+Ten static increments reversed the error trend; an independent 240-step
+control (0.01074520) confirms it after refinement. This tests state
+transfer, not explicit shell contact, rotational inertia or a general
+dynamic restart. NUMISHEET above remains fully implicit.
+
+## Public shell workflow
 
 For a flat plastic shell created with `operators.plastic_shell`, a load
 stage can publish its last accepted result through the ordinary Step:

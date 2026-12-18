@@ -3,13 +3,15 @@
 python plastic_shell_strip.py --output full
 python plastic_shell_strip.py --output peak --stop-at-peak
 python plastic_shell_strip.py --output unloaded --resume peak/peak.json
+python plastic_shell_strip.py --output quad --quad
 """
 import argparse
 import json
 from pathlib import Path
 
 from agentfem import amplitudes, loads, models, operators, results, solvers, steps, studies
-from agentfem.mesh import everywhere, face, rectangular_surface
+import numpy as np
+from agentfem.mesh import everywhere, face, mapped_grid, rectangular_surface
 from mpi4py import MPI
 
 from agentfem.io import ResultWriter
@@ -17,14 +19,18 @@ from agentfem.checkpointing import atomic_write_text
 from agentfem.constitutive.finite_strain_plasticity import FiniteStrainJ2Logarithmic
 
 
-def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0.):
+def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0., quad=False):
     if clamp_x not in (0., 1.):
         raise ValueError('Clamp either end of the unit strip (0 or 1).')
     if resume and stop_at_peak:
         raise ValueError("Choose either unloading from a checkpoint or stopping at peak.")
     comm = MPI.COMM_WORLD
-    n = 3
-    domain = rectangular_surface((0., 0., 0.), (1., 1., 0.), (n, n), diagonal="10-01", comm=comm)
+    if quad:
+        domain = mapped_grid(axes=(np.linspace(0., 1., 9), [0., 1.]),
+                             mapping=lambda xy: np.vstack((xy, np.zeros_like(xy[0]))),
+                             cell_type="quadrilateral", comm=comm)
+    else:
+        domain = rectangular_surface((0., 0., 0.), (1., 1., 0.), (3, 3), diagonal="10-01", comm=comm)
     model = models.create(study=studies.static_solid(dimension=3, assumption="shell"), mesh=domain)
     model.material(FiniteStrainJ2Logarithmic(young=1000., poisson=0., yield_stress=15.,
                                             hardening_modulus=200.) if material is None else material)
@@ -69,6 +75,7 @@ def run(output, *, resume=None, stop_at_peak=False, material=None, clamp_x=0.):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--quad", action="store_true", help="Use an 8 × 1 four-node mesh.")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--resume",type=Path)
     group.add_argument("--stop-at-peak",action="store_true")
