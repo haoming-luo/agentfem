@@ -1640,7 +1640,7 @@ register_step_provider(StepProvider(
     accepts=_accept_response_uniform_hex,
     lower=_lower_response_uniform_hex,
     priority=182,
-    description="Experimental serial response-only Hex8 with frictionless translating rigid tools; no implicit tangent or automatic stability claim.",
+    description="Experimental serial response-only Hex8: translating rigid tools, plane friction with full Gauss traces and fixed mass; caller supplies the increment ceiling.",
     procedure="explicit/central_difference",
     option_contract=_option_contract("element_policy", "dt", "steps", "time_increment_ceiling",
         "stress_free_initial_state", "bulk_viscosity", "mass_scaling_factor", "mass_scaling", "execution_kernel",

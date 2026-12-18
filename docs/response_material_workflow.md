@@ -64,8 +64,13 @@ already accepted physical increment.
 
 The current admission is serial, three-dimensional, one full-domain material,
 and finite uniform-strain Hex8. It starts from a stress-free, virgin state.
-Multiple `RigidContactPair` model assets may use frictionless planes or cylinders
-with prescribed translation. Cylinder projection retains the existing backend's
+Multiple `RigidContactPair` model assets may use planes or frictionless
+cylinders with prescribed translation. For sliding against a plane, pass
+`friction_coefficient` and `tangential_penalty` together. Keep full Gauss
+traces, physical mass or fixed scaling, and supply an increment ceiling
+covering both normal and tangential stiffness. Do not combine plane friction
+with deformable contact, bonds or automatic mass preparation on this route.
+Cylinder projection retains the existing backend's
 geometric limitations; this does not add end-cap, self-contact, or general
 ALL EXTERIOR enforcement. Rotation, external loads, constraints, eigenstrains,
 regional material dispatch and MPI are refused by this provider.
@@ -129,6 +134,45 @@ the large change fails the physical comparison. The 3% limit on changes
 in final force, work and kinetic energy is for this small-perturbation
 test only. For damage or sliding, also check onset, dissipated energy and
 frictional work against the original mass at matched physical stations.
+
+For a damage study, keep the physical density in the constitutive model.
+First halve the time step without changing mass. Then change the mass at
+the original time step. Repeat at a second loading rate. At common times
+compare each tool reaction, penetration, cumulative work, kinetic energy
+and each damage mode. Report the first positive damage as an interval
+between observations. Normalize curve differences by the peak absolute
+reference value of that channel; report absolute changes for zero channels.
+Do not equate internal work with damage dissipation.
+
+For example, in a local two-platen compression screen with a
+rate-dependent user material, doubling the lumped mass on one face
+(+50% total) changed cumulative work by less than 0.4% of peak, but
+the kinetic-energy curve by over 40% and the first observed damage
+by one sample at the faster rate. A work-only gate would miss this.
+This observation is from a private material, not a portable benchmark
+or a recommended scale factor.
+
+Reproduce the public sliding control with
+[`test_scaled_sliding_damage.py`](../tests/test_scaled_sliding_damage.py).
+Two planes press a unit cube in X and slide together in Y. Under symmetry
+each half moves inward by x and has mass m. With the prescribed inward
+speed V, the normal reaction is N = 100(Vt − x). Solve
+`m x'' = N − min(80x, 0.1)` and `m y'' = 0.2 N` independently.
+The normal approach remains monotone and the tangential motion stays
+in sliding. Subtract elastic slip rate `0.2 N'/200` from relative speed
+when computing frictional work. The damage law is a one-path verification
+fixture, not a material recommendation.
+
+At 20 matched times for each duration, compare the seven curves with
+this reference. With step 0.00025 the friction-work tolerance is 0.3%
+of its peak; halve the step and require the error to fall by at least
+45%. Require peak-normalized errors below 0.005% for damage dissipation
+and 0.001% for both normal reaction and penetration, peak compression,
+tool work and kinetic energy. Increasing total mass by 0.5% changed
+the seven curves by at most 0.95% in the two tests. Increasing it by 50%
+changed damage dissipation by 66.8% and 26.9% for durations 0.1 and 0.2.
+Each altered mass has its own correct numerical solution; agreement with
+that solution does not demonstrate equivalence to the physical mass.
 
 For the admitted zero-displacement/zero-velocity initial state, the built-in
 `time.InitialMassScaling(target_increment=..., reference_modulus=...,
