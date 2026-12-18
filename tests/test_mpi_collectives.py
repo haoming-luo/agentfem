@@ -10,6 +10,29 @@ import pytest
 from agentfem._mpi_collectives import object_allgather
 
 
+def test_new_mesh_and_point_identity_defer_gc_in_the_object_call():
+    import numpy as np
+    from agentfem import mesh
+    from agentfem.results.quantities import _require_collective_points
+
+    def gather(payload):
+        assert not gc.isenabled()
+        return [payload]
+
+    comm = SimpleNamespace(allgather=gather)
+    enabled = gc.isenabled()
+    try:
+        gc.enable()
+        with pytest.raises(ValueError, match="cells must be"):
+            mesh.from_arrays(cells=[], coordinates=[], comm=comm)
+        assert gc.isenabled()
+        _require_collective_points(np.zeros((2, 3)), comm)
+        assert gc.isenabled()
+    finally:
+        if not enabled:
+            gc.disable()
+
+
 @pytest.mark.parametrize("initially_enabled", [False, True])
 @pytest.mark.parametrize("fails", [False, True])
 def test_object_gather_preserves_payload_and_gc_on_success_or_failure(initially_enabled, fails):

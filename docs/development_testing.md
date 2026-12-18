@@ -528,6 +528,13 @@ collect, or disable GC for the simulation session. Keep the real repeated-case
 MPI regression and the state-restoration tests when revisiting this workaround;
 do not replace it with a longer timeout or a global GC setting.
 
+The same stack was observed on macOS in a single-process mixed shell
+and Quad8 run. A fresh mesh communicator can require a lock even with
+one rank. The mapped mesh input check and point sampling contract
+checks use the same guard. Reproduce the lifetime pattern by running
+`test_plastic_shell_assembly.py` and `test_quadratic_quad_bending.py`
+in one pytest process. A single successful run does not exclude a race.
+
 The regression coverage includes caught nested failures, overlapping calls
 where one fails, unchanged GC thresholds, and collection of deferred cycles
 after the call. A real two-rank test starts with different GC policies on each
