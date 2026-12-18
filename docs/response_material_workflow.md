@@ -274,6 +274,15 @@ not label internal work as recoverable energy or infer quasi-static validity
 from an exactly closed numerical ledger. Compare the response under controlled
 inertia/time-grid changes before making that scientific claim.
 
+From a checkout, run `python tools/inspect_scaled_inertia.py RUN_DIRECTORY`
+on a scaled response-material run with `report.json` and a journal.
+It checks the journal count and digest, then reports the peak kinetic
+energy, peak kinetic / absolute external work and last saved station
+separately. Only the ratio excludes stations at or below 1% of peak
+absolute external work. The added share uses the same velocities for both
+masses: it is **not** the response of an unscaled run. Each journal segment
+stands alone; peaks between saved stations are unknown.
+
 The caller's increment ceiling is **not a stability certificate**, including
 when contact and damping are present. This provider does not select an automatic
 stable step. Internal work is reported as work, not relabelled stored energy.

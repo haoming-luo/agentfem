@@ -137,6 +137,49 @@ control (0.01074520) confirms it after refinement. This tests state
 transfer, not explicit shell contact, rotational inertia or a general
 dynamic restart. NUMISHEET above remains fully implicit.
 
+### Contact bending: explicit press to implicit release
+
+Run `python -m pytest -q tests/test_quad_shell_contact_handoff.py`.
+This serial experiment reuses central differences, the existing five-layer
+transaction and the normal shell checkpoint. It does not add a Step or
+change the implicit default. It tests fixed-axis rotation, not arbitrary
+3D rotational inertia, friction history or transient restart.
+
+The unit square uses two Q1 elements, t = 0.4, density 1000, Hill48 with
+unit ratios, E = 1000, ν = 0 and flow stress 15 + 200 p. Clamp the left
+edge, allow X/Z translation and Y tilt. A frictionless line tool presses
+the **top face** of the right edge down 0.15 with stiffness 80 per unit
+length. Translation weights integrate ρ t N; rotary weights use t²/12
+times these masses. Initial open/closed linearized critical increments
+from the free generalized eigenproblem are 0.35162/0.35123. These are
+not nonlinear time-step guarantees.
+
+Quintic travel over T, then hold for 80 time units. Mass-proportional
+damping coefficient 0.08, loss estimated by midpoint quadrature. No mass
+scaling. Before transfer require kinetic energy / tool work < 1e−4,
+free force norm / peak force and free moment norm / (peak force × length)
+each < 1e−3. A T=3 ramp without a hold fails before checkpointing.
+Restore displacement, rotation and every layer array exactly in a fresh
+assembly, then remove the tool and equilibrate with no inertia or damping.
+
+The independent all-static path uses **the same element and material**
+with 160 travel increments. Reference peak force 1.07309539, tool work
+0.10501300, released tip −0.06061132, peak plastic strain 0.03474779.
+Compare 160 common travel positions. Normalize force and all five layers'
+plastic strain errors by the respective reference peaks. Each layer must
+agree on yielding and first yield within one station.
+
+| T / Δt | Force | Layer strain | Released strain | Work | Damping loss / work | Released tip |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Limit | 2% | 2% | 2% | 2% | 1% | 1% |
+| 320 / 0.2 | 1.017% | 0.249% | 0.014% | 0.788% | 0.773% | 0.011% |
+| 640 / 0.2 | 0.529% | 0.142% | 0.016% | 0.399% | 0.388% | 0.013% |
+| 320 / 0.1 | 1.017% | 0.250% | 0.015% | 0.789% | 0.773% | 0.012% |
+
+The loading-rate study follows the reasoning in the
+[Abaqus springback example](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm).
+This small case isolates transfer, not agreement with that forming experiment.
+
 ## Public shell workflow
 
 For a flat plastic shell created with `operators.plastic_shell`, a load
