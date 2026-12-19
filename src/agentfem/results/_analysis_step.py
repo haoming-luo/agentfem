@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from .._model_support import describe_record as _describe_asset
 from .. import constraints as constraint_api
 from .. import fields as field_api
 from ._field_metadata import field_location, projected_field_processing, primary_subfield_processing
@@ -258,14 +259,6 @@ def _add_static_balance_evidence(step, result) -> None:
             units=step.result_units,
         )
         result.metadata["static_work"] = work.as_dict()
-
-
-def _describe_asset(asset) -> object:
-    if hasattr(asset, "as_dict"):
-        return asset.as_dict()
-    if hasattr(asset, "summary"):
-        return asset.summary()
-    return getattr(asset, "name", repr(asset))
 
 
 __all__ = ()

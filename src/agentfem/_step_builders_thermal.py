@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ._model_support import describe as _describe
 from . import constraints as constraint_api
 from . import loads as load_api
 from ._thermal_facets import thermal_terms
@@ -560,16 +561,6 @@ def _linear_static_result_units(model) -> dict[str, str | None]:
         "E_MECH": "1",
         "E_MATERIAL": "1",
     }
-
-
-def _describe(item):
-    if item is None:
-        return None
-    if hasattr(item, "summary"):
-        return item.summary()
-    if hasattr(item, "as_dict"):
-        return item.as_dict()
-    return getattr(item, "name", repr(item))
 
 
 __all__ = ()

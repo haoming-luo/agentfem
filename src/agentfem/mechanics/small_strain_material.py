@@ -16,6 +16,7 @@ from dolfinx import fem
 import dolfinx.fem.petsc as fem_petsc
 from petsc4py import PETSc
 
+from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
 from .. import amplitudes, checkpointing, procedures
 from .. import steps as step_controls
 from .._problem_fields import compiled_reaction_field
@@ -793,13 +794,7 @@ class SmallStrainMaterialStep:
         return _step_reporter(self.execution_events, self.progress, self.solution, status_file=self.status_file)
 
     def _set_prescribed_factor(self, factor):
-        for constant, target, _bc in self.prescribed_values:
-            selected = float(factor) * target
-            constant.value = (
-                PETSc.ScalarType(selected.item())
-                if selected.ndim == 0 or selected.size == 1
-                else np.asarray(selected, dtype=PETSc.ScalarType)
-            )
+        _scale_prescribed_values(self.prescribed_values, float(factor))
 
     def _apply_loading(self, coordinate):
         value = self.amplitude(coordinate)

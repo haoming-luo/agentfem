@@ -14,6 +14,7 @@ from typing import Mapping
 import numpy as np
 
 from ._j2_integration_options import integration_rejection_reason as _finite_j2_integration_rejection_reason
+from ._step_hex_providers import explicit_hex_providers as _explicit_hex_providers
 from ._step_provider_support import (
     COMMON_STEP_OPTIONS as _COMMON_STEP_OPTIONS,
     all_materials_support as _all_materials_support,
@@ -58,48 +59,6 @@ def _accept_elastic_interface(model, request: StepRequest) -> bool:
             and isinstance(request.option("cohesive_force"), NonmatchingCohesiveForce)
             and _is_vector_target(request.target)
             and _all_materials_support(model, request, _supports_elasticity))
-
-
-def _accept_uniform_hex(model, request):
-    from .elements import UniformStrainHex8
-
-    method = _procedure_method(model, request)
-    return (isinstance(request.option("element_policy"), UniformStrainHex8)
-            and request.option("element_policy").kinematics == "small_strain"
-            and _is_vector_target(request.target)
-            and (method is None or _normalize(method) in {"central_difference", "explicit_dynamics"}))
-
-
-def _lower_uniform_hex(model, request):
-    from ._step_uniform_hex import lower
-
-    return lower(model, request)
-
-
-def _accept_finite_uniform_hex(model, request):
-    from .elements import UniformStrainHex8
-    policy = request.option("element_policy")
-    method = _procedure_method(model, request)
-    return (isinstance(policy, UniformStrainHex8) and policy.kinematics == "finite_strain"
-            and _is_vector_target(request.target)
-            and (method is None or _normalize(method) in {"central_difference", "explicit_dynamics"}))
-
-
-def _lower_finite_uniform_hex(model, request):
-    from ._step_finite_uniform_hex import lower
-    return lower(model, request)
-
-
-def _accept_response_uniform_hex(model, request):
-    from .constitutive import ExplicitUserMaterial
-    return (_accept_finite_uniform_hex(model, request)
-            and any(isinstance(record.item, ExplicitUserMaterial)
-                    for record in model.materials))
-
-
-def _lower_response_uniform_hex(model, request):
-    from ._step_response_hex import lower
-    return lower(model, request)
 
 
 def _lower_elastic_interface(model, request):
@@ -1624,45 +1583,9 @@ register_step_provider(StepProvider(
     option_contract=_option_contract("cohesive_force", required=("cohesive_force",)),
 ))
 
-register_step_provider(StepProvider(
-    name="uniform_strain_hex8_explicit",
-    analyses=("explicit_dynamics", "second_order_dynamics"),
-    accepts=_accept_uniform_hex,
-    lower=_lower_uniform_hex,
-    priority=180,
-    description="Experimental small-strain elastic Hex8 with owned-cell MPI assembly; nonmatching interfaces remain serial.",
-    procedure="explicit/central_difference",
-    option_contract=_option_contract("element_policy", "cohesive_force", "dt", "steps", "save_every", "print_every",
-        "history_every", "progress", "status_file", "checkpoint", required=("element_policy", "dt", "steps")),
-))
-
-register_step_provider(StepProvider(
-    name="response_material_hex8_explicit",
-    analyses=("explicit_dynamics", "second_order_dynamics"),
-    accepts=_accept_response_uniform_hex,
-    lower=_lower_response_uniform_hex,
-    priority=182,
-    description="Experimental serial response-only Hex8: translating rigid tools, plane friction with full Gauss traces and fixed mass; caller supplies the increment ceiling.",
-    procedure="explicit/central_difference",
-    option_contract=_option_contract("element_policy", "dt", "steps", "time_increment_ceiling",
-        "stress_free_initial_state", "bulk_viscosity", "mass_scaling_factor", "mass_scaling", "execution_kernel",
-        "cohesive_force", "bond_contact_policy", "contact_trace_policy", "substep_policy", "material_storage", "contact_execution", "operator_increment_ceilings", "save_every", "print_every", "history_every", "progress",
-        "status_file", "checkpoint", "history", required=("element_policy", "dt", "steps",
-        "time_increment_ceiling", "stress_free_initial_state")),
-))
-
-register_step_provider(StepProvider(
-    name="finite_uniform_strain_hex8_explicit",
-    analyses=("explicit_dynamics", "second_order_dynamics"),
-    accepts=_accept_finite_uniform_hex,
-    lower=_lower_finite_uniform_hex,
-    priority=181,
-    description="Experimental finite Hex8 with one history material, declared spectral ceiling and same-partition restart.",
-    procedure="explicit/central_difference",
-    option_contract=_option_contract("element_policy", "cohesive_force", "dt", "steps", "save_every", "print_every",
-        "history_every", "progress", "status_file", "checkpoint", "omega_squared_bound", "maximum_negative_growth_per_increment",
-        required=("element_policy", "dt", "steps")),
-))
+for _hex_provider in _explicit_hex_providers(_option_contract):
+    register_step_provider(_hex_provider)
+del _hex_provider
 
 
 def _accept_callable_neural_field(_model, request) -> bool:

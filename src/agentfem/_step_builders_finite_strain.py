@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from ._model_support import asset_tuple as _as_tuple
+from ._model_support import domain as _domain
 from . import constraints as constraint_api
 from . import loads as load_api
 
@@ -706,22 +708,6 @@ def _reject_unconsumed_boundary_models(model, *, provider: str) -> None:
         "Use a provider that explicitly owns their residual, tangent, dual "
         "reaction, work and energy semantics."
     )
-
-
-def _as_tuple(item) -> tuple:
-    if item is None:
-        return ()
-    if isinstance(item, tuple):
-        return item
-    if isinstance(item, list):
-        return tuple(item)
-    return (item,)
-
-
-def _domain(mesh):
-    if mesh is None:
-        return None
-    return getattr(mesh, "domain", mesh)
 
 
 __all__ = ()

@@ -6,9 +6,12 @@ No automatic stability estimate or synthetic material tangent is introduced.
 The initial promotion is serial, single material with translating rigid tools; unsupported
 model assets are rejected before any numerical state is allocated.
 """
+from collections.abc import Mapping
 from dataclasses import fields as dataclass_fields
 import math
 from os import PathLike
+
+import numpy as np
 
 from ._transient_problems import ExplicitDynamicsStep
 
@@ -161,8 +164,199 @@ class ResponseMaterialHexStep(ExplicitDynamicsStep):
                 "energy_scope": "accepted_internal_work_not_stored_energy"}
 
 
+def _contact_pairs(model, domain, options):
+    from . import boundary_models
+
+    deformable = tuple(
+        pair
+        for pair in model.boundary_models
+        if isinstance(pair, boundary_models.DeformableContactPair)
+    )
+    if len(deformable) > 1:
+        raise NotImplementedError(
+            "Response-only Hex8 currently admits one deformable contact pair"
+        )
+    contact_execution = options.pop("contact_execution", "serial")
+    if contact_execution not in ("serial", "overlap"):
+        raise ValueError("contact_execution must be serial or overlap")
+    if contact_execution == "overlap" and not deformable:
+        raise ValueError("Contact overlap requires a deformable contact pair")
+    rigid_pairs = tuple(
+        pair
+        for pair in model.boundary_models
+        if not isinstance(pair, boundary_models.DeformableContactPair)
+    )
+    names = set()
+    for pair in rigid_pairs:
+        if not isinstance(pair, boundary_models.RigidContactPair) or not isinstance(
+            pair.rigid_body.surface,
+            (boundary_models.RigidPlaneSurface, boundary_models.RigidCylinderSurface),
+        ):
+            raise NotImplementedError(
+                "Response-only Hex8 admits planes and cylinders only"
+            )
+        if pair.friction is not None and not isinstance(
+            pair.rigid_body.surface, boundary_models.RigidPlaneSurface
+        ):
+            raise NotImplementedError("Response-only Hex8 friction requires a plane")
+        if pair.slave_boundary.domain is not domain:
+            raise ValueError("Contact boundary must belong to the displacement mesh")
+        if pair.name in names:
+            raise ValueError("Contact pair names must be unique")
+        names.add(pair.name)
+        schedule = pair.rigid_body.motion_schedule
+        if schedule is not None and np.any(np.asarray(schedule.motion.rotation) != 0):
+            raise NotImplementedError(
+                "Response-only Hex8 rotating tools are not admitted"
+            )
+    return rigid_pairs, deformable, names, contact_execution
+
+
+def _increment_limits(options, *, rigid_pairs, deformable):
+    """Check declared ceilings before allocating state or touching material history."""
+
+    dt = options.pop("dt")
+    if isinstance(dt, (str, bool)):
+        raise ValueError("Response-only Hex8 needs a numerical dt, never dt='auto'")
+    dt = float(dt)
+    ceiling = float(options.pop("time_increment_ceiling"))
+    if not math.isfinite(dt) or not math.isfinite(ceiling) or not 0 < dt <= ceiling:
+        raise ValueError("Require 0 < dt <= finite caller time_increment_ceiling")
+    overrides = options.pop("operator_increment_ceilings", {})
+    operator_limits = {
+        "body": ceiling,
+        "rigid_contact": ceiling,
+        "deformable_contact": ceiling,
+    }
+    if not isinstance(overrides, Mapping) or set(overrides) - operator_limits.keys():
+        raise ValueError(
+            "Operator increment ceilings accept body, rigid_contact and deformable_contact only"
+        )
+    if (
+        "rigid_contact" in overrides
+        and not rigid_pairs
+        or "deformable_contact" in overrides
+        and not deformable
+    ):
+        raise ValueError(
+            "An operator increment ceiling requires the corresponding contact asset"
+        )
+    for role, value in overrides.items():
+        if (
+            isinstance(value, (str, bool, np.bool_, complex))
+            or not np.isscalar(value)
+            or not np.isfinite(value)
+            or not dt <= value
+        ):
+            raise ValueError(
+                "Operator increment ceilings must be finite scalars no smaller than dt"
+            )
+        operator_limits[role] = float(value)
+    return dt, ceiling, operator_limits
+
+
+def _validate_bond_contact(cohesive, overlap_policy, rigid_pairs, deformable, space):
+    from ._nonmatching_force import NonmatchingCohesiveForce
+
+    domain = space.mesh
+    if not isinstance(cohesive, NonmatchingCohesiveForce):
+        raise TypeError("cohesive_force requires a nonmatching interface force")
+    if overlap_policy != "disjoint":
+        return
+
+    from dolfinx import fem
+
+    bonded = np.union1d(cohesive.negative_dofs, cohesive.positive_dofs)
+    for pair in deformable:
+        nodes = np.union1d(pair.secondary_dofs[pair.candidate_nodes], pair.primary_dofs)
+        if np.intersect1d(nodes, bonded).size:
+            raise ValueError(
+                "Bond/contact traces overlap; declare independent contributions explicitly"
+            )
+    for pair in rigid_pairs:
+        region = pair.slave_boundary
+        nodes = fem.locate_dofs_topological(
+            space, domain.topology.dim - 1, region.facet_tags.find(region.tag)
+        )
+        if np.intersect1d(nodes, bonded).size:
+            raise ValueError(
+                "Bond/contact traces overlap; declare independent contributions explicitly"
+            )
+
+
+def _rigid_adapters(rigid_pairs, space, trace_policy):
+    from . import boundary_models
+
+    # One reference trace per boundary and one filtered adapter per tool.
+    # The same adapters supply initial mass preparation and actual forces.
+    reference_traces, rigid_adapters = {}, []
+    for pair in rigid_pairs:
+        key = id(pair.slave_boundary)
+        if key not in reference_traces:
+            reference_traces[key] = (
+                boundary_models.dolfinx_boundary_region_contact_trace(
+                    pair.slave_boundary, space, integration=trace_policy.integration
+                )
+            )
+        rigid_adapters.append((pair, trace_policy.apply(reference_traces[key], pair)))
+    return rigid_adapters
+
+
+def _prepare_inertia(
+    internal,
+    history,
+    dt,
+    *,
+    inertia_factor,
+    scaling_policy,
+    cohesive,
+    rigid_adapters,
+    deformable,
+    viscosity,
+):
+    from . import time
+
+    numerical_inertia = None
+    mass_preparation = None
+    if inertia_factor is not None:
+        from .time._scaled_inertia import FixedScaledInertia
+
+        numerical_inertia = FixedScaledInertia(
+            internal.mass_diagonal, factor=inertia_factor
+        )
+    elif isinstance(scaling_policy, time.InitialMassScaling):
+        from .time._initial_mass_scaling import lower_initial_mass_scaling
+
+        numerical_inertia, mass_preparation = lower_initial_mass_scaling(
+            scaling_policy,
+            internal,
+            history,
+            dt=dt,
+            cohesive=cohesive,
+            rigid_adapters=rigid_adapters,
+            deformable=deformable,
+            viscosity=viscosity,
+        )
+    elif scaling_policy is not None:
+        from .time.mass_scaling import _lower_mass_scaling
+
+        numerical_inertia = _lower_mass_scaling(
+            scaling_policy,
+            internal,
+            history,
+            dt=dt,
+            stiffness_names=("body", "hourglass")
+            + (("cohesive",) if cohesive is not None else ())
+            + tuple(f"rigid_contact:{pair.name}" for pair, _adapter in rigid_adapters)
+            + tuple(f"deformable_contact:{pair.name}" for pair in deformable),
+            damping_names=("bulk_viscosity",) if viscosity is not None else (),
+        )
+    if numerical_inertia is not None:
+        numerical_inertia.validate_state(history)
+    return numerical_inertia, mass_preparation
+
+
 def lower(model, request):
-    import numpy as np
     from . import boundary_models, fracture, problems, state, time
     from .constitutive import ExplicitUserMaterial
     from .constitutive._explicit_material_driver import ExplicitQuadratureResponse
@@ -183,33 +377,7 @@ def lower(model, request):
     # Fail closed instead of silently dropping an asset not yet lowered here.
     if model.loads or model.constraints or model.eigenstrains:
         raise NotImplementedError("Response-only ordinary Step does not yet admit loads, constraints or eigenstrains")
-    deformable = tuple(pair for pair in model.boundary_models
-                       if isinstance(pair, boundary_models.DeformableContactPair))
-    if len(deformable) > 1:
-        raise NotImplementedError("Response-only Hex8 currently admits one deformable contact pair")
-    contact_execution = options.pop('contact_execution', 'serial')
-    if contact_execution not in ('serial', 'overlap'):
-        raise ValueError('contact_execution must be serial or overlap')
-    if contact_execution == 'overlap' and not deformable:
-        raise ValueError('Contact overlap requires a deformable contact pair')
-    pairs = tuple(pair for pair in model.boundary_models
-                  if not isinstance(pair, boundary_models.DeformableContactPair))
-    names = set()
-    for pair in pairs:
-        if (not isinstance(pair, boundary_models.RigidContactPair)
-                or not isinstance(pair.rigid_body.surface, (
-                    boundary_models.RigidPlaneSurface, boundary_models.RigidCylinderSurface))):
-            raise NotImplementedError("Response-only Hex8 admits planes and cylinders only")
-        if pair.friction is not None and not isinstance(pair.rigid_body.surface, boundary_models.RigidPlaneSurface):
-            raise NotImplementedError("Response-only Hex8 friction requires a plane")
-        if pair.slave_boundary.domain is not domain:
-            raise ValueError("Contact boundary must belong to the displacement mesh")
-        if pair.name in names:
-            raise ValueError("Contact pair names must be unique")
-        names.add(pair.name)
-        schedule = pair.rigid_body.motion_schedule
-        if schedule is not None and np.any(np.asarray(schedule.motion.rotation) != 0):
-            raise NotImplementedError("Response-only Hex8 rotating tools are not admitted")
+    rigid_pairs, deformable, rigid_names, contact_execution = _contact_pairs(model, domain, options)
     for name in ("K", "F", "material", "solver_options", "constraints"):
         if options.pop(name, None) is not None:
             raise ValueError(f"Response-only Hex8 does not accept {name}")
@@ -218,26 +386,7 @@ def lower(model, request):
     if output is not None and not isinstance(output, (str, PathLike)):
         raise TypeError("Transient output must be an XDMF path")
     options.pop("history", None)  # retained by the shared execution context
-    dt = options.pop("dt")
-    if isinstance(dt, (str, bool)):
-        raise ValueError("Response-only Hex8 needs a numerical dt, never dt='auto'")
-    dt = float(dt)
-    ceiling = float(options.pop("time_increment_ceiling"))
-    if not math.isfinite(dt) or not math.isfinite(ceiling) or not 0 < dt <= ceiling:
-        raise ValueError("Require 0 < dt <= finite caller time_increment_ceiling")
-    from collections.abc import Mapping
-    overrides = options.pop('operator_increment_ceilings', {})
-    roles = {'body': ceiling, 'rigid_contact': ceiling, 'deformable_contact': ceiling}
-    if not isinstance(overrides, Mapping) or set(overrides)-roles.keys():
-        raise ValueError('Operator increment ceilings accept body, rigid_contact and deformable_contact only')
-    if ('rigid_contact' in overrides and not pairs
-            or 'deformable_contact' in overrides and not deformable):
-        raise ValueError('An operator increment ceiling requires the corresponding contact asset')
-    for role, value in overrides.items():
-        if (isinstance(value, (str, bool, np.bool_, complex)) or not np.isscalar(value)
-                or not np.isfinite(value) or not dt <= value):
-            raise ValueError('Operator increment ceilings must be finite scalars no smaller than dt')
-        roles[role] = float(value)
+    dt, step_ceiling, operator_limits = _increment_limits(options, rigid_pairs=rigid_pairs, deformable=deformable)
     stress_free = options.pop("stress_free_initial_state")
     if stress_free is not True:
         raise ValueError("Explicit stress-free initial-state declaration is required")
@@ -251,8 +400,8 @@ def lower(model, request):
         if inertia_factor is not None:
             raise ValueError("Use mass_scaling or mass_scaling_factor, not both")
     execution_kernel = options.pop("execution_kernel", None)
-    storage = options.pop("material_storage", "fields")
-    if storage not in ("fields", "owned_arrays"):
+    material_storage = options.pop("material_storage", "fields")
+    if material_storage not in ("fields", "owned_arrays"):
         raise ValueError("material_storage must be fields or owned_arrays")
     substeps = options.pop("substep_policy", None)
     if substeps is not None and not isinstance(substeps, time.ExplicitSubstepPolicy):
@@ -261,7 +410,7 @@ def lower(model, request):
     if not isinstance(trace_policy, boundary_models.RigidContactTracePolicy):
         raise TypeError("contact_trace_policy requires RigidContactTracePolicy")
     cohesive = options.pop("cohesive_force", None)
-    if any(pair.friction is not None for pair in pairs):
+    if any(pair.friction is not None for pair in rigid_pairs):
         # The initial operator bound only includes the normal penalty.
         if scaling_policy is not None and not isinstance(scaling_policy, time.FixedMassScaling):
             raise NotImplementedError("Plane friction needs physical mass or fixed scaling; "
@@ -272,22 +421,7 @@ def lower(model, request):
     if overlap_policy not in ("disjoint", "independent"):
         raise ValueError("bond_contact_policy must be disjoint or independent")
     if cohesive is not None:
-        from ._nonmatching_force import NonmatchingCohesiveForce
-        if not isinstance(cohesive, NonmatchingCohesiveForce):
-            raise TypeError("cohesive_force requires a nonmatching interface force")
-        if overlap_policy == "disjoint":
-            from dolfinx import fem
-            bonded = np.union1d(cohesive.negative_dofs, cohesive.positive_dofs)
-            for pair in deformable:
-                nodes = np.union1d(pair.secondary_dofs[pair.candidate_nodes], pair.primary_dofs)
-                if np.intersect1d(nodes, bonded).size:
-                    raise ValueError("Bond/contact traces overlap; declare independent contributions explicitly")
-            for pair in pairs:
-                region = pair.slave_boundary
-                nodes = fem.locate_dofs_topological(request.target.value.function_space,
-                    domain.topology.dim - 1, region.facet_tags.find(region.tag))
-                if np.intersect1d(nodes, bonded).size:
-                    raise ValueError("Bond/contact traces overlap; declare independent contributions explicitly")
+        _validate_bond_contact(cohesive, overlap_policy, rigid_pairs, deformable, request.target.value.function_space)
     if viscosity is not None:
         from .elements import BulkViscosityPolicy
         if not isinstance(viscosity, BulkViscosityPolicy):
@@ -300,48 +434,23 @@ def lower(model, request):
         internal = FiniteUniformHexResidual(history.u, response, density=material.density,
             hourglass_modulus=policy.hourglass_modulus, hourglass_scale=policy.hourglass_scale,
             chunk_size=policy.chunk_size, execution_kernel=execution_kernel)
-        # One reference trace per boundary and one filtered adapter per tool.
-        # The same adapters supply initial mass preparation and actual forces.
-        reference_traces, rigid_adapters = {}, []
-        for pair in pairs:
-            key = id(pair.slave_boundary)
-            if key not in reference_traces:
-                reference_traces[key] = boundary_models.dolfinx_boundary_region_contact_trace(
-                    pair.slave_boundary, history.u.value.function_space, integration=trace_policy.integration)
-            rigid_adapters.append((pair, trace_policy.apply(reference_traces[key], pair)))
-        numerical_inertia = None
-        mass_preparation = None
-        if inertia_factor is not None:
-            from .time._scaled_inertia import FixedScaledInertia
-            numerical_inertia = FixedScaledInertia(internal.mass_diagonal, factor=inertia_factor)
-            numerical_inertia.validate_state(history)
-        if isinstance(scaling_policy, time.InitialMassScaling):
-            from .time._initial_mass_scaling import lower_initial_mass_scaling
-            numerical_inertia, mass_preparation = lower_initial_mass_scaling(
-                scaling_policy, internal, history, dt=dt, cohesive=cohesive,
-                rigid_adapters=rigid_adapters, deformable=deformable, viscosity=viscosity)
-            numerical_inertia.validate_state(history)
-        elif scaling_policy is not None:
-            from .time.mass_scaling import _lower_mass_scaling
-            numerical_inertia = _lower_mass_scaling(
-                scaling_policy, internal, history, dt=dt,
-                stiffness_names=("body", "hourglass")
-                    + (("cohesive",) if cohesive is not None else ())
-                    + tuple(f"rigid_contact:{pair.name}" for pair in pairs)
-                    + tuple(f"deformable_contact:{pair.name}" for pair in deformable),
-                damping_names=("bulk_viscosity",) if viscosity is not None else ())
-            numerical_inertia.validate_state(history)
+        rigid_adapters = _rigid_adapters(rigid_pairs, history.u.value.function_space, trace_policy)
+        numerical_inertia, mass_preparation = _prepare_inertia(
+            internal, history, dt, inertia_factor=inertia_factor, scaling_policy=scaling_policy,
+            cohesive=cohesive, rigid_adapters=rigid_adapters, deformable=deformable,
+            viscosity=viscosity,
+        )
         inertia = internal if numerical_inertia is None else numerical_inertia
         material_identity = {**material.summary(),
-                "operator_increment_ceilings": roles,
+                "operator_increment_ceilings": operator_limits,
                 "execution_kernel": None if execution_kernel is None else execution_kernel.summary(),
-                "material_storage": storage,
+                "material_storage": material_storage,
                 **({"mass_scaling_policy": scaling_policy.summary()} if scaling_policy is not None else {}),
                 "substep_policy": None if substeps is None else substeps.summary(),
                 "contact_trace_policy": trace_policy.summary(), "bond_contact_policy": overlap_policy}
         restart_kernel = None if execution_kernel is None else execution_kernel.checkpoint_summary()
         residual = ResponseHexExplicitResidual(internal, material,
-            time_increment_ceiling=roles['body'], material_identity=material_identity,
+            time_increment_ceiling=operator_limits['body'], material_identity=material_identity,
             material_restart_identity=(None if restart_kernel is None else
                 {**material_identity, "execution_kernel": restart_kernel}),
             stress_free_initial_state=True, bulk_viscosity=viscosity,
@@ -349,19 +458,19 @@ def lower(model, request):
         material_residual = residual
         if mass_preparation is not None:
             from .time._initial_mass_scaling import describe_increment_limits
-            active = {"step": ceiling, "body": roles["body"]}
-            if pairs:
-                active["rigid_contact"] = roles["rigid_contact"]
+            active = {"step": step_ceiling, "body": operator_limits["body"]}
+            if rigid_pairs:
+                active["rigid_contact"] = operator_limits["rigid_contact"]
             if deformable:
-                active["deformable_contact"] = roles["deformable_contact"]
+                active["deformable_contact"] = operator_limits["deformable_contact"]
             describe_increment_limits(mass_preparation, active, material_identity,
                                       material_residual.material_increment_policy)
-        if storage == "owned_arrays":
+        if material_storage == "owned_arrays":
             response.enable_owned_arrays()
         for pair in deformable:
             from ._deformable_q1_contact import DeformableQ1Penalty
             from .mechanics._deformable_contact_explicit import DeformableQ1ContactResidual
-            if pair.name in names:
+            if pair.name in rigid_names:
                 raise ValueError("Contact pair names must be unique")
             operator = DeformableQ1Penalty(pair.secondary, pair.primary,
                 candidate_nodes=pair.candidate_nodes, penalty=pair.penalty,
@@ -369,12 +478,12 @@ def lower(model, request):
                 execution=pair.execution)
             residual = DeformableQ1ContactResidual(residual, operator=operator,
                 displacement=history.u.value, secondary_dofs=pair.secondary_dofs,
-                primary_dofs=pair.primary_dofs, time_increment_ceiling=roles['deformable_contact'], name=pair.name)
+                primary_dofs=pair.primary_dofs, time_increment_ceiling=operator_limits['deformable_contact'], name=pair.name)
         deformable_residual = residual if deformable else None
         for pair, adapter in rigid_adapters:
             residual = boundary_models.dolfinx_explicit_contact_residual(
                 residual, adapter=adapter, displacement=history.u.value,
-                contact_pair=pair, maximum_stable_time_increment=roles['rigid_contact'],
+                contact_pair=pair, maximum_stable_time_increment=operator_limits['rigid_contact'],
                 name=pair.name)
         options["checkpoint_policy"] = options.pop("checkpoint", None)
         options["name"] = options.get("name") or "response_material_hex8_explicit"
@@ -395,11 +504,11 @@ def lower(model, request):
         step.execution_kernel = execution_kernel
         # Borrow idle workers between assemblies; no second pool or checkpoint state.
         step.integrator._field_executor = getattr(execution_kernel, "_work_executor", None)
-        step.material_storage = storage
+        step.material_storage = material_storage
         step.contact_execution = contact_execution
         step.deformable_residual = deformable_residual
         from types import MappingProxyType
-        step.operator_increment_ceilings = MappingProxyType(roles)
+        step.operator_increment_ceilings = MappingProxyType(operator_limits)
         step.substep_policy = substeps
         if substeps is not None:
             from .time.substeps import _ExplicitSubsteps

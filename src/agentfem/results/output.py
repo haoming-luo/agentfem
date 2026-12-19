@@ -18,6 +18,7 @@ from dolfinx import fem, plot
 from dolfinx.io import XDMFFile
 import h5py
 
+from ._field_metadata import element_degree as _element_degree
 from .field_catalog import resolve_field_variables
 from .finite_strain import accepted_finite_strain_cell_fields, finite_strain_cell_fields
 
@@ -1371,17 +1372,6 @@ def _visualization_vector_values(values, field, *, components: int = 3) -> np.nd
     padded = np.zeros((array.shape[0], selected_components), dtype=array.dtype)
     padded[:, :physical_components] = array
     return padded
-
-
-def _element_degree(space) -> int:
-    degree = getattr(space.element, "degree", None)
-    if degree is None:
-        degree = space.ufl_element().degree
-        if callable(degree):
-            degree = degree()
-    if isinstance(degree, tuple):
-        degree = max(degree)
-    return int(degree)
 
 
 def read_unified_xdmf_series(xdmf_path) -> tuple[object, ...]:

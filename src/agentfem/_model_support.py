@@ -12,17 +12,50 @@ the public facade.
 from __future__ import annotations
 
 
+def asset_tuple(item) -> tuple:
+    """Normalize optional model assets without expanding a single iterable field."""
+
+    if item is None:
+        return ()
+    if isinstance(item, tuple):
+        return item
+    if isinstance(item, list):
+        return tuple(item)
+    return (item,)
+
+
+def target_space(target):
+    """Resolve a field, function or space without constructing a new space."""
+
+    if hasattr(target, "space"):
+        return target.space
+    if hasattr(target, "function_space"):
+        return target.function_space
+    if hasattr(target, "value") and hasattr(target.value, "function_space"):
+        return target.value.function_space
+    return target
+
+
 def describe(item):
-    """Return a JSON-friendly description when an asset provides one."""
+    """Prefer the concise summary for model inspection, preserving missing values."""
 
     if item is None:
         return None
-    for method_name in ("summary", "as_dict"):
+    return _description(item, ("summary", "as_dict"))
+
+
+def describe_record(asset):
+    """Persist the full record first, including the historical repr fallback."""
+
+    return _description(asset, ("as_dict", "summary"))
+
+
+def _description(item, methods):
+    for method_name in methods:
         method = getattr(item, method_name, None)
         if callable(method):
             return method()
-    # A getattr default is evaluated eagerly. Do not call a runtime object's
-    # potentially expensive/failing repr when its explicit name is available.
+    # Avoid evaluating repr for named assets with expensive runtime state.
     try:
         return item.name
     except AttributeError:

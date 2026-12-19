@@ -9,6 +9,9 @@ from collections.abc import Mapping
 
 import numpy as np
 
+from ._model_support import target_space as _space
+from ._model_support import asset_tuple as _as_tuple
+from ._model_support import domain as _domain
 from . import constraints as constraint_api
 from . import loads as load_api
 from . import state as state_api
@@ -753,32 +756,6 @@ def _finite_strain_reference_speed(properties, fracture) -> float:
         )
         return max(float(mode.reference_speeds[-1]) for mode in membrane_modes)
     return float(fracture.isotropic_reference_wave_speeds(properties).pressure)
-
-
-def _as_tuple(item) -> tuple:
-    if item is None:
-        return ()
-    if isinstance(item, tuple):
-        return item
-    if isinstance(item, list):
-        return tuple(item)
-    return (item,)
-
-
-def _domain(mesh):
-    if mesh is None:
-        return None
-    return getattr(mesh, "domain", mesh)
-
-
-def _space(target):
-    if hasattr(target, "space"):
-        return target.space
-    if hasattr(target, "function_space"):
-        return target.function_space
-    if hasattr(target, "value") and hasattr(target.value, "function_space"):
-        return target.value.function_space
-    return target
 
 
 __all__ = ()

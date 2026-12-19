@@ -16,6 +16,7 @@ from dolfinx import fem
 from mpi4py import MPI
 from petsc4py import PETSc
 
+from ._model_support import describe_record as _describe_asset
 from . import assembly
 from . import fields
 from . import time
@@ -1323,14 +1324,6 @@ def _as_list(value) -> list:
     if isinstance(value, tuple):
         return list(value)
     return [value]
-
-
-def _describe_asset(asset) -> object:
-    if hasattr(asset, "as_dict"):
-        return asset.as_dict()
-    if hasattr(asset, "summary"):
-        return asset.summary()
-    return getattr(asset, "name", repr(asset))
 
 
 def _require_study_analysis(study, analysis: str) -> None:

@@ -18,6 +18,7 @@ import dolfinx.fem.petsc as fem_petsc
 from mpi4py import MPI
 from petsc4py import PETSc
 
+from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
 from .. import _axisymmetric
 from .._mpi_collectives import object_allgather
 from .. import amplitudes
@@ -1119,13 +1120,7 @@ class ImplicitCreepStep:
             self.temperature.apply(physical_time)
         value = self.amplitude(physical_time)
         self.load_factor.value = PETSc.ScalarType(value)
-        for constant, target, _bc in self.prescribed_values:
-            selected = value * target
-            constant.value = (
-                PETSc.ScalarType(selected.item())
-                if selected.ndim == 0 or selected.size == 1
-                else np.asarray(selected, dtype=PETSc.ScalarType)
-            )
+        _scale_prescribed_values(self.prescribed_values, value)
         for constraint in self.time_dependent_constraints:
             constraint.update(physical_time)
 

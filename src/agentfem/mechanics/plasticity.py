@@ -15,6 +15,7 @@ from dolfinx import fem
 import dolfinx.fem.petsc as fem_petsc
 from petsc4py import PETSc
 
+from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
 from .. import _axisymmetric
 from .. import checkpointing
 from .. import procedures
@@ -1665,13 +1666,7 @@ class J2PlasticityStep:
         model/constraint objects retain the required scientific intent.
         """
 
-        for constant, target, _bc in self.prescribed_values:
-            selected = float(factor) * target
-            constant.value = (
-                PETSc.ScalarType(selected.item())
-                if selected.ndim == 0 or selected.size == 1
-                else np.asarray(selected, dtype=PETSc.ScalarType)
-            )
+        _scale_prescribed_values(self.prescribed_values, float(factor))
 
     def _apply_loading(self, step_coordinate: float) -> None:
         value = self.amplitude(step_coordinate)

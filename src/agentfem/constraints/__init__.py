@@ -19,6 +19,7 @@ import numpy as np
 from dolfinx import fem
 from mpi4py import MPI
 
+from .._model_support import target_space as _space
 from .. import amplitudes
 from ..ir.values import describe_value
 from ..kernel import constants, dofs
@@ -1454,16 +1455,6 @@ def _axis_component(axis: int | str) -> int:
     if selected not in {0, 1, 2}:
         raise ValueError("normal_axis must be x, y, z, 0, 1, or 2.")
     return selected
-
-
-def _space(target):
-    if hasattr(target, "space"):
-        return target.space
-    if hasattr(target, "function_space"):
-        return target.function_space
-    if hasattr(target, "value") and hasattr(target.value, "function_space"):
-        return target.value.function_space
-    return target
 
 
 def _region_marker(location):

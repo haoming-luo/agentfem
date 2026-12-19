@@ -17,6 +17,7 @@ from dolfinx import fem
 from dolfinx import geometry as geometry_api
 from mpi4py import MPI
 
+from ._field_metadata import element_degree as _space_degree
 from .. import fields as field_api
 from .. import _axisymmetric
 from .. import _mpi_collectives
@@ -1225,17 +1226,6 @@ def _require_collective_points(points: np.ndarray, comm) -> None:
         raise ValueError(
             "sample_points requires identical coordinates on every MPI rank."
         )
-
-
-def _space_degree(space) -> int:
-    degree = getattr(space.element, "degree", None)
-    if degree is None:
-        degree = space.ufl_element().degree
-        if callable(degree):
-            degree = degree()
-    if isinstance(degree, tuple):
-        degree = max(degree)
-    return int(degree)
 
 
 def _comm_from_measure(measure):

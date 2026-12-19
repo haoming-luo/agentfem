@@ -21,6 +21,8 @@ from typing import Protocol
 
 import ufl
 
+from .._model_support import asset_tuple as _as_tuple
+from .._model_support import target_space as _space
 from .. import _axisymmetric
 from ..constitutive import hyperelasticity
 from ..materials.properties import constant_volumetric_heat_capacity
@@ -562,26 +564,6 @@ def _internal_force_contribution(
     if record.region is not None:
         return operator.renamed(name, kind="regional_internal_force")
     return operator.renamed(name)
-
-
-def _space(target):
-    if hasattr(target, "space"):
-        return target.space
-    if hasattr(target, "function_space"):
-        return target.function_space
-    if hasattr(target, "value") and hasattr(target.value, "function_space"):
-        return target.value.function_space
-    return target
-
-
-def _as_tuple(item) -> tuple:
-    if item is None:
-        return ()
-    if isinstance(item, tuple):
-        return item
-    if isinstance(item, list):
-        return tuple(item)
-    return (item,)
 
 
 def _describe(item):

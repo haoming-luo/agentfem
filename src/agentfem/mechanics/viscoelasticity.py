@@ -22,6 +22,7 @@ import dolfinx.fem.petsc as fem_petsc
 from mpi4py import MPI
 from petsc4py import PETSc
 
+from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
 from .. import amplitudes
 from .. import checkpointing
 from .. import procedures
@@ -1771,13 +1772,7 @@ class QuasistaticViscoelasticStep:
             self.temperature.apply(time)
         factor = self.amplitude(time)
         self.load_factor.value = PETSc.ScalarType(factor)
-        for constant, target, _bc in self.prescribed_values:
-            selected = factor * target
-            constant.value = (
-                PETSc.ScalarType(selected.item())
-                if selected.ndim == 0 or selected.size == 1
-                else np.asarray(selected, dtype=PETSc.ScalarType)
-            )
+        _scale_prescribed_values(self.prescribed_values, factor)
         for constraint in self.time_dependent_constraints:
             constraint.update(time)
 
