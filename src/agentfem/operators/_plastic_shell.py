@@ -483,7 +483,8 @@ class PlasticShellAssembly:
                     self.state.x.array[:] = old
                     self.state.x.scatter_forward()
                 if not (adaptive and isinstance(exc, ComputationalFailure)
-                        and exc.diagnostic["code"] == "AF-SHELL-NONLINEAR-DIVERGENCE"):
+                        and exc.diagnostic["code"] in {"AF-SHELL-NONLINEAR-DIVERGENCE",
+                                                       "AF-SHELL-AMBIGUOUS-PROJECTION"}):
                     raise
                 size = incrementation.after_failure(end-fraction)
                 cuts += 1
@@ -569,7 +570,6 @@ class PlasticShellAssembly:
             self.accepted_increment = increment
             travel.value = start
         refresh_options = {} if update_faces is None else {"update_faces":update_faces}
-        endpoints = {}
         class ForceReached(Exception):
             """The current equilibrated trial already satisfies the force contract."""
         def probe(position):
@@ -594,15 +594,15 @@ class PlasticShellAssembly:
             last = position, force-target
             if abs(last[1]) <= force_atol:
                 raise ForceReached
-            if update_faces is not None and position in (lo, hi):
-                endpoints[position] = force
-                if len(endpoints) == 2 and not min(endpoints.values()) <= target <= max(endpoints.values()):
-                    raise ValueError(f"Cannot bracket {target:g} along the tool axis within travel_bounds "
-                                     f"{bracket}. Endpoint forces are {endpoints[lo]:g} and {endpoints[hi]:g}. "
-                                     "Check tool direction, contact gap and force target.")
             return last[1]
         try:
-            if local_search and lo < start < hi:
+            lower, upper = lo, hi
+            if update_faces is not None:
+                # A distant endpoint may cross contact events in one Newton
+                # trial. Bracket locally without advancing material history.
+                from ._spatial_shell import force_bracket
+                lower, upper = force_bracket(probe, start, bracket, target)
+            elif local_search and lo < start < hi:
                 a = predicted_travel if predicted_travel is not None and lo < predicted_travel < hi else start
                 b = a + .05*(hi-a)
                 fa = probe(a)
@@ -619,13 +619,13 @@ class PlasticShellAssembly:
                     if not lo < c < hi or c in (a,b):
                         break
                     a, fa, b, fb = b, fb, c, probe(c)
-            root = brentq(probe,lo,hi)
+            root = brentq(probe,lower,upper)
             mismatch = last[1] if last[0] == root else probe(root)
             if abs(mismatch) > force_atol:
                 raise RuntimeError("Tool reaction did not reach the requested force tolerance.")
             return root
         except ForceReached:
-            if local_search and slope and np.isfinite(slope):
+            if local_search and update_faces is None and slope and np.isfinite(slope):
                 self._holder_slope = reaction,time,slope
             return last[0]
         except Exception:

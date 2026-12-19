@@ -9,10 +9,40 @@ import numpy as np
 import ufl
 
 from .. import loads
-from ..boundary_models.shell_surface import ToolProjector
+from ..boundary_models.shell_surface import AmbiguousProjection, ToolProjector
 from ..boundary_models.contact_work import _translation_work
 from ..boundary_models._surface_response import face_response
 from ..constitutive.quadrature import QuadratureField, _QuadratureExpressionEvaluator
+
+
+def force_bracket(probe, start, bounds, target):
+    """Find a local sign change before Brent iteration on a monotone branch.
+
+    The previous tangent may be very small near lift-off. Limit the distance
+    between consecutive displacement probes instead of extrapolating through
+    a second contact. No probe commits a new physical time.
+    """
+    lo, hi = bounds
+    initial = probe(start)
+    span = (hi - lo) / 10.0
+    endpoints = {}
+    limits = (hi, lo) if initial < 0 else (lo, hi)
+    for limit in limits:
+        pos, residual = start, initial
+        count = max(1, int(np.ceil(abs(limit - start) / span)))
+        for trial in np.linspace(start, limit, count + 1)[1:]:
+            if trial == pos:
+                continue
+            value = probe(float(trial))
+            if np.signbit(value) != np.signbit(residual):
+                return min(pos, trial), max(pos, trial)
+            pos, residual = trial, value
+        endpoints[limit] = target + residual
+    raise ValueError(
+        f"Cannot bracket {target:g} along the tool axis within travel_bounds {bounds}. "
+        f"Endpoint forces are {endpoints[lo]:g} and {endpoints[hi]:g}. "
+        "Check tool direction, contact gap and force target."
+    )
 
 
 def _field(domain, name, shape):
@@ -126,7 +156,9 @@ class SpatialShellEquilibrium:
     def __init__(self, shell, pairs, test, incrementation):
         if shell.section.domain.comm.size != 1 or shell._reference_position is not None:
             raise ValueError("Spatial shell tools require one rank and a flat initial sheet.")
-        from ..steps import FixedIncrementation
+        from ..steps import AutomaticIncrementation, FixedIncrementation
+
+        self.adaptive = isinstance(incrementation, AutomaticIncrementation)
 
         controlled = [pair for pair in pairs if pair.force_control is not None]
         if len(controlled) > 1 or (controlled and not isinstance(incrementation, FixedIncrementation)):
@@ -247,6 +279,20 @@ class SpatialShellEquilibrium:
                 iterations = None  # only fixed increments support this path
         except Exception as exc:
             # petsc4py can wrap a Python callback failure as error 101.
+            if self.adaptive and isinstance(projection_error, AmbiguousProjection):
+                from ..diagnostics import ComputationalFailure
+
+                # Only an uncommitted Newton iterate may request a cutback.
+                # Invalid initial geometry fails immediately in _previous().
+                raise ComputationalFailure(
+                    dict(
+                        code="AF-SHELL-AMBIGUOUS-PROJECTION",
+                        stage="nonlinear_solve",
+                        time=float(time),
+                        suggestions=["Inspect tool geometry and reduce the increment."],
+                    ),
+                    str(projection_error),
+                ) from exc
             if projection_error is not None and projection_error is not exc:
                 raise ValueError(str(projection_error)) from exc
             raise

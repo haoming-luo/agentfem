@@ -128,6 +128,10 @@ class ShellSurfaceContact:
         )
 
 
+class AmbiguousProjection(ValueError):
+    """A trial location lacks a unique closest point. Never accept it."""
+
+
 class ToolProjector:
     """One immutable reference tree. Only translation changes during Newton."""
 
@@ -156,7 +160,7 @@ class ToolProjector:
         c = self.search.query(local, leave_rim=self.pair.rim == "leave")
         if np.any(c.ambiguous) or not c.has_candidate.all():
             i = np.flatnonzero(c.ambiguous | ~c.has_candidate)[0]
-            raise ValueError(
+            raise AmbiguousProjection(
                 f"{self.pair.name}: ambiguous closest points at sample {i}, "
                 f"{local[i].tolist()}, nearest {c.closest_points[i].tolist()}."
             )

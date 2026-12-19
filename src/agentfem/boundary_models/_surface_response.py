@@ -52,8 +52,13 @@ def face_response(projector, x, position, old=None):
         i = np.flatnonzero(closing)
         den = old["gap"][i] - g[i]
         fraction = -g[i] / den
+        # d(f P delta) = f P dx + (P delta) df + f (dP) delta.
+        # Using the full delta in the second term spuriously adds normal
+        # stiffness on first touch. The curvature term below uses f delta.
+        tangential = np.einsum("nij,nj->ni", P[i], delta[i])
         D[i] = (
-            fraction[:, None, None] * P[i] - outer(delta[i], n[i]) * (old["gap"][i] / den**2)[:, None, None]
+            fraction[:, None, None] * P[i]
+            - outer(tangential, n[i]) * (old["gap"][i] / den**2)[:, None, None]
         )
         delta[i] *= fraction[:, None]
         delta[old["outside"]] = 0.0

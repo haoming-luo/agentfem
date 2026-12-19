@@ -10,7 +10,7 @@ from off_axis import CASE
 
 
 def press(control=None):
-    model, shell = CASE["build"](stroke=0.4, stiffness=2000.0, punch_control=control)
+    model, shell = CASE["build"](stroke=0.4, punch_control=control)
     options, _ = CASE["controls"](0.25)
     draw = model.step(
         kind="nonlinear_static",

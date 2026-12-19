@@ -603,3 +603,89 @@ def test_require_consistent_tool_control_dimension():
         interactions.ShellContact(property=pair(), plane="xz", signed_offset=0.1).tool(
             tool, force_control=ctrl3
         )
+
+
+@pytest.mark.parametrize("surface", ["plane", "sphere"])
+@pytest.mark.parametrize("increment", [0.002, 0.16])
+def test_first_touch_tangent_includes_active_fraction(surface, increment):
+    """The slip accumulated after first touch must stay in the tangent plane."""
+    from agentfem.boundary_models.shell_surface import ToolProjector
+    from agentfem.boundary_models._surface_response import face_response
+
+    tool = (
+        bm.rigid_plane(point=(0.0, 0.0, 5.0), normal=(0.0, 0.0, 1.0))
+        if surface == "plane"
+        else bm.rigid_sphere((0.0, 0.0, 0.0), 5.0)
+    )
+    projector = ToolProjector(pair(0.3).shell_surface(tool, name="tool", side="bottom"))
+    zero = np.zeros(3)
+    old, _ = face_response(projector, np.array([[0.0, 0.0, 5.02]]), zero)
+    x = np.array([[increment, 0.0, 4.99]])
+    state, K = face_response(projector, x, zero, old)
+    assert old["gap"][0] > 0 > state["gap"][0]
+    assert bool(state["sliding"][0]) == (increment > 0.1)
+    for h in (1.0e-6, 1.0e-7):
+        for vector in np.eye(3):
+            plus = face_response(projector, x + h * vector, zero, old)[0]["traction"]
+            minus = face_response(projector, x - h * vector, zero, old)[0]["traction"]
+            np.testing.assert_allclose((plus - minus)[0] / (2 * h), K[0] @ vector, rtol=1.0e-5, atol=1.0e-5)
+
+
+def test_ambiguous_trial_requests_cutback_but_preserves_initial_and_fixed_errors(monkeypatch):
+    from agentfem.boundary_models.shell_surface import AmbiguousProjection
+
+    model, shell = sandwich("quadrilateral", mu=0.2)
+    initial = stage(model, shell)
+    face = initial.contacts["punch"]
+
+    def invalid(*args, **kwargs):
+        raise AmbiguousProjection("two possible contact points")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(face, "trial", invalid)
+        with pytest.raises(ValueError, match="two possible"):
+            initial.contact_preflight()
+    original = face.trial
+
+    def reject_trial(*args, **kwargs):
+        return original(*args, **kwargs) if kwargs.get("initial") else invalid()
+
+    monkeypatch.setattr(face, "trial", reject_trial)
+    with pytest.raises(ValueError, match="two possible"):
+        initial.solve()
+    assert shell.accepted_increment == 0
+    step = model.step(
+        kind="nonlinear_static",
+        target=shell,
+        amplitude=amplitudes.constant(1.0),
+        duration=2.0,
+        incrementation=steps.automatic(initial=1.0, maximum=1.0, minimum=0.1, cutback_factor=0.5),
+    )
+    punch = step.contacts["punch"]
+    trial = punch.trial
+
+    def reject_large(time, *args, **kwargs):
+        if time - shell.accepted_time > 1.01:
+            invalid()
+        return trial(time, *args, **kwargs)
+
+    monkeypatch.setattr(punch, "trial", reject_large)
+    accepted = []
+    step.solve(accepted=lambda s, f: accepted.append(s.accepted_time))
+    assert accepted == [1.0, 2.0]
+    np.testing.assert_allclose(step.contact_resultant("punch").force[2], -20.0, atol=1.0e-7)
+
+
+def test_force_bracket_moves_locally_in_both_directions():
+    from agentfem.operators._spatial_shell import force_bracket
+
+    for target in (0.03, 0.93):
+        poses = []
+
+        def probe(x, poses=poses, target=target):
+            poses.append(x)
+            return x - target
+
+        a, b = force_bracket(probe, 0.5, (0.0, 1.0), target)
+        assert a < target < b
+        assert max(abs(np.diff(poses))) <= 0.10000001
