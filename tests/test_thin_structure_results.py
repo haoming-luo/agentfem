@@ -104,7 +104,17 @@ def test_shell_serial_two_four_rank_equivalence(record_property, tmp_path, opera
     from pathlib import Path
     comm = MPI.COMM_WORLD
     output = Path(comm.bcast(str(tmp_path/"shell.xdmf") if comm.rank == 0 else None, root=0))
-    expected = _distributed_roof(MPI.COMM_SELF, operator)
+    # Only one rank builds the serial reference. Racing COMM_SELF JITs can
+    # otherwise time out on a cold cache while peers enter a WORLD collective.
+    reference = None
+    if comm.rank == 0:
+        try:
+            reference = (_distributed_roof(MPI.COMM_SELF, operator), None)
+        except Exception as exc:
+            reference = (None, repr(exc))
+    expected, failure = comm.bcast(reference, root=0)
+    if failure is not None:
+        pytest.fail(f"Serial shell reference failed on rank 0: {failure}")
     observed = _distributed_roof(comm, operator, output)
     record_property("ranks", comm.size)
     record_property("peak_and_twice_energy", observed[:2])

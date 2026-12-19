@@ -891,7 +891,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `ExponentialPressureOverclosure` | Soft contact: zero pressure at clearance and prescribed pressure at zero gap. |
 | class | `RigidTorusSurface` | Public AgentFEM object. |
 | function | `rigid_torus(center, axis, major_radius, minor_radius, *, name = 'ring')` | Full circular ring, useful for a rounded annular support. |
-| class | `ForceControlledTranslation` | Positive force on the sheet along a planar tool axis, in physical time. |
+| class | `ForceControlledTranslation` | Positive force on the sheet along a unit tool axis, in physical time. |
 | class | `ShellProfileContact` | Contact on a shell face against a fixed or translating 2D rigid profile. |
 | class | `DistributedTriangleSearchDiagnostics` | Communication and local-work evidence for the reference MPI search. |
 | class | `DistributedTriangleSearchOutcome` | Distributed projection paired with explicit communication evidence. |

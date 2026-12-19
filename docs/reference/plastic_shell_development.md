@@ -63,11 +63,39 @@ Require matching mesh order, pairs, material, section, motion, path identity
 and one rank. Create the receiving step after loading.
 
 The current implementation covers a flat initial XY sheet, finite rotation,
-fixed nominal thickness, implicit quasi-static displacement control and
-one process. Tool spin, spatial force control, shell self-contact, surface
+fixed nominal thickness, implicit quasi-static loading and one process.
+Tool spin, shell self-contact, surface
 smoothing, changing thickness and a curved starting blank remain out of
 scope. Use small enough increments to resolve contact events. Endpoint
 projection does not perform continuous collision detection.
+
+### Driving one tool by force (pilot)
+
+Use the same property and replace the translation argument on a single
+tool. The target is the total force **on the sheet** projected along
+the tool axis, including friction. The following values are for a flat
+2 mm² patch between equal normal penalties of 1000 N/mm³.
+
+```python
+contact = interactions.ContactProperty(normal=bm.frictionless_penalty_contact_law(1000.))
+drive = interactions.ForceControlledTranslation(
+    direction=(0., 0., -1.), target=10., travel_bounds=(0., .05),
+    initial_travel=.007, force_atol=1.e-8,
+)
+model.add_boundary_model(contact.shell_surface(
+    plane, name="holder", side="top", force_control=drive,
+))
+```
+
+Use fixed increments. The physical initial travel is zero. The initial
+guess only seeds the outer equilibrium solve. Choose bounds on one
+monotone branch and a strictly positive target at each solved time.
+A tabulated target follows cumulative shell time. Read the accepted
+travel in model length units from `step.tool_travel`. For the flat patch
+above, the penetration is .005 mm per face at 10 N and travel is .01 mm.
+Use a fresh model and the specified patch stiffness for that calculation.
+A target of zero cannot determine the position of a separated tool.
+For elastic release, use the frozen-load procedure above.
 
 ## Four-node plastic strip
 
@@ -98,7 +126,7 @@ and a plastic tangent against central differences (relative limit 2e-6).
 ### NUMISHEET '93 · candidate comparison, 2026-12-18
 
 For a developer reproduction, use a fresh copy of
-[`numisheet93_draw_bend`](../../examples/numisheet93_draw_bend/case.py).
+[`numisheet93_draw_bend`](https://github.com/haoming-luo/agentfem/blob/98520803d9995b8b489821a9676c63b962b7dae6/examples/numisheet93_draw_bend/case.py).
 In that copy only, import NumPy as `np` and replace the domain assignment.
 Leave the existing public operator and loading stages in place:
 
@@ -126,7 +154,7 @@ half strip, 1 mm pitch, five Hill layers, friction 0.144, implicit
 
 [Abaqus](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm)
 reports a 17.1° unsigned Standard angle and 9–23° experimental range.
-Use the [frozen sign and reference profile](../../evidence/contact/numisheet93-signed-release.md).
+Use the [frozen sign and reference profile](https://github.com/haoming-luo/agentfem/blob/98520803d9995b8b489821a9676c63b962b7dae6/evidence/contact/numisheet93-signed-release.md).
 The candidate passes the experimental envelope in both 130–165 and
 135–160 mm windows; its difference from Standard is 1.412°, versus
 0.515° for the existing triangular result. This is not solver parity.
@@ -189,7 +217,7 @@ SHA-256 for each released profile (280 then 350 cells):
 
 ### Explicit loading to implicit release: transfer test only
 
-[`test_quad_shell_handoff.py`](../../tests/test_quad_shell_handoff.py)
+[`test_quad_shell_handoff.py`](https://github.com/haoming-luo/agentfem/blob/98520803d9995b8b489821a9676c63b962b7dae6/tests/test_quad_shell_handoff.py)
 uses a two-cell strip constrained to axial motion. A quintic end displacement
 drives a free centre section with lumped mass and central differences.
 At peak travel, check centre kinetic energy / external work below 1e−4

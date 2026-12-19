@@ -89,7 +89,7 @@ def spatial_samples(step, units, version):
                 definition=face.pair.summary(),
                 location=location,
                 pressure_measure=measure,
-                translation=face.pair.position(shell.accepted_time).tolist(),
+                translation=step._faces.translation(name).tolist(),
                 point_identity_scope="contact_fingerprint_and_pair",
                 resultant_on_shell=step.contact_resultant(name).as_dict(),
                 work=step.contact_work(name),

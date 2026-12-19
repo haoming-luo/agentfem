@@ -70,9 +70,9 @@ class _Face:
             complete[self.index] = values
             field.assign(complete)
 
-    def trial(self, time, old, *, initial=False):
+    def trial(self, time, old, *, initial=False, travel=None):
         x = self.evaluate.evaluate()
-        position = self.pair.position(time)
+        position = self.pair.position(time, travel=travel)
         state, K = face_response(self.projector, x[self.index], position, old)
         if not initial:
             self.assign(self.force, state["traction"])
@@ -104,6 +104,8 @@ class _Face:
             penetrating=int((gaps < 0).sum()),
             area="reference_midsurface",
             initial_penetration_limit=self.pair.initial_penetration_limit,
+            translation=state["position"].tolist(),
+            force_control=self.pair.force_control.summary() if self.pair.force_control else None,
         )
 
     def check(self, state):
@@ -119,20 +121,43 @@ class SpatialShellEquilibrium:
     """One transaction for all pairs. No accepted state changes during line search."""
 
     spatial = True
-    tool_travel = None
     time_controls = ()
 
-    def __init__(self, shell, pairs, test):
+    def __init__(self, shell, pairs, test, incrementation):
         if shell.section.domain.comm.size != 1 or shell._reference_position is not None:
             raise ValueError("Spatial shell tools require one rank and a flat initial sheet.")
+        from ..steps import FixedIncrementation
+
+        controlled = [pair for pair in pairs if pair.force_control is not None]
+        if len(controlled) > 1 or (controlled and not isinstance(incrementation, FixedIncrementation)):
+            raise ValueError("Spatial contact supports one force-controlled tool with fixed increments.")
+        self.controlled = controlled[0] if controlled else None
         self.shell = shell
         self.contacts = {b.name: _Face(shell, b, test) for b in pairs}
         self.work = sum(f.work for f in self.contacts.values())
+        if self.controlled is not None:
+            from dolfinx import fem
+
+            face = self.contacts[self.controlled.name]
+            ctrl = self.controlled.force_control
+            self.travel = fem.Constant(face.domain, float(ctrl.initial_travel))
+            self.reaction = fem.form(
+                ufl.dot(ufl.as_vector(ctrl.direction), face.force.function) * face.measure
+            )
         self._revision = None
         if shell._spatial_states:
             self._previous()
             if set(shell._spatial_states) == set(self.contacts):
                 self._revision = shell._revision
+
+    @property
+    def tool_travel(self):
+        if self.controlled is None:
+            return None
+        if not self.shell._spatial_states and self.shell.accepted_increment == 0:
+            return 0.0
+        _, row = self._accepted(self.controlled.name)
+        return float(row["position"] @ self.controlled.force_control.direction)
 
     def _previous(self):
         shell = self.shell
@@ -149,7 +174,7 @@ class SpatialShellEquilibrium:
                 temp = field.copy()
                 try:
                     field[:] = shell._accepted_state.x.array
-                    row = face.trial(shell.accepted_time, None, initial=True)
+                    row = face.trial(shell.accepted_time, None, initial=True, travel=0.0)
                 finally:
                     field[:] = temp
                 face.check(row)
@@ -157,8 +182,19 @@ class SpatialShellEquilibrium:
                 identity, row = saved
                 if identity != face.identity or len(row["x"]) != len(face.index):
                     raise ValueError(f"{name}: changed shell surface, mesh, law or motion on restart.")
+                ctrl = face.pair.force_control
+                travel = None
+                if ctrl is not None:
+                    travel = float(row["position"] @ ctrl.direction)
+                    lo, hi = ctrl.travel_bounds
+                    if not (lo - 1e-12 <= travel <= hi + 1.0e-12):
+                        raise ValueError(f"{name}: checkpoint travel outside the force-control bounds.")
+                    self.travel.value = travel
                 if not np.allclose(
-                    row["position"], face.pair.position(shell.accepted_time), atol=1.0e-12, rtol=0.0
+                    row["position"],
+                    face.pair.position(shell.accepted_time, travel=travel),
+                    atol=1.0e-12,
+                    rtol=1.0e-12,
                 ):
                     raise ValueError(f"{name}: tool pose differs at checkpoint.")
             previous[name] = row
@@ -176,17 +212,39 @@ class SpatialShellEquilibrium:
 
         def update():
             nonlocal projection_error
+            projection_error = None
             try:
                 for name, face in self.contacts.items():
-                    pending[name] = face.identity, face.trial(time, previous[name])
+                    travel = float(self.travel.value) if face.pair is self.controlled else None
+                    pending[name] = face.identity, face.trial(time, previous[name], travel=travel)
             except ValueError as exc:
                 projection_error = exc
                 raise
 
         try:
-            iterations = shell.solve_increment(
-                work, bcs, time=time, dt=dt, options=options, update_faces=update
-            )
+            if self.controlled is None:
+                iterations = shell.solve_increment(
+                    work, bcs, time=time, dt=dt, options=options, update_faces=update
+                )
+            else:
+                ctrl = self.controlled.force_control
+                # The outer root finder restores the committed layer state on
+                # every probe. Friction is always read from the same previous row.
+                shell.solve_force_controlled_increment(
+                    work,
+                    bcs,
+                    travel=self.travel,
+                    reaction=self.reaction,
+                    target=float(ctrl.target(time)),
+                    bracket=ctrl.travel_bounds,
+                    force_atol=ctrl.force_atol,
+                    time=time,
+                    dt=dt,
+                    options={**options, "snes_stol": 0.0, "snes_rtol": 0.0},
+                    local_search=True,
+                    update_faces=update,
+                )
+                iterations = None  # only fixed increments support this path
         except Exception as exc:
             # petsc4py can wrap a Python callback failure as error 101.
             if projection_error is not None and projection_error is not exc:
@@ -202,6 +260,10 @@ class SpatialShellEquilibrium:
         if self._revision != self.shell._revision or name not in self.shell._spatial_states:
             raise ValueError("Read contact from the step that accepted the current state.")
         return self.contacts[name], self.shell._spatial_states[name][1]
+
+    def translation(self, name):
+        """Physical pose at the accepted increment, including force-controlled motion."""
+        return self._accepted(name)[1]["position"].copy()
 
     def contact_work(self, name):
         return float(self._accepted(name)[1]["work"])

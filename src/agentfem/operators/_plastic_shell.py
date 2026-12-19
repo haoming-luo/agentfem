@@ -35,6 +35,9 @@ class PlasticShellAssembly:
 
     def __init__(self, state, material, *, thickness, layers=5, degree=2, reference_surface=None,
                  local_gradients=False):
+        if any(getattr(material, key, None) is None for key in ("young", "poisson", "state_schema")):
+            raise ValueError("Plastic shells require a history material with young, poisson and state_schema "
+                             "(e.g. Hill48Plasticity or FiniteStrainJ2Logarithmic).")
         W = state.function_space
         domain = W.mesh
         du, test = ufl.TrialFunction(W), ufl.TestFunction(W)
@@ -531,7 +534,7 @@ class PlasticShellAssembly:
 
     def solve_force_controlled_increment(self, external_work, bcs, *, travel, reaction,
                                          target, bracket, force_atol, time, dt, options,
-                                         local_search=False, predicted_travel=None):
+                                         local_search=False, predicted_travel=None, update_faces=None):
         """One translating tool; reaction is a local scalar form (compression positive).
 
         The caller brackets one monotone branch. Every probe starts from
@@ -565,6 +568,8 @@ class PlasticShellAssembly:
             self._revision = revision
             self.accepted_increment = increment
             travel.value = start
+        refresh_options = {} if update_faces is None else {"update_faces":update_faces}
+        endpoints = {}
         class ForceReached(Exception):
             """The current equilibrated trial already satisfies the force contract."""
         def probe(position):
@@ -574,13 +579,13 @@ class PlasticShellAssembly:
             if local_search and guess is not None:
                 self.state.x.array[:] = guess
             try:
-                self.solve_increment(external_work,bcs,time=time,dt=dt,options=options)
+                self.solve_increment(external_work,bcs,time=time,dt=dt,options=options,**refresh_options)
             except (RuntimeError, ValueError):
                 if not local_search or guess is None:
                     raise
                 reset()
                 travel.value = position
-                self.solve_increment(external_work,bcs,time=time,dt=dt,options=options)
+                self.solve_increment(external_work,bcs,time=time,dt=dt,options=options,**refresh_options)
             if local_search:
                 guess = self.state.x.array.copy()  # iterate only; never copy trial layer history
             force = self.section.domain.comm.allreduce(fem.assemble_scalar(reaction),op=MPI.SUM)
@@ -589,6 +594,12 @@ class PlasticShellAssembly:
             last = position, force-target
             if abs(last[1]) <= force_atol:
                 raise ForceReached
+            if update_faces is not None and position in (lo, hi):
+                endpoints[position] = force
+                if len(endpoints) == 2 and not min(endpoints.values()) <= target <= max(endpoints.values()):
+                    raise ValueError(f"Cannot bracket {target:g} along the tool axis within travel_bounds "
+                                     f"{bracket}. Endpoint forces are {endpoints[lo]:g} and {endpoints[hi]:g}. "
+                                     "Check tool direction, contact gap and force target.")
             return last[1]
         try:
             if local_search and lo < start < hi:

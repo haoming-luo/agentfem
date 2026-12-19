@@ -39,8 +39,8 @@ established baselines. Track A retains material dispatch and general result
 review. Reuse the same Study, Step, accepted fields and checkpoints. Do
 not fork the finite-rotation shell or modify the existing profile solution.
 
-[Local verification](../evidence/contact/spatial-shell-055.md) and
-[reproduction commands](../validation/spatial_shell/README.md) cover the
+[Local verification](https://github.com/haoming-luo/agentfem/blob/98520803d9995b8b489821a9676c63b962b7dae6/evidence/contact/spatial-shell-055.md) and
+[reproduction commands](https://github.com/haoming-luo/agentfem/blob/98520803d9995b8b489821a9676c63b962b7dae6/validation/spatial_shell/README.md) cover the
 P0 development branch. [Modeling guide](reference/plastic_shell_development.md#translating-3d-rigid-tools).
 Release integration remains a separate decision.
 
@@ -49,7 +49,8 @@ Release integration remains a separate decision.
 2. Verify friction reversal, rollback, release, restart and installed
    output. Compare against the hemispherical stretching reference.
    Log external comparisons separately from self-convergence.
-3. Spatial holder force control and the original square box are 0.5.6 goals.
+3. L5 pilot in 0.5.5 covers one translating force-controlled tool on a
+   monotone branch. Qualifying a holder in the full square box remains a 0.5.6 goal.
    Keep unsupported paths explicit. A profile or a rendered animation does
    not qualify as a spatial solution.
 

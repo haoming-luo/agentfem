@@ -19,7 +19,7 @@ def punch_surface(e, subdivisions, frame):
 
 
 def build(*, eccentricity=8., subdivisions=40, friction=.12, stiffness=100000.,
-          stroke=4., refinement=1, quarter_turn=False):
+          stroke=4., refinement=1, quarter_turn=False, punch_control=None):
     frame = np.array([[0.,-1.,0.],[1.,0.,0.],[0.,0.,1.]]) if quarter_turn else np.eye(3)
     x = [-60,-45,-36,-34,-20,-8,-3,0,3,8,20,34,36,45,60]
     y = [-40,-24,-16,-10,-6,0,6,10,16,24,40]
@@ -39,10 +39,14 @@ def build(*, eccentricity=8., subdivisions=40, friction=.12, stiffness=100000.,
     law = interactions.ContactProperty(normal=bm.frictionless_penalty_contact_law(stiffness),
         friction=bm.penalty_coulomb_friction_law(friction,500.) if friction else None)
     zero=amplitudes.constant(0.)
-    punch_z=amplitudes.tabular([0.,1.,2.],[0.,-stroke,0.])
+    if punch_control is None:
+        punch_z=amplitudes.tabular([0.,1.,2.],[0.,-stroke,0.])
+        drive=dict(translation=(zero,zero,punch_z))
+    else:
+        drive=dict(force_control=punch_control)
     support_z=amplitudes.tabular([0.,1.,2.],[0.,0.,-2.])
     model.add_boundary_model(law.shell_surface(punch_surface(eccentricity,subdivisions,frame),
-        side="top",rim="leave",translation=(zero,zero,punch_z),name="punch"))
+        side="top",rim="leave",name="punch",**drive))
     for x0,name in [(-35.,"left"),(35.,"right")]:
         roller = bm.rigid_cylinder(frame@(x0,0.,-6.52),frame@(0.,1.,0.),6.,name=name)
         model.add_boundary_model(law.shell_surface(roller,side="bottom",name=name,translation=(zero,zero,support_z)))

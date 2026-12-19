@@ -13,12 +13,12 @@ from .. import amplitudes
 
 @dataclass(frozen=True)
 class ForceControlledTranslation:
-    """Positive force on the sheet along a planar tool axis, in physical time.
+    """Positive force on the sheet along a unit tool axis, in physical time.
 
     Travel is measured from the body's original position. The bounds select
     a single monotone branch; initial_travel is an initial guess on that branch.
     """
-    direction: tuple[float,float]
+    direction: tuple[float,...]
     target: float | amplitudes.Amplitude
     travel_bounds: tuple[float,float]
     initial_travel: float
@@ -27,8 +27,8 @@ class ForceControlledTranslation:
     def __post_init__(self):
         direction = tuple(map(float,self.direction))
         bounds = tuple(map(float,self.travel_bounds))
-        if len(direction)!=2 or not isclose(hypot(*direction),1.,abs_tol=1.e-12):
-            raise ValueError("Tool direction must be a unit vector in the profile plane.")
+        if len(direction) not in (2,3) or not isclose(hypot(*direction),1.,rel_tol=1.e-9 if len(direction)==2 else 0.,abs_tol=1.e-12):
+            raise ValueError("Tool direction must be a 2D or 3D unit vector.")
         if (len(bounds)!=2 or not all(map(isfinite,bounds)) or bounds[0]>=bounds[1]
                 or not bounds[0]<=self.initial_travel<=bounds[1]):
             raise ValueError("Initial tool travel must lie inside finite ordered bounds.")
@@ -84,6 +84,8 @@ class ShellProfileContact:
             raise TypeError("Expected a penalty Coulomb friction law.")
         if self.force_control is not None and not isinstance(self.force_control,ForceControlledTranslation):
             raise TypeError("Expected ForceControlledTranslation.")
+        if self.force_control is not None and len(self.force_control.direction)!=2:
+            raise ValueError("A profile requires a 2D tool direction.")
         if self.force_control is not None and schedule is not None:
             raise ValueError("Choose prescribed motion or tool force, not both.")
         if schedule is not None and any(schedule.motion.rotation):

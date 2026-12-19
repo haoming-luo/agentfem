@@ -5,6 +5,7 @@
 from dataclasses import dataclass
 import numpy as np
 
+from ._profile_contact import ForceControlledTranslation
 from .contact_response import FrictionlessPenaltyContactLaw
 from .contact_friction import PenaltyCoulombFrictionLaw
 from .rigid import SmoothRigidSurface, TriangulatedRigidSurface, SurfaceProjection
@@ -31,6 +32,7 @@ class ShellSurfaceContact:
     rim: str | None = None
     initial_penetration_limit: float = 0.0
     translation: tuple | None = None
+    force_control: ForceControlledTranslation | None = None
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip():
@@ -46,6 +48,14 @@ class ShellSurfaceContact:
         elif not isinstance(tool, SmoothRigidSurface) or self.rim is not None:
             raise ValueError(f"{self.name}: use an oriented triangle tool or smooth surface without rim.")
         schedule = self.body.motion_schedule
+        control = self.force_control
+        if control is not None:
+            if not isinstance(control, ForceControlledTranslation) or len(control.direction) != 3:
+                raise ValueError(f"{self.name}: provide a ForceControlledTranslation with a 3D unit axis.")
+            if self.translation is not None or schedule is not None:
+                raise ValueError(f"{self.name}: choose force control or prescribed translation.")
+            if not control.target.serializable or control.target.kind == "custom":
+                raise ValueError(f"{self.name}: use a scalar or serializable physical-time force target.")
         if self.translation is not None:
             from ..amplitudes import Amplitude
 
@@ -82,7 +92,11 @@ class ShellSurfaceContact:
         if not np.isfinite(self.initial_penetration_limit) or self.initial_penetration_limit < 0:
             raise ValueError(f"{self.name}: initial penetration limit must be finite and nonnegative.")
 
-    def position(self, time):
+    def position(self, time, *, travel=None):
+        if self.force_control is not None:
+            if travel is None and time != 0.0:
+                raise ValueError(f"{self.name}: need the equilibrated travel for a force-controlled tool.")
+            return np.asarray(self.force_control.direction) * (0.0 if travel is None else travel)
         if self.translation is not None:
             values = np.array([a(time) for a in self.translation])
             if not np.isfinite(values).all():
@@ -110,6 +124,7 @@ class ShellSurfaceContact:
             motion="translation",
             gap="positive_separated",
             parallel="serial",
+            **({"force_control": self.force_control.summary()} if self.force_control else {}),
         )
 
 

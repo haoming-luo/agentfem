@@ -84,7 +84,7 @@ def shell_equilibrium(shell, boundaries, test, incrementation):
     from ..interactions import ShellSurfaceContact
     if boundaries and isinstance(boundaries[0], ShellSurfaceContact):
         from ._spatial_shell import SpatialShellEquilibrium
-        return SpatialShellEquilibrium(shell, boundaries, test)
+        return SpatialShellEquilibrium(shell, boundaries, test, incrementation)
     return ShellFaceEquilibrium(shell, boundaries, test, incrementation)
 
 

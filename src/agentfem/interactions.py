@@ -20,7 +20,11 @@ __all__ = (
 
 @dataclass(frozen=True, kw_only=True)
 class ContactProperty:
-    """Share local laws across boundaries, never tool motion or contact history."""
+    """Share local laws across boundaries, never tool motion or contact history.
+
+    Use shell_surface to bind a 3D tool to the top or bottom face. Choose
+    prescribed translation or one ForceControlledTranslation with fixed increments.
+    """
 
     normal: object
     friction: PenaltyCoulombFrictionLaw | None = None
@@ -34,18 +38,20 @@ class ContactProperty:
             raise TypeError("Expected a penalty Coulomb friction law or None.")
 
     def shell_surface(self, surface, *, name, side, motion=None, translation=None, region=None,
-                      rim=None, initial_penetration_limit=0.) -> ShellSurfaceContact:
+                      rim=None, initial_penetration_limit=0., force_control=None) -> ShellSurfaceContact:
         """Bind an oriented three-dimensional tool to a physical shell face.
 
         Set side to top (+director) or bottom (-director). For a triangle
         mesh orient normals toward the sheet and specify rim='leave' or
         'reject'. Supply a motion schedule or translation=(ax, ay, az)
         with three physical-time displacement amplitudes, including reversals.
+        Alternatively pass one ForceControlledTranslation with a 3D axis
+        and use fixed increments on a monotone travel interval.
         """
         from .boundary_models import rigid_body
         return ShellSurfaceContact(name=name, side=side, region=region, rim=rim,
             body=rigid_body(surface, motion_schedule=motion), law=self.normal,
-            friction=self.friction, translation=translation,
+            friction=self.friction, translation=translation, force_control=force_control,
             initial_penetration_limit=initial_penetration_limit)
 
     def rigid_pair(self, boundary, body, *, name, initial_penetration_limit=None):

@@ -58,7 +58,7 @@ def pair(mu=None, k=1000.0):
     )
 
 
-def sandwich(kind, mu=None, k=1000.0):
+def sandwich(kind, mu=None, k=1000.0, control=None):
     model, shell = blank(kind)
     model.fix(shell.displacement, on=mesh.everywhere(), components=("x", "y"))
     model.fix(shell.rotation, on=mesh.everywhere(), components=("x", "y", "z"))
@@ -70,7 +70,12 @@ def sandwich(kind, mu=None, k=1000.0):
     model.add_boundary_model(pair(k=k).shell_surface(bottom, side="bottom", name="die"))
     model.add_boundary_model(
         pair(mu, k).shell_surface(
-            top, side="top", name="punch", rim="reject", motion=translate((0.06, 0.08, -0.02), end_time=2.0)
+            top,
+            side="top",
+            name="punch",
+            rim="reject",
+            force_control=control,
+            motion=None if control is not None else translate((0.06, 0.08, -0.02), end_time=2.0),
         )
     )
     return model, shell
@@ -537,3 +542,64 @@ def test_interrupted_series_preserves_only_committed_frames(tmp_path):
     assert [row["increment"] for row in rows] == [0, 1, 2]
     assert [row["time"] for row in rows] == [0.0, 1.0, 2.0]
     np.testing.assert_allclose(remaining.contact_resultant("punch").force, [3.0, 4.0, -20.0], atol=1.0e-9)
+
+
+@pytest.mark.parametrize("kind", ["triangle", "quadrilateral"])
+def test_force_controlled_spatial_tool_and_restart(kind, tmp_path):
+    import json
+    from agentfem import results
+
+    force = amplitudes.tabular([0.0, 1.0, 2.0], [0.0, 10.0, 20.0])
+    control = interactions.ForceControlledTranslation((0.0, 0.0, -1.0), force, (0.0, 0.05), 0.007, 1.0e-8)
+    model, shell = sandwich(kind, mu=0.2, control=control)
+    step = stage(model, shell, n=1, duration=1.0)
+    assert step.tool_travel == 0.0
+    assert step.contact_preflight()["punch"]["force_control"]["direction"] == (0.0, 0.0, -1.0)
+    step.solve()
+    assert step.tool_travel == pytest.approx(0.01)
+    assert shell.accepted_increment == 1
+    saved = tmp_path / "force.json"
+    shell.save(saved, path_identity="control")
+    step.solve()
+    new, resumed = sandwich(kind, mu=0.2, control=control)
+    resumed.load(saved, path_identity="control")
+    again = stage(new, resumed, n=1, duration=1.0)
+    assert again.tool_travel == pytest.approx(0.01)
+    again.solve()
+    assert resumed.accepted_increment == 2
+    assert again.tool_travel == pytest.approx(0.02)
+    assert again.contact_work("punch") == pytest.approx(0.2)
+    np.testing.assert_allclose(again.contact_resultant("punch").force, [0.0, 0.0, -20.0], atol=1.0e-8)
+    np.testing.assert_allclose(step.shell.state.x.array, resumed.state.x.array, atol=1.0e-10)
+    meta = results.export_accepted_contact_points(again, tmp_path / "export")["contact_point_metadata"]
+    assert json.loads(meta.read_text())["pairs"][1]["translation"][2] == pytest.approx(-0.02)
+
+
+def test_spatial_unreachable_force_rolls_back():
+    force = amplitudes.tabular([0.0, 1.0, 2.0], [0.0, 10.0, 80.0])
+    control = interactions.ForceControlledTranslation((0.0, 0.0, -1.0), force, (0.0, 0.05), 0.007, 1.0e-8)
+    model, shell = sandwich("quadrilateral", mu=0.2, control=control)
+    step = stage(model, shell, n=1, duration=1.0)
+    step.solve()
+    before = step.contact_samples("punch")
+    layers = shell.section.snapshot()
+    with pytest.raises(ValueError, match="travel_bounds"):
+        step.solve()
+    assert shell.accepted_increment == 1 and shell.accepted_time == 1.0
+    assert step.tool_travel == pytest.approx(0.01)
+    for k, value in before.items():
+        np.testing.assert_array_equal(value, step.contact_samples("punch")[k])
+    for k, value in layers.items():
+        np.testing.assert_array_equal(value, shell.section.snapshot()[k])
+
+
+def test_require_consistent_tool_control_dimension():
+    ctrl = interactions.ForceControlledTranslation((0.0, -1.0), 10.0, (0.0, 0.05), 0.007, 1.0e-8)
+    with pytest.raises(ValueError, match="3D"):
+        sandwich("triangle", control=ctrl)
+    tool = bm.rigid_plane(point=(0.0, 0.1), normal=(0.0, -1.0))
+    ctrl3 = interactions.ForceControlledTranslation((0.0, 0.0, -1.0), 10.0, (0.0, 0.05), 0.007, 1.0e-8)
+    with pytest.raises(ValueError, match="2D"):
+        interactions.ShellContact(property=pair(), plane="xz", signed_offset=0.1).tool(
+            tool, force_control=ctrl3
+        )

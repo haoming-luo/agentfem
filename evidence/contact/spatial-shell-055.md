@@ -119,6 +119,25 @@ tests skipped in serial passed separately on two ranks. The 20 documentation
 tests passed independently. The focused installed tests are a repeated
 check, not an additional 20 distinct cases. Repository-wide CI, other
 architectures and customer application approval remain outside this record.
-The original force-controlled square box, spatial holder force control,
+The original force-controlled square box, combined multi-axis tool control,
 tool rotation, deformable self-contact and distributed spatial friction
 are outside the 0.5.5 scope.
+
+## L5 pilot | inverse tool motion
+
+One spatial tool can follow a prescribed total projected force on a
+monotone path at fixed increments. Tests on both shell interpolations
+recover 0.01 and 0.02 mm travel at 10 and 20 N, including checkpoint
+recovery. A target outside the bracket rejects the increment and
+preserves accepted contact samples, work and layer history.
+
+The installed [off-axis test](../../validation/spatial_shell/force_control.py)
+used the L4 geometry with a shorter stroke and a softer contact penalty.
+At the original penalty of 100000 N/mm³ the first fixed 0.1 mm increment
+failed Newton convergence. The pilot therefore compares both controls
+at 2000 N/mm³, without changing the L4 example or its acceptance gates.
+The four direct loads span 6.92 to 131.73 N. See
+[installed measurements](spatial-shell-force-pilot.json) for all stations.
+This checks inverse equilibrium and history consistency over a short
+branch. Large-travel holder control with adaptive increments and the
+full square-box reference remain open.

@@ -93,7 +93,7 @@ def membrane(shell, n):
     return 100 * np.mean(values, axis=0)
 
 
-def run(path, n=16, penalty=200000.0, *, qualify=True):
+def run(path, n=16, penalty=200000.0, *, qualify=True, accepted=None):
     model, shell = build(path, n, penalty)
     reports = []
     for i, d in enumerate([18.6, 28.5, 34.5]):
@@ -116,12 +116,16 @@ def run(path, n=16, penalty=200000.0, *, qualify=True):
             incrementation=policy,
             solver_options=opts,
         )
+        if i == 0 and accepted is not None:
+            accepted(shell, step)
         penetrations = []
 
         def log(s, f, step=step, penetrations=penetrations):
             penetrations.append(
                 max(0.0, *(-step.contact_samples(name)["gap"].min() for name in step.contacts))
             )
+            if accepted is not None:
+                accepted(s,step)
             print(s.accepted_time, step.contact_resultant("cap").force[2], flush=True)
 
         step.solve(accepted=log)

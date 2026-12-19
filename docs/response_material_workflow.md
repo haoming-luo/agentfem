@@ -153,7 +153,7 @@ This observation is from a private material, not a portable benchmark
 or a recommended scale factor.
 
 Reproduce the public sliding control with
-[`test_scaled_sliding_damage.py`](../tests/test_scaled_sliding_damage.py).
+[`test_scaled_sliding_damage.py`](https://github.com/haoming-luo/agentfem/blob/98520803d9995b8b489821a9676c63b962b7dae6/tests/test_scaled_sliding_damage.py).
 Two planes press a unit cube in X and slide together in Y. Under symmetry
 each half moves inward by x and has mass m. With the prescribed inward
 speed V, the normal reaction is N = 100(Vt − x). Solve
