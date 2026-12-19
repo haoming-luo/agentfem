@@ -1,5 +1,74 @@
 # Nonlinear shell development
 
+## Translating 3D rigid tools
+
+Start with the installed project in `examples/spatial_shell_press`.
+Use `interactions.ContactProperty.shell_surface` for a 3D tool and
+`interactions.ShellContact.tool` for a 2D profile. Declare different contact
+pairs on the same blank as separate model boundaries. Each name owns its
+history. The top face lies at +t/2 along the rotated director, the bottom
+face at −t/2. Give the actual tool geometry without a second thickness offset.
+
+```python
+from agentfem import amplitudes, boundary_models as bm, interactions
+
+contact = interactions.ContactProperty(
+    normal=bm.frictionless_penalty_contact_law(100000.),
+    friction=bm.penalty_coulomb_friction_law(0.12, 500.),
+)
+zero = amplitudes.constant(0.)
+z = amplitudes.tabular([0., 1., 2.], [0., -4., 0.])
+model.add_boundary_model(contact.shell_surface(
+    tool, name="punch", side="top", rim="leave", translation=(zero, zero, z),
+))
+```
+
+Here `tool` is an oriented `bm.triangulated_rigid_surface` with normals
+pointing into admissible space. For smooth analytical planes, cylinders,
+spheres and rings (`bm.rigid_torus`), omit `rim`. With open triangle tools,
+`leave` excludes projections onto the free rim. Use `reject` to diagnose
+rim contact. An interior projection with two distinct nearest points is
+ambiguous. Recheck the geometry and increment before continuing. Restrict
+the sheet side with `region=mesh.cell_region(...)` on the same mesh.
+
+Inspect `step.contact_preflight()` before solving. It reports physical offset,
+minimum sampled gap and position, initial interference, excluded samples and
+reference area convention per pair. Negative gaps mean penetration.
+Initial interference fails by default. For intentional seating set
+`initial_penetration_limit` in the model length unit. Check the extents and
+units of imported tools separately. The code cannot infer a unit mismatch.
+
+The tool schedule uses cumulative shell time independently of Step load
+amplitude. Land on every reversal by splitting the stages at the turning
+points. A moving tool can release, slide and re-engage. To remove tools and
+relax their last tractions instead, freeze each `step.frozen_contact_load(name)`
+before advancing, disable inherited tool boundaries in a new stage and ramp
+the frozen loads to zero. The two processes have different load paths.
+
+`step.contact_resultant(name, about=...)` gives force on the sheet and moment
+about the given point. Reverse both signs for the reaction on the tool.
+Spatial measure is the active reference midsurface area. The legacy profile
+measure remains its integration area. `step.contact_work(name)` integrates
+force against tool travel by the trapezoidal rule. `step.contact_samples(name)`
+returns copies. Its traction and friction act on the sheet. In the common
+contact-point export, `surface_friction_tractions` acts on the rigid body.
+Pressures are penalty forces per reference area. They are not a recovered
+Cauchy stress.
+
+Use `frames.with_tools(step, directory, result=result)` with
+`results.AcceptedFields.shell_series` to write the initial pose and accepted
+increments. A normal Python interruption preserves the partial XDMF index
+and accepted tool rows. Save restart data separately with `shell.save`.
+Require matching mesh order, pairs, material, section, motion, path identity
+and one rank. Create the receiving step after loading.
+
+The current implementation covers a flat initial XY sheet, finite rotation,
+fixed nominal thickness, implicit quasi-static displacement control and
+one process. Tool spin, spatial force control, shell self-contact, surface
+smoothing, changing thickness and a curved starting blank remain out of
+scope. Use small enough increments to resolve contact events. Endpoint
+projection does not perform continuous collision detection.
+
 ## Four-node plastic strip
 
 The Track B candidate uses a flat XY mesh, Q1 translations and rotation

@@ -1,0 +1,79 @@
+# Spatial shell verification
+
+Use the 0.5.5 Track B development environment with PETSc real double,
+MUMPS, DOLFINx 0.11 and the native extensions. Use Python without -O so
+the validation assertions are active. Scripts propagate non-zero status.
+The long integrations are explicit numerical gates, separate from the
+ordinary unit suite. Use a new directory and a clean installed environment.
+
+## L1. Geometry, force transfer and state
+
+```sh
+python -m pytest -q tests/test_spatial_shell_contact.py tests/test_shell_load_path.py
+```
+
+The analytical offset load integrates a sphere against a rigid plane.
+The prescribed normal penalty gives force magnitude π k h (R−h)² and
+moment e times that force. This checks quadrature and wrench signs.
+The clamped seam test independently assembles the residual to measure
+support forces and rotation reactions. The projected wedge checks static
+balance with Coulomb sliding. These tests use the physical questions in
+[NAFEMS R0081](https://www.nafems.org/publications/resource_center/r0081/)
+as guides. They are analytical checks, without certification against the
+original NAFEMS meshes or reference tables.
+
+## L2. Legacy forming and unloading
+
+```sh
+set -eu
+work=$(mktemp -d)
+cp -R examples/numisheet93_draw_bend "$work/profile"
+(cd "$work/profile" && python -m agentfem.cli run --project . --name checked)
+python validation/spatial_shell/check_runs.py --profile "$work/profile/outputs/001-checked"
+```
+
+Keep the old exponent law, profile offsets and holder intact. The separate
+clamped strip in L1 uses matching penalty laws and compares the peak force,
+tool work and released displacement norm on swept triangles and 2D profiles.
+
+## L3. Public hemispherical stretch
+
+Use the unmodified [Abaqus SAX1 input](https://docs.software.vt.edu/abaqusv2025/English/SIMAINPRefResources/thinsheetstretching_sax1.inp).
+Only its plastic hardening table is read. Preserve the original bytes for
+the SHA-256 check. See [published strain plots, figures 5 to 7](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-thinsheetstretching.htm).
+Set INP to the downloaded path and run from the repository root.
+
+```sh
+python validation/spatial_shell/hemisphere.py "$INP" 16 200000
+python validation/spatial_shell/hemisphere.py "$INP" 24 200000
+```
+
+Each run checks the three cumulative strokes, comparing four radial and
+four hoop nominal strains at each stroke with approximate plotted Standard
+values. Errors are percentage points. The sampled gauges range from 10 to
+40 mm every 10 mm. They do not measure the entire field. The reference
+is axisymmetric. AgentFEM solves a quarter blank with two symmetry edges,
+a fixed rim in translation, a spherical punch and a toroidal die.
+
+## L4. Off-axis draw, withdrawal, refinement and installed replay
+
+```sh
+python validation/spatial_shell/off_axis.py
+python validation/spatial_shell/refine.py
+cp -R examples/spatial_shell_press "$work/press"
+(cd "$work/press" && python -m agentfem.cli run --project . --name checked)
+run="$work/press/outputs/001-checked"
+python validation/spatial_shell/check_runs.py --spatial "$run"
+python validation/spatial_shell/restart.py "$run"
+pvpython validation/spatial_shell/paraview_check.py "$run"
+```
+
+Run the last line with ParaView's own Python. The script uses the XDMF
+reader, Warp By Vector and the VTP reader. It exercises every time step
+without GUI interaction. The other scripts require no ParaView installation.
+The three sampled profiles contain 61 points each and are compared by the
+joint Euclidean norm of displacement, not the norm of the original positions.
+Use separate workspaces for successive attempts.
+
+The [evidence record](../../evidence/contact/spatial-shell-055.md) gives
+tolerances, failed pilot settings and scope.
