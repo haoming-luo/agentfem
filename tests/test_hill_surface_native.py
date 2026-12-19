@@ -57,3 +57,48 @@ def test_transverse_history_or_custom_update_keeps_reference_route(monkeypatch):
     assert law._plane_stress_batch(req, 1.e-15) is None
     monkeypatch.setattr(law, "update_array_batch", lambda _: None)
     assert law._plane_stress_batch(req, 1.e-13) is None
+
+
+def test_mixed_admission_replays_only_ineligible_points(monkeypatch):
+    from agentfem.constitutive import _surface_material
+    law, req = sample()
+    f = np.repeat(np.eye(3)[None], 5, axis=0)
+    f[:, 0, 0] = [1., 1.001, 1.008, .998, 1.004]
+    history = np.repeat(req.state_old, 5, axis=0)
+    history[[1,3], 2] = [.001, -.002]
+    mixed = replace(req, deformation_gradient_old=np.repeat(req.deformation_gradient_old, 5, axis=0),
+                    deformation_gradient_new=f, state_old=history, temperature=np.arange(5.),
+                    field_variables=np.arange(10.).reshape(5,2))
+    ref = _reference_surface_batch(law, mixed, 1.e-13)
+    seen = []
+
+    def replay(material, part, tolerance):
+        seen.append(part.temperature.tolist())
+        np.testing.assert_array_equal(part.field_variables, mixed.field_variables[[1,3]])
+        return _reference_surface_batch(material, part, tolerance)
+
+    monkeypatch.setattr(_surface_material, "_reference_surface_batch", replay)
+    actual = law._plane_stress_batch(mixed, 1.e-13)
+    assert seen == [[1.,3.]]
+    for a,b,tol in zip(actual,ref,(1.e-11,1.e-7,2.e-3,1.e-11)):
+        np.testing.assert_allclose(a,b.reshape(a.shape),rtol=1.e-8,atol=tol)
+
+
+@pytest.mark.parametrize("exponent", [6, 8])
+def test_installed_sheet_kernel_large_return_and_unload(exponent, monkeypatch):
+    """Exercise the extension in installed Linux and macOS wheel checks."""
+    from agentfem.constitutive import BarlatLianPlasticity, _barlat_reference
+
+    assert callable(native.barlat)
+    law = BarlatLianPlasticity(
+        young=206000., poisson=.3, r0=1.79, r45=1.51, r90=2.27, exponent=exponent,
+        plastic_strain=(0., .1), yield_stress=(165., 300.))
+    t = np.diag([.976, 1.034, 1.])[:, :2]
+    expected = _barlat_reference.plane_return(law, t, law.state_schema.initial_state())
+    monkeypatch.setattr(_barlat_reference, "plane_return", lambda *a: pytest.fail("Native rejected"))
+    result = law.plane_stress(t)
+    np.testing.assert_allclose(result.tangent.ravel(), expected[6:42], atol=1.e-6, rtol=1.e-8)
+    np.testing.assert_allclose(result.state_new, expected[42:52], atol=1.e-12)
+    fp = result.state_new[:9].reshape(3, 3)
+    unloaded = law.plane_stress(fp[:, :2], state_old=result.state_new)
+    np.testing.assert_allclose(unloaded.first_piola, 0., atol=1.e-7)

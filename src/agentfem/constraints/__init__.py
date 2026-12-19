@@ -19,6 +19,7 @@ import numpy as np
 from dolfinx import fem
 from mpi4py import MPI
 
+from .._model_support import target_space as _space
 from .. import amplitudes
 from ..ir.values import describe_value
 from ..kernel import constants, dofs
@@ -990,6 +991,8 @@ def fixed(
         raise ValueError(
             "fixed requires a geometric location. Pass on=... or location=...."
         )
+    if getattr(target, "kind", None) == "shell":
+        raise ValueError("Clamp the shell or fix shell.displacement and shell.rotation separately.")
     label = name or f"fixed_{getattr(selected_location, 'name', 'location')}"
     if components is None:
         components = _all_components_or_none(target)
@@ -1227,8 +1230,25 @@ def prescribed(
 
 
 def clamped(target, *, on=None, location=None, value=0.0, name: str | None = None):
-    """Fix every displacement component on a support boundary."""
+    """Fix all translations and, for a shell pair, all rotations on a support."""
 
+    if getattr(target, "kind", None) == "shell":
+        if np.ndim(value) != 0 or float(value) != 0.:
+            raise ValueError("Prescribe shell displacement and rotation separately for nonzero values.")
+        from ..mesh import BoundaryRegion
+
+        region = _select_location(location=location, on=on)
+        if isinstance(region, BoundaryRegion):
+            if region.domain is not target.space.mesh:
+                raise ValueError("Select a support on the shell mesh.")
+            # A rim marker can match every point of the midsurface. Use its
+            # exterior edges for both subspaces, not the interior matches.
+            if region.selection == "geometric" and region.facet_tags is not None:
+                region = replace(region, selection="hybrid")
+        label = name or "clamped"
+        fixed_pair = clamped(target.displacement, on=region, name=label + "_U")
+        fixed_pair.extend(clamped(target.rotation, on=region, name=label + "_UR"))
+        return fixed_pair
     available = _all_components_or_none(target)
     if available is None:
         raise ValueError("clamped requires a vector displacement-like field.")
@@ -1435,16 +1455,6 @@ def _axis_component(axis: int | str) -> int:
     if selected not in {0, 1, 2}:
         raise ValueError("normal_axis must be x, y, z, 0, 1, or 2.")
     return selected
-
-
-def _space(target):
-    if hasattr(target, "space"):
-        return target.space
-    if hasattr(target, "function_space"):
-        return target.function_space
-    if hasattr(target, "value") and hasattr(target.value, "function_space"):
-        return target.value.function_space
-    return target
 
 
 def _region_marker(location):

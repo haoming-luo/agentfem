@@ -9,22 +9,7 @@ import ufl
 from dolfinx import fem
 
 from . import amplitudes, constraints, loads, solvers, steps
-from .boundary_models import ShellProfileContact
-
-
-def _accepted_face_resultant(faces,name,*,about=(0.,0.,0.)):
-    """Report a global wrench without making the assembly depend on reporting."""
-    import numpy as np
-    from .results.quantities import ForceMomentResultant, integral
-    face,traction,_,measure = faces._accepted_face(name)
-    origin = np.asarray(about,dtype=float)
-    if origin.shape!=(3,) or not np.isfinite(origin).all():
-        raise ValueError("Expected a finite three-component moment origin.")
-    moment = ufl.cross(face-ufl.as_vector(origin.tolist()),traction)
-    def integrate(expr):
-        return integral(expr,measure=measure,comm=faces.shell.section.domain.comm)
-    return ForceMomentResultant(integrate(traction),integrate(moment),origin,
-                                integrate(ufl.as_ufl(1.)),"shell_profile_reference_area")
+from .operators._shell_contact_state import shell_equilibrium, validate_shell_boundaries
 
 
 class ShellLoadStep:
@@ -37,9 +22,9 @@ class ShellLoadStep:
                 or model.materials[0].item is not shell.section.material
                 or model.materials[0].region is not None):
             raise ValueError("Shell step requires its assembly's mesh and whole-domain material.")
-        if (model.eigenstrains or model.study.assumption != "shell"
-                or any(not isinstance(b,ShellProfileContact) for b in model.boundary_models)):
-            raise ValueError("Expected shell reference loads, fixed constraints and supported profile contact.")
+        validate_shell_boundaries(model.boundary_models)
+        if model.eigenstrains or model.study.assumption != "shell":
+            raise ValueError("Expected shell reference loads, fixed constraints and supported shell contact.")
         if any(request.option(key) is not None for key in ("K", "F")):
             raise ValueError("Shell load steps assemble registered loads and section stiffness.")
         selected = request.option("constraints")
@@ -71,21 +56,15 @@ class ShellLoadStep:
                     raise ValueError("Shell face traction requires the same flat reference surface.")
                 terms.append(load.form(shell,test))
                 continue
+            reason = loads._shell_load_rejection(load, model.domain)
+            if reason:
+                if not isinstance(load, (loads.BodyLoad, loads.ShellEdgeMoment, loads.BoundaryLoad)):
+                    raise TypeError(reason)
+                raise ValueError(reason)
             if isinstance(load, loads.BodyLoad):
-                if (load.value.ufl_shape != (3,) or load.measure.integral_type() != "cell"
-                        or load.measure.ufl_domain() not in (None, model.domain.ufl_domain())
-                        or any(d != model.domain.ufl_domain() for d in ufl.domain.extract_domains(load.value))):
-                    raise ValueError("Shell distributed loads require three force components per reference mesh area.")
                 terms.append(load.form(translation if shell._reference_position is None
                                        else shell._reference_area_ratio*translation))
                 continue
-            if not isinstance(load, (loads.ShellEdgeMoment, loads.BoundaryLoad)):
-                raise TypeError("Expected a shell edge moment, edge traction or distributed reference-area load.")
-            if getattr(load.location, "domain", None) is not model.domain:
-                raise ValueError("Shell edge load belongs to a different mesh or has no edge location.")
-            if isinstance(load, loads.BoundaryLoad) and (
-                    load.measure.integral_type() != "exterior_facet" or load.value.ufl_shape != (3,)):
-                raise ValueError("Shell edge tractions require a boundary measure and three global components.")
             if shell._reference_position is not None:
                 from dataclasses import replace
                 X = shell._reference_position
@@ -96,15 +75,14 @@ class ShellLoadStep:
                 load = replace(load, value=ufl.sqrt(ufl.dot(tangent, tangent))*load.value)
             terms.append(load.form(test if isinstance(load, loads.ShellEdgeMoment) else translation))
         if not terms and not model.boundary_models:
-            raise ValueError("Activate a shell load or profile contact.")
+            raise ValueError("Activate a shell load or contact.")
         self.shell = shell
         self.name = request.option("name") or "shell_load"
         self.load_names = tuple(load.name for load in model.loads)
         self.scale = fem.Constant(model.domain, float(self.amplitude(0.)))
-        from .operators._shell_contact_state import ShellFaceEquilibrium
         bindings = shell._contact_history.rows.copy()
         try:
-            self._faces = ShellFaceEquilibrium(shell,model.boundary_models,test,self.incrementation)
+            self._faces = shell_equilibrium(shell,model.boundary_models,test,self.incrementation)
         except Exception:
             # A later invalid boundary must not reserve an earlier tool name.
             shell._contact_history.rows = bindings
@@ -122,7 +100,17 @@ class ShellLoadStep:
         return self._faces.tool_travel
 
     def contact_resultant(self,name,*,about=(0.,0.,0.)):
-        return _accepted_face_resultant(self._faces,name,about=about)
+        """Force on the shell and its global moment about a physical point."""
+        from .results._shell_points import shell_resultant
+        return shell_resultant(self._faces,name,about)
+
+    def contact_samples(self,name):
+        """Copy the last accepted spatial contact integration points."""
+        return self._faces.samples(name)
+
+    def contact_preflight(self):
+        """Inspect spatial tool gaps without advancing the shell."""
+        return self._faces.preflight()
 
     def frozen_contact_load(self,name):
         return self._faces.frozen_contact_load(name)
@@ -156,6 +144,9 @@ class ShellLoadStep:
         fields, layer_info = self.shell._accepted_display_fields(section_fields)
         result = results.SimulationResult(self.name)
         result.metadata["step"] = self.summary()
+        if getattr(self._faces, "spatial", False):
+            from .results._shell_points import tool_frame
+            result.metadata["spatial_contact"] = tool_frame(self)
         units = self.model.unit_system
         for field in fields:
             name = field.name

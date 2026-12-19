@@ -992,8 +992,83 @@ class QuadratureField:
         return int(index_map.size_local + index_map.num_ghosts)
 
 
+class _QuadratureOperations:
+    """Share the integration rule and transaction protocol, never the material update."""
+
+    @property
+    def measure(self):
+        """Return the integration measure matching this quadrature identity."""
+
+        return ufl.Measure(
+            "dx",
+            domain=self.domain,
+            metadata={
+                "quadrature_degree": self.degree,
+                "quadrature_scheme": self.scheme,
+            },
+        )
+
+    def commit(self) -> None:
+        self.transaction.commit()
+
+    def rollback(self) -> None:
+        self.transaction.rollback()
+
+    def snapshot(self) -> dict[str, np.ndarray]:
+        return self.transaction.snapshot()
+
+    def save(self, path, *, material=None) -> Path:
+        """Collectively save state by original physical cell and point."""
+
+        return save_portable_quadrature_state(path, self, material=material)
+
+    def load(self, path, *, material=None) -> None:
+        load_portable_quadrature_state(path, self, material=material)
+
+
+class _StressQuadratureOperations(_QuadratureOperations):
+    """Kinematics and pointwise stress recovery for states with a 3D stress field."""
+
+    @property
+    def domain(self):
+        return self.stress.function.function_space.mesh
+
+    def evaluate_strain(self, strain_expression) -> np.ndarray:
+        """Evaluate a 3x3 strain expression at this state's quadrature points."""
+
+        if not isinstance(strain_expression, _QuadratureExpressionEvaluator):
+            strain_expression = self.compile_strain(strain_expression)
+        return strain_expression.evaluate()
+
+    def compile_strain(self, strain_expression):
+        """Compile a repeatedly evaluated live-displacement strain once."""
+
+        return _QuadratureExpressionEvaluator.create(
+            strain_expression,
+            self.stress,
+            value_shape=(3, 3),
+        )
+
+    def equivalent_stress(self) -> QuadratureField:
+        """Return pointwise von Mises stress on the constitutive quadrature."""
+
+        stress = self.stress.values
+        trace = np.trace(stress, axis1=-2, axis2=-1)
+        identity = np.eye(3, dtype=stress.dtype)
+        deviator = stress - trace[:, None, None] * identity / 3.0
+        mises = np.sqrt(1.5 * np.sum(deviator * deviator, axis=(-2, -1)))
+        output = QuadratureField.create(
+            self.domain,
+            name="MISES",
+            degree=self.degree,
+            scheme=self.scheme,
+        )
+        output.assign(mises)
+        return output
+
+
 @dataclass
-class MaterialQuadratureState:
+class MaterialQuadratureState(_QuadratureOperations):
     """Schema-lowered committed/trial state for one material provider.
 
     This container owns storage and atomic lifecycle only. It deliberately
@@ -1122,19 +1197,6 @@ class MaterialQuadratureState:
     def domain(self):
         return self.reference_field.function.function_space.mesh
 
-    @property
-    def measure(self):
-        """Return the integration measure matching this quadrature identity."""
-
-        return ufl.Measure(
-            "dx",
-            domain=self.domain,
-            metadata={
-                "quadrature_degree": self.degree,
-                "quadrature_scheme": self.scheme,
-            },
-        )
-
     def compile_expression(self, expression, *, value_shape):
         """Compile a live UFL expression on this state's quadrature rule."""
 
@@ -1156,15 +1218,6 @@ class MaterialQuadratureState:
 
     def begin(self) -> None:
         self.transaction.begin()
-
-    def commit(self) -> None:
-        self.transaction.commit()
-
-    def rollback(self) -> None:
-        self.transaction.rollback()
-
-    def snapshot(self) -> dict[str, np.ndarray]:
-        return self.transaction.snapshot()
 
     def _state_vectors(self, fields: Mapping[str, QuadratureField]) -> np.ndarray:
         columns = []
@@ -1215,12 +1268,6 @@ class MaterialQuadratureState:
     def restore(self, snapshot: Mapping[str, object]) -> None:
         self.transaction.restore(snapshot)
 
-    def save(self, path, *, material=None) -> Path:
-        return save_portable_quadrature_state(path, self, material=material)
-
-    def load(self, path, *, material=None) -> None:
-        load_portable_quadrature_state(path, self, material=material)
-
     def summary(self) -> dict[str, object]:
         return {
             "kind": "material_quadrature_state",
@@ -1232,7 +1279,7 @@ class MaterialQuadratureState:
 
 
 @dataclass
-class J2QuadratureState:
+class J2QuadratureState(_StressQuadratureOperations):
     """Committed/trial integration-point state for 3D small-strain J2."""
 
     plastic_strain: QuadratureField
@@ -1288,50 +1335,6 @@ class J2QuadratureState:
             ),
             degree=int(degree),
             scheme=scheme,
-        )
-
-    @property
-    def domain(self):
-        return self.stress.function.function_space.mesh
-
-    @property
-    def measure(self):
-        return ufl.Measure(
-            "dx",
-            domain=self.domain,
-            metadata={
-                "quadrature_degree": self.degree,
-                "quadrature_scheme": self.scheme,
-            },
-        )
-
-    def evaluate_strain(self, strain_expression) -> np.ndarray:
-        """Evaluate a 3x3 strain expression at this state's quadrature points."""
-
-        if isinstance(strain_expression, _QuadratureExpressionEvaluator):
-            return strain_expression.evaluate()
-
-        topology = self.domain.topology
-        cell_dim = topology.dim
-        topology.create_connectivity(cell_dim, cell_dim)
-        index_map = topology.index_map(cell_dim)
-        cells = np.arange(
-            index_map.size_local + index_map.num_ghosts,
-            dtype=np.int32,
-        )
-        evaluated = fem.Expression(
-            strain_expression,
-            self.stress.points,
-        ).eval(self.domain, cells)
-        return np.asarray(evaluated).reshape((-1, 3, 3))
-
-    def compile_strain(self, strain_expression):
-        """Compile a repeatedly evaluated live-displacement strain once."""
-
-        return _QuadratureExpressionEvaluator.create(
-            strain_expression,
-            self.stress,
-            value_shape=(3, 3),
         )
 
     def update(
@@ -1405,25 +1408,8 @@ class J2QuadratureState:
             ),
         }
 
-    def commit(self) -> None:
-        self.transaction.commit()
-
-    def rollback(self) -> None:
-        self.transaction.rollback()
-
-    def snapshot(self) -> dict[str, np.ndarray]:
-        return self.transaction.snapshot()
-
     def restore(self, snapshot: dict[str, np.ndarray]) -> None:
         self.transaction.restore(snapshot)
-
-    def save(self, path, *, material=None) -> Path:
-        """Collectively save state by original physical cell and point."""
-
-        return save_portable_quadrature_state(path, self, material=material)
-
-    def load(self, path, *, material=None) -> None:
-        load_portable_quadrature_state(path, self, material=material)
 
     def summary(self) -> dict[str, object]:
         cell_map = self.domain.topology.index_map(self.domain.topology.dim)
@@ -1451,26 +1437,9 @@ class J2QuadratureState:
             self.equivalent_stress().cell_average(name="MISES"),
         )
 
-    def equivalent_stress(self) -> QuadratureField:
-        """Return pointwise von Mises stress on the constitutive quadrature."""
-
-        stress = self.stress.values
-        trace = np.trace(stress, axis1=-2, axis2=-1)
-        identity = np.eye(3, dtype=stress.dtype)
-        deviator = stress - trace[:, None, None] * identity / 3.0
-        mises = np.sqrt(1.5 * np.sum(deviator * deviator, axis=(-2, -1)))
-        output = QuadratureField.create(
-            self.domain,
-            name="MISES",
-            degree=self.degree,
-            scheme=self.scheme,
-        )
-        output.assign(mises)
-        return output
-
 
 @dataclass
-class ChabocheQuadratureState:
+class ChabocheQuadratureState(_StressQuadratureOperations):
     """Committed/trial integration-point state for combined-hardening J2."""
 
     plastic_strain: QuadratureField
@@ -1591,31 +1560,8 @@ class ChabocheQuadratureState:
             scheme=scheme,
         )
 
-    @property
-    def domain(self):
-        return self.stress.function.function_space.mesh
-
-    @property
-    def measure(self):
-        return ufl.Measure(
-            "dx",
-            domain=self.domain,
-            metadata={
-                "quadrature_degree": self.degree,
-                "quadrature_scheme": self.scheme,
-            },
-        )
-
-    evaluate_strain = J2QuadratureState.evaluate_strain
-    compile_strain = J2QuadratureState.compile_strain
-    commit = J2QuadratureState.commit
-    rollback = J2QuadratureState.rollback
-    snapshot = J2QuadratureState.snapshot
-    restore = J2QuadratureState.restore
-    save = J2QuadratureState.save
-    load = J2QuadratureState.load
-    equivalent_stress = J2QuadratureState.equivalent_stress
-
+    def restore(self, snapshot: dict[str, np.ndarray]) -> None:
+        self.transaction.restore(snapshot)
     def update(
         self,
         strain_values,
@@ -1847,7 +1793,7 @@ def j2_quadrature_state(domain, material, *, degree: int = 2, scheme: str = "def
 
 
 @dataclass
-class CreepQuadratureState:
+class CreepQuadratureState(_StressQuadratureOperations):
     """Committed/trial integration-point state for implicit 3D creep."""
 
     creep_strain: QuadratureField
@@ -1901,47 +1847,6 @@ class CreepQuadratureState:
             ),
             degree=int(degree),
             scheme=scheme,
-        )
-
-    @property
-    def domain(self):
-        return self.stress.function.function_space.mesh
-
-    @property
-    def measure(self):
-        return ufl.Measure(
-            "dx",
-            domain=self.domain,
-            metadata={
-                "quadrature_degree": self.degree,
-                "quadrature_scheme": self.scheme,
-            },
-        )
-
-    def evaluate_strain(self, strain_expression) -> np.ndarray:
-        if isinstance(strain_expression, _QuadratureExpressionEvaluator):
-            return strain_expression.evaluate()
-        topology = self.domain.topology
-        cell_dim = topology.dim
-        topology.create_connectivity(cell_dim, cell_dim)
-        index_map = topology.index_map(cell_dim)
-        cells = np.arange(
-            index_map.size_local + index_map.num_ghosts,
-            dtype=np.int32,
-        )
-        evaluated = fem.Expression(strain_expression, self.stress.points).eval(
-            self.domain,
-            cells,
-        )
-        return np.asarray(evaluated).reshape((-1, 3, 3))
-
-    def compile_strain(self, strain_expression):
-        """Compile a repeatedly evaluated live-displacement strain once."""
-
-        return _QuadratureExpressionEvaluator.create(
-            strain_expression,
-            self.stress,
-            value_shape=(3, 3),
         )
 
     def evaluate_scalar(self, expression) -> np.ndarray:
@@ -2218,40 +2123,8 @@ class CreepQuadratureState:
         self.tangent.assign(tangents)
         self.rollback()
 
-    def save(self, path, *, material=None) -> Path:
-        """Collectively save state by original physical cell and point."""
-
-        return save_portable_quadrature_state(path, self, material=material)
-
-    def load(self, path, *, material=None) -> None:
-        load_portable_quadrature_state(path, self, material=material)
-
-    def commit(self) -> None:
-        self.transaction.commit()
-
-    def rollback(self) -> None:
-        self.transaction.rollback()
-
-    def snapshot(self) -> dict[str, np.ndarray]:
-        return self.transaction.snapshot()
-
     def restore(self, snapshot: Mapping[str, object]) -> None:
         self.transaction.restore(snapshot)
-
-    def equivalent_stress(self) -> QuadratureField:
-        stress = self.stress.values
-        trace = np.trace(stress, axis1=-2, axis2=-1)
-        identity = np.eye(3, dtype=stress.dtype)
-        deviator = stress - trace[:, None, None] * identity / 3.0
-        mises = np.sqrt(1.5 * np.sum(deviator * deviator, axis=(-2, -1)))
-        output = QuadratureField.create(
-            self.domain,
-            name="MISES",
-            degree=self.degree,
-            scheme=self.scheme,
-        )
-        output.assign(mises)
-        return output
 
     def output_fields(self) -> tuple[object, ...]:
         return (

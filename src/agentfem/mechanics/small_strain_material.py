@@ -16,6 +16,7 @@ from dolfinx import fem
 import dolfinx.fem.petsc as fem_petsc
 from petsc4py import PETSc
 
+from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
 from .. import amplitudes, checkpointing, procedures
 from .. import steps as step_controls
 from .._problem_fields import compiled_reaction_field
@@ -212,19 +213,22 @@ class SmallStrainMaterialStep:
         )
 
     def __post_init__(self) -> None:
-        from ._prescribed_temperature import freeze_uniform_temperature
+        from ._prescribed_temperature import bind_temperature, validate_temperature
+        from .._prescribed_fields import PrescribedField
 
         state_names = [v.output_name or v.name for v in self.material.state_schema.variables]
         reserved = {"S", "E", "RF", "TEMP", "SENER", "DENER_INC", self.solution.name}
         published = [*reserved, *(f"{name}_CELL" for name in ("S", "SENER", "DENER_INC"))]
+        if isinstance(self.temperature, PrescribedField):
+            published.append("TEMP_CELL")
         for name in state_names:
             if name in published or f"{name}_CELL" in published:
                 raise ValueError("Material state output names collide with reserved or recovered fields.")
             published.extend((name, f"{name}_CELL"))
         if self.temperature is not None and self.duration is None:
             raise ValueError("Prescribed temperature requires a physical duration.")
-        self._temperature_input = freeze_uniform_temperature(
-            self.temperature, self.duration, time_unit=self.time_unit
+        self._temperature_input = bind_temperature(
+            validate_temperature(self.temperature, self.duration, self.time_unit), self.state
         )
         if self._temperature_input is not None and any(
             (variable.output_name or variable.name) == "TEMP"
@@ -269,7 +273,9 @@ class SmallStrainMaterialStep:
                 channels["TEMP"] = {
                     "shape": [],
                     "unit": "K",
-                    "measure": "prescribed uniform temperature; no heat solve",
+                    "measure": ("prescribed absolute temperature at material point"
+                                if isinstance(self.temperature, PrescribedField) else
+                                "prescribed uniform temperature; no heat solve"),
                 }
             for variable in self.material.state_schema.variables:
                 name = variable.output_name or variable.name
@@ -325,7 +331,9 @@ class SmallStrainMaterialStep:
             "E": strain[indices],
         }
         if self._temperature_input is not None:
-            values["TEMP"] = np.full(len(indices), self._temperature_input.at(time))
+            values["TEMP"] = np.broadcast_to(
+                self._temperature_input.at(time), (self.state.reference_field.point_count,)
+            )[indices]
         for variable in self.material.state_schema.variables:
             values[variable.output_name or variable.name] = self.state.trial[
                 variable.name
@@ -786,13 +794,7 @@ class SmallStrainMaterialStep:
         return _step_reporter(self.execution_events, self.progress, self.solution, status_file=self.status_file)
 
     def _set_prescribed_factor(self, factor):
-        for constant, target, _bc in self.prescribed_values:
-            selected = float(factor) * target
-            constant.value = (
-                PETSc.ScalarType(selected.item())
-                if selected.ndim == 0 or selected.size == 1
-                else np.asarray(selected, dtype=PETSc.ScalarType)
-            )
+        _scale_prescribed_values(self.prescribed_values, float(factor))
 
     def _apply_loading(self, coordinate):
         value = self.amplitude(coordinate)
@@ -876,20 +878,26 @@ class SmallStrainMaterialStep:
         )
         add_execution_trace(result, self.execution_events)
         if self._temperature_input is not None:
-            thermal_field = fem.Function(
-                fem.functionspace(self.solution.function_space.mesh, ("DG", 0)),
-                name="TEMP",
-            )
-            thermal_field.x.array[:] = self._temperature_input.at(self.time)
-            thermal_field.x.scatter_forward()
-            result.add_field(
-                "TEMP",
-                thermal_field,
-                unit="K",
-                location="cells",
-                description="Accepted prescribed uniform temperature; no heat solve.",
-                processing={"method": "prescribed_uniform_input", "committed": True},
-            )
+            from .._prescribed_fields import FrozenPrescribedField
+            from ._prescribed_temperature import add_spatial_temperature
+
+            if isinstance(self._temperature_input, FrozenPrescribedField):
+                add_spatial_temperature(result, self._temperature_input, self.time, self.state)
+            else:
+                thermal_field = fem.Function(
+                    fem.functionspace(self.solution.function_space.mesh, ("DG", 0)),
+                    name="TEMP",
+                )
+                thermal_field.x.array[:] = self._temperature_input.at(self.time)
+                thermal_field.x.scatter_forward()
+                result.add_field(
+                    "TEMP",
+                    thermal_field,
+                    unit="K",
+                    location="cells",
+                    description="Accepted prescribed uniform temperature; no heat solve.",
+                    processing={"method": "prescribed_uniform_input", "committed": True},
+                )
             result.metadata["prescribed_temperature"] = (
                 self._temperature_input.summary()
             )

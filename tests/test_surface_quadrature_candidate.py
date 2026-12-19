@@ -24,11 +24,19 @@ def test_refined_layers_share_layout_not_material_history():
             np.testing.assert_array_equal(source.values, last.values)
 
 
-def test_section_collective_failure_and_checkpoint(tmp_path):
+@pytest.mark.parametrize("law", ["J2", "Barlat89"])
+def test_section_collective_failure_and_checkpoint(tmp_path, law):
     comm = MPI.COMM_WORLD
     _, W, _, _ = roof(2, flat=True, comm=comm)
     material = FiniteStrainJ2Logarithmic(young=210000., poisson=.3,
                                       yield_stress=250., hardening_modulus=1000.)
+    if law == "Barlat89":
+        from agentfem import constitutive, materials
+
+        sheet = constitutive.BarlatLianPlasticity(
+            young=210000., poisson=.3, r0=1.79, r45=1.51, r90=2.27,
+            exponent=6, plastic_strain=(0., .1), yield_stress=(250., 350.))
+        material = materials.oriented(sheet, materials.MaterialFrame.from_angle(20.))
     state = SurfaceSectionQuadrature(W.mesh, material, thickness=.2, layers=3)
     count = state.reference_field.point_count
     F = np.broadcast_to(np.diag([1.02, 1.005, 1.]), (count, 3, 3, 3)).copy()

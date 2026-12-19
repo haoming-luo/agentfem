@@ -138,6 +138,29 @@ candidate wheel digest. Omitting any required stage, changing the wheel, or
 mixing extension evidence from another commit fails closed. The resulting
 record is consumed with `promotion_gate.py --target 0.4-foundation`.
 
+## Integrating changes from several solver families
+
+Preserve the reviewed merge tree as a numerical control. Check each source
+tip with `git merge-base --is-ancestor` and record the tree before changing
+metadata or refactoring. Keep user-facing method signatures, provider priority,
+checkpoint keys and output order stable during that pass.
+
+| Shared concern | Owner | Invariant to test |
+| --- | --- | --- |
+| Model descriptions and field targets | `_model_support` | Inspection prefers a summary. Saved records prefer the full payload. |
+| Explicit Hex8 selection | `_step_hex_providers` | Discovery and dispatch consume identical option contracts. The response material precedes the general finite-strain route. |
+| Displacement amplitude | `mechanics/_prescribed_loading` | A retry scales the original target. Temperature and time updates stay with the procedure. |
+| Constitutive sampling | `constitutive/quadrature` | Compiled and one-off strain agree on local and ghost cells. Each material owns its own history law. |
+| Second-order state | `_transient_problems` | Preserve displacement, velocity and acceleration on restart. Explicit stepping invalidates the cached residual. |
+| Field metadata and viewer sessions | `results/_field_metadata`, `_viewer_state` | Preserve field association and independent mutable controls for every viewer. |
+
+Run `tests/test_shared_solver_contracts.py` serially and on multiple ranks.
+Compare installed API snapshots with `tools/audit_public_surface.py`. For
+forming, compare all saved coordinates, field names, shapes and values,
+then check the unloaded profile and the common interval after restart.
+Record the mesh, material assumptions and measurement definition separately
+from regression parity. Matching a previous build cannot validate a material law.
+
 ## Transient lifecycle maintenance
 
 The post-0.4 maintenance slice uses these focused checks in `fenicsx-env`:
@@ -527,6 +550,13 @@ payload nor its reduction. It does not change collection thresholds, explicitly
 collect, or disable GC for the simulation session. Keep the real repeated-case
 MPI regression and the state-restoration tests when revisiting this workaround;
 do not replace it with a longer timeout or a global GC setting.
+
+The same stack was observed on macOS in a single-process mixed shell
+and Quad8 run. A fresh mesh communicator can require a lock even with
+one rank. The mapped mesh input check and point sampling contract
+checks use the same guard. Reproduce the lifetime pattern by running
+`test_plastic_shell_assembly.py` and `test_quadratic_quad_bending.py`
+in one pytest process. A single successful run does not exclude a race.
 
 The regression coverage includes caught nested failures, overlapping calls
 where one fails, unchanged GC thresholds, and collection of deferred cycles

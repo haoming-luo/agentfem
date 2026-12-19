@@ -3343,6 +3343,17 @@ class DynamicEnergyLedger:
     _initial_accounted_energy: float | None = None
     accepts_accepted_residual: bool = True
 
+    def _history_units(self, units):
+        """Labels for accepted ledger channels; never infer units from a suffix."""
+        energies = (
+            "natural_load_work", "prescribed_motion_work", "contact_motion_work",
+            "external_work", "contact_potential_energy", "contact_friction_dissipation",
+            "contact_separation_release", "initial_accounted_energy",
+            "total_accounted_energy", "energy_balance_error",
+            *getattr(self.energy, "_energy_channels", ()),
+        )
+        return {**dict.fromkeys(energies, units.energy), "relative_energy_balance_error": "1"}
+
     def _owned_size(self, displacement) -> int:
         function = field_api.unwrap(displacement)
         dofmap = function.function_space.dofmap

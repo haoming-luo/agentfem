@@ -195,6 +195,7 @@ nav:
       - Elastic Beam Foundation: reference/elastic_beam_foundation.md
       - Elastic Plate Foundation: reference/elastic_plate_foundation.md
       - Elastic Shell Discriminator: reference/elastic_shell_foundation.md
+      - Solid Bending and Nodal Loads: reference/solid_bending.md
       - Scientific Functions: reference/scientific_function_reference.md
       - Output Variables: result_field_semantics.md
       - Operator Contracts: operator_contracts.md
@@ -229,6 +230,7 @@ nav:
           - Project Compatibility and Upgrades: project_upgrades.md
           - Platform and Optional Dependencies: platform_support.md
       - Licensing: licensing.md
+      - Release 0.5.5: release_055.md
       - Release 0.5.4: release_054.md
       - Release 0.5.3: release_053.md
       - Release 0.5.2: release_052.md

@@ -13,6 +13,10 @@ from .quadrature import (
 from .user_material import MaterialPointInput, _real_material_array
 
 
+class SectionTrialRejected(RuntimeError):
+    """An uncommitted section trial failed and all layers rolled back."""
+
+
 class SurfaceSectionQuadrature:
     """Layer histories, corrected F and resultants committed as one unit.
 
@@ -91,7 +95,11 @@ class SurfaceSectionQuadrature:
                 gradients = gradients.copy()
                 gradients[...,2] = guess(gradients[...,:2],np.stack(old_states,axis=1))
             use_batch = callable(getattr(self.material,"update_batch",None))
-            use_arrays = reference_maps is None and callable(getattr(self.material,"update_array_batch",None))
+            surface_only = callable(getattr(self.material, "_update_sheet_batch", None))
+            if surface_only and reference_maps is not None:
+                raise ValueError("This plane-stress material requires a flat reference chart.")
+            use_arrays = reference_maps is None and (surface_only or
+                         callable(getattr(self.material,"update_array_batch",None)))
             chunk = max(1,512//layer_count) if use_batch or use_arrays else 1
             corrected = np.empty_like(gradients)
             resultants = np.empty((count,12))
@@ -132,7 +140,7 @@ class SurfaceSectionQuadrature:
         failures = self.domain.comm.allgather(problem)
         if any(failures):
             self.rollback()
-            raise RuntimeError("Section update rejected collectively: " +
+            raise SectionTrialRejected("Section update rejected collectively: " +
                                "; ".join(f"rank {i}: {x}" for i, x in enumerate(failures) if x))
         for i,layer in enumerate(self.layers):
             layer.assign_trial_state_vectors(states[:,i])

@@ -3,6 +3,8 @@
 """Research Hill48 yield measure and finite-strain material-point reference."""
 import numpy as np
 
+from ._sheet_history import SheetHistory
+
 _SHEAR_I, _SHEAR_J = np.triu_indices(3, 1)
 _FLOW_I = np.array([0,1,0,0,1])
 _FLOW_J = np.array([0,1,1,2,2])
@@ -235,38 +237,40 @@ def _central_matrix(evaluate, at):
     return np.column_stack(cols)
 
 
-class HillPointMaterial:
+class HillPointMaterial(SheetHistory):
     """Tabulated finite-strain Hill plasticity; accepts material data, not a steel grade."""
 
     name = "Hill48 logarithmic point reference"
 
+    @staticmethod
+    def ratios_from_lankford(*, r0, r45, r90, shear13=1., shear23=1.):
+        """Associated Hill48 ratios from width/thickness plastic strain ratios.
+
+        Axis 1 follows rolling. Normalize by its tensile yield stress and by
+        that stress divided by sqrt(3) for shear. In-plane tests cannot
+        determine the two transverse shear ratios. Both default to unity.
+        """
+        values = np.asarray([r0, r45, r90, shear13, shear23], dtype=float)
+        if values.shape != (5,) or not np.isfinite(values).all() or (values <= 0.).any():
+            raise ValueError("Expected positive finite Lankford values and transverse shear ratios.")
+        r0, r45, r90, shear13, shear23 = map(float, values)
+        # H/G=r0, H/F=r90, N/(F+G)-1/2=r45, G+H=1.
+        g = 1./(1.+r0)
+        h = r0*g
+        f = h/r90
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+            ratios = np.sqrt([1., 1./(f+h), 1./(f+g), 1.5/(r45+.5)/(f+g)])
+        result = (*map(float, ratios), shear13, shear23)
+        if not np.isfinite(result).all() or min(result) <= 0.:
+            raise ValueError("Lankford data lead to unrepresentable yield ratios.")
+        return result
+
     def __init__(self, *, young, poisson, ratios, plastic_strain, yield_stress):
-        from .user_material import MaterialStateSchema, MaterialStateVariable, MaterialTangentConvention
-        if not np.isfinite(young) or young <= 0 or not np.isfinite(poisson) or not -1 < poisson < .5:
-            raise ValueError("Expected positive Young's modulus and -1 < Poisson's ratio < 0.5.")
-        self.young, self.poisson = young, poisson
+        from .user_material import MaterialTangentConvention
+        self._init_table(young, poisson, plastic_strain, yield_stress, "agentfem.hill48_point")
         self.law = Hill48(ratios)
         self._ratios = tuple(map(float, ratios))
-        ep, sy = np.asarray(plastic_strain,float), np.asarray(yield_stress,float)
-        if (ep.ndim != 1 or len(ep) < 2 or sy.shape != ep.shape or
-                not np.isfinite(ep).all() or not np.isfinite(sy).all() or
-                ep[0] != 0 or np.any(np.diff(ep)<=0) or np.any(np.diff(sy)<0) or sy[0]<=0):
-            raise ValueError("Expected ordered hardening data starting at zero plastic strain.")
-        self._ep, self._sy = ep.copy(), sy.copy()
-        self._work = np.r_[0., np.cumsum(.5*(sy[1:]+sy[:-1])*np.diff(ep))]
-        self.state_schema = MaterialStateSchema("agentfem.hill48_point",(
-            MaterialStateVariable("plastic_deformation_gradient",shape=(3,3),
-                                  initial_value=tuple(map(tuple,np.eye(3))),output_name="FP"),
-            MaterialStateVariable("equivalent_plastic_strain",output_name="PEEQ")))
         self.tangent_convention = MaterialTangentConvention.first_piola_deformation_gradient()
-
-    def plastic_work_density(self, equivalent_plastic_strain):
-        """Integral of yield strength over accumulated plastic strain; includes the plateau."""
-        p = np.asarray(equivalent_plastic_strain, dtype=float)
-        if not np.isfinite(p).all() or np.any(p < 0):
-            raise ValueError("Expected finite nonnegative equivalent plastic strain.")
-        k = np.maximum(np.searchsorted(self._ep,p,side="right")-1,0)
-        return self._work[k]+.5*(self._sy[k]+np.interp(p,self._ep,self._sy))*(p-self._ep[k])
 
     def as_dict(self):
         """Identify the frozen constitutive law when restoring layer history."""
@@ -304,9 +308,27 @@ class HillPointMaterial:
         n = self.law.normal
         _hill_surface.batch(f, request.state_old, self._ep, self._sy, values,
                             self.young, self.poisson, n[0,0], n[1,1], n[0,1], self.law.shear[0])
-        if not np.all(values[:,52] > 0):
+        ok = values[:,52] > 0
+        if not ok.any():
             return None
-        f[:,:,2] = np.cross(f[:,:,0], f[:,:,1])*values[:,52,None]
+        if ok.all():
+            f[:,:,2] = np.cross(f[:,:,0], f[:,:,1])*values[:,52,None]
+        else:
+            # Native admission is pointwise. Never consume an uninitialised
+            # output row or replace transverse history with an aligned state.
+            from dataclasses import replace
+            from ._surface_material import _reference_surface_batch
+            subset = replace(request, **{
+                key: getattr(request,key)[~ok] for key in (
+                    "deformation_gradient_new", "deformation_gradient_old", "state_old",
+                    "temperature", "temperature_increment", "field_variables")
+                if getattr(request,key) is not None})
+            F,P,A,Z = _reference_surface_batch(self, subset, tolerance)
+            f[ok,:,2] = np.cross(f[ok,:,0], f[ok,:,1])*values[ok,52,None]
+            f[~ok] = F
+            values[~ok,:6] = P.reshape(-1,6)
+            values[~ok,6:42] = A.reshape(-1,36)
+            values[~ok,42:52] = Z
         return f, values[:,:6], values[:,6:42].reshape(-1,6,6), values[:,42:52]
 
     def _surface_normal_guess(self,tangents,committed):

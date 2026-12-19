@@ -111,6 +111,11 @@ def validate_model(model, *, target=None, step_options=None):
         "modal": ("K", "M"),
         "second_order_dynamics": ("K", "M", "F"),
     }.get(analysis, ("K", "F"))
+    # The linear shell stiffness already owns its section law. Registered
+    # loads supply F after preflight; the provider checks their work pairs.
+    if (analysis == "linear_static" and model.loads and step_options
+            and getattr(step_options.get("K"), "kind", None) == "linear_shell"):
+        required_operators = ("K",)
     # Explicit and implicit procedures share a Study. The resolved algorithm
     # (including a Step override) determines what a complete system means.
     if (

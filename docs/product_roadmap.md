@@ -1,7 +1,127 @@
 # AgentFEM product roadmap
+> **0.5.5 · Release scope frozen 2026-12-19.** [Scope and joint checks](release_055.md)
+> take precedence over planning estimates. Only regression fixes, evidence
+> and handoff remain. Experimental work stays separate from release claims.
 
-Updated 2026-12-16. This page owns current priorities, not historical run logs.
+Updated 2026-12-19. This page owns current priorities, not historical run logs.
 
+## 0.5.5: model a new problem and judge the result
+
+A researcher should be able to change the mesh, materials or loading in
+`case.py`, run the installed package and explain what the answer means.
+Keep **Study → Model → model.step → SimulationResult**. The case states
+the physics, units, measurements, tolerances and compute budget. AgentFEM
+owns assembly, state, rollback and evidence. An agent can suggest choices
+and interpret diagnostics; it must not silently change the problem, relax
+a tolerance or launch an unrequested solve.
+
+This is a plan, not a list of supported combinations. Track A owns material
+history, thermal loading and result checks. Track B owns mesh, shell and
+contact dynamics. Both use the same run, restart and viewer contracts.
+Review each other's installed examples. Keep 0.5.4 qualification separate.
+
+| Sprint | Priority and effort | What must work |
+| --- | --- | --- |
+| 1 | P0 · 12–20 h | Assign built-in and user history materials by region. Transfer a nonuniform temperature field into mechanics. Restart without losing state. |
+| 2 | P0 · 18–30 h | Take an elastic four-node shell from mesh import to layer results. Check thin and distorted elements against independent references. |
+| 3 | P0 · 10–16 h | Let a person or a fresh agent find a modeling error and check a result through the installed CLI and viewer. |
+| 3b | P0 · spatial shell contact | Solve a full blank between independently translating 3D tools, verify sliding, release and checkpoint recovery. |
+| 4 | P1 · 16–28 h | Explain the stable time step, test explicit dynamics against a baseline, and make local histories easy to compare. |
+
+Original four sprints only: **56–94 engineering hours**, excluding CI queues and open research.
+Release the verified P0 scope; unfinished experiments stay separate. Freeze
+inputs, references and pass limits before each comparison. Retain the run ID,
+package and build identity, machine, commands, errors and timings.
+
+### 0.5.5 P0 ownership and acceptance for spatial contact
+
+The spatial integration branch builds on Track B 868eda05. It owns the
+shell-face adapter, trial projection, contact tangent, work, restart and L1–L4
+tests. Track B retains elements, sections, explicit dynamics and their
+established baselines. Track A retains material dispatch and general result
+review. Reuse the same Study, Step, accepted fields and checkpoints. Do
+not fork the finite-rotation shell or modify the existing profile solution.
+
+[Local verification](https://github.com/haoming-luo/agentfem/blob/a11c47260b985cc01ae3de86f40cee9b2df51d15/evidence/contact/spatial-shell-055.md) and
+[reproduction commands](https://github.com/haoming-luo/agentfem/blob/a11c47260b985cc01ae3de86f40cee9b2df51d15/validation/spatial_shell/README.md) cover the
+P0 development branch. [Modeling guide](reference/plastic_shell_development.md#translating-3d-rigid-tools).
+Release integration remains a separate decision.
+
+1. Verify geometry, two physical faces and tool resultants. Pass the old
+   draw-bend regression and an asymmetric full-width double-contact case.
+2. Verify friction reversal, rollback, release, restart and installed
+   output. Compare against the hemispherical stretching reference.
+   Log external comparisons separately from self-convergence.
+3. L5 in 0.5.5 adds joint equilibrium of a translating force-controlled
+   holder, a prescribed punch and a fixed die. The NUMISHEET ’93 square
+   cup completes 40 mm with checkpoint recovery at 15 mm. Both axial
+   draw-in gauges fall within their experimental intervals with evolving
+   face offsets. The [Barlat–Lian sheet law](reference/plastic_shell_development.md#barlatlian-sheet-plasticity)
+   adds fixed rolling frames, plane-stress return and layer restart.
+   The [paired study](release_055.md#square-cup-drawing) passes all
+   three intervals on the two finer meshes with normal anisotropy.
+   Keep directional draw-in and local thinning open.
+   Keep tool rotation and multiple independent force axes
+   separate from this single-axis capability.
+
+### 1. Materials and thermal loading
+
+- Reject unassigned or overlapping regions before assembly. Check series
+  and parallel bars analytically, then an elastic matrix with a plastic
+  inclusion and a damage material bonded to an elastic region. Keep each
+  material's committed history independent, including user finite-strain laws.
+- Compare a prescribed temperature field with the same field supplied by a
+  one-way thermal solve. Check free expansion and bimetal curvature. Keep
+  physical time separate from load fraction, including cutbacks.
+- Inject a failed trial. Compare continuous and restarted displacement,
+  temperature, reaction, heat and every material state at the same points.
+  Check serial, two and four ranks before claiming parallel support.
+
+### 2. Elements from input to results
+
+- Evaluate MITC4 and MITC4+ for an elastic quadrilateral shell. Require six
+  rigid modes, no extra zero-energy modes, membrane and bending patch tests,
+  thin-limit and distorted-mesh convergence. Check the
+  [Scordelis–Lo roof](https://doc.comsol.com/6.4/doc/com.comsol.help.models.sme.scordelis_lo_roof/scordelis_lo_roof.html)
+  and [pinched cylinder](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEBMKRefMap/simabmk-c-pinchcyl.htm).
+  This is not an S4R alias. A later plastic shell must independently pass
+  the 70 mm NUMISHEET '93 draw, unloading, layer history, force, moment,
+  work and restart checks.
+- Audit Hex8 locking and distortion first. Then prioritize Tet10, Quad4,
+  Quad8/9 and beam section orientation and result labels. For each supported
+  family, generate or import the mesh, preserve region and boundary tags,
+  apply materials and loads, solve, recover and open labeled fields in the
+  viewer. Reading connectivity alone is not solver support.
+
+### 3. A result that can be checked
+
+- Extend `check`, `inspect`, `verify` and `compare` in place. Check units,
+  constraints, regions and element Jacobians before solving. Report force,
+  moment and energy balance, local and global convergence and recovery.
+  Separate file integrity, numerical checks and agreement with physics.
+- Match coordinates and units strictly by default. For different meshes or
+  time grids, require an explicit common station and sampling rule. Never
+  silently interpolate or guess units. Test one deliberately wrong input
+  and one valid project on each supported install path without reading source.
+- Prioritize node and cell probes, histories, path plots, clipping, hiding
+  parts, two-run comparison and CSV export. Open the exact run, field and
+  frame named in a report.
+
+### 4. Dynamics and performance
+
+- Identify the cells limiting the explicit step. Compare local
+  [mass scaling](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEANLRefMap/simaanl-c-massscaling.htm)
+  with an unscaled reference and a rate study. Compare inertia, reaction
+  curves, damage onset, dissipation, penetration and frictional work. The
+  [66 min 49 s baseline](release_054.md) is not evidence that added mass
+  preserves physics.
+- Time complete accepted steps and whole runs at matched precision, output
+  and CPU budgets. Separate cold and warm timings; do not add overlapping
+  work. Prototype explicit-to-implicit transfer only after checking layer
+  state and equilibrium. Keep the validated implicit route available.
+- Defer full explicit forming, general self-contact, wedges and pyramids,
+  GPU rewrites and further P92 fitting. No new CAD stack, agent language or
+  platform installers in this scope.
 
 ## 0.5.4 case and API review
 

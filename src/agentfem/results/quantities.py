@@ -17,8 +17,10 @@ from dolfinx import fem
 from dolfinx import geometry as geometry_api
 from mpi4py import MPI
 
+from ._field_metadata import element_degree as _space_degree
 from .. import fields as field_api
 from .. import _axisymmetric
+from .. import _mpi_collectives
 from ..kernel import dofs
 
 
@@ -120,6 +122,7 @@ class StaticForceBalance:
     reaction_scope: str = "strong Dirichlet constraints"
     normalization_force: float = 0.0
     resultant_normalization_force: float = 0.0
+    moment: dict | None = None
 
     def as_dict(self) -> dict[str, object]:
         def value(item):
@@ -127,6 +130,7 @@ class StaticForceBalance:
             return float(array) if array.ndim == 0 else array.tolist()
 
         return {
+            **({"moment_about_origin": self.moment} if self.moment is not None else {}),
             "external_force_resultant": value(self.external),
             "reaction_force_resultant": value(self.reaction),
             "provider_reaction_force_resultant": value(self.provider_reaction),
@@ -612,7 +616,7 @@ def external_force_resultant(problem):
     return _external_force_evidence(problem)[0]
 
 
-def _external_force_evidence(problem):
+def _external_force_evidence(problem, *, nodal_loads=None):
     """Assemble once and retain a force scale before opposite loads cancel."""
     if hasattr(problem, "system") and hasattr(problem.system, "rhs_form"):
         expression = problem.system.rhs_form()
@@ -662,6 +666,8 @@ def _external_force_evidence(problem):
             raise ValueError(
                 "External-force storage is incompatible with its value shape."
             )
+        if nodal_loads is not None:
+            nodal_loads.append(values.copy())
         local = np.sum(values.reshape((-1, components)), axis=0)
         global_values = np.empty_like(local)
         comm.Allreduce(local, global_values, op=MPI.SUM)
@@ -670,14 +676,53 @@ def _external_force_evidence(problem):
         vector.destroy()
 
 
+def _cartesian_moment(reaction, nodal_loads):
+    """Sum owned nodal forces about X=0. Valid only for Cartesian nodal solids."""
+    space = reaction.function_space
+    dim = space.mesh.geometry.dim
+    if (dim not in (2, 3) or space.mesh.topology.dim != dim
+            or reaction.ufl_shape != (dim,) or space.dofmap.index_map_bs != dim
+            or not getattr(space.element, "interpolation_ident", False)):
+        return None
+    forces = dofs.owned_array(reaction).reshape(-1, dim)
+    external = nodal_loads[0].reshape(-1, dim) if nodal_loads else np.zeros_like(forces)
+    positions = space.tabulate_dof_coordinates()[:len(forces), :dim]
+
+    def moment(values):
+        if dim == 2:
+            return (positions[:, 0]*values[:, 1] - positions[:, 1]*values[:, 0])[:, None]
+        return np.cross(positions, values)
+
+    local = np.stack([moment(external), moment(forces)])
+    width = local.shape[-1]
+    # One reduction, with scales retained before cancellation, including pure couples.
+    packed = np.concatenate((local.sum(axis=1), np.abs(local).sum(axis=1)), axis=1)
+    total = np.empty_like(packed)
+    space.mesh.comm.Allreduce(packed, total, op=MPI.SUM)
+    applied, support = total[:, :width]
+    scale = float(np.max(total[:, width:].sum(axis=1)))
+    residual = applied + support
+    error = float(np.linalg.norm(residual))
+
+    def output(value):
+        return float(value[0]) if dim == 2 else value.tolist()
+
+    return {"origin": [0.0]*dim, "configuration": "reference", "external": output(applied),
+            "reaction": output(support), "residual": output(residual), "absolute_error": error,
+            "normalization_moment": scale, "relative_error": error/scale if scale else None}
+
+
 def static_force_balance(
     problem,
     *,
     constraints=(),
     provider_duals=(),
+    cartesian_moment=False,
 ) -> StaticForceBalance:
     """Evaluate ``R + F = 0`` for a converged static solid.
 
+    Request cartesian_moment only for linear Cartesian displacement solids.
+    The moment is unavailable for provider duals and non-nodal fields.
     Strong-Dirichlet reactions come from the unconstrained residual. Affine
     MPC, weak, contact, and multiplier providers must supply both their
     generalized dual and a physical-space resultant. When either is missing,
@@ -697,7 +742,9 @@ def static_force_balance(
             f"{contract['force_balance_gaps']!r}."
         )
 
-    external, load_magnitude = _external_force_evidence(problem)
+    nodal_loads = [] if cartesian_moment and not provider_duals else None
+    external, load_magnitude = (_external_force_evidence(problem) if nodal_loads is None
+                                else _external_force_evidence(problem, nodal_loads=nodal_loads))
     strong_reaction = np.asarray(reaction_resultant(problem))
     reaction_field = problem.reaction_field()
     reaction_magnitude = float(reaction_field.function_space.mesh.comm.allreduce(
@@ -743,6 +790,7 @@ def static_force_balance(
         reaction_scope=str(contract["reaction_scope"]),
         normalization_force=scale,
         resultant_normalization_force=resultant_scale,
+        moment=_cartesian_moment(reaction_field, nodal_loads) if nodal_loads is not None else None,
     )
 
 
@@ -909,13 +957,13 @@ def sample_points(
         coordinate_error = None
     except (TypeError, ValueError) as exc:
         coordinate_error = str(exc)
-    coordinate_errors = comm.allgather(coordinate_error)
+    coordinate_errors = _mpi_collectives.object_allgather(comm, coordinate_error)
     if any(error is not None for error in coordinate_errors):
         raise ValueError("sample_points: " + "; ".join(
             f"rank {rank}: {error}" for rank, error in enumerate(coordinate_errors)
             if error is not None))
     contract = (selected_missing, selected_padding, tuple(function.ufl_shape), function.x.array.dtype.str)
-    contracts = comm.allgather(contract)
+    contracts = _mpi_collectives.object_allgather(comm, contract)
     if any(item != contracts[0] for item in contracts):
         raise ValueError("AFM-POINT-CONTRACT: missing policy, padding, field shape and scalar dtype must agree on every rank.")
     _require_collective_points(coordinates, comm)
@@ -1173,22 +1221,11 @@ def _point_array(points, domain) -> np.ndarray:
 def _require_collective_points(points: np.ndarray, comm) -> None:
     digest = sha256(np.ascontiguousarray(points).tobytes()).hexdigest()
     identity = (tuple(int(value) for value in points.shape), digest)
-    identities = comm.allgather(identity)
+    identities = _mpi_collectives.object_allgather(comm, identity)
     if any(item != identities[0] for item in identities[1:]):
         raise ValueError(
             "sample_points requires identical coordinates on every MPI rank."
         )
-
-
-def _space_degree(space) -> int:
-    degree = getattr(space.element, "degree", None)
-    if degree is None:
-        degree = space.ufl_element().degree
-        if callable(degree):
-            degree = degree()
-    if isinstance(degree, tuple):
-        degree = max(degree)
-    return int(degree)
 
 
 def _comm_from_measure(measure):

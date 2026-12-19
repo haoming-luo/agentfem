@@ -164,6 +164,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `VelocityPressureUnknown` | Taylor--Hood velocity/pressure unknown for incompressible flow. |
 | function | `scalar_unknown(domain, *, name: str = 'Unknown', degree: int = 1, value = 0.0) -> UnknownField` | Create a scalar finite-element unknown. |
 | function | `vector_unknown(domain, *, name: str = 'Unknown', degree: int = 1, dim: int \| None = None, value = 0.0) -> UnknownField` | Create a vector finite-element unknown. |
+| function | `shell(domain) -> UnknownField` | Create translation and axial rotation for a linear elastic shell. |
 | function | `displacement(domain, *, degree: int = 1, dim: int \| None = None, value = 0.0, element = None, element_policy = None) -> UnknownField` | Create a displacement unknown for mechanics workflows. |
 | function | `displacement_pressure(domain, *, displacement_degree: int = 2, pressure_degree: int = 0, pressure_family: str = 'DG', name: str = 'DisplacementPressure') -> DisplacementPressureUnknown` | Create a mixed displacement/pressure unknown. |
 | function | `velocity_pressure(domain, *, velocity_degree: int = 2, pressure_degree: int = 1, name: str = 'VelocityPressure') -> VelocityPressureUnknown` | Create a Taylor--Hood incompressible-flow unknown. |
@@ -211,9 +212,10 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `FiberFrame` | Two independent structural directions for a woven reinforcement. |
 | class | `MaterialFrame` | Right-handed orthonormal material frame in the reference configuration. |
 | class | `OrientedMaterial` | One constitutive behavior combined with a separate material frame. |
+| class | `OrientedSheetMaterial` | Flat sheet with a constant reference frame. Plastic history stays in material axes. |
 | function | `fiber_frame(warp, weft, *, name: str = 'fiber_frame') -> FiberFrame` | Build two independent reference yarn directions. |
 | function | `material_frame(primary, secondary = None, *, normal = None, name: str = 'material_frame', evolution: str = 'fixed') -> MaterialFrame` | Build a checked right-handed orthonormal material frame from axes. |
-| function | `oriented(material, orientation: MaterialFrame, *, name: str \| None = None) -> OrientedMaterial` | Assign an elastic material to a reusable material frame. |
+| function | `oriented(material, orientation: MaterialFrame, *, name: str \| None = None) -> OrientedMaterial \| OrientedSheetMaterial` | Assign elastic stiffness or a plane-stress sheet to a reference frame. |
 | class | `LaminateResponse` | Classical-laminate generalized forces plus recoverable ply fields. |
 | class | `LaminateSection` | Ordered composite plies evaluated by classical laminate theory. |
 | class | `Ply` | One named lamina with a material, thickness, and section orientation. |
@@ -229,6 +231,7 @@ and evidence remain in the linked guides and scientific function reference.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
+| class | `BarlatLianPlasticity(*, young, poisson, r0, r45, r90, exponent, plastic_strain, yield_stress)` | Plane-stress sheet in rolling (X) and transverse (Y) axes. |
 | class | `Hill48Plasticity(*, young, poisson, ratios, plastic_strain, yield_stress)` | Tabulated finite-strain Hill plasticity; accepts material data, not a steel grade. |
 | class | `ConstitutiveCapability` | What a material capability can truthfully do in this release. |
 | function | `capabilities() -> tuple[ConstitutiveCapability, ...]` | Return all constitutive capabilities in stable name order. |
@@ -474,7 +477,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `pin(target, *, at, components = None, value = 0.0, tolerance: float = 1e-10, name: str = 'pin')` | Create an explicit point support at one physical coordinate. |
 | function | `fixed_all(target, *, location = None, on = None, value = 0.0, name: str \| None = None)` | Create a scalar/all-dof fixed-value constraint. |
 | function | `prescribed(target, *, on = None, location = None, value = 0.0, component = None, components = None, name: str \| None = None)` | Create prescribed scalar or vector-component values. |
-| function | `clamped(target, *, on = None, location = None, value = 0.0, name: str \| None = None)` | Fix every displacement component on a support boundary. |
+| function | `clamped(target, *, on = None, location = None, value = 0.0, name: str \| None = None)` | Fix all translations and, for a shell pair, all rotations on a support. |
 | function | `prescribed_temperature(target, value, *, on = None, location = None, name: str \| None = None)` | Prescribe temperature on a named boundary. |
 | function | `remote_displacement(target, *, reference_point, on = None, location = None, translation = None, rotation = None, system = None, name: str = 'remote_displacement') -> RemoteDisplacementConstraint` | Prescribe rigid translation/rotation of a solid boundary. |
 | class | `PeriodicProjectionConstraint` | Projection-style periodic constraint for explicit field updates. |
@@ -532,7 +535,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `BoundaryLoad` | Boundary flux/traction term for a weak form. |
 | class | `ShellEdgeMoment` | Dead generalized moment per reference edge length, conjugate to shell rotation. |
 | class | `ShellFaceTraction` | Dead global traction per unit reference area on an offset shell face. |
-| function | `shell_face_traction(value, *, signed_offset, domain, measure = ufl.dx, name = 'face_traction')` | Apply global force per reference area; the face offset transfers moment. |
+| function | `shell_face_traction(value, *, signed_offset, domain, measure = ufl.dx, name = 'face_traction', thickness_mode = 'fixed_nominal')` | Apply a dead force per reference area using the selected shell face kinematics. |
 | function | `shell_edge_moment(value, *, on, name = 'edge_moment')` | Apply a reference-edge couple to the global shell rotation parameters. |
 | class | `PressureLoad` | Pressure load pulled back to a reference boundary measure. |
 | class | `HydrostaticPressureLoad` | Pressure varying with elevation from a reference free surface. |
@@ -598,13 +601,14 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `accepted_snapshot(step, *, index = None, at = None, coordinate = None, tolerance = 1e-10)` | Select one retained accepted frame by stored index or nearby coordinate. |
 | function | `read_visualization_frame(path, *, frame = -1)` | Read one saved frame as a detached PyVista dataset, without solving. |
 | function | `inspect_visualization(path, *, frame = -1)` | Describe saved times and selected-frame arrays without loading all frames. |
+| function | `probe_visualization(path, *, field, node = None, cell = None, frame = -1)` | Read one saved array tuple. Indices belong to the display mesh of this frame. |
 | function | `deform_visualization_frame(grid, displacement, *, scale = 1.0, reference_geometry = False)` | Explicit display-only warp from a declared reference-geometry frame. |
 | class | `MaterialPointHistoryRequest` | One fixed reference integration point, not a mesh node or a probe. |
 | function | `material_point(name, *, cell, point = 0)` | Select an original input-cell ID and reference quadrature-point index. |
 | function | `join_xdmf_segments(sources, destination, *, expected_times = None, overlap = 'boundary') -> Path` | Publish one temporal index without copying or modifying heavy data. |
 | function | `consolidate_xdmf_fields(source, destination) -> Path` | Group synchronized fields on one grid per time, without copying HDF5. |
 | function | `cell_field_from_values(domain, values, *, name, cell_keys = None)` | Create a detached DG0 field from one scalar/vector/tensor per cell. |
-| function | `compare_records(reference: Mapping, candidate: Mapping, *, quantities: Sequence[str] = (), histories: Sequence[str] = (), atol: float = 0.0, rtol: float = 0.0) -> dict` | Compare selected observables with explicit componentwise tolerances. |
+| function | `compare_records(reference: Mapping, candidate: Mapping, *, quantities: Sequence[str] = (), histories: Sequence[str] = (), stations: Sequence[float] \| None = None, sampling: str \| None = None, atol: float = 0.0, rtol: float = 0.0, include_samples: bool = False) -> dict` | Compare selected observables with explicit componentwise tolerances. |
 | function | `read_histories(manifest_path: str \| Path) -> tuple[HistoryResult, ...]` | Read complete histories from an inline or NPZ result manifest. |
 | class | `VelocityTrace` | Public AgentFEM object. |
 | function | `read_velocity_csv(path, *, time_column = 'time', velocity_columns = ('V1', 'V2', 'V3'), time_unit, velocity_unit, metadata = None)` | Public AgentFEM object. |
@@ -645,7 +649,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `sample_points(field, points, *, padding: float = 1e-10, missing: str = 'raise', return_info: bool = False) -> np.ndarray \| PointSample` | Evaluate a finite-element field at common physical points under MPI. |
 | function | `sample_rectilinear_grid(field, *, bbox, shape, reduction: str \| None = None, component: int \| None = None, padding: float = 1e-10) -> RectilinearGridSample` | Sample a scalar or vector field on a 2D/3D rectilinear grid. |
 | function | `section_resultant(stress, *, on, normal = None, about = None) -> ForceMomentResultant` | Integrate section force and moment from a Cauchy/nominal stress field. |
-| function | `static_force_balance(problem, *, constraints = (), provider_duals = ()) -> StaticForceBalance` | Evaluate ``R + F = 0`` for a converged static solid. |
+| function | `static_force_balance(problem, *, constraints = (), provider_duals = (), cartesian_moment = False) -> StaticForceBalance` | Evaluate ``R + F = 0`` for a converged static solid. |
 | function | `static_work_balance(problem, *, constraints = (), provider_duals = (), provider_work = ()) -> StaticWorkBalance` | Evaluate linear-static work including nonzero strong Dirichlet data. |
 | class | `PreparedProjection(problem, output) -> None` | A reusable L2 projection with one assembled mass matrix. |
 | function | `fabric_membrane_cell_fields(displacement, material, *, variables = ('FABRIC_GENERALIZED_STRAIN', 'FABRIC_GENERALIZED_RESULTANT', 'FABRIC_WARP_DIRECTION', 'FABRIC_WEFT_DIRECTION', 'SENER'), degree: int = 0, scale: float = 1.0) -> tuple[object, ...]` | Project standard woven-membrane observables for inspection and export. |
@@ -888,7 +892,10 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `rigid_body(surface: RigidSurface, *, motion_schedule: PrescribedRigidMotionSchedule \| None = None, reference_point = None, name: str = 'rigid_body') -> RigidBody` | Create a fixed or prescribed-kinematics rigid-body asset. |
 | class | `RoundedCorner` | Two orthogonal faces joined by a circular fillet in a 2D profile plane. |
 | class | `ExponentialPressureOverclosure` | Soft contact: zero pressure at clearance and prescribed pressure at zero gap. |
-| class | `ForceControlledTranslation` | Positive force on the sheet along a planar tool axis, in physical time. |
+| class | `RoundedPrism` | Semi-infinite tool with an XY footprint and a flat end at center[2]. |
+| class | `RigidTorusSurface` | Public AgentFEM object. |
+| function | `rigid_torus(center, axis, major_radius, minor_radius, *, name = 'ring')` | Full circular ring, useful for a rounded annular support. |
+| class | `ForceControlledTranslation` | Positive force on the sheet along a unit tool axis, in physical time. |
 | class | `ShellProfileContact` | Contact on a shell face against a fixed or translating 2D rigid profile. |
 | class | `DistributedTriangleSearchDiagnostics` | Communication and local-work evidence for the reference MPI search. |
 | class | `DistributedTriangleSearchOutcome` | Distributed projection paired with explicit communication evidence. |
@@ -1333,8 +1340,8 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `geometric_stiffness(target, stress, *, measure = ufl.dx, name = 'KG')` | Return KG with tension-positive stress (compression destabilizes). |
 | function | `timoshenko_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam') -> OperatorForm` | Build a straight P1/P1 beam's six-channel elastic stiffness. |
 | function | `reissner_mindlin_plate_operator(trial, test, *, bending_rigidity, shear_rigidity, poisson, name = 'K_plate') -> OperatorForm` | Return flat isotropic plate stiffness for scalar P2 and vector CR1. |
-| function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = 1.0, name = 'K_shell')` | Small-rotation P2/CR shell on affine triangles embedded in 3D. |
-| function | `plastic_shell(model, *, thickness, layers = 5, local_gradients = False)` | Whole-domain finite-rotation triangular shell with one registered history material. |
+| function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = 1.0, name = 'K_shell')` | Small-rotation, isotropic shell on a 3D midsurface. |
+| function | `plastic_shell(model, *, thickness, layers = 5, local_gradients = False)` | Finite rotations on a flat XY triangle or four-node quad midsurface. |
 | class | `LumpedMassOperator` | Diagonal mass operator owned by the mathematical operator layer. |
 | class | `NonlinearOperatorContribution` | Additive nonlinear contribution consumed by a numerical Procedure. |
 | class | `OperatorForm` | Named scientific operator with a current backend expression. |
@@ -1561,7 +1568,7 @@ and evidence remain in the linked guides and scientific function reference.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
-| function | `thermal_cylinder_benchmark(*, radial_cells = 16, angular_cells = 64, metric_degree = 6, output = None, comm = MPI.COMM_WORLD)` | Return analytical evidence and a standard Result from sequential Steps. |
+| function | `thermal_cylinder_benchmark(*, radial_cells = 16, angular_cells = 64, metric_degree = 6, field_degree = 2, output = None, comm = MPI.COMM_WORLD)` | Return analytical evidence and a standard Result from sequential Steps. |
 | class | `BenchmarkSpec` | One verification obligation and its executable evidence. |
 | class | `CapabilityEvidence` | Evidence supporting one declared constitutive maturity boundary. |
 | class | `GoldenBenchmark` | A named collection of numerical observables from a benchmark card. |

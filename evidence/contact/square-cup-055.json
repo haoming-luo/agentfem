@@ -1,0 +1,823 @@
+{
+  "case": "NUMISHEET 1993 square cup, reconstructed mild steel",
+  "reference": "https://www.mdpi.com/2075-4701/12/1/52",
+  "installed": {
+    "frames": 240,
+    "quarter_balance_N": 5.810397851746529e-07,
+    "quarter_holder_error_N": 5.822121238452382e-07,
+    "peak_punch_kN": 59.83731313792358,
+    "max_penetration_mm": 0.051389612667049,
+    "quarter_cells": 784,
+    "stroke_mm": 40.0,
+    "draw_in_mm": {
+      "Dx": {
+        "value": 29.136771001397133,
+        "experiment": [
+          26.75,
+          29.6
+        ],
+        "inside": true,
+        "distance_mm": 0.0
+      },
+      "Dy": {
+        "value": 29.215978321012017,
+        "experiment": [
+          26.75,
+          29.58
+        ],
+        "inside": true,
+        "distance_mm": 0.0
+      },
+      "Dd": {
+        "value": 17.587820547321872,
+        "experiment": [
+          14.6,
+          16.31
+        ],
+        "inside": false,
+        "distance_mm": 1.2778205473218733
+      }
+    },
+    "final_punch_kN": 50.58118624783958,
+    "fields_sha256": "1aa4d4f91e1e646f37490c3239d6fd4d8027e2637171ab252c127e47211247dd",
+    "history_sha256": {
+      "seat": "98571d54a64563fda8667828026da86e43ba7a0754891ce64a791a8a9192890a",
+      "draw15": "c6d8f53531f67406ea786c9b3db2d4dcd24288e0f02167f898f35740dfce2bcd",
+      "draw40": "1aa52eba7c7e126c8b1ecce9a6ee6f96daada813fb33440ab66ede50f08a0f8f"
+    },
+    "diagonal_15": {
+      "path_mm": 110.57416321764342,
+      "projection_loss_mm": 8.326339233384616,
+      "extension_mm": 4.508146039661284,
+      "draw_mm": 3.8181931937233315,
+      "off_axis_mm": -0.21706804523049245,
+      "edge_intersection_mm": 4.0343716446690685
+    },
+    "diagonal_40": {
+      "path_mm": 121.74662884964403,
+      "projection_loss_mm": 33.268432218983776,
+      "extension_mm": 15.680611671661893,
+      "draw_mm": 17.587820547321883,
+      "off_axis_mm": -0.6879610434148792,
+      "edge_intersection_mm": 18.258478933692032
+    },
+    "log_t_over_t0_estimate": {
+      "38": -0.08855267411254741,
+      "46": -0.10201170154187947,
+      "50": -0.06789990477475946,
+      "54": -0.042760539337299064,
+      "66": 0.14532592486795723,
+      "72": 0.08959677567260453
+    },
+    "case_sha256": "3429a7e7ddc06d8e852223b883440a0ee422a64a562da99a90f0a04f3edd08b8",
+    "wheel_sha256": "afbc22c0004270a49baeb3d0a51018c8ee779dc3e220d8ddcf84306f29d79b8e",
+    "identical_restart_frames": 140,
+    "restart_input_sha256": "2cf2e8d2840509ba4459eaf1b946b3fd23fc2639db430b62d15a68ba268212b3",
+    "tangential_N_per_mm3": 2400,
+    "normal_N_per_mm3": 12000,
+    "thickness_mode": "isochoric",
+    "aperture_mm": 84,
+    "plan_radius_mm": 17,
+    "edge_radius_mm": 0,
+    "r": [
+      1.79,
+      1.51,
+      2.27
+    ]
+  },
+  "fixed_nominal_baseline": {
+    "commit": "0367655c017fcd4bcc6b5d5a34f57c8e4d8ccda6",
+    "installed": {
+      "frames": 239,
+      "quarter_balance_N": 6.8537065089913085e-06,
+      "quarter_holder_error_N": 6.853824743302539e-06,
+      "peak_punch_kN": 59.89401712291171,
+      "max_penetration_mm": 0.052203942099755984,
+      "quarter_cells": 784,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 29.41174599535816,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dy": {
+          "value": 30.054081797726184,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": false,
+          "distance_mm": 0.4740817977261855
+        },
+        "Dd": {
+          "value": 17.816150121752777,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 1.5061501217527784
+        }
+      },
+      "tangential_N_per_mm3": 2400,
+      "normal_N_per_mm3": 12000,
+      "fields_sha256": "d7eff1ba04eef771c226c8cf35d3c50b9f147dc45f0d6a29c1a939946b85f09c",
+      "history_sha256": {
+        "seat": "f7af122f6daf74a23c7f2ad08b0ff8f977a22caa19dc5023469885a1f2af3c48",
+        "draw15": "0f36718bd8de1d91fedd7b3f3b03fd1d6cd29cc7a74fd075c9156295e493f4a5",
+        "draw40": "0b20ca6b81c9311b90e85c04c1813e2c36260accbdd169f89d0a41443cce1f4c"
+      },
+      "identical_restart_frames": 142,
+      "case_sha256": "c5dd9d3af8c8efb1df971538310a7ed2819560e2855f9182d702fa8d3adf2b1e",
+      "wheel_sha256": "af7cb161e37d933ce0a3f88b3694279b81423257128993cde6003c5694a54a82",
+      "restart_wheel_sha256": "af7cb161e37d933ce0a3f88b3694279b81423257128993cde6003c5694a54a82",
+      "restart_input_sha256": "cdc3b5c9fa90c18206c0405d80dd28d675fb53cfeca6b7906e0837fd7bdbc257",
+      "replay_input_sha256": "cdc3b5c9fa90c18206c0405d80dd28d675fb53cfeca6b7906e0837fd7bdbc257"
+    },
+    "sensitivity": [
+      {
+        "frames": 245,
+        "quarter_balance_N": 1.1344943231961224e-05,
+        "quarter_holder_error_N": 1.1345123311912175e-05,
+        "peak_punch_kN": 59.93540219223026,
+        "max_penetration_mm": 0.051961805596624444,
+        "quarter_cells": 784,
+        "stroke_mm": 40.0,
+        "draw_in_mm": {
+          "Dx": {
+            "value": 29.291693010267355,
+            "experiment": [
+              26.75,
+              29.6
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dy": {
+            "value": 29.943088756385333,
+            "experiment": [
+              26.75,
+              29.58
+            ],
+            "inside": false,
+            "distance_mm": 0.3630887563853342
+          },
+          "Dd": {
+            "value": 17.756285167315134,
+            "experiment": [
+              14.6,
+              16.31
+            ],
+            "inside": false,
+            "distance_mm": 1.4462851673151356
+          }
+        },
+        "tangential_N_per_mm3": 140,
+        "normal_N_per_mm3": 12000,
+        "fields_sha256": "70d608e4c0d5a339c3922abca2b647f6e0792b800a60cc0fbc7ca5f3122cc8bc",
+        "history_sha256": {
+          "seat": "5e06af85d49ac05fc18dba2777efd7b0d12c3eb5ab79fa21308334010933a422",
+          "draw15": "c59b1108371a0e75f42eb736bd4fd95afdf8083c381e9e4a9df1af597302b04c",
+          "draw40": "92a4319a04534002739ed20d96dc717f2545e5910b21ae582586bca210de7785"
+        }
+      },
+      {
+        "frames": 250,
+        "quarter_balance_N": 1.1626164450717624e-05,
+        "quarter_holder_error_N": 8.267824341601226e-06,
+        "peak_punch_kN": 59.742734495967625,
+        "max_penetration_mm": 0.05004187800026472,
+        "quarter_cells": 1225,
+        "stroke_mm": 40.0,
+        "draw_in_mm": {
+          "Dx": {
+            "value": 29.26299493593774,
+            "experiment": [
+              26.75,
+              29.6
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dy": {
+            "value": 29.87202423829106,
+            "experiment": [
+              26.75,
+              29.58
+            ],
+            "inside": false,
+            "distance_mm": 0.29202423829106294
+          },
+          "Dd": {
+            "value": 17.69558505568743,
+            "experiment": [
+              14.6,
+              16.31
+            ],
+            "inside": false,
+            "distance_mm": 1.3855850556874323
+          }
+        },
+        "tangential_N_per_mm3": 140,
+        "normal_N_per_mm3": 12000,
+        "fields_sha256": "04f20250963a37dc55a0732a538a7b17878b4320da92037fb69162a6818a9a04",
+        "history_sha256": {
+          "seat": "c8723a8710b1ad6a10fbbb3f80dac399264548087d43d461ebf3ff5faf85b5b3",
+          "draw15": "f69ff089eca418768274c648a5e75939411bc4f42c1631ac86107ed67d1a33e4",
+          "draw40": "79c3f0eb0619506ad7fcce1e6f4bdb4fc9f17ade7548bcfe1c1a6eebef490b40"
+        }
+      }
+    ]
+  },
+  "controls": {
+    "fixed_80": {
+      "frames": 239,
+      "quarter_balance_N": 6.8537065089913085e-06,
+      "quarter_holder_error_N": 6.853824743302539e-06,
+      "peak_punch_kN": 59.89401712291171,
+      "max_penetration_mm": 0.052203942099755984,
+      "quarter_cells": 784,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 29.41174599535816,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dy": {
+          "value": 30.054081797726184,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": false,
+          "distance_mm": 0.4740817977261855
+        },
+        "Dd": {
+          "value": 17.816150121752777,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 1.5061501217527784
+        }
+      },
+      "final_punch_kN": 50.216272843506815,
+      "fields_sha256": "d7eff1ba04eef771c226c8cf35d3c50b9f147dc45f0d6a29c1a939946b85f09c",
+      "history_sha256": {
+        "seat": "f7af122f6daf74a23c7f2ad08b0ff8f977a22caa19dc5023469885a1f2af3c48",
+        "draw15": "0f36718bd8de1d91fedd7b3f3b03fd1d6cd29cc7a74fd075c9156295e493f4a5",
+        "draw40": "0b20ca6b81c9311b90e85c04c1813e2c36260accbdd169f89d0a41443cce1f4c"
+      },
+      "diagonal_15": {
+        "path_mm": 110.53707040914122,
+        "projection_loss_mm": 8.347229441321886,
+        "extension_mm": 4.47105323115909,
+        "draw_mm": 3.8761762101627966,
+        "off_axis_mm": -0.22535361339367624,
+        "edge_intersection_mm": 4.100600353809205
+      },
+      "diagonal_40": {
+        "path_mm": 121.4972310234417,
+        "projection_loss_mm": 33.247363967212365,
+        "extension_mm": 15.431213845459567,
+        "draw_mm": 17.8161501217528,
+        "off_axis_mm": -0.8828229209180182,
+        "edge_intersection_mm": 18.670196000235602
+      },
+      "log_t_over_t0_estimate": {
+        "38": -0.07965033107100881,
+        "46": -0.0908843767473046,
+        "50": -0.062277696823526615,
+        "54": -0.025621312819111564,
+        "66": 0.15151806395921455,
+        "72": 0.09311981262192709
+      },
+      "tangential_N_per_mm3": 2400,
+      "normal_N_per_mm3": 12000
+    },
+    "fixed_84": {
+      "frames": 238,
+      "quarter_balance_N": 6.85373288433766e-06,
+      "quarter_holder_error_N": 6.853893864899874e-06,
+      "peak_punch_kN": 59.89552111759228,
+      "max_penetration_mm": 0.05220222318903911,
+      "quarter_cells": 784,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 29.41349008340537,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dy": {
+          "value": 30.05490864370758,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": false,
+          "distance_mm": 0.47490864370758246
+        },
+        "Dd": {
+          "value": 17.815978032144248,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 1.5059780321442489
+        }
+      },
+      "final_punch_kN": 50.22419710112162,
+      "fields_sha256": "22b5aa6ce417dbb28cc0f5e8f3997f288778247269c8d778e8deb89ab22c8eb6",
+      "history_sha256": {
+        "seat": "c7923fb4814fd261a8ef9889bcbb21a2808c1bd41eada2977dcefe410ae6127b",
+        "draw15": "83c81cf049813c04a35c72c81cbf3e05dd5365a29214480c477d60eb76d1af61",
+        "draw40": "52b2f99ed74c57280e0ff09672dededf029066ae16ed57ca254f6f93a5f871a8"
+      },
+      "diagonal_15": {
+        "path_mm": 110.5371112195589,
+        "projection_loss_mm": 8.34709769869552,
+        "extension_mm": 4.471094041576762,
+        "draw_mm": 3.8760036571187584,
+        "off_axis_mm": -0.22514670675558746,
+        "edge_intersection_mm": 4.100221242723844
+      },
+      "diagonal_40": {
+        "path_mm": 121.4974788578267,
+        "projection_loss_mm": 33.24743971198883,
+        "extension_mm": 15.431461679844574,
+        "draw_mm": 17.81597803214426,
+        "off_axis_mm": -0.8825661415435115,
+        "edge_intersection_mm": 18.669789986628366
+      },
+      "log_t_over_t0_estimate": {
+        "38": -0.07964900618720377,
+        "46": -0.09089899042196317,
+        "50": -0.0623169041802046,
+        "54": -0.025658878967839124,
+        "66": 0.15152120570279437,
+        "72": 0.09310722973592554
+      },
+      "run_sha256": "5226e667f7fc1b1c9f6de0e01b0b4950474f76e497a9eb2d954510d66037e231",
+      "operator_sha256": "f4b361722f2f5ae810b1b54e813aeade6b0cb8128c729e4bc4168fd8810fa1f3",
+      "tangential_N_per_mm3": 2400,
+      "normal_N_per_mm3": 12000
+    },
+    "isochoric_80": {
+      "frames": 240,
+      "quarter_balance_N": 1.9758408598136157e-07,
+      "quarter_holder_error_N": 1.9829440134344622e-07,
+      "peak_punch_kN": 59.837804376531935,
+      "max_penetration_mm": 0.05135815864062643,
+      "quarter_cells": 784,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 29.137942432550584,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dy": {
+          "value": 29.215711647069,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dd": {
+          "value": 17.588466352209927,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 1.2784663522099287
+        }
+      },
+      "final_punch_kN": 50.582517563847304,
+      "fields_sha256": "6b560f049bb4f26e76be7a9bbd85fa177cda870162b7755e3e673572f9af8ef3",
+      "history_sha256": {
+        "seat": "651f770f6b3e106323cd91cf22f119a3492f77358fca6bb173d89db6f907dce8",
+        "draw15": "a96c5a63af67444c084ddd5e4984804a8a551a1ef5a251853e727ea4ffdca011",
+        "draw40": "eb94b782337ce77eb032fb7b705716ce0058927afef2d2f41422bbe3b78b1801"
+      },
+      "diagonal_15": {
+        "path_mm": 110.57399898173684,
+        "projection_loss_mm": 8.326279561086949,
+        "extension_mm": 4.507981803754703,
+        "draw_mm": 3.818297757332246,
+        "off_axis_mm": -0.21708608710505528,
+        "edge_intersection_mm": 4.034495660860832
+      },
+      "diagonal_40": {
+        "path_mm": 121.7459645416765,
+        "projection_loss_mm": 33.2684137159043,
+        "extension_mm": 15.679947363694367,
+        "draw_mm": 17.588466352209934,
+        "off_axis_mm": -0.6873959624286411,
+        "edge_intersection_mm": 18.258603436957607
+      },
+      "log_t_over_t0_estimate": {
+        "38": -0.08856004899472082,
+        "46": -0.10200833908185551,
+        "50": -0.06787767365270916,
+        "54": -0.04271563074163802,
+        "66": 0.14528847696271366,
+        "72": 0.08959632318082074
+      },
+      "run_sha256": "1269cdff5019bb873dc75636822003f92d26a9a898343903a722cbcc817ba776",
+      "operator_sha256": "c5db9714ebe83d9d8a1983acf9232aceaf72806034a8256efcec621ffb204d7a",
+      "tangential_N_per_mm3": 2400,
+      "normal_N_per_mm3": 12000
+    },
+    "isochoric_84_rounded_ratios": {
+      "frames": 240,
+      "quarter_balance_N": 5.810561560792848e-07,
+      "quarter_holder_error_N": 5.825377229484729e-07,
+      "peak_punch_kN": 59.837525371846205,
+      "max_penetration_mm": 0.051390056194288825,
+      "quarter_cells": 784,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 29.136759846395755,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dy": {
+          "value": 29.215981084932825,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dd": {
+          "value": 17.587833425825785,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 1.2778334258257864
+        }
+      },
+      "final_punch_kN": 50.58137497007535,
+      "fields_sha256": "25678fb12d3f21848227bf523801a304a3b8c734c1ae0d01d03fe81c803d6cbd",
+      "history_sha256": {
+        "seat": "98571d54a64563fda8667828026da86e43ba7a0754891ce64a791a8a9192890a",
+        "draw15": "8976746b6fee01d6073c9a01fd95a065fe3e205840c845110cf5c82ce5157c77",
+        "draw40": "7cb01e8f02cac4f985af0bce8468bfd432656dbfb11c62a0b89aa80ff8234ca2"
+      },
+      "diagonal_15": {
+        "path_mm": 110.57415914446118,
+        "projection_loss_mm": 8.326338794608347,
+        "extension_mm": 4.5081419664790445,
+        "draw_mm": 3.8181968281293024,
+        "off_axis_mm": -0.21709620089490783,
+        "edge_intersection_mm": 4.034403206061321
+      },
+      "diagonal_40": {
+        "path_mm": 121.74661617890128,
+        "projection_loss_mm": 33.26843242674494,
+        "extension_mm": 15.680599000919145,
+        "draw_mm": 17.587833425825792,
+        "off_axis_mm": -0.6880511527717236,
+        "edge_intersection_mm": 18.25857741792238
+      },
+      "log_t_over_t0_estimate": {
+        "38": -0.0885535153721507,
+        "46": -0.10201233263006537,
+        "50": -0.06790001875175342,
+        "54": -0.04276045622853902,
+        "66": 0.1453262464298067,
+        "72": 0.08959729124805717
+      },
+      "case_sha256": "886755424cb2a8b22ac5c9913dfbbc04741d97a5dc773e1de1a6d042ecb5626f",
+      "wheel_sha256": "f1513290685dd4ccd3bc47f202dc548f2cafc06cfba00bbd1632f4caf2fa0de9",
+      "identical_restart_frames": 140,
+      "restart_input_sha256": "28d1927613497a6956643aabe8efa28f976ec013a8e255532156ca1488170f38",
+      "tangential_N_per_mm3": 2400,
+      "normal_N_per_mm3": 12000
+    },
+    "isochoric_80_mesh42": {
+      "frames": 253,
+      "quarter_balance_N": 2.9444163374137133e-06,
+      "quarter_holder_error_N": 7.423432180075906e-07,
+      "peak_punch_kN": 59.500213069835375,
+      "max_penetration_mm": 0.05531371590612544,
+      "quarter_cells": 1764,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 28.795415338356513,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dy": {
+          "value": 28.697154008528063,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dd": {
+          "value": 17.450493431386292,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 1.140493431386293
+        }
+      },
+      "final_punch_kN": 50.36965059811089,
+      "fields_sha256": "56058b752288cecef6b80460043a03c4ca156902c599c331d3ffbefe18557dfb",
+      "history_sha256": {
+        "seat": "e892bedfe118ecefd607a81494a01183098cbeb727f102ac7c60810640141ad7",
+        "draw15": "5439fa669b4066210b1a6451cb02f0e1116285ac52eb9ffa53131248125565ab",
+        "draw40": "bb3df77d9ffe8a4f18a4385e43c2c80ebcb4735116883195c59318a7f81ad05c"
+      },
+      "diagonal_15": {
+        "path_mm": 110.48104133762268,
+        "projection_loss_mm": 8.158864358132803,
+        "extension_mm": 4.415024159640552,
+        "draw_mm": 3.7438401984922507,
+        "off_axis_mm": -0.2130445588187696,
+        "edge_intersection_mm": 3.9561005676758807
+      },
+      "diagonal_40": {
+        "path_mm": 121.66365515681015,
+        "projection_loss_mm": 33.048131410214324,
+        "extension_mm": 15.597637978828018,
+        "draw_mm": 17.450493431386306,
+        "off_axis_mm": -0.5982267750838415,
+        "edge_intersection_mm": 18.03539593524567
+      },
+      "log_t_over_t0_estimate": {
+        "38": -0.07805665597382952,
+        "46": -0.10452919451285173,
+        "50": -0.06365687819200656,
+        "54": -0.0485489606934545,
+        "66": 0.10924974530044233,
+        "72": 0.09120024568837769
+      },
+      "run_sha256": "1269cdff5019bb873dc75636822003f92d26a9a898343903a722cbcc817ba776",
+      "operator_sha256": "c5db9714ebe83d9d8a1983acf9232aceaf72806034a8256efcec621ffb204d7a",
+      "tangential_N_per_mm3": 2400,
+      "normal_N_per_mm3": 12000
+    },
+    "isochoric_80_face_degree8": {
+      "frames": 244,
+      "quarter_balance_N": 1.3956923794467002e-06,
+      "quarter_holder_error_N": 6.623758963542059e-07,
+      "peak_punch_kN": 59.71513813093044,
+      "max_penetration_mm": 0.07195074810151425,
+      "quarter_cells": 784,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 29.09793379394491,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dy": {
+          "value": 29.21699691144293,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dd": {
+          "value": 17.5670855422503,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 1.2570855422503016
+        }
+      },
+      "final_punch_kN": 50.6936406718446,
+      "fields_sha256": "1b3ce52955741746a513a6e2d0c0d78afe35f94da8a90d81556718963dc16dc7",
+      "history_sha256": {
+        "seat": "6e2ab1cbe092aadc7da6e48ee12f308395c8ca69d91c5406e2112ed1369fe871",
+        "draw15": "34d7dba72a730ebfebf071e7c9f15e94dade7d84caa404a5adfd9af2384cab7f",
+        "draw40": "a8bbf3b2f8c59a0b0814e1e7ff641db70a937b64d01e6f905c9d5d93eb693557"
+      },
+      "diagonal_15": {
+        "path_mm": 110.55739627773322,
+        "projection_loss_mm": 8.306245782308551,
+        "extension_mm": 4.491379099751086,
+        "draw_mm": 3.814866682557465,
+        "off_axis_mm": -0.21761407476482858,
+        "edge_intersection_mm": 4.0315886636620375
+      },
+      "diagonal_40": {
+        "path_mm": 121.73151450142251,
+        "projection_loss_mm": 33.23258286569069,
+        "extension_mm": 15.665497323440377,
+        "draw_mm": 17.56708554225031,
+        "off_axis_mm": -0.6911246405704139,
+        "edge_intersection_mm": 18.240666949835596
+      },
+      "log_t_over_t0_estimate": {
+        "38": -0.08976439827395,
+        "46": -0.10195501243273726,
+        "50": -0.06730609660909823,
+        "54": -0.0423628850676773,
+        "66": 0.14494792480966293,
+        "72": 0.09088449674727128
+      },
+      "run_sha256": "1269cdff5019bb873dc75636822003f92d26a9a898343903a722cbcc817ba776",
+      "operator_sha256": "bbf13f6fa2a7b7cf613b928aea1b9df2f1a429a78f36da3c5a23458db56db73c",
+      "tangential_N_per_mm3": 2400,
+      "normal_N_per_mm3": 12000
+    },
+    "isochoric_80_alternate_hardening": {
+      "frames": 236,
+      "quarter_balance_N": 1.8858154362533242e-06,
+      "quarter_holder_error_N": 2.4503879103576764e-07,
+      "peak_punch_kN": 60.06603631549794,
+      "max_penetration_mm": 0.05030690982959296,
+      "quarter_cells": 784,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 29.192566741791232,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dy": {
+          "value": 29.266286591688672,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dd": {
+          "value": 17.624313451734686,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 1.3143134517346873
+        }
+      },
+      "final_punch_kN": 50.6396057090076,
+      "fields_sha256": "81841ed52fae7f54008051607b7ae4bcddc639da10cbd2f8b1b6127335dbdaaf",
+      "history_sha256": {
+        "seat": "651f770f6b3e106323cd91cf22f119a3492f77358fca6bb173d89db6f907dce8",
+        "draw15": "de35b947ca152e5b091d241077222d3793756592fe7044eb2eb5a27a4f766c10",
+        "draw40": "536f641e59132f5d98755f94119f3a1a06ae747496e94abdf2fb3f61f5666961"
+      },
+      "diagonal_15": {
+        "path_mm": 110.55821875543924,
+        "projection_loss_mm": 8.32640056939401,
+        "extension_mm": 4.492201577457109,
+        "draw_mm": 3.8341989919369013,
+        "off_axis_mm": -0.215227353778566,
+        "edge_intersection_mm": 4.04858948449447
+      },
+      "diagonal_40": {
+        "path_mm": 121.7095123186477,
+        "projection_loss_mm": 33.26780859240026,
+        "extension_mm": 15.643495140665564,
+        "draw_mm": 17.624313451734693,
+        "off_axis_mm": -0.6820553487325894,
+        "edge_intersection_mm": 18.28935365189238
+      },
+      "log_t_over_t0_estimate": {
+        "38": -0.08637090235955733,
+        "46": -0.10180932538859298,
+        "50": -0.06918523215502526,
+        "54": -0.043824051242454184,
+        "66": 0.1435743533142428,
+        "72": 0.08896935603070312
+      },
+      "run_sha256": "cd1662c3df6d868d8f835a0e1930179eaa2f4fb778d2d980c507d79e2ef227ca",
+      "operator_sha256": "c5db9714ebe83d9d8a1983acf9232aceaf72806034a8256efcec621ffb204d7a",
+      "tangential_N_per_mm3": 2400,
+      "normal_N_per_mm3": 12000
+    },
+    "isochoric_80_isotropic": {
+      "frames": 238,
+      "quarter_balance_N": 6.26860128249973e-08,
+      "quarter_holder_error_N": 3.89272827305831e-08,
+      "peak_punch_kN": 55.72596949224107,
+      "max_penetration_mm": 0.051250309088505475,
+      "quarter_cells": 784,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 30.206752694847037,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": false,
+          "distance_mm": 0.6067526948470352
+        },
+        "Dy": {
+          "value": 30.20675269484714,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": false,
+          "distance_mm": 0.6267526948471414
+        },
+        "Dd": {
+          "value": 16.75622143133841,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 0.44622143133841163
+        }
+      },
+      "final_punch_kN": 47.161534414955426,
+      "fields_sha256": "6d98b083acfd6e5bf53b057229e78a8c4ce6571e243651e3cb82b42469cfea3c",
+      "history_sha256": {
+        "seat": "dd8db9da7a572341cc117064b2a2cbbcbfdcf7bf80719fc6870e8690583905b8",
+        "draw15": "933e2ccce3ae620164e56b532d4afcecf2597d6ff47e8b16ab262a49bfae8104",
+        "draw40": "127d555e3ce07719c8b6cb3b9d8aaa610488222826bebea594b8f80d16427b7b"
+      },
+      "diagonal_15": {
+        "path_mm": 110.95629685612678,
+        "projection_loss_mm": 8.31688555376276,
+        "extension_mm": 4.890279678144651,
+        "draw_mm": 3.426605875618108,
+        "off_axis_mm": -1.004859173557616e-14,
+        "edge_intersection_mm": 3.426605875618135
+      },
+      "diagonal_40": {
+        "path_mm": 122.5707590183539,
+        "projection_loss_mm": 33.260963271710196,
+        "extension_mm": 16.504741840371764,
+        "draw_mm": 16.75622143133843,
+        "off_axis_mm": -1.7082605950479472e-13,
+        "edge_intersection_mm": 16.75622143133861
+      },
+      "log_t_over_t0_estimate": {
+        "38": -0.18233774242874096,
+        "46": -0.17194557749678765,
+        "50": -0.0918500864488426,
+        "54": -0.051090492766864865,
+        "66": 0.18937820336272038,
+        "72": 0.11949267939906855
+      },
+      "run_sha256": "790b613447a663038db8e54077196cbe440277ae652dde0dbe0a79c0dc60a741",
+      "operator_sha256": "030d3e0ac3b9976dba09215d39c069c74418f4385ef6d4c4109db6394783ed4b",
+      "tangential_N_per_mm3": 2400,
+      "normal_N_per_mm3": 12000
+    }
+  }
+}

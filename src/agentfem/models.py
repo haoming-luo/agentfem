@@ -369,7 +369,7 @@ class Model:
         return self.add_load(load)
 
     def nodal_force(self, value, **kwargs):
-        """Register global force per node for small-strain Explicit dynamics."""
+        """Register force per node for explicit dynamics or per vertex for linear static solids."""
         return self.add_load(load_api.nodal_force(value, **kwargs))
 
     def traction(
@@ -1813,15 +1813,17 @@ class Model:
             return None
         return time_inputs.compose(*updates, callback)
 
-    def review(self, *, target=None, step_options=None, output_fields=(), output_frames=None, output_directory=None):
+    def review(self, *, target=None, step_options=None, output_fields=(), output_frames=None,
+               output_directory=None, check_quality=False):
         """Collectively inspect physical inputs, boundaries and provider readiness without solving.
 
         Every MPI rank must call. Boundary integration may compile forms;
         no equilibrium solve or material history update is performed.
+        Pass check_quality=True to include the collective element and mesh audit.
         Optional output declarations feed a read-only resource/payload budget.
         """
         from ._model_review import review_model
-        return review_model(self, target=target, step_options=step_options,
+        return review_model(self, target=target, step_options=step_options, check_quality=check_quality,
             output_fields=output_fields, output_frames=output_frames, output_directory=output_directory)
 
     def summary(self) -> dict[str, object]:

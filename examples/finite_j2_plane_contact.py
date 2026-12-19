@@ -87,6 +87,7 @@ def main() -> None:
         writer.write_fields(args.until, displacement.value)
     step.save_checkpoint(args.output / "checkpoint")
     if result is not None:
+        writer.attach_to(result)
         raw = results.write_integration_point_fields(
             result, args.output / "integration-points.h5"
         )

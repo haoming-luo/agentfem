@@ -6,6 +6,19 @@
 from __future__ import annotations
 
 
+def element_degree(space) -> int:
+    """Return the highest polynomial degree, including tensor-product spaces."""
+
+    degree = getattr(space.element, "degree", None)
+    if degree is None:
+        degree = space.ufl_element().degree
+        if callable(degree):
+            degree = degree()
+    if isinstance(degree, tuple):
+        degree = max(degree)
+    return int(degree)
+
+
 def field_location(field) -> str:
     """Return the public result location implied by a finite-element space."""
 

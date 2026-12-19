@@ -6,6 +6,22 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+## [0.5.5]
+
+- Review a saved model, identify an empty loaded face and compare effective
+  settings before running another analysis. Inspect accepted steps, point
+  values and section results using the recorded run identity.
+- Transfer a temperature field to supported regional history materials and
+  check state identity on restart. Add transient conduction, convection
+  and cylinder references with reproducible error measurements.
+- Add four-node shells, solid bending checks and experimental two-sided
+  sheet contact with translating rigid surfaces. Control one tool by force
+  while driving another by travel. Save layer history and tool reactions.
+- Add Barlat–Lian plane stress for initially flat sheets. Report directional
+  and normal anisotropy separately for the NUMISHEET ’93 square cup.
+- Record added inertia in supported explicit runs. Compare damage onset,
+  affected volume and tool travel against an unscaled control.
+
 ## [0.5.4]
 
 - Define a steel strip, contact properties, tools, loading, release and

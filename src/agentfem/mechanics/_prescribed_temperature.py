@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Frozen uniform thermal input; no live-field mutation or heat solve."""
+"""Frozen scalar or spatial thermal input; no live-field mutation or heat solve."""
 
 from dataclasses import dataclass
 
@@ -63,3 +63,41 @@ def freeze_uniform_temperature(source, duration, *, time_unit=None):
     if not np.isfinite(values).all() or np.any(np.asarray(values) <= 0):
         raise ValueError("Temperature must be finite and positive in kelvin.")
     return UniformTemperatureInput(tuple(selected_times), tuple(values))
+
+
+def validate_temperature(source, duration, time_unit):
+    """Freeze a Kelvin field on the material rule, or retain scalar semantics."""
+    from .._prescribed_fields import PrescribedField
+
+    if not isinstance(source, PrescribedField):
+        return freeze_uniform_temperature(source, duration, time_unit=time_unit)
+    if (source.unit != "K" or source.value_shape != () or source.time_unit != time_unit
+            or source.times[0] > 0 or source.times[-1] < duration):
+        raise ValueError("AFM-PRESET-TEMPERATURE: scalar kelvin field must cover duration and match the Step time unit.")
+    return source
+
+
+def bind_temperature(source, state):
+    from .._prescribed_fields import PrescribedField
+
+    if not isinstance(source, PrescribedField):
+        return source
+    frozen = source.bind(state.reference_field)
+    if np.any(frozen.values <= 0):
+        raise ValueError("Temperature must be finite and positive in kelvin.")
+    return frozen
+
+
+def add_spatial_temperature(result, source, time, state):
+    """Recover only from the accepted field, never from a newly evaluated source."""
+    from ..constitutive.quadrature import QuadratureField
+    from ..results._material_fields import attach_material_fields
+
+    field = QuadratureField.create(state.domain, name="TEMP", degree=state.degree, scheme=state.scheme)
+    field.assign(source.at(time))
+    attach_material_fields(result, [{
+        "name": "TEMP", "source": field, "unit": "K",
+        "description": "Prescribed absolute temperature at accepted material points.",
+        "processing": {"method": "prescribed_spatial_input", "committed": True,
+                       "source_position": "quadrature_points", "representation": "quadrature_values"},
+    }], recover=True)

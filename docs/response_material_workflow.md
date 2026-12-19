@@ -64,8 +64,13 @@ already accepted physical increment.
 
 The current admission is serial, three-dimensional, one full-domain material,
 and finite uniform-strain Hex8. It starts from a stress-free, virgin state.
-Multiple `RigidContactPair` model assets may use frictionless planes or cylinders
-with prescribed translation. Cylinder projection retains the existing backend's
+Multiple `RigidContactPair` model assets may use planes or frictionless
+cylinders with prescribed translation. For sliding against a plane, pass
+`friction_coefficient` and `tangential_penalty` together. Keep full Gauss
+traces, physical mass or fixed scaling, and supply an increment ceiling
+covering both normal and tangential stiffness. Do not combine plane friction
+with deformable contact, bonds or automatic mass preparation on this route.
+Cylinder projection retains the existing backend's
 geometric limitations; this does not add end-cap, self-contact, or general
 ALL EXTERIOR enforcement. Rotation, external loads, constraints, eigenstrains,
 regional material dispatch and MPI are refused by this provider.
@@ -110,6 +115,113 @@ mass_scaling = time.FixedMassScaling(factor=2.0, maximum_added_mass_ratio=1.1)
 ```
 
 The numbers above illustrate the interface, not a universal recommended mass.
+For a measured counterexample see `tests/test_scaled_contact_inertia.py`.
+Push one face of a unit cube with a penalty plane through 0.01 at constant
+speed V. A zero-stress material isolates contact and inertia: the loaded
+nodes carry mass m = 0.5 times the local factor, k = 100, ω = √(k/m).
+Before separation, penetration is V sin(ωt)/ω and tool work is
+m V² (1 − cos(ωt)). Check both reactions and work at ten stations, and
+end velocity, penalty energy, zero friction and work balance at dt = 0.001.
+
+| Travel time | End force change, +0.25% total mass | End force change, +50% total mass |
+| --- | ---: | ---: |
+| 0.1 | 0.19% | 20.47% |
+| 0.2 | 2.43% | 317.44% |
+
+The longer test ends closer to separation and has a smaller reference
+force. Each trajectory closes energy within 0.01% of input work, yet
+the large change fails the physical comparison. The 3% limit on changes
+in final force, work and kinetic energy is for this small-perturbation
+test only. For damage or sliding, also check onset, dissipated energy and
+frictional work against the original mass at matched physical stations.
+
+**Opening and recontact.** The same test file restarts in free flight.
+At constant tool speed V the face leaves at π/ω with speed 2V. The tool
+speeds up from 0.01 to 0.04 at t = 0.30, closes the free gap at relative
+speed 0.02, then drives a second half sine pulse. For physical mass and
+1.5× loaded-face mass, check all four transitions within one step, peak-
+normalized penetration error below 1e-4 and exit velocity, kinetic energy
+and tool work against the analytical solution. This tests the penalty law,
+not a hard-contact impact law.
+
+For a model with declared units, the built-in explicit energy and work
+histories use force × length. Project publication includes the samples.
+When writing a standalone manifest for comparison, use
+`result.write_manifest(path, include_histories=True)`. A history name and
+sample count alone are not a curve. Keep custom history units explicit.
+
+For a damage study, keep the physical density in the constitutive model.
+First halve the time step without changing mass. Then change the mass at
+the original time step. Repeat at a second loading rate. At common times
+compare each tool reaction, penetration, cumulative work, kinetic energy
+and each damage mode. Report the first positive damage as an interval
+between observations. Normalize curve differences by the peak absolute
+reference value of that channel; report absolute changes for zero channels.
+Do not equate internal work with damage dissipation.
+
+**Separate inertia from loading rate.** In the rate-independent sliding
+test below, multiply every mass by a² and both duration and time step by a.
+At matched travel the accelerations divide by a², so the inertial forces
+and kinetic energy must agree. The test uses a = √1.5 and compares force,
+penetration, peak compression, damage loss, frictional work, tool work and
+kinetic energy at 20 stations (peak-normalized error below 1e-9). This is
+a control for the solver. It does not justify changing mass at fixed speed,
+or predict equivalence with local scaling, viscosity or rate dependence.
+
+For example, in a local two-platen compression screen with a
+rate-dependent user material, doubling the lumped mass on one face
+(+50% total) changed cumulative work by less than 0.4% of peak, but
+the kinetic-energy curve by over 40% and the first observed damage
+by one sample at the faster rate. A work-only gate would miss this.
+This observation is from a private material, not a portable benchmark
+or a recommended scale factor.
+
+Reproduce the public sliding control with
+[`test_scaled_sliding_damage.py`](https://github.com/haoming-luo/agentfem/blob/98520803d9995b8b489821a9676c63b962b7dae6/tests/test_scaled_sliding_damage.py).
+Two planes press a unit cube in X and slide together in Y. Under symmetry
+each half moves inward by x and has mass m. With the prescribed inward
+speed V, the normal reaction is N = 100(Vt − x). Solve
+`m x'' = N − min(80x, 0.1)` and `m y'' = 0.2 N` independently.
+The normal approach remains monotone and the tangential motion stays
+in sliding. Subtract elastic slip rate `0.2 N'/200` from relative speed
+when computing frictional work. The damage law is a one-path verification
+fixture, not a material recommendation.
+
+At 20 matched times for each duration, compare the seven curves with
+this reference. With step 0.00025 the friction-work tolerance is 0.3%
+of its peak; halve the step and require the error to fall by at least
+45%. Require peak-normalized errors below 0.005% for damage dissipation
+and 0.001% for both normal reaction and penetration, peak compression,
+tool work and kinetic energy. Increasing total mass by 0.5% changed
+the seven curves by at most 0.95% in the two tests. Increasing it by 50%
+changed damage dissipation by 66.8% and 26.9% for durations 0.1 and 0.2.
+Each altered mass has its own correct numerical solution; agreement with
+that solution does not demonstrate equivalence to the physical mass.
+
+**Local scaling.** The [two-face check](https://github.com/haoming-luo/agentfem/blob/07d315b0637e55ee3584fbc687dde8add1d8a34e/tests/test_scaled_sliding_damage.py)
+adds mass to the four nodes
+on the left only. Compare both ends, not just the net force. The independent
+reference integrates mean translation and tilt on each face. Unequal
+sliding displacements give a shear gradient: even with only Cauchy stress
+σxx, the nominal stress Pxy is −σxx Fyx for this plane motion. Assuming
+parallel faces passes the force check but misses maximum penetration.
+The peak is taken at the same face quadrature positions as the solver.
+Bracket initiation between consecutive accepted steps, using the known
+elastic work at onset for this monotone law only.
+
+| Duration | Added total mass | Left / right reaction change | Damage dissipation change | Friction work change |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.1 | 0.25% | 0.167% / 0.006% | 0.473% | 0.041% |
+| 0.2 | 0.25% | 0.538% / 0.027% | 0.164% | 0.134% |
+| 0.1 | 25% | 11.73% / 0.41% | 33.13% | 2.86% |
+| 0.2 | 25% | 44.02% / 2.10% | 13.46% | 10.25% |
+
+Each change is the maximum absolute difference at 20 matched tool positions
+divided by that channel's physical-mass peak at the same loading rate.
+The smaller perturbation passes the 2% screen on this fixture. The larger
+one fails even though its own equations are solved accurately. Neither
+percentage is a universal mass budget. Recheck on the intended mesh and load.
+
 For the admitted zero-displacement/zero-velocity initial state, the built-in
 `time.InitialMassScaling(target_increment=..., reference_modulus=...,
 maximum_added_mass_ratio=...)` generates a fixed numerical mass directly from
@@ -150,6 +262,24 @@ the square of the increment; damping demand grows linearly. Compare
 strain-history material limits exceeded by that target. An empty list does
 not replace the material's runtime checks. These estimates neither change
 the run nor establish accuracy at a larger step.
+
+For a completed run, start with `agentfem show path/to/result.json --summary --json`.
+Under `numerical_inertia.physical_mass_reference`, compare `requested_increment`
+with `selected_increment` (the initial estimate **before** adding mass).
+If `nodes_above_roundoff_band` is close to `node_count`, a local mesh fix
+alone is unlikely to resolve the limit. The raw count of strict excesses
+is still available in the full report. A budget error gives the required
+and allowed ratios; review the time grid instead of silently raising the budget.
+
+To locate a restriction in the input mesh, read
+`diagnostics["physical_mass"]["controllers"][0]`. For this node and direction:
+
+- `contribution_demand_ratios` separates body, contact, bond and damping
+  demands at the requested increment. Their order can change with the step.
+- `leading_body_cells` lists up to three mesh input cell indices (zero-based,
+  not external element labels), reference centers and fractions of **only**
+  the assembled body/hourglass row. The list can sum to less than one.
+  A large contribution does not by itself mean an element is defective.
 
 To check whether only a small region limits the step, look at
 `diagnostics["numerical_mass"]["regional_screen"]`. It keeps the planned
@@ -209,6 +339,23 @@ State the denominator and a near-zero rule for any ratio. In particular, do
 not label internal work as recoverable energy or infer quasi-static validity
 from an exactly closed numerical ledger. Compare the response under controlled
 inertia/time-grid changes before making that scientific claim.
+
+For scaled response materials, `show --summary --json` also reports
+`numerical_inertia.inertia_history`. Compare `peak_ratio` with `last_station`.
+The full `result.metadata["transient"]["inertia_history"]` includes the
+kinetic-energy peak and the contribution of added mass at the computed
+velocity. Use the recorded time, not a guessed increment number. A missing
+ratio is unavailable, not zero. These diagnostics do not grant verification.
+
+For a separate journal segment or an older run without this summary,
+from a checkout run `python tools/inspect_scaled_inertia.py RUN_DIRECTORY`
+on a scaled response-material run with `report.json` and a journal.
+It checks the journal count and digest, then reports the peak kinetic
+energy, peak kinetic / absolute external work and last saved station
+separately. Only the ratio excludes stations at or below 1% of peak
+absolute external work. The added share uses the same velocities for both
+masses: it is **not** the response of an unscaled run. Each journal segment
+stands alone; peaks between saved stations are unknown.
 
 The caller's increment ceiling is **not a stability certificate**, including
 when contact and damping are present. This provider does not select an automatic

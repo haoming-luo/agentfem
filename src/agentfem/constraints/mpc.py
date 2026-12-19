@@ -18,6 +18,8 @@ from typing import Mapping
 import numpy as np
 from mpi4py import MPI
 
+from .._model_support import target_space as _space
+
 
 @dataclass(frozen=True)
 class RectangularPeriodicMPC:
@@ -401,16 +403,6 @@ def _construction_diagnostics(
             "macroscopic_work": "available_after_converged_solve",
         }
     )
-
-
-def _space(target):
-    if hasattr(target, "space"):
-        return target.space
-    if hasattr(target, "function_space"):
-        return target.function_space
-    if hasattr(target, "value") and hasattr(target.value, "function_space"):
-        return target.value.function_space
-    return target
 
 
 def _global_scalar_dof(dofmap, local_scalar_dof: int) -> int:

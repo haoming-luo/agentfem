@@ -20,6 +20,7 @@ from dolfinx import fem
 from mpi4py import MPI
 from petsc4py import PETSc
 
+from ._model_support import describe_record as _describe_asset
 from . import assembly
 from . import checkpointing
 from . import fields
@@ -30,8 +31,55 @@ from ._operator_lifecycle import OperatorLifecycleLedger, boundary_dof_identity
 from .solvers import LinearSolverOptions
 
 
+class _SecondOrderResultIO:
+    """Keep explicit and implicit output and checkpoint field identities aligned."""
+
+    def _checkpoint_fields(self):
+        return {
+            "displacement": self.state.u,
+            "velocity": self.state.v,
+            "acceleration": self.state.a,
+        }
+
+    def solve_result(
+        self,
+        *,
+        output=None,
+        fields=(),
+        history=(),
+        progress=None,
+        comm=None,
+        metadata=None,
+    ):
+        return _solve_transient_result(
+            self,
+            solution=self.state.u.value,
+            default_fields=(
+                self.state.u.value,
+                self.state.v.value,
+                self.state.a.value,
+            ),
+            output=output,
+            fields=fields,
+            history=history,
+            progress=progress,
+            comm=comm,
+            metadata=metadata,
+        )
+
+    def save_checkpoint(self, path, *, portable: bool = False) -> Path:
+        """Save second-order state, optionally portable across MPI partitions."""
+
+        return _save_transient_checkpoint(
+            self,
+            path,
+            self._checkpoint_fields(),
+            portable=portable,
+        )
+
+
 @dataclass
-class ExplicitDynamicsStep:
+class ExplicitDynamicsStep(_SecondOrderResultIO):
     """Inspectable second-order explicit dynamics step.
 
     This is the workflow layer for the standard loop
@@ -322,57 +370,13 @@ class ExplicitDynamicsStep:
         self.run()
         return self.state.u.value
 
-    def solve_result(
-        self,
-        *,
-        output=None,
-        fields=(),
-        history=(),
-        progress=None,
-        comm=None,
-        metadata=None,
-    ):
-        return _solve_transient_result(
-            self,
-            solution=self.state.u.value,
-            default_fields=(
-                self.state.u.value,
-                self.state.v.value,
-                self.state.a.value,
-            ),
-            output=output,
-            fields=fields,
-            history=history,
-            progress=progress,
-            comm=comm,
-            metadata=metadata,
-        )
-
-    def save_checkpoint(self, path, *, portable: bool = False) -> Path:
-        """Save explicit state, optionally portable across MPI partitions."""
-
-        return _save_transient_checkpoint(
-            self,
-            path,
-            {
-                "displacement": self.state.u,
-                "velocity": self.state.v,
-                "acceleration": self.state.a,
-            },
-            portable=portable,
-        )
-
     def load_checkpoint(self, path) -> None:
         """Restore explicit state and the accepted time/history position."""
 
         _load_transient_checkpoint(
             self,
             path,
-            {
-                "displacement": self.state.u,
-                "velocity": self.state.v,
-                "acceleration": self.state.a,
-            },
+            self._checkpoint_fields(),
         )
         self.integrator.last_residual_owned = None
 
@@ -535,7 +539,7 @@ class ExplicitDynamicsStep:
 
 
 @dataclass
-class ImplicitDynamicsStep:
+class ImplicitDynamicsStep(_SecondOrderResultIO):
     """Linear Newmark/generalized-alpha structural-dynamics step."""
 
     name: str
@@ -750,57 +754,13 @@ class ImplicitDynamicsStep:
         self.run()
         return self.state.u.value
 
-    def solve_result(
-        self,
-        *,
-        output=None,
-        fields=(),
-        history=(),
-        progress=None,
-        comm=None,
-        metadata=None,
-    ):
-        return _solve_transient_result(
-            self,
-            solution=self.state.u.value,
-            default_fields=(
-                self.state.u.value,
-                self.state.v.value,
-                self.state.a.value,
-            ),
-            output=output,
-            fields=fields,
-            history=history,
-            progress=progress,
-            comm=comm,
-            metadata=metadata,
-        )
-
-    def save_checkpoint(self, path, *, portable: bool = False) -> Path:
-        """Save implicit state, optionally portable across MPI partitions."""
-
-        return _save_transient_checkpoint(
-            self,
-            path,
-            {
-                "displacement": self.state.u,
-                "velocity": self.state.v,
-                "acceleration": self.state.a,
-            },
-            portable=portable,
-        )
-
     def load_checkpoint(self, path) -> None:
         """Restore implicit state and the accepted time/history position."""
 
         _load_transient_checkpoint(
             self,
             path,
-            {
-                "displacement": self.state.u,
-                "velocity": self.state.v,
-                "acceleration": self.state.a,
-            },
+            self._checkpoint_fields(),
         )
 
     def _advance_one(self, time_value: float) -> None:
@@ -2220,14 +2180,6 @@ def _transient_result_backend(path, domain, *, primary=None):
 def _refresh_transient_output_fields(live_field_sets) -> None:
     for selected in live_field_sets:
         selected.update()
-
-
-def _describe_asset(asset) -> object:
-    if hasattr(asset, "as_dict"):
-        return asset.as_dict()
-    if hasattr(asset, "summary"):
-        return asset.summary()
-    return getattr(asset, "name", repr(asset))
 
 
 __all__ = (

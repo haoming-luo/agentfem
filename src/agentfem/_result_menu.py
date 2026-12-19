@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Read-only result inventory from manifest metadata; never opens field arrays."""
 from collections.abc import Mapping
+from itertools import islice
 from pathlib import Path
 
 from ._series_artifacts import frame_file_count, frame_files
@@ -149,9 +150,57 @@ def scaled_inertia(record):
     inertia = step.get("numerical_inertia") if isinstance(step, Mapping) else None
     if not isinstance(inertia, Mapping) or type(inertia.get("added_mass_ratio")) not in (int, float):
         return None
-    return {key: inertia[key] for key in (
+    brief = {key: inertia[key] for key in (
         "fixed", "added_mass_ratio", "maximum_factor", "material_density_changed",
         "automatic_stability_certificate") if key in inertia}
+    # Project the solver's evidence, never load field files, infer missing
+    # samples or substitute a nominal limit for the selected run.
+    def child(parent, key):
+        value = parent.get(key)
+        return value if isinstance(value, Mapping) else {}
+
+    prep = child(step, "mass_scaling_preparation")
+    physical = child(child(prep, "increment_diagnostics"), "physical_mass")
+    if physical:
+        screen = {k: physical[k] for k in (
+            "selected_increment", "requested_increment", "node_count", "nodes_above_roundoff_band",
+            "nonlinear_path_certified") if k in physical and type(physical[k]) in (float, int, bool)}
+        controllers = physical.get("controllers")
+        if isinstance(controllers, (tuple, list)) and controllers and isinstance(controllers[0], Mapping):
+            first = controllers[0]
+            cells = first.get("leading_body_cells")
+            if isinstance(cells, (tuple, list)):
+                screen["leading_body_cells"] = [c["input_cell_index"] for c in cells[:3]
+                    if isinstance(c, Mapping) and type(c.get("input_cell_index")) is int]
+            rows = child(first, "contribution_demand_ratios")
+            terms = [k for k, v in rows.items() if type(v) in (float, int) and v > 0]
+            if terms:
+                screen["largest_term_at_requested_increment"] = max(terms, key=rows.get)
+        brief["physical_mass_reference"] = screen
+    history = child(child(record["metadata"], "transient"), "inertia_history")
+    if history:
+        values = {k: history[k] for k in ("stations", "stations_above_floor", "work_floor",
+                                          "maximum_balance_error_over_peak_abs_work")
+                  if type(history.get(k)) in (float, int)}
+        if isinstance(history.get("time_unit"), str):
+            values["time_unit"] = history["time_unit"]
+        for key in ("peak_ratio", "peak_kinetic", "last_station"):
+            station = child(history, key)
+            values[key] = {k: station[k] for k in ("time", "kinetic_over_abs_work", "added_fraction_of_kinetic")
+                           if type(station.get(k)) in (float, int)} or None
+        brief["inertia_history"] = values
+    return brief
+
+
+def saved_cell_scalars(record):
+    """Bound routine queries by field count; the full curves stay in histories."""
+    saved = (record.get("metadata") or {}).get("saved_cell_scalars")
+    if not isinstance(saved, Mapping) or not isinstance(saved.get("fields"), Mapping):
+        return None
+    brief = {k: saved.get(k) for k in ("frames", "time_unit", "time_range")}
+    brief["field_count"] = len(saved["fields"])
+    brief["fields"] = dict(islice(saved["fields"].items(), 4))
+    return brief
 
 
 def observable_index(record, key, *, code):
@@ -208,6 +257,9 @@ def result_summary(record, path, *, names=()):
         summary["fields"] = fields[:12]
     if inertia is not None:
         summary["numerical_inertia"] = inertia
+    saved = saved_cell_scalars(record)
+    if saved is not None:
+        summary["saved_cell_scalars"] = saved
     performance = record.get("performance")
     if isinstance(performance, Mapping):
         solver = performance.get("solver")

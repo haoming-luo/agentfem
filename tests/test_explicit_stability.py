@@ -9,6 +9,27 @@ import pytest
 from agentfem import time
 
 
+def test_sparse_screen_uses_only_free_modes_and_keeps_rigid_modes():
+    from scipy.sparse import csr_matrix
+    from agentfem.time.stability import _frozen_tangent_screen
+
+    K = csr_matrix([[4., -4., 0.], [-4., 4., 0.], [0., 0., 1.e9]])
+    mass = np.array([1., 4., 1.])
+    free = np.array([True, True, False])
+    screen = _frozen_tangent_screen(K, mass, free)
+    # Two free masses, one rigid mode and one frequency squared 4*(1+1/4).
+    assert 5. <= screen.spectral_radius_upper_bound < 6.
+    assert screen.selected <= .8*2/np.sqrt(5.)
+    assert K[1, 0] == -4.
+    K[1, 0] = 0.
+    with pytest.raises(ValueError, match="symmetric"):
+        _frozen_tangent_screen(K, mass, free)
+    with pytest.raises(ValueError, match="mass"):
+        _frozen_tangent_screen(K, [1., 0., 1.], free)
+    with pytest.raises(ValueError, match="mask"):
+        _frozen_tangent_screen(K, mass, ~np.ones(3, dtype=bool))
+
+
 def test_stability_contribution_round_trips_time_and_spectral_bound():
     contribution = time.ExplicitStabilityContribution.from_time_increment(
         "body",

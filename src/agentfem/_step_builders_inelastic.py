@@ -9,6 +9,8 @@ from collections.abc import Mapping
 
 import numpy as np
 
+from ._model_support import describe as _describe
+from ._model_support import asset_tuple as _as_tuple
 from . import constraints as constraint_api
 from . import loads as load_api
 
@@ -796,26 +798,6 @@ def _single_shared_amplitude_loads(
             "Declare one shared amplitude around the physical loads."
         )
     return resolved, next(iter(histories.values()))
-
-
-def _describe(item):
-    if item is None:
-        return None
-    if hasattr(item, "summary"):
-        return item.summary()
-    if hasattr(item, "as_dict"):
-        return item.as_dict()
-    return getattr(item, "name", repr(item))
-
-
-def _as_tuple(item) -> tuple:
-    if item is None:
-        return ()
-    if isinstance(item, tuple):
-        return item
-    if isinstance(item, list):
-        return tuple(item)
-    return (item,)
 
 
 __all__ = ()

@@ -135,3 +135,83 @@ def test_malformed_artifacts_and_string_selection(tmp_path, capsys):
     path.write_text(json.dumps(data))
     assert cli.main(["show", str(path), "--files", "--json"]) == 2
     assert "AFM-RECORD-ARTIFACTS" in capsys.readouterr().out
+
+
+def test_explicit_stations_and_vector_histories(tmp_path, capsys):
+    a, b = record(), record()
+    a["history_records"][0].update(value_shape=[2], values=[[0., 1.], [10., 3.]])
+    b["history_records"][0].update(abscissa=[0., .5, 1.], sample_count=3, value_shape=[2], values=[[0., 1.], [5., 2.], [10., 3.]])
+    original = copy.deepcopy((a, b))
+    opts = dict(histories=["reaction"], stations=[.25, .5], sampling="linear")
+    assert compare_records(a, b, **opts)["status"] == "within_tolerance"
+    assert compare_records(a, b, **dict(opts, sampling="exact"))["status"] == "incompatible"
+    assert compare_records(a, b, **dict(opts, stations=[1.1]))["status"] == "incompatible"
+    assert (a, b) == original
+    b["history_records"][0]["values"][1][1] += 1.
+    paths = [tmp_path / f"{k}.json" for k in ("a", "b")]
+    for path, data in zip(paths, (a, b)):
+        path.write_text(json.dumps(data))
+    assert cli.main(["compare", *map(str, paths), "--history", "reaction", "--atol", "0",
+                     "--station", ".25", "--station", ".5", "--sampling", "linear", "--json"]) == 2
+    check = json.loads(capsys.readouterr().out)["checks"][0]
+    assert check["maximum_error_station"] == .5 and check["maximum_absolute_error"] == 1.
+    b["history_records"][0]["abscissa_unit"] = "ms"
+    assert compare_records(a, b, **opts)["status"] == "incompatible"
+
+
+@pytest.mark.parametrize("stations", [None, [], [1., 1.], [1., 0.], [float("nan")], [True], [0., True]])
+def test_reject_bad_common_stations(stations):
+    with pytest.raises(ValueError, match="AFM-COMPARE-STATIONS"):
+        compare_records(record(), record(), histories=["reaction"], stations=stations, sampling="linear")
+
+
+def test_result_evidence_does_not_infer_validation(tmp_path, capsys):
+    data = record()
+    data["quantity_records"][0]["name"] = "relative_force_balance_error"
+    path = tmp_path/"result.json"
+    path.write_text(json.dumps(data))
+    assert cli.main(["inspect", str(path), "--evidence", "--json"]) == 0
+    info = json.loads(capsys.readouterr().out)
+    assert info["balances"]["moment"] is None
+    assert info["balances"]["force"]["relative_force_balance_error"]["value"] == 2.
+    assert info["file_integrity"] is None
+    assert info["independent_physical_validation"] == "not_performed_by_this_command"
+    assert cli.main(["verify", str(path), "--evidence", "--json"]) in (0, 2)
+    checked = json.loads(capsys.readouterr().out)
+    assert checked["file_integrity"] is not None
+    assert checked["recorded_verification"] == info["recorded_verification"]
+
+
+def test_csv_contains_only_compared_samples(tmp_path):
+    import csv
+    a, b = record(), record()
+    b["history_records"][0].update(abscissa=[0., .5, 1.], values=[0., 5., 10.], sample_count=3)
+    paths = [tmp_path / f"{k}.json" for k in ("a", "b")]
+    for path, data in zip(paths, (a, b)):
+        path.write_text(json.dumps(data))
+    dest = tmp_path/"comparison.csv"
+    args = ["compare", *map(str, paths), "--history", "reaction", "--atol", "0",
+            "--station", ".25", "--sampling", "linear", "--csv", str(dest)]
+    assert cli.main(args) == 0
+    with dest.open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 1 and rows[0]["station"] == "0.25"
+    assert rows[0]["reference"] == rows[0]["candidate"] == "2.5"
+    assert rows[0]["axis_unit"] == "s" and rows[0]["unit"] == "N"
+    before = dest.read_bytes()
+    assert cli.main(args) != 0
+    assert dest.read_bytes() == before
+
+
+def test_inspect_curve_uses_saved_path_coordinate(tmp_path, capsys):
+    pytest.importorskip("matplotlib")
+    source, plot = tmp_path/"result.json", tmp_path/"path.png"
+    data = record()
+    data["history_records"][0].update(abscissa_name="distance", abscissa_unit="mm")
+    source.write_text(json.dumps(data))
+    args = ["inspect", str(source), "--history", "reaction", "--plot", str(plot), "--json"]
+    assert cli.main(args) == 0
+    curve = json.loads(capsys.readouterr().out)
+    assert curve["abscissa_name"] == "distance" and curve["abscissa_unit"] == "mm"
+    assert plot.read_bytes().startswith(b"\x89PNG")
+    assert cli.main(args) != 0

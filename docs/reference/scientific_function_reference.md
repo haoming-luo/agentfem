@@ -6019,6 +6019,7 @@ operator = responses.finite_difference(parameter_space=space, baseline=baseline,
 
 **Tests**
 
+- `tests/test_saved_cell_history.py`
 - `tests/test_scientific_experiments.py`
 - `tests/test_provenance.py`
 - `tests/test_platforms.py`

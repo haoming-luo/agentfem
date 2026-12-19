@@ -18,6 +18,7 @@ from dolfinx import fem, plot
 from dolfinx.io import XDMFFile
 import h5py
 
+from ._field_metadata import element_degree as _element_degree
 from .field_catalog import resolve_field_variables
 from .finite_strain import accepted_finite_strain_cell_fields, finite_strain_cell_fields
 
@@ -994,6 +995,15 @@ def write_result_fields(
         writable[0],
     )
     solution = getattr(primary.field, "value", primary.field)
+    # S2 is a subspace of Q2. Sampling the centre for visualization is
+    # exact on the reference cell and does not add a solver unknown.
+    if (solution.function_space.mesh.topology.cell_name() == "quadrilateral"
+            and solution.function_space.ufl_element().family_name == "custom"):
+        from ..elements._quad8 import quad8_displacement_element
+        from ..io import interpolate_for_xdmf
+
+        if solution.function_space.ufl_element() == quad8_displacement_element():
+            solution = interpolate_for_xdmf(solution, degree=2)
     auxiliary = tuple(
         getattr(item.field, "value", item.field)
         for item in writable
@@ -1326,6 +1336,19 @@ def _unified_field_values(
             f"({values.size} values for {point_count} points)."
         )
     shaped = values.reshape(point_count, value_size)
+    # Collapsing a mixed field may renumber its nodes. Interpolation fixes
+    # the basis, not the ordering: pair the same local node on each cell.
+    # Coordinate matching would merge distinct nodes at a shared interface.
+    primary = np.asarray(solution_space.dofmap.list)
+    auxiliary = np.asarray(target_space.dofmap.list)
+    if not np.array_equal(primary, auxiliary):
+        if primary.shape != auxiliary.shape:
+            raise ValueError("Point fields must share the output element's local nodes.")
+        order = np.full(point_count, -1, dtype=auxiliary.dtype)
+        order[primary] = auxiliary
+        if np.any(order < 0) or not np.array_equal(order[primary], auxiliary):
+            raise ValueError("Inconsistent point numbering in the output mesh.")
+        shaped = shaped[order]
     return "Node", shaped[:, 0] if value_size == 1 else shaped
 
 
@@ -1349,17 +1372,6 @@ def _visualization_vector_values(values, field, *, components: int = 3) -> np.nd
     padded = np.zeros((array.shape[0], selected_components), dtype=array.dtype)
     padded[:, :physical_components] = array
     return padded
-
-
-def _element_degree(space) -> int:
-    degree = getattr(space.element, "degree", None)
-    if degree is None:
-        degree = space.ufl_element().degree
-        if callable(degree):
-            degree = degree()
-    if isinstance(degree, tuple):
-        degree = max(degree)
-    return int(degree)
 
 
 def read_unified_xdmf_series(xdmf_path) -> tuple[object, ...]:

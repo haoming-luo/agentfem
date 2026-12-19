@@ -17,6 +17,7 @@ from dolfinx import mesh
 from mpi4py import MPI
 
 from agentfem import dependencies
+from agentfem import _mpi_collectives
 
 from .mapped import mapped_grid, rectangular_surface, triangle_grid_connectivity
 from .honeycomb import reentrant_honeycomb
@@ -1300,7 +1301,7 @@ def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
     except (TypeError, ValueError) as exc:
         error = str(exc)
     # Fail collectively before entering collective DOLFINx mesh construction.
-    errors = selected_comm.allgather(error)
+    errors = _mpi_collectives.object_allgather(selected_comm, error)
     if any(message is not None for message in errors):
         detail = "; ".join(f"rank {rank}: {message}" for rank, message in enumerate(errors) if message is not None)
         raise ValueError(f"mesh.from_arrays: {detail}")

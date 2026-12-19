@@ -21,6 +21,7 @@
 [Examples](examples/index.md) ·
 [Python API](reference/api.md) ·
 [0.5.4 · Steel springback and composite repair](release_054.md) ·
+[0.5.5 · Sheet forming, thermal transfer and verification](release_055.md) ·
 [Release notes](https://github.com/haoming-luo/agentfem/releases) ·
 [Apache-2.0 license](licensing.md)
 

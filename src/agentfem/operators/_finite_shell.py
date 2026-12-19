@@ -9,7 +9,7 @@ plasticity and accepted director history require their own global integration.
 
 import ufl
 
-from ._linear_shell import linear_shell_operator
+from ._linear_shell import _check_nonlinear_shell
 
 
 def rotation_matrix(vector):
@@ -72,7 +72,7 @@ def elastic_shell_energy(state, *, young, poisson, thickness,
     """
     space = state.function_space
     # Reuse the admitted geometry/interpolation/material checks.
-    linear_shell_operator(ufl.TrialFunction(space), ufl.TestFunction(space),
+    _check_nonlinear_shell(space,
         young=young, poisson=poisson, thickness=thickness,
         shear_correction=shear_correction, drilling_scale=drilling_scale)
     domain = space.mesh

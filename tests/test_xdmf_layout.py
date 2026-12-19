@@ -376,6 +376,30 @@ def test_equal_size_different_nodal_variants_are_interpolated():
     np.testing.assert_allclose(values, coordinates[:, 0]**3 + 2*coordinates[:, 1], atol=2e-14)
 
 
+def test_collapsed_primary_orders_auxiliary_by_physical_node(tmp_path):
+    import basix.ufl
+    import h5py
+    from agentfem.results.output import write_unified_xdmf_series
+    from types import SimpleNamespace
+
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 4, 4, cell_type=mesh.CellType.quadrilateral)
+    Q = basix.ufl.element("P", "quadrilateral", 1, shape=(3,))
+    mixed = fem.Function(fem.functionspace(domain, basix.ufl.mixed_element([Q, Q])))
+    u, rotation = (mixed.sub(i).collapse() for i in (0, 1))
+    rotation.name = "UR"
+    rotation.interpolate(lambda x: np.array([x[1], -x[0], 2*x[0]-x[1]]))
+    temperature = fem.Function(fem.functionspace(domain, ("P", 1)), name="T")
+    temperature.interpolate(lambda x: x[0]+3*x[1])
+    path = tmp_path/"mixed.xdmf"
+    write_unified_xdmf_series(path, [SimpleNamespace(solution=u, load_factor=1.)],
+                              [(rotation, temperature)])
+    with h5py.File(path.with_suffix(".h5")) as data:
+        x, y, _ = u.function_space.tabulate_dof_coordinates().T
+        point = data["Frames/0000/Point"]
+        np.testing.assert_allclose(point["UR"][:], np.column_stack([y, -x, 2*x-y]), atol=1e-14)
+        np.testing.assert_allclose(point["T"][:].ravel(), x+3*y, atol=1e-14)
+
+
 def test_reconstructed_primary_space_keeps_layout_but_not_object_identity(tmp_path):
     import h5py
     domain, u, _ = fields()
@@ -430,12 +454,22 @@ def test_consolidate_preserves_arrays_and_original(tmp_path):
                  for p in (path, path.with_suffix('.h5'))}
     output = consolidate_xdmf_fields(path, tmp_path / "view" / "fields.xdmf")
     check_warp(output)
+    for item in ET.parse(output).findall(".//Attribute/DataItem"):
+        assert item.get("Precision") == "8"
     for p, digest in originals.items():
         assert hashlib.sha256(p.read_bytes()).hexdigest() == digest
     with pytest.raises(FileExistsError):
         consolidate_xdmf_fields(path, path)
     with pytest.raises(FileExistsError):
         consolidate_xdmf_fields(path, output)
+
+
+def test_dolfinx_readback_retains_field_precision(tmp_path):
+    pytest.importorskip("pyvista")
+    from agentfem.results import read_visualization_frame
+    grid = read_visualization_frame(archive(tmp_path))
+    assert grid.point_data["displacement"].dtype == np.float64
+    assert grid.cell_data["damage"].dtype == np.float64
 
 
 @pytest.mark.parametrize("fault", ["asynchronous", "external", "duplicate", "mesh"])
