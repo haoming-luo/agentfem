@@ -388,3 +388,26 @@ def test_sheet_rejects_length_changing_reference_basis():
         materials.oriented(
             sheet(), materials.MaterialFrame("scaled", np.eye(2) * 1.000001)
         )
+
+
+def test_normal_anisotropy_recovers_hosford_for_rotated_stress():
+    # Equal r values retain thickness anisotropy while removing azimuth dependence.
+    r = 1.77
+    law = sheet(r0=r, r45=r, r90=r)
+    a, b = 310.0, -128.0
+    q = ((a**6 + b**6 + r * (a - b)**6) / (1 + r)) ** (1 / 6)
+    for angle in np.deg2rad([0, 13, 45, 67, 90]):
+        c, s = np.cos(angle), np.sin(angle)
+        rot = np.array([[c, -s], [s, c]])
+        stress = rot @ np.diag([a, b]) @ rot.T
+        assert law.equivalent_stress(stress) == pytest.approx(q, rel=2e-13)
+
+
+@pytest.mark.parametrize("scale", [1.0e-22, 1.0, 1.0e22])
+def test_shear_roundoff_is_relative_and_transpose_invariant(scale):
+    law = sheet()
+    s = scale * np.array([[1., 0.5], [np.nextafter(0.5, 1.), 0.]])
+    assert law.equivalent_stress(s) == law.equivalent_stress(s.T)
+    s[1, 0] += 1e-10 * scale
+    with pytest.raises(ValueError, match="symmetric"):
+        law.equivalent_stress(s)

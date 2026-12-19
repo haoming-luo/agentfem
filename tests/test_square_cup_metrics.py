@@ -111,3 +111,68 @@ def test_material_comparison_rejects_edited_cases_and_unrelated_changes(tmp_path
     (tmp_path / "Hill48" / "case.py").write_text("edited")
     with pytest.raises(ValueError, match="changed after"):
         fingerprint(hill, "Hill48")
+
+
+def test_radial_comparison_keeps_signed_projection_and_ignores_z(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from validation.spatial_shell.cup_stations import station
+
+    x = np.array([[75.,75.,0.], [0.,75.,0.], [75.,0.,0.]])
+    u = np.array([[-9.,-13.,-40.], [0.,-6.,3.], [-5.,0.,-4.]])
+    result = station(x, u, 15)
+    radial = 75*np.sqrt(2) - np.hypot(66.,62.)
+    assert result["projection_mm"]["Dd"] == pytest.approx(22/np.sqrt(2))
+    assert result["radial_mm"] == pytest.approx([5., 6., radial])
+    assert result["radial_minus_mean_mm"] == pytest.approx([-1.17, -.12, radial-3.24])
+    assert station(x, u, 40)["radial_minus_mean_mm"][2] == pytest.approx(radial-15.36)
+
+
+def test_normal_anisotropy_pair_freezes_material_and_tool_inputs(monkeypatch):
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root))
+    from validation.spatial_shell import cup_stations as cs
+
+    base = (root/"examples/numisheet93_square_cup/case.py").read_text()
+    a = base.replace('YIELD_MODEL = "Hill48"', 'YIELD_MODEL = <law>')
+    b = a.replace(cs.DIRECTIONAL, cs.NORMAL)
+    monkeypatch.setattr(cs, "fingerprint", lambda code, law: code)
+    monkeypatch.setattr(cs, "read", lambda code: dict(quarter_cells=784))
+    assert cs.compare(a, b)["quarter_n"] == 28
+    for changed in (b.replace(".144", ".151"), b.replace("2*1.51", "2*1.50"),
+                    b.replace("n=28", "n=42"), a):
+        with pytest.raises(ValueError, match="normal anisotropy"):
+            cs.compare(a, changed)
+    with pytest.raises(ValueError, match="directional"):
+        cs.compare(a.replace(".144", ".151"), b.replace(".144", ".151"))
+
+
+def test_station_archive_keeps_all_six_results_and_original_intervals(monkeypatch, tmp_path):
+    import json
+
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root))
+    from validation.spatial_shell.cup_station_plot import render
+    from validation.spatial_shell.cup_stations import MEAN
+
+    pairs = json.loads((root/"evidence/contact/cup-stations-055.json").read_text())
+    assert [p["quarter_n"] for p in pairs] == [28, 42, 70]
+    for pair in pairs:
+        for key in ("directional", "normal"):
+            run = pair[key]
+            gauges = run["draw_in_mm"]
+            assert set(gauges) == {"Dx", "Dy", "Dd"}
+            assert run["quarter_cells"] == pair["quarter_n"]**2
+            assert all(g["inside"] for g in gauges.values()) == (
+                key == "normal" and pair["quarter_n"] in (42, 70))
+            for k, g in gauges.items():
+                lo, hi = cup["EXPERIMENT"][k]
+                assert g["experiment"] == [lo, hi]
+                assert g["inside"] == (lo <= g["value"] <= hi)
+                assert run["stations"]["40"]["projection_mm"][k] == pytest.approx(g["value"])
+            for stroke, reference in MEAN.items():
+                station = run["stations"][str(stroke)]
+                np.testing.assert_allclose(np.array(station["radial_mm"])-reference,
+                                           station["radial_minus_mean_mm"], atol=1e-12)
+    pairs[0]["directional"]["draw_in_mm"]["Dx"]["value"] = 35.
+    with pytest.raises(ValueError, match="clip"):
+        render(pairs, tmp_path/"bad.png")

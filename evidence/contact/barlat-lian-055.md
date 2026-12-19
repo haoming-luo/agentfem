@@ -1,9 +1,10 @@
 # L5 · Barlat–Lian sheet plasticity
 
 **Numerical return and forming accuracy are separate checks.** Both original
-edge gauges pass. The diagonal is still high. Changing the yield surface
+edge gauges pass. The diagonal is still high for the directional sheet. Changing the yield surface
 reduces the excess from 1.278 to 0.582 mm on the same 28 × 28 quadrant.
 The [Hill48 record](square-cup-055.md) remains the baseline.
+See the [paired mesh study](cup-stations-055.md) for the separate normal-anisotropy results.
 
 ![Equal-travel comparison from two HDF5 histories](../../docs/assets/images/release055/AgentFEM-10-Yield-Laws.png)
 

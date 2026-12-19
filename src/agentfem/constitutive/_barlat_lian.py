@@ -112,12 +112,18 @@ class BarlatLianPlasticity(SheetHistory):
     def equivalent_stress(self, stress):
         """Equivalent stress of a symmetric 2×2 plane stress tensor in material axes."""
         s = _real_material_array(stress, label="plane stress")
-        if s.shape != (2, 2) or not np.isfinite(s).all() or s[0, 1] != s[1, 0]:
+        if s.shape != (2, 2) or not np.isfinite(s).all():
             raise ValueError("Expected a finite symmetric 2x2 stress.")
         scale = abs(s).max()
         if not scale:
             return 0.0
-        return float(scale * _normal(s[[0, 1, 0], [0, 1, 1]] / scale, *self._coefficients)[0])
+        # A basis rotation can round the two shear entries differently.
+        # Bound that discrepancy in units of the largest tensor component.
+        s = s / scale
+        if abs(s[0, 1] - s[1, 0]) > 16 * np.finfo(float).eps:
+            raise ValueError("Expected a finite symmetric 2x2 stress.")
+        shear = 0.5 * (s[0, 1] + s[1, 0])
+        return float(scale * _normal((s[0, 0], s[1, 1], shear), *self._coefficients)[0])
 
     def plane_stress(self, tangents, *, state_old=None):
         """Trial from two 3D tangent columns (3×2), row-major 6×6 tangent.

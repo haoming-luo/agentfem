@@ -178,3 +178,40 @@ The reader checks the case file digests and rejects other script changes.
 It audits both HDF5 series and writes an English draw-in plot with a JSON
 record of input digests, three gauge checks, arc lengths and OC thickness
 estimates. The experimental interval is shown only at the final stroke.
+
+### Compare directional and normal anisotropy
+
+Use two independent project copies with `YIELD_MODEL = "Barlat89"` and the
+same `n` (28, 42 or 70). Retain the three measured r-values in the first
+copy. In the second copy replace only the ratios assignment with
+
+```python
+    r_bar = (1.79 + 2*1.51 + 2.27)/4
+    ratios = dict(r0=r_bar, r45=r_bar, r90=r_bar)
+```
+
+This is the normal-anisotropy idealization. It cannot predict a difference
+between rolling and transverse draw-in for these symmetric tools.
+Run both from the virgin sheet. Pass their two explicit run directories
+to the reader, in the indicated order.
+
+```sh
+python -m validation.spatial_shell.cup_stations "$directional" "$normal" > paired.json
+python validation/spatial_shell/square_cup.py "$directional" --require-experiment
+python validation/spatial_shell/square_cup.py "$normal" --require-experiment
+```
+
+The paired reader checks case digests against the current reference script,
+binds each report to its inputs and audits the accepted histories. It retains
+every pass and miss. Use the last two commands independently for strict
+acceptance of each model. At 15 and 40 mm it also reports the changes in
+distance from the Z axis against [ter Haar, Table 6.3](https://ris.utwente.nl/ws/portalfiles/portal/6079817/thesis_R_ter_Haar.pdf#page=131)
+in X, Y and diagonal order. Those comparisons use experimental means.
+Only the original projections at 40 mm enter the three interval tests.
+
+To reproduce the comparison plot, collect the three paired JSON objects in
+an array ordered by quarter mesh, or use the archived array.
+
+```sh
+python -m validation.spatial_shell.cup_station_plot evidence/contact/cup-stations-055.json build/stations.png
+```
