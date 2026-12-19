@@ -199,6 +199,8 @@ def _format_check(record: dict[str, object]) -> str:
         "; numerical runtime checked." if record.get("runtime") is not None
         else "; runtime not checked (use --runtime).")
     text += "\nNo model executed; mesh, material and solver compatibility require model validation."
+    if record.get("saved_review"):
+        text += "\nSupplied model snapshot checked separately. Match to current case not checked."
     if record["upgrade_status"] != "current":
         count = len(record["upgrade_findings"])
         text += (
@@ -599,6 +601,32 @@ def _command_run(args) -> int:
 
 def _command_inspect(args) -> int:
     record, selected = _load_record(args.path, args.project)
+    probing = any(getattr(args, name, None) is not None for name in ("node", "cell", "frame", "field"))
+    if getattr(args, "history", None) is not None or getattr(args, "plot", None) is not None:
+        if not args.history or probing or args.evidence:
+            raise ValueError("Choose --history NAME with an optional --plot output.png separately.")
+        from ._review_evidence import read_curve
+        curve = read_curve(selected, args.history, args.plot)
+        _emit(curve, as_json=args.json, human=(
+            f"{curve['name']} [{curve['unit'] or 'unit not recorded'}] | "
+            f"{curve['sample_count']} samples over {curve['abscissa_name']} "
+            f"{curve['abscissa_range']} {curve['abscissa_unit'] or ''}"))
+        return 0
+    if probing:
+        from .results.inspection import probe_visualization
+        if args.evidence or not args.field or record.get("schema") != "agentfem.simulation-result":
+            raise ValueError("Select one saved result, --field and --node or --cell, without --evidence.")
+        probe = probe_visualization(selected, field=args.field, node=args.node, cell=args.cell,
+                                    frame=-1 if args.frame is None else args.frame)
+        _emit(probe, as_json=args.json, human=(
+            f"Frame {probe['frame']} | {probe['association']} {probe['index']} | "
+            f"{probe['field']} = {probe['value']} {probe['unit'] or '(unit not recorded)'}"))
+        return 0
+    if getattr(args, "evidence", False):
+        from ._review_evidence import result_evidence, format_evidence
+        evidence = result_evidence(record, selected)
+        _emit(evidence, as_json=args.json, human=format_evidence(evidence))
+        return 0
     if getattr(args, "quantity", None):
         from ._result_menu import result_summary
         if record.get("schema") != "agentfem.simulation-result":
@@ -637,7 +665,7 @@ def _command_compare(args) -> int:
     reference, left = _load_record(args.reference, args.project)
     candidate, right = _load_record(args.candidate, args.project)
     if args.settings:
-        if args.quantity or args.history or args.rtol:
+        if args.quantity or args.history or args.rtol or args.station or args.sampling or args.csv:
             raise ValueError('--settings compares declarations; do not combine it with observable or tolerance options.')
         from .provenance import compare_model_settings
         def settings(record):
@@ -663,10 +691,19 @@ def _command_compare(args) -> int:
         if candidate.get("history_archive") is not None:
             candidate = {**candidate, "history_records": [h.as_dict() for h in read_histories(right)]}
     record = compare_records(reference, candidate, quantities=args.quantity,
-                             histories=args.history, atol=args.atol, rtol=args.rtol)
+                             histories=args.history, atol=args.atol, rtol=args.rtol,
+                             stations=args.station, sampling=args.sampling, include_samples=args.csv is not None)
     record.update(reference=str(left), candidate=str(right))
+    if args.csv and record["status"] != "incompatible":
+        from .results.comparison import write_comparison_csv
+        write_comparison_csv(record, args.csv)
+        record["csv"] = str(args.csv.resolve())
+        for check in record["checks"]:
+            check.pop("samples")
     lines = [f"Result comparison: {record['status']}"]
     for check in record["checks"]:
+        if "stations" in check:
+            lines.append(f"  {check['sampling']} sampling at {check['stations']} {check['abscissa_unit']}")
         if "maximum_absolute_error" in check:
             relative = check["relative_l2_error"]
             relative_text = f"{relative:.6g}" if relative is not None else "unavailable (zero reference)"
@@ -832,7 +869,12 @@ def _command_lower_abaqus(args) -> int:
 def _command_verify(args) -> int:
     record, path = _load_record(args.path, args.project, require_result=True)
     report = provenance._verify_record(path.resolve(), record)
-    _emit(report.summary(), as_json=args.json, human=report.format())
+    if args.evidence:
+        from ._review_evidence import result_evidence, format_evidence
+        evidence = result_evidence(record, path, integrity=report.summary())
+        _emit(evidence, as_json=args.json, human=report.format() + "\n" + format_evidence(evidence))
+    else:
+        _emit(report.summary(), as_json=args.json, human=report.format())
     return 0 if report.verified else 2
 
 
@@ -1010,6 +1052,7 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     check = sub.add_parser("check", help="Check project structure and Python syntax without solving.")
     check.add_argument("--project")
     check.add_argument("--json", action="store_true")
+    check.add_argument("--review", metavar="FILE", help="Check a saved model.review(check_quality=True) snapshot separately. Never executes the case.")
     check.add_argument("--runtime", action="store_true", help="Also check the numerical runtime; never execute case.py.")
 
     check.add_argument("--writable", action="store_true",
@@ -1062,6 +1105,14 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
 
     inspect = sub.add_parser("inspect", help="Summarize a result, execution, or latest-run record.")
     _record_arguments(inspect)
+    location = inspect.add_mutually_exclusive_group()
+    location.add_argument("--node", type=int, help="Zero-based saved display node index.")
+    location.add_argument("--cell", type=int, help="Zero-based saved display cell index.")
+    inspect.add_argument("--field", help="Exact saved field name.")
+    inspect.add_argument("--frame", type=int, help="Saved frame index, default last.")
+    inspect.add_argument("--history", help="Read a published path or time history by exact name.")
+    inspect.add_argument("--plot", type=Path, help="Plot the selected history in a new PNG file.")
+    inspect.add_argument("--evidence", action="store_true", help="List recorded balance, convergence and verification evidence.")
 
     show = sub.add_parser("show", help="Show a concise result summary; defaults to the latest run.")
     _record_arguments(show, default="latest")
@@ -1076,6 +1127,9 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     compare.add_argument("--project")
     compare.add_argument("--quantity", action="append", default=[])
     compare.add_argument("--history", action="append", default=[])
+    compare.add_argument("--csv", type=Path, help="Write aligned values and absolute errors to a new CSV file.")
+    compare.add_argument("--station", action="append", type=float, help="Common history coordinate. Repeat in increasing order.")
+    compare.add_argument("--sampling", choices=("exact", "linear"), help="Explicit history sampling rule. Requires --station.")
     comparison_mode = compare.add_mutually_exclusive_group(required=True)
     comparison_mode.add_argument("--settings", action="store_true", help="Compare frozen model settings separately from source and operational changes.")
     comparison_mode.add_argument("--atol", type=float, help="Absolute tolerance in each selected observable's declared unit.")
@@ -1155,6 +1209,7 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
         epilog="Example: agentfem verify outputs/001-run/result.json --json",
     )
     _record_arguments(verify)
+    verify.add_argument("--evidence", action="store_true", help="Also list numerical evidence. Exit status still measures file integrity only.")
 
     capabilities = sub.add_parser(
         "capabilities",
@@ -1292,6 +1347,15 @@ def _dispatch(argv: list[str] | None = None, *, parsed=None) -> int:
             return 0
         if args.command == "check":
             record = _check_project(_project(args.project), runtime=args.runtime, writable=args.writable)
+            if args.review:
+                from ._review_evidence import check_saved_review
+                review = check_saved_review(args.review)
+                record["saved_review"] = review
+                if review["unchecked"]:
+                    record["warnings"] += ("Not checked in snapshot: " + ", ".join(review["unchecked"]),)
+                record["errors"].extend(review["errors"])
+                if record["errors"]:
+                    record["status"] = "failed"
             _emit(record, as_json=args.json, human=_format_check(record))
             return 0 if record["status"] == "passed" else 2
         if args.command == "upgrade":

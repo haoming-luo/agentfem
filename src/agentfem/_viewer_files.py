@@ -126,9 +126,14 @@ class ResultDirectory:
             seen.add(source)
             if len(seen) > 10000:
                 raise ValueError("Result index has too many referenced files.")
-            if source.suffix.lower() not in {".xdmf", ".xmf", ".pvd"}:
+            if source.suffix.lower() not in {".xdmf", ".xmf", ".pvd", ".pvtu"}:
                 continue
             document = ET.parse(source)
+            suffix = source.suffix.lower()
+            if suffix == ".pvtu":
+                root = document.getroot()
+                if root.get("type") != "PUnstructuredGrid" or not root.findall("./PUnstructuredGrid/Piece"):
+                    raise ValueError("Expected a parallel unstructured grid with VTU pieces.")
             for node in document.iter():
                 tag = node.tag.rsplit("}", 1)[-1]
                 reference = None
@@ -136,8 +141,14 @@ class ResultDirectory:
                     reference = (node.text or "").strip()
                     if node.get("Format", "XML").upper() == "HDF":
                         reference = reference.rsplit(":", 1)[0]
-                elif tag == "DataSet" and source.suffix.lower() == ".pvd":
+                elif tag == "DataSet" and suffix == ".pvd":
                     reference = node.get("file")
+                    if not reference or Path(reference).suffix.lower() not in {".vtu", ".pvtu"}:
+                        raise ValueError("PVD frames must be local VTU or PVTU files.")
+                elif tag == "Piece" and suffix == ".pvtu":
+                    reference = node.get("Source")
+                    if not reference or Path(reference).suffix.lower() != ".vtu":
+                        raise ValueError("Parallel frame pieces must be local VTU files.")
                 elif tag == "include":
                     pointer = "xpointer(/Xdmf/Domain/Grid[@GridType='Uniform'][1]/*[self::Topology or self::Geometry])"
                     if node.get("href") or node.get("xpointer") != pointer:
@@ -146,7 +157,7 @@ class ResultDirectory:
                     companion = scope.resolve(source.parent / reference)
                     if not companion.is_file():
                         raise ValueError("Result companion is not a file.")
-                    if source.suffix.lower() == ".pvd" and companion.suffix.lower() != ".vtu":
-                        raise ValueError("Local PVD viewing currently requires VTU frame files.")
+                    if suffix in {".pvd", ".pvtu"} and companion.suffix.lower() != Path(reference).suffix.lower():
+                        raise ValueError("VTK companion and target file types must match.")
                     pending.append(companion)
         return path

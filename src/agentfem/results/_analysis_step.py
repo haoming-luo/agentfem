@@ -160,6 +160,8 @@ def _add_static_balance_evidence(step, result) -> None:
     try:
         equilibrium = static_force_balance(
             step.problem,
+            cartesian_moment=(getattr(step.study, "analysis", None) == "linear_static" and
+                              getattr(step.study, "assumption", None) in (None, "plane_strain", "plane_stress")),
             constraints=step.constraint_assets,
             provider_duals=provider_duals,
         )
@@ -213,7 +215,14 @@ def _add_static_balance_evidence(step, result) -> None:
                 ),
             },
         )
-        result.metadata["static_equilibrium"] = equilibrium.as_dict()
+        # Keep the published default observable list stable for datasets and
+        # existing consumers. The balance record owns origin-specific evidence.
+        evidence = equilibrium.as_dict()
+        if equilibrium.moment is not None:
+            evidence["moment_about_origin"] = {
+                **equilibrium.moment, "unit": step.result_units.get("strain_energy"),
+            }
+        result.metadata["static_equilibrium"] = evidence
     if work is not None:
         if step.result_work_basis == "equivalent_eigenstrain":
             # The linear-system identity is useful but u.K.u/2 is not the

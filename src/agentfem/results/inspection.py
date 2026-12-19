@@ -152,3 +152,53 @@ def deform_visualization_frame(grid, displacement, *, scale=1., reference_geomet
     result = grid.copy(deep=True)
     result.points = points
     return result
+
+
+def _saved_field(path, field):
+    """Resolve only an explicitly recorded alias, never guess by spelling."""
+    if path.name != "result.json" or not field:
+        return field, ()
+    from .._project_records import load_record
+    record, _ = load_record(path, require_result=True)
+    output = (record.get("metadata") or {}).get("field_output") or {}
+    aliases = output.get("field_aliases") or {}
+    if not isinstance(aliases, dict) or any(not isinstance(v, str) or not v for v in aliases.values()):
+        raise ValueError("Invalid recorded field aliases.")
+    saved = aliases.get(field, field)
+    records = [entry for entry in record.get("field_records", ())
+               if aliases.get(entry["name"], entry["name"]) == saved]
+    if len({entry["name"] for entry in records}) > 1:
+        raise ValueError(f"Ambiguous recorded field alias {saved!r}. Select a field file.")
+    return saved, records
+
+
+def probe_visualization(path, *, field, node=None, cell=None, frame=-1):
+    """Read one saved array tuple. Indices belong to the display mesh of this frame."""
+    from .._viewer_files import ResultDirectory
+
+    if (node is None) == (cell is None):
+        raise ValueError("Choose exactly one node or cell index.")
+    index = node if node is not None else cell
+    if isinstance(index, bool) or not isinstance(index, Integral) or index < 0:
+        raise ValueError("Display index must be a nonnegative integer.")
+    selected = Path(path).expanduser().resolve(strict=True)
+    source = ResultDirectory(selected.parent).result(selected)
+    field, records = _saved_field(selected, field)
+    try:
+        grid, times, saved = _read(source, frame)
+    except IndexError as exc:
+        raise ValueError(str(exc)) from exc
+    data = grid.point_data if node is not None else grid.cell_data
+    association = "point" if node is not None else "cell"
+    if field not in data or index >= len(data[field]):
+        raise ValueError(f"No {association} field {field!r} at index {index} in frame {saved}.")
+    raw = np.asarray(data[field][index])
+    if raw.dtype.kind not in "fiu" or not np.isfinite(raw).all():
+        raise ValueError("Selected value must be numeric and finite.")
+    location = "nodes" if node is not None else "cells"
+    matches = [item for item in records if item.get("location") == location]
+    unit = matches[0].get("unit") if len(matches) == 1 else None
+    return {"schema": "agentfem.visualization-probe.v1", "source": str(source),
+            "frame": saved, "time": times[saved] if times else None,
+            "association": association, "index": int(index), "field": field,
+            "value": raw.tolist(), "unit": unit, "scope": "saved_display_mesh_index"}

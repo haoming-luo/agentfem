@@ -599,13 +599,14 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `accepted_snapshot(step, *, index = None, at = None, coordinate = None, tolerance = 1e-10)` | Select one retained accepted frame by stored index or nearby coordinate. |
 | function | `read_visualization_frame(path, *, frame = -1)` | Read one saved frame as a detached PyVista dataset, without solving. |
 | function | `inspect_visualization(path, *, frame = -1)` | Describe saved times and selected-frame arrays without loading all frames. |
+| function | `probe_visualization(path, *, field, node = None, cell = None, frame = -1)` | Read one saved array tuple. Indices belong to the display mesh of this frame. |
 | function | `deform_visualization_frame(grid, displacement, *, scale = 1.0, reference_geometry = False)` | Explicit display-only warp from a declared reference-geometry frame. |
 | class | `MaterialPointHistoryRequest` | One fixed reference integration point, not a mesh node or a probe. |
 | function | `material_point(name, *, cell, point = 0)` | Select an original input-cell ID and reference quadrature-point index. |
 | function | `join_xdmf_segments(sources, destination, *, expected_times = None, overlap = 'boundary') -> Path` | Publish one temporal index without copying or modifying heavy data. |
 | function | `consolidate_xdmf_fields(source, destination) -> Path` | Group synchronized fields on one grid per time, without copying HDF5. |
 | function | `cell_field_from_values(domain, values, *, name, cell_keys = None)` | Create a detached DG0 field from one scalar/vector/tensor per cell. |
-| function | `compare_records(reference: Mapping, candidate: Mapping, *, quantities: Sequence[str] = (), histories: Sequence[str] = (), atol: float = 0.0, rtol: float = 0.0) -> dict` | Compare selected observables with explicit componentwise tolerances. |
+| function | `compare_records(reference: Mapping, candidate: Mapping, *, quantities: Sequence[str] = (), histories: Sequence[str] = (), stations: Sequence[float] \| None = None, sampling: str \| None = None, atol: float = 0.0, rtol: float = 0.0, include_samples: bool = False) -> dict` | Compare selected observables with explicit componentwise tolerances. |
 | function | `read_histories(manifest_path: str \| Path) -> tuple[HistoryResult, ...]` | Read complete histories from an inline or NPZ result manifest. |
 | class | `VelocityTrace` | Public AgentFEM object. |
 | function | `read_velocity_csv(path, *, time_column = 'time', velocity_columns = ('V1', 'V2', 'V3'), time_unit, velocity_unit, metadata = None)` | Public AgentFEM object. |
@@ -646,7 +647,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `sample_points(field, points, *, padding: float = 1e-10, missing: str = 'raise', return_info: bool = False) -> np.ndarray \| PointSample` | Evaluate a finite-element field at common physical points under MPI. |
 | function | `sample_rectilinear_grid(field, *, bbox, shape, reduction: str \| None = None, component: int \| None = None, padding: float = 1e-10) -> RectilinearGridSample` | Sample a scalar or vector field on a 2D/3D rectilinear grid. |
 | function | `section_resultant(stress, *, on, normal = None, about = None) -> ForceMomentResultant` | Integrate section force and moment from a Cauchy/nominal stress field. |
-| function | `static_force_balance(problem, *, constraints = (), provider_duals = ()) -> StaticForceBalance` | Evaluate ``R + F = 0`` for a converged static solid. |
+| function | `static_force_balance(problem, *, constraints = (), provider_duals = (), cartesian_moment = False) -> StaticForceBalance` | Evaluate ``R + F = 0`` for a converged static solid. |
 | function | `static_work_balance(problem, *, constraints = (), provider_duals = (), provider_work = ()) -> StaticWorkBalance` | Evaluate linear-static work including nonzero strong Dirichlet data. |
 | class | `PreparedProjection(problem, output) -> None` | A reusable L2 projection with one assembled mass matrix. |
 | function | `fabric_membrane_cell_fields(displacement, material, *, variables = ('FABRIC_GENERALIZED_STRAIN', 'FABRIC_GENERALIZED_RESULTANT', 'FABRIC_WARP_DIRECTION', 'FABRIC_WEFT_DIRECTION', 'SENER'), degree: int = 0, scale: float = 1.0) -> tuple[object, ...]` | Project standard woven-membrane observables for inspection and export. |
@@ -1565,7 +1566,7 @@ and evidence remain in the linked guides and scientific function reference.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
-| function | `thermal_cylinder_benchmark(*, radial_cells = 16, angular_cells = 64, metric_degree = 6, output = None, comm = MPI.COMM_WORLD)` | Return analytical evidence and a standard Result from sequential Steps. |
+| function | `thermal_cylinder_benchmark(*, radial_cells = 16, angular_cells = 64, metric_degree = 6, field_degree = 2, output = None, comm = MPI.COMM_WORLD)` | Return analytical evidence and a standard Result from sequential Steps. |
 | class | `BenchmarkSpec` | One verification obligation and its executable evidence. |
 | class | `CapabilityEvidence` | Evidence supporting one declared constitutive maturity boundary. |
 | class | `GoldenBenchmark` | A named collection of numerical observables from a benchmark card. |
