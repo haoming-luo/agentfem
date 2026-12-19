@@ -1,0 +1,539 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Physical-face and vector slip checks on installed public declarations."""
+
+import numpy as np
+import pytest
+from mpi4py import MPI
+from agentfem import (
+    amplitudes,
+    boundary_models as bm,
+    constitutive,
+    interactions,
+    mesh,
+    models,
+    operators,
+    solvers,
+    steps,
+    studies,
+)
+
+
+def blank(kind="triangle", nx=1, ny=1, width=2.0, length=1.0, thickness=0.2):
+    domain = mesh.mapped_grid(
+        axes=(np.linspace(0, length, nx + 1), np.linspace(0, width, ny + 1)),
+        cell_type=kind,
+        mapping=lambda xy: np.vstack((xy, np.zeros_like(xy[0]))),
+        comm=MPI.COMM_SELF,
+    )
+    model = models.create(study=studies.static_solid(dimension=3, assumption="shell"), mesh=domain)
+    model.material(
+        constitutive.Hill48Plasticity(
+            young=1000.0,
+            poisson=0.3,
+            plastic_strain=(0.0, 1.0),
+            yield_stress=(20.0, 220.0),
+            ratios=(1.0,) * 6,
+        )
+    )
+    return model, operators.plastic_shell(model, thickness=thickness, layers=5)
+
+
+def stage(model, shell, n=2, duration=2.0, **kw):
+    return model.step(
+        kind="nonlinear_static",
+        target=shell,
+        amplitude=amplitudes.constant(1.0),
+        incrementation=steps.fixed(n),
+        duration=duration,
+        solver_options=solvers.NonlinearSolverOptions(atol=1.0e-9, rtol=1.0e-10, max_it=30),
+        **kw,
+    )
+
+
+def pair(mu=None, k=1000.0):
+    return interactions.ContactProperty(
+        normal=bm.frictionless_penalty_contact_law(k),
+        friction=None if mu is None else bm.penalty_coulomb_friction_law(mu, 100.0),
+    )
+
+
+def sandwich(kind, mu=None, k=1000.0):
+    model, shell = blank(kind)
+    model.fix(shell.displacement, on=mesh.everywhere(), components=("x", "y"))
+    model.fix(shell.rotation, on=mesh.everywhere(), components=("x", "y", "z"))
+    bottom = bm.rigid_plane(point=(0.0, 0.0, -0.1), normal=(0.0, 0.0, 1.0))
+    top = bm.triangulated_rigid_surface(
+        vertices=[(-2, -2, 0.1), (-2, 4, 0.1), (4, 4, 0.1), (4, -2, 0.1)], triangles=[(0, 1, 2), (0, 2, 3)]
+    )
+    translate = bm.PrescribedRigidMotionSchedule.translation
+    model.add_boundary_model(pair(k=k).shell_surface(bottom, side="bottom", name="die"))
+    model.add_boundary_model(
+        pair(mu, k).shell_surface(
+            top, side="top", name="punch", rim="reject", motion=translate((0.06, 0.08, -0.02), end_time=2.0)
+        )
+    )
+    return model, shell
+
+
+@pytest.mark.parametrize("kind", ["triangle", "quadrilateral"])
+def test_sandwich(kind):
+    model, shell = sandwich(kind)
+    load = stage(model, shell)
+    assert abs(load.contact_preflight()["punch"]["minimum_gap"]) < 1.0e-12
+    load.solve()
+    np.testing.assert_allclose(
+        shell.displacement.collapse().x.array.reshape(-1, 3)[:, 2], -0.01, atol=1.0e-10
+    )
+    np.testing.assert_allclose(load.contact_resultant("punch").force, [0, 0, -20], atol=1.0e-8)
+    np.testing.assert_allclose(load.contact_resultant("punch").moment, [-20, 10, 0], atol=1.0e-8)
+    np.testing.assert_allclose(load.contact_resultant("die").force, [0, 0, 20], atol=1.0e-8)
+    assert load.contact_work("punch") == pytest.approx(0.2)
+
+
+def test_vector_slide_and_checkpoint(tmp_path):
+    model, shell = sandwich("triangle", mu=0.25)
+    load = stage(model, shell, n=1, duration=1.0)
+    load.solve()
+    saved = tmp_path / "state.json"
+    shell.save(saved, path_identity="compression")
+    load.solve()
+    after = load.contact_samples("punch")
+    np.testing.assert_allclose(load.contact_resultant("punch").force, [3.0, 4.0, -20.0], atol=1e-7)
+    assert np.all(after["dissipation"] > 0)
+    # Change of tool law must be caught before continuing.
+    wrong, other = sandwich("triangle", mu=0.2)
+    other.load(saved, path_identity="compression")
+    with pytest.raises(ValueError, match="changed"):
+        stage(wrong, other)
+    new, resumed = sandwich("triangle", mu=0.25)
+    resumed.load(saved, path_identity="compression")
+    cont = stage(new, resumed, n=1, duration=1.0)
+    np.testing.assert_allclose(cont.contact_resultant("punch").force, [1.5, 2.0, -10.0], atol=1e-7)
+    cont.solve()
+    for key, v in cont.contact_samples("punch").items():
+        np.testing.assert_allclose(v, after[key], rtol=1e-10, atol=1e-11)
+    assert cont.contact_work("punch") == pytest.approx(load.contact_work("punch"))
+    np.testing.assert_allclose(shell.state.x.array, resumed.state.x.array, atol=1e-11)
+
+
+@pytest.mark.parametrize("increment", [0.0001, 0.1])
+def test_curved_slide_consistent_tangent(increment):
+    from agentfem.boundary_models.shell_surface import ToolProjector
+    from agentfem.boundary_models._surface_response import face_response
+
+    tool = bm.rigid_sphere((0.0, 0.0, 0.0), 5.0)
+    projector = ToolProjector(pair(0.3).shell_surface(tool, name="sphere", side="bottom"))
+    zero = np.zeros(3)
+    first, _ = face_response(projector, np.array([[0.0, 0.0, 4.99]]), zero)
+    x0 = np.array([[0.001, 0.002, 4.99]])
+    old, _ = face_response(projector, x0, zero, first)
+    x = x0 + np.array([[increment, 0.0, 0.0]])
+    v = np.array([[0.21, 0.09, 0.31]])
+    _, K = face_response(projector, x, zero, old)
+    exact = K[0] @ v[0]
+
+    def value(y):
+        return face_response(projector, y, zero, old)[0]["traction"][0]
+
+    for h in (1.0e-5, 1.0e-6, 1.0e-7):
+        np.testing.assert_allclose(
+            (value(x + h * v) - value(x - h * v)) / (2 * h), exact, rtol=1e-5, atol=1e-5
+        )
+
+
+def test_planar_limit_matches_profile_every_frame():
+    model, shell = blank()
+    model.fix(shell.displacement, on=mesh.everywhere(), components=("x", "y"))
+    model.fix(shell.rotation, on=mesh.everywhere(), components=("x", "y", "z"))
+    for sign, name in ((-1.0, "die"), (1.0, "punch")):
+        binding = interactions.ShellContact(property=pair(), plane="xz", signed_offset=0.1 * sign)
+        plane = bm.rigid_plane(point=(0.0, sign * 0.1), normal=(0.0, -sign))
+        motion = (
+            bm.PrescribedRigidMotionSchedule.translation((0.0, -0.02), end_time=2.0) if sign > 0 else None
+        )
+        model.add_boundary_model(binding.tool(plane, motion=motion, name=name))
+
+    def series(m, s):
+        step = stage(m, s, n=5)
+        data = []
+
+        def sample(target, f):
+            data.append(
+                [
+                    f,
+                    *step.contact_resultant("punch").force,
+                    *step.contact_resultant("die").force,
+                    *target.state.x.array,
+                ]
+            )
+
+        step.solve(accepted=sample)
+        return np.array(data)
+
+    np.testing.assert_allclose(series(model, shell), series(*sandwich("triangle")), atol=1.0e-8)
+
+
+def test_curve_projection_vs_exhaustive_and_rims():
+    from agentfem.boundary_models.shell_surface import ToolProjector
+
+    u, v = np.meshgrid(np.linspace(-1, 1, 10), np.linspace(-1, 1, 7), indexing="ij")
+    vertices = np.column_stack([u.ravel(), v.ravel(), (0.05 * u * u + 0.07 * v * v).ravel()])
+    tool = bm.triangulated_rigid_surface(
+        vertices=vertices, triangles=mesh.triangle_grid_connectivity(u.shape)
+    )
+
+    def project(rim):
+        return ToolProjector(pair().shell_surface(tool, side="bottom", name="die", rim=rim))
+
+    p = project("leave")
+    points = np.random.default_rng(55).uniform([-1.1, -1.2, -0.2], [1.2, 1.1, 0.15], (400, 3))
+    b = p.search.query(points)
+    a = p.tree._candidate_evidence(points, None, require_same_normal=False)
+    np.testing.assert_allclose(a.closest_points, b.closest_points, atol=1e-10, rtol=0.0)
+    np.testing.assert_array_equal(a.ambiguous, b.ambiguous)
+    plane = bm.triangulated_rigid_surface(vertices=[(0, 0, 0), (1, 0, 0), (0, 1, 0)], triangles=[(0, 1, 2)])
+    with pytest.raises(ValueError, match="rim"):
+        pair().shell_surface(plane, side="top", name="tool")
+    point = np.array([[0.4, -0.2, -0.1]])
+    for policy in ("leave", "reject"):
+        proj = ToolProjector(pair().shell_surface(plane, side="top", name="tool", rim=policy))
+        if policy == "leave":
+            assert proj.evaluate(point)[2][0]
+        else:
+            with pytest.raises(ValueError, match="active free rim"):
+                proj.evaluate(point)
+
+
+def test_sloped_plane_sliding_static_balance():
+    # CGS-4 analogue, frictional plane and horizontal spring. Forces in N.
+    from agentfem.boundary_models.shell_surface import ToolProjector
+    from agentfem.boundary_models._surface_response import face_response
+
+    normal = np.array([-0.1, 0.0, 1.0]) / np.sqrt(1.01)
+    tangent = np.array([1.0, 0.0, 0.1]) / np.sqrt(1.01)
+    tool = bm.rigid_plane(point=(0.0, 0.0, 0.0), normal=normal)
+    prop = interactions.ContactProperty(
+        normal=bm.frictionless_penalty_contact_law(1.0e5),
+        friction=bm.penalty_coulomb_friction_law(0.1, 1.0e4),
+    )
+    p = ToolProjector(prop.shell_surface(tool, name="slope", side="bottom"))
+    zero = np.zeros(3)
+    first, _ = face_response(p, np.array([-0.001 * normal]), zero)
+    from scipy.optimize import root
+
+    def residual(y):
+        dist, depth = y
+        row, _ = face_response(p, np.array([dist * tangent - depth * normal]), zero, first)
+        return row["traction"][0, [0, 2]] + np.array([1500.0 - 9 * 98 * dist * tangent[0], -3058.0])
+
+    answer = root(residual, [1.0, 0.03])
+    assert answer.success
+    assert answer.x[0] * tangent[0] == pytest.approx(1.0, abs=0.001)
+
+
+def test_cyclic_slip_release_recontact_and_rollback(monkeypatch):
+    model, shell = blank("quadrilateral")
+    for field in (shell.displacement, shell.rotation):
+        model.fix(field, on=mesh.everywhere(), components=("x", "y", "z"))
+    tool = bm.rigid_plane(point=(0.0, 0.0, 0.1), normal=(0.0, 0.0, -1.0))
+    x = amplitudes.tabular(range(6), [0.0, 0.1, -0.1, -0.2, 0.8, 0.8])
+    z = amplitudes.tabular(range(6), [0.0, -0.01, -0.01, 0.01, 0.01, -0.01])
+    model.add_boundary_model(
+        pair(0.25).shell_surface(
+            tool, name="tool", side="top", translation=(x, amplitudes.constant(0.0), z)
+        )
+    )
+    step = stage(model, shell, n=1, duration=1.0)
+    step.solve()
+    old = step.contact_samples("tool")
+    assert old["sliding"].all()
+    np.testing.assert_allclose(step.contact_resultant("tool").force, [5.0, 0.0, -20.0], atol=1e-9)
+    with monkeypatch.context() as patch:
+
+        def reject(time):
+            raise RuntimeError("injected rejection")
+
+        patch.setattr(shell, "_accept_current", reject)
+        with pytest.raises(RuntimeError, match="injected"):
+            step.solve()
+    assert shell.accepted_increment == 1
+    for key, value in old.items():
+        np.testing.assert_array_equal(step.contact_samples("tool")[key], value)
+    step.solve()
+    np.testing.assert_allclose(step.contact_resultant("tool").force, [-5.0, 0.0, -20.0], atol=1e-9)
+    after = step.contact_samples("tool")
+    assert np.all(after["dissipation"] > old["dissipation"])
+    step.solve()
+    assert (step.contact_samples("tool")["released"] > 0.0).all()
+    np.testing.assert_allclose(step.contact_resultant("tool").force, 0.0)
+    step.solve()
+    step.solve()
+    np.testing.assert_allclose(step.contact_resultant("tool").force, [0.0, 0.0, -20.0], atol=1e-9)
+    np.testing.assert_allclose(step.contact_samples("tool")["dissipation"], after["dissipation"])
+
+
+def test_raw_shell_archive(tmp_path):
+    from agentfem import results
+    import json
+    from xml.etree import ElementTree
+
+    step = stage(*sandwich("quadrilateral", mu=0.25))
+    step.solve()
+    result = results.SimulationResult("archive")
+    paths = results.export_accepted_contact_points(step, tmp_path, result=result, vtk_view=True)
+    meta = json.loads(paths["contact_point_metadata"].read_text())
+    assert meta["accepted_increment"] == 2 and meta["coordinate_value"] == 2.0
+    with np.load(paths["contact_points"], allow_pickle=False) as data:
+        i = data["pair_index"] == 1
+        np.testing.assert_allclose(
+            data["reference_weights"][i] @ data["surface_friction_tractions"][i], [-3, -4, 0], atol=1e-8
+        )
+        root = ElementTree.parse(paths["contact_point_view"])
+        assert int(root.find(".//Piece").attrib["NumberOfPoints"]) == len(i)
+    assert len(result.fields) == 2
+
+
+def test_offset_region_and_interference_diagnostic():
+    gaps = []
+    for t in (0.2, 0.4):
+        model, shell = blank("quadrilateral", nx=2, thickness=t)
+        selection = mesh.cell_region(model.domain, tag=2, name="left", marker=lambda x: x[0] < 0.51)
+        tool = bm.rigid_plane(point=(0.0, 0.0, 0.3), normal=(0.0, 0.0, -1.0))
+        model.add_boundary_model(pair().shell_surface(tool, side="top", name="tool", region=selection))
+        entry = stage(model, shell).contact_preflight()["tool"]
+        assert entry["points"] == 9
+        gaps.append(entry["minimum_gap"])
+    assert gaps[0] - gaps[1] == pytest.approx(0.1)
+    model, shell = blank()
+    inverted = bm.rigid_plane(point=(0.0, 0.0, 0.2), normal=(0.0, 0.0, 1.0))
+    model.add_boundary_model(pair().shell_surface(inverted, side="top", name="inverted"))
+    with pytest.raises(ValueError, match="inverted: initial interference"):
+        stage(model, shell).contact_preflight()
+
+
+def test_eccentric_sphere_discretization_and_integral():
+    from agentfem.boundary_models.shell_surface import ToolProjector
+    from agentfem.boundary_models._surface_response import face_response
+
+    R, h, k, e = 50.8, 50.795, 10000.0, 8.0
+    sphere = bm.rigid_sphere((e, 0.0, h), R)
+
+    def project(tool, rim=None):
+        return ToolProjector(pair(k=k).shell_surface(tool, name="offset", side="top", rim=rim))
+
+    p = project(sphere)
+    angles = np.arange(64) * np.pi / 32
+    radius = np.sqrt(R**2 - h**2)
+    r, w = np.polynomial.legendre.leggauss(16)
+    r = (1 + r) * radius / 2
+    w = w * r * radius * np.pi / len(angles)
+    samples = np.stack(
+        (e + np.outer(r, np.cos(angles)), np.outer(r, np.sin(angles)), np.zeros((len(r), len(angles)))),
+        axis=2,
+    ).reshape(-1, 3)
+    state, _ = face_response(p, samples, np.zeros(3))
+    force = state["traction"]
+    F = np.pi * k * h * (R - h) ** 2
+    weights = np.repeat(w, len(angles))
+    np.testing.assert_allclose(weights @ force, [0, 0, -F], rtol=1.0e-8, atol=1.0e-8)
+    np.testing.assert_allclose(weights @ np.cross(samples, force), [0, e * F, 0], rtol=1.0e-8, atol=1.0e-8)
+    errors = []
+    for n in (6, 12, 24):
+        a = np.linspace(-2.0, 2.0, n + 1)
+        x, y = np.meshgrid(a, a, indexing="ij")
+        vertices = np.stack([x + e, y, h - np.sqrt(R**2 - x * x - y * y)], axis=-1).reshape(-1, 3)
+        cap = bm.triangulated_rigid_surface(
+            vertices=vertices, triangles=mesh.triangle_grid_connectivity(x.shape)[:, ::-1]
+        )
+        q = project(cap, "reject")
+        pts = samples[::17]
+        c = q.search.query(pts)
+        # Exhaustive triangle scan, independent of the query tree.
+        from agentfem.boundary_models._batch_triangle import _closest
+
+        triangles = vertices[cap.triangles]
+        for pt, nearest in zip(pts, c.closest_points):
+            points, _ = _closest(np.broadcast_to(pt, (len(triangles), 3)), triangles)
+            assert abs(np.linalg.norm(pt - nearest) - np.linalg.norm(points - pt, axis=1).min()) < 1.0e-8
+        g = q.evaluate(pts)[0].signed_gaps
+        errors.append(np.linalg.norm(g - state["gap"][::17]))
+    assert errors[2] < errors[1] < errors[0]
+
+
+@pytest.mark.parametrize("direction", [(1.0, 0.0), (0.0, 1.0), (0.6, 0.8)])
+def test_sliding_seam_and_torque_balance(direction):
+    from dolfinx import fem
+
+    model, shell = blank("quadrilateral")
+    for field in (shell.displacement, shell.rotation):
+        model.fix(field, on=mesh.everywhere(), components=("x", "y", "z"))
+    tool = bm.triangulated_rigid_surface(
+        vertices=[(-3, -2.5, 0.1), (-3, 5.5, 0.1), (5, 5.5, 0.1), (5, -2.5, 0.1)],
+        triangles=[(0, 1, 2), (0, 2, 3)],
+    )
+    dx, dy = direction
+    motion = bm.PrescribedRigidMotionSchedule.translation((dx, dy, -0.01), end_time=2.0)
+    model.add_boundary_model(
+        pair(0.25).shell_surface(tool, side="top", name="plate", motion=motion, rim="reject")
+    )
+    step = stage(model, shell, n=4)
+    ids = []
+    step.solve(accepted=lambda s, f: ids.append(step.contact_samples("plate")["facets"]))
+    F = np.array([5 * dx, 5 * dy, -20.0])
+    M = np.cross([0.5, 1.0, 0.1], F)
+    contact = step.contact_resultant("plate")
+    np.testing.assert_allclose(contact.force, F, atol=1.0e-9)
+    np.testing.assert_allclose(contact.moment, M, atol=1.0e-9)
+    if dx * dy == 0:
+        assert np.any(ids[0] != ids[-1])
+    # Recover clamp reactions independently from the unmodified weak form.
+    residual = fem.assemble_vector(fem.form(shell.residual - step.work)).array.copy()
+    V, u = shell.displacement.function_space.collapse()
+    _, r = shell.rotation.function_space.collapse()
+    reactions = residual[u].reshape(-1, 3)
+    moments = residual[r].reshape(-1, 3)
+    origin = V.tabulate_dof_coordinates()
+    np.testing.assert_allclose(reactions.sum(axis=0) + F, 0.0, atol=1.0e-8)
+    np.testing.assert_allclose(
+        np.cross(origin, reactions).sum(axis=0) + moments.sum(axis=0) + M, 0.0, atol=1.0e-8
+    )
+
+
+def test_torus_normal_derivative_and_invalid_axes():
+    tool = bm.rigid_torus((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 5.0, 1.0)
+    x = np.array([[4.0, 1.0, 0.7], [5.2, 1.1, -0.3]])
+    dx = np.array([[0.1, 0.5, 0.2], [0.2, -0.4, 0.5]])
+    H = tool.gap_differential(tool.project(x)).hessian
+    h = 1.0e-6
+    fd = (tool.project(x + h * dx).normals - tool.project(x - h * dx).normals) / (2 * h)
+    np.testing.assert_allclose(fd, np.einsum("ijk,ik->ij", H, dx), rtol=1.0e-6)
+    with pytest.raises(ValueError, match="singular"):
+        tool.project(np.zeros((1, 3)))
+
+
+def test_clamped_swept_profile_work_and_release():
+    def strip(spatial):
+        model, shell = blank(nx=4, ny=2)
+        for field in (shell.displacement, shell.rotation):
+            model.fix(field, on=mesh.plane("x", 0.0), components=("x", "y", "z"))
+        translate = bm.PrescribedRigidMotionSchedule.translation
+        if spatial:
+            plane = bm.triangulated_rigid_surface(
+                vertices=[(-1, -1, 0.1), (-1, 3, 0.1), (2, 3, 0.1), (2, -1, 0.1)],
+                triangles=[(0, 1, 2), (0, 2, 3)],
+            )
+            tool = pair(k=100.0).shell_surface(
+                plane,
+                side="top",
+                name="load",
+                rim="reject",
+                motion=translate((0.0, 0.0, -0.08), end_time=2.0),
+            )
+        else:
+            plane = bm.rigid_plane(point=(0.0, 0.1), normal=(0.0, -1.0))
+            prop = interactions.ShellContact(
+                property=pair(k=100.0), plane="xz", signed_offset=0.1, track_work=True
+            )
+            tool = prop.tool(plane, name="load", motion=translate((0.0, -0.08), end_time=2.0))
+        model.add_boundary_model(tool)
+        step = stage(model, shell, n=10)
+        forces = []
+        step.solve(accepted=lambda s, f: forces.append(abs(step.contact_resultant("load").force[2])))
+        work = step.contact_work("load")
+        release = model.stage("free", inherit_model_boundaries=False)
+        release.activate_load(step.frozen_contact_load("load"))
+        model.step(
+            kind="nonlinear_static",
+            target=shell,
+            configuration=release,
+            duration=1.0,
+            amplitude=amplitudes.ramp(1.0, 0.0),
+            incrementation=steps.fixed(10),
+        ).solve()
+        return max(forces), work, shell.displacement.collapse().x.array.copy()
+
+    for old, new in zip(strip(False), strip(True)):
+        assert np.linalg.norm(old) > 1.0e-6
+        assert np.linalg.norm(old - new) / np.linalg.norm(old) < 0.02
+
+
+def test_result_metadata_and_corrupt_checkpoint(tmp_path):
+    model, shell = sandwich("triangle", mu=0.25)
+    step = stage(model, shell)
+    result = step.solve_result()
+    assert result.metadata["spatial_contact"]["increment"] == 2
+    import json
+
+    saved = tmp_path / "shell.json"
+    shell.save(saved, path_identity="run")
+    file = json.loads(saved.read_text())["spatial_contact"]["pairs"]["punch"]["file"]
+    (tmp_path / file["path"]).write_bytes(b"truncated")
+    with pytest.raises((ValueError, RuntimeError)):
+        shell.load(saved, path_identity="run")
+    np.testing.assert_allclose(step.contact_resultant("punch").force, [3.0, 4.0, -20.0], atol=1.0e-8)
+
+
+def test_zero_friction_and_rotating_tools_rejected():
+    model, shell = sandwich("triangle", mu=0.0)
+    step = stage(model, shell)
+    step.solve()
+    np.testing.assert_allclose(step.contact_samples("punch")["friction"], 0.0)
+    tool = bm.rigid_plane(point=(0.0, 0.0, 0.1), normal=(0.0, 0.0, -1.0))
+    motion = bm.PrescribedRigidMotionSchedule(
+        bm.prescribed_rigid_motion(translation=(0.0, 0.0, 0.0), rotation=(0.0, 0.1, 0.0)), 0.0, 1.0
+    )
+    with pytest.raises(ValueError, match="translation"):
+        pair().shell_surface(tool, side="top", name="unsupported", motion=motion)
+
+
+def test_interrupted_series_preserves_only_committed_frames(tmp_path):
+    import json
+    from xml.etree import ElementTree
+
+    import h5py
+    from agentfem import results
+
+    model, shell = sandwich("quadrilateral", mu=0.25)
+    draw = stage(model, shell)
+    result = results.SimulationResult("aborted")
+    output = tmp_path / "draw.xdmf"
+    checkpoint = tmp_path / "resume.json"
+    with (
+        pytest.raises(InterruptedError),
+        results.AcceptedFields.shell_series(result, output, length_unit="mm") as frames,
+    ):
+        record = frames.with_tools(draw, tmp_path / "tools", result=result)
+        record(shell)
+
+        def stop(state, fraction):
+            record(state, fraction)
+            state.save(checkpoint, path_identity="stop")
+            raise InterruptedError("simulated interruption after commit")
+
+        draw.solve(accepted=stop)
+    assert not output.exists()
+    xml = ElementTree.parse(tmp_path / "draw.partial.xdmf")
+    times = [float(t.get("Value")) for t in xml.findall(".//Time")]
+    assert times == [0.0, 1.0]
+    location = xml.findall(".//Attribute[@Name='U']/DataItem")[-1].text.split(":")[1]
+    with h5py.File(tmp_path / "draw.h5", "r") as h5:
+        np.testing.assert_allclose(h5[location][:, 2], -0.005, atol=1.0e-10)
+    other, new = sandwich("quadrilateral", mu=0.25)
+    new.load(checkpoint, path_identity="stop")
+    remaining = stage(other, new, n=1, duration=1.0)
+    with results.AcceptedFields.shell_series(
+        result, tmp_path / "continued.xdmf", length_unit="mm"
+    ) as frames:
+        record = frames.with_tools(
+            remaining, tmp_path / "continued", result=results.SimulationResult("tail")
+        )
+        remaining.solve(accepted=record)
+    rows = [
+        json.loads(line)
+        for folder in ("tools", "continued")
+        for line in (tmp_path / folder / "history.jsonl").read_text().splitlines()
+    ]
+    assert [row["increment"] for row in rows] == [0, 1, 2]
+    assert [row["time"] for row in rows] == [0.0, 1.0, 2.0]
+    np.testing.assert_allclose(remaining.contact_resultant("punch").force, [3.0, 4.0, -20.0], atol=1.0e-9)

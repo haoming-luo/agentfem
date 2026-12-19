@@ -60,6 +60,8 @@ class PlasticShellAssembly:
         self._accepted_state = state.copy()
         self.accepted_time = 0.
         self._revision = 0
+        self.accepted_increment = 0
+        self._spatial_states = {}
         self._tool_travels = {}  # accepted translational coordinates, keyed by boundary name
         from ._shell_contact_state import ShellContactHistory
         self._contact_history = ShellContactHistory(domain)
@@ -230,6 +232,7 @@ class PlasticShellAssembly:
             self._local_translation.accepted_tail.x.array[:]=self._local_translation.tail.x.array
         self._accepted_state.x.array[:] = self.state.x.array
         self.accepted_time = float(time)
+        self.accepted_increment += 1
         self._revision += 1
 
     def inherit_retained_state(self, parent, cell_map):
@@ -258,6 +261,7 @@ class PlasticShellAssembly:
             self._local_translation.tail.x.array[:]=parent._local_translation.accepted_tail.x.array[ids]
             self._local_translation.accepted_tail.x.array[:]=self._local_translation.tail.x.array
         self.accepted_time = parent.accepted_time
+        self.accepted_increment = parent.accepted_increment
         self._revision += 1
 
     def write_accepted_fields(self, write_fields, *, section_fields=None):
@@ -313,7 +317,7 @@ class PlasticShellAssembly:
         self.section.update(np.concatenate((columns, seed[..., None]), axis=-1), time=time, dt=dt,
                             reference_maps=self.reference_maps)
 
-    def solve_increment(self, external_work, bcs, *, time, dt, options):
+    def solve_increment(self, external_work, bcs, *, time, dt, options, update_faces=None):
         """Existing SNES assembly, refreshed at every residual/Jacobian probe."""
         from dolfinx.fem import petsc as fp
         from petsc4py import PETSc
@@ -353,6 +357,8 @@ class PlasticShellAssembly:
             if serial and previous_iterate is not None and np.array_equal(values, previous_iterate):
                 return
             self.refresh(time=time, dt=dt)
+            if update_faces is not None:
+                update_faces()
             if serial:
                 previous_iterate = values.copy()
         def refresh(x):
@@ -544,6 +550,7 @@ class PlasticShellAssembly:
         layers = self.section.snapshot()
         t0 = self.accepted_time
         revision = self._revision
+        increment = self.accepted_increment
         last = None
         slope = None
         guess = self.state.x.array.copy() if local_search and not np.array_equal(
@@ -556,6 +563,7 @@ class PlasticShellAssembly:
             self.section.restore(layers)
             self.accepted_time = t0
             self._revision = revision
+            self.accepted_increment = increment
             travel.value = start
         class ForceReached(Exception):
             """The current equilibrated trial already satisfies the force contract."""
@@ -628,13 +636,17 @@ class PlasticShellAssembly:
         if comm.rank == 0:
             try:
                 record = dict(schema="private-flat-plastic-shell.v1", path_identity=path_identity,
-                              time=self.accepted_time, bundle=bundle, section=cp.checkpoint_file_record(layer_path))
+                              time=self.accepted_time, increment=self.accepted_increment, bundle=bundle, section=cp.checkpoint_file_record(layer_path))
                 if self._chart_signature is not None:
                     record.update(schema="private-chart-plastic-shell.v1", chart_signature=self._chart_signature)
                 if self._local_translation is not None:
                     record["compensated_translations"]=True
                 if self._tool_travels:
                     record["tool_travels"] = self._tool_travels
+                if self._spatial_states:
+                    from ._shell_surface_checkpoint import write_faces
+                    record["spatial_contact"] = write_faces(path,bundle["generation"],self._spatial_states)
+                    record["schema"] = "flat-plastic-shell.spatial.v1"
                 if shear:
                     record["profile_friction"] = shear
                 cp.atomic_write_text(path, json.dumps(record, allow_nan=False))
@@ -654,9 +666,15 @@ class PlasticShellAssembly:
                 record = json.loads(path.read_text())
                 schema = ("private-flat-plastic-shell.v1" if self._chart_signature is None
                           else "private-chart-plastic-shell.v1")
+                if "spatial_contact" in record:
+                    if self._chart_signature is not None or not record["spatial_contact"]:
+                        raise ValueError("Invalid spatial shell checkpoint.")
+                    schema = "flat-plastic-shell.spatial.v1"
                 if (record["schema"] != schema or record.get("chart_signature") != self._chart_signature
                         or record["path_identity"] != path_identity or not np.isfinite(record["time"])):
                     raise ValueError("Incompatible shell checkpoint identity or time.")
+                if type(record.get("increment",0)) is not int or record.get("increment",0)<0:
+                    raise ValueError("Invalid shell increment index.")
                 cp.validate_checkpoint_record(path.parent, record["section"])
                 travels = record.get("tool_travels",{})
                 if not isinstance(travels,dict) or any(
@@ -678,6 +696,8 @@ class PlasticShellAssembly:
         local=self._local_translation
         old_tail=None if local is None else local.tail.x.array.copy()
         history = self.section.snapshot()
+        from ._shell_surface_checkpoint import read_faces
+        spatial = read_faces(path,record.get("spatial_contact"),comm)
         restored_contact = self._contact_history.read(path,record.get("profile_friction",{}))
         try:
             fields={"shell":self.state}
@@ -695,8 +715,10 @@ class PlasticShellAssembly:
             if local is not None:
                 local.accepted_tail.x.array[:]=local.tail.x.array
             self.accepted_time = float(record["time"])
+            self.accepted_increment = record.get("increment",0)
             self._revision += 1
             self._tool_travels = record.get("tool_travels",{})
+            self._spatial_states = spatial
         except Exception:
             self.state.x.array[:] = old
             if local is not None:

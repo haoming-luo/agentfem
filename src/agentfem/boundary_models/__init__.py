@@ -122,6 +122,7 @@ from .rigid import (
 from .rigid_body import RigidBody, rigid_body
 from ._rounded_corner import RoundedCorner
 from ._soft_pressure import ExponentialPressureOverclosure
+from ._ring import RigidTorusSurface, rigid_torus
 from ._profile_contact import ForceControlledTranslation, ShellProfileContact
 from .search import (
     DistributedTriangleSearchDiagnostics,
@@ -189,6 +190,8 @@ __all__ = [
     "ShellProfileContact",
     "ForceControlledTranslation",
     "RigidSphereSurface",
+    "RigidTorusSurface",
+    "rigid_torus",
     "RigidSurface",
     "SmoothRigidSurface",
     "SurfaceGapDifferential",
