@@ -8,6 +8,30 @@ from agentfem.results.journal import AcceptedHistoryJournal
 from tools.inspect_scaled_inertia import inspect_inertia
 
 
+@pytest.mark.parametrize("factor", [1., 1.005])
+def test_contact_history_units_follow_model_without_changing_values(tmp_path, factor):
+    from agentfem import results, units
+    from test_scaled_sliding_damage import press
+    system = units.consistent(length="mm", force="N", time="ms")
+    custom = results.history("sample_work", lambda step, t: t)
+    step = press(.1, factor, .00025, units=system, history=(custom,))
+    step.run(until_step=4)
+    # Publish a completed short run; the case has no manually assigned energy labels.
+    result = step.solve_result()
+    histories = result.histories
+    for name in ("kinetic_energy", "material_internal_work", "contact_motion_work",
+                 "contact_friction_dissipation", "external_work", "energy_balance_error"):
+        assert histories[name].unit == "N mm"
+        assert histories[name].abscissa_unit == "ms"
+        assert histories[name].values[-1] == step.history_records[-1][name]
+    assert histories["relative_energy_balance_error"].unit == "1"
+    assert histories["sample_work"].unit is None
+    if factor > 1.:
+        assert histories["added_inertia_kinetic_energy"].unit == "N mm"
+    record = json.loads(result.write_manifest(tmp_path/"result.json").read_text())
+    assert next(h for h in record["history_records"] if h["name"] == "external_work")["unit"] == "N mm"
+
+
 def write_run(path, *, work=(0., 2., -4.), added=1.5):
     journal = AcceptedHistoryJournal(path/"accepted-history.jsonl")
     summary = journal.append_records([
@@ -52,6 +76,7 @@ def test_result_reports_peak_and_last_against_recorded_work(tmp_path, capsys, du
     step = press(duration, 1.005, .00025)
     result = step.solve_result()
     history = result.metadata["transient"]["inertia_history"]
+    assert result.histories["kinetic_energy"].unit is None
     assert history["stations"] == len(step.history_records)
     floor = max(abs(r["external_work"]) for r in step.history_records)*.01
     expected = max(r["kinetic_energy"]/abs(r["external_work"]) for r in step.history_records

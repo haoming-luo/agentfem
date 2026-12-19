@@ -58,9 +58,9 @@ def reference(duration, factor, stations):
     return np.column_stack((100*gap, gap, 2*x, loss, 2*friction, 2*work, mass*(u*u+v*v)))
 
 
-def press(duration, factor, dt, *, local=False, **options):
+def press(duration, factor, dt, *, local=False, units=None, **options):
     domain = dm.create_unit_cube(MPI.COMM_SELF, 1, 1, 1, cell_type=dm.CellType.hexahedron)
-    model = models.create(study=studies.dynamic_solid(dimension=3), mesh=domain)
+    model = models.create(study=studies.dynamic_solid(dimension=3), mesh=domain, units=units)
     u = model.field(fields.displacement(domain))
     model.material(crush_law())
     for side in (0, 1):

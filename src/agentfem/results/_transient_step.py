@@ -145,12 +145,17 @@ def _attach_histories(result, step) -> None:
     requests = {
         request.name: request for request in getattr(step, "history_requests", ())
     }
+    context = execution_context(step)
+    units = getattr(context.model, "unit_system", None) if context else None
+    labels = getattr(getattr(step, "history_monitor", None), "_history_units", None)
+    history_units = labels(units) if units is not None and labels is not None else {}
+    history_units.update({key: getattr(req, "unit", None) for key, req in requests.items()})
     result.add_histories(
         coordinates,
         {name: [item[name] for item in step.history_records] for name in names},
         abscissa_name="time",
         abscissa_unit=_time_unit(step),
-        units={name: getattr(requests.get(name), "unit", None) for name in names},
+        units=history_units,
         descriptions={
             name: (
                 getattr(requests.get(name), "description", "")
@@ -258,7 +263,10 @@ _HISTORY_DESCRIPTIONS = {
     "contact_friction_dissipation": "Accepted cumulative irreversible Coulomb sliding dissipation.",
     "contact_separation_release": "Accepted cumulative tangential penalty energy released when contact opens.",
     "external_work": "Work of natural loads, prescribed motion and moving contact tools.",
-    "energy_balance_error": "Initial accounted energy plus external work minus current accounted energy.",
+    "energy_balance_error": "Initial energy plus external work and any numerical inertia input minus accounted energy.",
+    "material_internal_work": "Accumulated material work, not necessarily recoverable energy.",
+    "numerical_inertia_energy_input": "Kinetic energy introduced by changing numerical mass, not tool work.",
+    "artificial_bulk_viscosity_work": "Work of the numerical bulk viscosity, not material damage.",
     "relative_energy_balance_error": "Absolute energy-balance error normalized by the largest energy scale.",
     "thermal_content": (
         "Discrete thermal content, one-transpose C T, relative to the model's "
