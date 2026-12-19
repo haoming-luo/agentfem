@@ -52,6 +52,27 @@ def test_generated_mass_matches_explicit_factor_execution(storage):
     assert numerical['classification'] in ('inside_supplied_bound', 'roundoff_boundary')
     assert not numerical['nonlinear_path_certified']
     assert len(numerical['controllers'][0]['reference_coordinates']) == 3
+    for sample in (physical, numerical):
+        first = sample['controllers'][0]
+        assert first['incident_cell_count'] == 1
+        assert first['leading_body_cells'] == [
+            dict(input_cell_index=0, center=[.5]*3, body_row_fraction=1.)]
+
+
+def test_source_cell_ranking_keeps_contact_separate_and_limits_payload():
+    from agentfem.time._initial_mass_scaling import _trace_body_rows
+    controller = {"node_index": 0, "contribution_demand_ratios": {"body_hourglass": 10., "tool": 20.}}
+    nodes = np.array([[0, 1], [2, 0], [0, 3], [0, 4]])
+    rows = np.array([[2., 99.], [99., 5.], [2., 99.], [1., 99.]])
+    coords = np.arange(15.).reshape(5, 3)
+    _trace_body_rows({"test": {"controllers": [controller]}}, nodes, rows,
+                     coords, np.array([90, 80, 70, 60]))
+    assert controller["incident_cell_count"] == 4
+    top = controller["leading_body_cells"]
+    assert [r["input_cell_index"] for r in top] == [80, 70, 90]
+    assert [r["body_row_fraction"] for r in top] == [.5, .2, .2]
+    assert top[0]["center"] == [3., 4., 5.]
+    assert controller["contribution_demand_ratios"]["tool"] == 20.
 
 
 def test_initial_planner_restart_identity(tmp_path):
@@ -64,6 +85,11 @@ def test_initial_planner_restart_identity(tmp_path):
     resumed.load_checkpoint(checkpoint)
     resumed.run()
     assert resumed.history_records == complete.history_records
+    for step in (complete, resumed):
+        assert step.solve_result().metadata["transient"]["inertia_history"]["stations"] == len(
+            complete.history_records)
+    assert (complete.solve_result().metadata["transient"]["inertia_history"] ==
+            resumed.solve_result().metadata["transient"]["inertia_history"])
     np.testing.assert_array_equal(resumed.state.u.value.x.array, complete.state.u.value.x.array)
     # Even an estimate producing identical unscaled masses is part of identity.
     unchanged_mass = make_step(mass_scaling=policy(reference_modulus=1.))
@@ -156,7 +182,7 @@ def test_candidate_diagonal_dominates_frozen_q1_stencil_without_double_counting(
 
 
 def test_reject_budget_and_increment_without_clipping():
-    with pytest.raises(ValueError, match='added-mass budget'):
+    with pytest.raises(ValueError, match='AFM-MASS-BUDGET:.*added_mass_ratio=.*added-mass budget'):
         make_step(mass_scaling=policy(maximum_added_mass_ratio=0.))
     with pytest.raises(ValueError, match='target increment'):
         make_step(dt=2e-4, mass_scaling=policy())

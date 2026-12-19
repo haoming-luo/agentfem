@@ -149,9 +149,45 @@ def scaled_inertia(record):
     inertia = step.get("numerical_inertia") if isinstance(step, Mapping) else None
     if not isinstance(inertia, Mapping) or type(inertia.get("added_mass_ratio")) not in (int, float):
         return None
-    return {key: inertia[key] for key in (
+    brief = {key: inertia[key] for key in (
         "fixed", "added_mass_ratio", "maximum_factor", "material_density_changed",
         "automatic_stability_certificate") if key in inertia}
+    # Project the solver's evidence, never load field files, infer missing
+    # samples or substitute a nominal limit for the selected run.
+    def child(parent, key):
+        value = parent.get(key)
+        return value if isinstance(value, Mapping) else {}
+
+    prep = child(step, "mass_scaling_preparation")
+    physical = child(child(prep, "increment_diagnostics"), "physical_mass")
+    if physical:
+        screen = {k: physical[k] for k in (
+            "selected_increment", "requested_increment", "node_count", "nodes_above_roundoff_band",
+            "nonlinear_path_certified") if k in physical and type(physical[k]) in (float, int, bool)}
+        controllers = physical.get("controllers")
+        if isinstance(controllers, (tuple, list)) and controllers and isinstance(controllers[0], Mapping):
+            first = controllers[0]
+            cells = first.get("leading_body_cells")
+            if isinstance(cells, (tuple, list)):
+                screen["leading_body_cells"] = [c["input_cell_index"] for c in cells[:3]
+                    if isinstance(c, Mapping) and type(c.get("input_cell_index")) is int]
+            rows = child(first, "contribution_demand_ratios")
+            terms = [k for k, v in rows.items() if type(v) in (float, int) and v > 0]
+            if terms:
+                screen["largest_term_at_requested_increment"] = max(terms, key=rows.get)
+        brief["physical_mass_reference"] = screen
+    history = child(child(record["metadata"], "transient"), "inertia_history")
+    if history:
+        values = {k: history[k] for k in ("stations", "stations_above_floor", "work_floor")
+                  if type(history.get(k)) in (float, int)}
+        if isinstance(history.get("time_unit"), str):
+            values["time_unit"] = history["time_unit"]
+        for key in ("peak_ratio", "last_station"):
+            station = child(history, key)
+            values[key] = {k: station[k] for k in ("time", "kinetic_over_abs_work")
+                           if type(station.get(k)) in (float, int)} or None
+        brief["inertia_history"] = values
+    return brief
 
 
 def observable_index(record, key, *, code):

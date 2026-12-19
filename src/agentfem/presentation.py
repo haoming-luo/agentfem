@@ -315,6 +315,14 @@ def format_result(record: Mapping[str, object], path: Path, *, maximum_quantitie
     inertia = scaled_inertia(record)
     if inertia is not None:
         lines.append(f"  added numerical mass / physical mass: {inertia['added_mass_ratio']:.6g}")
+        screen = inertia.get("physical_mass_reference", {})
+        if screen.get("selected_increment") is not None:
+            lines.append(f"  initial physical-mass step estimate: {screen['selected_increment']:.6g}")
+        history = inertia.get("inertia_history", {})
+        peak = history.get("peak_ratio") or {}
+        if peak.get("kinetic_over_abs_work") is not None:
+            lines.append(f"  peak kinetic / |external work| above 1% work floor: "
+                         f"{peak['kinetic_over_abs_work']:.4%} (recorded stations)")
     ordered = _key_quantities(record, maximum_quantities)
     if ordered:
         lines.append("  key results:")

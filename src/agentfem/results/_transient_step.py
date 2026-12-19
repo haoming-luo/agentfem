@@ -134,6 +134,12 @@ def _attach_transient_output(result, step, output_fields) -> None:
 def _attach_histories(result, step) -> None:
     if not step.history_records:
         return
+    if (getattr(step, "numerical_inertia", None) is not None
+            and "added_inertia_kinetic_energy" in step.history_records[0]):
+        from ._inertia import scaled_energy_history
+        result.metadata["transient"]["inertia_history"] = {
+            **scaled_energy_history(step.history_records), "time_unit": _time_unit(step),
+        }
     coordinates = [item["time"] for item in step.history_records]
     names = tuple(name for name in step.history_records[0] if name != "time")
     requests = {
@@ -234,6 +240,8 @@ def _attach_field_output(result, step, output_fields) -> None:
 
 
 _HISTORY_DESCRIPTIONS = {
+    "physical_mass_kinetic_energy": "Physical mass evaluated at the computed velocity, not an unscaled solve.",
+    "added_inertia_kinetic_energy": "Kinetic energy of the added numerical mass at the same velocity.",
     "kinetic_energy": "Discrete kinetic energy, one half v-transpose M v.",
     "strain_energy": "Recoverable linear strain energy, one half u-transpose K u.",
     "total_mechanical_energy": "Sum of discrete kinetic and recoverable strain energy.",
@@ -249,7 +257,7 @@ _HISTORY_DESCRIPTIONS = {
     "contact_potential_energy": "Recoverable normal and tangential penalty-contact potential at the accepted state.",
     "contact_friction_dissipation": "Accepted cumulative irreversible Coulomb sliding dissipation.",
     "contact_separation_release": "Accepted cumulative tangential penalty energy released when contact opens.",
-    "external_work": "Sum of natural-load and prescribed-motion work.",
+    "external_work": "Work of natural loads, prescribed motion and moving contact tools.",
     "energy_balance_error": "Initial accounted energy plus external work minus current accounted energy.",
     "relative_energy_balance_error": "Absolute energy-balance error normalized by the largest energy scale.",
     "thermal_content": (

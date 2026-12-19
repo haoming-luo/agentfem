@@ -215,6 +215,24 @@ strain-history material limits exceeded by that target. An empty list does
 not replace the material's runtime checks. These estimates neither change
 the run nor establish accuracy at a larger step.
 
+For a completed run, start with `agentfem show path/to/result.json --summary --json`.
+Under `numerical_inertia.physical_mass_reference`, compare `requested_increment`
+with `selected_increment` (the initial estimate **before** adding mass).
+If `nodes_above_roundoff_band` is close to `node_count`, a local mesh fix
+alone is unlikely to resolve the limit. The raw count of strict excesses
+is still available in the full report. A budget error gives the required
+and allowed ratios; review the time grid instead of silently raising the budget.
+
+To locate a restriction in the input mesh, read
+`diagnostics["physical_mass"]["controllers"][0]`. For this node and direction:
+
+- `contribution_demand_ratios` separates body, contact, bond and damping
+  demands at the requested increment. Their order can change with the step.
+- `leading_body_cells` lists up to three mesh input cell indices (zero-based,
+  not external element labels), reference centers and fractions of **only**
+  the assembled body/hourglass row. The list can sum to less than one.
+  A large contribution does not by itself mean an element is defective.
+
 To check whether only a small region limits the step, look at
 `diagnostics["numerical_mass"]["regional_screen"]`. It keeps the planned
 mass fixed and compares 1.5× and 2× the **requested step**, not the
@@ -274,7 +292,15 @@ not label internal work as recoverable energy or infer quasi-static validity
 from an exactly closed numerical ledger. Compare the response under controlled
 inertia/time-grid changes before making that scientific claim.
 
-From a checkout, run `python tools/inspect_scaled_inertia.py RUN_DIRECTORY`
+For scaled response materials, `show --summary --json` also reports
+`numerical_inertia.inertia_history`. Compare `peak_ratio` with `last_station`.
+The full `result.metadata["transient"]["inertia_history"]` includes the
+kinetic-energy peak and the contribution of added mass at the computed
+velocity. Use the recorded time, not a guessed increment number. A missing
+ratio is unavailable, not zero. These diagnostics do not grant verification.
+
+For a separate journal segment or an older run without this summary,
+from a checkout run `python tools/inspect_scaled_inertia.py RUN_DIRECTORY`
 on a scaled response-material run with `report.json` and a journal.
 It checks the journal count and digest, then reports the peak kinetic
 energy, peak kinetic / absolute external work and last saved station

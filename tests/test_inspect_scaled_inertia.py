@@ -43,3 +43,42 @@ def test_no_work_and_inconsistent_split(tmp_path):
     write_run(other, added=2.)
     with pytest.raises(ValueError, match="split"):
         inspect_inertia(other)
+
+
+@pytest.mark.parametrize("duration", [.1, .2])
+def test_result_reports_peak_and_last_against_recorded_work(tmp_path, capsys, duration):
+    from agentfem import cli
+    from test_scaled_sliding_damage import press
+    step = press(duration, 1.005, .00025)
+    result = step.solve_result()
+    history = result.metadata["transient"]["inertia_history"]
+    assert history["stations"] == len(step.history_records)
+    floor = max(abs(r["external_work"]) for r in step.history_records)*.01
+    expected = max(r["kinetic_energy"]/abs(r["external_work"]) for r in step.history_records
+                   if abs(r["external_work"]) > floor)
+    assert history["peak_ratio"]["kinetic_over_abs_work"] == pytest.approx(expected)
+    assert history["peak_ratio"]["added_fraction_of_kinetic"] == pytest.approx(.005/1.005)
+    path = result.write_manifest(tmp_path/"result.json")
+    assert cli.main(["show", str(path), "--summary", "--json"]) == 0
+    brief = json.loads(capsys.readouterr().out)["numerical_inertia"]["inertia_history"]
+    assert brief["peak_ratio"]["kinetic_over_abs_work"] == pytest.approx(expected)
+    assert brief["last_station"]["time"] == pytest.approx(duration)
+    last = step.history_records[-1]
+    assert brief["last_station"]["kinetic_over_abs_work"] == pytest.approx(
+        last["kinetic_energy"]/abs(last["external_work"]))
+    assert step.completed_steps == round(duration/.00025)
+
+
+def test_physical_mass_brief_is_the_actual_reference_screen(tmp_path, capsys):
+    from agentfem import cli
+    from test_initial_mass_scaling import make_step, policy
+    step = make_step(mass_scaling=policy())
+    path = step.solve_result().write_manifest(tmp_path/"result.json")
+    assert cli.main(["show", str(path), "--summary", "--json"]) == 0
+    brief = json.loads(capsys.readouterr().out)["numerical_inertia"]
+    evidence = brief["physical_mass_reference"]
+    assert evidence["selected_increment"] < evidence["requested_increment"]
+    assert evidence["leading_body_cells"] == [0]
+    assert evidence["largest_term_at_requested_increment"] == "body_hourglass"
+    assert brief["inertia_history"]["peak_ratio"] is None
+    assert not evidence["nonlinear_path_certified"]
