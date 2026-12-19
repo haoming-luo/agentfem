@@ -27,11 +27,15 @@ open-source FEM platform. Its longer-term vision is to make finite-element
 simulation an accessible scientific workspace connecting engineering,
 computation, data, and AI.
 
-**Explore before installing:** [Browser demos, datasets & models](https://lab.haoming-luo.com/open-science/)
+**Explore before installing:** [Replay steel springback](https://lab.haoming-luo.com/springback/?frame=71)
+([中文](https://lab.haoming-luo.com/springback/zh.html?frame=71))
+· [Browser demos, datasets & models](https://lab.haoming-luo.com/open-science/)
 · [Six classroom exercises](https://lab.haoming-luo.com/learn/en.html)
 ([中文](https://lab.haoming-luo.com/learn/) · [Français](https://lab.haoming-luo.com/learn/fr.html)).
-The exercises include prompts, reference results, and downloadable handouts;
-running your own FEM cases requires the AgentFEM runtime below.
+The six exercises include prompts, reference results, and downloadable handouts.
+For a full class without internet access, download the
+[offline kit with 12 worked examples](https://lab.haoming-luo.com/gallery/teach-en.html).
+Running your own FEM cases requires the AgentFEM runtime below.
 
 **[New in 0.5.5](https://haoming-luo.github.io/agentfem/release_055/)** · Follow a
 steel sheet through contact and springback, transfer temperature into a
