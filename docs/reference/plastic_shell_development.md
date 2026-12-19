@@ -154,6 +154,19 @@ times these masses. Initial open/closed linearized critical increments
 from the free generalized eigenproblem are 0.35162/0.35123. These are
 not nonlinear time-step guarantees.
 
+The private initial tangent probe assembles the current contact branch
+and rolls back the layer trial. For symmetric positive semidefinite free
+stiffness K and diagonal translational and rotational mass M, set
+B = M^(−1/2) K M^(−1/2). The fourth power of the spectral radius is at
+most the largest row sum of |B|⁴ (entrywise absolute value before the
+power). Four sparse products with a vector of ones obtain that bound
+without forming a dense matrix. With safety 0.8 the open/closed estimates
+are 0.27287/0.27256, versus 0.24886 for one absolute row sum. Increasing
+the line penalty to 8000 puts the closed estimate below 0.2; the open
+estimate stays above it. This checks the fixed tangent only, not positive
+definiteness, rate dependence, or later contact changes. See also the
+[Abaqus discussion of changing frequencies](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEANLRefMap/simaanl-c-expdynamic.htm).
+
 Quintic travel over T, then hold for 80 time units. Mass-proportional
 damping coefficient 0.08, loss estimated by midpoint quadrature. No mass
 scaling. Before transfer require kinetic energy / tool work < 1e−4,

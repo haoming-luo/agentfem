@@ -48,6 +48,7 @@ class PlanarShellDynamics:
         if axes not in ([0], [1]) or not np.all(np.isfinite(self.mass) & (self.mass > 0.)):
             raise ValueError("Require one in-plane rotation axis and positive Q1 weights.")
         self.residual = fem.form(shell.residual - external_work)
+        self._work = external_work
         self.integrator = central_difference(state=second_order_state(W), mass=self.free/self.mass)
         self.force = fem.assemble_vector(self.residual).array.copy()
         if not np.isfinite(self.force).all() or np.any(self.force[self.free]):
@@ -58,6 +59,27 @@ class PlanarShellDynamics:
         if self.shell._revision != self._revision or not np.array_equal(
                 self.shell.state.x.array, self.integrator.state.u.x.array):
             raise RuntimeError("Shell state changed outside the dynamics integrator.")
+
+    def initial_tangent_screen(self, *, dt, safety_factor=.8):
+        """Probe the current tool position at rest; do not commit a material step.
+
+        The derivative includes only the contact branch active at the probe.
+        For a unilateral tool, check both sides of first touch. No automatic
+        step selection or stability guarantee for subsequent softening.
+        """
+        from .stability import _frozen_tangent_screen
+        self._check_current()
+        shell = self.shell
+        if shell.accepted_time != 0 or not np.isfinite(dt) or dt <= 0:
+            raise ValueError("Probe the initial state with a positive finite increment.")
+        try:
+            shell.refresh(time=dt, dt=dt)
+            tangent = fem.form(shell._equilibrium_forms(self._work)[1])
+            matrix = fem.assemble_matrix(tangent)
+            return _frozen_tangent_screen(matrix.to_scipy(), self.mass, self.free,
+                                          safety_factor=safety_factor)
+        finally:
+            shell.section.rollback()
 
     def check_release(self, *, work, force_scale, length):
         """Check end equilibrium only; loading-rate convergence is a separate test."""

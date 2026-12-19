@@ -10,7 +10,7 @@ from agentfem import amplitudes, mesh, models, operators, studies, constitutive
 from agentfem.time._shell_dynamics import PlanarShellDynamics
 
 
-def bend():
+def bend(*, penalty=80.):
     grid = mesh.mapped_grid(axes=([0., .5, 1.], [0., 1.]),
                             mapping=lambda xy: np.vstack((xy, 0*xy[0])),
                             cell_type="quadrilateral", comm=MPI.COMM_SELF)
@@ -33,7 +33,7 @@ def bend():
     travel = fem.Constant(domain, 0.)
     face = shell.face_position(signed_offset=h/2)
     overlap = ufl.max_value(face[2] - h/2 + travel, 0.)
-    k = 80.
+    k = penalty
     work = -ufl.derivative(.5*k*overlap**2*ds, shell.state, ufl.TestFunction(W))
     load = fem.form(k*overlap*ds)
     tip = fem.form(ufl.split(shell.state)[0][2]*ds)
@@ -52,23 +52,47 @@ def layers(shell):
                      for a in shell.section.layers])
 
 
-def test_lumped_inertia_and_contact_spectrum():
+def test_lumped_inertia_and_contact_spectrum(record_property):
     shell, fixed, travel, work, _, _ = bend()
     step = PlanarShellDynamics(shell, work, density=1000., fixed=fixed)
     np.testing.assert_allclose(step.mass[~step.rotations].sum(), 3*400.)
     np.testing.assert_allclose(step.mass[step.rotations].sum(), 3*400.*.4**2/12)
-    shell.refresh(time=.1, dt=.1)
+    before = shell.section.snapshot()
     K = fem.form(shell._equilibrium_forms(work)[1])
     # One-sided tangent at first touch. Not a nonlinear stability certificate.
     for side in (-1.e-8, 1.e-8):
         travel.value = side
+        screen = step.initial_tangent_screen(dt=.1)
+        assert shell.accepted_time == 0
+        for key, value in shell.section.snapshot().items():
+            np.testing.assert_array_equal(value, before[key])
+        shell.refresh(time=.1, dt=.1)
         A = fem.assemble_matrix(K)
         m = np.sqrt(step.mass[step.free])
         B = A.to_scipy().toarray()[step.free, :][:, step.free]/np.outer(m, m)
         np.testing.assert_allclose(B, B.T, atol=1e-10)
         ev = np.linalg.eigvalsh(B)
         assert ev[0] > 0 and 2/np.sqrt(ev[-1]) > .3
-    shell.section.rollback()
+        row_bound = np.max(np.sum(abs(B), axis=1))
+        assert ev[-1] <= screen.spectral_radius_upper_bound <= row_bound
+        assert .2 < screen.selected < 2/np.sqrt(ev[-1])
+        record_property("open" if side < 0 else "touch",
+                        [float(2/np.sqrt(ev[-1])), float(.8*2/np.sqrt(row_bound)), screen.selected])
+        shell.section.rollback()
+
+
+def test_contact_can_control_the_frozen_increment():
+    shell, fixed, travel, work, _, _ = bend(penalty=8000.)
+    step = PlanarShellDynamics(shell, work, density=1000., fixed=fixed)
+    travel.value = -1.e-8
+    opened = step.initial_tangent_screen(dt=.1)
+    travel.value = 1.e-8
+    closed = step.initial_tangent_screen(dt=.1)
+    # Uniform vertical translation of the two end nodes has at least
+    # k / (2 * 50) = 80 squared frequency from the tool alone.
+    assert closed.spectral_radius_upper_bound >= 80.
+    assert closed.selected < .2 < opened.selected
+    assert shell.accepted_time == 0.
 
 
 def test_reject_extra_rotation_axes_and_stale_state():
@@ -77,6 +101,8 @@ def test_reject_extra_rotation_axes_and_stale_state():
         PlanarShellDynamics(s, work, density=1000., fixed=fixed[:0])
     step = PlanarShellDynamics(s, work, density=1000., fixed=fixed)
     step.advance(.1)
+    with pytest.raises(ValueError, match="initial state"):
+        step.initial_tangent_screen(dt=.1)
     with pytest.raises(ValueError, match="advances time"):
         step.advance(1.e-22)
     travel.value = .01
