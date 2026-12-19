@@ -53,9 +53,11 @@ Release integration remains a separate decision.
    holder, a prescribed punch and a fixed die. The NUMISHEET ’93 square
    cup completes 40 mm with checkpoint recovery at 15 mm. Both axial
    draw-in gauges fall within their experimental intervals with evolving
-   face offsets. The diagonal remains outside. Keep the three-gauge gate
-   open and check local thickness strains, directional flow and mesh
-   sensitivity before claiming experimental qualification. Keep tool rotation and multiple independent force axes
+   face offsets. The [Barlat–Lian sheet law](reference/plastic_shell_development.md#barlatlian-sheet-plasticity)
+   adds fixed rolling frames, plane-stress return and layer restart.
+   Keep the diagonal gate open. Check mesh sensitivity and local thinning
+   against independent observations before claiming qualification.
+   Keep tool rotation and multiple independent force axes
    separate from this single-axis capability.
 
 ### 1. Materials and thermal loading

@@ -222,12 +222,16 @@ def _check_surface_options(material, relative_tolerance, maximum_iterations):
 
 def _flat_array_sections(material,request,layers,thickness,offset,tolerance):
     """Integrate flat, ordered surface sections through the standard array transport."""
-    _check_surface_options(material,tolerance,30)
     from ._hill48 import HillPointMaterial
-    response = (material._plane_stress_batch(request, tolerance)
-                if type(material) is HillPointMaterial else None)
-    if response is None:
-        response = _reference_surface_batch(material, request, tolerance)
+    update = getattr(material, "_update_sheet_batch", None)
+    if callable(update):
+        response = update(request, tolerance)
+    else:
+        _check_surface_options(material,tolerance,30)
+        response = (material._plane_stress_batch(request, tolerance)
+                    if type(material) is HillPointMaterial else None)
+        if response is None:
+            response = _reference_surface_batch(material, request, tolerance)
     f, p, a, states = response
     count = len(f)//layers
     f = f.reshape(count,layers,3,3)

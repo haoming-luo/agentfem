@@ -38,6 +38,8 @@ class PlasticShellAssembly:
         if any(getattr(material, key, None) is None for key in ("young", "poisson", "state_schema")):
             raise ValueError("Plastic shells require a history material with young, poisson and state_schema "
                              "(e.g. Hill48Plasticity or FiniteStrainJ2Logarithmic).")
+        if reference_surface is not None and callable(getattr(material, "_update_sheet_batch", None)):
+            raise ValueError("Plane-stress sheet materials require a flat reference chart.")
         W = state.function_space
         domain = W.mesh
         du, test = ufl.TrialFunction(W), ufl.TestFunction(W)

@@ -4,7 +4,16 @@ A 150 × 150 × 0.78 mm steel blank sits between a stationary die and a
 force-controlled holder. A displacement-driven punch draws the cup 40 mm.
 The mesh covers one quadrant. It has no supports in Z. The contact forces
 on the two physical faces must balance. Run in serial with the compiled
-Hill48 surface update for practical turnaround.
+sheet update for practical turnaround.
+
+**Material comparison.** Keep the default `YIELD_MODEL = "Hill48"` to
+reproduce the original baseline. In a fresh copy set `YIELD_MODEL = "Barlat89"`
+to use the associated Barlat–Lian law with exponent 6. Both paths use the
+same three measured strain ratios and hardening table. The mean Swift curve
+stands in for rolling-direction hardening. Do not carry a checkpoint
+between laws. For mesh checks change only `n` in `build` (28, 42, 70).
+The [comparison record](../../evidence/contact/barlat-lian-055.md) reports
+the three gauges separately.
 
 ```sh
 agentfem run --name checked

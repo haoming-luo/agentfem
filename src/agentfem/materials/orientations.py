@@ -11,7 +11,7 @@ rewriting its constants.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import cos, pi, sin
 
 import numpy as np
@@ -291,9 +291,71 @@ def fiber_frame(warp, weft, *, name: str = "fiber_frame") -> FiberFrame:
     return FiberFrame(name=name, warp=warp, weft=weft)
 
 
-def oriented(material, orientation: MaterialFrame, *, name: str | None = None) -> OrientedMaterial:
-    """Assign an elastic material to a reusable material frame."""
+@dataclass(frozen=True)
+class OrientedSheetMaterial:
+    """Flat sheet with a constant reference frame. Plastic history stays in material axes."""
 
+    material: object
+    orientation: MaterialFrame
+    name: str | None = None
+
+    def __post_init__(self):
+        if not callable(getattr(self.material, "_update_sheet_batch", None)) or isinstance(
+            self.material, OrientedSheetMaterial
+        ):
+            raise TypeError("Assign one frame to a plane-stress sheet material.")
+        frame = self.orientation
+        if not isinstance(frame, MaterialFrame) or frame.dimension != 2 or frame.evolution != "fixed":
+            raise ValueError("A flat sheet requires a fixed 2D MaterialFrame.")
+        # Freeze an independent frame so history cannot be reinterpreted later.
+        frame = replace(frame)
+        if not np.allclose(frame.basis.T @ frame.basis, np.eye(2), atol=1.e-10, rtol=0):
+            raise ValueError("The sheet basis must preserve reference lengths.")
+        frame.basis.setflags(write=False)
+        object.__setattr__(self, "orientation", frame)
+        if self.name is None:
+            object.__setattr__(self, "name", f"{self.material.name} @ {frame.name}")
+
+    @property
+    def young(self):
+        return self.material.young
+
+    @property
+    def poisson(self):
+        return self.material.poisson
+
+    @property
+    def state_schema(self):
+        return self.material.state_schema
+
+    def as_dict(self):
+        return dict(kind="oriented_sheet", name=self.name, material=self.material.as_dict(),
+                    orientation=self.orientation.as_dict())
+
+    def _update_sheet_batch(self, request, tolerance):
+        # Reference transformation only. Columns change basis, spatial rows
+        # do not. Apply the work-conjugate transformation to P and dP/dT.
+        Q = self.orientation.basis
+
+        def local(f):
+            a = f.copy()
+            a[:, :, :2] = f[:, :, :2] @ Q
+            return a
+
+        batch = replace(request, deformation_gradient_new=local(request.deformation_gradient_new),
+                        deformation_gradient_old=local(request.deformation_gradient_old))
+        F, P, A, history = self.material._update_sheet_batch(batch, tolerance)
+        global_f = request.deformation_gradient_new.copy()
+        global_f[:, :, 2] = F[:, :, 2]
+        D = np.kron(np.eye(3), Q.T)
+        return global_f, P.reshape(-1, 6) @ D, D.T @ A @ D, history
+
+
+def oriented(material, orientation: MaterialFrame, *, name: str | None = None) -> OrientedMaterial | OrientedSheetMaterial:
+    """Assign elastic stiffness or a plane-stress sheet to a reference frame."""
+
+    if callable(getattr(material, "_update_sheet_batch", None)):
+        return OrientedSheetMaterial(material=material, orientation=orientation, name=name)
     return OrientedMaterial(material=material, orientation=orientation, name=name)
 
 
@@ -301,6 +363,7 @@ __all__ = [
     "FiberFrame",
     "MaterialFrame",
     "OrientedMaterial",
+    "OrientedSheetMaterial",
     "fiber_frame",
     "material_frame",
     "oriented",

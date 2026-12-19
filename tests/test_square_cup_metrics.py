@@ -85,3 +85,29 @@ def test_template_visibility_and_isochoric_profile():
     distance, e = profile(x, x*[.25,.10,0.], cells[:1])
     assert distance[0] == pytest.approx(1/np.sqrt(2))
     assert e[0] == pytest.approx(-np.log(1.25*1.10))
+
+
+def test_material_comparison_rejects_edited_cases_and_unrelated_changes(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from validation.spatial_shell.cup_materials import compare, fingerprint
+
+    def project(law, n):
+        folder = tmp_path / law
+        root = folder / "outputs" / "001-checked"
+        root.mkdir(parents=True, exist_ok=True)
+        code = f'YIELD_MODEL = "{law}"\nn = {n}\n'.encode()
+        (folder / "case.py").write_bytes(code)
+        record = {"case": {"sha256": hashlib.sha256(code).hexdigest()}}
+        (root / "result.json").write_text(json.dumps({"scientific_inputs": {"record": record}}))
+        return root
+
+    hill, barlat = project("Hill48", 28), project("Barlat89", 28)
+    assert fingerprint(hill, "Hill48") == fingerprint(barlat, "Barlat89")
+    with pytest.raises(ValueError, match="Only the yield law"):
+        compare(hill, project("Barlat89", 42), tmp_path / "plots")
+    (tmp_path / "Hill48" / "case.py").write_text("edited")
+    with pytest.raises(ValueError, match="changed after"):
+        fingerprint(hill, "Hill48")

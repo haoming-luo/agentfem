@@ -1,5 +1,9 @@
 # L5 · NUMISHEET ’93 square cup drawing
 
+This record and its figures describe the Hill48 baseline.
+See the [separate Barlat–Lian assessment](barlat-lian-055.md) for the
+new sheet model and independent tests.
+
 **Two of three draw-in measurements are inside the experimental range.**
 The transverse excess is resolved for this reconstruction. The diagonal
 still exceeds the upper measurement by 1.278 mm. The strict experimental

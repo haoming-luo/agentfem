@@ -92,9 +92,28 @@ vertical forces to 1e-5 N and punch work to 1e-5 N mm. The direct run
 is a consistency reference. L1 independently checks against closed-form
 forces and restart. This test does not qualify a square-box draw.
 
+## Barlat–Lian material and shell checks
+
+Run these from the repository root against an installed wheel.
+
+```sh
+python -m pytest -o pythonpath= -q tests/test_barlat_lian.py tests/test_hill_surface_native.py
+mpiexec -n 2 python -m pytest -o pythonpath= -q tests/test_surface_quadrature_candidate.py
+python validation/spatial_shell/barlat_endpoints.py
+python validation/spatial_shell/barlat_sheet.py
+```
+
+The first script checks 8,000 synthetic endpoints (seed 203) using a
+spectral reconstruction of the returned stress. The second reports
+six held-out yield stresses from independent tensile and bulge data.
+It reports prediction errors without fitting the test stresses.
+For the [forming comparison](../../evidence/contact/barlat-lian-055.md)
+set `YIELD_MODEL = "Barlat89"` in the fresh project copy below before
+starting the run. Do not change the experimental intervals.
+
 ## L5 square cup
 
-Use the installed wheel with the Hill48 extension and a fresh directory.
+Use the installed wheel with the native sheet extension and a fresh directory.
 Run the two processes serially. A failed audit exits nonzero.
 
 ```sh
@@ -144,3 +163,18 @@ The [diagnostic reader](cup_diagnostics.py) expects a regular square Q1
 quadrant in millimetres with a fixed in-plane origin. It integrates the
 diagonal on the bilinear surface rather than connecting nodes by chords.
 An intersection with the deformed outer edges is diagnostic only.
+
+### Compare yield laws
+
+With two verified runs of the same project, change only the yield law
+in a separate project copy before solving. From the repository root run
+
+```sh
+python -m validation.spatial_shell.cup_materials \
+  "$hill/outputs/001-checked" "$barlat/outputs/001-checked" build/law-study
+```
+
+The reader checks the case file digests and rejects other script changes.
+It audits both HDF5 series and writes an English draw-in plot with a JSON
+record of input digests, three gauge checks, arc lengths and OC thickness
+estimates. The experimental interval is shown only at the final stroke.

@@ -9,16 +9,25 @@ from agentfem import amplitudes, boundary_models as bm, constitutive, interactio
 from agentfem import models, operators, project, results, solvers, steps, studies
 
 
+YIELD_MODEL = "Hill48"
+
+
 def build(n=28, *, normal=12000., tangential=2400.):
     axis = np.linspace(0., 75., n + 1)
     grid = mesh.mapped_grid(axes=(axis, axis), cell_type="quadrilateral",
                             mapping=lambda p: np.vstack((p, 0.*p[0])))
     model = models.create(study=studies.static_solid(dimension=3, assumption="shell"), mesh=grid)
     ep = np.r_[0., np.geomspace(.0001, 1., 110)]
-    model.material(constitutive.Hill48Plasticity(
-        young=206000., poisson=.3, plastic_strain=tuple(ep),
-        yield_stress=tuple(565.32*(.007117+ep)**.2589),
-        ratios=constitutive.Hill48Plasticity.ratios_from_lankford(r0=1.79, r45=1.51, r90=2.27)))
+    steel = dict(young=206000., poisson=.3, plastic_strain=tuple(ep),
+                 yield_stress=tuple(565.32*(.007117+ep)**.2589))
+    ratios = dict(r0=1.79, r45=1.51, r90=2.27)
+    if YIELD_MODEL == "Hill48":
+        hill = constitutive.Hill48Plasticity
+        model.material(hill(**steel, ratios=hill.ratios_from_lankford(**ratios)))
+    elif YIELD_MODEL == "Barlat89":
+        model.material(constitutive.BarlatLianPlasticity(**steel, **ratios, exponent=6))
+    else:
+        raise ValueError("Choose Hill48 or Barlat89.")
     shell = operators.plastic_shell(model, thickness=.78, layers=5)
     for axis, other in [("x", "y"), ("y", "x")]:
         edge = mesh.plane(axis, 0.)

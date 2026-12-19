@@ -543,7 +543,7 @@ _CORE_SOURCE_TEST_MAP = {
     ),
     "src/agentfem/operators/_finite_shell.py": ("tests/test_finite_shell_candidate.py",
                                                "tests/test_plastic_shell_assembly.py"),
-    "src/agentfem/operators/_plastic_shell.py": ("tests/test_plastic_shell_assembly.py",),
+    "src/agentfem/operators/_plastic_shell.py": ("tests/test_plastic_shell_assembly.py", "tests/test_barlat_lian.py"),
     "src/agentfem/problems.py": (
         "tests/test_common_workflows.py",
         "tests/test_results.py",
@@ -563,10 +563,20 @@ _CORE_SOURCE_TEST_MAP = {
     "src/agentfem/results/_field_metadata.py": ("tests/test_thin_structure_results.py",),
     "src/agentfem/results/output.py": ("tests/test_thin_structure_results.py",),
     "src/agentfem/materials/_history_section.py": ("tests/test_history_section.py",),
+    "src/agentfem/materials/orientations.py": (
+        "tests/test_composite_materials.py", "tests/test_barlat_lian.py",
+    ),
+    "src/agentfem/_hill_surface.cpp": ("tests/test_hill_surface_native.py", "tests/test_barlat_lian.py"),
+    "src/agentfem/constitutive/_barlat_lian.py": ("tests/test_barlat_lian.py",),
+    "src/agentfem/constitutive/_barlat_reference.py": ("tests/test_barlat_lian.py",),
+    "src/agentfem/constitutive/_sheet_history.py": (
+        "tests/test_hill_lankford.py", "tests/test_hill_surface_native.py", "tests/test_barlat_lian.py",
+    ),
     "src/agentfem/constitutive/_surface_material.py": (
+        "tests/test_barlat_lian.py",
         "tests/test_surface_material_candidate.py", "tests/test_surface_quadrature_candidate.py",
     ),
-    "src/agentfem/constitutive/_surface_quadrature.py": ("tests/test_surface_quadrature_candidate.py",),
+    "src/agentfem/constitutive/_surface_quadrature.py": ("tests/test_surface_quadrature_candidate.py", "tests/test_barlat_lian.py"),
     "src/agentfem/solvers.py": (
         "tests/test_solvers.py",
         "tests/test_prepared_linear_problem.py",
