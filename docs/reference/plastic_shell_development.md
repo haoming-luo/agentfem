@@ -1,5 +1,72 @@
 # Nonlinear shell development
 
+## Barlat–Lian sheet plasticity
+
+Use `constitutive.BarlatLianPlasticity` for an initially flat rolled
+sheet under plane stress. The input ratios are tensile plastic width
+strain divided by thickness strain. They are not stress ratios.
+Supply the measured rolling-direction yield curve against equivalent
+plastic strain in consistent stress units. The table starts at zero,
+is linearly interpolated and holds its final stress on the plateau.
+
+```python
+import numpy as np
+from agentfem import constitutive, materials, operators
+
+# Illustrative inputs in MPa. Select m from the material description.
+sheet = constitutive.BarlatLianPlasticity(
+    young=206000., poisson=0.3, r0=1.79, r45=1.51, r90=2.27, exponent=6,
+    plastic_strain=(0., .02, .1), yield_stress=(157., 222., 317.),
+)
+trial = sheet.plane_stress(np.array([[1.02, .005], [0., 1.01], [0., 0.]]))
+unload = sheet.plane_stress(np.eye(3)[:, :2], state_old=trial.state_new)
+```
+
+Pass the two current tangent columns in material coordinates (3 × 2).
+The returned third column enforces plane stress. The derivative maps
+the six tangent entries to the six in-plane columns of first Piola
+stress, both flattened by row. Only advance history after accepting
+a step. Returning to the original dimensions after plastic flow can
+generate reverse stress.
+
+For an existing flat XY shell model, use the same material directly.
+Omit the frame if the rolling direction is global X. A positive angle
+rotates the reference rolling direction counterclockwise in degrees.
+
+```python
+model.material(sheet, orientation=materials.MaterialFrame.from_angle(30.))
+shell = operators.plastic_shell(model, thickness=.78, layers=5)
+```
+
+The sheet can deform and rotate in space. Its reference frame is fixed.
+Layer plastic history stays in material axes. Spatial stress and the
+tangent are transformed back during assembly. A different orientation,
+hardening table or exponent requires a new state. Curved reference
+surfaces, spatially varying frames, plastic transverse shear and 3D
+solid elements are outside this law's scope.
+
+### Material update
+
+For the [Barlat–Lian (1989) locus](https://doi.org/10.1016/0749-6419(89)90019-3)
+let λ₁ and λ₂ be eigenvalues of the symmetric matrix with diagonal
+(M₁₁, h M₂₂) and off-diagonal p M₁₂. Then
+2 qᵐ = a (|λ₁|ᵐ + |λ₂|ᵐ) + (2 − a) |λ₁ − λ₂|ᵐ.
+With uᵢ = rᵢ/(1+rᵢ), h = √(u₀/u₉₀) and a = 2 − 2√(u₀u₉₀).
+The shear parameter p enforces the measured 45° plastic strain ratio
+using associated flow. Even powers 6 and 8 allow a polynomial evaluation
+without differentiating eigenvectors at equal stretches.
+
+AgentFEM applies this locus to the in-plane elastic Mandel stress M
+with logarithmic elasticity. The implicit local unknowns are three
+components of M/E and the nonnegative plastic multiplier increment.
+The in-plane plastic map advances by exp(Δγ ∂q/∂M) Fp, with the thickness
+chosen for unit plastic volume. The native Newton line search keeps the
+same end deformation and differentiates the converged residual. A rejected
+point is retried with the same law via an independent inverse-metric
+solve. Failure rejects the trial collectively. No substep or material
+switch is hidden in the update. A converged endpoint still needs a
+load-step sensitivity check for path-dependent problems.
+
 ## Translating 3D rigid tools
 
 Start with the installed project in `examples/spatial_shell_press`.
@@ -65,9 +132,21 @@ Require matching mesh order, pairs, material, section, motion, path identity
 and one rank. Create the receiving step after loading.
 
 The current implementation covers a flat initial XY sheet, finite rotation,
-fixed nominal thickness, implicit quasi-static loading and one process.
-Tool spin, shell self-contact, surface
-smoothing, changing thickness and a curved starting blank remain out of
+implicit quasi-static loading and one process. By default the contact
+offset follows the director at a fixed nominal half-thickness. Use
+`thickness_mode="isochoric"` on **all** spatial tool pairs for a nearly
+incompressible sheet. With current midsurface position x and unit director
+d, the sampled faces are x ± t₀ d/(2J), J = |x,X × x,Y| on a flat XY chart.
+The variation of J contributes to virtual work, the Newton derivative,
+and the load retained for release. Forces remain per reference area.
+The preflight offset is the signed nominal offset. Mode changes invalidate
+contact restart. The profile contact path remains unchanged.
+
+This local contact approximation ignores elastic volume change and the
+difference between director and normal. Layer spacing for the section
+kinematics still uses reference coordinates. It does not impose a constraint
+on material volume or resolve transverse compression. Tool spin, shell
+self-contact, surface smoothing and a curved starting blank remain out of
 scope. Use small enough increments to resolve contact events. Endpoint
 projection does not perform continuous collision detection.
 
@@ -116,7 +195,7 @@ die = bm.RoundedPrism(center=(0, 0, -.39), size=(74, 74), normal_z=1,
 The centre Z is the flat working face. The plan dimensions are full
 wall-to-wall widths. The body extends away from its outward end normal.
 The aperture flag reverses the planar occupancy. Choose an edge radius
-smaller than the punch corner radius. A tie between nearest walls in
+smaller than the punch corner radius. Zero denotes a sharp rim. A tie between nearest walls in
 empty space has no traction. An ambiguous loaded projection is rejected.
 
 Use one MPI rank and default linear settings. The joint Newton corrector

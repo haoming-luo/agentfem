@@ -92,9 +92,28 @@ vertical forces to 1e-5 N and punch work to 1e-5 N mm. The direct run
 is a consistency reference. L1 independently checks against closed-form
 forces and restart. This test does not qualify a square-box draw.
 
+## Barlat–Lian material and shell checks
+
+Run these from the repository root against an installed wheel.
+
+```sh
+python -m pytest -o pythonpath= -q tests/test_barlat_lian.py tests/test_hill_surface_native.py
+mpiexec -n 2 python -m pytest -o pythonpath= -q tests/test_surface_quadrature_candidate.py
+python validation/spatial_shell/barlat_endpoints.py
+python validation/spatial_shell/barlat_sheet.py
+```
+
+The first script checks 8,000 synthetic endpoints (seed 203) using a
+spectral reconstruction of the returned stress. The second reports
+six held-out yield stresses from independent tensile and bulge data.
+It reports prediction errors without fitting the test stresses.
+For the [forming comparison](../../evidence/contact/barlat-lian-055.md)
+set `YIELD_MODEL = "Barlat89"` in the fresh project copy below before
+starting the run. Do not change the experimental intervals.
+
 ## L5 square cup
 
-Use the installed wheel with the Hill48 extension and a fresh directory.
+Use the installed wheel with the native sheet extension and a fresh directory.
 Run the two processes serially. A failed audit exits nonzero.
 
 ```sh
@@ -121,3 +140,78 @@ To **require agreement with all three experimental envelopes**, run
 This stricter command currently exits nonzero. The [comparison](../../evidence/contact/square-cup-055.md)
 retains every direction. Do not use the numerical gate as evidence that
 the reconstructed geometry or material law matches all measurements.
+
+## Figure templates
+
+From the repository root with NumPy, h5py and Matplotlib installed, run
+
+```sh
+python -m validation.spatial_shell.cup_figures "$full" build/cup-plots
+```
+
+The command performs the numerical audit first. Keep the five 2400 × 1350
+PNG files with provenance.json. It gives file digests, three experimental
+checks, diagnostic profile samples and the independent diagonal measurement.
+The source script sets the benchmark, sign conventions, symmetry and units.
+For another benchmark import the data-independent functions in
+[figure_templates.py](figure_templates.py). Supply a new input reader,
+caption and physical checks. Intervals show every miss. Curves use raw
+sample order. Mesh values must be finite cell data inside the fixed limits.
+The templates use Matplotlib defaults for fonts and an English wordmark.
+
+The [diagnostic reader](cup_diagnostics.py) expects a regular square Q1
+quadrant in millimetres with a fixed in-plane origin. It integrates the
+diagonal on the bilinear surface rather than connecting nodes by chords.
+An intersection with the deformed outer edges is diagnostic only.
+
+### Compare yield laws
+
+With two verified runs of the same project, change only the yield law
+in a separate project copy before solving. From the repository root run
+
+```sh
+python -m validation.spatial_shell.cup_materials \
+  "$hill/outputs/001-checked" "$barlat/outputs/001-checked" build/law-study
+```
+
+The reader checks the case file digests and rejects other script changes.
+It audits both HDF5 series and writes an English draw-in plot with a JSON
+record of input digests, three gauge checks, arc lengths and OC thickness
+estimates. The experimental interval is shown only at the final stroke.
+
+### Compare directional and normal anisotropy
+
+Use two independent project copies with `YIELD_MODEL = "Barlat89"` and the
+same `n` (28, 42 or 70). Retain the three measured r-values in the first
+copy. In the second copy replace only the ratios assignment with
+
+```python
+    r_bar = (1.79 + 2*1.51 + 2.27)/4
+    ratios = dict(r0=r_bar, r45=r_bar, r90=r_bar)
+```
+
+This is the normal-anisotropy idealization. It cannot predict a difference
+between rolling and transverse draw-in for these symmetric tools.
+Run both from the virgin sheet. Pass their two explicit run directories
+to the reader, in the indicated order.
+
+```sh
+python -m validation.spatial_shell.cup_stations "$directional" "$normal" > paired.json
+python validation/spatial_shell/square_cup.py "$directional" --require-experiment
+python validation/spatial_shell/square_cup.py "$normal" --require-experiment
+```
+
+The paired reader checks case digests against the current reference script,
+binds each report to its inputs and audits the accepted histories. It retains
+every pass and miss. Use the last two commands independently for strict
+acceptance of each model. At 15 and 40 mm it also reports the changes in
+distance from the Z axis against [ter Haar, Table 6.3](https://ris.utwente.nl/ws/portalfiles/portal/6079817/thesis_R_ter_Haar.pdf#page=131)
+in X, Y and diagonal order. Those comparisons use experimental means.
+Only the original projections at 40 mm enter the three interval tests.
+
+To reproduce the comparison plot, collect the three paired JSON objects in
+an array ordered by quarter mesh, or use the archived array.
+
+```sh
+python -m validation.spatial_shell.cup_station_plot evidence/contact/cup-stations-055.json build/stations.png
+```

@@ -95,7 +95,11 @@ class SurfaceSectionQuadrature:
                 gradients = gradients.copy()
                 gradients[...,2] = guess(gradients[...,:2],np.stack(old_states,axis=1))
             use_batch = callable(getattr(self.material,"update_batch",None))
-            use_arrays = reference_maps is None and callable(getattr(self.material,"update_array_batch",None))
+            surface_only = callable(getattr(self.material, "_update_sheet_batch", None))
+            if surface_only and reference_maps is not None:
+                raise ValueError("This plane-stress material requires a flat reference chart.")
+            use_arrays = reference_maps is None and (surface_only or
+                         callable(getattr(self.material,"update_array_batch",None)))
             chunk = max(1,512//layer_count) if use_batch or use_arrays else 1
             corrected = np.empty_like(gradients)
             resultants = np.empty((count,12))

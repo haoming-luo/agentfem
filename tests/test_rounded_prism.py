@@ -43,3 +43,13 @@ def test_medial_axis_and_geometry_validation():
     for args in [dict(edge_radius=10),dict(normal_z=0),dict(size=(-1.,5.)),dict(corner_radius=np.nan)]:
         with pytest.raises(ValueError):
             tool(**args)
+
+
+def test_sharp_aperture_has_no_artificial_fillet():
+    s = tool(edge_radius=0., aperture=True)
+    p = s.project([[34.7,0.,.4], [35.1,0.,-.2], [34.,0.,-.1]])
+    np.testing.assert_allclose(p.signed_gaps, [.5,-.1,1.], atol=1.e-12)
+    np.testing.assert_allclose(p.normals, [[-.6,0.,.8],[-1.,0.,0.],[-1.,0.,0.]], atol=1.e-12)
+    assert not s.project([[35.,0.,0.]]).all_valid
+    with pytest.raises(ValueError):
+        tool(edge_radius=-1.)

@@ -54,11 +54,13 @@ Release integration remains a separate decision.
    Log external comparisons separately from self-convergence.
 3. L5 in 0.5.5 adds joint equilibrium of a translating force-controlled
    holder, a prescribed punch and a fixed die. The NUMISHEET ’93 square
-   cup completes 40 mm with checkpoint recovery at 15 mm. One of three
-   final draw-in values is inside its published experimental interval.
-   Before closing experimental qualification, check the holder geometry,
-   evolving contact thickness, corner measurement convention and mesh
-   sensitivity. Keep tool rotation and multiple independent force axes
+   cup completes 40 mm with checkpoint recovery at 15 mm. Both axial
+   draw-in gauges fall within their experimental intervals with evolving
+   face offsets. The [Barlat–Lian sheet law](reference/plastic_shell_development.md#barlatlian-sheet-plasticity)
+   adds fixed rolling frames, plane-stress return and layer restart.
+   Keep the diagonal gate open. Check mesh sensitivity and local thinning
+   against independent observations before claiming qualification.
+   Keep tool rotation and multiple independent force axes
    separate from this single-axis capability.
 
 ### 1. Materials and thermal loading

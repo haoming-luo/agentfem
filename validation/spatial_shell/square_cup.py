@@ -19,11 +19,15 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def measure(x, u):
+def gauges(x, u):
     points = [[75., 0., 0.], [0., 75., 0.], [75., 75., 0.]]
     match = np.linalg.norm(x[None, :, :] - np.array(points)[:, None, :], axis=2) < 1.e-7
     require((match.sum(1) == 1).all(), "Expected two edge gauges and one corner")
-    a, b, corner = u[match.argmax(1)]
+    return np.asarray(points), u[match.argmax(1)]
+
+
+def measure(x, u):
+    _, (a, b, corner) = gauges(x, u)
     return dict(Dx=float(-a[0]), Dy=float(-b[1]), Dd=float(-sum(corner[:2])/np.sqrt(2.)))
 
 

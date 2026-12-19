@@ -27,6 +27,8 @@ class RoundedPrism(SmoothRigidSurface):
 
     Widths are full dimensions at the vertical walls. normal_z points out
     of the flat face. With aperture=True the rectangle is an opening.
+    edge_radius=0 describes an unfilleted rim. At a sharp edge or
+    medial tie there is no unique loaded normal and projection fails.
     Positive gap is free space. Use shell_surface translation to move it.
     """
     center: tuple
@@ -42,8 +44,8 @@ class RoundedPrism(SmoothRigidSurface):
         for key, n in (("center", 3), ("size", 2)):
             a = _finite_vector(getattr(self, key), name=key, dimension=n)
             object.__setattr__(self, key, tuple(map(float, a)))
-        for key in ("corner_radius", "edge_radius"):
-            object.__setattr__(self, key, _positive_radius(getattr(self, key)))
+        object.__setattr__(self, "corner_radius", _positive_radius(self.corner_radius))
+        object.__setattr__(self, "edge_radius", _finite_nonnegative(self.edge_radius, name="edge_radius"))
         if (not isinstance(self.aperture, bool) or isinstance(self.normal_z, bool)
                 or self.normal_z not in (-1, 1) or not isinstance(self.name, str) or not self.name.strip()):
             raise ValueError("Expected aperture boolean, normal_z of +1 or -1 and a tool name.")

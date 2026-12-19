@@ -3,6 +3,7 @@
 
 """Constitutive laws and material-model helpers."""
 
+from ._barlat_lian import BarlatLianPlasticity
 from ._hill48 import HillPointMaterial as Hill48Plasticity
 from . import catalog
 from . import corotational
@@ -344,6 +345,7 @@ __all__ = [
     "J2QuadratureState",
     "FiniteStrainKinematics",
     "FiniteStrainJ2Logarithmic",
+    "BarlatLianPlasticity",
     "Hill48Plasticity",
     "MixedNeoHookeanProperties",
     "MooneyRivlinProperties",

@@ -1,0 +1,665 @@
+{
+  "material": {
+    "endpoints": [
+      {
+        "exponent": 6,
+        "ratios": [
+          1.79,
+          1.51,
+          2.27
+        ],
+        "trials": 2000,
+        "plastic": 2000,
+        "max_dp": 0.3380815292049831,
+        "max_relative_yield_error": 2.16943562831484e-12,
+        "max_volume_error": 6.661338147750939e-16
+      },
+      {
+        "exponent": 8,
+        "ratios": [
+          0.65,
+          0.4,
+          0.77
+        ],
+        "trials": 2000,
+        "plastic": 2000,
+        "max_dp": 0.3106785058540364,
+        "max_relative_yield_error": 1.640237077611152e-12,
+        "max_volume_error": 6.661338147750939e-16
+      },
+      {
+        "exponent": 6,
+        "ratios": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "trials": 2000,
+        "plastic": 2000,
+        "max_dp": 0.3088729686802703,
+        "max_relative_yield_error": 1.768735423380266e-12,
+        "max_volume_error": 6.661338147750939e-16
+      },
+      {
+        "exponent": 8,
+        "ratios": [
+          0.2115,
+          1.5769,
+          0.6923
+        ],
+        "trials": 2000,
+        "plastic": 2000,
+        "max_dp": 0.37632255781360535,
+        "max_relative_yield_error": 1.5094814705525485e-12,
+        "max_volume_error": 6.661338147750939e-16
+      }
+    ],
+    "load_paths": [
+      {
+        "exponent": 6,
+        "ratios": [
+          1.79,
+          1.51,
+          2.27
+        ],
+        "relative_P_difference_to_1024": {
+          "1": 0.32790923941965106,
+          "4": 0.07002490125313729,
+          "16": 0.016740482486468374,
+          "64": 0.003955606734521914,
+          "256": 0.0007891452619794011
+        }
+      },
+      {
+        "exponent": 8,
+        "ratios": [
+          0.65,
+          0.4,
+          0.77
+        ],
+        "relative_P_difference_to_1024": {
+          "1": 0.33861079168939057,
+          "4": 0.0705293951266401,
+          "16": 0.016835956168486904,
+          "64": 0.003978670453162426,
+          "256": 0.0007943001994179542
+        }
+      }
+    ]
+  },
+  "independent_measurements": {
+    "DC04": {
+      "45deg": {
+        "hill48_MPa": 170.0510544130241,
+        "measured_MPa": 166.0,
+        "predicted_MPa": 164.15120524545995,
+        "relative_error": -0.011137317798434077
+      },
+      "90deg": {
+        "hill48_MPa": 154.669846074689,
+        "measured_MPa": 163.0,
+        "predicted_MPa": 154.66984607468896,
+        "relative_error": -0.05110523880558915
+      },
+      "biaxial": {
+        "hill48_MPa": 185.8931050976411,
+        "measured_MPa": 192.0,
+        "predicted_MPa": 163.08828107198727,
+        "relative_error": -0.15058186941673302
+      }
+    },
+    "Ac121-T4": {
+      "45deg": {
+        "hill48_MPa": 142.45073277314384,
+        "measured_MPa": 122.0,
+        "predicted_MPa": 138.03683646231832,
+        "relative_error": 0.1314494791993306
+      },
+      "90deg": {
+        "hill48_MPa": 132.4081044640793,
+        "measured_MPa": 121.0,
+        "predicted_MPa": 132.4081044640793,
+        "relative_error": 0.0942818550750355
+      },
+      "biaxial": {
+        "hill48_MPa": 119.18283386177703,
+        "measured_MPa": 137.0,
+        "predicted_MPa": 126.31718438591113,
+        "relative_error": -0.07797675630721801
+      }
+    }
+  },
+  "matched": {
+    "Hill48": {
+      "frames": 240,
+      "quarter_balance_N": 5.810397851746529e-07,
+      "quarter_holder_error_N": 5.822121238452382e-07,
+      "peak_punch_kN": 59.83731313792358,
+      "max_penetration_mm": 0.051389612667049,
+      "quarter_cells": 784,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 29.136771001397133,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dy": {
+          "value": 29.215978321012017,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dd": {
+          "value": 17.587820547321872,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 1.2778205473218733
+        }
+      },
+      "diagonal": {
+        "path_mm": 121.746628849644,
+        "projection_loss_mm": 33.26843221898375,
+        "extension_mm": 15.680611671661865,
+        "draw_mm": 17.587820547321883,
+        "off_axis_mm": -0.6879610434148792
+      },
+      "OC_initial_mm": [
+        1.8940360210353944,
+        5.682108063106184,
+        9.470180105176974,
+        13.258252147247761,
+        17.04632418931855,
+        20.834396231389338,
+        24.622468273460132,
+        28.410540315530916,
+        32.198612357601704,
+        35.98668439967249,
+        39.77475644174328,
+        43.56282848381407,
+        47.35090052588486,
+        51.138972567955655,
+        54.92704461002645,
+        58.71511665209724,
+        62.50318869416803,
+        66.29126073623881,
+        70.07933277830958,
+        73.86740482038039,
+        77.65547686245117,
+        81.44354890452195,
+        85.23162094659274,
+        89.01969298866355,
+        92.80776503073433,
+        96.59583707280512,
+        100.3839091148759,
+        104.17198115694673
+      ],
+      "OC_log_thickness": [
+        -0.009465419786763305,
+        -0.009407491916966538,
+        -0.009432934687573103,
+        -0.009824992125116987,
+        -0.010978063282165792,
+        -0.013208763884441603,
+        -0.016691772059909897,
+        -0.02195539819529877,
+        -0.031596483596908455,
+        -0.05565558056570304,
+        -0.11755176828208339,
+        -0.133029640701241,
+        -0.08481875880315043,
+        -0.06062569298774456,
+        -0.03697178169959071,
+        0.0016184280917303146,
+        0.04068394551802452,
+        0.15404189415578143,
+        0.10696097924824106,
+        0.07271410224900586,
+        0.04226910029621267,
+        0.019284326328924684,
+        0.003908220614900106,
+        0.0024739993731225525,
+        0.00117770064277715,
+        1.3842464576814795e-05,
+        -0.0002640061476595926,
+        -5.169523371690814e-05
+      ],
+      "sha256": {
+        "result.json": "112767bfd725748b1d49654446448f3b24d641168a064b3f395ba4083a4a2eee",
+        "results.h5": "1aa4d4f91e1e646f37490c3239d6fd4d8027e2637171ab252c127e47211247dd",
+        "results.xdmf": "80f5b1d7f2bc5fae68e85f93cca7c1aa71dbe220637397bf56c531cb78386bc4"
+      }
+    },
+    "Barlat89": {
+      "frames": 239,
+      "quarter_balance_N": 2.5359258870594203e-07,
+      "quarter_holder_error_N": 3.1753188522998244e-08,
+      "peak_punch_kN": 57.188745562638985,
+      "max_penetration_mm": 0.05182353572284182,
+      "quarter_cells": 784,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 29.217034530784364,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dy": {
+          "value": 29.273107241449736,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dd": {
+          "value": 16.89184626439268,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 0.5818462643926807
+        }
+      },
+      "diagonal": {
+        "path_mm": 122.42573315363941,
+        "projection_loss_mm": 33.251562240049964,
+        "extension_mm": 16.35971597565728,
+        "draw_mm": 16.891846264392683,
+        "off_axis_mm": -0.6373160824619224
+      },
+      "OC_initial_mm": [
+        1.8940360210353944,
+        5.682108063106184,
+        9.470180105176974,
+        13.258252147247761,
+        17.04632418931855,
+        20.834396231389338,
+        24.622468273460132,
+        28.410540315530916,
+        32.198612357601704,
+        35.98668439967249,
+        39.77475644174328,
+        43.56282848381407,
+        47.35090052588486,
+        51.138972567955655,
+        54.92704461002645,
+        58.71511665209724,
+        62.50318869416803,
+        66.29126073623881,
+        70.07933277830958,
+        73.86740482038039,
+        77.65547686245117,
+        81.44354890452195,
+        85.23162094659274,
+        89.01969298866355,
+        92.80776503073433,
+        96.59583707280512,
+        100.3839091148759,
+        104.17198115694673
+      ],
+      "OC_log_thickness": [
+        -0.01928873079644701,
+        -0.019227783659126425,
+        -0.019290805656522483,
+        -0.01981736953961872,
+        -0.021265352284185846,
+        -0.024211585648044497,
+        -0.029422561330945805,
+        -0.03813130663000762,
+        -0.05403659781845488,
+        -0.08920890883630449,
+        -0.17290601212493095,
+        -0.19428297291340535,
+        -0.08644210383533726,
+        -0.05376564094307033,
+        -0.04001119466917327,
+        -0.017707605167480173,
+        0.029704616249141,
+        0.15600318305379843,
+        0.09975275552525097,
+        0.08391731477952931,
+        0.05675934283401298,
+        0.026484503142930667,
+        0.005664592181756877,
+        0.0018241951480010403,
+        0.000928965309290901,
+        -8.48052765845424e-06,
+        -0.00033909094742461257,
+        -2.0666732699346123e-05
+      ],
+      "sha256": {
+        "result.json": "f9254dd6042d9b8de020e5dcbaf97e65ebbba7cf95b1f05777bfecab878533cb",
+        "results.h5": "7a1e08b9d22fe1455384452650df2c430d700221afa151c5112819d066afd5d0",
+        "results.xdmf": "9d35869beefda997b8202a754e021f1059cb19c05066d699e43c0d200d262ff3"
+      }
+    },
+    "figure_sha256": "64dfc90d25b43922fd3e4d844c212c70bed0d3704e30a75ae9fffcf14e457abe"
+  },
+  "runs": {
+    "Hill48_28": {
+      "case_sha256": "9f00a9261dd5f47b7e61044a90f37ef43d99f35c3d3bd89bd0ae8224788dd534",
+      "native_sha256": "fe6b1655d7a779bee23242e0f85c264d592e78d6ffdb224a9bef1c36c022a31f",
+      "measurements": {
+        "frames": 240,
+        "quarter_balance_N": 5.810397851746529e-07,
+        "quarter_holder_error_N": 5.822121238452382e-07,
+        "peak_punch_kN": 59.83731313792358,
+        "max_penetration_mm": 0.051389612667049,
+        "quarter_cells": 784,
+        "stroke_mm": 40.0,
+        "draw_in_mm": {
+          "Dx": {
+            "value": 29.136771001397133,
+            "experiment": [
+              26.75,
+              29.6
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dy": {
+            "value": 29.215978321012017,
+            "experiment": [
+              26.75,
+              29.58
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dd": {
+            "value": 17.587820547321872,
+            "experiment": [
+              14.6,
+              16.31
+            ],
+            "inside": false,
+            "distance_mm": 1.2778205473218733
+          }
+        }
+      },
+      "sha256": {
+        "result.json": "112767bfd725748b1d49654446448f3b24d641168a064b3f395ba4083a4a2eee",
+        "results.h5": "1aa4d4f91e1e646f37490c3239d6fd4d8027e2637171ab252c127e47211247dd",
+        "results.xdmf": "80f5b1d7f2bc5fae68e85f93cca7c1aa71dbe220637397bf56c531cb78386bc4"
+      }
+    },
+    "Barlat89_28": {
+      "case_sha256": "93e520bd6748bd140d5aff2baaf274cb0a58351782126789a76376929d891cb5",
+      "native_sha256": "fe6b1655d7a779bee23242e0f85c264d592e78d6ffdb224a9bef1c36c022a31f",
+      "measurements": {
+        "frames": 239,
+        "quarter_balance_N": 2.5359258870594203e-07,
+        "quarter_holder_error_N": 3.1753188522998244e-08,
+        "peak_punch_kN": 57.188745562638985,
+        "max_penetration_mm": 0.05182353572284182,
+        "quarter_cells": 784,
+        "stroke_mm": 40.0,
+        "draw_in_mm": {
+          "Dx": {
+            "value": 29.217034530784364,
+            "experiment": [
+              26.75,
+              29.6
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dy": {
+            "value": 29.273107241449736,
+            "experiment": [
+              26.75,
+              29.58
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dd": {
+            "value": 16.89184626439268,
+            "experiment": [
+              14.6,
+              16.31
+            ],
+            "inside": false,
+            "distance_mm": 0.5818462643926807
+          }
+        },
+        "identical_restart_frames": 141
+      },
+      "sha256": {
+        "result.json": "f9254dd6042d9b8de020e5dcbaf97e65ebbba7cf95b1f05777bfecab878533cb",
+        "results.h5": "7a1e08b9d22fe1455384452650df2c430d700221afa151c5112819d066afd5d0",
+        "results.xdmf": "9d35869beefda997b8202a754e021f1059cb19c05066d699e43c0d200d262ff3"
+      }
+    },
+    "Barlat89_28_repeat": {
+      "case_sha256": "93e520bd6748bd140d5aff2baaf274cb0a58351782126789a76376929d891cb5",
+      "native_sha256": "fe6b1655d7a779bee23242e0f85c264d592e78d6ffdb224a9bef1c36c022a31f",
+      "measurements": {
+        "frames": 239,
+        "quarter_balance_N": 2.5359258870594203e-07,
+        "quarter_holder_error_N": 3.1753188522998244e-08,
+        "peak_punch_kN": 57.188745562638985,
+        "max_penetration_mm": 0.05182353572284182,
+        "quarter_cells": 784,
+        "stroke_mm": 40.0,
+        "draw_in_mm": {
+          "Dx": {
+            "value": 29.217034530784364,
+            "experiment": [
+              26.75,
+              29.6
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dy": {
+            "value": 29.273107241449736,
+            "experiment": [
+              26.75,
+              29.58
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dd": {
+            "value": 16.89184626439268,
+            "experiment": [
+              14.6,
+              16.31
+            ],
+            "inside": false,
+            "distance_mm": 0.5818462643926807
+          }
+        },
+        "identical_restart_frames": 141
+      },
+      "sha256": {
+        "result.json": "5040cb91b57ec5f9248c361c8da108fb20cdf8b9a0a7912721f2e792c7666ade",
+        "results.h5": "7a1e08b9d22fe1455384452650df2c430d700221afa151c5112819d066afd5d0",
+        "results.xdmf": "9d35869beefda997b8202a754e021f1059cb19c05066d699e43c0d200d262ff3"
+      }
+    },
+    "Barlat89_42": {
+      "case_sha256": "2a6a7d48090d3f820821906c4cd604247ec2fad629ed4ddf76d18c900c044e1e",
+      "native_sha256": "fe6b1655d7a779bee23242e0f85c264d592e78d6ffdb224a9bef1c36c022a31f",
+      "measurements": {
+        "frames": 252,
+        "quarter_balance_N": 1.1223892215639353e-07,
+        "quarter_holder_error_N": 2.3487700673285872e-08,
+        "peak_punch_kN": 56.77390588875878,
+        "max_penetration_mm": 0.05532864367276602,
+        "quarter_cells": 1764,
+        "stroke_mm": 40.0,
+        "draw_in_mm": {
+          "Dx": {
+            "value": 28.789557756561415,
+            "experiment": [
+              26.75,
+              29.6
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dy": {
+            "value": 28.68519429272751,
+            "experiment": [
+              26.75,
+              29.58
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dd": {
+            "value": 16.725075710139375,
+            "experiment": [
+              14.6,
+              16.31
+            ],
+            "inside": false,
+            "distance_mm": 0.4150757101393765
+          }
+        }
+      },
+      "sha256": {
+        "result.json": "d5647d04310b1653c4d1e91477cdace3ad1088ba98481e81d3b32c16a0ed13d7",
+        "results.h5": "6d78ededb940469c6171218c7b56a110087b316e322c391bf84d3df495dc0f66",
+        "results.xdmf": "b75fa09e70277226cad3dc000c42415b7d0f38da4a04fe8353f5030dc6e44c7d"
+      }
+    },
+    "Barlat89_28_half_max_step": {
+      "case_sha256": "c0f428f495b341cd092dda154516fef0345e08673e4ba91e2923ba4ff77b2d5a",
+      "native_sha256": "fe6b1655d7a779bee23242e0f85c264d592e78d6ffdb224a9bef1c36c022a31f",
+      "measurements": {
+        "frames": 454,
+        "quarter_balance_N": 3.823968654614873e-06,
+        "quarter_holder_error_N": 3.82395683118375e-06,
+        "peak_punch_kN": 57.21081452655983,
+        "max_penetration_mm": 0.05174166879002051,
+        "quarter_cells": 784,
+        "stroke_mm": 40.0,
+        "draw_in_mm": {
+          "Dx": {
+            "value": 29.210113658409618,
+            "experiment": [
+              26.75,
+              29.6
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dy": {
+            "value": 29.27473812155698,
+            "experiment": [
+              26.75,
+              29.58
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dd": {
+            "value": 16.892914746864058,
+            "experiment": [
+              14.6,
+              16.31
+            ],
+            "inside": false,
+            "distance_mm": 0.5829147468640592
+          }
+        }
+      },
+      "sha256": {
+        "result.json": "7113121eb7c2075aa5a152372fdb8bd82b1be5a37de785be4993f8701cf78a22",
+        "results.h5": "32225aae92e5ec3c1b2c5e56c27bdda2c46faf7e6f6b8f49257f537ce0345e16",
+        "results.xdmf": "e7a6296792ced227926e2dfbea8cc233407d481dcc1839e07fac50f20d38f8af"
+      }
+    },
+    "Barlat89_28_double_penalties": {
+      "case_sha256": "9f9b5faf90755191ea1842ef35f6b95a278a92f276377acad5ea24edd0703812",
+      "native_sha256": "fe6b1655d7a779bee23242e0f85c264d592e78d6ffdb224a9bef1c36c022a31f",
+      "measurements": {
+        "frames": 246,
+        "quarter_balance_N": 8.91670242708642e-06,
+        "quarter_holder_error_N": 8.91666604729835e-06,
+        "peak_punch_kN": 57.219763972431444,
+        "max_penetration_mm": 0.029066187691481282,
+        "quarter_cells": 784,
+        "stroke_mm": 40.0,
+        "draw_in_mm": {
+          "Dx": {
+            "value": 29.27131002497222,
+            "experiment": [
+              26.75,
+              29.6
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dy": {
+            "value": 29.305991052436063,
+            "experiment": [
+              26.75,
+              29.58
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dd": {
+            "value": 16.896005120730816,
+            "experiment": [
+              14.6,
+              16.31
+            ],
+            "inside": false,
+            "distance_mm": 0.5860051207308175
+          }
+        }
+      },
+      "sha256": {
+        "result.json": "388a27d78c8b3fbb912767ae0160b1f19c7307b0c7c4d15baf54f6f28a3fac30",
+        "results.h5": "f1e8d2df42dd3b0a860487481e31b03c669f35c3fc37672a55c974a72ce72852",
+        "results.xdmf": "8644dda4714be58e2b444c3747b821bfdd9e9b2c0b67677b0d070e067ed25d2e"
+      }
+    },
+    "Barlat89_28_holder_19.6_kN_diagnostic": {
+      "case_sha256": "4445827648d4e66ce3339a72b4141c9a4f672b42cdd695dabd2a88e50779b6c6",
+      "native_sha256": "fe6b1655d7a779bee23242e0f85c264d592e78d6ffdb224a9bef1c36c022a31f",
+      "measurements": {
+        "frames": 242,
+        "quarter_balance_N": 1.5303585314541124e-06,
+        "quarter_holder_error_N": 6.77828211337328e-08,
+        "peak_punch_kN": 58.2939927626968,
+        "max_penetration_mm": 0.05085880546221233,
+        "quarter_cells": 784,
+        "stroke_mm": 40.0,
+        "draw_in_mm": {
+          "Dx": 28.946690989922885,
+          "Dy": 28.956913902932477,
+          "Dd": 16.79284015217367
+        },
+        "diagnostic_holder_kN": 19.6
+      },
+      "sha256": {
+        "result.json": "2fb4fd76cf846d8e35ffd19f9080827cd1318b276449b5ee2aec0cc79b7cec72",
+        "results.h5": "3829f24a352958b5598120e282b7c7c71d64c25949e97f2e76960c1bbbce8a44",
+        "results.xdmf": "49e3e344c154ca38b2ea81b8dffc6f1e26c730b30bd55de11eb22581d678755d"
+      }
+    }
+  }
+}

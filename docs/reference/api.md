@@ -212,9 +212,10 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `FiberFrame` | Two independent structural directions for a woven reinforcement. |
 | class | `MaterialFrame` | Right-handed orthonormal material frame in the reference configuration. |
 | class | `OrientedMaterial` | One constitutive behavior combined with a separate material frame. |
+| class | `OrientedSheetMaterial` | Flat sheet with a constant reference frame. Plastic history stays in material axes. |
 | function | `fiber_frame(warp, weft, *, name: str = 'fiber_frame') -> FiberFrame` | Build two independent reference yarn directions. |
 | function | `material_frame(primary, secondary = None, *, normal = None, name: str = 'material_frame', evolution: str = 'fixed') -> MaterialFrame` | Build a checked right-handed orthonormal material frame from axes. |
-| function | `oriented(material, orientation: MaterialFrame, *, name: str \| None = None) -> OrientedMaterial` | Assign an elastic material to a reusable material frame. |
+| function | `oriented(material, orientation: MaterialFrame, *, name: str \| None = None) -> OrientedMaterial \| OrientedSheetMaterial` | Assign elastic stiffness or a plane-stress sheet to a reference frame. |
 | class | `LaminateResponse` | Classical-laminate generalized forces plus recoverable ply fields. |
 | class | `LaminateSection` | Ordered composite plies evaluated by classical laminate theory. |
 | class | `Ply` | One named lamina with a material, thickness, and section orientation. |
@@ -230,6 +231,7 @@ and evidence remain in the linked guides and scientific function reference.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
+| class | `BarlatLianPlasticity(*, young, poisson, r0, r45, r90, exponent, plastic_strain, yield_stress)` | Plane-stress sheet in rolling (X) and transverse (Y) axes. |
 | class | `Hill48Plasticity(*, young, poisson, ratios, plastic_strain, yield_stress)` | Tabulated finite-strain Hill plasticity; accepts material data, not a steel grade. |
 | class | `ConstitutiveCapability` | What a material capability can truthfully do in this release. |
 | function | `capabilities() -> tuple[ConstitutiveCapability, ...]` | Return all constitutive capabilities in stable name order. |
@@ -533,7 +535,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `BoundaryLoad` | Boundary flux/traction term for a weak form. |
 | class | `ShellEdgeMoment` | Dead generalized moment per reference edge length, conjugate to shell rotation. |
 | class | `ShellFaceTraction` | Dead global traction per unit reference area on an offset shell face. |
-| function | `shell_face_traction(value, *, signed_offset, domain, measure = ufl.dx, name = 'face_traction')` | Apply global force per reference area; the face offset transfers moment. |
+| function | `shell_face_traction(value, *, signed_offset, domain, measure = ufl.dx, name = 'face_traction', thickness_mode = 'fixed_nominal')` | Apply a dead force per reference area using the selected shell face kinematics. |
 | function | `shell_edge_moment(value, *, on, name = 'edge_moment')` | Apply a reference-edge couple to the global shell rotation parameters. |
 | class | `PressureLoad` | Pressure load pulled back to a reference boundary measure. |
 | class | `HydrostaticPressureLoad` | Pressure varying with elevation from a reference free surface. |
