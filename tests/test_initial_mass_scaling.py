@@ -55,8 +55,14 @@ def test_generated_mass_matches_explicit_factor_execution(storage):
     for sample in (physical, numerical):
         first = sample['controllers'][0]
         assert first['incident_cell_count'] == 1
-        assert first['leading_body_cells'] == [
-            dict(input_cell_index=0, center=[.5]*3, body_row_fraction=1.)]
+        cell, = first['leading_body_cells']
+        assert set(cell) == {'input_cell_index', 'center', 'body_row_fraction'}
+        assert cell['input_cell_index'] == 0
+        assert cell['body_row_fraction'] == 1.
+        # Q1 coordinate tabulation and averaging can move the center of
+        # this unit cell by two representable float64 values on Linux.
+        assert np.shape(cell['center']) == (3,)
+        np.testing.assert_array_max_ulp(cell['center'], np.full(3, 0.5), maxulp=2)
 
 
 def test_source_cell_ranking_keeps_contact_separate_and_limits_payload():
