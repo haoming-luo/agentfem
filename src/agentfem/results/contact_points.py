@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Unsmoothed accepted rigid-contact point export for bounded serial J2 Steps."""
+"""Unsmoothed accepted rigid-contact point export for serial J2 and spatial shell Steps."""
 
 from __future__ import annotations
 
@@ -89,7 +89,8 @@ def export_accepted_contact_points(
 ) -> dict[str, Path]:
     """Archive accepted quadrature samples without smoothing or advancing State.
 
-    The coordinate is the Step's normalized load factor, not physical time.
+    Spatial shell tools use the accepted shell clock and increment ID.
+    For a solid, the coordinate is the Step's normalized load factor.
     Resolved loading amplitude and each prescribed tool factor are recorded
     separately; a cyclic amplitude need not equal the Step coordinate.
     Fixed-rule point IDs are stable only together with the named contact pair
@@ -101,7 +102,6 @@ def export_accepted_contact_points(
     slave positions for ParaView; it does not interpolate or smooth the samples.
     """
 
-    from ..checkpointing import atomic_savez, atomic_write_text
     from .. import __version__
     from ..boundary_models.contact_integration_modes import (
         TRIAL_PARTITION_INTEGRATION_MODES,
@@ -121,6 +121,11 @@ def export_accepted_contact_points(
     ):
         raise ValueError("AFM-CONTACT-EXPORT-RESULT: contact fields already attached.")
 
+    if getattr(getattr(step,"_faces",None),"spatial",False):
+        from ._shell_points import spatial_samples
+        samples,metadata,fields = spatial_samples(step,units,__version__)
+        metadata["vtk_view"]="current_slave_positions_vertex_only" if vtk_view else None
+        return _write_samples(samples,metadata,fields,directory,result,vtk_view)
     provider = getattr(step, "contact_provider", None)
     if provider is None:
         raise ValueError("AFM-CONTACT-EXPORT: the Step has no rigid contact provider.")
@@ -238,6 +243,15 @@ def export_accepted_contact_points(
             for index, item in enumerate(samples)
         ],
     }
+    return _write_samples(samples,metadata,array_fields,directory,result,vtk_view)
+
+
+def _write_samples(samples,metadata,array_fields,directory,result,vtk_view):
+    from ..checkpointing import atomic_savez, atomic_write_text
+    pressure_measure = metadata["pressure_measure"]
+    location = metadata["location"]
+    identity_scopes = [p["point_identity_scope"] for p in metadata["pairs"]]
+    measures = [p["pressure_measure"] for p in metadata["pairs"]]
     encoded = json.dumps(metadata, indent=2, allow_nan=False) + "\n"
     selected = Path(directory)
     paths = {

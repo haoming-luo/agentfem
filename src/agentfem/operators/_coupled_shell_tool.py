@@ -10,6 +10,22 @@ from scipy.sparse.linalg import splu
 from ._bordered_step import bordered_step
 
 
+def check_stretch(previous, trial):
+    """Safeguard the adaptive spatial corrector before the layer return.
+
+    Bound principal log stretches between sheet metrics by 0.012. For
+    two 2x2 Gram matrices A and B, check exp(-2t) A <= B <= exp(2t) A
+    by principal minors. This bound ignores finite rigid rotations.
+    """
+    from ..constitutive._surface_quadrature import SectionTrialRejected
+    a = previous.swapaxes(-1, -2) @ previous
+    b = trial.swapaxes(-1, -2) @ trial
+    for m in (np.exp(.024)*a-b, b-np.exp(-.024)*a):
+        if not np.isfinite(m).all() or ((m[...,0,0]<0) | (m[...,1,1]<0) |
+            (m[...,0,0]*m[...,1,1]<m[...,0,1]**2)).any():
+            raise SectionTrialRejected("Spatial tool trial exceeds the layer stretch increment bound.")
+
+
 def _tool_forms(shell, work, travel, reaction):
     """Bind once per problem; never cache assembled values or tangents."""
     key = (shell.state, shell.residual, shell.jacobian, work, travel, reaction)
@@ -29,20 +45,21 @@ def _tool_forms(shell, work, travel, reaction):
 
 
 def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predictor,
-                           force_atol,sheet_atol,time,dt,max_iterations,timers=None):
+                           force_atol,sheet_atol,time,dt,max_iterations,timers=None,update_faces=None):
     """Eliminate one tool unknown by a Schur complement, not a force-only search.
 
     The caller owns the physical load and reaction forms. No symmetry of
     their coupling derivatives is assumed (e.g. in the presence of friction).
     Neither material history nor tool travel is committed during line search.
     """
+    from ..constitutive._surface_quadrature import SectionTrialRejected
     state = shell.state
     if state.function_space.mesh.comm.size != 1:
         raise ValueError("Joint shell/tool equilibrium currently supports one MPI rank.")
     lo,hi = bracket
     if (not np.isfinite([lo,hi,target,sheet_atol,force_atol,time,dt]).all()
             or lo>=hi or min(sheet_atol,force_atol,dt)<=0 or max_iterations<1
-            or not np.isclose(time-shell.accepted_time,dt,rtol=1e-12,atol=0.)):
+            or not np.isclose(time-shell.accepted_time,dt,rtol=1e-12,atol=2*abs(np.spacing(time)))):
         raise ValueError("Invalid force-controlled increment.")
     h0 = float(travel.value)
     initial_h = predictor if predictor is not None and lo<=predictor<=hi else h0
@@ -62,7 +79,11 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
         trans=local.translation[free]
     def evaluate():
         t = perf_counter()
-        shell.refresh(time=time,dt=dt)
+        if update_faces is None:
+            shell.refresh(time=time,dt=dt)
+        else:
+            shell.refresh(time=time,dt=dt,limit_stretch=True)
+            update_faces()
         t1 = perf_counter()
         result = fem.assemble_vector(rform).array[free],float(fem.assemble_scalar(gform))-target
         if timers is not None:
@@ -82,8 +103,14 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
         for bc in bcs:
             bc.set(state.x.array)
         travel.value = initial_h
-        r,g = evaluate()
+        try:
+            r,g = evaluate()
+        except SectionTrialRejected as exc:
+            if update_faces is None:
+                raise
+            raise rejected(str(exc),"AF-TOOL-PREDICTOR",0,np.nan,np.nan) from exc
         evaluations = 1
+        recent = []
         for it in range(max_iterations+1):
             if np.linalg.norm(r)<=sheet_atol and abs(g)<=force_atol:
                 shell._accept_current(time)
@@ -97,13 +124,25 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
             a = float(fem.assemble_scalar(diag))
             # One tangent factorization, two linear right-hand sides.
             t1 = perf_counter()
-            step_u,step_h = bordered_step(splu(Kmat).solve,r,c,b,a,g)
+            try:
+                step_u,step_h = bordered_step(splu(Kmat).solve,r,c,b,a,g)
+            except RuntimeError as exc:
+                if update_faces is None:
+                    raise
+                raise rejected("Check initial contact and support of the force-controlled tool",
+                               "AF-TOOL-SINGULAR", it,r,g) from exc
             if timers is not None:
                 timers["assembly"] += t1-t
                 timers["linear"] += perf_counter()-t1
             u,h = state.x.array[free].copy(),float(travel.value)
             tail=None if local is None else local.tail.x.array[free].copy()
             merit = np.hypot(np.linalg.norm(r),g)
+            # A change of active contacts may temporarily increase the norm.
+            # Bound nonmonotone backtracking by the last four iterates. The
+            # convergence test above still requires both raw residuals.
+            recent.append(merit)
+            recent = recent[-4:]
+            reference = merit if update_faces is None else max(recent)
             alpha = 1.
             for cut in range(21):
                 trial_h = h+alpha*step_h
@@ -117,10 +156,18 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
                     state.x.array[free]=leading
                     local.tail.x.array[free]=np.where(trans,remainder,0.)
                 travel.value = trial_h
-                rt,gt = evaluate()
                 evaluations += 1
+                try:
+                    rt,gt = evaluate()
+                except SectionTrialRejected:
+                    if update_faces is None:
+                        raise
+                    # Trial coefficients have rolled back. The next iterate
+                    # evaluates all layers from the committed section again.
+                    alpha *= .5
+                    continue
                 norm = np.linalg.norm(rt)
-                if (norm<=sheet_atol and abs(gt)<=force_atol) or np.hypot(norm,gt)<merit:
+                if (norm<=sheet_atol and abs(gt)<=force_atol) or np.hypot(norm,gt)<reference:
                     r,g = rt,gt
                     break
                 # The exact Newton direction has initial slope -2 for

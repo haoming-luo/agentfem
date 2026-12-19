@@ -57,3 +57,28 @@ def test_transverse_history_or_custom_update_keeps_reference_route(monkeypatch):
     assert law._plane_stress_batch(req, 1.e-15) is None
     monkeypatch.setattr(law, "update_array_batch", lambda _: None)
     assert law._plane_stress_batch(req, 1.e-13) is None
+
+
+def test_mixed_admission_replays_only_ineligible_points(monkeypatch):
+    from agentfem.constitutive import _surface_material
+    law, req = sample()
+    f = np.repeat(np.eye(3)[None], 5, axis=0)
+    f[:, 0, 0] = [1., 1.001, 1.008, .998, 1.004]
+    history = np.repeat(req.state_old, 5, axis=0)
+    history[[1,3], 2] = [.001, -.002]
+    mixed = replace(req, deformation_gradient_old=np.repeat(req.deformation_gradient_old, 5, axis=0),
+                    deformation_gradient_new=f, state_old=history, temperature=np.arange(5.),
+                    field_variables=np.arange(10.).reshape(5,2))
+    ref = _reference_surface_batch(law, mixed, 1.e-13)
+    seen = []
+
+    def replay(material, part, tolerance):
+        seen.append(part.temperature.tolist())
+        np.testing.assert_array_equal(part.field_variables, mixed.field_variables[[1,3]])
+        return _reference_surface_batch(material, part, tolerance)
+
+    monkeypatch.setattr(_surface_material, "_reference_surface_batch", replay)
+    actual = law._plane_stress_batch(mixed, 1.e-13)
+    assert seen == [[1.,3.]]
+    for a,b,tol in zip(actual,ref,(1.e-11,1.e-7,2.e-3,1.e-11)):
+        np.testing.assert_allclose(a,b.reshape(a.shape),rtol=1.e-8,atol=tol)

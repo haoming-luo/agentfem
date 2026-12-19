@@ -195,6 +195,7 @@ nav:
       - Elastic Beam Foundation: reference/elastic_beam_foundation.md
       - Elastic Plate Foundation: reference/elastic_plate_foundation.md
       - Elastic Shell Discriminator: reference/elastic_shell_foundation.md
+      - Solid Bending and Nodal Loads: reference/solid_bending.md
       - Scientific Functions: reference/scientific_function_reference.md
       - Output Variables: result_field_semantics.md
       - Operator Contracts: operator_contracts.md

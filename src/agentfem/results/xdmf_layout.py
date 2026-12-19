@@ -80,7 +80,9 @@ def consolidate_xdmf_fields(source, destination) -> Path:
         grid.extend((deepcopy(topology), deepcopy(geometry)))
         ET.SubElement(grid, "Time", Value=str(time))
         grid.extend(attributes.values())
-    # Rebase only file references, preserving all arrays, units and connectivity.
+    # VTK defaults to Float32 for omitted precision, even for Float64 HDF.
+    # Inspect headers once per dataset, without copying any simulation data.
+    missing = {}
     for item in output.iter("DataItem"):
         if item.get("Format") == "HDF":
             filename, separator, dataset = (item.text or "").strip().partition(":")
@@ -90,6 +92,18 @@ def consolidate_xdmf_fields(source, destination) -> Path:
             if not heavy.is_file():
                 raise FileNotFoundError(heavy)
             item.text = os.path.relpath(heavy, destination.parent) + ":" + dataset
+            if item.get("Precision") is None:
+                missing.setdefault(heavy, {}).setdefault(dataset, []).append(item)
+    if missing:
+        import h5py
+
+        for heavy, references in missing.items():
+            with h5py.File(heavy, "r") as store:
+                for dataset, items in references.items():
+                    dtype = store[dataset].dtype
+                    if dtype.kind in "fiu":
+                        for item in items:
+                            item.set("Precision", str(dtype.itemsize))
     ET.indent(output, space="  ")
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("xb") as handle:

@@ -69,6 +69,25 @@ class ShellContactHistory:
             history.state.restore({"shear":np.zeros(field.point_count)})
         self.active = active
 
+def validate_shell_boundaries(boundaries):
+    from ..interactions import ShellProfileContact, ShellSurfaceContact
+    if any(not isinstance(b, (ShellSurfaceContact, ShellProfileContact)) for b in boundaries):
+        raise ValueError("Expected shell reference loads, fixed constraints and supported shell contact.")
+    if len({b.name for b in boundaries}) != len(boundaries):
+        raise ValueError("Give each active shell contact a distinct name.")
+    if boundaries and any(isinstance(b, ShellSurfaceContact) for b in boundaries):
+        if not all(isinstance(b, ShellSurfaceContact) for b in boundaries):
+            raise ValueError("Use separate stages for planar profiles and spatial shell tools.")
+
+
+def shell_equilibrium(shell, boundaries, test, incrementation):
+    from ..interactions import ShellSurfaceContact
+    if boundaries and isinstance(boundaries[0], ShellSurfaceContact):
+        from ._spatial_shell import SpatialShellEquilibrium
+        return SpatialShellEquilibrium(shell, boundaries, test, incrementation)
+    return ShellFaceEquilibrium(shell, boundaries, test, incrementation)
+
+
 class ShellFaceEquilibrium:
     """Bind contact virtual work once, advance shear only at accepted equilibria."""
 
@@ -273,8 +292,15 @@ class ShellFaceEquilibrium:
         for name,data in updates.items():
             shell._tool_travels[name].update(data)
         shell._contact_history.release_except(self._friction)
+        shell._spatial_states = {}
         self._revision = shell._revision
         return iterations
+
+    def samples(self,name):
+        raise ValueError("Use contact_resultant for profile contact.")
+
+    def preflight(self):
+        raise ValueError("Contact gap preflight requires spatial tools.")
 
     def contact_work(self,name):
         self._accepted_face(name)

@@ -8,7 +8,7 @@ from mpi4py import MPI
 
 from agentfem.constitutive.finite_strain_plasticity import FiniteStrainJ2Logarithmic
 from agentfem.operators._plastic_shell import FlatPlasticShellAssembly
-from test_linear_shell_foundation import roof
+from test_linear_shell_foundation import mitc4_operator, roof, shell_operators
 
 
 def test_shell_frame_reads_only_accepted_kinematics_and_named_layers():
@@ -436,8 +436,9 @@ def test_free_shell_on_normal_spring():
     assert shell.accepted_time == 1.
 
 
-def test_plastic_global_virtual_work_linearization():
-    domain, W, _, _ = roof(3, flat=True, distorted=True, comm=MPI.COMM_WORLD)
+@shell_operators
+def test_plastic_global_virtual_work_linearization(operator):
+    domain, W, _, _ = roof(3, flat=True, distorted=True, comm=MPI.COMM_WORLD, operator=operator)
     q, delta, probe = (fem.Function(W) for _ in range(3))
     law = FiniteStrainJ2Logarithmic(young=210000., poisson=.3, yield_stress=250.,
                                    hardening_modulus=1000.)
@@ -674,10 +675,47 @@ def _reversing_tool_strip(record_property, tool_surface, *, subdivisions):
     assert max(errors)/absolute_work < .01
 
 
-def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5,local_gradients=False):
+@pytest.mark.parametrize("local", [False, True])
+def test_quad_rigid_rotation_preserves_five_elastic_layers(local):
+    domain, W, _, _ = roof(3, flat=True, distorted=True, comm=MPI.COMM_WORLD,
+                          operator=mitc4_operator)
+    q = fem.Function(W)
+    law = FiniteStrainJ2Logarithmic(young=2000., poisson=.3, yield_stress=10.,
+                                   hardening_modulus=100.)
+    shell = FlatPlasticShellAssembly(q, law, thickness=.1, layers=5, local_gradients=local)
+    angle = 1.9
+    direction = np.array([1., 2., -1.])/np.sqrt(6.)
+    from scipy.spatial.transform import Rotation
+    rotation = Rotation.from_rotvec(angle*direction).as_matrix()
+    q.sub(0).interpolate(lambda x: (rotation-np.eye(3))@x+np.array([[2.], [-3.], [.4]]))
+    q.sub(1).interpolate(lambda x: np.broadcast_to(angle*direction[:, None], x.shape))
+    q.x.scatter_forward()
+    shell.refresh(time=1., dt=1.)
+    trial = shell.section.transaction.trial
+    np.testing.assert_allclose(trial["resultants"].values, 0., atol=1e-10)
+    assert domain.comm.allreduce(fem.assemble_scalar(fem.form(shell.auxiliary_energy))) < 1e-20
+    for layer in shell.section.layers:
+        np.testing.assert_array_equal(layer.trial["equivalent_plastic_strain"].values, 0.)
+
+
+def test_quad_moment_loaded_strip_unloading(tmp_path, record_property):
+    _moment_strip(8, tmp_path, record_property, quad=True)
+
+
+def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5,local_gradients=False,
+                  quad=False):
     from dolfinx import mesh
     comm = MPI.COMM_WORLD
-    domain, W, v, _ = roof(subdivisions, flat=True, comm=comm)
+    if quad:
+        from agentfem import fields
+        from agentfem.mesh import mapped_grid
+        domain = mapped_grid(axes=(np.linspace(0., 1., subdivisions+1), [0., 1.]),
+                             mapping=lambda xy: np.vstack((xy, 0*xy[0])),
+                             cell_type="quadrilateral", comm=comm)
+        W = fields.shell(domain).space
+        v = ufl.TestFunction(W)
+    else:
+        domain, W, v, _ = roof(subdivisions, flat=True, comm=comm)
     q = fem.Function(W)
     zero = fem.Function(W)
     left = mesh.locate_entities_boundary(domain, 1, lambda x: np.isclose(x[0], 0.))

@@ -19,6 +19,7 @@ from mpi4py import MPI
 
 from .. import fields as field_api
 from .. import _axisymmetric
+from .. import _mpi_collectives
 from ..kernel import dofs
 
 
@@ -909,13 +910,13 @@ def sample_points(
         coordinate_error = None
     except (TypeError, ValueError) as exc:
         coordinate_error = str(exc)
-    coordinate_errors = comm.allgather(coordinate_error)
+    coordinate_errors = _mpi_collectives.object_allgather(comm, coordinate_error)
     if any(error is not None for error in coordinate_errors):
         raise ValueError("sample_points: " + "; ".join(
             f"rank {rank}: {error}" for rank, error in enumerate(coordinate_errors)
             if error is not None))
     contract = (selected_missing, selected_padding, tuple(function.ufl_shape), function.x.array.dtype.str)
-    contracts = comm.allgather(contract)
+    contracts = _mpi_collectives.object_allgather(comm, contract)
     if any(item != contracts[0] for item in contracts):
         raise ValueError("AFM-POINT-CONTRACT: missing policy, padding, field shape and scalar dtype must agree on every rank.")
     _require_collective_points(coordinates, comm)
@@ -1173,7 +1174,7 @@ def _point_array(points, domain) -> np.ndarray:
 def _require_collective_points(points: np.ndarray, comm) -> None:
     digest = sha256(np.ascontiguousarray(points).tobytes()).hexdigest()
     identity = (tuple(int(value) for value in points.shape), digest)
-    identities = comm.allgather(identity)
+    identities = _mpi_collectives.object_allgather(comm, identity)
     if any(item != identities[0] for item in identities[1:]):
         raise ValueError(
             "sample_points requires identical coordinates on every MPI rank."

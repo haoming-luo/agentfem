@@ -9,19 +9,23 @@ from pathlib import Path
 
 from ..constitutive._surface_quadrature import SurfaceSectionQuadrature
 from ._finite_shell import rotation_matrix, section_internal_forms, shell_face_position
-from ._linear_shell import linear_shell_operator
+from ._linear_shell import _check_nonlinear_shell
 
 
 def plastic_shell(model, *, thickness, layers=5, local_gradients=False):
-    """Whole-domain finite-rotation triangular shell with one registered history material."""
+    """Finite rotations on a flat XY triangle or four-node quad midsurface.
+
+    Use one whole-domain history material. Quads use tied transverse shear
+    and 2 x 2 in-plane integration; the triangle uses P2/CR1 as before.
+    """
     from dolfinx import fem
-    from ..spaces import triangular_shell_space
+    from ..spaces import _shell_space
     if model.study.assumption != "shell" or model.study.dimension != 3:
         raise ValueError("Expected a three-dimensional shell study.")
     if len(model.materials) != 1 or model.materials[0].region is not None:
         raise ValueError("Expected one material assigned to the whole shell.")
     material = model.materials[0].item
-    state = fem.Function(triangular_shell_space(model.domain))
+    state = fem.Function(_shell_space(model.domain))
     return PlasticShellAssembly(state, material, thickness=thickness, layers=layers,
                                 local_gradients=local_gradients)
 
@@ -31,14 +35,27 @@ class PlasticShellAssembly:
 
     def __init__(self, state, material, *, thickness, layers=5, degree=2, reference_surface=None,
                  local_gradients=False):
+        if any(getattr(material, key, None) is None for key in ("young", "poisson", "state_schema")):
+            raise ValueError("Plastic shells require a history material with young, poisson and state_schema "
+                             "(e.g. Hill48Plasticity or FiniteStrainJ2Logarithmic).")
         W = state.function_space
         domain = W.mesh
         du, test = ufl.TrialFunction(W), ufl.TestFunction(W)
-        linear_shell_operator(du, test, young=material.young, poisson=material.poisson,
-                              thickness=thickness)
+        quad = domain.topology.cell_name() == "quadrilateral"
+        if quad:
+            from ._linear_shell import _section_parameters
+            from ._mitc4 import check_space, finite_tied_shear
+            if reference_surface is not None or degree != 2:
+                raise ValueError("Four-node plastic shells require a flat XY reference, "
+                                 "and 2x2 integration.")
+            _section_parameters(material.young, material.poisson, thickness, 5/6, 1.)
+            check_space(domain.ufl_domain(), du, test)
+        else:
+            _check_nonlinear_shell(W, young=material.young, poisson=material.poisson,
+                                   thickness=thickness)
         heights = domain.comm.allgather(np.unique(domain.geometry.x[:, 2]))
         if len(np.unique(np.concatenate(heights))) != 1:
-            raise ValueError("This private verification route requires a flat XY midsurface.")
+            raise ValueError("Plastic shell parameter meshes require a flat XY midsurface.")
         self.section = SurfaceSectionQuadrature(domain, material, thickness=thickness,
                                                 layers=layers, degree=degree)
         self.z = .5*thickness*np.polynomial.legendre.leggauss(layers)[0]
@@ -46,6 +63,8 @@ class PlasticShellAssembly:
         self._accepted_state = state.copy()
         self.accepted_time = 0.
         self._revision = 0
+        self.accepted_increment = 0
+        self._spatial_states = {}
         self._tool_travels = {}  # accepted translational coordinates, keyed by boundary name
         from ._shell_contact_state import ShellContactHistory
         self._contact_history = ShellContactHistory(domain)
@@ -124,7 +143,8 @@ class PlasticShellAssembly:
         fields = self.section.transaction.trial
         residual, jacobian = section_internal_forms(state, g, fields["resultants"].function,
             fields["tangent"].function, self.section.measure)
-        shear = ufl.as_vector([ufl.dot(d, ufl.as_vector([F[i, j] for i in range(3)])) for j in range(2)])
+        shear = (finite_tied_shear(domain, u, theta, normal) if quad else
+                 ufl.as_vector([ufl.dot(d, F[:, j]) for j in range(2)]))
         relative = R.T*F
         drill = .5*(relative[1, 0]-relative[0, 1])
         if reference_surface is not None:
@@ -158,8 +178,18 @@ class PlasticShellAssembly:
         field.interpolate(lambda x: np.full(x.shape[1], float(value)))
         field.x.scatter_forward()
 
-    def face_position(self, *, signed_offset):
-        """Physical point on the same reference surface used for section integration."""
+    def face_position(self, *, signed_offset, thickness_mode="fixed_nominal"):
+        """Follow the director. The optional flat-sheet update enforces t J_area = t0."""
+        if thickness_mode == "isochoric":
+            if self._reference_position is not None:
+                raise ValueError("Isochoric offsets require a flat XY reference sheet.")
+            # Keep J inside the UFL expression. Both virtual work and its
+            # Newton derivative must include the movement of the offset.
+            mid = shell_face_position(self.state, self._reference_director, signed_offset=0.)
+            area = ufl.cross(mid.dx(0), mid.dx(1))
+            signed_offset = signed_offset / ufl.sqrt(ufl.dot(area, area))
+        elif thickness_mode != "fixed_nominal":
+            raise ValueError("Expected fixed_nominal or isochoric shell face thickness.")
         return shell_face_position(self.state, self._reference_director, signed_offset=signed_offset,
                                    reference_position=self._reference_position)
 
@@ -215,6 +245,7 @@ class PlasticShellAssembly:
             self._local_translation.accepted_tail.x.array[:]=self._local_translation.tail.x.array
         self._accepted_state.x.array[:] = self.state.x.array
         self.accepted_time = float(time)
+        self.accepted_increment += 1
         self._revision += 1
 
     def inherit_retained_state(self, parent, cell_map):
@@ -243,6 +274,7 @@ class PlasticShellAssembly:
             self._local_translation.tail.x.array[:]=parent._local_translation.accepted_tail.x.array[ids]
             self._local_translation.accepted_tail.x.array[:]=self._local_translation.tail.x.array
         self.accepted_time = parent.accepted_time
+        self.accepted_increment = parent.accepted_increment
         self._revision += 1
 
     def write_accepted_fields(self, write_fields, *, section_fields=None):
@@ -283,13 +315,16 @@ class PlasticShellAssembly:
         tangent = ufl.derivative(external_work, self.state, ufl.TrialFunction(self.state.function_space))
         return self.residual-external_work, self.jacobian-tangent
 
-    def refresh(self, *, time, dt):
+    def refresh(self, *, time, dt, limit_stretch=False):
         if self._local_translation is not None:
             self._local_translation.update()
         g = self.evaluate.evaluate().reshape(-1, 2, 3, 2)
         columns = g[:, None, 0]+self.z[None, :, None, None]*g[:, None, 1]
         if self.reference_maps is not None:
             columns = columns @ self._inverse_maps
+        if limit_stretch:
+            from ._coupled_shell_tool import check_stretch
+            check_stretch(self.section.transaction.committed["F"].values[..., :2], columns)
         normal = np.cross(columns[..., 0], columns[..., 1])
         # An orthogonal initial guess is objective even for rotations beyond
         # 90 degrees. Degenerate layers are rejected collectively by update.
@@ -298,7 +333,7 @@ class PlasticShellAssembly:
         self.section.update(np.concatenate((columns, seed[..., None]), axis=-1), time=time, dt=dt,
                             reference_maps=self.reference_maps)
 
-    def solve_increment(self, external_work, bcs, *, time, dt, options):
+    def solve_increment(self, external_work, bcs, *, time, dt, options, update_faces=None):
         """Existing SNES assembly, refreshed at every residual/Jacobian probe."""
         from dolfinx.fem import petsc as fp
         from petsc4py import PETSc
@@ -338,6 +373,8 @@ class PlasticShellAssembly:
             if serial and previous_iterate is not None and np.array_equal(values, previous_iterate):
                 return
             self.refresh(time=time, dt=dt)
+            if update_faces is not None:
+                update_faces()
             if serial:
                 previous_iterate = values.copy()
         def refresh(x):
@@ -459,7 +496,10 @@ class PlasticShellAssembly:
                     self.state.x.array[:] = old
                     self.state.x.scatter_forward()
                 if not (adaptive and isinstance(exc, ComputationalFailure)
-                        and exc.diagnostic["code"] == "AF-SHELL-NONLINEAR-DIVERGENCE"):
+                        and exc.diagnostic["code"] in {"AF-SHELL-NONLINEAR-DIVERGENCE",
+                                                       "AF-SHELL-AMBIGUOUS-PROJECTION",
+                                                       "AF-TOOL-LINE-SEARCH","AF-TOOL-ITERATION-LIMIT",
+                                                       "AF-TOOL-SINGULAR","AF-TOOL-PREDICTOR"}):
                     raise
                 size = incrementation.after_failure(end-fraction)
                 cuts += 1
@@ -510,7 +550,7 @@ class PlasticShellAssembly:
 
     def solve_force_controlled_increment(self, external_work, bcs, *, travel, reaction,
                                          target, bracket, force_atol, time, dt, options,
-                                         local_search=False, predicted_travel=None):
+                                         local_search=False, predicted_travel=None, update_faces=None):
         """One translating tool; reaction is a local scalar form (compression positive).
 
         The caller brackets one monotone branch. Every probe starts from
@@ -529,6 +569,7 @@ class PlasticShellAssembly:
         layers = self.section.snapshot()
         t0 = self.accepted_time
         revision = self._revision
+        increment = self.accepted_increment
         last = None
         slope = None
         guess = self.state.x.array.copy() if local_search and not np.array_equal(
@@ -541,7 +582,9 @@ class PlasticShellAssembly:
             self.section.restore(layers)
             self.accepted_time = t0
             self._revision = revision
+            self.accepted_increment = increment
             travel.value = start
+        refresh_options = {} if update_faces is None else {"update_faces":update_faces}
         class ForceReached(Exception):
             """The current equilibrated trial already satisfies the force contract."""
         def probe(position):
@@ -551,13 +594,13 @@ class PlasticShellAssembly:
             if local_search and guess is not None:
                 self.state.x.array[:] = guess
             try:
-                self.solve_increment(external_work,bcs,time=time,dt=dt,options=options)
+                self.solve_increment(external_work,bcs,time=time,dt=dt,options=options,**refresh_options)
             except (RuntimeError, ValueError):
                 if not local_search or guess is None:
                     raise
                 reset()
                 travel.value = position
-                self.solve_increment(external_work,bcs,time=time,dt=dt,options=options)
+                self.solve_increment(external_work,bcs,time=time,dt=dt,options=options,**refresh_options)
             if local_search:
                 guess = self.state.x.array.copy()  # iterate only; never copy trial layer history
             force = self.section.domain.comm.allreduce(fem.assemble_scalar(reaction),op=MPI.SUM)
@@ -568,7 +611,13 @@ class PlasticShellAssembly:
                 raise ForceReached
             return last[1]
         try:
-            if local_search and lo < start < hi:
+            lower, upper = lo, hi
+            if update_faces is not None:
+                # A distant endpoint may cross contact events in one Newton
+                # trial. Bracket locally without advancing material history.
+                from ._spatial_shell import force_bracket
+                lower, upper = force_bracket(probe, start, bracket, target)
+            elif local_search and lo < start < hi:
                 a = predicted_travel if predicted_travel is not None and lo < predicted_travel < hi else start
                 b = a + .05*(hi-a)
                 fa = probe(a)
@@ -585,13 +634,13 @@ class PlasticShellAssembly:
                     if not lo < c < hi or c in (a,b):
                         break
                     a, fa, b, fb = b, fb, c, probe(c)
-            root = brentq(probe,lo,hi)
+            root = brentq(probe,lower,upper)
             mismatch = last[1] if last[0] == root else probe(root)
             if abs(mismatch) > force_atol:
                 raise RuntimeError("Tool reaction did not reach the requested force tolerance.")
             return root
         except ForceReached:
-            if local_search and slope and np.isfinite(slope):
+            if local_search and update_faces is None and slope and np.isfinite(slope):
                 self._holder_slope = reaction,time,slope
             return last[0]
         except Exception:
@@ -613,13 +662,17 @@ class PlasticShellAssembly:
         if comm.rank == 0:
             try:
                 record = dict(schema="private-flat-plastic-shell.v1", path_identity=path_identity,
-                              time=self.accepted_time, bundle=bundle, section=cp.checkpoint_file_record(layer_path))
+                              time=self.accepted_time, increment=self.accepted_increment, bundle=bundle, section=cp.checkpoint_file_record(layer_path))
                 if self._chart_signature is not None:
                     record.update(schema="private-chart-plastic-shell.v1", chart_signature=self._chart_signature)
                 if self._local_translation is not None:
                     record["compensated_translations"]=True
                 if self._tool_travels:
                     record["tool_travels"] = self._tool_travels
+                if self._spatial_states:
+                    from ._shell_surface_checkpoint import write_faces
+                    record["spatial_contact"] = write_faces(path,bundle["generation"],self._spatial_states)
+                    record["schema"] = "flat-plastic-shell.spatial.v1"
                 if shear:
                     record["profile_friction"] = shear
                 cp.atomic_write_text(path, json.dumps(record, allow_nan=False))
@@ -639,9 +692,15 @@ class PlasticShellAssembly:
                 record = json.loads(path.read_text())
                 schema = ("private-flat-plastic-shell.v1" if self._chart_signature is None
                           else "private-chart-plastic-shell.v1")
+                if "spatial_contact" in record:
+                    if self._chart_signature is not None or not record["spatial_contact"]:
+                        raise ValueError("Invalid spatial shell checkpoint.")
+                    schema = "flat-plastic-shell.spatial.v1"
                 if (record["schema"] != schema or record.get("chart_signature") != self._chart_signature
                         or record["path_identity"] != path_identity or not np.isfinite(record["time"])):
                     raise ValueError("Incompatible shell checkpoint identity or time.")
+                if type(record.get("increment",0)) is not int or record.get("increment",0)<0:
+                    raise ValueError("Invalid shell increment index.")
                 cp.validate_checkpoint_record(path.parent, record["section"])
                 travels = record.get("tool_travels",{})
                 if not isinstance(travels,dict) or any(
@@ -663,6 +722,8 @@ class PlasticShellAssembly:
         local=self._local_translation
         old_tail=None if local is None else local.tail.x.array.copy()
         history = self.section.snapshot()
+        from ._shell_surface_checkpoint import read_faces
+        spatial = read_faces(path,record.get("spatial_contact"),comm)
         restored_contact = self._contact_history.read(path,record.get("profile_friction",{}))
         try:
             fields={"shell":self.state}
@@ -680,8 +741,10 @@ class PlasticShellAssembly:
             if local is not None:
                 local.accepted_tail.x.array[:]=local.tail.x.array
             self.accepted_time = float(record["time"])
+            self.accepted_increment = record.get("increment",0)
             self._revision += 1
             self._tool_travels = record.get("tool_travels",{})
+            self._spatial_states = spatial
         except Exception:
             self.state.x.array[:] = old
             if local is not None:

@@ -13,6 +13,10 @@ from .quadrature import (
 from .user_material import MaterialPointInput, _real_material_array
 
 
+class SectionTrialRejected(RuntimeError):
+    """An uncommitted section trial failed and all layers rolled back."""
+
+
 class SurfaceSectionQuadrature:
     """Layer histories, corrected F and resultants committed as one unit.
 
@@ -132,7 +136,7 @@ class SurfaceSectionQuadrature:
         failures = self.domain.comm.allgather(problem)
         if any(failures):
             self.rollback()
-            raise RuntimeError("Section update rejected collectively: " +
+            raise SectionTrialRejected("Section update rejected collectively: " +
                                "; ".join(f"rank {i}: {x}" for i, x in enumerate(failures) if x))
         for i,layer in enumerate(self.layers):
             layer.assign_trial_state_vectors(states[:,i])
