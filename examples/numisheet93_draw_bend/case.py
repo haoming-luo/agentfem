@@ -1,6 +1,7 @@
 """NUMISHEET ’93 · Steel strip forming and springback. N, mm, MPa. X along strip, Z up."""
 from dataclasses import replace
 
+import numpy as np
 from mpi4py import MPI
 
 from agentfem import amplitudes, boundary_models as bm, constitutive, constraints, interactions, materials, mesh
@@ -19,14 +20,21 @@ def simulate(run, directory, *, until_mm=None, resume=None):
     if MPI.COMM_WORLD.size != 1:
         raise ValueError("Use one MPI process for frictional force control.")
 
-    # Half strip, 1 mm pitch. The path counts increments, not seconds.
-    length, width, thickness, nx, layers = 175., 5., .78, 175, 5
+    # Half strip. Change this pair to "quadrilateral", 350 for the 0.5 mm mesh.
+    cell_type, nx = "triangle", 175
+    length, width, thickness, layers = 175., 5., .78, 5
     seating_travel, clamp_increments, holder_force = .014, 16, 175.
     travel = amplitudes.UniformPath(start=1 + clamp_increments, extent=70., increment=.125)
     stop = travel.extent if until_mm is None else float(until_mm)
     if travel.index(stop) == 0:
         raise ValueError("Choose a positive punch travel.")
-    domain = mesh.rectangular_surface((0., 0., 0.), (length, width, 0.), (nx, 1), diagonal="10-01")
+    if cell_type == "triangle":
+        domain = mesh.rectangular_surface((0., 0., 0.), (length, width, 0.), (nx, 1), diagonal="10-01")
+    elif cell_type == "quadrilateral":
+        domain = mesh.mapped_grid(axes=(np.linspace(0., length, nx+1), [0., width]),
+                                  mapping=lambda xy: np.vstack((xy, 0*xy[0])), cell_type=cell_type)
+    else:
+        raise ValueError("Choose triangle or quadrilateral for the sheet.")
     model = models.create(study=studies.static_solid(dimension=3, assumption="shell"), mesh=domain)
     model.material(steel(directory / "steel.csv"))
     shell = operators.plastic_shell(model, thickness=thickness, layers=layers, local_gradients=True)
@@ -106,11 +114,13 @@ def simulate(run, directory, *, until_mm=None, resume=None):
 
     result.add_quantity("punch_stroke", stop, unit="mm")
     result.metadata.update(stage="released" if until_mm is None else "formed",
+                           sheet_mesh={"cell_type": cell_type, "length_divisions": nx,
+                                       "pitch_mm": length/nx, "layers": layers},
                            frame_coordinate="accepted load-path coordinate (not seconds)")
     if until_mm is None:
         edges = [((0., y, 0.), (length, y, 0.)) for y in (0., width)]
         profile = results.export_deformed_paths(shell.displacement, run.artifact("forming/released-profile.csv"),
-            paths=edges, count=2 * nx + 1, reference_axes="xy", current_axes="xz")
+            paths=edges, count=351, reference_axes="xy", current_axes="xz")
         report_released_profile(result, profile, length=length, width=width, stroke=stop)
     return result
 

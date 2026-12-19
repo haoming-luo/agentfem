@@ -28,15 +28,12 @@ and a plastic tangent against central differences (relative limit 2e-6).
 
 ### NUMISHEET '93 · candidate comparison, 2026-12-18
 
-For a developer reproduction, use a fresh copy of
+Use a fresh copy of
 [`numisheet93_draw_bend`](../../examples/numisheet93_draw_bend/case.py).
-In that copy only, import NumPy as `np` and replace the domain assignment.
-Leave the existing public operator and loading stages in place:
+For the 1 mm comparison, change only the mesh line:
 
 ```python
-domain = mesh.mapped_grid(
-    axes=(np.linspace(0., length, nx+1), [0., width]),
-    mapping=lambda xy: np.vstack((xy, 0*xy[0])), cell_type="quadrilateral")
+cell_type, nx = "quadrilateral", 175
 ```
 
 Use a single rank. Seat, clamp and draw to 0.25 mm; resume in a fresh
@@ -83,7 +80,7 @@ and five plastic shell tests. Wheel SHA-256:
 ### Longitudinal refinement and tool reactions
 
 For the two finer meshes set `nx` to 280 or 350, leave one cell across
-the width, and set the path export to `count=351` for both. Run without
+the width and keep the same 351 export stations per edge. Run without
 a stop. This samples the same two material edges every 0.5 mm. Compare
 the loaded response **at the same punch travel**, not by frame index;
 the adaptive release uses a different number of accepted steps.
@@ -117,6 +114,47 @@ SHA-256 for each released profile (280 then 350 cells):
 
 - `686bc3b53bee86b9ba2f7c97244d2ca711cc04a43e4b370273f7f4444353839e`
 - `b3b5d7b99c9cb0cd1bab963768d7cd98009f047e8873be0a387e123d58d84d14`
+
+### Installed four-node restart · 2026-12-19
+
+In a fresh project use `cell_type, nx = "quadrilateral", 350`.
+Keep the steel table, 0.125 mm travel increment, holder, friction, layer
+count and unloading rule unchanged. Run each command in a new process:
+
+```sh
+agentfem check
+agentfem run --name draw -- --until 35
+agentfem verify outputs/001-draw/result.json
+agentfem run --name release -- --resume outputs/001-draw/forming/states/stroke-35
+agentfem verify outputs/002-release/result.json
+```
+
+Both manifests verified. The 36- and 106-frame series share the 35 mm
+state. Match by accepted coordinate, not by concatenating indices. Against
+the continuous 350-cell run above, all 141 distinct frames had identical
+reference geometry, topology, U, UMAG, UR_CELL and SP1–SP5. All five
+recovered strain histories were nondecreasing. The 70 integer-mm tool
+stations matched the continuous force and work table exactly. Maximum
+holder and vertical balance errors were 2.87e−11 and 7.52e−8 N. At 70 mm
+the punch moment about global Y was −4278.3142 N mm. The release CSV
+matched the continuous file hash. After warping the final viewer grid by
+U, edge XZ coordinates agreed with that CSV within 5.7e−14 mm. Group by
+width edge before sorting by initial X: roundoff in Y can reorder a tip.
+
+The four signed readings were −16.551534°. Compared with the
+[original triangular run](../../evidence/contact/numisheet93-054-parity.json),
+the flange angle differed by 0.03381° and punch work by 0.0181%.
+Against the [triangular contour](../../evidence/contact/numisheet93-reference-pitch-released.csv)
+at 702 matched material points, RMS / maximum XZ distance was
+0.04558 / 0.07486 mm. The triangular mesh has a different interpolation
+and pitch; these are cross-discretization differences, not restart errors.
+No explicit mass scaling was used in this implicit test.
+
+Runtime b5260f76, macOS arm64, Python 3.11, serial, one BLAS/OpenMP thread.
+Runs `20261219T055445Z-5f58ee` and `20261219T055644Z-94e11b`.
+SHA-256: wheel `be740b3ef11ce7efce0ff6af20d5fe0e12d70fdf3a756f7f622e548fc1ba03cd`,
+edited case `cce16240ff0a04f342bb82d1370266e02fa4eea8520ecd1147178477669527b2`,
+steel `31ae10af9cd0f0709923487746bfa6b4f9a03b9b4440a23de7f375c116e175d2`.
 
 ### Explicit loading to implicit release: transfer test only
 

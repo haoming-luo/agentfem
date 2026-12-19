@@ -174,6 +174,29 @@ changed damage dissipation by 66.8% and 26.9% for durations 0.1 and 0.2.
 Each altered mass has its own correct numerical solution; agreement with
 that solution does not demonstrate equivalence to the physical mass.
 
+**Local scaling.** The same test file also adds mass to the four nodes
+on the left only. Compare both ends, not just the net force. The independent
+reference integrates mean translation and tilt on each face. Unequal
+sliding displacements give a shear gradient: even with only Cauchy stress
+σxx, the nominal stress Pxy is −σxx Fyx for this plane motion. Assuming
+parallel faces passes the force check but misses maximum penetration.
+The peak is taken at the same face quadrature positions as the solver.
+Bracket initiation between consecutive accepted steps, using the known
+elastic work at onset for this monotone law only.
+
+| Duration | Added total mass | Left / right reaction change | Damage dissipation change | Friction work change |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.1 | 0.25% | 0.167% / 0.006% | 0.473% | 0.041% |
+| 0.2 | 0.25% | 0.538% / 0.027% | 0.164% | 0.134% |
+| 0.1 | 25% | 11.73% / 0.41% | 33.13% | 2.86% |
+| 0.2 | 25% | 44.02% / 2.10% | 13.46% | 10.25% |
+
+Each change is the maximum absolute difference at 20 matched tool positions
+divided by that channel's physical-mass peak at the same loading rate.
+The smaller perturbation passes the 2% screen on this fixture. The larger
+one fails even though its own equations are solved accurately. Neither
+percentage is a universal mass budget. Recheck on the intended mesh and load.
+
 For the admitted zero-displacement/zero-velocity initial state, the built-in
 `time.InitialMassScaling(target_increment=..., reference_modulus=...,
 maximum_added_mass_ratio=...)` generates a fixed numerical mass directly from

@@ -58,7 +58,7 @@ def reference(duration, factor, stations):
     return np.column_stack((100*gap, gap, 2*x, loss, 2*friction, 2*work, mass*(u*u+v*v)))
 
 
-def press(duration, factor, dt, **options):
+def press(duration, factor, dt, *, local=False, **options):
     domain = dm.create_unit_cube(MPI.COMM_SELF, 1, 1, 1, cell_type=dm.CellType.hexahedron)
     model = models.create(study=studies.dynamic_solid(dimension=3), mesh=domain)
     u = model.field(fields.displacement(domain))
@@ -74,8 +74,12 @@ def press(duration, factor, dt, **options):
             friction_coefficient=.2, tangential_penalty=200., name=f"contact{side}"))
     policy = elements.uniform_strain_hex8(hourglass_modulus=1., hourglass_scale=.1,
                                           kinematics="finite_strain")
+    factors = factor
+    if local:
+        left = np.isclose(u.space.tabulate_dof_coordinates()[:, 0], 0.)
+        factors = np.where(left, factor, 1.)
     opts = {} if factor == 1 else {"mass_scaling": time.FixedMassScaling(
-        factor=factor, maximum_added_mass_ratio=.51)}
+        factor=factors, maximum_added_mass_ratio=.51)}
     count = round(duration/dt)
     step = model.step(target=u, element_policy=policy, dt=dt, steps=count,
                       time_increment_ceiling=dt, stress_free_initial_state=True, progress=False, **opts, **options)
@@ -153,3 +157,93 @@ def test_friction_transfer_and_unsupported_scaling(tmp_path):
     with pytest.raises(NotImplementedError, match="full Gauss"):
         press(.1, 1., dt, contact_trace_policy=bm.RigidContactTracePolicy(
             integration="nodal_lumped", coalesce_nodes=True))
+
+
+def two_face_reference(duration, factor, stations):
+    """Two faces with mean translation and tilt; integrate independently in time."""
+    masses = np.array([factor, 1.])/2
+    vx, vy = .008/duration, .03/duration
+    sign = np.array([1., -1.])
+    eta = np.array([[-1.], [1.]])/np.sqrt(3.)
+
+    def rate(t, state):
+        # u(eta) = mean + eta * tilt on each face. Unlike uniform scaling,
+        # unequal tangential travel gives P_xy = -sigma_xx * F_yx.
+        x, y, a, b, u, v, da, db = state[:16].reshape(8, 2)
+        normal = 100*(vx*t-sign*(x+eta*a))
+        slip = vy-v-eta*db-.2*100*(vx-sign*(u+eta*da))/200
+        # No unloading or loss of sliding contact on this reference path.
+        assert sign@u >= -1e-10 and normal.min() >= -1e-10 and slip.min() > 0.
+        q = min(40*(sign@x), .1)
+        pressure = normal.mean(axis=0)
+        moment = (normal*eta).mean(axis=0)
+        # For unit depth the affine-corrected hourglass energy is
+        # 0.1 times the squared difference of the two tilt vectors.
+        force = np.array([sign*(pressure-q*(1+b.sum())), .2*pressure,
+                          sign*moment+q*(sign@y)-.2*sign*(sign@a),
+                          .2*moment-.2*sign*(sign@b)])
+        return np.r_[state[8:16], (force/masses).ravel(), .1*(normal*slip).sum(),
+                     pressure.sum()*(vx+.2*vy)]
+
+    sol = solve_ivp(rate, (0., duration), np.zeros(18), t_eval=stations,
+                    events=lambda t, state: sign@state[:2]-.0025,
+                    rtol=1e-11, atol=1e-14, max_step=duration/200)
+    assert sol.success
+    gap = vx*stations-sign[:, None]*sol.y[:2]
+    maximum = gap+abs(sol.y[4:6])/np.sqrt(3.)
+    peak = sign@sol.y[:2]
+    kinetic = .5*masses@np.square(sol.y[8:16].reshape(4, 2, -1)).sum(axis=0)
+    onset, = sol.t_events[0]
+    return np.column_stack((100*gap.T, maximum.T, peak, .05*np.maximum(peak-.0025, 0.),
+                            sol.y[16:].T, kinetic)), onset
+
+
+def local_response(duration, factor, dt):
+    step = press(duration, factor, dt, local=True)
+    if factor != 1.:
+        assert step.summary()["numerical_inertia"]["added_mass_ratio"] == pytest.approx((factor-1)/2)
+    rows = []
+    for i in range(1, 21):
+        step.run(until_step=round(duration/dt)*i//20)
+        pair = sorted(step.accepted_contact_evidence(), key=lambda p: p["name"])
+        assert all(p["sliding_point_count"] > 0 for p in pair)
+        forces = [s*p["contact_force_on_structure"][0] for p, s in zip(pair, (1, -1), strict=True)]
+        peak = step.accepted_material_fields()["state"][0, 0]
+        row = step.history_records[-1]
+        loss = step.material_residual.internal_work - .5*peak*min(40*peak, .1)
+        rows.append((*forces, *(p["maximum_penetration"] for p in pair), peak, loss,
+                     sum(p["friction_dissipation"] for p in pair),
+                     sum(p["contact_motion_work"] for p in pair), row["kinetic_energy"]))
+    # Only for this monotone law: work at initiation is exactly the elastic
+    # triangle. Use the full accepted history, not just the 20 curve samples.
+    history = step.history_records
+    first = next(i for i, r in enumerate(history) if r["material_internal_work"] > .5*.1*.0025)
+    assert first > 0
+    return np.array(rows), (history[first-1]["time"], history[first]["time"])
+
+
+@pytest.mark.parametrize("duration", [.1, .2])
+def test_local_scaling_against_two_face_dynamics(duration, record_property):
+    # Equal tool positions across both rates; each change starts from rest.
+    stations = duration*np.linspace(.05, 1., 20)
+    dt = .00025
+    histories = []
+    for factor in (1., 1.005, 1.5):
+        expected, onset = two_face_reference(duration, factor, stations)
+        actual, interval = local_response(duration, factor, dt)
+        assert interval[0] <= onset <= interval[1]
+        record_property(f"onset_{factor}", [list(interval), float(onset)])
+        error = abs(actual-expected).max(axis=0)/abs(expected).max(axis=0)
+        assert np.all(error < [1e-5]*5 + [5e-5, .003, 1e-5, 1e-5]), error
+        np.testing.assert_array_equal(actual[:, 5] > 1e-12, expected[:, 5] > 1e-12)
+        if factor == 1.005:
+            fine, bracket = local_response(duration, factor, dt/2)
+            assert bracket[0] <= onset <= bracket[1]
+            assert interval[0] <= bracket[0] < bracket[1] <= interval[1]+1e-14
+            assert abs(fine[:, 6]-expected[:, 6]).max() < .55*abs(actual[:, 6]-expected[:, 6]).max()
+        histories.append(actual)
+    base, small, large = histories
+    changes = [abs(x-base).max(axis=0)/abs(base).max(axis=0) for x in (small, large)]
+    record_property("local_mass_changes", [c.tolist() for c in changes])
+    assert changes[0].max() < .02
+    assert changes[1][5] > .1

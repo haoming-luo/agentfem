@@ -131,7 +131,8 @@ def test_plastic_quad_rejects_a_tilted_reference_before_solving():
         operators.plastic_shell(model, thickness=.1)
 
 
-def test_public_draw_bend_accepted_stop_and_resume(tmp_path):
+@pytest.mark.parametrize("cell_type,nx", [("triangle", 175), ("quadrilateral", 350)])
+def test_public_draw_bend_accepted_stop_and_resume(tmp_path, cell_type, nx):
     """Exercise the actual editable project, including both force-controlled stages."""
     import h5py
     from mpi4py import MPI
@@ -139,30 +140,41 @@ def test_public_draw_bend_accepted_stop_and_resume(tmp_path):
 
     if MPI.COMM_WORLD.size != 1:
         pytest.skip("Force-controlled friction is serial.")
-    simulate = run_path(str(PROJECT / "case.py"))["simulate"]
     from shutil import copyfile
-    for name in ("agentfem.toml", "case.py", "steel.csv"):
+    for name in ("agentfem.toml", "steel.csv"):
         copyfile(PROJECT / name, tmp_path / name)
+    # Edit the same physical input a user would, so restart hashes the actual mesh choice.
+    case = tmp_path / "case.py"
+    source = (PROJECT / "case.py").read_text(encoding="utf-8")
+    case.write_text(source.replace('cell_type, nx = "triangle", 175',
+                                   f'cell_type, nx = "{cell_type}", {nx}'), encoding="utf-8")
+    simulate = run_path(str(case))["simulate"]
     config = project.ProjectConfig.load(tmp_path)
 
     def run(name, stop, resume=None):
         ctx = project.RunContext.create(config, run_id=name).prepare()
         result = simulate(ctx, tmp_path, until_mm=stop, resume=resume)
+        assert result.metadata["sheet_mesh"] == {
+            "cell_type": cell_type, "length_divisions": nx, "pitch_mm": 175/nx, "layers": 5}
         assert result.metadata["stage"] == "formed"
         assert "released_profile" not in result.metadata
         tools = result.metadata["forming_tool_resultants"]
         assert tools["holder"]["force"][2] == pytest.approx(-175., abs=1e-5)
         ctx.publish(result)
-        return ctx.output_directory, tools
+        return ctx.output_directory, tools, result.quantities
 
-    first, _ = run("first", .125)
+    first, _, _ = run("first", .125)
     saved = first / "forming/states/stroke-0.125"
-    continued, resumed = run("continued", .25, saved)
-    full, direct = run("full", .25)
+    continued, resumed, resumed_values = run("continued", .25, saved)
+    full, direct, direct_values = run("full", .25)
     for name in ("die", "holder", "punch"):
+        work = f"{name}_work"
+        assert resumed_values[work].value == pytest.approx(direct_values[work].value, rel=1e-10, abs=1e-10)
         for key in ("force", "moment"):
             np.testing.assert_allclose(resumed[name][key], direct[name][key], atol=1e-7, rtol=1e-10)
     with h5py.File(continued/"results.h5") as left, h5py.File(full/"results.h5") as right:
+        corners = 3 if cell_type == "triangle" else 4
+        assert left["Mesh/Topology"].shape == (350, corners)
         for association in ("Point", "Cell"):
             a, b = [f["Frames/0001"][association] for f in (left, right)]
             assert set(a) == set(b)
