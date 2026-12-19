@@ -1,8 +1,8 @@
 # AgentFEM product roadmap
 
-Updated 2026-12-17. This page owns current priorities, not historical run logs.
+Updated 2026-12-19. This page owns current priorities, not historical run logs.
 
-## 0.5.5 proposal: model a new problem and judge the result
+## 0.5.5: model a new problem and judge the result
 
 A researcher should be able to change the mesh, materials or loading in
 `case.py`, run the installed package and explain what the answer means.
@@ -22,12 +22,31 @@ Review each other's installed examples. Keep 0.5.4 qualification separate.
 | 1 | P0 · 12–20 h | Assign built-in and user history materials by region. Transfer a nonuniform temperature field into mechanics. Restart without losing state. |
 | 2 | P0 · 18–30 h | Take an elastic four-node shell from mesh import to layer results. Check thin and distorted elements against independent references. |
 | 3 | P0 · 10–16 h | Let a person or a fresh agent find a modeling error and check a result through the installed CLI and viewer. |
+| 3b | P0 · spatial shell contact | Solve a full blank between independently translating 3D tools, verify sliding, release and checkpoint recovery. |
 | 4 | P1 · 16–28 h | Explain the stable time step, test explicit dynamics against a baseline, and make local histories easy to compare. |
 
-Budget: **56–94 engineering hours**, excluding CI queues and open research.
+Original four sprints only: **56–94 engineering hours**, excluding CI queues and open research.
 Release the verified P0 scope; unfinished experiments stay separate. Freeze
 inputs, references and pass limits before each comparison. Retain the run ID,
 package and build identity, machine, commands, errors and timings.
+
+### 0.5.5 P0 ownership and acceptance for spatial contact
+
+The spatial integration branch builds on Track B 868eda05. It owns the
+shell-face adapter, trial projection, contact tangent, work, restart and L1–L4
+tests. Track B retains elements, sections, explicit dynamics and their
+established baselines. Track A retains material dispatch and general result
+review. Reuse the same Study, Step, accepted fields and checkpoints. Do
+not fork the finite-rotation shell or modify the existing profile solution.
+
+1. Verify geometry, two physical faces and tool resultants. Pass the old
+   draw-bend regression and an asymmetric full-width double-contact case.
+2. Verify friction reversal, rollback, release, restart and installed
+   output. Compare against the hemispherical stretching reference.
+   Log external comparisons separately from self-convergence.
+3. Spatial holder force control and the original square box are 0.5.6 goals.
+   Keep unsupported paths explicit. A profile or a rendered animation does
+   not qualify as a spatial solution.
 
 ### 1. Materials and thermal loading
 
