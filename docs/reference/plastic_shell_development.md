@@ -1,5 +1,140 @@
 # Nonlinear shell development
 
+## Translating 3D rigid tools
+
+Start with the installed project in `examples/spatial_shell_press`.
+Use `interactions.ContactProperty.shell_surface` for a 3D tool and
+`interactions.ShellContact.tool` for a 2D profile. Declare different contact
+pairs on the same blank as separate model boundaries. Each name owns its
+history. The top face lies at +t/2 along the rotated director, the bottom
+face at −t/2. Give the actual tool geometry without a second thickness offset.
+
+```python
+from agentfem import amplitudes, boundary_models as bm, interactions
+
+contact = interactions.ContactProperty(
+    normal=bm.frictionless_penalty_contact_law(100000.),
+    friction=bm.penalty_coulomb_friction_law(0.12, 500.),
+)
+zero = amplitudes.constant(0.)
+z = amplitudes.tabular([0., 1., 2.], [0., -4., 0.])
+model.add_boundary_model(contact.shell_surface(
+    tool, name="punch", side="top", rim="leave", translation=(zero, zero, z),
+))
+```
+
+Here `tool` is an oriented `bm.triangulated_rigid_surface` with normals
+pointing into admissible space. For smooth analytical planes, cylinders,
+spheres and rings (`bm.rigid_torus`), omit `rim`. With open triangle tools,
+`leave` excludes projections onto the free rim. Use `reject` to diagnose
+rim contact. An interior projection with two distinct nearest points is
+ambiguous. The preflight and fixed steps reject it. During an automatic
+step a rejected trial can be retried at a smaller increment. Persistent
+ambiguity still fails when the cutback limit is reached. Restrict
+the sheet side with `region=mesh.cell_region(...)` on the same mesh.
+
+Inspect `step.contact_preflight()` before solving. It reports physical offset,
+minimum sampled gap and position, initial interference, excluded samples and
+reference area convention per pair. Negative gaps mean penetration.
+Initial interference fails by default. For intentional seating set
+`initial_penetration_limit` in the model length unit. Check the extents and
+units of imported tools separately. The code cannot infer a unit mismatch.
+
+The tool schedule uses cumulative shell time independently of Step load
+amplitude. Land on every reversal by splitting the stages at the turning
+points. A moving tool can release, slide and re-engage. To remove tools and
+relax their last tractions instead, freeze each `step.frozen_contact_load(name)`
+before advancing, disable inherited tool boundaries in a new stage and ramp
+the frozen loads to zero. The two processes have different load paths.
+
+`step.contact_resultant(name, about=...)` gives force on the sheet and moment
+about the given point. Reverse both signs for the reaction on the tool.
+Spatial measure is the active reference midsurface area. The legacy profile
+measure remains its integration area. `step.contact_work(name)` integrates
+force against tool travel by the trapezoidal rule. `step.contact_samples(name)`
+returns copies. Its traction and friction act on the sheet. In the common
+contact-point export, `surface_friction_tractions` acts on the rigid body.
+Pressures are penalty forces per reference area. They are not a recovered
+Cauchy stress.
+
+Use `frames.with_tools(step, directory, result=result)` with
+`results.AcceptedFields.shell_series` to write the initial pose and accepted
+increments. A normal Python interruption preserves the partial XDMF index
+and accepted tool rows. Save restart data separately with `shell.save`.
+Require matching mesh order, pairs, material, section, motion, path identity
+and one rank. Create the receiving step after loading.
+
+The current implementation covers a flat initial XY sheet, finite rotation,
+fixed nominal thickness, implicit quasi-static loading and one process.
+Tool spin, shell self-contact, surface
+smoothing, changing thickness and a curved starting blank remain out of
+scope. Use small enough increments to resolve contact events. Endpoint
+projection does not perform continuous collision detection.
+
+### Driving one tool by force
+
+Use the same property and replace the translation argument on a single
+tool. The target is the total force **on the sheet** projected along
+the tool axis, including friction. The following values are for a flat
+2 mm² patch between equal normal penalties of 1000 N/mm³.
+
+```python
+contact = interactions.ContactProperty(normal=bm.frictionless_penalty_contact_law(1000.))
+drive = interactions.ForceControlledTranslation(
+    direction=(0., 0., -1.), target=10., travel_bounds=(0., .05),
+    initial_travel=.007, force_atol=1.e-8,
+)
+model.add_boundary_model(contact.shell_surface(
+    plane, name="holder", side="top", force_control=drive,
+))
+```
+
+With fixed increments the solver brackets tool force outside the sheet solve.
+Physical initial travel is zero. The initial guess seeds equilibrium. Choose bounds on one
+monotone branch and a strictly positive target at each solved time.
+A tabulated target follows cumulative shell time. Read the accepted
+travel in model length units from `step.tool_travel`. For the flat patch
+above, the penetration is .005 mm per face at 10 N and travel is .01 mm.
+Use a fresh model and the specified patch stiffness for that calculation.
+A target of zero cannot determine the position of a separated tool.
+For elastic release, use the frozen-load procedure above.
+
+### Press with a force-controlled holder
+
+With automatic increments, solve **one force-controlled translation**
+together with the sheet. Other tools can translate on their own
+prescribed paths or remain stationary. A rounded rectangular punch and
+a die opening can share the same contact property.
+
+```python
+punch = bm.RoundedPrism(center=(0, 0, .39), size=(70, 70), normal_z=-1,
+                        corner_radius=10., edge_radius=8.)
+die = bm.RoundedPrism(center=(0, 0, -.39), size=(74, 74), normal_z=1,
+                      corner_radius=12., edge_radius=5., aperture=True)
+```
+
+The centre Z is the flat working face. The plan dimensions are full
+wall-to-wall widths. The body extends away from its outward end normal.
+The aperture flag reverses the planar occupancy. Choose an edge radius
+smaller than the punch corner radius. A tie between nearest walls in
+empty space has no traction. An ambiguous loaded projection is rejected.
+
+Use one MPI rank and default linear settings. The joint Newton corrector
+uses direct sparse LU with two right-hand sides and backtracking. Both
+the absolute sheet residual and the absolute tool-force error must pass.
+The SNES relative tolerance does not waive either test. Trial stretches
+outside ±0.012 in incremental log strain trigger backtracking or a
+smaller increment. This bound protects layer integration and does not
+clip accepted strains. Provide a seating guess that establishes contact.
+A disconnected punch with zero contact stiffness cannot determine its
+position from force alone.
+
+See the [square cup example](https://github.com/haoming-luo/agentfem/tree/feat/055-spatial-shell-contact/examples/numisheet93_square_cup).
+For several stages record each into a fresh directory with its own
+`frames.with_tools(step, directory, result=result, prefix="seat_")`.
+The prefix keeps the definitions and load histories distinct in the
+published result. The XDMF series still spans the full accepted path.
+
 ## Four-node plastic strip
 
 The Track B candidate uses a flat XY mesh, Q1 translations and rotation

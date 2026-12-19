@@ -144,7 +144,8 @@ def _contact_stages(model):
         DeformableContactPair, RigidContactPair, RigidObstaclePenaltyContact, ShellProfileContact,
     )
 
-    types = (ShellProfileContact, RigidContactPair, DeformableContactPair, RigidObstaclePenaltyContact)
+    from .interactions import ShellSurfaceContact
+    types = (ShellSurfaceContact, ShellProfileContact, RigidContactPair, DeformableContactPair, RigidObstaclePenaltyContact)
     rows = []
     for stage in model.engineering_steps:
         try:

@@ -1,0 +1,381 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Integrate 3-D rigid tools at material points of a finite-rotation shell."""
+
+from hashlib import sha256
+import json
+
+import numpy as np
+import ufl
+
+from .. import loads
+from ..boundary_models.shell_surface import AmbiguousProjection, ToolProjector
+from ..boundary_models.contact_work import _translation_work
+from ..boundary_models._surface_response import face_response
+from ..constitutive.quadrature import QuadratureField, _QuadratureExpressionEvaluator
+
+
+def force_bracket(probe, start, bounds, target):
+    """Find a local sign change before Brent iteration on a monotone branch.
+
+    The previous tangent may be very small near lift-off. Limit the distance
+    between consecutive displacement probes instead of extrapolating through
+    a second contact. No probe commits a new physical time.
+    """
+    lo, hi = bounds
+    initial = probe(start)
+    span = (hi - lo) / 10.0
+    endpoints = {}
+    limits = (hi, lo) if initial < 0 else (lo, hi)
+    for limit in limits:
+        pos, residual = start, initial
+        count = max(1, int(np.ceil(abs(limit - start) / span)))
+        for trial in np.linspace(start, limit, count + 1)[1:]:
+            if trial == pos:
+                continue
+            value = probe(float(trial))
+            if np.signbit(value) != np.signbit(residual):
+                return min(pos, trial), max(pos, trial)
+            pos, residual = trial, value
+        endpoints[limit] = target + residual
+    raise ValueError(
+        f"Cannot bracket {target:g} along the tool axis within travel_bounds {bounds}. "
+        f"Endpoint forces are {endpoints[lo]:g} and {endpoints[hi]:g}. "
+        "Check tool direction, contact gap and force target."
+    )
+
+
+def _field(domain, name, shape):
+    return QuadratureField.create(domain, name=name, degree=4, value_shape=shape)
+
+
+class _Face:
+    def __init__(self, shell, pair, test, *, coupled=False):
+        self.pair = pair
+        self.projector = ToolProjector(pair)
+        self.domain = domain = shell.section.domain
+        self.offset = shell.section.thickness * (0.5 if pair.side == "top" else -0.5)
+        self.face = face = shell.face_position(signed_offset=self.offset)
+        self.force = _field(domain, "face_traction", (3,))
+        self.anchor = _field(domain, "face_trial", (3,))
+        self.jac = _field(domain, "face_tangent", (3, 3))
+        self.evaluate = _QuadratureExpressionEvaluator.create(face, self.anchor, value_shape=(3,))
+        self.measure = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 4})
+        # The update is external to UFL. This affine expansion is evaluated at
+        # its own anchor. Derivative of the virtual face gives the moment term.
+        traction = self.force.function + self.jac.function * (face - self.anchor.function)
+        self.travel = None
+        if coupled:
+            from dolfinx import fem
+            ctrl = pair.force_control
+            self.travel = fem.Constant(domain, float(ctrl.initial_travel))
+            self.travel_anchor = fem.Constant(domain, float(ctrl.initial_travel))
+            axis = ufl.as_vector(ctrl.direction)
+            # Linearize at the same physical surface point and tool pose.
+            # Coulomb sliding need not give transposed off-diagonal blocks.
+            traction -= self.jac.function * axis * (self.travel - self.travel_anchor)
+            self.reaction = ufl.dot(axis, traction) * self.measure
+        self.work = ufl.dot(traction, ufl.derivative(face, shell.state, test)) * self.measure
+        points = len(self.anchor.points)
+        cells = np.arange(len(self.anchor.values) // points)
+        if pair.region is not None:
+            from ..mesh import CellRegion
+
+            if not isinstance(pair.region, CellRegion) or pair.region.domain is not domain:
+                raise ValueError(f"{pair.name}: select a cell region on the shell mesh.")
+            cells = np.unique(pair.region.cell_tags.find(pair.region.tag))
+            if not len(cells):
+                raise ValueError(f"{pair.name}: empty shell region.")
+        self.index = (cells[:, None] * points + np.arange(points)).ravel()
+        self.weights = self.anchor.owned_physical_weights()[self.index]
+        self.cells = domain.topology.original_cell_index[self.index // points]
+        self.q = self.index % points
+        from ..constitutive.quadrature import _material_record
+
+        self.identity = sha256(
+            json.dumps(
+                [pair.summary(), self.offset, shell.z.tolist(), _material_record(shell.section.material)],
+                sort_keys=True,
+                allow_nan=False,
+            ).encode()
+        )
+        for a in (self.cells, self.q, self.weights, domain.geometry.x, domain.geometry.dofmaps[0]):
+            self.identity.update(np.ascontiguousarray(a).tobytes())
+        self.identity = self.identity.hexdigest()
+
+    def assign(self, field, values):
+        if len(self.index) == field.point_count:
+            field.assign(values)
+        else:
+            complete = np.zeros((field.point_count, *field.value_shape))
+            complete[self.index] = values
+            field.assign(complete)
+
+    def trial(self, time, old, *, initial=False, travel=None):
+        x = self.evaluate.evaluate()
+        position = self.pair.position(time, travel=travel)
+        state, K = face_response(self.projector, x[self.index], position, old)
+        if not initial:
+            if self.travel is not None:
+                self.travel_anchor.value = float(travel)
+            self.assign(self.force, state["traction"])
+            self.assign(self.jac, K)
+            self.anchor.assign(x)
+        force = self.weights @ state["traction"]
+        work = (
+            0.0
+            if initial
+            else float(old["work"] + _translation_work(old["force"], force, old["position"], position))
+        )
+        state.update(force=force, work=np.asarray(work), position=position)
+        if not np.isfinite(force).all() or not np.isfinite(work) or not np.isfinite(K).all():
+            raise ValueError(f"{self.pair.name}: nonfinite trial contact.")
+        return state
+
+    def review(self, state):
+        selected = np.flatnonzero(~state["outside"])
+        gaps = state["gap"][selected]
+        i = selected[np.argmin(gaps)] if selected.size else None
+        return dict(
+            name=self.pair.name,
+            side=self.pair.side,
+            offset=self.offset,
+            points=len(self.index),
+            outside=int(state["outside"].sum()),
+            minimum_gap=None if i is None else float(state["gap"][i]),
+            minimum_at=None if i is None else state["x"][i].tolist(),
+            penetrating=int((gaps < 0).sum()),
+            area="reference_midsurface",
+            initial_penetration_limit=self.pair.initial_penetration_limit,
+            translation=state["position"].tolist(),
+            force_control=self.pair.force_control.summary() if self.pair.force_control else None,
+        )
+
+    def check(self, state):
+        detail = self.review(state)
+        gap = detail["minimum_gap"]
+        if gap is not None and gap < -self.pair.initial_penetration_limit - 1.0e-12:
+            raise ValueError(
+                f"{self.pair.name}: initial interference {detail}; check tool normals, units and gap."
+            )
+
+
+class SpatialShellEquilibrium:
+    """One transaction for all pairs. No accepted state changes during line search."""
+
+    spatial = True
+    time_controls = ()
+
+    def __init__(self, shell, pairs, test, incrementation):
+        if shell.section.domain.comm.size != 1 or shell._reference_position is not None:
+            raise ValueError("Spatial shell tools require one rank and a flat initial sheet.")
+        from ..steps import AutomaticIncrementation
+
+        self.adaptive = isinstance(incrementation, AutomaticIncrementation)
+
+        controlled = [pair for pair in pairs if pair.force_control is not None]
+        if len(controlled) > 1:
+            raise ValueError("Spatial contact supports one force-controlled tool and any number of prescribed tools.")
+        self.controlled = controlled[0] if controlled else None
+        self._travel_rate = None
+        self.shell = shell
+        self.contacts = {b.name: _Face(shell, b, test, coupled=self.adaptive and b is self.controlled) for b in pairs}
+        self.work = sum(f.work for f in self.contacts.values())
+        if self.controlled is not None and self.adaptive:
+            face = self.contacts[self.controlled.name]
+            self.travel, self.reaction = face.travel, face.reaction
+        elif self.controlled is not None:
+            from dolfinx import fem
+
+            face = self.contacts[self.controlled.name]
+            ctrl = self.controlled.force_control
+            self.travel = fem.Constant(face.domain, float(ctrl.initial_travel))
+            self.reaction = fem.form(
+                ufl.dot(ufl.as_vector(ctrl.direction), face.force.function) * face.measure
+            )
+        self._revision = None
+        if shell._spatial_states:
+            self._previous()
+            if set(shell._spatial_states) == set(self.contacts):
+                self._revision = shell._revision
+
+    @property
+    def tool_travel(self):
+        if self.controlled is None:
+            return None
+        if not self.shell._spatial_states and self.shell.accepted_increment == 0:
+            return 0.0
+        _, row = self._accepted(self.controlled.name)
+        return float(row["position"] @ self.controlled.force_control.direction)
+
+    def _previous(self):
+        shell = self.shell
+        if shell._spatial_states and set(shell._spatial_states) != set(self.contacts):
+            raise ValueError(
+                "Changed spatial tool names. Release the previous stage before changing tools."
+            )
+        previous = {}
+        for name, face in self.contacts.items():
+            saved = shell._spatial_states.get(name)
+            if saved is None:
+                # A predictor may already have been applied by the load path.
+                field = shell.state.x.array
+                temp = field.copy()
+                try:
+                    field[:] = shell._accepted_state.x.array
+                    row = face.trial(shell.accepted_time, None, initial=True, travel=0.0)
+                finally:
+                    field[:] = temp
+                face.check(row)
+            else:
+                identity, row = saved
+                if identity != face.identity or len(row["x"]) != len(face.index):
+                    raise ValueError(f"{name}: changed shell surface, mesh, law or motion on restart.")
+                ctrl = face.pair.force_control
+                travel = None
+                if ctrl is not None:
+                    travel = float(row["position"] @ ctrl.direction)
+                    lo, hi = ctrl.travel_bounds
+                    if not (lo - 1e-12 <= travel <= hi + 1.0e-12):
+                        raise ValueError(f"{name}: checkpoint travel outside the force-control bounds.")
+                    self.travel.value = travel
+                if not np.allclose(
+                    row["position"],
+                    face.pair.position(shell.accepted_time, travel=travel),
+                    atol=1.0e-12,
+                    rtol=1.0e-12,
+                ):
+                    raise ValueError(f"{name}: tool pose differs at checkpoint.")
+            previous[name] = row
+        return previous
+
+    def preflight(self):
+        previous = self._previous()
+        return {name: f.review(previous[name]) for name, f in self.contacts.items()}
+
+    def advance(self, work, bcs, *, time, dt, options):
+        shell = self.shell
+        previous = self._previous()
+        pending = {}
+        projection_error = None
+
+        def update():
+            nonlocal projection_error
+            projection_error = None
+            try:
+                for name, face in self.contacts.items():
+                    travel = float(self.travel.value) if face.pair is self.controlled else None
+                    pending[name] = face.identity, face.trial(time, previous[name], travel=travel)
+            except ValueError as exc:
+                projection_error = exc
+                raise
+
+        try:
+            if self.controlled is None:
+                iterations = shell.solve_increment(
+                    work, bcs, time=time, dt=dt, options=options, update_faces=update
+                )
+            elif self.adaptive:
+                from ._coupled_shell_tool import coupled_tool_increment
+                ctrl = self.controlled.force_control
+                if (options.get("ksp_type") != "preonly" or options.get("pc_type") != "lu"
+                        or options.get("snes_type") != "newtonls"
+                        or options.get("snes_linesearch_type", "bt") != "bt"
+                        or "pc_factor_mat_solver_type" in options
+                        or any(k in options for k in ("ksp_rtol", "ksp_atol", "ksp_max_it"))):
+                    raise ValueError("Adaptive tool force control uses serial direct LU and Newton backtracking. "
+                                     "Use default linear and line search options.")
+                target = float(ctrl.target(time))
+                if not np.isfinite(target) or target <= 0:
+                    raise ValueError("Force-controlled spatial tools require a positive finite target at each solved time.")
+                start = float(self.travel.value)
+                rate = self._travel_rate
+                # Extrapolate only alongside a sheet predictor. Each new load
+                # path (including a restart) begins from the accepted pose.
+                predicted = start
+                if (rate is not None and rate[0] == shell._revision
+                        and not np.array_equal(shell.state.x.array, shell._accepted_state.x.array)):
+                    predicted += dt * rate[1]
+                iterations, _ = coupled_tool_increment(
+                    shell, work, bcs, travel=self.travel, reaction=self.reaction,
+                    target=target, bracket=ctrl.travel_bounds, predictor=predicted,
+                    force_atol=ctrl.force_atol, sheet_atol=options["snes_atol"],
+                    time=time, dt=dt, max_iterations=options.get("snes_max_it",50),
+                    update_faces=update)
+                self._travel_rate = (shell._revision, (float(self.travel.value)-start)/dt)
+            else:
+                ctrl = self.controlled.force_control
+                # The outer root finder restores the committed layer state on
+                # every probe. Friction is always read from the same previous row.
+                shell.solve_force_controlled_increment(
+                    work,
+                    bcs,
+                    travel=self.travel,
+                    reaction=self.reaction,
+                    target=float(ctrl.target(time)),
+                    bracket=ctrl.travel_bounds,
+                    force_atol=ctrl.force_atol,
+                    time=time,
+                    dt=dt,
+                    options={**options, "snes_stol": 0.0, "snes_rtol": 0.0},
+                    local_search=True,
+                    update_faces=update,
+                )
+                iterations = None  # only fixed increments support this path
+        except Exception as exc:
+            # petsc4py can wrap a Python callback failure as error 101.
+            if self.adaptive and isinstance(projection_error, AmbiguousProjection):
+                from ..diagnostics import ComputationalFailure
+
+                # Only an uncommitted Newton iterate may request a cutback.
+                # Invalid initial geometry fails immediately in _previous().
+                raise ComputationalFailure(
+                    dict(
+                        code="AF-SHELL-AMBIGUOUS-PROJECTION",
+                        stage="nonlinear_solve",
+                        time=float(time),
+                        suggestions=["Inspect tool geometry and reduce the increment."],
+                    ),
+                    str(projection_error),
+                ) from exc
+            if projection_error is not None and projection_error is not exc:
+                raise ValueError(str(projection_error)) from exc
+            raise
+        shell._spatial_states = pending
+        shell._tool_travels.clear()
+        shell._contact_history.release_except(())
+        self._revision = shell._revision
+        return iterations
+
+    def _accepted(self, name):
+        if self._revision != self.shell._revision or name not in self.shell._spatial_states:
+            raise ValueError("Read contact from the step that accepted the current state.")
+        return self.contacts[name], self.shell._spatial_states[name][1]
+
+    def translation(self, name):
+        """Physical pose at the accepted increment, including force-controlled motion."""
+        return self._accepted(name)[1]["position"].copy()
+
+    def contact_work(self, name):
+        return float(self._accepted(name)[1]["work"])
+
+    def samples(self, name):
+        face, data = self._accepted(name)
+        return dict(
+            cell=face.cells.copy(),
+            point=face.q.copy(),
+            weight=face.weights.copy(),
+            **{k: v.copy() for k, v in data.items() if k not in ("work", "force", "position")},
+        )
+
+    def frozen_contact_load(self, name):
+        face, data = self._accepted(name)
+        field = _field(face.domain, "released_traction", (3,))
+        face.assign(field, data["traction"])
+        return loads.shell_face_traction(
+            field.function,
+            signed_offset=face.offset,
+            domain=face.domain,
+            measure=face.measure,
+            name=f"Release {name}",
+        )
