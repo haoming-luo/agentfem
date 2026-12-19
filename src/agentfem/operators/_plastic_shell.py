@@ -35,6 +35,9 @@ class PlasticShellAssembly:
 
     def __init__(self, state, material, *, thickness, layers=5, degree=2, reference_surface=None,
                  local_gradients=False):
+        if any(getattr(material, key, None) is None for key in ("young", "poisson", "state_schema")):
+            raise ValueError("Plastic shells require a history material with young, poisson and state_schema "
+                             "(e.g. Hill48Plasticity or FiniteStrainJ2Logarithmic).")
         W = state.function_space
         domain = W.mesh
         du, test = ufl.TrialFunction(W), ufl.TestFunction(W)

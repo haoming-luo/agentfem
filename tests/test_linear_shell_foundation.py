@@ -252,6 +252,7 @@ def test_mitc4_shear_against_edge_values_on_skew_quad():
 
 
 def test_mitc4_does_not_relax_triangle_or_nonlinear_admission():
+    from agentfem.constitutive import FiniteStrainJ2Logarithmic
     from types import SimpleNamespace
     from agentfem.operators._finite_shell import elastic_shell_energy
     from agentfem.operators._plastic_shell import PlasticShellAssembly
@@ -260,8 +261,13 @@ def test_mitc4_does_not_relax_triangle_or_nonlinear_admission():
     state = fem.Function(W)
     with pytest.raises(ValueError, match="triangular"):
         elastic_shell_energy(state, young=1., poisson=.3, thickness=.1)
-    with pytest.raises(ValueError, match="triangular"):
+    # The plastic Q1 path now admits history materials, never a bare elastic record.
+    with pytest.raises(ValueError, match="state_schema"):
         PlasticShellAssembly(state, SimpleNamespace(young=1., poisson=.3), thickness=.1)
+    material = FiniteStrainJ2Logarithmic(young=1000., poisson=.3, yield_stress=10., hardening_modulus=100.)
+    assert PlasticShellAssembly(state, material, thickness=.1).section.material is material
+    with pytest.raises(ValueError, match="2x2 integration"):
+        PlasticShellAssembly(state, material, thickness=.1, degree=1)
     op = linear_shell_operator(ufl.TrialFunction(W), v, young=1., poisson=.3, thickness=.1)
     assert op.metadata["interpolation"] == "MITC4_Q1_Q1"
     wrong = fem.functionspace(domain, mixed_element([
