@@ -39,6 +39,11 @@ established baselines. Track A retains material dispatch and general result
 review. Reuse the same Study, Step, accepted fields and checkpoints. Do
 not fork the finite-rotation shell or modify the existing profile solution.
 
+[Local verification](../evidence/contact/spatial-shell-055.md) and
+[reproduction commands](../validation/spatial_shell/README.md) cover the
+P0 development branch. [Modeling guide](reference/plastic_shell_development.md#translating-3d-rigid-tools).
+Release integration remains a separate decision.
+
 1. Verify geometry, two physical faces and tool resultants. Pass the old
    draw-bend regression and an asymmetric full-width double-contact case.
 2. Verify friction reversal, rollback, release, restart and installed
