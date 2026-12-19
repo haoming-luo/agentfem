@@ -97,6 +97,22 @@ bound, output shape, step convention, and missing-case decision. Check
 finite-difference step sensitivity before interpreting a derivative. Preserve
 event brackets and censoring; interpolation does not replace local time-step
 refinement for discontinuous events.
+# Mass scaling and damage onset
+
+Start with `agentfem show RUN --summary --json`. Read `numerical_inertia` and
+`saved_cell_scalars` before opening large files. Missing evidence is unknown,
+not zero. Use `agentfem capabilities --task "damage onset" --json` for the
+threshold recipe. Give the last unaffected and first affected frame times;
+if the restart begins above threshold, look in the previous segment.
+
+Hold the mesh, material, tools and output stations fixed. Change one of step
+size, numerical mass or loading duration per control. Start each changed mass
+from the same physical initial state. At matching tool travel **and loading
+direction**, compare tool forces, penetration, work, kinetic energy, onset and
+affected reference volume per mode. Check local fields for shifted damage.
+Low terminal kinetic energy or a closed energy balance alone cannot establish
+response agreement. Report mixed changes as a screen, not an isolated effect.
+
 # Long-run performance and evidence
 
 Compare identical physical stations, state identities, inertia, contact law,

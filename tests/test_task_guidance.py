@@ -19,6 +19,7 @@ from agentfem._task_discovery import task_record
     ("static-reaction", ("提取支座反力", "fixed reaction")),
     ("steady-heat", ("对流换热", "steady heat")),
     ("restart", ("中断后怎么续跑", "checkpoint")),
+    ("mass-sensitivity", ("板料损伤起点", "质量缩放", "damage onset", "mass scaling")),
 ])
 def test_task_aliases_and_exact_ids(task, words):
     for word in words:
@@ -45,7 +46,9 @@ def test_unknown_search_is_not_unsupported_capability(capsys):
     assert json.loads(capsys.readouterr().out)['error']['message']
 
 
-def test_fresh_task_query_does_not_import_numerics_or_execute_case(tmp_path):
+@pytest.mark.parametrize("query, expected", [
+    ("载荷—位移曲线", "load-path"), ("质量缩放", "mass-sensitivity")])
+def test_fresh_task_query_does_not_import_numerics_or_execute_case(tmp_path, query, expected):
     (tmp_path/'case.py').write_text('raise AssertionError("case must not execute")')
     source = '''
 import importlib.abc, sys
@@ -54,11 +57,11 @@ class Deny(importlib.abc.MetaPathFinder):
   if fullname.split('.')[0] in {'dolfinx','mpi4py','petsc4py'}: raise AssertionError(fullname)
 sys.meta_path.insert(0,Deny())
 from agentfem.cli import main
-raise SystemExit(main(['capabilities','--task','载荷—位移曲线','--json']))
+raise SystemExit(main(['capabilities','--task',sys.argv[1],'--json']))
 '''
     package = Path(cli.__file__).resolve().parents[1]
-    result = subprocess.run([sys.executable, '-c', source], cwd=tmp_path,
+    result = subprocess.run([sys.executable, '-c', source, query], cwd=tmp_path,
         env={**os.environ, 'PYTHONPATH': str(package), 'AGENTFEM_TELEMETRY': 'off'},
         capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stdout+result.stderr
-    assert json.loads(result.stdout)['matches'][0]['id'] == 'load-path'
+    assert json.loads(result.stdout)['matches'][0]['id'] == expected

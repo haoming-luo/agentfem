@@ -47,8 +47,7 @@ installing the skill; read only what the current task needs.
    transfer, Abaqus migration, restart, campaigns and specialized output.
    Search for the current topic; this is not an installation checklist.
 4. `references/module_map.md`: locating code and ownership.
-5. `references/validation.md`: changing scientific code or evaluating a
-   numerical claim.
+5. `references/validation.md`: numerical claims, mass scaling and damage onset.
 6. `references/extension_rules.md`: adding a public helper, provider, material
    family or extension boundary.
 7. `references/viewer.md`: opening local results, display choices and exports.

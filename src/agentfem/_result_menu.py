@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Read-only result inventory from manifest metadata; never opens field arrays."""
 from collections.abc import Mapping
+from itertools import islice
 from pathlib import Path
 
 from ._series_artifacts import frame_file_count, frame_files
@@ -178,15 +179,27 @@ def scaled_inertia(record):
         brief["physical_mass_reference"] = screen
     history = child(child(record["metadata"], "transient"), "inertia_history")
     if history:
-        values = {k: history[k] for k in ("stations", "stations_above_floor", "work_floor")
+        values = {k: history[k] for k in ("stations", "stations_above_floor", "work_floor",
+                                          "maximum_balance_error_over_peak_abs_work")
                   if type(history.get(k)) in (float, int)}
         if isinstance(history.get("time_unit"), str):
             values["time_unit"] = history["time_unit"]
-        for key in ("peak_ratio", "last_station"):
+        for key in ("peak_ratio", "peak_kinetic", "last_station"):
             station = child(history, key)
-            values[key] = {k: station[k] for k in ("time", "kinetic_over_abs_work")
+            values[key] = {k: station[k] for k in ("time", "kinetic_over_abs_work", "added_fraction_of_kinetic")
                            if type(station.get(k)) in (float, int)} or None
         brief["inertia_history"] = values
+    return brief
+
+
+def saved_cell_scalars(record):
+    """Bound routine queries by field count; the full curves stay in histories."""
+    saved = (record.get("metadata") or {}).get("saved_cell_scalars")
+    if not isinstance(saved, Mapping) or not isinstance(saved.get("fields"), Mapping):
+        return None
+    brief = {k: saved.get(k) for k in ("frames", "time_unit", "time_range")}
+    brief["field_count"] = len(saved["fields"])
+    brief["fields"] = dict(islice(saved["fields"].items(), 4))
     return brief
 
 
@@ -244,6 +257,9 @@ def result_summary(record, path, *, names=()):
         summary["fields"] = fields[:12]
     if inertia is not None:
         summary["numerical_inertia"] = inertia
+    saved = saved_cell_scalars(record)
+    if saved is not None:
+        summary["saved_cell_scalars"] = saved
     performance = record.get("performance")
     if isinstance(performance, Mapping):
         solver = performance.get("solver")

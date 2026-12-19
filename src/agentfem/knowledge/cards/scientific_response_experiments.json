@@ -86,11 +86,24 @@
   "usage": {
     "minimal_example": "operator = responses.finite_difference(parameter_space=space, baseline=baseline, outputs=quantities, perturbation=0.01); campaign_report, response = operator.run(build=build_case, evaluate=solve_case)",
     "examples": [
-      "docs/scientific_experiments.md"
+      "docs/scientific_experiments.md",
+      "docs/accepted_process_output.md"
+    ],
+    "tasks": [
+      {
+        "id": "mass-sensitivity",
+        "title": "质量缩放与损伤起点 / mass scaling and damage onset",
+        "aliases": ["质量缩放", "质量放大", "损伤起点", "惯性影响", "mass scaling", "mass sensitivity", "damage onset"],
+        "entrypoints": ["agentfem.results.read_histories", "agentfem.events.first_passage"],
+        "prerequisites": "Read agentfem show RUN --summary --json first. Use numerical_inertia and saved_cell_scalars. For custom thresholds supply manifest_path, field_name and threshold in the field's units.",
+        "limitations": "Compare at matched travel: force, penetration, work, kinetic energy and damage. Vary step, mass and loading rate separately from the same initial state. A sample bracket is not an exact onset; low final kinetic energy is not validation.",
+        "snippet": "from agentfem import events, results\ncurves = {h.name: h for h in results.read_histories(manifest_path)}\npeak = curves[f'cells.{field_name}.max']\nevent = events.first_passage(peak, threshold=threshold, localization='sample')\nprint(event.summary())\n"
+      }
     ]
   },
   "verification": {
     "tests": [
+      "tests/test_saved_cell_history.py",
       "tests/test_scientific_experiments.py",
       "tests/test_provenance.py",
       "tests/test_platforms.py"

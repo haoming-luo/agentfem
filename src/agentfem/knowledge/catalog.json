@@ -1726,6 +1726,29 @@
     },
     {
       "aliases": [
+        "\u8d28\u91cf\u7f29\u653e",
+        "\u8d28\u91cf\u653e\u5927",
+        "\u635f\u4f24\u8d77\u70b9",
+        "\u60ef\u6027\u5f71\u54cd",
+        "mass scaling",
+        "mass sensitivity",
+        "damage onset"
+      ],
+      "card_id": "agentfem.workflow.scientific_response_experiments",
+      "card_status": "supported",
+      "entrypoints": [
+        "agentfem.results.read_histories",
+        "agentfem.events.first_passage"
+      ],
+      "id": "mass-sensitivity",
+      "limitations": "Compare at matched travel: force, penetration, work, kinetic energy and damage. Vary step, mass and loading rate separately from the same initial state. A sample bracket is not an exact onset; low final kinetic energy is not validation.",
+      "prerequisites": "Read agentfem show RUN --summary --json first. Use numerical_inertia and saved_cell_scalars. For custom thresholds supply manifest_path, field_name and threshold in the field's units.",
+      "snippet": "from agentfem import events, results\ncurves = {h.name: h for h in results.read_histories(manifest_path)}\npeak = curves[f'cells.{field_name}.max']\nevent = events.first_passage(peak, threshold=threshold, localization='sample')\nprint(event.summary())\n",
+      "source": "cards/scientific_response_experiments.json",
+      "title": "\u8d28\u91cf\u7f29\u653e\u4e0e\u635f\u4f24\u8d77\u70b9 / mass scaling and damage onset"
+    },
+    {
+      "aliases": [
         "\u7f51\u683c",
         "mesh import",
         "mesh input",

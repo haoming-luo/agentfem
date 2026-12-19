@@ -311,7 +311,7 @@ def format_result(record: Mapping[str, object], path: Path, *, maximum_quantitie
                     else "accepted" if accepted else "not accepted")
         lines.append(f"  verification: {decision}{suffix}")
 
-    from ._result_menu import _key_quantities, scaled_inertia
+    from ._result_menu import _key_quantities, saved_cell_scalars, scaled_inertia
     inertia = scaled_inertia(record)
     if inertia is not None:
         lines.append(f"  added numerical mass / physical mass: {inertia['added_mass_ratio']:.6g}")
@@ -323,6 +323,18 @@ def format_result(record: Mapping[str, object], path: Path, *, maximum_quantitie
         if peak.get("kinetic_over_abs_work") is not None:
             lines.append(f"  peak kinetic / |external work| above 1% work floor: "
                          f"{peak['kinetic_over_abs_work']:.4%} (recorded stations)")
+        added = (history.get("peak_kinetic") or {}).get("added_fraction_of_kinetic")
+        if added is not None:
+            lines.append(f"  added mass share at peak kinetic energy: {added:.4%}")
+        balance = history.get("maximum_balance_error_over_peak_abs_work")
+        if balance is not None:
+            lines.append(f"  max |energy imbalance| / peak |external work|: {balance:.4g}")
+    saved = saved_cell_scalars(record)
+    if saved:
+        for name, info in saved["fields"].items():
+            fraction = info.get("last_positive_volume_fraction") if isinstance(info, Mapping) else None
+            if type(fraction) in (int, float):
+                lines.append(f"  {name} > 0 at last frame: {fraction:.4%} of reference volume")
     ordered = _key_quantities(record, maximum_quantities)
     if ordered:
         lines.append("  key results:")

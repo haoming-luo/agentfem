@@ -82,6 +82,7 @@ class ResponseMaterialHexStep(ExplicitDynamicsStep):
             offset += variable.size
         return {"time": body.accepted_time, "state_schema": schema.summary(),
                 "cell_keys": frozen(response.state.reference_field.owned_cell_keys),
+                "reference_cell_volume": frozen(body.internal.cells.volume),
                 "state": state_values, "state_variables": variables,
                 "cauchy_stress": frozen(response.response_transaction.committed['S'].values),
                 "deformation_gradient": frozen(body.accepted_gradient),
