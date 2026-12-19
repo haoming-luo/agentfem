@@ -91,3 +91,33 @@ resultant loads as inputs. Check travel and final displacement to 1e-6 mm,
 vertical forces to 1e-5 N and punch work to 1e-5 N mm. The direct run
 is a consistency reference. L1 independently checks against closed-form
 forces and restart. This test does not qualify a square-box draw.
+
+## L5 square cup
+
+Use the installed wheel with the Hill48 extension and a fresh directory.
+Run the two processes serially. A failed audit exits nonzero.
+
+```sh
+set -eu
+work=$(mktemp -d)
+cp -R examples/numisheet93_square_cup "$work/cup"
+(cd "$work/cup" && python -m agentfem.cli run --project . --name checked)
+full="$work/cup/outputs/001-checked"
+python -m agentfem.cli verify "$full/result.json"
+(cd "$work/cup" && python -m agentfem.cli run --project . --name replay -- --resume "$full/restart/draw15.json")
+python validation/spatial_shell/square_cup.py "$full" --restart "$work/cup/outputs/002-replay"
+```
+
+The audit rejects missing increments, unbalanced loads, an incorrect
+punch or die path, missing or mismatched frames, invalid layer data,
+and a quarter-holder error above 0.01 N. The quarter Z imbalance limit
+is 0.011 N. The 0.078 mm maximum gap penetration limit is an internal
+penalty-method screen. It is not an experimental tolerance. Restart
+comparison requires identical per-step tool data and exported fields in
+the same build and environment.
+
+To **require agreement with all three experimental envelopes**, run
+`python validation/spatial_shell/square_cup.py "$full" --require-experiment`.
+This stricter command currently exits nonzero. The [comparison](../../evidence/contact/square-cup-055.md)
+retains every direction. Do not use the numerical gate as evidence that
+the reconstructed geometry or material law matches all measurements.

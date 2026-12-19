@@ -144,7 +144,7 @@ def tool_frame(step):
     return dict(time=step.shell.accepted_time, increment=step.shell.accepted_increment, tools=tools)
 
 
-def tool_recorder(frames, step, directory, result):
+def tool_recorder(frames, step, directory, result, *, prefix=""):
     """Save geometry once and stream one recoverable index per accepted frame."""
     from ..operators._spatial_shell import SpatialShellEquilibrium
 
@@ -167,7 +167,7 @@ def tool_recorder(frames, step, directory, result):
         geometries[name] = info
     if arrays:
         atomic_savez(shapes, **arrays)
-        result.add_artifact("tool_geometry", shapes)
+        result.add_artifact(prefix + "tool_geometry", shapes)
     manifest = dict(
         schema="agentfem.spatial-tool-history.v1",
         tools=geometries,
@@ -178,8 +178,8 @@ def tool_recorder(frames, step, directory, result):
         stage=step.name,
     )
     atomic_write_text(index, json.dumps(manifest, allow_nan=False, indent=2) + "\n")
-    result.add_artifact("tool_definitions", index)
-    result.add_artifact("tool_history", history)
+    result.add_artifact(prefix + "tool_definitions", index)
+    result.add_artifact(prefix + "tool_history", history)
     previous = -1
 
     def record(shell, fraction=None):

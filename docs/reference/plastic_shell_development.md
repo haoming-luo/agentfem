@@ -71,7 +71,7 @@ smoothing, changing thickness and a curved starting blank remain out of
 scope. Use small enough increments to resolve contact events. Endpoint
 projection does not perform continuous collision detection.
 
-### Driving one tool by force (pilot)
+### Driving one tool by force
 
 Use the same property and replace the translation argument on a single
 tool. The target is the total force **on the sheet** projected along
@@ -89,8 +89,8 @@ model.add_boundary_model(contact.shell_surface(
 ))
 ```
 
-Use fixed increments. The physical initial travel is zero. The initial
-guess only seeds the outer equilibrium solve. Choose bounds on one
+With fixed increments the solver brackets tool force outside the sheet solve.
+Physical initial travel is zero. The initial guess seeds equilibrium. Choose bounds on one
 monotone branch and a strictly positive target at each solved time.
 A tabulated target follows cumulative shell time. Read the accepted
 travel in model length units from `step.tool_travel`. For the flat patch
@@ -98,6 +98,42 @@ above, the penetration is .005 mm per face at 10 N and travel is .01 mm.
 Use a fresh model and the specified patch stiffness for that calculation.
 A target of zero cannot determine the position of a separated tool.
 For elastic release, use the frozen-load procedure above.
+
+### Press with a force-controlled holder
+
+With automatic increments, solve **one force-controlled translation**
+together with the sheet. Other tools can translate on their own
+prescribed paths or remain stationary. A rounded rectangular punch and
+a die opening can share the same contact property.
+
+```python
+punch = bm.RoundedPrism(center=(0, 0, .39), size=(70, 70), normal_z=-1,
+                        corner_radius=10., edge_radius=8.)
+die = bm.RoundedPrism(center=(0, 0, -.39), size=(74, 74), normal_z=1,
+                      corner_radius=12., edge_radius=5., aperture=True)
+```
+
+The centre Z is the flat working face. The plan dimensions are full
+wall-to-wall widths. The body extends away from its outward end normal.
+The aperture flag reverses the planar occupancy. Choose an edge radius
+smaller than the punch corner radius. A tie between nearest walls in
+empty space has no traction. An ambiguous loaded projection is rejected.
+
+Use one MPI rank and default linear settings. The joint Newton corrector
+uses direct sparse LU with two right-hand sides and backtracking. Both
+the absolute sheet residual and the absolute tool-force error must pass.
+The SNES relative tolerance does not waive either test. Trial stretches
+outside ±0.012 in incremental log strain trigger backtracking or a
+smaller increment. This bound protects layer integration and does not
+clip accepted strains. Provide a seating guess that establishes contact.
+A disconnected punch with zero contact stiffness cannot determine its
+position from force alone.
+
+See the [square cup example](https://github.com/haoming-luo/agentfem/tree/feat/055-spatial-shell-contact/examples/numisheet93_square_cup).
+For several stages record each into a fresh directory with its own
+`frames.with_tools(step, directory, result=result, prefix="seat_")`.
+The prefix keeps the definitions and load histories distinct in the
+published result. The XDMF series still spans the full accepted path.
 
 ## Four-node plastic strip
 

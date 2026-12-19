@@ -1,0 +1,150 @@
+{
+  "case": "NUMISHEET 1993 square cup, reconstructed mild steel",
+  "reference": "https://www.mdpi.com/2075-4701/12/1/52",
+  "installed": {
+    "frames": 239,
+    "quarter_balance_N": 6.8537065089913085e-06,
+    "quarter_holder_error_N": 6.853824743302539e-06,
+    "peak_punch_kN": 59.89401712291171,
+    "max_penetration_mm": 0.052203942099755984,
+    "quarter_cells": 784,
+    "stroke_mm": 40.0,
+    "draw_in_mm": {
+      "Dx": {
+        "value": 29.41174599535816,
+        "experiment": [
+          26.75,
+          29.6
+        ],
+        "inside": true,
+        "distance_mm": 0.0
+      },
+      "Dy": {
+        "value": 30.054081797726184,
+        "experiment": [
+          26.75,
+          29.58
+        ],
+        "inside": false,
+        "distance_mm": 0.4740817977261855
+      },
+      "Dd": {
+        "value": 17.816150121752777,
+        "experiment": [
+          14.6,
+          16.31
+        ],
+        "inside": false,
+        "distance_mm": 1.5061501217527784
+      }
+    },
+    "tangential_N_per_mm3": 2400,
+    "normal_N_per_mm3": 12000,
+    "fields_sha256": "d7eff1ba04eef771c226c8cf35d3c50b9f147dc45f0d6a29c1a939946b85f09c",
+    "history_sha256": {
+      "seat": "f7af122f6daf74a23c7f2ad08b0ff8f977a22caa19dc5023469885a1f2af3c48",
+      "draw15": "0f36718bd8de1d91fedd7b3f3b03fd1d6cd29cc7a74fd075c9156295e493f4a5",
+      "draw40": "0b20ca6b81c9311b90e85c04c1813e2c36260accbdd169f89d0a41443cce1f4c"
+    },
+    "identical_restart_frames": 142,
+    "case_sha256": "c5dd9d3af8c8efb1df971538310a7ed2819560e2855f9182d702fa8d3adf2b1e",
+    "wheel_sha256": "af7cb161e37d933ce0a3f88b3694279b81423257128993cde6003c5694a54a82",
+    "restart_wheel_sha256": "af7cb161e37d933ce0a3f88b3694279b81423257128993cde6003c5694a54a82",
+    "restart_input_sha256": "cdc3b5c9fa90c18206c0405d80dd28d675fb53cfeca6b7906e0837fd7bdbc257",
+    "replay_input_sha256": "cdc3b5c9fa90c18206c0405d80dd28d675fb53cfeca6b7906e0837fd7bdbc257"
+  },
+  "sensitivity": [
+    {
+      "frames": 245,
+      "quarter_balance_N": 1.1344943231961224e-05,
+      "quarter_holder_error_N": 1.1345123311912175e-05,
+      "peak_punch_kN": 59.93540219223026,
+      "max_penetration_mm": 0.051961805596624444,
+      "quarter_cells": 784,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 29.291693010267355,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dy": {
+          "value": 29.943088756385333,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": false,
+          "distance_mm": 0.3630887563853342
+        },
+        "Dd": {
+          "value": 17.756285167315134,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 1.4462851673151356
+        }
+      },
+      "tangential_N_per_mm3": 140,
+      "normal_N_per_mm3": 12000,
+      "fields_sha256": "70d608e4c0d5a339c3922abca2b647f6e0792b800a60cc0fbc7ca5f3122cc8bc",
+      "history_sha256": {
+        "seat": "5e06af85d49ac05fc18dba2777efd7b0d12c3eb5ab79fa21308334010933a422",
+        "draw15": "c59b1108371a0e75f42eb736bd4fd95afdf8083c381e9e4a9df1af597302b04c",
+        "draw40": "92a4319a04534002739ed20d96dc717f2545e5910b21ae582586bca210de7785"
+      }
+    },
+    {
+      "frames": 250,
+      "quarter_balance_N": 1.1626164450717624e-05,
+      "quarter_holder_error_N": 8.267824341601226e-06,
+      "peak_punch_kN": 59.742734495967625,
+      "max_penetration_mm": 0.05004187800026472,
+      "quarter_cells": 1225,
+      "stroke_mm": 40.0,
+      "draw_in_mm": {
+        "Dx": {
+          "value": 29.26299493593774,
+          "experiment": [
+            26.75,
+            29.6
+          ],
+          "inside": true,
+          "distance_mm": 0.0
+        },
+        "Dy": {
+          "value": 29.87202423829106,
+          "experiment": [
+            26.75,
+            29.58
+          ],
+          "inside": false,
+          "distance_mm": 0.29202423829106294
+        },
+        "Dd": {
+          "value": 17.69558505568743,
+          "experiment": [
+            14.6,
+            16.31
+          ],
+          "inside": false,
+          "distance_mm": 1.3855850556874323
+        }
+      },
+      "tangential_N_per_mm3": 140,
+      "normal_N_per_mm3": 12000,
+      "fields_sha256": "04f20250963a37dc55a0732a538a7b17878b4320da92037fb69162a6818a9a04",
+      "history_sha256": {
+        "seat": "c8723a8710b1ad6a10fbbb3f80dac399264548087d43d461ebf3ff5faf85b5b3",
+        "draw15": "f69ff089eca418768274c648a5e75939411bc4f42c1631ac86107ed67d1a33e4",
+        "draw40": "79c3f0eb0619506ad7fcce1e6f4bdb4fc9f17ade7548bcfe1c1a6eebef490b40"
+      }
+    }
+  ]
+}

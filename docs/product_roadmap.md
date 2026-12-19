@@ -49,10 +49,14 @@ Release integration remains a separate decision.
 2. Verify friction reversal, rollback, release, restart and installed
    output. Compare against the hemispherical stretching reference.
    Log external comparisons separately from self-convergence.
-3. L5 pilot in 0.5.5 covers one translating force-controlled tool on a
-   monotone branch. Qualifying a holder in the full square box remains a 0.5.6 goal.
-   Keep unsupported paths explicit. A profile or a rendered animation does
-   not qualify as a spatial solution.
+3. L5 in 0.5.5 adds joint equilibrium of a translating force-controlled
+   holder, a prescribed punch and a fixed die. The NUMISHEET ’93 square
+   cup completes 40 mm with checkpoint recovery at 15 mm. One of three
+   final draw-in values is inside its published experimental interval.
+   Before closing experimental qualification, check the holder geometry,
+   evolving contact thickness, corner measurement convention and mesh
+   sensitivity. Keep tool rotation and multiple independent force axes
+   separate from this single-axis capability.
 
 ### 1. Materials and thermal loading
 

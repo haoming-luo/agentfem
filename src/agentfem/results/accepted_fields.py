@@ -43,10 +43,10 @@ class AcceptedFields:
         self.processing.update(metadata)
         self.times.append(state.accepted_time)
 
-    def with_tools(self, step, directory, *, result):
-        """Record spatial tool geometry and per-frame motion alongside shell fields."""
+    def with_tools(self, step, directory, *, result, prefix=""):
+        """Record tool geometry and motion. Use a distinct artifact prefix per stage."""
         from ._shell_points import tool_recorder
-        return tool_recorder(self, step, directory, result)
+        return tool_recorder(self, step, directory, result, prefix=prefix)
 
     def on_path(self, path, *, every, until=None, checkpoint=None, checkpoint_every=None):
         """Select multiples of physical travel and the requested final station."""

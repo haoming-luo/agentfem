@@ -148,6 +148,12 @@ class ToolProjector:
             self.ordered_ids = self.surface.facet_ids[self.order]
 
     def evaluate(self, local):
+        from ._rounded_prism import RoundedPrism
+        if isinstance(self.surface, RoundedPrism):
+            p, H = self.surface._project(local, None, None, True)
+            if not p.all_valid:
+                raise AmbiguousProjection(f"{self.pair.name}: ambiguous active tool projection.")
+            return p, H, np.zeros(len(local), bool)
         if self.tree is None:
             projection = self.surface.project(local)
             if not projection.all_valid:

@@ -50,7 +50,7 @@ def _field(domain, name, shape):
 
 
 class _Face:
-    def __init__(self, shell, pair, test):
+    def __init__(self, shell, pair, test, *, coupled=False):
         self.pair = pair
         self.projector = ToolProjector(pair)
         self.domain = domain = shell.section.domain
@@ -64,6 +64,17 @@ class _Face:
         # The update is external to UFL. This affine expansion is evaluated at
         # its own anchor. Derivative of the virtual face gives the moment term.
         traction = self.force.function + self.jac.function * (face - self.anchor.function)
+        self.travel = None
+        if coupled:
+            from dolfinx import fem
+            ctrl = pair.force_control
+            self.travel = fem.Constant(domain, float(ctrl.initial_travel))
+            self.travel_anchor = fem.Constant(domain, float(ctrl.initial_travel))
+            axis = ufl.as_vector(ctrl.direction)
+            # Linearize at the same physical surface point and tool pose.
+            # Coulomb sliding need not give transposed off-diagonal blocks.
+            traction -= self.jac.function * axis * (self.travel - self.travel_anchor)
+            self.reaction = ufl.dot(axis, traction) * self.measure
         self.work = ufl.dot(traction, ufl.derivative(face, shell.state, test)) * self.measure
         points = len(self.anchor.points)
         cells = np.arange(len(self.anchor.values) // points)
@@ -105,6 +116,8 @@ class _Face:
         position = self.pair.position(time, travel=travel)
         state, K = face_response(self.projector, x[self.index], position, old)
         if not initial:
+            if self.travel is not None:
+                self.travel_anchor.value = float(travel)
             self.assign(self.force, state["traction"])
             self.assign(self.jac, K)
             self.anchor.assign(x)
@@ -156,18 +169,22 @@ class SpatialShellEquilibrium:
     def __init__(self, shell, pairs, test, incrementation):
         if shell.section.domain.comm.size != 1 or shell._reference_position is not None:
             raise ValueError("Spatial shell tools require one rank and a flat initial sheet.")
-        from ..steps import AutomaticIncrementation, FixedIncrementation
+        from ..steps import AutomaticIncrementation
 
         self.adaptive = isinstance(incrementation, AutomaticIncrementation)
 
         controlled = [pair for pair in pairs if pair.force_control is not None]
-        if len(controlled) > 1 or (controlled and not isinstance(incrementation, FixedIncrementation)):
-            raise ValueError("Spatial contact supports one force-controlled tool with fixed increments.")
+        if len(controlled) > 1:
+            raise ValueError("Spatial contact supports one force-controlled tool and any number of prescribed tools.")
         self.controlled = controlled[0] if controlled else None
+        self._travel_rate = None
         self.shell = shell
-        self.contacts = {b.name: _Face(shell, b, test) for b in pairs}
+        self.contacts = {b.name: _Face(shell, b, test, coupled=self.adaptive and b is self.controlled) for b in pairs}
         self.work = sum(f.work for f in self.contacts.values())
-        if self.controlled is not None:
+        if self.controlled is not None and self.adaptive:
+            face = self.contacts[self.controlled.name]
+            self.travel, self.reaction = face.travel, face.reaction
+        elif self.controlled is not None:
             from dolfinx import fem
 
             face = self.contacts[self.controlled.name]
@@ -258,6 +275,34 @@ class SpatialShellEquilibrium:
                 iterations = shell.solve_increment(
                     work, bcs, time=time, dt=dt, options=options, update_faces=update
                 )
+            elif self.adaptive:
+                from ._coupled_shell_tool import coupled_tool_increment
+                ctrl = self.controlled.force_control
+                if (options.get("ksp_type") != "preonly" or options.get("pc_type") != "lu"
+                        or options.get("snes_type") != "newtonls"
+                        or options.get("snes_linesearch_type", "bt") != "bt"
+                        or "pc_factor_mat_solver_type" in options
+                        or any(k in options for k in ("ksp_rtol", "ksp_atol", "ksp_max_it"))):
+                    raise ValueError("Adaptive tool force control uses serial direct LU and Newton backtracking. "
+                                     "Use default linear and line search options.")
+                target = float(ctrl.target(time))
+                if not np.isfinite(target) or target <= 0:
+                    raise ValueError("Force-controlled spatial tools require a positive finite target at each solved time.")
+                start = float(self.travel.value)
+                rate = self._travel_rate
+                # Extrapolate only alongside a sheet predictor. Each new load
+                # path (including a restart) begins from the accepted pose.
+                predicted = start
+                if (rate is not None and rate[0] == shell._revision
+                        and not np.array_equal(shell.state.x.array, shell._accepted_state.x.array)):
+                    predicted += dt * rate[1]
+                iterations, _ = coupled_tool_increment(
+                    shell, work, bcs, travel=self.travel, reaction=self.reaction,
+                    target=target, bracket=ctrl.travel_bounds, predictor=predicted,
+                    force_atol=ctrl.force_atol, sheet_atol=options["snes_atol"],
+                    time=time, dt=dt, max_iterations=options.get("snes_max_it",50),
+                    update_faces=update)
+                self._travel_rate = (shell._revision, (float(self.travel.value)-start)/dt)
             else:
                 ctrl = self.controlled.force_control
                 # The outer root finder restores the committed layer state on

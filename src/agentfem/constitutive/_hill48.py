@@ -304,9 +304,27 @@ class HillPointMaterial:
         n = self.law.normal
         _hill_surface.batch(f, request.state_old, self._ep, self._sy, values,
                             self.young, self.poisson, n[0,0], n[1,1], n[0,1], self.law.shear[0])
-        if not np.all(values[:,52] > 0):
+        ok = values[:,52] > 0
+        if not ok.any():
             return None
-        f[:,:,2] = np.cross(f[:,:,0], f[:,:,1])*values[:,52,None]
+        if ok.all():
+            f[:,:,2] = np.cross(f[:,:,0], f[:,:,1])*values[:,52,None]
+        else:
+            # Native admission is pointwise. Never consume an uninitialised
+            # output row or replace transverse history with an aligned state.
+            from dataclasses import replace
+            from ._surface_material import _reference_surface_batch
+            subset = replace(request, **{
+                key: getattr(request,key)[~ok] for key in (
+                    "deformation_gradient_new", "deformation_gradient_old", "state_old",
+                    "temperature", "temperature_increment", "field_variables")
+                if getattr(request,key) is not None})
+            F,P,A,Z = _reference_surface_batch(self, subset, tolerance)
+            f[ok,:,2] = np.cross(f[ok,:,0], f[ok,:,1])*values[ok,52,None]
+            f[~ok] = F
+            values[~ok,:6] = P.reshape(-1,6)
+            values[~ok,6:42] = A.reshape(-1,36)
+            values[~ok,42:52] = Z
         return f, values[:,:6], values[:,6:42].reshape(-1,6,6), values[:,42:52]
 
     def _surface_normal_guess(self,tangents,committed):

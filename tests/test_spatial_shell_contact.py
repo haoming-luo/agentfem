@@ -689,3 +689,104 @@ def test_force_bracket_moves_locally_in_both_directions():
         a, b = force_bracket(probe, 0.5, (0.0, 1.0), target)
         assert a < target < b
         assert max(abs(np.diff(poses))) <= 0.10000001
+
+
+def coordinated_step(kind, stroke=.009, bound=.05, target=20., **solver):
+    # Three overlapping reference patches with independently known equilibrium.
+    model, shell = blank(kind)
+    model.fix(shell.displacement, on=mesh.everywhere(), components=("x", "y"))
+    model.fix(shell.rotation, on=mesh.everywhere(), components=("x", "y", "z"))
+    stages = amplitudes.tabular([0., 1., 2.], [0., 10., target])
+    control = interactions.ForceControlledTranslation((0,0,-1), stages, (0.,bound), .006, 1.e-8)
+    motion = bm.PrescribedRigidMotionSchedule.translation((0.,0.,-2*stroke), end_time=2.)
+    top = bm.rigid_plane(point=(0.,0.,.1), normal=(0.,0.,-1.))
+    bot = bm.rigid_plane(point=(0.,0.,-.1), normal=(0.,0.,1.))
+    model.add_boundary_model(pair().shell_surface(top, name="holder", side="top", force_control=control))
+    model.add_boundary_model(pair().shell_surface(top, name="punch", side="top", motion=motion))
+    model.add_boundary_model(pair().shell_surface(bot, name="die", side="bottom"))
+    shell.guess_translation(component="z", value=-.003)
+    policy = steps.automatic(initial=.5, maximum=.5, minimum=.125, max_cutbacks=2)
+    return shell, model.step(kind="nonlinear_static",target=shell, duration=1., incrementation=policy,
+                              amplitude=amplitudes.constant(1.),
+                              solver_options=solvers.NonlinearSolverOptions(atol=1.e-9, max_it=20, **solver))
+
+
+@pytest.mark.parametrize("kind", ["triangle", "quadrilateral"])
+@pytest.mark.parametrize("stroke", [.009,.015])
+def test_force_and_travel_share_one_equilibrium(kind,stroke,tmp_path):
+    shell,step = coordinated_step(kind,stroke)
+    step.solve()
+    cp = tmp_path/"press.json"
+    shell.save(cp,path_identity="press")
+    resumed, again = coordinated_step(kind,stroke)
+    resumed.load(cp,path_identity="press")
+    for run in (step,again):
+        run.solve()
+        z = (stroke+.005)/2
+        assert run.tool_travel == pytest.approx(2*(z+.005))
+        expected=[-20.,-4000*(stroke-z),4000*z]
+        for name, target in zip(["holder","punch","die"],expected):
+            assert run.contact_resultant(name).force[2] == pytest.approx(target,abs=1e-7)
+    np.testing.assert_allclose(shell.displacement.collapse().x.array,
+                               resumed.displacement.collapse().x.array,atol=1e-10)
+
+
+def test_adaptive_force_bounds_preserve_last_committed_tool_state():
+    from agentfem.diagnostics import ComputationalFailure
+    shell, step = coordinated_step("quadrilateral",bound=.0121)
+    step.solve()
+    before = step.contact_samples("holder")
+    with pytest.raises(ComputationalFailure):
+        step.solve()
+    assert shell.accepted_time == 1.
+    assert step.tool_travel == pytest.approx(.012)
+    for key,value in before.items():
+        np.testing.assert_array_equal(step.contact_samples("holder")[key],value)
+
+
+def test_layer_stretch_guard_is_objective_and_two_sided():
+    from agentfem.operators._coupled_shell_tool import check_stretch
+    from agentfem.constitutive._surface_quadrature import SectionTrialRejected
+
+    old = np.array([[[1.,.2],[0.,1.2],[0.,0.]]])
+    new = old[:,[2,0,1],:]
+    check_stretch(old, new)
+    check_stretch(old, 1.011*new)
+    for scale in (.987,1.013,np.nan):
+        with pytest.raises(SectionTrialRejected):
+            check_stretch(old, scale*new)
+
+
+def test_coordinated_stage_outputs_remain_distinct(tmp_path):
+    import json
+    from agentfem import results
+
+    shell,step = coordinated_step("quadrilateral")
+    result = results.SimulationResult("Two stages")
+    with results.AcceptedFields.shell_series(result, tmp_path/"out.xdmf", length_unit="mm") as frames:
+        for stage in ("first","next"):
+            step.solve(accepted=frames.with_tools(step,tmp_path/stage,result=result,prefix=stage+"_"))
+    for stage,end in (("first",1), ("next",2)):
+        assert result.artifacts[stage+"_tool_definitions"].is_file()
+        data = result.artifacts[stage+"_tool_history"].read_text().splitlines()
+        assert [json.loads(x)["time"] for x in data] == [end-.5, end]
+
+
+
+def test_zero_target_does_not_choose_an_arbitrary_released_pose():
+    shell,step = coordinated_step("quadrilateral",target=0.)
+    step.solve()
+    with pytest.raises(ValueError,match="positive finite target"):
+        step.solve()
+    # At 1.5 the 5 N holder is still in equilibrium. Only t=2 is invalid.
+    assert shell.accepted_time == 1.5
+    assert step.contact_resultant("holder").force[2] == pytest.approx(-5.)
+    compression = 5. / (2. * 1000.)  # force / (area * normal penalty)
+    assert step.tool_travel == pytest.approx((.0135 + compression) / 2 + compression)
+
+
+def test_joint_solve_rejects_unsupported_linear_options_before_commit():
+    shell,step = coordinated_step("quadrilateral", ksp_type="gmres")
+    with pytest.raises(ValueError,match="serial direct LU"):
+        step.solve()
+    assert shell.accepted_increment == 0

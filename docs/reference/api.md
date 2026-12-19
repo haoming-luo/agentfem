@@ -889,6 +889,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `rigid_body(surface: RigidSurface, *, motion_schedule: PrescribedRigidMotionSchedule \| None = None, reference_point = None, name: str = 'rigid_body') -> RigidBody` | Create a fixed or prescribed-kinematics rigid-body asset. |
 | class | `RoundedCorner` | Two orthogonal faces joined by a circular fillet in a 2D profile plane. |
 | class | `ExponentialPressureOverclosure` | Soft contact: zero pressure at clearance and prescribed pressure at zero gap. |
+| class | `RoundedPrism` | Semi-infinite tool with an XY footprint and a flat end at center[2]. |
 | class | `RigidTorusSurface` | Public AgentFEM object. |
 | function | `rigid_torus(center, axis, major_radius, minor_radius, *, name = 'ring')` | Full circular ring, useful for a rounded annular support. |
 | class | `ForceControlledTranslation` | Positive force on the sheet along a unit tool axis, in physical time. |

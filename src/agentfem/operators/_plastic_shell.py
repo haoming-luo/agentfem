@@ -305,13 +305,16 @@ class PlasticShellAssembly:
         tangent = ufl.derivative(external_work, self.state, ufl.TrialFunction(self.state.function_space))
         return self.residual-external_work, self.jacobian-tangent
 
-    def refresh(self, *, time, dt):
+    def refresh(self, *, time, dt, limit_stretch=False):
         if self._local_translation is not None:
             self._local_translation.update()
         g = self.evaluate.evaluate().reshape(-1, 2, 3, 2)
         columns = g[:, None, 0]+self.z[None, :, None, None]*g[:, None, 1]
         if self.reference_maps is not None:
             columns = columns @ self._inverse_maps
+        if limit_stretch:
+            from ._coupled_shell_tool import check_stretch
+            check_stretch(self.section.transaction.committed["F"].values[..., :2], columns)
         normal = np.cross(columns[..., 0], columns[..., 1])
         # An orthogonal initial guess is objective even for rotations beyond
         # 90 degrees. Degenerate layers are rejected collectively by update.
@@ -484,7 +487,9 @@ class PlasticShellAssembly:
                     self.state.x.scatter_forward()
                 if not (adaptive and isinstance(exc, ComputationalFailure)
                         and exc.diagnostic["code"] in {"AF-SHELL-NONLINEAR-DIVERGENCE",
-                                                       "AF-SHELL-AMBIGUOUS-PROJECTION"}):
+                                                       "AF-SHELL-AMBIGUOUS-PROJECTION",
+                                                       "AF-TOOL-LINE-SEARCH","AF-TOOL-ITERATION-LIMIT",
+                                                       "AF-TOOL-SINGULAR","AF-TOOL-PREDICTOR"}):
                     raise
                 size = incrementation.after_failure(end-fraction)
                 cuts += 1

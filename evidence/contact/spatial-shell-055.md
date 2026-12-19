@@ -133,9 +133,9 @@ tests skipped in serial passed separately on two ranks. The 20 documentation
 tests passed independently. The focused installed tests are a repeated
 check, not an additional 31 distinct cases. Repository-wide CI, other
 architectures and customer application approval remain outside this record.
-The original force-controlled square box, combined multi-axis tool control,
+Independent simultaneous force axes,
 tool rotation, deformable self-contact and distributed spatial friction
-are outside the 0.5.5 scope.
+are outside this test scope.
 
 ## L5 pilot | inverse tool motion
 
@@ -157,8 +157,8 @@ The four direct loads span 7.09 to 143.52 N over 0.1 to 0.4 mm.
 The recovered travel differed by at most 1.49e-12 mm, punch force by
 1.61e-10 N, support forces by 3.16e-8 N and punch work by 4.79e-11 N mm.
 See [installed measurements](spatial-shell-force-pilot.json). This is
-a short-branch inverse consistency check. Large-travel holder control
-with adaptive increments and the full square-box reference remain open.
+a short-branch inverse consistency check. See the [square cup follow-up](square-cup-055.md) for adaptive holder control,
+40 mm draw-in measurements and remaining experimental discrepancies.
 
 
 ## Release preview | figures from accepted frames
