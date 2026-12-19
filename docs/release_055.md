@@ -1,9 +1,28 @@
-# 0.5.5 · Development checks
+# AgentFEM 0.5.5 · From a material test to a formed sheet
 
-**Feature freeze · 19 December 2026 · not a release.** The goal is to change
-the physics in a readable case and check the result without writing another
-solver. Use the [roadmap](product_roadmap.md) for ownership. The checks below
-refer to a combined development build, not the last published package.
+How far does a sheet flow into a die? How much does a flange spring back
+after unloading? AgentFEM 0.5.5 records the motion of the tools, the force
+they carry and the plastic history through the sheet. Two NUMISHEET ’93
+projects separate forming under load from the shape after release.
+
+![Forming and springback of the strip](assets/images/release055/AgentFEM-02-NUMISHEET93-springback.png)
+
+## What changed
+
+- Use a four-node shell or the existing triangular shell on the same 70 mm
+  draw-bend project. Inspect the five layer histories before and after release.
+  For an initially flat sheet, the [Barlat–Lian model](reference/plastic_shell_development.md#barlatlian-sheet-plasticity)
+  takes tensile r-values, a rolling direction and tabulated hardening.
+- Bring both sheet faces into contact with translating rigid surfaces.
+  Control the travel of the punch while solving for one holder position
+  at a prescribed force. Tool rotation and multiple independent force
+  axes remain outside this experimental path.
+- Assign supported history materials by region, transfer temperatures
+  to mechanics and preserve the material identity through restart.
+  Check a saved model for an empty load region before dispatching a solve.
+- In explicit dynamics, inspect added inertia and compare damage at the
+  same tool travel. A larger stable increment does not establish that
+  mass scaling preserved the physical response.
 
 ## What to try
 
@@ -14,10 +33,10 @@ refer to a combined development build, not the last published package.
 | Which side of a shell is in tension? | [Elastic edge bending](reference/elastic_shell_foundation.md) | Compare the top, middle and bottom stresses, rotations, curvature and work. |
 | Does a finer mesh resolve bending? | [Solid bending](reference/solid_bending.md) | Compare the same load and measurement. An experimental Hex8 locking check is not a default formulation. |
 | Did the metal spring back? | [Plastic strip and restart](reference/plastic_shell_development.md#installed-four-node-restart) | Distinguish the profile under load from the one after tool removal. The saved path coordinate is not seconds. |
-| Did contact persist after withdrawal? | [Spatial tools and checks](https://github.com/haoming-luo/agentfem/tree/0367655c017fcd4bcc6b5d5a34f57c8e4d8ccda6/validation/spatial_shell) | Inspect force, moment, work and the loss of contact, not only the last image. |
+| Did contact persist after withdrawal? | [Spatial tools and checks](https://github.com/haoming-luo/agentfem/tree/5e08d838fd3277520cbd38d16816e67c98eff410/validation/spatial_shell) | Inspect force, moment, work and the loss of contact, not only the last image. |
 | Did a larger explicit step change damage? | [Saved cell and contact histories](accepted_process_output.md#compare-damage-and-contact-without-reading-every-field) | Match loading direction and tool travel. Check onset brackets and affected volume against a control. No universal mass factor is recommended. |
 
-## What was checked together
+## Joint development checks before the final integration
 
 The three inputs were Track B `da700028`, spatial contact `0367655c` and
 materials and verification `0e701aa8`. Tests imported a native development
@@ -47,28 +66,34 @@ wheel outside the source tree on macOS arm64, CPython 3.11, DOLFINx 0.11.
   separately reproduced the previous 16.585345° magnitude; the two meshes
   are not expected to give identical angles.
 
-## The square cup is an experiment
+## Square cup drawing
 
-The [NUMISHEET ’93 square cup](https://github.com/haoming-luo/agentfem/blob/0367655c017fcd4bcc6b5d5a34f57c8e4d8ccda6/evidence/contact/square-cup-055.md)
-is measured **under load at 40 mm**. It is separate from the 70 mm strip
-springback test. Restart at 15 mm reproduced all 142 remaining frames and
-tool records exactly. Only one measured direction passed:
+The [40 mm square cup](https://github.com/haoming-luo/agentfem/tree/5e08d838fd3277520cbd38d16816e67c98eff410/examples/numisheet93_square_cup)
+ends **under load**. The first joint build used fixed contact offsets
+and passed one of three experimental intervals. Tracking the changing
+sheet thickness on both faces brought the two edge readings into range.
+The diagonal remained high with the measured directional r-values.
 
-| Draw-in | Computed (mm) | Published interval (mm) | Decision |
-| --- | ---: | ---: | --- |
-| Dx | 29.412 | 26.75–29.60 | Inside |
-| Dy | 30.054 | 26.75–29.58 | 0.474 above |
-| Dd | 17.816 | 14.60–16.31 | 1.506 above |
+![Directional and normal anisotropy on three quarter meshes](assets/images/release055/AgentFEM-11-Cup-Stations.png)
 
-The experimental check (`square_cup.py RUN --require-experiment`) correctly
-returns nonzero. Keep this result visible. Do not use restart agreement as an
-experimental pass or fit the material to the three measurements.
+| 40 mm stroke, 70 × 70 quadrant | Rolling (mm) | Transverse (mm) | Diagonal (mm) |
+| --- | ---: | ---: | ---: |
+| [Experimental range](https://www.mdpi.com/2075-4701/12/1/52) | 26.75–29.60 | 26.75–29.58 | 14.60–16.31 |
+| Directional r-values | 28.447 | 28.106 | 16.657 |
+| Normal anisotropy, mean r = 1.77 | 29.094 | 29.094 | 16.097 |
 
-## Before publication
+The normal-anisotropy model met all three intervals on the 42 × 42 and
+70 × 70 grids and missed all three on the 28 × 28 grid. Symmetry forces
+the two edge values to agree in this idealization. Neither model resolved
+the measured local thinning near the shoulder. The [paired study](https://github.com/haoming-luo/agentfem/blob/5e08d838fd3277520cbd38d16816e67c98eff410/evidence/contact/cup-stations-055.md)
+retains all six results, experimental sources, input digests and limitations.
+Use the original three directional measurements when directional behavior
+matters. No material law was fitted to the cup measurements.
 
-Include all three lines: the spatial branch alone does not contain the last
-Track B history and inertia changes. Review the exact integrated revision,
-run its CI and test the actual distribution files in a clean environment.
-Check the installed command, native path, restart, field readback and agent
-guidance against those files. Keep the experiment separate from supported
-features. This development wheel is not a distribution candidate.
+## Release scope
+
+The [release contract](https://github.com/haoming-luo/agentfem/blob/v0.5.5/src/agentfem/release/0.5.5.json)
+lists workflow maturity and exclusions. Shell forming, spatial contact,
+regional history and mass-scaling paths are experimental. Preserve
+the case, the installed version, run records and companion HDF5 files
+when reproducing a result.

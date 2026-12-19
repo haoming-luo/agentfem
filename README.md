@@ -33,6 +33,12 @@ computation, data, and AI.
 The exercises include prompts, reference results, and downloadable handouts;
 running your own FEM cases requires the AgentFEM runtime below.
 
+**[New in 0.5.5](https://haoming-luo.github.io/agentfem/release_055/)** · Follow a
+steel sheet through contact and springback, transfer temperature into a
+multi-material model, or inspect a saved load selection before solving.
+The [square-cup comparison](evidence/contact/cup-stations-055.md) shows how
+two material assumptions change the answer on the same three meshes.
+
 ## All You Need Is an Agent
 
 > [!TIP]
@@ -336,8 +342,8 @@ Please cite the AgentFEM version used. GitHub's **Cite this repository** uses
   author  = {Luo, Haoming},
   title   = {AgentFEM},
   year    = {2026},
-  version = {0.5.4},
-  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.5.4}
+  version = {0.5.5},
+  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.5.5}
 }
 ```
 

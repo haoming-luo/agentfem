@@ -1,5 +1,5 @@
 # AgentFEM product roadmap
-> **0.5.5 · Feature freeze, 2026-12-19.** [Scope and joint checks](release_055.md)
+> **0.5.5 · Release scope frozen 2026-12-19.** [Scope and joint checks](release_055.md)
 > take precedence over planning estimates. Only regression fixes, evidence
 > and handoff remain. Experimental work stays separate from release claims.
 
@@ -58,8 +58,9 @@ Release integration remains a separate decision.
    draw-in gauges fall within their experimental intervals with evolving
    face offsets. The [Barlat–Lian sheet law](reference/plastic_shell_development.md#barlatlian-sheet-plasticity)
    adds fixed rolling frames, plane-stress return and layer restart.
-   Keep the diagonal gate open. Check mesh sensitivity and local thinning
-   against independent observations before claiming qualification.
+   The [paired study](release_055.md#square-cup-drawing) passes all
+   three intervals on the two finer meshes with normal anisotropy.
+   Keep directional draw-in and local thinning open.
    Keep tool rotation and multiple independent force axes
    separate from this single-axis capability.
 
