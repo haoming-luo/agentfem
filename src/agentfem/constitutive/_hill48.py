@@ -240,6 +240,29 @@ class HillPointMaterial:
 
     name = "Hill48 logarithmic point reference"
 
+    @staticmethod
+    def ratios_from_lankford(*, r0, r45, r90, shear13=1., shear23=1.):
+        """Associated Hill48 ratios from width/thickness plastic strain ratios.
+
+        Axis 1 follows rolling. Normalize by its tensile yield stress and by
+        that stress divided by sqrt(3) for shear. In-plane tests cannot
+        determine the two transverse shear ratios. Both default to unity.
+        """
+        values = np.asarray([r0, r45, r90, shear13, shear23], dtype=float)
+        if values.shape != (5,) or not np.isfinite(values).all() or (values <= 0.).any():
+            raise ValueError("Expected positive finite Lankford values and transverse shear ratios.")
+        r0, r45, r90, shear13, shear23 = map(float, values)
+        # H/G=r0, H/F=r90, N/(F+G)-1/2=r45, G+H=1.
+        g = 1./(1.+r0)
+        h = r0*g
+        f = h/r90
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+            ratios = np.sqrt([1., 1./(f+h), 1./(f+g), 1.5/(r45+.5)/(f+g)])
+        result = (*map(float, ratios), shear13, shear23)
+        if not np.isfinite(result).all() or min(result) <= 0.:
+            raise ValueError("Lankford data lead to unrepresentable yield ratios.")
+        return result
+
     def __init__(self, *, young, poisson, ratios, plastic_strain, yield_stress):
         from .user_material import MaterialStateSchema, MaterialStateVariable, MaterialTangentConvention
         if not np.isfinite(young) or young <= 0 or not np.isfinite(poisson) or not -1 < poisson < .5:

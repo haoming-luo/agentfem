@@ -790,3 +790,70 @@ def test_joint_solve_rejects_unsupported_linear_options_before_commit():
     with pytest.raises(ValueError,match="serial direct LU"):
         step.solve()
     assert shell.accepted_increment == 0
+
+
+@pytest.mark.parametrize("kind", ["triangle", "quadrilateral"])
+@pytest.mark.parametrize("side,sign", [("top", 1.), ("bottom", -1.)])
+def test_isochoric_offset_virtual_work_and_tangent(kind, side, sign):
+    """Stretch a unit chart then rotate it. Differentiate a plane penalty by hand."""
+    import ufl
+    from dolfinx import fem
+    from agentfem.operators._spatial_shell import _Face
+
+    model, shell = blank(kind)
+    theta = .41
+    c, s = np.cos(theta), np.sin(theta)
+    n = sign * np.array([s, 0., c])
+    a, b = 1.3, .94
+    shell.displacement.interpolate(lambda x: np.vstack(((a*c-1)*x[0], (b-1)*x[1], -a*s*x[0])))
+    shell.rotation.interpolate(lambda x: np.vstack((0*x[0], theta+0*x[0], 0*x[0])))
+    plane = bm.rigid_plane(point=tuple(.07*n), normal=tuple(-n))
+    space = shell.state.function_space
+    direction = fem.Function(space)
+    direction.sub(0).interpolate(lambda x: np.vstack((c*x[0], 0*x[0], -s*x[0])))
+    test = ufl.TestFunction(space)
+    for mode in ("isochoric", "fixed_nominal"):
+        contact = pair().shell_surface(plane, side=side, name="tool", thickness_mode=mode)
+        face = _Face(shell, contact, test)
+        row = face.trial(0., face.trial(0., None, initial=True))
+        h = .1/(a*b) if mode == "isochoric" else .1
+        np.testing.assert_allclose(row["gap"], .07-h, atol=1.e-13)
+        np.testing.assert_allclose(row["force"], -2000*(h-.07)*n, atol=1.e-10)
+        work = ufl.action(face.work, direction)
+        tangent = ufl.derivative(work, shell.state, direction)
+        W = fem.assemble_scalar(fem.form(work))
+        K = fem.assemble_scalar(fem.form(tangent))
+        # W = -d[area * penalty * (h - clearance)^2 / 2]/da.
+        dh = -h/a if mode == "isochoric" else 0.
+        assert W == pytest.approx(-2000*(h-.07)*dh, abs=1.e-10)
+        assert K == pytest.approx(-2000*(dh**2-2*(h-.07)*dh/a), abs=1.e-9)
+
+
+def test_shell_thickness_policy_restart_and_release(tmp_path):
+    def make(mode, bottom_mode=None):
+        model, shell = blank("quadrilateral")
+        model.fix(shell.displacement, on=mesh.everywhere(), components=("x", "y"))
+        model.fix(shell.rotation, on=mesh.everywhere(), components=("x", "y", "z"))
+        for side, sign in (("top", 1.), ("bottom", -1.)):
+            plane = bm.rigid_plane(point=(0., 0., sign*.1), normal=(0., 0., -sign))
+            motion = bm.PrescribedRigidMotionSchedule.translation((0., 0., -sign*.01), end_time=1.)
+            model.add_boundary_model(pair().shell_surface(
+                plane, side=side, name=side, motion=motion,
+                thickness_mode=mode if sign > 0 else bottom_mode or mode))
+        return model, shell
+
+    with pytest.raises(ValueError, match="thickness_mode"):
+        make("unknown")
+    with pytest.raises(ValueError, match="thickness_mode"):
+        stage(*make("isochoric", "fixed_nominal"))
+    model, shell = make("isochoric")
+    step = stage(model, shell, n=1, duration=1.)
+    assert step.contact_preflight()["top"]["thickness_mode"] == "isochoric"
+    step.solve()
+    assert step.frozen_contact_load("top").summary()["thickness_mode"] == "isochoric"
+    cp = tmp_path/"thickness.json"
+    shell.save(cp, path_identity="check")
+    model, other = make("fixed_nominal")
+    other.load(cp, path_identity="check")
+    with pytest.raises(ValueError, match="changed"):
+        stage(model, other)

@@ -533,7 +533,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `BoundaryLoad` | Boundary flux/traction term for a weak form. |
 | class | `ShellEdgeMoment` | Dead generalized moment per reference edge length, conjugate to shell rotation. |
 | class | `ShellFaceTraction` | Dead global traction per unit reference area on an offset shell face. |
-| function | `shell_face_traction(value, *, signed_offset, domain, measure = ufl.dx, name = 'face_traction')` | Apply global force per reference area; the face offset transfers moment. |
+| function | `shell_face_traction(value, *, signed_offset, domain, measure = ufl.dx, name = 'face_traction', thickness_mode = 'fixed_nominal')` | Apply a dead force per reference area using the selected shell face kinematics. |
 | function | `shell_edge_moment(value, *, on, name = 'edge_moment')` | Apply a reference-edge couple to the global shell rotation parameters. |
 | class | `PressureLoad` | Pressure load pulled back to a reference boundary measure. |
 | class | `HydrostaticPressureLoad` | Pressure varying with elevation from a reference free surface. |

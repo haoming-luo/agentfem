@@ -121,3 +121,26 @@ To **require agreement with all three experimental envelopes**, run
 This stricter command currently exits nonzero. The [comparison](../../evidence/contact/square-cup-055.md)
 retains every direction. Do not use the numerical gate as evidence that
 the reconstructed geometry or material law matches all measurements.
+
+## Figure templates
+
+From the repository root with NumPy, h5py and Matplotlib installed, run
+
+```sh
+python -m validation.spatial_shell.cup_figures "$full" build/cup-plots
+```
+
+The command performs the numerical audit first. Keep the five 2400 × 1350
+PNG files with provenance.json. It gives file digests, three experimental
+checks, diagnostic profile samples and the independent diagonal measurement.
+The source script sets the benchmark, sign conventions, symmetry and units.
+For another benchmark import the data-independent functions in
+[figure_templates.py](figure_templates.py). Supply a new input reader,
+caption and physical checks. Intervals show every miss. Curves use raw
+sample order. Mesh values must be finite cell data inside the fixed limits.
+The templates use Matplotlib defaults for fonts and an English wordmark.
+
+The [diagnostic reader](cup_diagnostics.py) expects a regular square Q1
+quadrant in millimetres with a fixed in-plane origin. It integrates the
+diagonal on the bilinear surface rather than connecting nodes by chords.
+An intersection with the deformed outer edges is diagnostic only.

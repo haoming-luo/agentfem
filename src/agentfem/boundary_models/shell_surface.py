@@ -18,7 +18,9 @@ class ShellSurfaceContact:
     """Contact per reference midsurface area. Positive gap means separated.
 
     Side follows the reference director, not the global vertical. The offset
-    from the midsurface is always half the section thickness. For a triangle
+    is half the nominal gauge by default. For nearly incompressible forming
+    use thickness_mode='isochoric' to scale it by inverse area stretch.
+    Both modes measure traction per undeformed area. For a triangle
     tool, normals point into the admissible space. Explicitly choose 'leave'
     to end contact outside an open rim or 'reject' to diagnose an active rim.
     """
@@ -33,10 +35,13 @@ class ShellSurfaceContact:
     initial_penetration_limit: float = 0.0
     translation: tuple | None = None
     force_control: ForceControlledTranslation | None = None
+    thickness_mode: str = "fixed_nominal"
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("Name the spatial contact pair.")
+        if self.thickness_mode not in ("fixed_nominal", "isochoric"):
+            raise ValueError(f"{self.name}: choose thickness_mode='fixed_nominal' or 'isochoric'.")
         if self.side not in ("top", "bottom"):
             raise ValueError(f"{self.name}: specify shell side 'top' or 'bottom'.")
         if not isinstance(self.body, RigidBody) or self.body.dimension != 3:
@@ -120,7 +125,7 @@ class ShellSurfaceContact:
             friction=self.friction.summary() if self.friction else None,
             initial_penetration_limit=self.initial_penetration_limit,
             area="reference_midsurface",
-            thickness="fixed_nominal",
+            thickness=self.thickness_mode,
             motion="translation",
             gap="positive_separated",
             parallel="serial",

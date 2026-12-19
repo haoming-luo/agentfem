@@ -178,8 +178,18 @@ class PlasticShellAssembly:
         field.interpolate(lambda x: np.full(x.shape[1], float(value)))
         field.x.scatter_forward()
 
-    def face_position(self, *, signed_offset):
-        """Physical point on the same reference surface used for section integration."""
+    def face_position(self, *, signed_offset, thickness_mode="fixed_nominal"):
+        """Follow the director. The optional flat-sheet update enforces t J_area = t0."""
+        if thickness_mode == "isochoric":
+            if self._reference_position is not None:
+                raise ValueError("Isochoric offsets require a flat XY reference sheet.")
+            # Keep J inside the UFL expression. Both virtual work and its
+            # Newton derivative must include the movement of the offset.
+            mid = shell_face_position(self.state, self._reference_director, signed_offset=0.)
+            area = ufl.cross(mid.dx(0), mid.dx(1))
+            signed_offset = signed_offset / ufl.sqrt(ufl.dot(area, area))
+        elif thickness_mode != "fixed_nominal":
+            raise ValueError("Expected fixed_nominal or isochoric shell face thickness.")
         return shell_face_position(self.state, self._reference_director, signed_offset=signed_offset,
                                    reference_position=self._reference_position)
 

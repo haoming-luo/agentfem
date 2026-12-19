@@ -55,7 +55,7 @@ class _Face:
         self.projector = ToolProjector(pair)
         self.domain = domain = shell.section.domain
         self.offset = shell.section.thickness * (0.5 if pair.side == "top" else -0.5)
-        self.face = face = shell.face_position(signed_offset=self.offset)
+        self.face = face = shell.face_position(signed_offset=self.offset, thickness_mode=pair.thickness_mode)
         self.force = _field(domain, "face_traction", (3,))
         self.anchor = _field(domain, "face_trial", (3,))
         self.jac = _field(domain, "face_tangent", (3, 3))
@@ -113,6 +113,8 @@ class _Face:
 
     def trial(self, time, old, *, initial=False, travel=None):
         x = self.evaluate.evaluate()
+        if not np.isfinite(x).all():
+            raise ValueError(f"{self.pair.name}: degenerate or nonfinite trial shell face.")
         position = self.pair.position(time, travel=travel)
         state, K = face_response(self.projector, x[self.index], position, old)
         if not initial:
@@ -140,6 +142,7 @@ class _Face:
             name=self.pair.name,
             side=self.pair.side,
             offset=self.offset,
+            thickness_mode=self.pair.thickness_mode,
             points=len(self.index),
             outside=int(state["outside"].sum()),
             minimum_gap=None if i is None else float(state["gap"][i]),
@@ -173,6 +176,8 @@ class SpatialShellEquilibrium:
 
         self.adaptive = isinstance(incrementation, AutomaticIncrementation)
 
+        if len({pair.thickness_mode for pair in pairs}) > 1:
+            raise ValueError("Use one thickness_mode for all tools on a shell.")
         controlled = [pair for pair in pairs if pair.force_control is not None]
         if len(controlled) > 1:
             raise ValueError("Spatial contact supports one force-controlled tool and any number of prescribed tools.")
@@ -375,6 +380,7 @@ class SpatialShellEquilibrium:
         return loads.shell_face_traction(
             field.function,
             signed_offset=face.offset,
+            thickness_mode=face.pair.thickness_mode,
             domain=face.domain,
             measure=face.measure,
             name=f"Release {name}",

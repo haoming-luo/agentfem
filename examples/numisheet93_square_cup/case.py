@@ -18,7 +18,7 @@ def build(n=28, *, normal=12000., tangential=2400.):
     model.material(constitutive.Hill48Plasticity(
         young=206000., poisson=.3, plastic_strain=tuple(ep),
         yield_stress=tuple(565.32*(.007117+ep)**.2589),
-        ratios=(1., 1.0402, 1.24897, 1.07895, 1., 1.)))
+        ratios=constitutive.Hill48Plasticity.ratios_from_lankford(r0=1.79, r45=1.51, r90=2.27)))
     shell = operators.plastic_shell(model, thickness=.78, layers=5)
     for axis, other in [("x", "y"), ("y", "x")]:
         edge = mesh.plane(axis, 0.)
@@ -29,8 +29,8 @@ def build(n=28, *, normal=12000., tangential=2400.):
                             edge_radius=8, normal_z=-1, name="punch")
     die = bm.RoundedPrism(center=(0, 0, -.39), size=(74, 74), corner_radius=12,
                           edge_radius=5, normal_z=1, aperture=True, name="die")
-    holder = bm.RoundedPrism(center=(0, 0, .39), size=(80, 80), corner_radius=15,
-                             edge_radius=2, normal_z=-1, aperture=True, name="holder")
+    holder = bm.RoundedPrism(center=(0, 0, .39), size=(84, 84), corner_radius=17,
+                             edge_radius=0, normal_z=-1, aperture=True, name="holder")
     contact = interactions.ContactProperty(normal=bm.frictionless_penalty_contact_law(normal),
                                            friction=bm.penalty_coulomb_friction_law(.144, tangential))
 
@@ -42,10 +42,13 @@ def build(n=28, *, normal=12000., tangential=2400.):
     closure = 2.*4150./(3900.*normal)
     control = interactions.ForceControlledTranslation((0., 0., -1.), force, (-5., .1), closure, .01)
     shell.guess_translation(component="z", value=-closure/2)
-    model.add_boundary_model(contact.shell_surface(punch, name="punch", side="top",
-                                                  translation=(zero, zero, drive)))
-    model.add_boundary_model(contact.shell_surface(holder, name="holder", side="top", force_control=control))
-    model.add_boundary_model(contact.shell_surface(die, name="die", side="bottom"))
+    # Nearly incompressible sheet. Both faces follow the changing gauge.
+    mode = "isochoric"
+    model.add_boundary_model(contact.shell_surface(
+        punch, name="punch", side="top", thickness_mode=mode, translation=(zero, zero, drive)))
+    model.add_boundary_model(contact.shell_surface(
+        holder, name="holder", side="top", thickness_mode=mode, force_control=control))
+    model.add_boundary_model(contact.shell_surface(die, name="die", side="bottom", thickness_mode=mode))
     return model, shell
 
 

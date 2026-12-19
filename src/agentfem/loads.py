@@ -167,14 +167,16 @@ class ShellFaceTraction:
     signed_offset: float
     measure: object
     name: str
+    thickness_mode: str = "fixed_nominal"
 
     def form(self, shell, test):
-        face = shell.face_position(signed_offset=self.signed_offset)
+        face = shell.face_position(signed_offset=self.signed_offset, thickness_mode=self.thickness_mode)
         variation = ufl.derivative(face,shell.state,test)
         return ufl.dot(self.value,variation)*self.measure
 
     def summary(self):
         return dict(kind="shell_face_traction",name=self.name,signed_offset=self.signed_offset,
+                    **({} if self.thickness_mode == "fixed_nominal" else {"thickness_mode": self.thickness_mode}),
                     value=describe_value(self.value))
 
 
@@ -196,15 +198,18 @@ def _shell_load_rejection(load, domain):
     return None
 
 
-def shell_face_traction(value, *, signed_offset, domain, measure=ufl.dx, name="face_traction"):
-    """Apply global force per reference area; the face offset transfers moment."""
+def shell_face_traction(value, *, signed_offset, domain, measure=ufl.dx, name="face_traction",
+                        thickness_mode="fixed_nominal"):
+    """Apply a dead force per reference area using the selected shell face kinematics."""
+    if thickness_mode not in ("fixed_nominal", "isochoric"):
+        raise ValueError("Expected fixed_nominal or isochoric shell face thickness.")
     vector = _as_constant(value,domain=domain)
     if (vector.ufl_shape!=(3,) or not np.isfinite(signed_offset) or domain.geometry.dim!=3
             or domain.topology.dim!=2 or measure.integral_type()!="cell"
             or measure.ufl_domain() not in (None,domain.ufl_domain())
             or any(d!=domain.ufl_domain() for d in ufl.domain.extract_domains(vector))):
         raise ValueError("Shell face traction needs three global components on the selected surface mesh.")
-    return ShellFaceTraction(vector,float(signed_offset),measure(domain=domain),name)
+    return ShellFaceTraction(vector,float(signed_offset),measure(domain=domain),name,thickness_mode)
 
 
 def shell_edge_moment(value, *, on, name="edge_moment"):

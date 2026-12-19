@@ -32,14 +32,18 @@ gives the steel, dimensions, stroke, friction, holder force and ranges.
 See also [Danckert, 1995](https://doi.org/10.1016/0924-0136%2894%2901399-L)
 and [the tool sketch](https://www.nipponsteel.com/en/tech/report/nsc/pdf/6706.pdf#page=2).
 The 70 mm punch and 74 mm opening have plan radii 10 and 12 mm, working
-edge radii 8 and 5 mm. We assume an 80 mm holder opening with 15 mm
-plan radius and 2 mm rolled edge. The input curve uses the printed
+edge radii 8 and 5 mm. The holder has an 84 mm opening
+with no edge fillet per Fig. 6. Its assumed 17 mm plan radius shares the
+die corner centre and is not dimensioned in the drawing. The input curve uses the printed
 Swift equation from zero plastic strain (about 157 MPa), without shifting
 it to match the separately reported 173.1 MPa mean yield stress. The
-Hill ratios approximate the reported r-values 1.79, 1.51, 2.27.
+Hill48 yield ratios follow from the reported r-values 1.79, 1.51, 2.27.
+The two unmeasured transverse shear ratios default to one.
 The penalties, time stepping and quarter mesh are numerical choices.
 
-The fixed nominal contact thickness does not follow local thinning.
+All three contacts use the same isochoric face offset, t₀/(2J), with J the
+current midsurface area divided by reference area. This neglects elastic
+volume changes. The section still integrates over reference layers.
 The symmetry planes suppress asymmetric modes. This reconstructed
 benchmark has a [separate experiment and numerical assessment](../../evidence/contact/square-cup-055.md).
 See the [independent audit](../../validation/spatial_shell/README.md#l5-square-cup).

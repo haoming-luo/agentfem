@@ -65,9 +65,21 @@ Require matching mesh order, pairs, material, section, motion, path identity
 and one rank. Create the receiving step after loading.
 
 The current implementation covers a flat initial XY sheet, finite rotation,
-fixed nominal thickness, implicit quasi-static loading and one process.
-Tool spin, shell self-contact, surface
-smoothing, changing thickness and a curved starting blank remain out of
+implicit quasi-static loading and one process. By default the contact
+offset follows the director at a fixed nominal half-thickness. Use
+`thickness_mode="isochoric"` on **all** spatial tool pairs for a nearly
+incompressible sheet. With current midsurface position x and unit director
+d, the sampled faces are x ± t₀ d/(2J), J = |x,X × x,Y| on a flat XY chart.
+The variation of J contributes to virtual work, the Newton derivative,
+and the load retained for release. Forces remain per reference area.
+The preflight offset is the signed nominal offset. Mode changes invalidate
+contact restart. The profile contact path remains unchanged.
+
+This local contact approximation ignores elastic volume change and the
+difference between director and normal. Layer spacing for the section
+kinematics still uses reference coordinates. It does not impose a constraint
+on material volume or resolve transverse compression. Tool spin, shell
+self-contact, surface smoothing and a curved starting blank remain out of
 scope. Use small enough increments to resolve contact events. Endpoint
 projection does not perform continuous collision detection.
 
@@ -116,7 +128,7 @@ die = bm.RoundedPrism(center=(0, 0, -.39), size=(74, 74), normal_z=1,
 The centre Z is the flat working face. The plan dimensions are full
 wall-to-wall widths. The body extends away from its outward end normal.
 The aperture flag reverses the planar occupancy. Choose an edge radius
-smaller than the punch corner radius. A tie between nearest walls in
+smaller than the punch corner radius. Zero denotes a sharp rim. A tie between nearest walls in
 empty space has no traction. An ambiguous loaded projection is rejected.
 
 Use one MPI rank and default linear settings. The joint Newton corrector
