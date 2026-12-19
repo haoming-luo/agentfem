@@ -28,7 +28,9 @@ pointing into admissible space. For smooth analytical planes, cylinders,
 spheres and rings (`bm.rigid_torus`), omit `rim`. With open triangle tools,
 `leave` excludes projections onto the free rim. Use `reject` to diagnose
 rim contact. An interior projection with two distinct nearest points is
-ambiguous. Recheck the geometry and increment before continuing. Restrict
+ambiguous. The preflight and fixed steps reject it. During an automatic
+step a rejected trial can be retried at a smaller increment. Persistent
+ambiguity still fails when the cutback limit is reached. Restrict
 the sheet side with `region=mesh.cell_region(...)` on the same mesh.
 
 Inspect `step.contact_preflight()` before solving. It reports physical offset,

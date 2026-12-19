@@ -85,8 +85,8 @@ python validation/spatial_shell/force_control.py
 ```
 
 Run four fixed increments with the eccentric triangulated punch, Coulomb
-friction and two cylindrical supports. Use 2000 N/mm³ normal stiffness and
-0.4 mm maximum stroke for this inverse test only. Repeat with the four
+friction and two cylindrical supports. Keep the L4 penalty of 100000 N/mm³
+and shorten the stroke to 0.4 mm for this inverse test. Repeat with the four
 resultant loads as inputs. Check travel and final displacement to 1e-6 mm,
 vertical forces to 1e-5 N and punch work to 1e-5 N mm. The direct run
 is a consistency reference. L1 independently checks against closed-form
