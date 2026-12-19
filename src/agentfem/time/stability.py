@@ -220,6 +220,44 @@ __all__ = [
 ]
 
 
+def _frozen_tangent_screen(matrix, mass, free, *, safety_factor=0.8):
+    """Serial sparse screen for a supplied conservative, fixed tangent.
+
+    For B = M^(-1/2) K M^(-1/2), rho(B)^4 <= ||abs(B)^4||_inf.
+    Four sparse matvecs tighten the ordinary absolute row sum without
+    constructing the matrix power or relying on convergence of an eigenpair.
+    This bounds frequencies, not definiteness or future contact states.
+    """
+    import numpy as np
+    from scipy.sparse import issparse
+
+    mass, free = np.asarray(mass), np.asarray(free)
+    if (mass.ndim != 1 or mass.dtype.kind not in "fiu" or not np.isfinite(mass).all()
+            or np.any(mass <= 0) or free.dtype.kind != "b" or free.shape != mass.shape
+            or not free.any() or not issparse(matrix) or matrix.dtype.kind != "f"
+            or matrix.shape != (mass.size, mass.size)):
+        raise ValueError("Expected a sparse real tangent, positive lumped mass and free DOF mask.")
+    K = matrix.tocsr()[free, :][:, free]
+    if not np.isfinite(K.data).all():
+        raise ValueError("Non-finite free tangent.")
+    inv = 1 / np.sqrt(mass[free].astype(float))
+    B = K.multiply(inv[:, None]).multiply(inv[None, :]).tocsr()
+    B.sum_duplicates()
+    scale = np.max(abs(B.data), initial=0.)
+    if not np.isfinite(scale) or scale == 0:
+        raise ValueError("No finite nonzero free tangent for this screen.")
+    if np.max(abs((B-B.T).data), initial=0.) > 1.e-10*scale:
+        raise ValueError("The frozen tangent screen requires a symmetric operator.")
+    B.data = np.abs(B.data)/scale
+    rows = np.ones(len(inv))
+    for _ in range(4):
+        rows = B @ rows
+    bound = scale * rows.max()**.25
+    contribution = ExplicitStabilityContribution.from_spectral_bound(
+        "frozen_free_tangent", bound, method="mass_normalized_absolute_fourth_power_bound")
+    return combine_explicit_stability((contribution,), safety_factor=safety_factor)
+
+
 def linear_solid_stability(stiffness, mass, *, safety_factor=0.8):
     """Gershgorin bound for M_lumped^-1 K; no guessed element wave length.
 

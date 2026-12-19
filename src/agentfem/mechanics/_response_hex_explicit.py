@@ -17,6 +17,15 @@ from .._resident_field_records import _freeze, _same_values
 class ResponseHexWorkMonitor:
     """Accepted work balance ingredients, not a thermodynamic decomposition."""
 
+    # Only channels owned by this monitor. In particular momentum norms are
+    # not energies, and custom history names carry their own unit contracts.
+    _energy_channels = (
+        "kinetic_energy", "physical_mass_kinetic_energy", "added_inertia_kinetic_energy",
+        "numerical_inertia_energy_input", "material_internal_work", "hourglass_energy",
+        "interface_stored_energy", "artificial_bulk_viscosity_work",
+        "accounted_internal_kinetic_energy",
+    )
+
     def __init__(self, residual, *, numerical_inertia=None):
         self.residual = residual
         self.numerical_inertia = numerical_inertia

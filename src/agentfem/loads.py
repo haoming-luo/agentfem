@@ -178,6 +178,24 @@ class ShellFaceTraction:
                     value=describe_value(self.value))
 
 
+def _shell_load_rejection(load, domain):
+    """Common reference loads for translation and axial rotation."""
+    if isinstance(load, BodyLoad):
+        if (load.value.ufl_shape != (3,) or load.measure.integral_type() != "cell"
+                or load.measure.ufl_domain() not in (None, domain.ufl_domain())
+                or any(d != domain.ufl_domain() for d in ufl.domain.extract_domains(load.value))):
+            return "Shell distributed loads require three force components per reference mesh area."
+    elif isinstance(load, (ShellEdgeMoment, BoundaryLoad)):
+        if getattr(load.location, "domain", None) is not domain:
+            return "Shell edge load belongs to a different mesh or has no edge location."
+        if isinstance(load, BoundaryLoad) and (
+                load.measure.integral_type() != "exterior_facet" or load.value.ufl_shape != (3,)):
+            return "Shell edge tractions require a boundary measure and three global components."
+    else:
+        return "Expected a shell edge moment, edge traction or distributed reference-area load."
+    return None
+
+
 def shell_face_traction(value, *, signed_offset, domain, measure=ufl.dx, name="face_traction"):
     """Apply global force per reference area; the face offset transfers moment."""
     vector = _as_constant(value,domain=domain)
@@ -993,8 +1011,8 @@ def _is_ufl_like(value) -> bool:
 class NodalForce:
     """Global force per selected node; no surface-area approximation.
 
-    Initial public lowering is small-strain central difference. Other
-    providers must not interpret this object as a distributed traction.
+    Small-strain central difference uses the selected nodal DOFs. Linear
+    static Cartesian solids use vertex work, not distributed traction.
     """
 
     value: tuple[float, ...]
@@ -1028,7 +1046,7 @@ class NodalForce:
 
     def form(self, test_function):
         raise NotImplementedError(
-            "AFM-NODAL-FORCE-PROVIDER: use small-strain central difference; nodal force is not a UFL surface load."
+            "AFM-NODAL-FORCE-PROVIDER: use linear static solid vertices or small-strain central difference."
         )
 
     def bind(self, target):

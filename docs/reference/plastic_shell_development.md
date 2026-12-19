@@ -1,5 +1,246 @@
 # Nonlinear shell development
 
+## Four-node plastic strip
+
+The Track B candidate uses a flat XY mesh, Q1 translations and rotation
+vectors, 2 × 2 integration and the existing plane-stress layer transaction.
+At each edge midpoint evaluate the rotation vector **before** constructing
+the director. Dot the rotated director with the current covariant tangent,
+interpolate each tied shear across the cell and map it back to the surface.
+Use `operators.plastic_shell(model, thickness=..., layers=5)` for both
+mesh types. The triangular formulation is unchanged. This is not S4R.
+For a complete loading and unloading example run
+`python examples/plastic_shell_strip.py --quad --output quad`.
+Use an empty directory. Add `--stop-at-peak` and then run with
+`--quad --resume quad/peak.json --output unloaded` to test a restart.
+
+In `tests/test_plastic_shell_assembly.py`, the same unit strip test loads
+and unloads both formulations. For eight quads, E = 1000, ν = 0, yield
+stress 15, hardening modulus 200, t = 0.1, five Gauss layers and
+M = 1.25 × 15 t²/6, the tip rotates to 0.406172224 rad and returns to
+0.030947934 rad. The recovery differs by 0.060% from M L/(E I) = 0.375
+rad (limit 2%). Relative energy discrepancy 0.0982% (limit 1%);
+support moment error below 1e-6 of peak. Reloading a peak checkpoint
+reproduces displacement, rotation and section histories to rtol 1e-9,
+atol 1e-10. The bending and restart tests passed on 1, 2 and 4 ranks.
+Separate checks exercise a 1.9 rad rigid rotation on a distorted mesh
+and a plastic tangent against central differences (relative limit 2e-6).
+
+### NUMISHEET '93 · candidate comparison, 2026-12-18
+
+In the [current project](https://github.com/haoming-luo/agentfem/blob/07d315b0637e55ee3584fbc687dde8add1d8a34e/examples/numisheet93_draw_bend/case.py)
+set `cell_type, nx = "quadrilateral", 175` for 1 mm pitch. For the finer
+mesh and restart commands see [installed four-node restart](#installed-four-node-restart).
+
+**Archived example only (before the mesh selector).**
+For a developer reproduction, use a fresh copy of
+[`numisheet93_draw_bend`](https://github.com/haoming-luo/agentfem/blob/98520803d9995b8b489821a9676c63b962b7dae6/examples/numisheet93_draw_bend/case.py).
+In that copy only, import NumPy as `np` and replace the domain assignment.
+Leave the existing public operator and loading stages in place:
+
+```python
+domain = mesh.mapped_grid(
+    axes=(np.linspace(0., length, nx+1), [0., width]),
+    mapping=lambda xy: np.vstack((xy, 0*xy[0])), cell_type="quadrilateral")
+```
+
+Use a single rank. Seat, clamp and draw to 0.25 mm; resume in a fresh
+process without a stop limit so the tools unload completely. Do not reuse
+the triangular solution as an initial condition. Same 175 × 5 × 0.78 mm
+half strip, 1 mm pitch, five Hill layers, friction 0.144, implicit
+0.125 mm increments and unchanged release policy. No fit to angles.
+
+| Observation | Measured |
+| --- | ---: |
+| Maximum holder error, 70 stations from 1 to 70 mm | 2.82e-11 N |
+| Maximum net vertical tool force at these stations | 7.34e-8 N |
+| Punch vertical force and accumulated work at full stroke | −147.4412 N, 9463.8241 N mm |
+| Holder vertical force and accumulated work | −175 N, 16.7352 N mm |
+| Final outer flange, both edges and both measurement windows | −15.688123° |
+| Sidewall angle and radius, both edges | 98.203899°, 262.9369 mm |
+| Released XZ distance to triangular contour, 702 matched points, RMS / max | 0.8720 / 1.6171 mm |
+
+[Abaqus](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm)
+reports a 17.1° unsigned Standard angle and 9–23° experimental range.
+Use the [frozen sign and reference profile](https://github.com/haoming-luo/agentfem/blob/98520803d9995b8b489821a9676c63b962b7dae6/evidence/contact/numisheet93-signed-release.md).
+The candidate passes the experimental envelope in both 130–165 and
+135–160 mm windows; its difference from Standard is 1.412°, versus
+0.515° for the existing triangular result. This is not solver parity.
+This 1 mm run predates the public dispatch and constructed the same
+assembly directly. Keep the triangular project default for comparison.
+
+The resumed series contains 132 frames including the 0.25 mm start,
+70 integer stations and 61 release increments. All 175 × 5 recovered
+equivalent plastic strains are finite and nondecreasing. Read frames
+0/35/70/131 with the installed viewer reader; warp by U and check each
+layer against HDF5. Final warped positions match the profile at all 352
+nodes within 6e-14 mm. The other samples are linear edge interpolations.
+Released CSV SHA-256: `5d3b977eaa30814e54a936d948f0b3a4591cb96781a5f8348b9d0158a0682b26`.
+
+Source run on macOS arm64, Python 3.11, one BLAS/OpenMP thread:
+117.12 s for setup through 0.25 mm and 223.46 s from restart through
+release, including form compilation and frame writes but excluding Python
+startup and final project publication. No speed comparison. Separate
+wheel checks from `05a7326e` outside the checkout passed 51 solid/contact
+and five plastic shell tests. Wheel SHA-256:
+`c352cb2d8efa0b07119a7ec698185d96fa3225cc0b6f49b2339a7768232fb9de`.
+
+### Longitudinal refinement and tool reactions
+
+For the two finer meshes set `nx` to 280 or 350, leave one cell across
+the width and keep the same 351 export stations per edge. Run without
+a stop. This samples the same two material edges every 0.5 mm. Compare
+the loaded response **at the same punch travel**, not by frame index;
+the adaptive release uses a different number of accepted steps.
+
+| Pitch (mm) | Signed flange (°) | Wall radius (mm) | Punch Fz (N) | Punch work (N mm) | Holder work (N mm) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | −15.688123 | 262.94 | −147.4412 | 9463.8241 | 16.7352 |
+| 0.625 | −16.404474 | 250.60 | −147.3230 | 9457.2073 | 16.8282 |
+| 0.5 | −16.551534 | 248.38 | −147.2595 | 9454.9750 | 16.8380 |
+
+The two finer runs use the public factory. At each of the 70 integer
+stations, check the holder force against −175 N and the sum of vertical
+tool forces against zero. Maximum absolute errors were 2.94e−11 N
+and 7.57e−8 N respectively (limits 1e−5 N). At 70 mm the punch moment
+about global Y changed from −4271.39 to −4278.31 N mm. Maximum change in
+the punch force curve was 0.0815% of the finer peak.
+
+Between the last two meshes the four angle readings changed by 0.1471°
+(limit 0.5°), the 702 XZ distances had RMS 0.1425 mm (limit 0.5 mm)
+and maximum 0.2644 mm, and final punch work changed by 0.0236%
+(limit 2%). The first refinement alone changed the angle by 0.7164°
+and RMS by 0.6846 mm. These are project screens for global response,
+not a tolerance on the experiment or a local pressure convergence test.
+The final angle magnitude differs from Standard by 0.5485°.
+
+Across 140 and 141 frames respectively, every cell's five recovered
+plastic strains were finite and nondecreasing. At frames 0, 35, 70 and
+last, all five arrays read by the viewer matched HDF5. The final warped
+edges, interpolated at the export stations, agreed within 4e−14 mm.
+SHA-256 for each released profile (280 then 350 cells):
+
+- `686bc3b53bee86b9ba2f7c97244d2ca711cc04a43e4b370273f7f4444353839e`
+- `b3b5d7b99c9cb0cd1bab963768d7cd98009f047e8873be0a387e123d58d84d14`
+
+### Installed four-node restart
+
+In a fresh project use `cell_type, nx = "quadrilateral", 350`.
+Keep the steel table, 0.125 mm travel increment, holder, friction, layer
+count and unloading rule unchanged. Run each command in a new process:
+
+```sh
+agentfem check
+agentfem run --name draw -- --until 35
+agentfem verify outputs/001-draw/result.json
+agentfem run --name release -- --resume outputs/001-draw/forming/states/stroke-35
+agentfem verify outputs/002-release/result.json
+```
+
+Both manifests verified. The 36- and 106-frame series share the 35 mm
+state. Match by accepted coordinate, not by concatenating indices. Against
+the continuous 350-cell run above, all 141 distinct frames had identical
+reference geometry, topology, U, UMAG, UR_CELL and SP1–SP5. All five
+recovered strain histories were nondecreasing. The 70 integer-mm tool
+stations matched the continuous force and work table exactly. Maximum
+holder and vertical balance errors were 2.87e−11 and 7.52e−8 N. At 70 mm
+the punch moment about global Y was −4278.3142 N mm. The release CSV
+matched the continuous file hash. After warping the final viewer grid by
+U, edge XZ coordinates agreed with that CSV within 5.7e−14 mm. Group by
+width edge before sorting by initial X: roundoff in Y can reorder a tip.
+
+The four signed readings were −16.551534°. Compared with the
+[original triangular run](https://github.com/haoming-luo/agentfem/blob/07d315b0637e55ee3584fbc687dde8add1d8a34e/evidence/contact/numisheet93-054-parity.json),
+the flange angle differed by 0.03381° and punch work by 0.0181%.
+Against the [triangular contour](https://github.com/haoming-luo/agentfem/blob/07d315b0637e55ee3584fbc687dde8add1d8a34e/evidence/contact/numisheet93-reference-pitch-released.csv)
+at 702 matched material points, RMS / maximum XZ distance was
+0.04558 / 0.07486 mm. The triangular mesh has a different interpolation
+and pitch; these are cross-discretization differences, not restart errors.
+No explicit mass scaling was used in this implicit test.
+
+2026-12-19, runtime b5260f76, macOS arm64, Python 3.11, serial, one BLAS/OpenMP thread.
+Runs `20261219T055445Z-5f58ee` and `20261219T055644Z-94e11b`.
+SHA-256: wheel `be740b3ef11ce7efce0ff6af20d5fe0e12d70fdf3a756f7f622e548fc1ba03cd`,
+edited case `cce16240ff0a04f342bb82d1370266e02fa4eea8520ecd1147178477669527b2`,
+steel `31ae10af9cd0f0709923487746bfa6b4f9a03b9b4440a23de7f375c116e175d2`.
+
+### Explicit loading to implicit release: transfer test only
+
+[`test_quad_shell_handoff.py`](https://github.com/haoming-luo/agentfem/blob/98520803d9995b8b489821a9676c63b962b7dae6/tests/test_quad_shell_handoff.py)
+uses a two-cell strip constrained to axial motion. A quintic end displacement
+drives a free centre section with lumped mass and central differences.
+At peak travel, check centre kinetic energy / external work below 1e−4
+and the centre residual norm / end force below 1e−3. In this test the
+fast ramp fails both (0.109 and 0.901). Slower ramps of 30 and 60 time
+units pass. Restore the accepted DOFs and full five-layer snapshot
+exactly in a fresh assembly, remove the end load, and solve statically.
+
+Residual extensions were 0.01075377 and 0.01074539, compared with
+0.01074661 for 120 static increments. Require decreasing relative error
+below 1% and layer plastic strain within 1% of the static result.
+Ten static increments reversed the error trend; an independent 240-step
+control (0.01074520) confirms it after refinement. This tests state
+transfer, not explicit shell contact, rotational inertia or a general
+dynamic restart. NUMISHEET above remains fully implicit.
+
+### Contact bending: explicit press to implicit release
+
+Run `python -m pytest -q tests/test_quad_shell_contact_handoff.py`.
+This serial experiment reuses central differences, the existing five-layer
+transaction and the normal shell checkpoint. It does not add a Step or
+change the implicit default. It tests fixed-axis rotation, not arbitrary
+3D rotational inertia, friction history or transient restart.
+
+The unit square uses two Q1 elements, t = 0.4, density 1000, Hill48 with
+unit ratios, E = 1000, ν = 0 and flow stress 15 + 200 p. Clamp the left
+edge, allow X/Z translation and Y tilt. A frictionless line tool presses
+the **top face** of the right edge down 0.15 with stiffness 80 per unit
+length. Translation weights integrate ρ t N; rotary weights use t²/12
+times these masses. Initial open/closed linearized critical increments
+from the free generalized eigenproblem are 0.35162/0.35123. These are
+not nonlinear time-step guarantees.
+
+The private initial tangent probe assembles the current contact branch
+and rolls back the layer trial. For symmetric positive semidefinite free
+stiffness K and diagonal translational and rotational mass M, set
+B = M^(−1/2) K M^(−1/2). The fourth power of the spectral radius is at
+most the largest row sum of |B|⁴ (entrywise absolute value before the
+power). Four sparse products with a vector of ones obtain that bound
+without forming a dense matrix. With safety 0.8 the open/closed estimates
+are 0.27287/0.27256, versus 0.24886 for one absolute row sum. Increasing
+the line penalty to 8000 puts the closed estimate below 0.2; the open
+estimate stays above it. This checks the fixed tangent only, not positive
+definiteness, rate dependence, or later contact changes. See also the
+[Abaqus discussion of changing frequencies](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEANLRefMap/simaanl-c-expdynamic.htm).
+
+Quintic travel over T, then hold for 80 time units. Mass-proportional
+damping coefficient 0.08, loss estimated by midpoint quadrature. No mass
+scaling. Before transfer require kinetic energy / tool work < 1e−4,
+free force norm / peak force and free moment norm / (peak force × length)
+each < 1e−3. A T=3 ramp without a hold fails before checkpointing.
+Restore displacement, rotation and every layer array exactly in a fresh
+assembly, then remove the tool and equilibrate with no inertia or damping.
+
+The independent all-static path uses **the same element and material**
+with 160 travel increments. Reference peak force 1.07309539, tool work
+0.10501300, released tip −0.06061132, peak plastic strain 0.03474779.
+Compare 160 common travel positions. Normalize force and all five layers'
+plastic strain errors by the respective reference peaks. Each layer must
+agree on yielding and first yield within one station.
+
+| T / Δt | Force | Layer strain | Released strain | Work | Damping loss / work | Released tip |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Limit | 2% | 2% | 2% | 2% | 1% | 1% |
+| 320 / 0.2 | 1.017% | 0.249% | 0.014% | 0.788% | 0.773% | 0.011% |
+| 640 / 0.2 | 0.529% | 0.142% | 0.016% | 0.399% | 0.388% | 0.013% |
+| 320 / 0.1 | 1.017% | 0.250% | 0.015% | 0.789% | 0.773% | 0.012% |
+
+The loading-rate study follows the reasoning in the
+[Abaqus springback example](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-springback.htm).
+This small case isolates transfer, not agreement with that forming experiment.
+
+## Public shell workflow
+
 For a flat plastic shell created with `operators.plastic_shell`, a load
 stage can publish its last accepted result through the ordinary Step:
 

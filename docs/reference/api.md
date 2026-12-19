@@ -164,6 +164,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `VelocityPressureUnknown` | Taylor--Hood velocity/pressure unknown for incompressible flow. |
 | function | `scalar_unknown(domain, *, name: str = 'Unknown', degree: int = 1, value = 0.0) -> UnknownField` | Create a scalar finite-element unknown. |
 | function | `vector_unknown(domain, *, name: str = 'Unknown', degree: int = 1, dim: int \| None = None, value = 0.0) -> UnknownField` | Create a vector finite-element unknown. |
+| function | `shell(domain) -> UnknownField` | Create translation and axial rotation for a linear elastic shell. |
 | function | `displacement(domain, *, degree: int = 1, dim: int \| None = None, value = 0.0, element = None, element_policy = None) -> UnknownField` | Create a displacement unknown for mechanics workflows. |
 | function | `displacement_pressure(domain, *, displacement_degree: int = 2, pressure_degree: int = 0, pressure_family: str = 'DG', name: str = 'DisplacementPressure') -> DisplacementPressureUnknown` | Create a mixed displacement/pressure unknown. |
 | function | `velocity_pressure(domain, *, velocity_degree: int = 2, pressure_degree: int = 1, name: str = 'VelocityPressure') -> VelocityPressureUnknown` | Create a Taylor--Hood incompressible-flow unknown. |
@@ -474,7 +475,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `pin(target, *, at, components = None, value = 0.0, tolerance: float = 1e-10, name: str = 'pin')` | Create an explicit point support at one physical coordinate. |
 | function | `fixed_all(target, *, location = None, on = None, value = 0.0, name: str \| None = None)` | Create a scalar/all-dof fixed-value constraint. |
 | function | `prescribed(target, *, on = None, location = None, value = 0.0, component = None, components = None, name: str \| None = None)` | Create prescribed scalar or vector-component values. |
-| function | `clamped(target, *, on = None, location = None, value = 0.0, name: str \| None = None)` | Fix every displacement component on a support boundary. |
+| function | `clamped(target, *, on = None, location = None, value = 0.0, name: str \| None = None)` | Fix all translations and, for a shell pair, all rotations on a support. |
 | function | `prescribed_temperature(target, value, *, on = None, location = None, name: str \| None = None)` | Prescribe temperature on a named boundary. |
 | function | `remote_displacement(target, *, reference_point, on = None, location = None, translation = None, rotation = None, system = None, name: str = 'remote_displacement') -> RemoteDisplacementConstraint` | Prescribe rigid translation/rotation of a solid boundary. |
 | class | `PeriodicProjectionConstraint` | Projection-style periodic constraint for explicit field updates. |
@@ -1333,8 +1334,8 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `geometric_stiffness(target, stress, *, measure = ufl.dx, name = 'KG')` | Return KG with tension-positive stress (compression destabilizes). |
 | function | `timoshenko_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam') -> OperatorForm` | Build a straight P1/P1 beam's six-channel elastic stiffness. |
 | function | `reissner_mindlin_plate_operator(trial, test, *, bending_rigidity, shear_rigidity, poisson, name = 'K_plate') -> OperatorForm` | Return flat isotropic plate stiffness for scalar P2 and vector CR1. |
-| function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = 1.0, name = 'K_shell')` | Small-rotation P2/CR shell on affine triangles embedded in 3D. |
-| function | `plastic_shell(model, *, thickness, layers = 5, local_gradients = False)` | Whole-domain finite-rotation triangular shell with one registered history material. |
+| function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = 1.0, name = 'K_shell')` | Small-rotation, isotropic shell on a 3D midsurface. |
+| function | `plastic_shell(model, *, thickness, layers = 5, local_gradients = False)` | Finite rotations on a flat XY triangle or four-node quad midsurface. |
 | class | `LumpedMassOperator` | Diagonal mass operator owned by the mathematical operator layer. |
 | class | `NonlinearOperatorContribution` | Additive nonlinear contribution consumed by a numerical Procedure. |
 | class | `OperatorForm` | Named scientific operator with a current backend expression. |

@@ -7,12 +7,12 @@ from dolfinx import fem, mesh
 from mpi4py import MPI
 
 from agentfem import fields, models, operators, problems, solvers, studies
-from test_linear_shell_foundation import roof
+from test_linear_shell_foundation import roof, shell_operators, mitc4_operator
 from test_reissner_mindlin_plate import setup as plate
 from test_timoshenko_beam import setup as beam
 
 
-@pytest.mark.parametrize("kind", ["beam", "plate", "shell"])
+@pytest.mark.parametrize("kind", ["beam", "plate", "shell", "mitc4"])
 def test_standard_physical_fields_and_viewer(tmp_path, kind):
     if kind == "beam":
         domain, W, v, op, _ = beam()
@@ -24,14 +24,16 @@ def test_standard_physical_fields_and_viewer(tmp_path, kind):
             domain, W, v, op, _ = plate(4, .1)
             L = v[0]*ufl.dx
         else:
-            domain, W, v, op = roof(4, flat=True)
+            domain, W, v, op = roof(4, flat=True, operator=(
+                mitc4_operator if kind == "mitc4" else operators.linear_shell_operator))
             L = ufl.split(v)[0][2]*ufl.dx
         facets = mesh.locate_entities_boundary(domain, 1, lambda x: np.ones(x.shape[1], bool))
         bc = fem.dirichletbc(fem.Function(W), fem.locate_dofs_topological(W, 1, facets))
     state = fem.Function(W, name="generalized_unknown")
     path = tmp_path/f"{kind}.xdmf"
+    assumption = {"plate": "plane_stress", "mitc4": "shell"}.get(kind, kind)
     study = studies.linear_static(physics="solid_mechanics", dimension=domain.geometry.dim,
-                                  assumption="plane_stress" if kind == "plate" else kind)
+                                  assumption=assumption)
     model = models.create(study=study, mesh=domain, name=kind)
     target = model.field(fields.UnknownField("generalized", W, state, ufl.TrialFunction(W), v))
     step = model.step(target=target, K=op, F=operators.from_ufl(L, name="load"),
@@ -41,7 +43,8 @@ def test_standard_physical_fields_and_viewer(tmp_path, kind):
     assert result.fields["U"].field.ufl_shape == (3,)
     rotation = "SLOPE" if kind == "plate" else "UR"
     assert result.fields[rotation].unit == "rad"
-    if kind != "beam":
+    nonconforming = kind in {"shell", "plate"}
+    if nonconforming:
         assert result.fields[rotation].location == "cells"
         assert result.fields[rotation].processing["representation"] == "nonconforming_facet_moments"
         assert result.fields[rotation + "_CELL"].processing["interelement_smoothing"] is False
@@ -55,12 +58,16 @@ def test_standard_physical_fields_and_viewer(tmp_path, kind):
     assert np.max(np.abs(grid.point_data["U"])) > 0
     if kind == "plate":
         np.testing.assert_allclose(grid.point_data["U"][:, :2], 0.)
-    assert rotation + ("_CELL" if kind != "beam" else "") in grid.array_names
+    assert rotation + ("_CELL" if nonconforming else "") in grid.array_names
+    if kind == "mitc4":
+        assert grid.n_cells == 16
+        assert grid.point_data["UR"].shape == (25, 3)
+        assert "UR_CELL" not in grid.array_names
     assert abs(result.quantities["energy_balance_error"].value) < 1e-8
 
 
-def _distributed_roof(comm, output=None):
-    domain, W, v, op = roof(8, distorted=True, comm=comm)
+def _distributed_roof(comm, operator, output=None):
+    domain, W, v, op = roof(8, distorted=True, comm=comm, operator=operator)
     dofs = []
     for selector, components in (
         (lambda x: np.isclose(x[0], 0), ((0, 0), (1, 1), (1, 2))),
@@ -92,12 +99,23 @@ def _distributed_roof(comm, output=None):
     return peak, energy2, all_values[order]
 
 
-def test_shell_serial_two_four_rank_equivalence(record_property, tmp_path):
+@shell_operators
+def test_shell_serial_two_four_rank_equivalence(record_property, tmp_path, operator):
     from pathlib import Path
     comm = MPI.COMM_WORLD
     output = Path(comm.bcast(str(tmp_path/"shell.xdmf") if comm.rank == 0 else None, root=0))
-    expected = _distributed_roof(MPI.COMM_SELF)
-    observed = _distributed_roof(comm, output)
+    # Only one rank builds the serial reference. Racing COMM_SELF JITs can
+    # otherwise time out on a cold cache while peers enter a WORLD collective.
+    reference = None
+    if comm.rank == 0:
+        try:
+            reference = (_distributed_roof(MPI.COMM_SELF, operator), None)
+        except Exception as exc:
+            reference = (None, repr(exc))
+    expected, failure = comm.bcast(reference, root=0)
+    if failure is not None:
+        pytest.fail(f"Serial shell reference failed on rank 0: {failure}")
+    observed = _distributed_roof(comm, operator, output)
     record_property("ranks", comm.size)
     record_property("peak_and_twice_energy", observed[:2])
     np.testing.assert_allclose(observed[:2], expected[:2], rtol=1e-8, atol=1e-10)
@@ -111,21 +129,25 @@ def test_shell_serial_two_four_rank_equivalence(record_property, tmp_path):
             grid = read_visualization_frame(output)
             if isinstance(grid, pv.MultiBlock):
                 grid = grid.combine()
-            assert "U" in grid.point_data and "UR_CELL" in grid.cell_data
-            assert grid.n_cells == 128
+            quad = operator is mitc4_operator
+            assert "U" in grid.point_data
+            assert ("UR" in grid.point_data if quad else "UR_CELL" in grid.cell_data)
+            assert grid.n_cells == (64 if quad else 128)
             assert np.isfinite(grid.point_data["U"]).all()
             if comm.size > 1:
                 vtk = pv.get_reader(output.with_suffix(".pvd")).read().combine()
-                assert "U" in vtk.point_data and "UR_CELL" in vtk.cell_data
+                assert "U" in vtk.point_data
+                assert ("UR" in vtk.point_data if quad else "UR_CELL" in vtk.cell_data)
         except Exception as exc:
             error = repr(exc)
     assert comm.bcast(error, root=0) is None
 
 
-def test_shell_collective_field_rollback():
+@shell_operators
+def test_shell_collective_field_rollback(operator):
     from agentfem.state import field_transaction
     comm = MPI.COMM_WORLD
-    _, W, _, _ = roof(3, comm=comm)
+    _, W, _, _ = roof(3, comm=comm, operator=operator)
     accepted = fem.Function(W)
     accepted.x.array[:] = .125
     before = accepted.x.array.copy()

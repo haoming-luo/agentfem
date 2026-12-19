@@ -296,6 +296,15 @@ def _check_source_examples(members: set[str]) -> None:
     required = {workflow["example"] for workflow in contract["workflows"]}
     required.update(path for path, _ in SMOKE_COMMANDS)
     required.add("examples/numisheet93_draw_bend/steel.csv")
+    # These tests load independent readers by path, outside the package.
+    # Check the archive, not whether the developer has a local copy.
+    for test, reader in (
+        ("test_composite_tet_accuracy.py", "dynamic_parity/composite_accuracy/checks.py"),
+        ("test_geometric_elasticity_structures.py", "geometric_elasticity/run_elastica.py"),
+        ("test_square_cup_metrics.py", "spatial_shell/square_cup.py"),
+    ):
+        if f"tests/{test}" in members:
+            required.add(f"validation/{reader}")
     # Use the same reviewed project set as tools/check_installed_projects.py.
     inventory = "evidence/installed_projects/2026-12-11-macos.json"
     required.add(inventory)

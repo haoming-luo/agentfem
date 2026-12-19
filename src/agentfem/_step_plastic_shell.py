@@ -71,21 +71,15 @@ class ShellLoadStep:
                     raise ValueError("Shell face traction requires the same flat reference surface.")
                 terms.append(load.form(shell,test))
                 continue
+            reason = loads._shell_load_rejection(load, model.domain)
+            if reason:
+                if not isinstance(load, (loads.BodyLoad, loads.ShellEdgeMoment, loads.BoundaryLoad)):
+                    raise TypeError(reason)
+                raise ValueError(reason)
             if isinstance(load, loads.BodyLoad):
-                if (load.value.ufl_shape != (3,) or load.measure.integral_type() != "cell"
-                        or load.measure.ufl_domain() not in (None, model.domain.ufl_domain())
-                        or any(d != model.domain.ufl_domain() for d in ufl.domain.extract_domains(load.value))):
-                    raise ValueError("Shell distributed loads require three force components per reference mesh area.")
                 terms.append(load.form(translation if shell._reference_position is None
                                        else shell._reference_area_ratio*translation))
                 continue
-            if not isinstance(load, (loads.ShellEdgeMoment, loads.BoundaryLoad)):
-                raise TypeError("Expected a shell edge moment, edge traction or distributed reference-area load.")
-            if getattr(load.location, "domain", None) is not model.domain:
-                raise ValueError("Shell edge load belongs to a different mesh or has no edge location.")
-            if isinstance(load, loads.BoundaryLoad) and (
-                    load.measure.integral_type() != "exterior_facet" or load.value.ufl_shape != (3,)):
-                raise ValueError("Shell edge tractions require a boundary measure and three global components.")
             if shell._reference_position is not None:
                 from dataclasses import replace
                 X = shell._reference_position

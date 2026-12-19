@@ -3,7 +3,7 @@
 """Bounded ordinary-Step admission for response-only user materials.
 
 No automatic stability estimate or synthetic material tangent is introduced.
-The initial promotion is serial, single material with frictionless rigid tools; unsupported
+The initial promotion is serial, single material with translating rigid tools; unsupported
 model assets are rejected before any numerical state is allocated.
 """
 from dataclasses import fields as dataclass_fields
@@ -82,6 +82,7 @@ class ResponseMaterialHexStep(ExplicitDynamicsStep):
             offset += variable.size
         return {"time": body.accepted_time, "state_schema": schema.summary(),
                 "cell_keys": frozen(response.state.reference_field.owned_cell_keys),
+                "reference_cell_volume": frozen(body.internal.cells.volume),
                 "state": state_values, "state_variables": variables,
                 "cauchy_stress": frozen(response.response_transaction.committed['S'].values),
                 "deformation_gradient": frozen(body.accepted_gradient),
@@ -196,10 +197,11 @@ def lower(model, request):
     names = set()
     for pair in pairs:
         if (not isinstance(pair, boundary_models.RigidContactPair)
-                or pair.friction is not None
                 or not isinstance(pair.rigid_body.surface, (
                     boundary_models.RigidPlaneSurface, boundary_models.RigidCylinderSurface))):
-            raise NotImplementedError("Response-only Hex8 admits frictionless planes and cylinders only")
+            raise NotImplementedError("Response-only Hex8 admits planes and cylinders only")
+        if pair.friction is not None and not isinstance(pair.rigid_body.surface, boundary_models.RigidPlaneSurface):
+            raise NotImplementedError("Response-only Hex8 friction requires a plane")
         if pair.slave_boundary.domain is not domain:
             raise ValueError("Contact boundary must belong to the displacement mesh")
         if pair.name in names:
@@ -259,6 +261,13 @@ def lower(model, request):
     if not isinstance(trace_policy, boundary_models.RigidContactTracePolicy):
         raise TypeError("contact_trace_policy requires RigidContactTracePolicy")
     cohesive = options.pop("cohesive_force", None)
+    if any(pair.friction is not None for pair in pairs):
+        # The initial operator bound only includes the normal penalty.
+        if scaling_policy is not None and not isinstance(scaling_policy, time.FixedMassScaling):
+            raise NotImplementedError("Plane friction needs physical mass or fixed scaling; "
+                                      "the initial bound omits tangential stiffness")
+        if trace_policy.integration != "gauss" or deformable or cohesive is not None:
+            raise NotImplementedError("Plane friction requires full Gauss traces without deformable contact or bonds")
     overlap_policy = options.pop("bond_contact_policy", "disjoint")
     if overlap_policy not in ("disjoint", "independent"):
         raise ValueError("bond_contact_policy must be disjoint or independent")

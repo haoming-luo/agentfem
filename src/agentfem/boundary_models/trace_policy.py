@@ -95,10 +95,10 @@ class RigidContactTracePolicy:
 
     def apply(self, adapter, pair):
         from .rigid import RigidCylinderSurface
-        if pair.friction is not None:
-            raise NotImplementedError("Trace reductions require uniform frictionless contact")
         if not self.coalesce_nodes and self.bound_direction is None:
             return adapter
+        if pair.friction is not None:
+            raise NotImplementedError("Trace reductions require uniform frictionless contact")
         trace = adapter.trace
         if (adapter.communicator.size != 1 or trace._direct_nodes is None
                 or trace.measure_configuration != "reference"):

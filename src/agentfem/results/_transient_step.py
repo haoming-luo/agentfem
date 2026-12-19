@@ -134,17 +134,28 @@ def _attach_transient_output(result, step, output_fields) -> None:
 def _attach_histories(result, step) -> None:
     if not step.history_records:
         return
+    if (getattr(step, "numerical_inertia", None) is not None
+            and "added_inertia_kinetic_energy" in step.history_records[0]):
+        from ._inertia import scaled_energy_history
+        result.metadata["transient"]["inertia_history"] = {
+            **scaled_energy_history(step.history_records), "time_unit": _time_unit(step),
+        }
     coordinates = [item["time"] for item in step.history_records]
     names = tuple(name for name in step.history_records[0] if name != "time")
     requests = {
         request.name: request for request in getattr(step, "history_requests", ())
     }
+    context = execution_context(step)
+    units = getattr(context.model, "unit_system", None) if context else None
+    labels = getattr(getattr(step, "history_monitor", None), "_history_units", None)
+    history_units = labels(units) if units is not None and labels is not None else {}
+    history_units.update({key: getattr(req, "unit", None) for key, req in requests.items()})
     result.add_histories(
         coordinates,
         {name: [item[name] for item in step.history_records] for name in names},
         abscissa_name="time",
         abscissa_unit=_time_unit(step),
-        units={name: getattr(requests.get(name), "unit", None) for name in names},
+        units=history_units,
         descriptions={
             name: (
                 getattr(requests.get(name), "description", "")
@@ -234,6 +245,8 @@ def _attach_field_output(result, step, output_fields) -> None:
 
 
 _HISTORY_DESCRIPTIONS = {
+    "physical_mass_kinetic_energy": "Physical mass evaluated at the computed velocity, not an unscaled solve.",
+    "added_inertia_kinetic_energy": "Kinetic energy of the added numerical mass at the same velocity.",
     "kinetic_energy": "Discrete kinetic energy, one half v-transpose M v.",
     "strain_energy": "Recoverable linear strain energy, one half u-transpose K u.",
     "total_mechanical_energy": "Sum of discrete kinetic and recoverable strain energy.",
@@ -249,8 +262,11 @@ _HISTORY_DESCRIPTIONS = {
     "contact_potential_energy": "Recoverable normal and tangential penalty-contact potential at the accepted state.",
     "contact_friction_dissipation": "Accepted cumulative irreversible Coulomb sliding dissipation.",
     "contact_separation_release": "Accepted cumulative tangential penalty energy released when contact opens.",
-    "external_work": "Sum of natural-load and prescribed-motion work.",
-    "energy_balance_error": "Initial accounted energy plus external work minus current accounted energy.",
+    "external_work": "Work of natural loads, prescribed motion and moving contact tools.",
+    "energy_balance_error": "Initial energy plus external work and any numerical inertia input minus accounted energy.",
+    "material_internal_work": "Accumulated material work, not necessarily recoverable energy.",
+    "numerical_inertia_energy_input": "Kinetic energy introduced by changing numerical mass, not tool work.",
+    "artificial_bulk_viscosity_work": "Work of the numerical bulk viscosity, not material damage.",
     "relative_energy_balance_error": "Absolute energy-balance error normalized by the largest energy scale.",
     "thermal_content": (
         "Discrete thermal content, one-transpose C T, relative to the model's "

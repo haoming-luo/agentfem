@@ -311,7 +311,12 @@ class UniformHexBatch:
         use 4x4. Their largest eigenvalues add to bound the combined stiffness.
         No global eigensolve or persistent 24x24 cell matrix is needed.
         """
+        return self._stability_peak()[0]
+
+    def _stability_peak(self):
+        """Keep the governing cell and both terms during the existing chunk scan."""
         bound = 0.0
+        winner = None
         shared = (
             np.linalg.cholesky(self.stiffness) if self.stiffness.ndim == 2 else None
         )
@@ -342,11 +347,17 @@ class UniformHexBatch:
                 self.hourglass_coefficient[region]
                 * np.linalg.eigvalsh(gamma.swapaxes(-1, -2) @ gamma)[:, -1]
             )
-            bound = max(bound, float(np.max(physical + hourglass)))
+            combined = physical + hourglass
+            j = int(np.argmax(combined))
+            if not np.isfinite(combined[j]):
+                raise ValueError("Hex8 spectral bound is not positive finite.")
+            if combined[j] > bound:
+                bound = float(combined[j])
+                winner = (start + j, float(physical[j]), float(hourglass[j]))
         bound *= 1 + 64 * np.finfo(float).eps
         if not np.isfinite(bound) or bound <= 0:
             raise ValueError("Hex8 spectral bound is not positive finite.")
-        return bound
+        return bound, *winner
 
     def _iter_kinematics(self, displacement, *, node_map=None):
         """Evaluate bounded chunks, optionally gathering from global nodal values.

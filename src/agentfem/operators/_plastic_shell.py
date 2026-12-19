@@ -9,19 +9,23 @@ from pathlib import Path
 
 from ..constitutive._surface_quadrature import SurfaceSectionQuadrature
 from ._finite_shell import rotation_matrix, section_internal_forms, shell_face_position
-from ._linear_shell import linear_shell_operator
+from ._linear_shell import _check_nonlinear_shell
 
 
 def plastic_shell(model, *, thickness, layers=5, local_gradients=False):
-    """Whole-domain finite-rotation triangular shell with one registered history material."""
+    """Finite rotations on a flat XY triangle or four-node quad midsurface.
+
+    Use one whole-domain history material. Quads use tied transverse shear
+    and 2 x 2 in-plane integration; the triangle uses P2/CR1 as before.
+    """
     from dolfinx import fem
-    from ..spaces import triangular_shell_space
+    from ..spaces import _shell_space
     if model.study.assumption != "shell" or model.study.dimension != 3:
         raise ValueError("Expected a three-dimensional shell study.")
     if len(model.materials) != 1 or model.materials[0].region is not None:
         raise ValueError("Expected one material assigned to the whole shell.")
     material = model.materials[0].item
-    state = fem.Function(triangular_shell_space(model.domain))
+    state = fem.Function(_shell_space(model.domain))
     return PlasticShellAssembly(state, material, thickness=thickness, layers=layers,
                                 local_gradients=local_gradients)
 
@@ -31,14 +35,27 @@ class PlasticShellAssembly:
 
     def __init__(self, state, material, *, thickness, layers=5, degree=2, reference_surface=None,
                  local_gradients=False):
+        if any(getattr(material, key, None) is None for key in ("young", "poisson", "state_schema")):
+            raise ValueError("Plastic shells require a history material with young, poisson and state_schema "
+                             "(e.g. Hill48Plasticity or FiniteStrainJ2Logarithmic).")
         W = state.function_space
         domain = W.mesh
         du, test = ufl.TrialFunction(W), ufl.TestFunction(W)
-        linear_shell_operator(du, test, young=material.young, poisson=material.poisson,
-                              thickness=thickness)
+        quad = domain.topology.cell_name() == "quadrilateral"
+        if quad:
+            from ._linear_shell import _section_parameters
+            from ._mitc4 import check_space, finite_tied_shear
+            if reference_surface is not None or degree != 2:
+                raise ValueError("Four-node plastic shells require a flat XY reference, "
+                                 "and 2x2 integration.")
+            _section_parameters(material.young, material.poisson, thickness, 5/6, 1.)
+            check_space(domain.ufl_domain(), du, test)
+        else:
+            _check_nonlinear_shell(W, young=material.young, poisson=material.poisson,
+                                   thickness=thickness)
         heights = domain.comm.allgather(np.unique(domain.geometry.x[:, 2]))
         if len(np.unique(np.concatenate(heights))) != 1:
-            raise ValueError("This private verification route requires a flat XY midsurface.")
+            raise ValueError("Plastic shell parameter meshes require a flat XY midsurface.")
         self.section = SurfaceSectionQuadrature(domain, material, thickness=thickness,
                                                 layers=layers, degree=degree)
         self.z = .5*thickness*np.polynomial.legendre.leggauss(layers)[0]
@@ -124,7 +141,8 @@ class PlasticShellAssembly:
         fields = self.section.transaction.trial
         residual, jacobian = section_internal_forms(state, g, fields["resultants"].function,
             fields["tangent"].function, self.section.measure)
-        shear = ufl.as_vector([ufl.dot(d, ufl.as_vector([F[i, j] for i in range(3)])) for j in range(2)])
+        shear = (finite_tied_shear(domain, u, theta, normal) if quad else
+                 ufl.as_vector([ufl.dot(d, F[:, j]) for j in range(2)]))
         relative = R.T*F
         drill = .5*(relative[1, 0]-relative[0, 1])
         if reference_surface is not None:

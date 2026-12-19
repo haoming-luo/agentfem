@@ -137,7 +137,7 @@ def lower(model, request):
         if cohesive is None
         else cohesive.elastic_stability_bound(internal.mass_diagonal)
     )
-    bulk_dt = internal.stable_dt(safety=0.8)
+    bulk_dt, limiting_cell = internal._bulk_limit(safety=0.8)
     bulk_bound = (1.6 / bulk_dt) ** 2
     stable = 0.8 * 2 / np.sqrt(bulk_bound + interface_bound)
 
@@ -222,6 +222,9 @@ def lower(model, request):
             "method": "positive_cell_mass_rayleigh_bound",
             "scope": "fixed_elastic_bulk_hourglass_and_optional_interface",
             "bulk_omega_squared_bound": bulk_bound,
+            "bulk_limiting_cell": limiting_cell,
+            "bulk_dt_limit": bulk_dt,
+            "safety": 0.8,
             "interface_omega_squared_bound": interface_bound,
         },
         **options,

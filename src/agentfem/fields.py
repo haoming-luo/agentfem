@@ -324,6 +324,31 @@ def vector_unknown(
     )
 
 
+class _ShellUnknown(UnknownField):
+    """Boundary-condition views of one generalized field, without copies."""
+
+    @property
+    def displacement(self):
+        return self.value.sub(0)
+
+    @property
+    def rotation(self):
+        return self.value.sub(1)
+
+
+def shell(domain) -> UnknownField:
+    """Create translation and axial rotation for a linear elastic shell.
+
+    Use a 3D midsurface: P2/CR1 on triangles or MITC4-type Q1/Q1 on
+    quadrilaterals. Clamp the pair or prescribe its displacement and
+    rotation separately. Use operators.linear_shell_operator for stiffness.
+    """
+    space = spaces._shell_space(domain)
+    return _ShellUnknown(name="Shell", kind="shell", space=space,
+                         value=spaces.named_function(space, "Shell"),
+                         trial=spaces.trial_function(space), test=spaces.test_function(space))
+
+
 def displacement(domain, *, degree: int = 1, dim: int | None = None, value=0.0, element=None, element_policy=None) -> UnknownField:
     """Create a displacement unknown for mechanics workflows."""
 
