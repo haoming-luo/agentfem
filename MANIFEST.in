@@ -29,6 +29,7 @@ include logo/README.md
 recursive-include src/agentfem/materials/data *.json
 recursive-include docs *.md
 recursive-include docs/assets/images/release054 *.png
+recursive-include docs/assets/images/release055 *.png
 recursive-include src/agentfem/release *.json
 recursive-include skills *.md *.yaml
 recursive-include src/agentfem/templates *.py *.toml *.md
@@ -37,6 +38,16 @@ include examples/*/agentfem.toml
 include examples/numisheet93_draw_bend/steel.csv
 recursive-include examples/extensions *.toml
 include evidence/installed_projects/2026-12-11-macos.json
+include evidence/contact/*-055.md
+include evidence/contact/*-055.json
+include evidence/contact/spatial-shell-force-pilot.json
+include validation/geometric_elasticity/run_elastica.py
+include validation/dynamic_parity/composite_accuracy/checks.py
+include validation/spatial_shell/*.py
+include validation/spatial_shell/README.md
+include validation/thermal_accuracy/*.py
+include validation/thermal_accuracy/README.md
+include validation/thermal_accuracy/measurements.json
 recursive-include src/agentfem/benchmarks *.py *.md
 recursive-include src/agentfem/knowledge *.json *.md *.csv
 recursive-include src/agentfem/elements *.md

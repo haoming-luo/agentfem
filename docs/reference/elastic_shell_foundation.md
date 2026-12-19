@@ -279,8 +279,9 @@ and the three readback/warp suites above passed 60 tests. Two and four
 ranks passed the installed import checks. This covers the viewer's data
 and deformation path, not browser controls.
 
-The Track B interface awaits cross-review before integration. The elastic
-checks do not qualify four-node shells for plasticity, contact or dynamics.
+The [joint checks](../release_055.md) exercise this project with the material
+and spatial contact changes installed together. Plasticity, contact and
+dynamics have separate tests.
 
 ## Remaining product gates
 

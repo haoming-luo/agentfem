@@ -1,4 +1,7 @@
 # AgentFEM product roadmap
+> **0.5.5 · Feature freeze, 2026-12-19.** [Scope and joint checks](release_055.md)
+> take precedence over planning estimates. Only regression fixes, evidence
+> and handoff remain. Experimental work stays separate from release claims.
 
 Updated 2026-12-16. This page owns current priorities, not historical run logs.
 

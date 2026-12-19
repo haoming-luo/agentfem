@@ -1335,7 +1335,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `timoshenko_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam') -> OperatorForm` | Build a straight P1/P1 beam's six-channel elastic stiffness. |
 | function | `reissner_mindlin_plate_operator(trial, test, *, bending_rigidity, shear_rigidity, poisson, name = 'K_plate') -> OperatorForm` | Return flat isotropic plate stiffness for scalar P2 and vector CR1. |
 | function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = 1.0, name = 'K_shell')` | Small-rotation, isotropic shell on a 3D midsurface. |
-| function | `plastic_shell(model, *, thickness, layers = 5, local_gradients = False)` | Whole-domain finite-rotation triangular shell with one registered history material. |
+| function | `plastic_shell(model, *, thickness, layers = 5, local_gradients = False)` | Finite rotations on a flat XY triangle or four-node quad midsurface. |
 | class | `LumpedMassOperator` | Diagonal mass operator owned by the mathematical operator layer. |
 | class | `NonlinearOperatorContribution` | Additive nonlinear contribution consumed by a numerical Procedure. |
 | class | `OperatorForm` | Named scientific operator with a current backend expression. |

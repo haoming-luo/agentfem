@@ -97,6 +97,23 @@ bound, output shape, step convention, and missing-case decision. Check
 finite-difference step sensitivity before interpreting a derivative. Preserve
 event brackets and censoring; interpolation does not replace local time-step
 refinement for discontinuous events.
+# Review without starting a solve
+
+Use only the relevant check. Confirm new options in the installed command's
+`--help`; a development guide may describe a newer build.
+
+- Saved model: `agentfem check --review review.json --json` checks the
+  supplied snapshot, not whether it matches today's case. For
+  `AFM-REVIEW-EMPTY-LOAD`, check the named region, units and bounds. Refresh
+  the snapshot after fixing the selector; do not just remove the load.
+- Completed run: `agentfem inspect RUN --evidence --json` reports recorded
+  checks. `agentfem verify RUN --evidence --json` checks integrity. A missing
+  force or moment is unknown. State the external reference separately.
+- Local comparison: match units, direction, layer, region and material point.
+  Viewer indices identify a saved mesh, not the same particle after remeshing.
+  Compare the original samples first. Name any interpolation and avoid
+  interpolating a damage threshold, contact switch or missing restart interval.
+
 # Mass scaling and damage onset
 
 Start with `agentfem show RUN --summary --json`. Read `numerical_inertia` and

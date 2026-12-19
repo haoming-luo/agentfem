@@ -123,14 +123,20 @@ def test_release_gate_ignores_source_archive_directory_records(tmp_path):
     "examples/numisheet93_draw_bend/steel.csv",
     "examples/numisheet93_draw_bend/case.py",
     "tests/fixtures/abaqus_native_lowering/static.inp",
+    "validation/dynamic_parity/composite_accuracy/checks.py",
+    "validation/geometric_elasticity/run_elastica.py",
+    "validation/spatial_shell/square_cup.py",
 ])
 def test_checkout_cannot_mask_missing_source_distribution_inputs(missing):
     inputs = {
         path.relative_to(PROJECT_ROOT).as_posix()
-        for folder in ("examples", "tests", "evidence/installed_projects")
+        for folder in ("examples", "tests", "evidence/installed_projects", "validation")
         for path in (PROJECT_ROOT / folder).rglob("*")
         if path.is_file()
     }
+    # A test shipped without its measurement script cannot run after extraction.
+    if missing == "validation/spatial_shell/square_cup.py":
+        inputs.update({"tests/test_square_cup_metrics.py", missing})
     release_gate._check_source_examples(inputs)
     inputs.remove(missing)
     with pytest.raises(RuntimeError, match=missing):

@@ -122,6 +122,11 @@ connectivity or XDMF in the case. `agentfem verify` checks result provenance;
 numerical acceptance also needs the relevant convergence, balance or reference
 comparison. Match the depth of that check to the user's question.
 
+For a model review, use an existing review snapshot if available. Say what
+it covers and whether the model has changed since it was saved. For a result
+review, use the requested run, field, location and frame. Neither task
+requires a new simulation.
+
 For accepted response-material histories and restart, read
 [process output](docs/accepted_process_output.md). Output frames and restart
 checkpoints have separate schedules; report available frames rather than
