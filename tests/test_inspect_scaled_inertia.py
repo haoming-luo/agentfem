@@ -9,14 +9,12 @@ from tools.inspect_scaled_inertia import inspect_inertia
 
 
 @pytest.mark.parametrize("factor", [1., 1.005])
-def test_contact_history_units_follow_model_without_changing_values(tmp_path, factor):
-    from agentfem import results, units
+def test_contact_history_units_follow_model_without_changing_values(tmp_path, factor, capsys):
+    from agentfem import cli, results, units
     from test_scaled_sliding_damage import press
     system = units.consistent(length="mm", force="N", time="ms")
     custom = results.history("sample_work", lambda step, t: t)
     step = press(.1, factor, .00025, units=system, history=(custom,))
-    step.run(until_step=4)
-    # Publish a completed short run; the case has no manually assigned energy labels.
     result = step.solve_result()
     histories = result.histories
     for name in ("kinetic_energy", "material_internal_work", "contact_motion_work",
@@ -28,8 +26,16 @@ def test_contact_history_units_follow_model_without_changing_values(tmp_path, fa
     assert histories["sample_work"].unit is None
     if factor > 1.:
         assert histories["added_inertia_kinetic_energy"].unit == "N mm"
-    record = json.loads(result.write_manifest(tmp_path/"result.json").read_text())
-    assert next(h for h in record["history_records"] if h["name"] == "external_work")["unit"] == "N mm"
+    inline = result.write_manifest(tmp_path/"inline.json", include_histories=True)
+    archived = result.write_manifest(tmp_path/"archived.json", include_histories=True,
+                                     history_storage="npz")
+    args = ["compare", str(inline), str(archived), "--atol", "0", "--rtol", "0", "--json"]
+    for name in ("contact_motion_work", "contact_friction_dissipation", "kinetic_energy"):
+        args.extend(["--history", name])
+    assert cli.main(args) == 0
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    assert len(checks) == 3
+    assert all(c["unit"] == "N mm" and c["maximum_absolute_error"] == 0 for c in checks)
 
 
 def write_run(path, *, work=(0., 2., -4.), added=1.5):

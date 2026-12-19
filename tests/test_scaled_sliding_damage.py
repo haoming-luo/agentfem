@@ -139,6 +139,21 @@ def test_sliding_crush_against_half_mass(duration, record_property):
     assert changes[1][3] > .1
 
 
+def test_uniform_inertia_and_loading_time_similarity(record_property):
+    """At matched travel, scaling mass by a² and time by a leaves m x'' unchanged."""
+    duration, dt = .1, .00025
+    a = np.sqrt(1.5)
+    baseline = observe(press(duration, 1., dt), duration, dt, 1.)
+    slower = press(duration*a, 1.5, dt*a)
+    scaled = observe(slower, duration*a, dt*a, 1.5)
+    # Include post-onset samples. Compare all seven channels, including sliding
+    # dissipation and kinetic energy; never rescale the forces after solving.
+    assert 0 < np.count_nonzero(baseline[:, 3] > 1.e-12) < len(baseline)
+    error = np.max(abs(scaled-baseline), axis=0)/np.max(abs(baseline), axis=0)
+    record_property("travel_matched_similarity_error", error.tolist())
+    assert np.max(error) < 1.e-9
+
+
 def test_friction_transfer_and_unsupported_scaling(tmp_path):
     dt = .00025
     step = press(.1, 1.005, dt)

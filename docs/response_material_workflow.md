@@ -135,6 +135,21 @@ in final force, work and kinetic energy is for this small-perturbation
 test only. For damage or sliding, also check onset, dissipated energy and
 frictional work against the original mass at matched physical stations.
 
+**Opening and recontact.** The same test file restarts in free flight.
+At constant tool speed V the face leaves at π/ω with speed 2V. The tool
+speeds up from 0.01 to 0.04 at t = 0.30, closes the free gap at relative
+speed 0.02, then drives a second half sine pulse. For physical mass and
+1.5× loaded-face mass, check all four transitions within one step, peak-
+normalized penetration error below 1e-4 and exit velocity, kinetic energy
+and tool work against the analytical solution. This tests the penalty law,
+not a hard-contact impact law.
+
+For a model with declared units, the built-in explicit energy and work
+histories use force × length. Project publication includes the samples.
+When writing a standalone manifest for comparison, use
+`result.write_manifest(path, include_histories=True)`. A history name and
+sample count alone are not a curve. Keep custom history units explicit.
+
 For a damage study, keep the physical density in the constitutive model.
 First halve the time step without changing mass. Then change the mass at
 the original time step. Repeat at a second loading rate. At common times
@@ -143,6 +158,15 @@ and each damage mode. Report the first positive damage as an interval
 between observations. Normalize curve differences by the peak absolute
 reference value of that channel; report absolute changes for zero channels.
 Do not equate internal work with damage dissipation.
+
+**Separate inertia from loading rate.** In the rate-independent sliding
+test below, multiply every mass by a² and both duration and time step by a.
+At matched travel the accelerations divide by a², so the inertial forces
+and kinetic energy must agree. The test uses a = √1.5 and compares force,
+penetration, peak compression, damage loss, frictional work, tool work and
+kinetic energy at 20 stations (peak-normalized error below 1e-9). This is
+a control for the solver. It does not justify changing mass at fixed speed,
+or predict equivalence with local scaling, viscosity or rate dependence.
 
 For example, in a local two-platen compression screen with a
 rate-dependent user material, doubling the lumped mass on one face
