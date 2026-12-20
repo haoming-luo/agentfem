@@ -34,6 +34,23 @@ function Test-Readiness([string]$Candidate) {
     return ($available -join ', ')
 }
 
+function New-CacheAlias([string]$CachePath) {
+    # Mamba nests its extracted files under the full channel URL. A Qt header
+    # alone can consume 244 characters below pkgs on the mirror route.
+    $settings = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -ErrorAction SilentlyContinue
+    if ($settings.LongPathsEnabled -eq 1) { return }
+    $subst = Join-Path $env:SystemRoot 'System32\subst.exe'
+    if (Test-Path -LiteralPath $subst) {
+        foreach ($letter in 90..68) {
+            $drive = [string][char]$letter + ':'
+            if ("$drive\" -in [Environment]::GetLogicalDrives()) { continue }
+            $null = & $subst $drive $CachePath
+            if ($LASTEXITCODE -eq 0) { return $drive }
+        }
+    }
+    throw 'The package cache needs a temporary drive letter for long archive paths. Check available drives or use a host with long paths enabled.'
+}
+
 function Install-Runtime {
     if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
         throw 'Requires Windows x64 and a 64-bit shell.'
@@ -115,8 +132,21 @@ function Install-Runtime {
     $script:stage = 'environment'
     $options = @('create','-y','--no-rc','-p',$prefix,'-f',$spec)
     if ($Offline) { $options += '--offline' }
-    & $tool @options
-    if ($LASTEXITCODE -ne 0) { throw "Cannot create locked runtime from $Channel (exit $LASTEXITCODE). Check cache, network and disk space, then retry." }
+    $aliasDrive = New-CacheAlias $cache
+    try {
+        if ($aliasDrive) {
+            Write-Host 'Using a short package cache path for this installation.'
+            Set-PrivateEnv MAMBA_ROOT_PREFIX "$aliasDrive\"
+            Set-PrivateEnv CONDA_PKGS_DIRS "$aliasDrive\pkgs"
+        }
+        & $tool @options
+        if ($LASTEXITCODE -ne 0) { throw "Cannot create locked runtime from $Channel (exit $LASTEXITCODE). Check cache, network and disk space, then retry." }
+    } finally {
+        if ($aliasDrive) {
+            & "$env:SystemRoot\System32\subst.exe" $aliasDrive /D
+            if ($LASTEXITCODE -ne 0) { throw "Could not release temporary cache drive $aliasDrive" }
+        }
+    }
     $script:stage = 'package'
     Set-PrivateEnv PATH "$prefix;$prefix\Scripts;$prefix\Library\bin;$prefix\Library\usr\bin;$basePath"
     $wheel = @($files | Where-Object { $_.Name -like 'agentfem-*.whl' })
