@@ -263,7 +263,8 @@ def quadrature_extrema(
         value = float(expression)
         return value, value
     points, _ = basix.make_quadrature(domain.basix_cell(), int(degree))
-    evaluator = fem.Expression(expression, points, comm=domain.comm)
+    from ..constitutive.quadrature import _cell_expression
+    evaluator = _cell_expression(expression, points)
     cells = np.arange(
         domain.topology.index_map(domain.topology.dim).size_local,
         dtype=np.int32,
@@ -1198,7 +1199,21 @@ def sample_rectilinear_grid(
 
 
 def _assemble_component(expression, measure, comm) -> float:
-    local = fem.assemble_scalar(fem.form(expression * measure))
+    from dolfinx import has_petsc
+    expr = expression * measure
+    if has_petsc:
+        form = fem.form(expr)
+    else:
+        from types import SimpleNamespace
+        from ..backends._compiled_forms import bind
+        # A scalar functional has no trial/test space, only an integration mesh.
+        domain = ufl.domain.extract_unique_domain(expr)
+        from dolfinx.mesh import Mesh
+        coeffs = expr.coefficients()
+        space = (coeffs[0].function_space if coeffs else
+                 SimpleNamespace(mesh=Mesh(domain.ufl_cargo(), domain)))
+        form, _ = bind(expr, space)
+    local = fem.assemble_scalar(form)
     return float(comm.allreduce(local, op=MPI.SUM))
 
 

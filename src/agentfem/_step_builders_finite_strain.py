@@ -244,8 +244,7 @@ def hyperelastic(
     """Build displacement-based finite-strain equilibrium."""
 
     import ufl
-    from dolfinx import fem
-    from petsc4py import PETSc
+    from dolfinx import default_scalar_type, fem
 
     from . import problems
     from .constitutive import hyperelasticity
@@ -361,7 +360,7 @@ def hyperelastic(
             name=name,
         )
     else:
-        load_factor = fem.Constant(_domain(model.mesh), PETSc.ScalarType(0.0))
+        load_factor = fem.Constant(_domain(model.mesh), default_scalar_type(0.0))
         residual = _load_path_residual(model, target, internal_residual, load_factor)
         jacobian = hyperelasticity.tangent(residual, target.value, target.trial)
 

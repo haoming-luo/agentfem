@@ -1511,7 +1511,8 @@ def finite_strain_dynamic_cell_fields(
         element = ("DG", 0) if not shape else ("DG", 0, shape)
         space = fem.functionspace(domain, element)
         output = fem.Function(space, name=variable.key)
-        evaluator = fem.Expression(expression, space.element.interpolation_points)
+        from ..constitutive.quadrature import _cell_expression
+        evaluator = _cell_expression(expression, space.element.interpolation_points)
         outputs.append(output)
         evaluators.append(evaluator)
     live = LiveFiniteStrainCellFields(tuple(outputs), tuple(evaluators))
@@ -2436,7 +2437,8 @@ def _cell_sample(expression, domain, name: str):
     element = ("DG", 0) if not shape else ("DG", 0, shape)
     space = fem.functionspace(domain, element)
     output = fem.Function(space, name=name)
-    evaluator = fem.Expression(expression, space.element.interpolation_points)
+    from ..constitutive.quadrature import _cell_expression
+    evaluator = _cell_expression(expression, space.element.interpolation_points)
     output.interpolate(evaluator)
     return output
 
