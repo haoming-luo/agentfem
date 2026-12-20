@@ -5,6 +5,40 @@ The kit and EXE sections below are historical development evidence only.
 They establish solver and desktop behavior on the named artifacts. They
 cannot establish availability or readiness of the new Conda distribution.
 
+## Native Conda candidate · 2026-12-21
+
+[Windows run 50651743435](https://github.com/haoming-luo/agentfem/actions/runs/50651743435)
+built `0.5.6.dev0` from source at `bc5b62b9`. Each worker started without a
+configured manager. Only AgentFEM came from the local candidate channel.
+The manager, bootstrap runtime and all 250 dependencies came from the
+selected source. All four jobs passed. See the [digests and numerical
+checks](windows_native_056/conda_install.json).
+
+| Host and user | Source | PowerShell | Environment creation | Templates verified |
+| --- | --- | --- | ---: | ---: |
+| Server 2025 runner | conda-forge | 5.1 | 65 s | 7/7 |
+| Server 2025 runner | TUNA | 7.6 | 81 s | 7/7 |
+| Server Core 2025, standard ContainerUser | conda-forge | 5.1 | 101 s | 7/7 |
+
+The timer covers the Conda transaction. Bootstrap, readiness and the
+separate numerical tests are outside it. Server Core started without
+Python, Conda, Visual Studio, SDK or a registered WSL distribution.
+The 8.4 MiB package contains the CLI, viewer launchers, two native extensions
+and 529 verified form binaries. The complete transaction was about 565 MB.
+
+Calling the installed launchers directly avoids Visual Studio activation
+messages that previously corrupted JSON. Each worker checked readiness
+with a competing Python module on PYTHONPATH, verified the viewer entry
+point and imports, then ran the seven installed templates under a path
+with spaces and Chinese characters. All three hosts reported the same
+six oscillator residuals and Neo-Hookean reaction difference.
+
+Keep the public-source and Windows 11 desktop checks open. Use the
+workflow's `public_version` input after publication to remove the local
+candidate. The hosted tests do not cover an interactive Windows 11 session.
+
+## Earlier development evidence
+
 This is a test route for the [portable project plan](../portable_projects.md).
 Follow [platform support](../platform_support.md) for released software.
 The development wheel in the pinned build still carries the 0.5.5 version.
