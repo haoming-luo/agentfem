@@ -85,10 +85,23 @@ def probe():
         raise RuntimeError("AFM-FORM-PACK: incomplete installed forms.")
 
 
-SCOPES = ("serial_q1_steady_heat_convection_float64", "serial_p1_q1_plane_elasticity_float64")
+# The builder and both capability readers consume this same catalogue.
+# These are approximation spaces on first-order geometry, not CAD import types.
+PLANE = ("triangle", "quadrilateral")
+SOLID = ("tetrahedron", "hexahedron")
+CATALOG = {
+    "serial_q1_steady_heat_convection_float64": ("heat", ("quadrilateral",), 1),
+    "serial_p1_q1_steady_heat_float64": ("heat", PLANE + SOLID, 1),
+    "serial_p1_q1_plane_elasticity_float64": ("elasticity", PLANE, 1),
+    "serial_p2_q2_plane_elasticity_float64": ("elasticity", PLANE, 2),
+    "serial_p1_q1_solid_elasticity_float64": ("elasticity", SOLID, 1),
+    "serial_p2_q2_solid_elasticity_float64": ("elasticity", SOLID, 2),
+    "serial_p1_q1_transient_heat_float64": ("transient_heat", PLANE + SOLID, 1),
+}
+SCOPES = tuple(CATALOG)
 
 
-@lru_cache(maxsize=64)
+@lru_cache(maxsize=None)
 def _load(key):
     root = directory().resolve()
     record = _manifest()
@@ -113,6 +126,8 @@ def _load(key):
 
 
 def bind(expr, space):
+    if space.mesh.comm.size != 1 or space.mesh.geometry.x.dtype != np.float64:
+        raise UnsupportedForm("Requires one rank and real float64 geometry.")
     normalized, side = signature(expr)
     key = normalized.signature()
     mod, kernel = _load(key)
@@ -124,6 +139,9 @@ def bind(expr, space):
         raise UnsupportedForm("Expected fields on the integration mesh.")
     regions = {} if side is None else _exterior_domains(side, space)
     constants = {c: c for c in normalized.constants()}
+    if (any(c.x.array.dtype != np.float64 for c in coefficients)
+            or any(c.value.dtype != np.float64 for c in constants)):
+        raise UnsupportedForm("Expected float64 coefficients and constants.")
     compiled = CompiledForm(normalized, kernel, mod, "", np.float64)
     form = fem.create_form(
         compiled, [space] * len(expr.arguments()), space.mesh,

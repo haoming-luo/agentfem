@@ -14,6 +14,8 @@ import numpy as np
 FLOORS = {"U": 1e-12, "UMAG": 1e-12, "E": 1e-12, "S": 1e-3, "MISES": 1e-3,
           "force": 1e-5, "moment": 1e-5, "energy": 1e-8}
 PROJECTS = ("beam", "double", "strip", "combined")
+CELLS = ("hexahedron", "tetrahedron", "quadrilateral", "triangle")
+TENSION = tuple(f"tension-{cell}-{d}" for cell in CELLS for d in (1, 2))
 
 
 def specimen(source, name):
@@ -63,15 +65,26 @@ def read(project):
             return h5[key][:]
 
         xyz, cells = values(grid.find("Geometry")), values(grid.find("Topology"))
-        strip = project.name == "strip"
-        assert xyz.shape == ((48, 3) if strip else (105, 3)) and np.isfinite(xyz).all()
-        assert cells.shape == ((66, 3) if strip else (80, 4))
+        dim = 2
+        npoints, shape = (48, (66, 3)) if project.name == "strip" else (105, (80, 4))
+        if project.name in TENSION:
+            _, cell, degree = project.name.split("-")
+            d = int(degree)
+            dim = 3 if cell in ("hexahedron", "tetrahedron") else 2
+            npoints = (4*d + 1) * (2*d + 1)**(dim - 1)
+            count = 4 * 2**(dim - 1)
+            shape = {"triangle": (2*count, 3 if d == 1 else 6),
+                     "tetrahedron": (6*count, 4 if d == 1 else 10)}.get(
+                         cell, (count, (d + 1)**dim))
+        assert xyz.shape == (npoints, 3) and np.isfinite(xyz).all()
+        assert cells.shape == shape
         assert cells.dtype.kind in "iu" and cells.min() >= 0 and cells.max() < len(xyz)
         points = [tuple(p) for p in xyz.round(12)]
         nodes = ordering(points)
         sites = [tuple(sorted(points[i] for i in row)) for row in cells]
         elements = ordering(sites)
-        shapes = {"U": (3,), "UMAG": (), "S": (2, 2), "E": (2, 2), "MISES": ()}
+        tensor = (2, 2) if dim == 2 else (9,)
+        shapes = {"U": (3,), "UMAG": (), "S": tensor, "E": tensor, "MISES": ()}
         for attr in grid.findall("Attribute"):
             key = attr.attrib["Name"]
             nodal = key in ("U", "UMAG")
@@ -81,6 +94,8 @@ def read(project):
             assert field.dtype == np.float64 and field.shape == (len(indices), *shapes[key])
             assert np.isfinite(field).all()
             data[key] = field[indices]
+            if key in ("S", "E"):
+                data[key] = data[key].reshape(-1, dim, dim)
         assert data.keys() == shapes.keys()
     record = json.loads(path.with_name("result.json").read_text(encoding="utf-8"))
     meta = record["metadata"]
@@ -110,20 +125,23 @@ def check(project, mode):
     if project.name == "combined":
         # Right edge + top edge + distributed horizontal force at y = 0.1 m.
         force, moment = [-2e4, 2.1e5], 2e5 + 1e4 * .5 + 2e4 * .1
-    if project.name == "strip":
-        force, moment = [-3.2e5, 0.], 3.2e4
-        exact = np.zeros_like(xyz)
-        exact[:, 0] = 1e-4 + xyz[:, 0] * 2e-5
-        exact[:, 1] = -xyz[:, 1] * 5e-6
+    if project.name == "strip" or project.name in TENSION:
+        dim = data["S"].shape[-1]
+        force, moment = ([-3.2e5, 0.], 3.2e4) if dim == 2 else ([-3.2e4, 0., 0.], [0., -1600., 3200.])
+        shift = 1e-4 if project.name == "strip" else 0.
+        strain = np.array([2e-5, -5e-6, -5e-6])
+        exact = xyz * strain
+        exact[:, 0] += shift
         difference("U", data["U"], exact)
-        for key, value in (("S", np.diag([1.6e6, 0.])), ("E", np.diag([2e-5, -5e-6])),
+        for key, value in (("S", np.diag([1.6e6] + [0.] * (dim-1))), ("E", np.diag(strain[:dim])),
                            ("MISES", 1.6e6)):
             difference(key, data[key], np.broadcast_to(value, data[key].shape))
-        difference("energy", data["energy"], [[3.2, 19.2, -16., 3.2]])
+        energy, motion = -force[0] * 1e-5, force[0] * shift / 2
+        difference("energy", data["energy"], [[energy, energy - motion, motion, energy]])
     difference("force", data["force"], [force])
     difference("moment", data["moment"], moment)
     assert balance["absolute_error"] <= 1e-8 * np.linalg.norm(force)
-    assert balance["moment_about_origin"]["absolute_error"] <= 1e-8 * abs(moment)
+    assert balance["moment_about_origin"]["absolute_error"] <= 1e-8 * np.linalg.norm(moment)
     assert work["strain_energy"] > 0
     assert abs(work["energy_balance_error"]) <= 1e-8 * work["strain_energy"]
     if multiplier == 2:
@@ -137,7 +155,7 @@ def check(project, mode):
 
 
 def compare(reference, candidate):
-    for name in PROJECTS:
+    for name in PROJECTS + TENSION:
         a, b = reference / name, candidate / name
         digest = hashlib.sha256((a / "case.py").read_bytes()).hexdigest()
         assert digest == hashlib.sha256((b / "case.py").read_bytes()).hexdigest()

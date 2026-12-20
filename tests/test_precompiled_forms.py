@@ -80,3 +80,40 @@ def test_reject_explicit_solver_or_mpc_before_assembly(options, mpc):
 
     with pytest.raises(forms.UnsupportedForm, match="require PETSc"):
         PreparedSerialLinear.from_system(None, None, (), options, mpc)
+
+
+def test_inventory_distinguishes_import_time_from_form_compilation():
+    import ast
+    from validation.portability.audit_dependencies import dependencies
+
+    sites = dependencies(ast.parse("""
+from dolfinx import fem as f
+from dolfinx.fem import petsc as fp
+def solve(u):
+    import petsc4py.PETSc
+    return f.form(u), u.x.petsc_vec
+"""))
+    assert [(s["kind"], s["scope"]) for s in sites] == [
+        ("petsc_module", ""), ("petsc_local", "solve"),
+        ("codegen", "solve"), ("petsc_vector", "solve")]
+
+
+def test_composed_forms_match_catalog_without_jit(monkeypatch):
+    from validation.portability.build_forms import kernels
+    from agentfem.backends import _serial_linear as serial
+
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
+    keys = {forms.signature(expr)[0].signature()
+            for expr in kernels("transient_heat", ("hexahedron",), 1)}
+    domain = mesh.create_unit_cube(MPI.COMM_SELF, 2, 1, 1, cell_type=mesh.CellType.hexahedron)
+    V = fem.functionspace(domain, ("Lagrange", 1))
+    u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+    from agentfem import forms as weak
+    mass = weak.mass_form(fem.Constant(domain, 8.), u, v)
+    diffusion = weak.diffusion_form(fem.Constant(domain, 2.), u, v)
+    rate = fem.Constant(domain, 100.)
+    monkeypatch.setattr(serial, "bind", lambda expr, space: (space, forms.signature(expr)[0].signature()))
+    matrix = serial._terms(diffusion + rate * mass, V)
+    history = serial._terms(rate * ufl.action(mass, fem.Function(V)), V)
+    assert len(matrix) == 2 and len(history) == 1
+    assert {key for _, key in matrix + history} <= keys

@@ -56,11 +56,21 @@ class FEniCSxBackend(BackendAdapter):
         return assembly.make_form(expression)
 
     def assemble_matrix(self, expression, *, bcs=None):
+        from dolfinx import has_petsc
+        if not has_petsc:
+            from ._serial_linear import assembled_matrix, UnsupportedForm
+            if bcs:
+                raise UnsupportedForm("Apply constraints through the prepared linear problem.")
+            return assembled_matrix(expression)
         from agentfem import assembly
 
         return assembly.assemble_matrix(self.compile_form(expression), bcs=bcs)
 
     def assemble_vector(self, expression):
+        from dolfinx import has_petsc
+        if not has_petsc:
+            from ._serial_linear import assembled_load
+            return assembled_load(expression)
         from agentfem import assembly
 
         return assembly.assemble_vector(self.compile_form(expression))

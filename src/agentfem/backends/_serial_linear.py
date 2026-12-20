@@ -18,12 +18,12 @@ class SingularSystem(ValueError):
     agentfem_code = "AFM-SERIAL-SINGULAR"
 
 
-def _load_terms(expression, space):
-    # Linearity permits independent loads without baking their combination
-    # into a new binary. Keep each integral's own mesh tags and constants.
+def _terms(expression, space):
+    # Compose installed kernels, not whole problems. A new sum (C/dt + K,
+    # convection, multiple loads) needs no extra compiled binary.
     terms = tuple(bind(ufl.Form([i]), space) for i in expression.integrals())
     if not terms:
-        raise UnsupportedForm("Expected a load integral.")
+        raise UnsupportedForm("Expected at least one integral.")
     return terms
 
 
@@ -34,16 +34,34 @@ def _assemble(terms):
     return vector
 
 
-def assembled_load(expression, space):
-    return _assemble(_load_terms(expression, space))
+def _space(expression, rank):
+    if not isinstance(expression, ufl.Form) or len(expression.arguments()) != rank:
+        raise UnsupportedForm(f"Expected a rank-{rank} UFL form.")
+    return expression.arguments()[0].ufl_function_space()
+
+
+def assembled_load(expression, space=None):
+    return _assemble(_terms(expression, _space(expression, 1) if space is None else space))
+
+
+def _matrix(terms):
+    matrix = None
+    for form, _ in terms:
+        native = fem.assemble_matrix(form)
+        term = native.to_scipy().tocsr(copy=True)
+        matrix = term if matrix is None else matrix + term
+    return matrix
+
+
+def assembled_matrix(expression, space=None):
+    return _matrix(_terms(expression, _space(expression, 2) if space is None else space))
 
 
 def actions(system, solution):
     """Return the unmodified internal and applied nodal forces, including supports."""
     space = solution.function_space
-    form, _ = bind(system.lhs_form(), space)
-    matrix = fem.assemble_matrix(form)
-    return matrix.to_scipy() @ solution.x.array, assembled_load(system.rhs_form(), space)
+    matrix = assembled_matrix(system.lhs_form(), space)
+    return matrix @ solution.x.array, assembled_load(system.rhs_form(), space)
 
 
 @dataclass(frozen=True)
@@ -52,6 +70,7 @@ class _DirectInfo:
     relative_residual: float
     constrained_residual_sum: float | None
     converged: bool = True
+    iterations: int = 1
 
     def as_dict(self):
         return {"kind": "scipy_sparse_direct", **asdict(self)}
@@ -73,16 +92,17 @@ class PreparedSerialLinear:
         if any(not V._cpp_object.contains(bc.function_space) for bc in bcs):
             raise ValueError("AFM-SERIAL-LINEAR: constraint belongs to another space.")
         self.solution, self.bcs = solution, tuple(bcs)
-        a, self.lhs_key = bind(lhs, V)
-        self.rhs = _load_terms(rhs, V)
-        self.signatures = [self.lhs_key, *(key for _, key in self.rhs)]
+        a = _terms(lhs, V)
+        self.rhs = _terms(rhs, V)
+        self.signatures = [key for _, key in a + self.rhs]
         self.constants = [(c, c.value.copy()) for c in lhs.constants()]
-        self.matrix = fem.assemble_matrix(a).to_scipy().tocsr(copy=True)
+        self.matrix = _matrix(a)
         self.fixed = np.zeros(self.matrix.shape[0], dtype=bool)
         for bc in self.bcs:
             self.fixed[bc.dof_indices()[0]] = True
         free = ~self.fixed
-        if not (projection or self.fixed.any()) or not free.any():
+        # Positive capacity or convection can anchor a scalar problem by itself.
+        if (solution.ufl_shape and not projection and not self.fixed.any()) or not free.any():
             raise SingularSystem("Check the constrained and free degrees of freedom.")
         try:
             self.factor = splu(self.matrix[free][:, free].tocsc())
@@ -131,6 +151,8 @@ class PreparedSerialLinear:
 
     def summary(self):
         return {"kind": "prepared_serial_linear", "closed": self.closed,
+                "matrix_assembly_count": 1, "rhs_assembly_count": self.solve_count,
+                "solve_count": self.solve_count,
                 "solver": {"kind": "scipy.sparse.linalg.splu", "forms": "precompiled",
                            "signatures": self.signatures, "precision": "float64"}}
 

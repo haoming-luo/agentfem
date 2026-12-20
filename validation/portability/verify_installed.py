@@ -78,7 +78,8 @@ def measure(project, nx, k, mode):
 
 def verify(output, mode):
     import agentfem
-    from solid_verification import PROJECTS, check, specimen
+    import heat_verification
+    from solid_verification import CELLS, PROJECTS, check, specimen
     assert Path(agentfem.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     output.mkdir(parents=True, exist_ok=False)
     evidence = {"mode": mode, "python": sys.version, "timings_s": {}, "cases": []}
@@ -106,19 +107,37 @@ def verify(output, mode):
     if mode != "petsc":
         assert runtime["required"]["precompiled_forms"]["available"]
         assert "precompiled_forms" in json.dumps(command(output, "capabilities", "runtime"))
-    for name in PROJECTS:
-        project = output / name
-        command(output, "init", name, "--template", "static-solid", "--name", name)
+    def exercise(project, source=None):
         case = project / "case.py"
-        if name != "beam":
-            case.write_text(specimen(case.read_text(encoding="utf-8"), name),
-                            encoding="utf-8", newline="\n")
+        if source is not None:
+            case.write_text(source, encoding="utf-8", newline="\n")
         digest = hashlib.sha256(case.read_bytes()).hexdigest()
         command(project, "check", "--runtime", "--local-runtime")
         command(project, "run", "--local-runtime")
         command(project, "inspect")
         assert command(project, "verify")["verified"]
         assert hashlib.sha256(case.read_bytes()).hexdigest() == digest
+        return digest
+
+    for stem in ("tension", "transient"):
+        template = "static-solid" if stem == "tension" else "steady-heat"
+        text = Path(__file__).with_name(stem + ".py").read_text(encoding="utf-8")
+        for cell in CELLS:
+            for degree in ((1, 2) if stem == "tension" else (1,)):
+                name = f"{stem}-{cell}-{degree}"
+                project = output / name
+                command(output, "init", name, "--template", template, "--name", name)
+                source = text.replace('CELL = "hexahedron"', f'CELL = "{cell}"')
+                digest = exercise(project, source.replace("DEGREE = 1", f"DEGREE = {degree}"))
+                metrics = check(project, mode) if stem == "tension" else heat_verification.check(project)
+                metrics["case_sha256"] = digest
+                evidence["cases"].append(metrics)
+                print(json.dumps(metrics), flush=True)
+    for name in PROJECTS:
+        project = output / name
+        command(output, "init", name, "--template", "static-solid", "--name", name)
+        case = project / "case.py"
+        digest = exercise(project, None if name == "beam" else specimen(case.read_text(encoding="utf-8"), name))
         metrics = check(project, mode)
         metrics["case_sha256"] = digest
         evidence["cases"].append(metrics)
@@ -127,16 +146,11 @@ def verify(output, mode):
         project = output / f"热传导 wall {nx}"
         command(output, "init", project.name, "--template", "steady-heat", "--name", f"wall{nx}")
         case = project / "case.py"
+        source = None
         if nx != 30:
             source = case.read_text(encoding="utf-8")
             source = source.replace("(30, 6)", f"({nx}, 6)").replace("conductivity=45.0", f"conductivity={k}.0")
-            case.write_text(source, encoding="utf-8", newline="\n")
-        digest = hashlib.sha256(case.read_bytes()).hexdigest()
-        command(project, "check", "--runtime", "--local-runtime")
-        command(project, "run", "--local-runtime")
-        command(project, "inspect")
-        assert command(project, "verify")["verified"]
-        assert hashlib.sha256(case.read_bytes()).hexdigest() == digest
+        digest = exercise(project, source)
         metrics = measure(project, nx, k, mode)
         metrics["case_sha256"] = digest
         evidence["cases"].append(metrics)
@@ -145,14 +159,14 @@ def verify(output, mode):
         project = output / "unsupported"
         command(output, "init", project.name, "--template", "steady-heat")
         case = project / "case.py"
-        source = case.read_text(encoding="utf-8").replace('"quadrilateral"', '"triangle"')
+        source = case.read_text(encoding="utf-8").replace("domain, value=300.", "domain, degree=2, value=300.")
         case.write_text(source, encoding="utf-8", newline="\n")
         rejected = command(project, "run", "--local-runtime", expected=1)
         assert rejected["error"]["code"] == "AFM-FORM-UNSUPPORTED"
         assert not list(project.glob("outputs/*/result.json"))
         evidence["unsupported"] = rejected["error"]["code"]
         for name, before, after, code in (
-            ("higher", "degree=1", "degree=2", "AFM-FORM-UNSUPPORTED"),
+            ("higher", "degree=1", "degree=3", "AFM-FORM-UNSUPPORTED"),
             ("unrestrained", "model.clamp(displacement, on=left)",
              "model.fix(displacement, on=left, component=0)", "AFM-SERIAL-SINGULAR"),
         ):

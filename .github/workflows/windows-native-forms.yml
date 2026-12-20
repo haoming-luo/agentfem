@@ -50,6 +50,9 @@ jobs:
           & $mm run -p $prefix python validation/portability/build_forms.py dist/forms-v1 --cache D:\af-jit
           Copy-Item validation/portability/verify_installed.py dist/
           Copy-Item validation/portability/solid_verification.py dist/
+          Copy-Item validation/portability/heat_verification.py dist/
+          Copy-Item validation/portability/tension.py dist/
+          Copy-Item validation/portability/transient.py dist/
           Copy-Item validation/portability/Test-AgentFEM.cmd dist/
       - uses: actions/upload-artifact@v7
         with:

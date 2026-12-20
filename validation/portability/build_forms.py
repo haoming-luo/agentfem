@@ -16,52 +16,67 @@ import ufl
 
 from agentfem import forms, studies
 from agentfem.constitutive import elasticity
-from agentfem.backends._compiled_forms import SCOPES, identity, signature
+from agentfem.backends._compiled_forms import CATALOG, PLANE, identity, signature
 from agentfem.operators.elasticity import stiffness_operator
 from agentfem.results.projection import _projection_forms, _small_strain_expressions
 
 
-def q1_forms():
-    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1, cell_type=mesh.CellType.quadrilateral)
+def heat_forms(domain, *, transient):
     space = fem.functionspace(domain, ("Lagrange", 1))
     u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
     k, h, ambient = (fem.Constant(domain, 1.) for _ in range(3))
-    yield forms.diffusion_form(k, u, v) + forms.robin_form(h, u, v, ufl.ds(1))
-    # UFL orders constants by creation, not role. Retain the other exact
-    # signature when the boundary was created before the material operator.
-    yield forms.diffusion_form(ambient, u, v) + forms.robin_form(h, u, v, ufl.ds(1))
+    yield forms.diffusion_form(k, u, v)
+    yield forms.robin_form(h, u, v, ufl.ds(1))
     yield forms.scalar_flux_form(h * ambient, v, ufl.ds(1))
+    yield forms.boundary_load_form(h, v, ufl.ds(1))
+    yield forms.body_load_form(k, v)
+    if transient:
+        capacity = forms.mass_form(fem.Constant(domain, 1.), u, v)
+        inverse_dt = fem.Constant(domain, 1.)
+        yield capacity
+        yield inverse_dt * capacity
+        yield inverse_dt * ufl.action(capacity, fem.Function(space))
 
 
-def plane_forms():
-    for cell in (mesh.CellType.triangle, mesh.CellType.quadrilateral):
-        domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1, cell_type=cell)
-        space = fem.functionspace(domain, ("Lagrange", 1, (2,)))
-        u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
-        load = fem.Constant(domain, np.ones(2))
-        yield forms.boundary_load_form(load, v, ufl.ds(1))
-        yield forms.body_load_form(load, v)
-        material = elasticity.isotropic_elastic(young=1., poisson=.25, density=1.)
-        for assumption in ("plane_strain", "plane_stress"):
-            study = studies.static_solid(dimension=2, assumption=assumption)
-            yield stiffness_operator(u, v, material, study=study).expression
-            fields = _small_strain_expressions(fem.Function(space), material, study=study)
-            for name, expression in fields.items():
-                lhs, rhs, _ = _projection_forms(
-                    [(expression, ufl.dx(domain=domain))], domain=domain,
-                    family="DG", degree=0, name=name,
-                )
-                yield lhs
-                yield rhs
+def elastic_forms(domain, degree):
+    dim = domain.geometry.dim
+    space = fem.functionspace(domain, ("Lagrange", degree, (dim,)))
+    u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+    load = fem.Constant(domain, np.ones(dim))
+    yield forms.boundary_load_form(load, v, ufl.ds(1))
+    yield forms.body_load_form(load, v)
+    material = elasticity.isotropic_elastic(young=1., poisson=.25, density=1.)
+    for assumption in (("plane_strain", "plane_stress") if dim == 2 else (None,)):
+        study = studies.static_solid(dimension=dim, assumption=assumption)
+        yield stiffness_operator(u, v, material, study=study).expression
+        fields = _small_strain_expressions(fem.Function(space), material, study=study)
+        for name, expression in fields.items():
+            lhs, rhs, _ = _projection_forms(
+                [(expression, ufl.dx(domain=domain))], domain=domain,
+                family="DG", degree=0, name=name,
+            )
+            yield lhs
+            yield rhs
+
+
+def kernels(physics, cells, degree):
+    for cell in cells:
+        factory = mesh.create_unit_square if cell in PLANE else mesh.create_unit_cube
+        shape = (1, 1) if cell in PLANE else (1, 1, 1)
+        domain = factory(MPI.COMM_SELF, *shape, cell_type=mesh.CellType[cell])
+        if physics == "elasticity":
+            yield from elastic_forms(domain, degree)
+        else:
+            yield from heat_forms(domain, transient=physics == "transient_heat")
 
 
 def build(destination, cache):
     destination.mkdir(parents=True, exist_ok=False)
     entries = {}
     groups = {}
-    for scope, generate in zip(SCOPES, (q1_forms, plane_forms), strict=True):
+    for scope, spec in CATALOG.items():
         keys = set()
-        for expr in generate():
+        for expr in kernels(*spec):
             normalized, _ = signature(expr)
             key = normalized.signature()
             keys.add(key)
