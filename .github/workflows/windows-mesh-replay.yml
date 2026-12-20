@@ -1,0 +1,55 @@
+name: Windows mesh replay
+on:
+  push:
+    branches: [feat/056-native-forms]
+    paths: ['tools/verify_mesh_replay.py', '.github/workflows/windows-mesh-replay.yml']
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  capture:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: "1"
+      PYTHONNOUSERSITE: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reuse the successful native build only if the computation inputs match
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = (gh run list --branch $env:GITHUB_REF_NAME --status success --limit 50 --json databaseId,headSha,name | ConvertFrom-Json) | Where-Object name -eq 'Windows native forms' | Select-Object -First 1
+          if (!$run) { throw "No tested kernel pack for this branch" }
+          git diff --exit-code $run.headSha HEAD -- src/agentfem examples/reentrant_honeycomb validation/portability setup.py pyproject.toml .github/workflows/windows-native-forms.yml
+          if ($LASTEXITCODE) { throw "Revalidate the native build first." }
+          Write-Host "Reusing run $($run.databaseId) at $($run.headSha)"
+          gh run download $run.databaseId -n windows-q1-inputs -D kit
+      - name: Save actual mesher inputs alongside a verified installed result
+        shell: pwsh
+        run: |
+          $env:MAMBA_ROOT_PREFIX = 'D:\af-mamba'
+          if ((Get-FileHash kit/bootstrap.tar.bz2).Hash -ne '6283F25F8142606D86E81A43C7103B5D4F1D5C2027E3F9D7326EFF23B33930D8') { throw "Invalid bootstrap" }
+          tar -xjf kit/bootstrap.tar.bz2 Library/bin/micromamba.exe
+          $mm = (Resolve-Path Library/bin/micromamba.exe).Path
+          $prefix = 'D:\af-consumer'
+          & $mm create -y --no-rc -p $prefix -f kit/win-64.txt
+          if ($LASTEXITCODE) { throw "Cannot install pinned environment" }
+          $wheel = (Get-Item kit/accelerated/agentfem-*.whl).FullName
+          & $mm run -p $prefix python -m pip install --no-deps --no-index $wheel
+          if ($LASTEXITCODE) { throw "Cannot install tested wheel" }
+          New-Item -ItemType Directory -Path "$prefix/share/agentfem" -Force
+          Copy-Item kit/forms-v1 "$prefix/share/agentfem/forms-v1" -Recurse
+          & $mm run -p $prefix python tools/verify_mesh_replay.py windows kit/standard-inputs/reentrant_honeycomb mesh-replay
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-mesh-replay
+          path: mesh-replay/
+          if-no-files-found: error
+          retention-days: 5
