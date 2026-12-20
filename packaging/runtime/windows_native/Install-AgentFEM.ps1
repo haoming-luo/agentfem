@@ -16,7 +16,9 @@ $pending = $null
 $previous = @{}
 function Set-PrivateEnv([string]$Key, [string]$Value) {
     if (-not $previous.ContainsKey($Key)) { $previous[$Key] = [Environment]::GetEnvironmentVariable($Key) }
-    [Environment]::SetEnvironmentVariable($Key, $(if ($Value) { $Value } else { $null }))
+    # On recent .NET an empty variable is still visible to libmamba.
+    if ($Value) { [Environment]::SetEnvironmentVariable($Key, $Value) }
+    else { Remove-Item -LiteralPath "Env:$Key" -ErrorAction SilentlyContinue }
 }
 
 function Test-Readiness([string]$Candidate) {
@@ -67,6 +69,10 @@ function Install-Runtime {
         if ($line -notmatch '^@rem AgentFEM-Q1 [A-F0-9]{64}$') { throw 'Unmanaged launcher. Choose a fresh -Root.' }
         if ($line -eq "@$marker" -and -not $Repair) {
             $script:stage = 'existing'
+            $installed = [IO.File]::ReadAllText($launcher)
+            if ($installed -notmatch 'AF_ROOT=%~dp0r\\([0-9a-f]{12})"') { throw 'Invalid launcher. Retry with -Repair.' }
+            $expected = "@$marker`r`n" + $template.Replace('@GENERATION@',$Matches[1])
+            if ($installed -cne $expected) { throw 'Changed launcher. Retry with -Repair.' }
             $scope = Test-Readiness $launcher
             Write-Host "Ready ($scope). $launcher"
             return
@@ -126,7 +132,10 @@ try {
     [Console]::Error.WriteLine("AFM-INSTALL-$($stage.ToUpperInvariant()): $($_.Exception.Message)")
 } finally {
     if ($lockHandle) { $lockHandle.Dispose() }
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key, $previous[$key]) }
+    foreach ($key in $previous.Keys) {
+        if ($null -eq $previous[$key]) { Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue }
+        else { [Environment]::SetEnvironmentVariable($key, $previous[$key]) }
+    }
     if ($pending -and [IO.File]::Exists($pending)) { [IO.File]::Delete($pending) }
 }
 exit $rc

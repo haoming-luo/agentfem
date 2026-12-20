@@ -20,6 +20,7 @@ $env:I_MPI_ROOT = $work
 $env:CONDA_PREFIX = $work
 $env:PATH = "$work;$env:PATH"
 $env:CONDARC = "$work\absent.condarc"
+$env:MAMBA_JSON = 'invalid-inherited-setting'
 $oldPath = $env:PATH
 Set-Content -LiteralPath "$work\agentfem.py" -Value 'raise RuntimeError("leaked import")' -Encoding ASCII
 function Invoke-Check([string[]]$Arguments) {
@@ -33,8 +34,8 @@ function Require-Install {
     } else {
         & $install -Root $root
     }
-    if ($LASTEXITCODE -ne 0) { throw "Installation failed: $Options" }
-    if ($env:PATH -ne $oldPath -or $env:PYTHONHOME -ne $work) { throw 'Caller environment changed' }
+    if ($LASTEXITCODE -ne 0) { throw "Installation failed." }
+    if ($env:PATH -ne $oldPath -or $env:PYTHONHOME -ne $work -or $env:MAMBA_JSON -ne 'invalid-inherited-setting') { throw 'Caller environment changed' }
 }
 $started = Get-Date
 Require-Install
@@ -46,6 +47,7 @@ $first = (Get-FileHash -LiteralPath $launcher).Hash
 $report = Invoke-Check @('doctor')
 if (-not $report.solver_ready -or $report.toolchain.jit_ready) { throw 'Unexpected runtime readiness.' }
 $records.scope = $report.required.precompiled_forms.scope
+if ($records.scope -ne 'serial_q1_steady_heat_convection_float64') { throw 'Wrong solver capability.' }
 & $install -Root $root -Offline
 if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $launcher).Hash -ne $first) { throw 'Repeat install changed launcher.' }
 
@@ -73,6 +75,16 @@ try {
 }
 if ((Get-FileHash -LiteralPath $launcher).Hash -ne $first) { throw 'Failed repair changed launcher.' }
 if (-not (Invoke-Check @('doctor')).solver_ready) { throw 'Previous runtime not usable.' }
+# Losing an installed form must block reuse. Repair into another prefix from the warm cache.
+$form = Get-ChildItem -Path "$root\r\*\share\agentfem\forms-v1\*.pyd" | Select-Object -First 1
+if (-not $form) { throw 'Missing installed forms.' }
+Rename-Item -LiteralPath $form.FullName -NewName ($form.Name + '.missing')
+try {
+    & $install -Root $root -Offline
+    if ($LASTEXITCODE -eq 0) { throw 'Damaged runtime reported ready.' }
+} finally {
+    Rename-Item -LiteralPath ($form.FullName + '.missing') -NewName $form.Name
+}
 & $install -Root $root -Repair -Offline
 if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $launcher).Hash -eq $first) { throw 'Offline repair failed.' }
 $null = Invoke-Check @('run','--project',$example,'--name','second','--local-runtime')
