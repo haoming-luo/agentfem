@@ -6,6 +6,8 @@
 Use the standard press model and time controls. Compare its prescribed PETSc
 solver with a separately requested portable LU solve on the same model.
 """
+from hashlib import sha256
+import json
 from pathlib import Path
 import runpy
 import sys
@@ -13,20 +15,32 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from verify_forming_entry import ROOT, compare, snapshot
+from verify_forming_entry import ROOT, SHELL_FIELDS, compare, snapshot
 from shell_verification import same
 
 
 def common_endpoints(files, phase):
     """Keep actual accepted times; coalesce only roundoff at shared stations."""
+    if files == ["--frozen"]:
+        # Both adaptive traces are inputs, never reference forces or states.
+        path = ROOT / "docs/reference/windows_native_056/press_stations.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        case = ROOT / "examples/spatial_shell_press/case.py"
+        assert record["case_sha256"] == sha256(case.read_bytes()).hexdigest()
+        traces = [record[route][phase] for route in ("petsc", "serial")]
+    else:
+        assert len(files) == 2
+        traces = []
+        for path in files:
+            with np.load(path) as data:
+                traces.append(data[phase+"_path"][:, 0])
     endpoints = []
     start = 0. if phase == "peak" else 1.
-    for path in files:
-        with np.load(path) as data:
-            times = data[phase+"_path"][:, 0] - start
-            assert np.isfinite(times).all() and times[-1] == 1.
-            assert times[0] > 0. and np.all(np.diff(times) > 0.)
-            endpoints.extend(times)
+    for trace in traces:
+        times = np.asarray(trace) - start
+        assert times.ndim == 1 and np.isfinite(times).all() and times[-1] == 1.
+        assert times[0] > 0. and np.all(np.diff(times) > 0.)
+        endpoints.extend(times)
     grid = []
     for t in sorted(endpoints):
         if not grid or t - grid[-1] > 1.e-13:
@@ -65,7 +79,7 @@ def compare_press(a, b):
                     error = np.max(np.abs(x[:, cols] - y[:, cols]))
                     assert error <= 1.e-10 + 1.e-8*np.max(np.abs(x[:, cols])), (tool, name, error)
                     print(phase, tool, name, error)
-    required = ("path", "U", "UR", *(f"layer_{i}_equivalent_plastic_strain" for i in range(5)))
+    required = ("path", *SHELL_FIELDS)
     compare(a, b, required=tuple(f"{phase}_{k}" for phase in ("peak", "free") for k in required))
 
 
@@ -137,7 +151,8 @@ if __name__ == "__main__":
     if mode == "compare":
         compare_press(*sys.argv[2:])
     else:
-        assert mode in {"petsc", "emulate", "windows"} and len(sys.argv) in {3, 5}
+        assert mode in {"petsc", "emulate", "windows"} and (
+            len(sys.argv) in {3, 5} or sys.argv[3:] == ["--frozen"])
         if mode != "petsc":
             from verify_installed import guard
             guard(mode)

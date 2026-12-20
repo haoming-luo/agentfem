@@ -17,6 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "validation" / "portability"))
 from shell_verification import snapshot
 
+SHELL_FIELDS = ("U", "UR", "F", "resultants", "tangent",
+                *(f"layer_{i}_{field}" for i in range(5)
+                  for field in ("equivalent_plastic_strain", "plastic_deformation_gradient")))
+
 
 class FirstPlasticState(Exception):
     """Exit from the accepted callback; do not interrupt a trial state."""
@@ -69,12 +73,17 @@ def probe():
     raise AssertionError("No accepted plastic station.")
 
 
-def compare(a, b, *, required=("plastic_time",)):
+def compare(a, b, *, required=None):
+    if required is None:
+        keys = ("time", "travel", "forces", *SHELL_FIELDS)
+        required = tuple(f"{phase}_{key}" for phase in ("seat", "initial", "plastic") for key in keys)
     with np.load(a) as ref, np.load(b) as run:
         assert set(ref.files) == set(run.files) and set(required) <= set(ref.files)
         for key in ref.files:
             x, y = ref[key], run[key]
-            assert x.shape == y.shape and x.size
+            assert x.shape == y.shape and x.size and np.isfinite(x).all() and np.isfinite(y).all()
+            if key.endswith("_time"):
+                np.testing.assert_array_equal(x, y)
             error = float(np.max(np.abs(x - y)))
             assert error <= 1.e-10 + 1.e-8*np.max(np.abs(x)), (key, error)
             print(key, error)
