@@ -28,5 +28,7 @@ $null = [IO.Directory]::CreateDirectory($packages)
 Copy-Item 'C:\inputs\kit' "$target\kit" -Recurse
 # Transfer only the archives. No extracted environment, Python, DLL directory or JIT cache.
 Copy-Item 'C:\inputs\archives\*' $packages
+$archives = @(Get-ChildItem -File -LiteralPath $packages)
+Write-Host "Received $($archives.Count) locked runtime archives."
 & C:\inputs\native_workflow.ps1 -Kit "$target\kit" -Destination $target -Offline
 Get-Content "$target\checks.json"

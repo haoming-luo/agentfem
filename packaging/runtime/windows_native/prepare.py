@@ -3,14 +3,38 @@
 """Build a readiness-only kit from an authenticated native-forms CI input ZIP."""
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
+import subprocess
+import tarfile
 import zipfile
 
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def bootstrap_runtime(data):
+    """Stage the bootstrap DLLs from the same locked runtime before mamba can run."""
+    files = {}
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        for kind, names in {
+            "pkg": ("Library/bin/msvcp140.dll", "Library/bin/msvcp140_atomic_wait.dll",
+                    "Library/bin/vcruntime140.dll", "Library/bin/vcruntime140_1.dll"),
+            "info": ("info/licenses/LICENSE.RTF",),
+        }.items():
+            part, = [n for n in archive.namelist() if n.startswith(kind + "-") and n.endswith(".tar.zst")]
+            unpacked = subprocess.run(["zstd", "-dc"], input=archive.read(part),
+                                      stdout=subprocess.PIPE, check=True).stdout
+            with tarfile.open(fileobj=io.BytesIO(unpacked)) as package:
+                for name in names:
+                    member = package.getmember(name)
+                    if not member.isfile():
+                        raise ValueError(f"Invalid bootstrap member {name}")
+                    files["bootstrap/" + Path(name).name] = package.extractfile(member).read()
+    return files
 
 
 def prepare(archive: Path, digest: str, destination: Path, *, seed=None):
@@ -54,6 +78,8 @@ def prepare(archive: Path, digest: str, destination: Path, *, seed=None):
             if hashlib.new(algorithm, data, usedforsecurity=False).hexdigest() != expected:
                 raise ValueError("Offline package does not match the runtime lock.")
             payload["archives/" + path.name] = data
+            if path.name.startswith("vc14_runtime-"):
+                payload.update(bootstrap_runtime(data))
     destination.mkdir(parents=True, exist_ok=False)
     for name in ("agentfem.cmd.in", "Install-AgentFEM.cmd", "Install-AgentFEM.ps1"):
         payload[name] = Path(__file__).with_name(name).read_bytes()

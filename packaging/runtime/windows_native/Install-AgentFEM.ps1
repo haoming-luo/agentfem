@@ -98,6 +98,14 @@ function Install-Runtime {
     $script:stage = 'bootstrap'
     & "$env:SystemRoot\System32\tar.exe" -xjf (Join-Path $PSScriptRoot 'bootstrap.tar.bz2') -C $cache Library/bin/micromamba.exe
     if ($LASTEXITCODE -ne 0) { throw 'Cannot extract micromamba. Check the kit and destination.' }
+    $bin = Split-Path -Parent $tool
+    foreach ($entry in $files) {
+        if ($entry.Name.StartsWith('bootstrap/')) {
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot $entry.Name) -Destination $bin -Force
+        }
+    }
+    & $tool --version
+    if ($LASTEXITCODE -ne 0) { throw "Bootstrap exit $LASTEXITCODE. Check the matching Windows runtime libraries." }
     $explicit = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'win-64.txt'))
     if ($Channel -eq 'tuna') {
         $explicit = $explicit.Replace('https://conda.anaconda.org/conda-forge/', 'https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge/')
@@ -108,7 +116,7 @@ function Install-Runtime {
     $options = @('create','-y','--no-rc','-p',$prefix,'-f',$spec)
     if ($Offline) { $options += '--offline' }
     & $tool @options
-    if ($LASTEXITCODE -ne 0) { throw "Cannot create locked runtime from $Channel. Check cache, network and disk space, then retry." }
+    if ($LASTEXITCODE -ne 0) { throw "Cannot create locked runtime from $Channel (exit $LASTEXITCODE). Check cache, network and disk space, then retry." }
     $script:stage = 'package'
     Set-PrivateEnv PATH "$prefix;$prefix\Scripts;$prefix\Library\bin;$prefix\Library\usr\bin;$basePath"
     $wheel = @($files | Where-Object { $_.Name -like 'agentfem-*.whl' })

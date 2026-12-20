@@ -34,7 +34,7 @@ jobs:
       - name: Check native-forms origin and digest
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ inputs.artifact || '17343830509' }}
+          ARTIFACT: ${{ inputs.artifact || '17344201907' }}
         run: |
           [[ "$ARTIFACT" =~ ^[0-9]+$ ]]
           endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT"
@@ -56,10 +56,12 @@ jobs:
               echo "$digest  seed/$filename" | sha256sum -c -
             fi
           done <<'ARCHIVES'
+          8291fefd950b3cab8770327ce3db243bb9c6cbe9a4fb9e635dd260bb2bb514d7 vc14_runtime-14.52.37029-h0e191be_46.conda
           00399944a1e886ded7edaec71c7e46e04bfd70b2579048b630ea519d4852f674 krb5-1.22.5-h88049bf_0.conda
           9cc01c78d6aa053098b77700645da3d0630036677dc842374c0b37c4b9a721a1 libjpeg-turbo-3.2.2-h7a3f0e1_2.conda
           ARCHIVES
           python packaging/runtime/windows_native/prepare.py inputs.zip "$(jq -r .digest source.json)" kit --seed seed
+          test -s kit/bootstrap/msvcp140.dll
       - uses: actions/upload-artifact@v7
         with:
           name: native-install-candidate
