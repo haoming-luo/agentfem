@@ -3,128 +3,81 @@
 
 """Solid-mechanics solution procedures."""
 
-from .homogenization import periodic_elasticity, elastic_engineering_properties, apparent_poisson_ratio
-from .creep import (
-    CreepEnergyFrame,
-    CreepIncrementInfo,
-    CreepPathInfo,
-    ImplicitCreepStep,
-    implicit_creep_step,
-)
-from .finite_strain_plasticity import (
-    ExperimentalFiniteStrainPlasticityStep,
-    FiniteStrainJ2AffineTransaction,
-    FiniteStrainJ2StateTransaction,
-    FiniteStrainJ2StandardProblem,
-    FiniteStrainPlasticityIncrementInfo,
-    FiniteStrainPlasticityPathInfo,
-    experimental_finite_strain_j2_step,
-    finite_strain_j2_affine_problem,
-    finite_strain_j2_mixed_affine_problem,
-    finite_strain_j2_standard_problem,
-)
-from .harmonic import (
-    DirectHarmonicStep,
-    DirectHarmonicSweepStep,
-    direct_harmonic_step,
-    harmonic_frequency_sweep_step,
-)
-from .modal import ModalAnalysisStep
-from .plasticity import (
-    J2IncrementInfo,
-    J2LoadPathInfo,
-    J2PlasticityStep,
-    j2_plasticity_step,
-)
-from .small_strain_material import (
-    SmallStrainMaterialIncrementInfo,
-    SmallStrainMaterialPathInfo,
-    SmallStrainMaterialStep,
-    small_strain_material_step,
-)
-from .finite_strain_material import FiniteStrainMaterialStep
-from .shell import (
-    DirectorShellKinematics,
-    FiberCurveKinematics,
-    ReconstructedFiberCurvature,
-    RotationFreeEdgeBoundarySemantics,
-    FibrousShellCompatibilityExpressions,
-    FibrousShellKinematicsExpressions,
-    director_shell_kinematics,
-    fiber_curve_kinematics,
-    reconstruct_fiber_curvature,
-    rotation_free_edge_boundary,
-    fibrous_shell_compatibility_ufl,
-    fibrous_shell_kinematics_ufl,
-    surface_deformation_gradient,
-)
-from .viscoelasticity import (
-    HarmonicViscoelasticStep,
-    QuasistaticViscoelasticStep,
-    ViscoelasticEnergyFrame,
-    ViscoelasticIncrementInfo,
-    ViscoelasticPathInfo,
-    ViscoelasticQuadratureState,
-    harmonic_viscoelastic_step,
-    quasistatic_viscoelastic_step,
-)
+from importlib import import_module as _import_module
 
-__all__ = [
-    "displacement_controlled_response",
-    "load_controlled_response",
-    "periodic_elasticity",
-    "apparent_poisson_ratio",
-    "elastic_engineering_properties",
-    "CreepEnergyFrame",
-    "CreepIncrementInfo",
-    "CreepPathInfo",
-    "DirectHarmonicStep",
-    "DirectHarmonicSweepStep",
-    "DirectorShellKinematics",
-    "FiberCurveKinematics",
-    "ReconstructedFiberCurvature",
-    "RotationFreeEdgeBoundarySemantics",
-    "FibrousShellCompatibilityExpressions",
-    "FibrousShellKinematicsExpressions",
-    "ImplicitCreepStep",
-    "ExperimentalFiniteStrainPlasticityStep",
-    "FiniteStrainJ2AffineTransaction",
-    "FiniteStrainJ2StateTransaction",
-    "FiniteStrainJ2StandardProblem",
-    "FiniteStrainPlasticityIncrementInfo",
-    "FiniteStrainPlasticityPathInfo",
-    "J2IncrementInfo",
-    "J2LoadPathInfo",
-    "J2PlasticityStep",
-    "SmallStrainMaterialIncrementInfo",
-    "SmallStrainMaterialPathInfo",
-    "SmallStrainMaterialStep",
-    "FiniteStrainMaterialStep",
-    "HarmonicViscoelasticStep",
-    "ModalAnalysisStep",
-    "QuasistaticViscoelasticStep",
-    "ViscoelasticEnergyFrame",
-    "ViscoelasticIncrementInfo",
-    "ViscoelasticPathInfo",
-    "ViscoelasticQuadratureState",
-    "implicit_creep_step",
-    "experimental_finite_strain_j2_step",
-    "finite_strain_j2_affine_problem",
-    "finite_strain_j2_mixed_affine_problem",
-    "finite_strain_j2_standard_problem",
-    "direct_harmonic_step",
-    "harmonic_frequency_sweep_step",
-    "harmonic_viscoelastic_step",
-    "j2_plasticity_step",
-    "small_strain_material_step",
-    "director_shell_kinematics",
-    "fiber_curve_kinematics",
-    "reconstruct_fiber_curvature",
-    "rotation_free_edge_boundary",
-    "fibrous_shell_compatibility_ufl",
-    "fibrous_shell_kinematics_ufl",
-    "surface_deformation_gradient",
-    "quasistatic_viscoelastic_step",
-]
+# Preserve public discovery order. Geometry and material helpers must not
+# load unrelated nonlinear solvers or require their optional dependencies.
+_LAZY_EXPORTS = {
+    "displacement_controlled_response": "path_response",
+    "load_controlled_response": "path_response",
+    "periodic_elasticity": "homogenization",
+    "apparent_poisson_ratio": "homogenization",
+    "elastic_engineering_properties": "homogenization",
+    "CreepEnergyFrame": "creep",
+    "CreepIncrementInfo": "creep",
+    "CreepPathInfo": "creep",
+    "DirectHarmonicStep": "harmonic",
+    "DirectHarmonicSweepStep": "harmonic",
+    "DirectorShellKinematics": "shell",
+    "FiberCurveKinematics": "shell",
+    "ReconstructedFiberCurvature": "shell",
+    "RotationFreeEdgeBoundarySemantics": "shell",
+    "FibrousShellCompatibilityExpressions": "shell",
+    "FibrousShellKinematicsExpressions": "shell",
+    "ImplicitCreepStep": "creep",
+    "ExperimentalFiniteStrainPlasticityStep": "finite_strain_plasticity",
+    "FiniteStrainJ2AffineTransaction": "finite_strain_plasticity",
+    "FiniteStrainJ2StateTransaction": "finite_strain_plasticity",
+    "FiniteStrainJ2StandardProblem": "finite_strain_plasticity",
+    "FiniteStrainPlasticityIncrementInfo": "finite_strain_plasticity",
+    "FiniteStrainPlasticityPathInfo": "finite_strain_plasticity",
+    "J2IncrementInfo": "plasticity",
+    "J2LoadPathInfo": "plasticity",
+    "J2PlasticityStep": "plasticity",
+    "SmallStrainMaterialIncrementInfo": "small_strain_material",
+    "SmallStrainMaterialPathInfo": "small_strain_material",
+    "SmallStrainMaterialStep": "small_strain_material",
+    "FiniteStrainMaterialStep": "finite_strain_material",
+    "HarmonicViscoelasticStep": "viscoelasticity",
+    "ModalAnalysisStep": "modal",
+    "QuasistaticViscoelasticStep": "viscoelasticity",
+    "ViscoelasticEnergyFrame": "viscoelasticity",
+    "ViscoelasticIncrementInfo": "viscoelasticity",
+    "ViscoelasticPathInfo": "viscoelasticity",
+    "ViscoelasticQuadratureState": "viscoelasticity",
+    "implicit_creep_step": "creep",
+    "experimental_finite_strain_j2_step": "finite_strain_plasticity",
+    "finite_strain_j2_affine_problem": "finite_strain_plasticity",
+    "finite_strain_j2_mixed_affine_problem": "finite_strain_plasticity",
+    "finite_strain_j2_standard_problem": "finite_strain_plasticity",
+    "direct_harmonic_step": "harmonic",
+    "harmonic_frequency_sweep_step": "harmonic",
+    "harmonic_viscoelastic_step": "viscoelasticity",
+    "j2_plasticity_step": "plasticity",
+    "small_strain_material_step": "small_strain_material",
+    "director_shell_kinematics": "shell",
+    "fiber_curve_kinematics": "shell",
+    "reconstruct_fiber_curvature": "shell",
+    "rotation_free_edge_boundary": "shell",
+    "fibrous_shell_compatibility_ufl": "shell",
+    "fibrous_shell_kinematics_ufl": "shell",
+    "surface_deformation_gradient": "shell",
+    "quasistatic_viscoelastic_step": "viscoelasticity",
+}
+__all__ = list(_LAZY_EXPORTS)
+_MODULES = frozenset(_LAZY_EXPORTS.values())
 
-from .path_response import displacement_controlled_response, load_controlled_response
+
+def __getattr__(name: str):
+    if name in _LAZY_EXPORTS:
+        value = getattr(_import_module(f".{_LAZY_EXPORTS[name]}", __name__), name)
+    elif name in _MODULES:
+        value = _import_module(f".{name}", __name__)
+    else:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | _MODULES | _LAZY_EXPORTS.keys())
