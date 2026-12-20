@@ -16,6 +16,14 @@ def stiffness_form(stress, strain_test, measure=ufl.dx):
     return ufl.inner(stress, strain_test) * measure
 
 
+def _material_gradient(field):
+    """Embed in-plane reference gradients in a 3D material point."""
+    g = ufl.grad(field)
+    if g.ufl_shape == (2, 2):
+        return ufl.as_matrix(((g[0, 0], g[0, 1], 0), (g[1, 0], g[1, 1], 0), (0, 0, 0)))
+    return g
+
+
 def _material_equilibrium(stress, tangent, test_strain, trial_strain, measure, weight=1.):
     """Virtual work and its linearization for a live integration-point response."""
     i, j, k, l = ufl.indices(4)
