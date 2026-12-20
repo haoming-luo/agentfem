@@ -65,9 +65,9 @@ jobs:
           name: native-install-candidate
           path: 'D:\kit test'
       - name: Install, reopen, recover and rerun
-        shell: ${{ matrix.shell }}
+        shell: pwsh
         run: |
-          ./tests/windows/native_workflow.ps1 -Kit 'D:\kit test' -Destination D:\check
+          & '${{ matrix.shell }}.exe' -NoProfile -NonInteractive -File ./tests/windows/native_workflow.ps1 -Kit 'D:\kit test' -Destination D:\check
       - uses: actions/upload-artifact@v7
         if: always()
         with:
