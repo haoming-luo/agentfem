@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 """Run untouched standard projects or a clearly bounded section probe, outside the checkout."""
+from contextlib import ExitStack
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -71,10 +72,30 @@ def section_probe(destination):
         raise Complete
 
     sys.argv = ["case.py"]
-    with patch.object(operators, "plastic_shell", observe):
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(operators, "plastic_shell", observe))
+        try:
+            from agentfem import _hill_surface
+        except ImportError:
+            _hill_surface = None
+        accepted = 0
+        if _hill_surface is not None:
+            batch = _hill_surface.batch
+
+            def counted(f, history, ep, sy, out, *args):
+                nonlocal accepted
+                result = batch(f, history, ep, sy, out, *args)
+                accepted += int(np.count_nonzero(out[:, 52] > 0))
+                return result
+
+            stack.enter_context(patch.object(_hill_surface, "batch", counted))
         try:
             runpy.run_path("case.py", run_name="__main__")
         except Complete:
+            if _hill_surface is not None and not accepted:
+                raise AssertionError("Installed Hill48 accelerator unused")
+            destination.with_suffix(".json").write_text(
+                json.dumps({"native_point_updates": accepted}), encoding="utf-8")
             return
     raise AssertionError("Project did not construct a shell")
 
@@ -112,6 +133,8 @@ def verify(mode, root, output):
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run verification with Python assertions enabled.")
     task = sys.argv[1]
     if task == "stage":
         stage(Path(sys.argv[2]))

@@ -19,7 +19,7 @@ def finite_strain_forms(domain, degree, physics="neo_hookean"):
     residual = law.internal_virtual_work(u, ufl.TestFunction(space), material)
     yield residual
     yield law.tangent(residual, u)
-    if physics == "stvk":
+    if dim == 2 and degree == 2:
         from agentfem import forms
         from agentfem.kernel._local_gradient import LocalTranslation
         yield ufl.replace(residual, {u: LocalTranslation(u).field})

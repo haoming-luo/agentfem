@@ -50,6 +50,7 @@ jobs:
           & $mm run -p $prefix python -m pip install --no-deps --no-index $wheel
           & $mm run -p $prefix python validation/portability/build_forms.py dist/forms-v1 --cache D:\af-jit
           Copy-Item validation/portability/verify_installed.py dist/
+          Copy-Item validation/portability/verify_stiffness.py dist/
           Copy-Item validation/portability/standard_projects.py dist/
           & $mm run -p $prefix python validation/portability/standard_projects.py stage dist/standard-inputs
           Copy-Item validation/portability/solid_verification.py dist/
@@ -63,6 +64,13 @@ jobs:
           Copy-Item validation/portability/tension.py dist/
           Copy-Item validation/portability/transient.py dist/
           Copy-Item validation/portability/Test-AgentFEM.cmd dist/
+          # Track A replaces the root pure wheel. Keep the host-specific
+          # arithmetic extension in a separate wheel for the shell replay.
+          $env:AGENTFEM_BUILD_NATIVE = "1"
+          & $mm run -p $prefix python -m pip wheel --no-cache-dir --no-deps --no-build-isolation --no-index -w dist/accelerated .
+          $native = (Get-Item dist/accelerated/agentfem-*.whl).FullName
+          & $mm run -p $prefix python -m pip install --no-deps --no-index --force-reinstall $native
+          & $mm run -p $prefix python -c "from agentfem import _hill_surface; print(_hill_surface.__file__)"
       - uses: actions/upload-artifact@v7
         with:
           name: windows-q1-inputs
@@ -88,6 +96,7 @@ jobs:
         with:
           name: windows-q1-results
           path: |
+            dist/stiffness.json
             dist/standard-results/
             dist/evidence/*.json
             dist/evidence/*.npz

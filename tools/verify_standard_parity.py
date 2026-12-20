@@ -101,6 +101,9 @@ def section_data(root, name):
 
 
 def compare(a, b):
+    if not __debug__:
+        raise RuntimeError("Run verification with Python assertions enabled.")
+
     def manifest(root):
         return json.loads((root / "standard.json").read_text(encoding="utf-8"))
 
@@ -114,6 +117,10 @@ def compare(a, b):
             left, right = gather(a / name), gather(b / name)
         else:
             left, right = section_data(a, name), section_data(b, name)
+            updates = [json.loads((root / f"{name}.json").read_text(encoding="utf-8"))
+                       ["native_point_updates"] for root in (a, b)]
+            assert updates[0] == updates[1], (name, "different material paths", updates)
+            case = dict(case, native_point_updates=updates[0])
         assert left.keys() == right.keys()
         if name == "numisheet93_draw_bend":
             for root in (a, b):
