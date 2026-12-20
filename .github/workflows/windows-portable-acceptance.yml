@@ -38,7 +38,7 @@ jobs:
       - name: Check native-forms origin and digest
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ inputs.artifact || '17347675693' }}
+          ARTIFACT: ${{ inputs.artifact || '17350577425' }}
         run: |
           [[ "$ARTIFACT" =~ ^[0-9]+$ ]]
           endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT"
@@ -139,7 +139,7 @@ jobs:
             D:/check/templates/*/outputs/*/dataset/arrays.npz
             D:/check/projects/**/case.py
             D:/check/projects/**/outputs/*/result.json
-            D:/check/projects/**/outputs/*/*.h5
+            D:/check/projects/**/outputs/*/**/*.h5
             D:/check/projects/**/outputs/*/*.xdmf
           if-no-files-found: error
           retention-days: 14

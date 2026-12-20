@@ -3,6 +3,7 @@
 """Compare trusted installed runs by physical location, not process-local numbering."""
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import runpy
@@ -23,14 +24,26 @@ def fields(path):
     grids = ElementTree.parse(path).findall(".//Grid[@GridType='Uniform']")
     if not grids:
         raise ValueError(f"No field frames in {path.name}")
-    with h5py.File(path.with_suffix(".h5"), "r") as h5:
-        def read(node):
-            name, key = node.findtext("DataItem").strip().split(":", 1)
-            if name != path.with_suffix(".h5").name:
-                raise ValueError("Expected paired local heavy data")
-            return h5[key][:]
+    root = path.parent.resolve()
+    for index, grid in enumerate(grids):
+        # A long run can have thousands of independent frame files. Keep only
+        # this frame's arrays open, including the shared mesh.
+        with ExitStack() as opened:
+            archives = {}
 
-        for index, grid in enumerate(grids):
+            def read(node, archives=archives, opened=opened):
+                name, key = node.findtext("DataItem").strip().split(":", 1)
+                part = Path(name)
+                if (part.is_absolute() or "\\" in name or ".." in part.parts
+                        or part.suffix != ".h5" or not key.startswith("/")):
+                    raise ValueError("Expected local HDF5 reference")
+                file = (root / part).resolve(strict=True)
+                if not file.is_relative_to(root):
+                    raise ValueError("Heavy data outside the result directory")
+                if file not in archives:
+                    archives[file] = opened.enter_context(h5py.File(file, "r"))
+                return archives[file][key][:]
+
             xyz = read(grid.find("Geometry"))
             t = grid.find("Topology")
             cells = read(t)

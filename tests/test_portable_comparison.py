@@ -118,3 +118,19 @@ def test_every_adaptive_station_is_checked(monkeypatch):
     histories["newton_residual"]["values"][0] = np.nan
     with pytest.raises(ValueError, match="diagnostics"):
         comparison["elastica_path"](histories)
+
+
+def test_segmented_results_are_compared_and_cannot_escape_run(tmp_path):
+    left, right = tmp_path / "a", tmp_path / "b"
+    write_result(left)
+    directory = write_result(right, reverse=True)
+    index = directory / "data.xdmf"
+    nested = directory / "data-data"
+    nested.mkdir()
+    (directory / "data.h5").rename(nested / "frame-0000.h5")
+    source = index.read_text().replace("data.h5:", "data-data/frame-0000.h5:")
+    index.write_text(source)
+    assert not any(compare(left, right)["sample"].values())
+    index.write_text(source.replace("data-data/", "../"))
+    with pytest.raises(ValueError, match="local HDF5"):
+        compare(left, right)
