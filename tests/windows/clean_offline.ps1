@@ -22,7 +22,7 @@ foreach ($tools in 'Windows Kits','Microsoft Visual Studio') {
     }
 }
 Write-Host "Windows $([Environment]::OSVersion.Version) user=$env:USERNAME network=none"
-$target = Join-Path $env:USERPROFILE 'work'
+$target = Join-Path $env:USERPROFILE 'w'
 $null = [IO.Directory]::CreateDirectory($target)
 Copy-Item 'C:\inputs\kit' "$target\kit" -Recurse
 $archives = @(Get-ChildItem -File -LiteralPath "$target\kit\archives")

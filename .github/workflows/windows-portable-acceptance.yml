@@ -60,7 +60,10 @@ jobs:
           00399944a1e886ded7edaec71c7e46e04bfd70b2579048b630ea519d4852f674 krb5-1.22.5-h88049bf_0.conda
           9cc01c78d6aa053098b77700645da3d0630036677dc842374c0b37c4b9a721a1 libjpeg-turbo-3.2.2-h7a3f0e1_2.conda
           ARCHIVES
-          python packaging/runtime/windows_native/prepare.py inputs.zip "$(jq -r .digest source.json)" kit --seed seed
+          # 2.6+ stores the full channel URL in each cache path. Keep the
+          # bootstrap independent of the shared numerical wheel and lock.
+          curl -fsSL --retry 3 https://conda.anaconda.org/conda-forge/win-64/micromamba-2.5.0-1.tar.bz2 -o flat.tar.bz2
+          python packaging/runtime/windows_native/prepare.py inputs.zip "$(jq -r .digest source.json)" kit --seed seed --bootstrap flat.tar.bz2
           test -s kit/bootstrap/msvcp140.dll
       - uses: actions/upload-artifact@v7
         with:

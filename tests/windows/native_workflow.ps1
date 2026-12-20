@@ -42,10 +42,11 @@ function Require-Install {
     if ($LASTEXITCODE -ne 0) { throw "Installation failed." }
     if ($env:PATH -ne $oldPath -or $env:PYTHONHOME -ne $work -or $env:MAMBA_JSON -ne 'invalid-inherited-setting') { throw 'Caller environment changed' }
 }
+$cacheName = if ($Channel -eq 'tuna') { 't' } else { 'c' }
 $started = Get-Date
 Require-Install
 $records.install_seconds = ((Get-Date) - $started).TotalSeconds
-if ((Get-ChildItem $Destination -Filter case.py -Recurse) | Where-Object { $_.FullName -notlike "$root\r\*" -and $_.FullName -notlike "$root\cache\*" }) {
+if ((Get-ChildItem $Destination -Filter case.py -Recurse) | Where-Object { $_.FullName -notlike "$root\r\*" -and $_.FullName -notlike "$root\$cacheName\*" }) {
     throw 'Install created an example.'
 }
 $first = (Get-FileHash -LiteralPath $launcher).Hash
@@ -57,7 +58,7 @@ $records.scopes = @($report.required.precompiled_forms.scopes)
 foreach ($scope in 'serial_q1_steady_heat_convection_float64','serial_p1_q1_plane_elasticity_float64') {
     if ($scope -notin $records.scopes) { throw "Missing capability $scope." }
 }
-$urls = @(Get-Content -LiteralPath "$root\cache\$Channel\explicit.txt" | Where-Object { $_ -match '^https:' })
+$urls = @(Get-Content -LiteralPath "$root\$cacheName\explicit.txt" | Where-Object { $_ -match '^https:' })
 $origin = if ($Channel -eq 'tuna') { 'https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge/' }
           else { 'https://conda.anaconda.org/conda-forge/' }
 if (-not $urls.Count -or ($urls | Where-Object { -not $_.StartsWith($origin) })) { throw 'Unexpected channel.' }

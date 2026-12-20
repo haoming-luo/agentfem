@@ -100,3 +100,11 @@ def test_only_builder_fetches_missing_original_archive(tmp_path, monkeypatch):
     monkeypatch.setattr(BUILDER["subprocess"], "run", fetch)
     BUILDER["complete_offline_kit"](kit, tmp_path / "empty", fetch_missing=True)
     assert (kit / "archives" / "p-1!2.conda").read_bytes() == b"locked"
+
+
+def test_pinned_bootstrap_excludes_unverified_substitutions(tmp_path):
+    bootstrap = tmp_path / "wrong.tar.bz2"
+    bootstrap.write_bytes(b"substitute")
+    with pytest.raises(ValueError, match="bootstrap digest"):
+        PREPARE(*artifact(tmp_path), tmp_path / "kit", bootstrap=bootstrap)
+    assert not (tmp_path / "kit").exists()

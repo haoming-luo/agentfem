@@ -3,7 +3,7 @@
 # Internal, per-user candidate. Keep the old launcher until the new doctor passes.
 [CmdletBinding()]
 param(
-    [string]$Root = (Join-Path $env:LOCALAPPDATA 'AgentFEM-Q1'),
+    [string]$Root,
     [ValidateSet('conda-forge', 'tuna')][string]$Channel = 'conda-forge',
     [switch]$Repair,
     [switch]$Offline
@@ -34,23 +34,6 @@ function Test-Readiness([string]$Candidate) {
     return ($available -join ', ')
 }
 
-function New-CacheAlias([string]$CachePath) {
-    # Mamba nests its extracted files under the full channel URL. A Qt header
-    # alone can consume 244 characters below pkgs on the mirror route.
-    $settings = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -ErrorAction SilentlyContinue
-    if ($settings.LongPathsEnabled -eq 1) { return }
-    $subst = Join-Path $env:SystemRoot 'System32\subst.exe'
-    if (Test-Path -LiteralPath $subst) {
-        foreach ($letter in 90..68) {
-            $drive = [string][char]$letter + ':'
-            if ("$drive\" -in [Environment]::GetLogicalDrives()) { continue }
-            $null = & $subst $drive $CachePath
-            if ($LASTEXITCODE -eq 0) { return $drive }
-        }
-    }
-    throw 'The package cache needs a temporary drive letter for long archive paths. Check available drives or use a host with long paths enabled.'
-}
-
 function Install-Runtime {
     if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
         throw 'Requires Windows x64 and a 64-bit shell.'
@@ -78,6 +61,16 @@ function Install-Runtime {
         }
     }
     $script:stage = 'destination'
+    # Keep both extracted packages and installed include files below MAX_PATH.
+    # The longest lock member consumes 219 characters under the flat cache.
+    $settings = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -ErrorAction SilentlyContinue
+    $short = $settings.LongPathsEnabled -ne 1
+    if (-not $Root) {
+        $Root = Join-Path $env:LOCALAPPDATA 'AgentFEM-Q1'
+        if ($short -and -not (Test-Path -LiteralPath "$Root\agentfem.cmd")) {
+            $Root = Join-Path $env:USERPROFILE 'AF056'
+        }
+    }
     $homeDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
     [IO.Directory]::CreateDirectory($homeDir) | Out-Null
     $script:lockHandle = [IO.File]::Open((Join-Path $homeDir '.install.lock'), 'OpenOrCreate','ReadWrite','None')
@@ -98,14 +91,18 @@ function Install-Runtime {
             return
         }
     }
+    if ($short -and $homeDir.Length -gt 32) {
+        throw 'Choose a short writable -Root (at most 32 characters) for this Windows host. Project directories can be separate.'
+    }
     $generation = [Guid]::NewGuid().ToString('N').Substring(0,12)
     $prefix = Join-Path $homeDir "r\$generation"
-    $cache = Join-Path $homeDir "cache\$Channel"
+    $cacheName = if ($Channel -eq 'tuna') { 't' } else { 'c' }
+    $cache = Join-Path $homeDir $cacheName
     $tool = Join-Path $cache 'Library\bin\micromamba.exe'
     [IO.Directory]::CreateDirectory($cache) | Out-Null
     Set-PrivateEnv MAMBA_ROOT_PREFIX $cache
-    Set-PrivateEnv CONDA_PKGS_DIRS (Join-Path $cache 'pkgs')
     $packages = Join-Path $cache 'pkgs'
+    Set-PrivateEnv CONDA_PKGS_DIRS $packages
     [IO.Directory]::CreateDirectory($packages) | Out-Null
     foreach ($entry in $files) {
         if ($entry.Name.StartsWith('archives/')) {
@@ -121,8 +118,9 @@ function Install-Runtime {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot $entry.Name) -Destination $bin -Force
         }
     }
-    & $tool --version
+    $bootstrapVersion = & $tool --version
     if ($LASTEXITCODE -ne 0) { throw "Bootstrap exit $LASTEXITCODE. Check the matching Windows runtime libraries." }
+    if ($bootstrapVersion -ne '2.5.0') { throw "Unexpected bootstrap version $bootstrapVersion." }
     $explicit = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'win-64.txt'))
     if ($Channel -eq 'tuna') {
         $explicit = $explicit.Replace('https://conda.anaconda.org/conda-forge/', 'https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge/')
@@ -132,21 +130,8 @@ function Install-Runtime {
     $script:stage = 'environment'
     $options = @('create','-y','--no-rc','-p',$prefix,'-f',$spec)
     if ($Offline) { $options += '--offline' }
-    $aliasDrive = New-CacheAlias $cache
-    try {
-        if ($aliasDrive) {
-            Write-Host 'Using a short package cache path for this installation.'
-            Set-PrivateEnv MAMBA_ROOT_PREFIX "$aliasDrive\"
-            Set-PrivateEnv CONDA_PKGS_DIRS "$aliasDrive\pkgs"
-        }
-        & $tool @options
-        if ($LASTEXITCODE -ne 0) { throw "Cannot create locked runtime from $Channel (exit $LASTEXITCODE). Check cache, network and disk space, then retry." }
-    } finally {
-        if ($aliasDrive) {
-            & "$env:SystemRoot\System32\subst.exe" $aliasDrive /D
-            if ($LASTEXITCODE -ne 0) { throw "Could not release temporary cache drive $aliasDrive" }
-        }
-    }
+    & $tool @options
+    if ($LASTEXITCODE -ne 0) { throw "Cannot create locked runtime from $Channel (exit $LASTEXITCODE). Check cache, network and disk space, then retry." }
     $script:stage = 'package'
     Set-PrivateEnv PATH "$prefix;$prefix\Scripts;$prefix\Library\bin;$prefix\Library\usr\bin;$basePath"
     $wheel = @($files | Where-Object { $_.Name -like 'agentfem-*.whl' })
