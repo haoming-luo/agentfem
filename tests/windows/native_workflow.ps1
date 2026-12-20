@@ -51,6 +51,8 @@ if ((Get-ChildItem $Destination -Filter case.py -Recurse) | Where-Object { $_.Fu
 $first = (Get-FileHash -LiteralPath $launcher).Hash
 $report = Invoke-Check @('doctor')
 if (-not $report.solver_ready -or $report.toolchain.jit_ready) { throw 'Unexpected runtime readiness.' }
+if ($report.platform.route -ne 'native Windows') { throw 'Unexpected host platform.' }
+$records.platform = $report.platform.route
 $records.scopes = @($report.required.precompiled_forms.scopes)
 foreach ($scope in 'serial_q1_steady_heat_convection_float64','serial_p1_q1_plane_elasticity_float64') {
     if ($scope -notin $records.scopes) { throw "Missing capability $scope." }

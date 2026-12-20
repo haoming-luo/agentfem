@@ -9,7 +9,9 @@ on:
       - packaging/runtime/windows_native/**
       - tests/windows/*.ps1
       - tests/test_native_install_kit.py
+      - tests/test_installed_audit.py
       - validation/portability/check_returned_run.py
+      - validation/portability/audit_installed.py
   workflow_dispatch:
     inputs:
       artifact:
@@ -84,6 +86,11 @@ jobs:
         with:
           name: native-install-candidate
           path: 'D:\kit test'
+      - name: Prefetch clean OS in parallel with the installed checks
+        if: matrix.channel == 'conda-forge'
+        shell: pwsh
+        run: |
+          Start-Process docker -ArgumentList 'pull','mcr.microsoft.com/windows/servercore:ltsc2025' -RedirectStandardOutput D:\pull.log -RedirectStandardError D:\pull.err
       - name: Install, reopen, recover and rerun
         shell: pwsh
         run: |
@@ -100,6 +107,16 @@ jobs:
             D:/check/new user/*/outputs/*/fields.*
           if-no-files-found: warn
           retention-days: 7
+      - name: Audit every installed template separately from setup
+        if: matrix.channel == 'conda-forge'
+        run: python -I -X utf8 validation/portability/audit_installed.py D:\check\af\agentfem.cmd D:\check\inventory.json
+      - uses: actions/upload-artifact@v7
+        if: matrix.channel == 'conda-forge'
+        with:
+          name: installed-inventory
+          path: D:/check/inventory.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Fresh standard user without compiler, SDK or network
         if: matrix.channel == 'conda-forge'
         shell: pwsh
@@ -115,6 +132,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Offline Windows acceptance failed.' }
   readback:
     needs: acceptance
+    if: always() && !cancelled() && needs.acceptance.result != 'skipped'
     strategy:
       fail-fast: false
       matrix:
@@ -136,7 +154,7 @@ jobs:
       - name: Install the receiving viewer without a solver
         run: python -m pip install ".[viewer]" pytest
       - name: Nested file and installation contracts
-        run: python -m pytest -q tests/test_xdmf_segments.py::test_nested_view_can_move_with_its_heavy_data tests/test_native_install_kit.py tests/test_viewer_files.py
+        run: python -m pytest -q tests/test_xdmf_segments.py::test_nested_view_can_move_with_its_heavy_data tests/test_native_install_kit.py tests/test_installed_audit.py tests/test_viewer_files.py
       - uses: actions/download-artifact@v8
         with:
           pattern: returned-runs-*

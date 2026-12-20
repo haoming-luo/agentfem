@@ -9,12 +9,14 @@ Identify it by the source run and artifact digest, never by that version alone.
 
 1. **Install.** Extract a verified `native-install-candidate` artifact on Windows
    x64. Double-click `Install-AgentFEM.cmd`, or use the PowerShell command below.
-   The first install downloads a locked runtime. Expect a path and a ready scope.
+   The standard kit downloads a locked runtime on first use. Expect a path and a ready scope.
    Stop there for an installation request. No project is created or solved.
 2. **Use an existing project or choose an example.** Invoke the printed
    `agentfem.cmd` path directly. Keep the same `case.py`, CLI options and result
-   files on every host. This candidate admits serial float64 steady heat with
-   the packaged Q1 convection forms. Keep unsupported studies on a capable host.
+   files on every host. The current forms include Q1 steady heat with convection and P1/Q1
+   plane elasticity, in serial float64. Read the groups in
+   `doctor --json` under `required.precompiled_forms.scopes`. The legacy
+   singular field describes only the original heat group. Keep unsupported studies on a capable host.
 
 From PowerShell in the extracted kit, the default setup and an explicit health
 check are:
@@ -27,8 +29,8 @@ $af = Join-Path $env:LOCALAPPDATA 'AgentFEM-Q1\agentfem.cmd'
 ```
 
 Double-click and the no-argument CMD entry pause to keep diagnostics visible.
-For unattended use, pass an explicit destination, for example
-`.\Install-AgentFEM.cmd -Root D:\check\af`. Use a short, writable directory
+For unattended use, set `$root = "D:\check\af"` and pass it explicitly
+with `.\Install-AgentFEM.cmd -Root $root`. Use a short, writable directory
 reserved for this candidate. The launcher scopes Python, DLL and MPI paths to
 the child. It does not need activation, a global PATH edit or an existing Python.
 Use `-Channel tuna` only on request. It changes the conda-forge URL prefix for
@@ -71,15 +73,15 @@ against an independent solution separately.
 ## Repeat the independent acceptance
 
 The [A workflow](../../.github/workflows/windows-portable-acceptance.yml)
-consumes one successful, same-repository native-forms build. The pinned source
-is [run 50568306943](https://github.com/haoming-luo/agentfem/actions/runs/50568306943).
+consumes one successful, same-repository native-forms build. The current heat and elasticity source
+is [run 50570817287](https://github.com/haoming-luo/agentfem/actions/runs/50570817287).
 CI artifacts expire. For a later build supply a fresh trusted
 `windows-q1-inputs` artifact ID on dispatch where the workflow is available,
 or refresh the branch pin. A missing or expired input stops preparation.
 
 Windows PowerShell 5.1 and PowerShell 7 each install with inherited Python,
 MPI and mamba interference, check repeat installation, then explicitly run
-the unchanged steady-heat template. Each job damages a copy of the package,
+the unchanged steady-heat and static-solid templates. Each job damages a copy of the package,
 checks that the working launcher survives, removes an installed form to test
 rejection, restores it, and rebuilds offline. A second run must leave the
 original run verifiable. The returned artifacts contain only the evidence
@@ -95,14 +97,14 @@ python -I -X utf8 /path/to/validation/portability/check_returned_run.py ./return
 
 The checker moves both runs to a fresh path with Chinese text and spaces,
 adds a misleading later run, checks case hashes and sender seals, probes a
-node and compares the viewer range against the stored scalar field. It
+node or cell for each scalar and compares an unsmoothed viewer range against the stored field. It
 rejects case execution and solver imports during reading. It compares
 directory snapshots, then corrupts only the temporary HDF5 copy and requires
-verification to fail. The current check targets one nodal scalar and one HDF5
+verification to fail. This check targets a single-frame result with scalar point or cell data and one HDF5
 companion. It also accepts a named `result.json` with `--case-sha256`,
 `--seal` and an optional `--field`.
 
-## Observations from the Q1 candidate
+## Earlier heat-only evidence
 
 [First acceptance](https://github.com/haoming-luo/agentfem/actions/runs/50570353794)
 and [repeat with dedicated receivers](https://github.com/haoming-luo/agentfem/actions/runs/50571246961)
@@ -122,8 +124,63 @@ values before and after repair. Across all jobs the maximum difference from
 the Mac PETSc field was 3.24e-11 K or less. Separately, both original native
 build examples (217 and 126 nodes) opened in a browser on the Mac.
 
-Still required before any change to platform support: an ordinary Windows 11
-account without SDK, toolchain, WSL or prior Python, including the default
-user directory and local script policy. Repeat a solve with networking
-physically disabled. The offline repair check uses package manager offline
-mode and a warm cache. The TUNA route has not been tested on a live mirror.
+## One acceptance path for an expanding solver
+
+Keep a single application, project format, runtime lock and installer. Package
+the native forms found in the validated build manifest. The launcher has no
+list of study names. A missing numerical feature belongs in the shared
+numerical backend. Do not add Windows branches to templates, rewrite user
+physics, drop constraints or silently send a job elsewhere. Keep a full-stack
+control for every additional native route.
+
+Run the survey explicitly outside the install step. Give it the absolute
+path to the trusted CLI of the candidate being evaluated.
+
+```powershell
+python -I -X utf8 validation/portability/audit_installed.py $af inventory.json
+```
+
+The test driver uses the host Python standard library. The selected CLI
+runs every installed template in a clean temporary folder. The inventory
+separates registered providers from projects verified through the actual
+launcher. A failure records its stage and error. A successful inventory run
+means that the survey finished. Use `--require-all` to fail on any unverified
+template. This is a necessary check for full coverage, not a numerical
+certificate for every provider. Pair new physical regimes with existing
+benchmark and independent control evidence. Keep MPI and distributed
+solver requirements explicit.
+
+## Mirror and offline inputs
+
+```powershell
+.\Install-AgentFEM.cmd -Root $root -Channel tuna
+.\Install-AgentFEM.cmd -Root $root -Channel tuna -Offline -Repair
+```
+
+For the second command use the same installation and populated cache.
+Packaging accepts a `--seed` directory of original locked archives. A
+packager must authenticate them before inclusion. The workflow pins SHA-256
+for the two archives absent on TUNA at freeze time. The packager checks
+membership and the lock checksum, then adds each payload SHA-256. The
+installer places them in the selected channel's local cache. The remaining
+downloads use that channel alone. No second solve of the dependency graph,
+package downgrade or automatic upstream fallback is allowed. A complete
+set of locked archives can also be supplied for an offline kit.
+
+The [A acceptance run](https://github.com/haoming-luo/agentfem/actions/runs/50572266356)
+used the same B artifact for both channels. On Windows Server 2025, first
+setup took 37.5 seconds on conda-forge and 60.2 seconds on TUNA. Timings
+exclude the kit transfer and the examples. The mirror supplied 219 packages
+and the candidate carried the original krb5 and libjpeg-turbo builds.
+Both jobs reverified the first run after offline repair. The eight returned
+heat and beam runs were read on macOS. Matched heat, displacement, stress,
+strain, reaction, moment and energy values had zero difference across repair.
+The largest differences from the corresponding PETSc controls were
+3.24e-11 K in temperature, 4.59e-16 m in displacement components and
+2.75e-5 Pa in stress components.
+
+The independent installed macOS control also ran the four mechanics and
+two thermal inputs from the [B verification set](https://github.com/haoming-luo/agentfem/blob/2372e4761dfe28c8f19d9196ee23c701dcdd45f1/validation/portability/solid_verification.py).
+It used a temporary combined source tree without changing either development
+branch. Compare the physical coordinates, topology, units and field locations
+before applying the [shared numerical limits](../portable_projects.md#numerical-admission-tests).
