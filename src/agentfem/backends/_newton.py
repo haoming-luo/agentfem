@@ -77,37 +77,53 @@ def _serial_direction(tangent, free, rhs):
     return direction, None
 
 
+def equilibrium_info():
+    return {"method": "newton",
+            "algebra": "petsc_ksp" if dolfinx.has_petsc else "scipy.sparse.linalg.splu",
+            "forms": "jit" if dolfinx.has_petsc else "precompiled"}
+
+
+def constrain(solution, bcs, options):
+    """Project onto this trial's prescribed values; serial corrections use free rows."""
+    free = None
+    if dolfinx.has_petsc:
+        from dolfinx.fem import petsc
+        petsc.set_bc(solution.x.petsc_vec, bcs)
+    else:
+        from ._serial_linear import _set_constraints
+        _check_options(options)
+        free = ~_set_constraints(bcs, solution.x.array)
+    solution.x.scatter_forward()
+    return free
+
+
+def correction_rhs(residual, tangent, bcs, solution, free):
+    if free is None:
+        from ..assembly import _assemble_newton_rhs
+        return _assemble_newton_rhs(residual, tangent, bcs, solution)
+    from ._serial_linear import _assemble
+    rhs = -_assemble(residual)
+    rhs[~free] = 0.
+    return rhs, float(np.linalg.norm(rhs))
+
+
+def release(rhs):
+    if not isinstance(rhs, np.ndarray):
+        rhs.destroy()
+
+
 def attempt(solution, residual, tangent, bcs, options, *, update=None, report=None):
     """Solve on the current Dirichlet manifold; the owner accepts or restores state."""
     x = solution.x.array
-    serial = not dolfinx.has_petsc
-    if serial:
-        from ._serial_linear import _assemble, _set_constraints
-        _check_options(options)
-        free = ~_set_constraints(bcs, x)
-    else:
-        from dolfinx.fem import petsc
-        from ..assembly import _assemble_newton_rhs
-        petsc.set_bc(solution.x.petsc_vec, bcs)
-    solution.x.scatter_forward()
+    free = constrain(solution, bcs, options)
 
     def evaluate():
         payload = update() if update else None
-        if serial:
-            # Current values already satisfy g. Corrections vanish on constrained rows.
-            rhs = -_assemble(residual)
-            rhs[~free] = 0.
-            norm = float(np.linalg.norm(rhs))
-        else:
-            rhs, norm = _assemble_newton_rhs(residual, tangent, bcs, solution)
+        rhs, norm = correction_rhs(residual, tangent, bcs, solution, free)
         return NewtonEvaluation(payload, rhs, norm)
 
-    def release(rhs):
-        if not serial:
-            rhs.destroy()
-
     def correct(current, iteration):
-        if serial:
+        if free is not None:
             direction, reason = _serial_direction(tangent, free, current.residual)
         else:
             direction, reason = _petsc_direction(tangent, bcs, current.residual, options)

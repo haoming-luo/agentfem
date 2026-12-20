@@ -19,6 +19,7 @@ from agentfem.results import read_visualization_frame
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "validation" / "portability"))
 import heat_verification as heat
+import history_verification as history
 import nonlinear_verification as nonlinear
 import solid_verification as solid
 from verify_installed import measure
@@ -36,10 +37,17 @@ def check_result(project, mode):
         solid.check(project, mode)
     if project.name in nonlinear.PROJECTS or project.name == "reaction":
         nonlinear.check(project, mode)
+    if project.name in history.PROJECTS:
+        history.check(project, mode)
     for i in range(frames):
         grid = read_visualization_frame(path, frame=i)
         assert grid.n_points and grid.n_cells
-        if project.name in nonlinear.PROJECTS:
+        if project.name in history.PROJECTS:
+            for key in ("S_CELL", "CEEQ_CELL" if project.name.startswith("creep") else "VDENER_CELL"):
+                assert np.isfinite(grid.cell_data[key]).all()
+            for key in ("U", "RF"):
+                assert np.isfinite(grid.point_data[key]).all()
+        elif project.name in nonlinear.PROJECTS:
             for key in ("S_CELL", "PE_CELL", "PEEQ_CELL", "MISES_CELL"):
                 assert np.isfinite(grid.cell_data[key]).all()
             for key in ("U", "RF"):
@@ -71,13 +79,13 @@ def verify(reference, candidate):
     if not __debug__:
         raise RuntimeError("Run verification with Python assertions enabled.")
     walls = {f"热传导 wall {nx}": (nx, k) for nx, k in ((30, 45), (17, 15))}
-    names = (*solid.PROJECTS, *solid.TENSION, *walls, *nonlinear.PROJECTS, "reaction",
+    names = (*solid.PROJECTS, *solid.TENSION, *walls, *history.PROJECTS, *nonlinear.PROJECTS, "reaction",
              *(f"transient-{cell}-1" for cell in solid.CELLS))
     for root, mode in ((reference, "petsc"), (candidate, "portable")):
         report = json.loads((root / "measurements.json").read_text(encoding="utf-8"))
         assert len(report["cases"]) == len(names)
         retries = {row.get("project") for row in report["cases"] if row.get("retry_matches_clean") is True}
-        assert retries == {*nonlinear.PROJECTS, "reaction"}, "Missing rollback and retry evidence"
+        assert retries == {*history.PROJECTS, *nonlinear.PROJECTS, "reaction"}, "Missing rollback and retry evidence"
         recorded = sorted(row["case_sha256"] for row in report["cases"])
         actual = sorted(hashlib.sha256((root / n / "case.py").read_bytes()).hexdigest() for n in names)
         assert recorded == actual, f"Case scripts differ from the measured inputs in {root}"
@@ -105,6 +113,7 @@ def verify(reference, candidate):
     solid.compare(reference, candidate)
     heat.compare(reference, candidate)
     nonlinear.compare(reference, candidate)
+    history.compare(reference, candidate)
     assert not any(m in sys.modules for m in ("dolfinx", "petsc4py", "mpi4py.MPI"))
     print(json.dumps({"verified": True, "candidate": report["mode"], "projects_per_host": len(names),
                       "frames_per_host": total, "reject_retry_per_host": len(retries),

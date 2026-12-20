@@ -16,6 +16,7 @@ from dolfinx import fem
 from mpi4py import MPI
 
 from ..provenance import collective_call
+from ..backends._compiled_forms import compile_integral
 
 
 def solve_linear_participant(problem):
@@ -31,7 +32,7 @@ def solve_linear_participant(problem):
             raise error
         info = problem.last_solve_info
         if info is None or not info.converged:
-            reason = None if info is None else info.converged_reason
+            reason = getattr(info, 'converged_reason', None)
             raise RuntimeError(f"Coupled linear solve did not converge: KSP reason {reason}.")
 
     try:
@@ -41,8 +42,11 @@ def solve_linear_participant(problem):
     except BaseException as original:
         # Clear failed factors while preserving the owner's forms and policy.
         try:
-            problem.ksp.reset()
-            problem.ksp.setOperators(problem.matrix)
+            if hasattr(problem, "ksp"):
+                problem.ksp.reset()
+                problem.ksp.setOperators(problem.matrix)
+            else:
+                problem.close()
         except Exception as cleanup:
             raise original from cleanup
         raise
@@ -62,7 +66,8 @@ class StaggeredFieldIteration:
         if any(item != declaration for item in self.comm.allgather(declaration)):
             raise ValueError("AFM-COUPLING-003: field order differs across ranks.")
         dx = ufl.Measure("dx", domain=domain)
-        self.volume = self._sum(fem.form(fem.Constant(domain, 1.0) * dx))
+        space = next(iter(self.fields.values())).function_space
+        self.volume = self._sum(compile_integral(fem.Constant(domain, 1.0) * dx, space))
         if self.volume <= 0:
             raise ValueError("Coupled iteration requires positive domain volume.")
         self.previous = {
@@ -73,8 +78,8 @@ class StaggeredFieldIteration:
         for name, field in self.fields.items():
             delta = field - self.previous[name]
             self.norm_forms[name] = (
-                fem.form(ufl.inner(delta, delta) * dx),
-                fem.form(ufl.inner(field, field) * dx),
+                compile_integral(ufl.inner(delta, delta) * dx, field.function_space),
+                compile_integral(ufl.inner(field, field) * dx, field.function_space),
             )
 
     def _sum(self, form):

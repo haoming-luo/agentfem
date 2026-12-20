@@ -42,7 +42,7 @@ mkdir "%AF_ENV%\share\agentfem\forms-v1" || exit /b 1
 copy /y "forms-v1\*" "%AF_ENV%\share\agentfem\forms-v1\" >nul || exit /b 1
 "%AF_ENV%\Scripts\agentfem.exe" doctor --json >doctor.json || (type doctor.json & exit /b 1)
 
-echo [3/3] Solving elasticity and heat projects and checking the saved fields.
+echo [3/3] Checking mechanics, heat transfer, material histories and rollback.
 "%AF_ENV%\python.exe" verify_installed.py windows evidence || exit /b 1
 echo Passed. Test summary: evidence\measurements.json
 exit /b 0

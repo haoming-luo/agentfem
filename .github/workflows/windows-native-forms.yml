@@ -52,6 +52,9 @@ jobs:
           Copy-Item validation/portability/solid_verification.py dist/
           Copy-Item validation/portability/heat_verification.py dist/
           Copy-Item validation/portability/nonlinear_verification.py dist/
+          Copy-Item validation/portability/history_verification.py dist/
+          Copy-Item validation/portability/creep.py dist/
+          Copy-Item validation/portability/maxwell.py dist/
           Copy-Item validation/portability/reaction.py dist/
           Copy-Item validation/portability/j2.py dist/
           Copy-Item validation/portability/tension.py dist/

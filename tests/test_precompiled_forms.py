@@ -25,12 +25,22 @@ def test_reject_wrong_pack_before_loading(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="AFM-FORM-ABI"):
         forms.probe()
     entry = {"module": "libffcx_forms_123", "sha256": "0" * 64}
-    pack = {"runtime": forms.identity(), "forms": {key: entry for key in "abc"}}
+    pack = {"runtime": forms.identity(), "forms": {key: entry for key in "abc"},
+            "groups": {scope: list("abc") for scope in forms.SCOPES}}
     manifest.write_text(json.dumps(pack))
     with pytest.raises(RuntimeError, match="AFM-FORM-INTEGRITY"):
         forms.probe()
     with pytest.raises(ValueError, match="AFM-FORM-UNSUPPORTED"):
         forms._load("not-in-pack")
+
+
+def test_incomplete_history_catalog_is_not_advertised(monkeypatch):
+    keys = {group: [group] for group in forms.SCOPES}
+    keys.pop("serial_p1_q1_creep_heat_float64")
+    monkeypatch.setattr(forms, "_manifest", lambda: {"forms": dict(keys), "groups": keys})
+    monkeypatch.setattr(forms, "_load", lambda key: pytest.fail("must check catalogue before loading"))
+    with pytest.raises(RuntimeError, match="incomplete installed forms"):
+        forms.probe()
 
 
 def test_region_is_runtime_data_but_two_regions_do_not_collapse():

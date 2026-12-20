@@ -83,6 +83,7 @@ def measure(project, nx, k, mode):
 def verify(output, mode):
     import agentfem
     import heat_verification
+    import history_verification as history
     import nonlinear_verification as nonlinear
     from solid_verification import CELLS, PROJECTS, check, specimen
     assert Path(agentfem.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
@@ -124,14 +125,15 @@ def verify(output, mode):
         assert hashlib.sha256(case.read_bytes()).hexdigest() == digest
         return digest
 
-    for name in (*nonlinear.PROJECTS, "reaction"):
+    for name in (*history.PROJECTS, *nonlinear.PROJECTS, "reaction"):
+        suite = history if name in history.PROJECTS else nonlinear
         project = output / name
         template = "steady-heat" if name == "reaction" else "static-solid"
         command(output, "init", name, "--template", template, "--name", name)
-        digest = exercise(project, nonlinear.source(name))
+        digest = exercise(project, suite.source(name))
         subprocess.run([sys.executable, str(Path(__file__).resolve()), "--challenge", mode],
                        cwd=project, timeout=120, check=True)
-        metrics = nonlinear.check(project, mode)
+        metrics = suite.check(project, mode)
         metrics["retry_matches_clean"] = True
         metrics["case_sha256"] = digest
         evidence["cases"].append(metrics)
@@ -206,8 +208,10 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--challenge"]:
         if sys.argv[2] != "petsc":
             guard(sys.argv[2])
-        from nonlinear_verification import challenge
-        print(challenge(Path.cwd()), flush=True)
+        import history_verification as history
+        import nonlinear_verification as nonlinear
+        suite = history if Path.cwd().name in history.PROJECTS else nonlinear
+        print(suite.challenge(Path.cwd()), flush=True)
         sys.exit(0)
     if sys.argv[1:2] == ["--guard"]:
         sys.exit(guarded_cli(sys.argv[2], sys.argv[3:]))
