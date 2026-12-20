@@ -36,9 +36,9 @@ jobs:
           mkdir dist
           Invoke-WebRequest 'https://conda.anaconda.org/conda-forge/win-64/micromamba-2.10.0-0.tar.bz2' -OutFile bootstrap.tar.bz2
           if ((Get-FileHash bootstrap.tar.bz2).Hash -ne "6283f25f8142606d86e81a43c7103b5d4f1d5c2027e3f9d7326eff23b33930d8") { throw "bootstrap hash" }
-          tar -xjf bootstrap.tar.bz2 Scripts/micromamba.exe
-          Copy-Item Scripts/micromamba.exe dist/
-          $mm = Resolve-Path dist/micromamba.exe
+          tar -xjf bootstrap.tar.bz2 Library/bin/micromamba.exe
+          Copy-Item Library/bin/micromamba.exe dist/
+          $mm = (Resolve-Path dist/micromamba.exe).Path
           $prefix = "D:\af-build"
           & $mm create -y -p $prefix --no-rc --override-channels -c conda-forge python=3.13 fenics-dolfinx=0.11 numpy scipy h5py mpi4py matplotlib-base python-gmsh packaging pip "setuptools>=77" wheel
           & $mm list --no-rc -p $prefix --explicit --md5 | Set-Content -Encoding ascii dist/win-64.txt
