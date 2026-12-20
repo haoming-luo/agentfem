@@ -1,0 +1,69 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Sparse direct factors for assembled, one-rank, real systems."""
+
+import numpy as np
+from scipy.sparse.linalg import splu
+
+from ._compiled_forms import UnsupportedForm
+
+
+class SingularSystem(ValueError):
+    """An installed form is available but its restraints do not define a solution."""
+
+    agentfem_code = "AFM-SERIAL-SINGULAR"
+
+
+def _provider(package):
+    if package != "mumps":
+        raise UnsupportedForm(f"Explicit solver package {package!r} requires PETSc.")
+    try:
+        from mumps import Context, MUMPSError
+    except (ImportError, OSError) as exc:
+        raise UnsupportedForm(
+            "MUMPS requested. Install python-mumps with mumps-seq or use PETSc with MUMPS."
+        ) from exc
+    from mpi4py import MPI
+    if MPI.COMM_WORLD.size != 1:
+        raise UnsupportedForm("Use PETSc for distributed MUMPS solves.")
+    return Context, MUMPSError
+
+
+def algebra(package):
+    if package is None:
+        return "scipy.sparse.linalg.splu"
+    _provider(package)
+    return "mumps.Context"
+
+
+def factorize(matrix, package=None):
+    """Factor once, including for nonsymmetric tangents and multiple RHS."""
+    if package is None:
+        try:
+            factor = splu(matrix.tocsc())
+        except RuntimeError as exc:
+            raise SingularSystem("Factorization failed; check supports.") from exc
+        pivots = np.abs(factor.U.diagonal())
+        if (not np.isfinite(pivots).all()
+                or pivots.min() <= np.finfo(float).eps * pivots.size * pivots.max()):
+            raise SingularSystem("Near singular matrix; check supports.")
+        return factor
+    Context, MUMPSError = _provider(package)
+    if matrix.dtype != np.float64 or not np.isfinite(matrix.data).all():
+        raise ValueError("MUMPS requires finite float64 coefficients.")
+    context = Context()
+    context.set_matrix(matrix)
+    # python-mumps exposes one-based Fortran controls. Do not accept
+    # a solution to a deficient system, even with a compatible RHS.
+    instance = context.mumps_instance
+    instance.icntl[24] = 1
+    try:
+        context.factor()
+    except MUMPSError as exc:
+        if instance.infog[1] not in (-6, -10):
+            raise
+        raise SingularSystem("MUMPS factorization failed; check supports.") from exc
+    if instance.infog[28]:
+        raise SingularSystem("MUMPS detected null pivots; check supports.")
+    return context

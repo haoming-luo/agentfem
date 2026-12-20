@@ -29,6 +29,21 @@ def shell_resultant(faces, name, about):
     import ufl
 
     point, traction, _, measure = faces._accepted_face(name)
+    from dolfinx import has_petsc
+    if not has_petsc:
+        from ..constitutive.quadrature import QuadratureField, _QuadratureExpressionEvaluator
+        anchor = QuadratureField.create(faces.shell.section.domain, name="face", degree=4,
+                                        value_shape=(3,))
+        weights = anchor.owned_physical_weights()
+
+        def sample(expr):
+            return _QuadratureExpressionEvaluator.create(expr, anchor, value_shape=(3,)).evaluate()
+
+        values = sample(traction)
+        return ForceMomentResultant(
+            weights @ values, weights @ np.cross(sample(point) - origin, values), origin,
+            float(weights.sum()), "shell_profile_reference_area",
+        )
     moment = ufl.cross(point - ufl.as_vector(origin.tolist()), traction)
 
     def integrate(expr):

@@ -160,6 +160,10 @@ def translated_profile_frame(surface, position, *, axes, translation=(0.,0.)):
     point = ufl.variable(position)
     i,j = axes
     gap = surface.signed_gap_form((point[i], point[j]),translation=translation)
+    return _frame(gap, point, i, j)
+
+
+def _frame(gap, point, i, j):
     normal = ufl.diff(gap,point)
     tangent = [0.,0.,0.]
     tangent[i],tangent[j] = normal[j],-normal[i]

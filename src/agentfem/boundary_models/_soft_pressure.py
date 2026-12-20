@@ -38,6 +38,10 @@ def _penetration(gap, clearance, pressure_at_touch):
 def exponential_pressure(gap, *, clearance, pressure_at_touch):
     """Exterior-positive gap; pressure vanishes at and above clearance."""
     x = _penetration(gap, clearance, pressure_at_touch)
+    return _pressure_from_penetration(x, pressure_at_touch)
+
+
+def _pressure_from_penetration(x, pressure_at_touch):
     return (pressure_at_touch/expm1(1.))*x*(ufl.exp(x)-1)
 
 

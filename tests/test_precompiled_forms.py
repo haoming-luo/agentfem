@@ -174,8 +174,8 @@ def test_serial_newton_rejects_petsc_options_before_mutating(monkeypatch):
     u = fem.Function(fem.functionspace(domain, ("Lagrange", 1)))
     monkeypatch.setattr(dolfinx, "has_petsc", False)
     for options in (solvers.NonlinearSolverOptions(),
-                    solvers.newton(linear_solver=solvers.direct_solver(package="mumps"))):
-        with pytest.raises(forms.UnsupportedForm, match="default direct"):
+                    solvers.newton(linear_solver=solvers.direct_solver(package="superlu_dist"))):
+        with pytest.raises(forms.UnsupportedForm, match="direct LU"):
             _newton.attempt(u, None, None, (), options)
     np.testing.assert_array_equal(u.x.array, 0.)
 
@@ -241,7 +241,7 @@ def test_serial_shell_solver_does_not_override_explicit_requests():
     policy = direct_policy(settings)
     assert (policy.absolute_tolerance, policy.relative_tolerance, policy.maximum_iterations) == (
         1.e-12, 1.e-11, 23)
-    for key, value in (("pc_factor_mat_solver_type", "mumps"), ("ksp_type", "cg"),
+    for key, value in (("pc_factor_mat_solver_type", "superlu_dist"), ("ksp_type", "cg"),
                        ("snes_linesearch_type", "l2"), ("ksp_rtol", 1.e-12)):
         with pytest.raises(forms.UnsupportedForm, match=key):
             direct_policy({**settings, key: value})
@@ -271,6 +271,19 @@ def test_local_increment_cannot_replace_absolute_positions():
     local.update()
     assert np.any(local.field.x.array)
     np.testing.assert_array_equal(u.x.array, 1.e8)
+
+
+def test_cell_expression_keys_ignore_counter_but_preserve_variable_identity():
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    x = ufl.SpatialCoordinate(domain)[0]
+    points = np.array([[.25, .25]])
+    def key(shared):
+        first = ufl.variable(x)
+        second = first if shared else ufl.variable(x)
+        return forms.expression_key(ufl.diff(first * second, first), points)
+    assert key(True) == key(True)
+    assert key(False) == key(False)
+    assert key(False) != key(True)
 
 
 def test_cell_expression_key_distinguishes_point_order():

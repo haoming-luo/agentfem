@@ -2470,7 +2470,7 @@ class QuasistaticViscoelasticStep:
             }
         return {
             "kind": "quasistatic_viscoelastic_step",
-            "equilibrium": _newton.equilibrium_info(),
+            "equilibrium": _newton.equilibrium_info(self.solver_options),
             "name": self.name,
             "study": None if self.study is None else self.study.summary(),
             "procedure": self.procedure.summary(),

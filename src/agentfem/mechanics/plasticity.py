@@ -1466,7 +1466,7 @@ class J2PlasticityStep:
         return {
             "kind": "j2_plasticity_step",
             "name": self.name,
-            "equilibrium": _newton.equilibrium_info(),
+            "equilibrium": _newton.equilibrium_info(self.solver_options),
             "units": None if self.unit_system is None else self.unit_system.summary(),
             "study": (
                 None

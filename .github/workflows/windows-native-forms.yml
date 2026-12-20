@@ -41,7 +41,7 @@ jobs:
           Copy-Item bootstrap.tar.bz2 dist/
           $mm = (Resolve-Path Library/bin/micromamba.exe).Path
           $prefix = "D:\af-build"
-          & $mm create -y -p $prefix --no-rc --override-channels -c conda-forge python=3.13 fenics-dolfinx=0.11 numpy scipy h5py mpi4py matplotlib-base python-gmsh packaging pip "setuptools>=77" wheel
+          & $mm create -y -p $prefix --no-rc --override-channels -c conda-forge python=3.13 fenics-dolfinx=0.11 python-mumps=0.0.6 mumps-seq=5.8.2 numpy scipy h5py mpi4py matplotlib-base python-gmsh packaging pip "setuptools>=77" wheel
           $lock = & $mm env export --no-rc -p $prefix --explicit
           if ($lock -notcontains '@EXPLICIT' -or !($lock -match '/fenics-dolfinx-')) { throw "Missing explicit Windows lock" }
           $lock | Set-Content -Encoding ascii dist/win-64.txt

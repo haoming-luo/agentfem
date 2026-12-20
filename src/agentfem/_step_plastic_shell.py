@@ -49,12 +49,13 @@ class ShellLoadStep:
             from .backends._newton import direct_policy
             from .backends._compiled_forms import UnsupportedForm
             from .interactions import ShellSurfaceContact
+            from .boundary_models._profile_contact import ShellProfileContact
             direct_policy(self.options)
             if shell._reference_position is not None or any(
-                    not isinstance(b, ShellSurfaceContact)
+                    not isinstance(b, (ShellSurfaceContact, ShellProfileContact))
                     for b in model.boundary_models):
                 raise UnsupportedForm(
-                    "Use PETSc for curved reference shells or profile tools."
+                    "Use PETSc for curved reference shells or other tool families."
                 )
         # Inspect the convergence reason in the assembly: an ordinary divergent
         # SNES must take the typed cutback path, not escape as a PETSc exception.

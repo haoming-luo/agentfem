@@ -598,16 +598,18 @@ class PlasticShellAssembly:
             return coupled_tool_increment(self, external_work, bcs, travel=travel,
                 reaction=reaction, target=target, bracket=bracket, predictor=predicted_travel,
                 force_atol=force_atol, sheet_atol=options["snes_atol"], time=time, dt=dt,
-                max_iterations=options.get("snes_max_it", 50), timers=timers)
+                max_iterations=options.get("snes_max_it", 50), timers=timers,
+                package=options.get("pc_factor_mat_solver_type"))
         except ComputationalFailure as exc:
             code = exc.diagnostic["code"]
             if code not in {"AF-TOOL-LINE-SEARCH","AF-TOOL-ITERATION-LIMIT"}:
                 raise
             if timers is not None:
                 timers["fallback_reason"] = code
-        from dolfinx import fem
+        from ..backends._compiled_forms import compile_integral
         self.solve_force_controlled_increment(external_work,bcs,travel=travel,
-            reaction=fem.form(reaction),target=target,bracket=bracket,force_atol=force_atol,
+            reaction=compile_integral(reaction, self.state.function_space),
+            target=target,bracket=bracket,force_atol=force_atol,
             time=time,dt=dt,options={**options,"snes_rtol":0.,"snes_stol":0.},local_search=True)
         return None, None
 
@@ -799,6 +801,8 @@ class PlasticShellAssembly:
             cp.load_portable_state_bundle(path, state=fields,
                 record=record["bundle"]["record"], identities=record["bundle"]["identities"])
             self.section.load(path.parent/record["section"]["path"])
+            if restored_contact.rows:
+                self._contact_history.previous_state(self._accepted_state)
             self._contact_history.restore(restored_contact)
             self._accepted_state.x.array[:] = self.state.x.array
             if local is not None:

@@ -108,9 +108,18 @@ def rounded_corner_gap_form(a, b, radius, *, first_axis_backstop=None):
     first axis. It meets the flat face b = radius in a sharp corner.
     Only use the profile along the physical extent of its extruded faces.
     """
-    import ufl
     if not np.isfinite(radius) or radius <= 0:
         raise ValueError("Expected a positive finite radius.")
+
+    if first_axis_backstop is not None and (
+            not np.isfinite(first_axis_backstop) or first_axis_backstop <= 0):
+        raise ValueError("Expected a positive finite backstop distance.")
+    return _corner_distance(a, b, radius, first_axis_backstop)
+
+
+def _corner_distance(a, b, radius, first_axis_backstop):
+    """Shared differentiable distance for validated numeric and live tool data."""
+    import ufl
 
     def quadrant_distance(x, y):
         # Evaluate sqrt only on the exterior branch. A Newton tangent on
@@ -122,8 +131,6 @@ def rounded_corner_gap_form(a, b, radius, *, first_axis_backstop=None):
     gap = quadrant_distance(a, b) - radius
     if first_axis_backstop is None:
         return gap
-    if not np.isfinite(first_axis_backstop) or first_axis_backstop <= 0:
-        raise ValueError("Expected a positive finite backstop distance.")
     return quadrant_distance(-first_axis_backstop-a, gap)
 
 

@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Solve a local sparse system with multiple dense right-hand sides."""
+
+from contextlib import ExitStack
+
+import numpy as np
+
+
+def solve_columns(matrix, rhs, package):
+    import dolfinx
+    from scipy.sparse.linalg import splu
+
+    if package is None:
+        return splu(matrix).solve(rhs)
+    if not dolfinx.has_petsc:
+        from ._serial_factor import SingularSystem, factorize
+        try:
+            return factorize(matrix, package).solve(rhs)
+        except SingularSystem as exc:
+            raise RuntimeError(str(exc)) from exc
+
+    from petsc4py import PETSc
+    from ..solvers import create_ksp, direct_solver, solve_matrix_system
+
+    csr = matrix.tocsr()
+    indices = (csr.indptr.astype(PETSc.IntType), csr.indices.astype(PETSc.IntType), csr.data)
+    policy = direct_solver(package=package)
+    with ExitStack() as resources:
+        A = PETSc.Mat().createAIJ(size=csr.shape, csr=indices, comm=PETSc.COMM_SELF)
+        resources.callback(A.destroy)
+        ksp = create_ksp(A.comm, policy)
+        resources.callback(ksp.destroy)
+        x, b = A.createVecs()
+        resources.callback(x.destroy)
+        resources.callback(b.destroy)
+        solution = np.empty_like(rhs)
+        for column, target in zip(rhs.T, solution.T):
+            b.array[:] = column
+            solve_matrix_system(A, b, x, policy, ksp=ksp, raise_on_failure=True)
+            target[:] = x.array
+        return solution
