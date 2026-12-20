@@ -9,16 +9,18 @@ on:
       - 'tools/verify_forming_entry.py'
       - 'tools/verify_native_dispatch.py'
       - 'tools/verify_solver_requests.py'
+      - 'tools/verify_direct_projects.py'
       - 'docs/reference/windows_native_056/press_stations.json'
 
 permissions:
   actions: read
+  checks: read
   contents: read
 
 jobs:
   capture:
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: 90
     env:
       PYTHONUTF8: "1"
       PYTHONNOUSERSITE: "1"
@@ -31,13 +33,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Reuse the successful native build only if the computation inputs match
+      - name: Reuse a completed build job with identical computation inputs
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $run = (gh run list --branch $env:GITHUB_REF_NAME --status success --limit 50 --json databaseId,headSha,name | ConvertFrom-Json) | Where-Object name -eq 'Windows native forms' | Select-Object -First 1
-          if (!$run) { throw "No tested kernel pack for this branch" }
+          $run = (gh run list --branch $env:GITHUB_REF_NAME --limit 50 --json databaseId,headSha,name | ConvertFrom-Json) | Where-Object name -eq 'Windows native forms' | Select-Object -First 1
+          if (!$run) { throw "No kernel build for this branch" }
+          $source = gh run view $run.databaseId --json jobs,conclusion | ConvertFrom-Json
+          $build = @($source.jobs | Where-Object name -eq 'build')
+          if ($build.Count -ne 1 -or $build[0].conclusion -ne 'success') { throw "No completed build" }
+          if ($source.conclusion -and $source.conclusion -ne 'success') { throw "Native checks failed" }
           git diff --exit-code $run.headSha HEAD -- src/agentfem examples validation/portability setup.py pyproject.toml .github/workflows/windows-native-forms.yml
           if ($LASTEXITCODE) { throw "Revalidate the native build first." }
           Write-Host "Reusing run $($run.databaseId) at $($run.headSha)"
@@ -81,11 +87,22 @@ jobs:
           & $python tools/verify_spatial_path.py windows probes/press.npz --frozen
           & $python tools/verify_forming_entry.py windows probes/cup-entry.npz
           & $python tools/verify_mesh_replay.py windows kit/standard-inputs/reentrant_honeycomb mesh-replay
+          & $python tools/verify_direct_projects.py windows probes/full
+      - name: Require the original consumer and this independent replay to both pass
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = Get-Content -Raw probes/source.json | ConvertFrom-Json
+          gh run watch $run.databaseId --exit-status --interval 30
+          if ($LASTEXITCODE) { throw "The source kit did not pass its own installed checks" }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: windows-installed-probes
-          path: probes/
+          path: |
+            probes/
+            !probes/full/numisheet93_draw_bend/outputs/*/forming/states/**
           if-no-files-found: error
           retention-days: 5
       - uses: actions/upload-artifact@v7

@@ -6,7 +6,51 @@ diffusion, J2, creep, viscoelasticity and creep heat feedback**. This is a
 development branch, not a release. The current supported Windows installation
 route remains [WSL2](../windows_agent_installation.md).
 
-## Installed integration · 20 December
+## Native direct solves · B branch dd33898e
+
+**An explicit solver is part of the model's execution contract.** The Windows
+lock now requests [python-mumps 0.0.6](https://anaconda.org/conda-forge/python-mumps)
+with [MUMPS 5.8.2, sequential](https://anaconda.org/conda-forge/mumps-seq).
+Both come from conda-forge. No locally compiled wrapper, MPI MUMPS build or
+PETSc emulation is required on the consumer. The default direct solve remains
+unchanged. A named MUMPS solve must use MUMPS, including the two right-hand
+sides in a coupled sheet/tool correction. Other PETSc options are not aliases.
+Use one rank with real double precision. ICNTL(24) enables deficient-pivot
+detection; reject nonzero INFOG(28) before solving. See the
+[MUMPS user guide](https://mumps-solver.org/doc/userguide_5.8.2.pdf).
+
+The 529-kernel pack adds 54 kernels for flat triangular and quadrilateral
+shells. An XZ profile acts on the midsurface with exponential normal pressure,
+scalar penalty Coulomb friction and optional end face. Radius, pose, tool axes,
+motion, pressure and slip parameters are live data. The pack contains no
+benchmark mesh, material table or load schedule. Curved references and other
+unregistered tool laws still need the full runtime. The independent 3D
+spatial-tool path is unchanged for a default-LU square cup.
+
+### Mac installed control · PETSc vs precompiled, JIT and PETSc blocked
+
+Use the original four projects with one arithmetic thread. The control is a
+separate Mac installation with the sequential binding; it is not Windows
+evidence. No project solver options, meshes, increments or tolerances changed.
+
+| Project | Evidence |
+| --- | --- |
+| R0027 Test 7 | 1,000 h; 207 accepted of 210 attempts. Radial/hoop/axial relative L2 errors 0.01566% / 0.00683% / 0.01793%, each below 0.5%. All five energy histories and 392 integration points compared. |
+| Off-centre press | Original adaptive runs: 84 vs 96 tool records; punch work 4,099.133 vs 4,099.223 N mm. Replaying shared controls with MUMPS on both paths gives a maximum released U difference of 7.17e-13 mm and equivalent strain difference below 2.6e-14 across five layers. |
+| Draw bend | All 560 increments to 70 mm, then unloading. Flange angle −16.585345°; 702 released points differ by at most 5.13e-11 mm. 85 common frames of 141 vs 111, including all 71 forming outputs and release. Restart at 69 mm matches 42 frames and the released CSV exactly on the serial route. |
+| Square cup | All 240 frames to 40 mm. Maximum holder error below 5.83e-7 N against 4,150 N (limit 0.01 N). Dx/Dy/Dd = 29.136771 / 29.215978 / 17.587821 mm. Maximum differences: U 1.29e-12 mm, five equivalent strains 1.06e-13. Two of three gauges are in range. Dd exceeds the experimental maximum by 1.278 mm; the [strict experimental gate](../../evidence/contact/square-cup-055.md) still fails. |
+
+For independent checks run [the installed projects](../../tools/verify_direct_projects.py)
+with `windows` or `emulate` and a new output directory. Factor and solve
+counters observe the real provider, not the requested policy. The separate
+[missing-provider test](../../tools/verify_solver_requests.py) blocks only
+the binding and checks that all three explicit requests fail without a result.
+Use [compare_forming_runs.py](../../tools/compare_forming_runs.py) on pairs of
+complete cylinder, draw-bend or cup run directories. Compare the press with
+[verify_spatial_path.py](../../tools/verify_spatial_path.py) and `--frozen`.
+The frozen schedule is a separate diagnostic, never the original adaptive run.
+
+## Prior installed integration · 20 December
 
 [Track A run 50600965079](https://github.com/haoming-luo/agentfem/actions/runs/50600965079)
 reported **22/26 full projects verified on Windows**. Of those, 19 could
@@ -87,13 +131,9 @@ separate from those six.
 
 ### Remaining compatibility work
 
-* For an explicit solver selection, check the solver package, not just JIT.
-  With no PETSc, all three unmodified MUMPS projects returned
-  `AFM-FORM-UNSUPPORTED`, recorded a failed run and published no result in
-  both the Mac guard test and the Windows replay. The installed
-  inventory also shows all three explicit refusals.
-  A compiler alone does not supply PETSc/MUMPS. Rounded profile tools
-  and curved reference surfaces also still require the PETSc path.
+* Before dd33898e, the three projects requesting MUMPS explicitly refused
+  to run with the old no-PETSc kit. Retain that behavior when the native
+  binding is missing. See the direct solver controls above.
 * The dependency audit (`python validation/portability/audit_dependencies.py`)
   flags 57 of 562 B-branch modules for review, including 19 with module-level
   references. Guarded imports count; these are not 57 failed features. Check
@@ -171,9 +211,9 @@ separate from those six.
   periodic and finite specimen ratios separately. The latter is not a
   second estimate of the former.
 
-### Independent off-centre press · Mac and Windows
+### Prior off-centre press · Mac and Windows (before native MUMPS)
 
-Compare the original PETSc/MUMPS request to a **separate** direct-LU
+The original control compared PETSc/MUMPS to a **separate** direct-LU
 diagnostic using the same model factory, mesh, five layers, 4 mm punch
 stroke, two rollers, friction, retraction and tolerances. The original
 project keeps its MUMPS requirement.

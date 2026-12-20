@@ -24,8 +24,12 @@ def verify(mode, name):
     with TemporaryDirectory() as tmp:
         project = shutil.copytree(source, Path(tmp) / name,
                                   ignore=shutil.ignore_patterns("outputs", "__pycache__"))
-        command = [sys.executable, str(GUARD), "--guard", mode,
-                   "run", "--json", "--local-runtime"]
+        # Hide only the optional provider. Leave case.py, solver intent,
+        # the installed wheel and all precompiled forms untouched.
+        command = [sys.executable, "-c",
+                   "import runpy,sys; sys.modules['mumps']=None; sys.argv.pop(0); "
+                   "runpy.run_path(sys.argv[0],run_name='__main__')",
+                   str(GUARD), "--guard", mode, "run", "--json", "--local-runtime"]
         run = subprocess.run(command, cwd=project, capture_output=True, text=True,
                              encoding="utf-8", timeout=120)
         report = json.loads(run.stdout)
