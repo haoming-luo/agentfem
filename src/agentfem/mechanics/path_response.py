@@ -10,7 +10,7 @@ from dolfinx import fem
 from mpi4py import MPI
 from ..constitutive import hyperelasticity
 from .._problem_fields import reaction_field
-from ..results import reaction_resultant
+from ..results import integral, reaction_resultant
 
 
 def displacement_controlled_response(
@@ -57,17 +57,10 @@ def displacement_controlled_response(
 
     def average(u, boundary, axis):
         comm = u.function_space.mesh.comm
-        size = comm.allreduce(
-            fem.assemble_scalar(fem.form(1.0 * boundary.measure)), op=MPI.SUM
-        )
+        size = integral(1., measure=boundary.measure, comm=comm)
         if size <= 0:
             raise ValueError("AFM-PATH-005: measurement boundary is empty.")
-        return (
-            comm.allreduce(
-                fem.assemble_scalar(fem.form(u[axis] * boundary.measure)), op=MPI.SUM
-            )
-            / size
-        )
+        return integral(u[axis], measure=boundary.measure, comm=comm) / size
 
     rows = []
     for snapshot in snapshots:
