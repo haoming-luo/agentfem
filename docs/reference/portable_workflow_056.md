@@ -13,8 +13,8 @@ Identify it by the source run and artifact digest, never by that version alone.
    Stop there for an installation request. No project is created or solved.
 2. **Use an existing project or choose an example.** Invoke the printed
    `agentfem.cmd` path directly. Keep the same `case.py`, CLI options and result
-   files on every host. The current forms include Q1 steady heat with convection and P1/Q1
-   plane elasticity, in serial float64. Read the groups in
+   files on every host. The current serial float64 pack covers selected steady and
+   transient heat operators and first- and second-order plane and solid elasticity. Read the groups in
    `doctor --json` under `required.precompiled_forms.scopes`. The legacy
    singular field describes only the original heat group. Keep unsupported studies on a capable host.
 
@@ -22,9 +22,10 @@ From PowerShell in the extracted kit, the default setup and an explicit health
 check are:
 
 ```powershell
-.\Install-AgentFEM.cmd
+$root = Join-Path $env:USERPROFILE 'AF056'
+.\Install-AgentFEM.cmd -Root $root
 if ($LASTEXITCODE -ne 0) { throw 'Installation did not complete' }
-$af = Join-Path $env:LOCALAPPDATA 'AgentFEM-Q1\agentfem.cmd'
+$af = Join-Path $root 'agentfem.cmd'
 & $af doctor --json
 ```
 
@@ -74,7 +75,7 @@ against an independent solution separately.
 
 The [A workflow](../../.github/workflows/windows-portable-acceptance.yml)
 consumes one successful, same-repository native-forms build. The current heat and elasticity source
-is [run 50570817287](https://github.com/haoming-luo/agentfem/actions/runs/50570817287).
+is [run 50573136626](https://github.com/haoming-luo/agentfem/actions/runs/50573136626) at `fc67175d`.
 CI artifacts expire. For a later build supply a fresh trusted
 `windows-q1-inputs` artifact ID on dispatch where the workflow is available,
 or refresh the branch pin. A missing or expired input stops preparation.
@@ -100,8 +101,7 @@ adds a misleading later run, checks case hashes and sender seals, probes a
 node or cell for each scalar and compares an unsmoothed viewer range against the stored field. It
 rejects case execution and solver imports during reading. It compares
 directory snapshots, then corrupts only the temporary HDF5 copy and requires
-verification to fail. This check targets a single-frame result with scalar point or cell data and one HDF5
-companion. It also accepts a named `result.json` with `--case-sha256`,
+verification to fail. The named-run check reads a selected frame. Use the full numerical comparison below for histories. It also accepts a named `result.json` with `--case-sha256`,
 `--seal` and an optional `--field`.
 
 ## Earlier heat-only evidence
@@ -167,20 +167,133 @@ downloads use that channel alone. No second solve of the dependency graph,
 package downgrade or automatic upstream fallback is allowed. A complete
 set of locked archives can also be supplied for an offline kit.
 
-The [A acceptance run](https://github.com/haoming-luo/agentfem/actions/runs/50572266356)
-used the same B artifact for both channels. On Windows Server 2025, first
-setup took 37.5 seconds on conda-forge and 60.2 seconds on TUNA. Timings
-exclude the kit transfer and the examples. The mirror supplied 219 packages
-and the candidate carried the original krb5 and libjpeg-turbo builds.
-Both jobs reverified the first run after offline repair. The eight returned
-heat and beam runs were read on macOS. Matched heat, displacement, stress,
-strain, reaction, moment and energy values had zero difference across repair.
-The largest differences from the corresponding PETSc controls were
-3.24e-11 K in temperature, 4.59e-16 m in displacement components and
-2.75e-5 Pa in stress components.
+The A kit pins its environment creator separately from the numerical runtime.
+The 2.10 cache expanded channel names into paths. On a clean Server Core
+host this blocked Qt file extraction even with a temporary drive alias.
+The 2.5.0 bootstrap uses flat caches. Supply
+`--bootstrap micromamba-2.5.0-1.tar.bz2` to the kit builder. It checks the
+pinned SHA-256 before staging the file. On hosts without long paths enabled,
+use a writable installation root of at most 32 characters. A fresh default
+on these hosts is `%USERPROFILE%\AF056`. The installer leaves the registry
+alone. Existing projects retain their own locations. Use the launcher path
+printed by setup. Keep separate local caches for conda-forge and TUNA.
 
-The independent installed macOS control also ran the four mechanics and
-two thermal inputs from the [B verification set](https://github.com/haoming-luo/agentfem/blob/2372e4761dfe28c8f19d9196ee23c701dcdd45f1/validation/portability/solid_verification.py).
-It used a temporary combined source tree without changing either development
-branch. Compare the physical coordinates, topology, units and field locations
-before applying the [shared numerical limits](../portable_projects.md#numerical-admission-tests).
+The packaging host also supplies the matching Visual C++ runtime and license
+for the bootstrap executable. The test kit carries three original archives.
+For the current 221-package lock that leaves 218 downloads on a new machine.
+Use a complete kit on a disconnected machine. On the packaging host, copy a
+verified candidate to a new staging folder and populate it **before transfer**.
+
+```powershell
+python -I packaging/runtime/windows_native/offline.py D:\staging\kit D:\cache\pkgs
+```
+
+This accepts nested caches, verifies each archive against the lock and records
+SHA-256 for the payload. By default a missing archive fails the build.
+Only the packaging host can opt into `--fetch-missing` for the original locked
+conda-forge URLs. Distribute the final ZIP with a trusted SHA-256 digest.
+Extract the complete ZIP and run the following command on the offline host.
+
+```powershell
+.\Install-AgentFEM.cmd -Root "$env:USERPROFILE\AF056" -Offline
+```
+
+## Native Windows qualification · 2026-12-20
+
+The [A workflow](https://github.com/haoming-luo/agentfem/actions/runs/50577297655)
+consumed the [B pack](https://github.com/haoming-luo/agentfem/actions/runs/50573136626).
+All 116 form signatures in seven groups matched a second local build on Mac
+arm64. The binary files differ by platform. Timings below cover installation
+on hosted runners, excluding transfer of the kit and example execution.
+
+| Windows Server 2025 | First install | Separate tests |
+| --- | ---: | --- |
+| PowerShell 5.1, conda-forge | 40.5 s | Steady heat and cantilever, before and after offline repair |
+| PowerShell 7, TUNA | 71.0 s | Same inputs and checks |
+
+A separate [clean job](https://github.com/haoming-luo/agentfem/actions/runs/50577297655/job/156062504561)
+started Windows Server Core 2025 as ContainerUser with networking disabled.
+It found no Python, compiler, SDK, MPI launcher, registered WSL distribution or
+running WSL service before installation. It received 221 original archives,
+installed in 95.8 s with 0 B downloaded, ran both examples, checked rejection
+of damaged inputs and repaired offline, then ran and verified both again.
+The image and archives were staged on a connected host. A fresh Windows 11
+desktop with a graphical viewer and a new AI session remains a separate test.
+The shared B wheel predates the A mechanics import change. Retest the next
+combined Windows build before shipping.
+
+Both Windows and Ubuntu passed the separate receiving checks.
+All eight online-job results were reopened on macOS. Each channel reproduced its
+own heat, displacement, stress, strain, reaction, moment and energy values
+after repair with zero measured difference. Cross-host errors are assessed
+separately. The [numerical comparison](https://github.com/haoming-luo/agentfem/blob/33a6cd6c/tools/verify_portable_results.py)
+checked input hashes, topology, units, physical positions, histories and
+verification seals against a separately installed macOS PETSc control.
+
+| Paired projects | Frames per host | Largest absolute component differences |
+| --- | ---: | --- |
+| 2 steady and 4 transient heat | 26 | Temperature 3.10e-11 K |
+| 12 elastic solids and plane models | 12 | Displacement 9.44e-16 m, stress 5.58e-5 Pa |
+| Reactions and work on the mechanical controls | Same 12 | Force 7.63e-7 N, moment 6.77e-7 N m, energy 1.89e-10 J |
+
+### Full functionality is the target
+
+Identical inputs, physical decisions, output meanings and accuracy are required
+on every supported platform. Different sparse solvers, memory limits and MPI
+scaling are separate execution characteristics. Explicit backend or MPI
+requests must be honored or rejected. A remote or WSL solution does not count
+as a native pass.
+
+The same 31 providers across nine analysis categories were registered in the
+two installations. Installed CLI results on the seven matching template hashes:
+
+| Template | Mac PETSc | Windows native |
+| --- | --- | --- |
+| steady-heat, heat-campaign, static-solid, static-results | Verified | Verified |
+| dynamic-results, structural-dynamics | Verified | Missing compiled form during execution |
+| nonlinear-results | Verified | Missing petsc4py during execution |
+
+`--require` protects the four verified templates against regression or removal.
+Keep `--require-all` as the full-template gate. The two dynamic examples share
+a failure code. Diagnose the required operators before adding a kernel.
+Consult the [B dependency review](https://github.com/haoming-luo/agentfem/blob/33a6cd6c/docs/reference/portable_solver_boundaries.md)
+for the shared numerical work. Promote each analysis family with an independent
+benchmark and numerical comparison, including its critical outputs, failure and
+restart behavior. Template counts alone cannot certify contact, material history,
+buckling, modal response or explicitly requested solver features.
+
+### First blockers beyond the templates
+
+A second diagnostic ran copies of all 26 project directories with
+`agentfem.toml` under the frozen examples tree. It used Mac arm64 with the
+B builder, the same 116 signatures and the `verify_installed.py --guard emulate`
+entry. This blocks PETSc and JIT in the CLI process. It measures the first
+failure, **not Windows coverage**. The reference extension was installed in
+the temporary prefix. Draw-bend used the existing 0.125 mm smoke limit.
+
+Before separating imports, 16 projects stopped at the same import in
+`mechanics/creep.py`, including buckling and geometric elasticity. The
+package now resolves the 55 existing names on demand, keeping their order
+and original objects. This permits independent shell geometry calculations
+with NumPy alone. It does not supply any missing numerical algorithm.
+
+| First outcome after isolating imports | Projects | Follow-up for shared runtime |
+| --- | ---: | --- |
+| PETSc path or required solver option | 18 | Separate true vector, assembly and solver dependencies from module imports. Include buckling, nonlinear history and explicit mass. |
+| Compiled form unavailable | 3 | Check elliptic plate, shell edge moment and thermal cylinder operators. |
+| Quadrature expression requests JIT | 3 | Address shared integration-point evaluation for draw-bend, square cup and spatial press. |
+| Missing exact periodic constraint extension | 1 | Preserve exact MPC semantics for the periodic cell. |
+| External material project verified | 1 | Keep testing extension loading separately from built-in materials. |
+
+Fixing the first blocker may expose another. Test the unchanged projects
+on native Windows before expanding support. Prefer shared runtime components
+over separate implementations of each material, contact law or element.
+
+
+The Mac control with the import changes also re-ran the 23 projects in the
+[installed-project baseline](../../evidence/installed_projects/2026-12-11-macos.json)
+using the existing project checks individually. All 23 passed run identity,
+verification, archive location, cell and frame counts, and finite values
+across 93 frames and 468 arrays. Draw-bend stops at 0.125 mm. The three
+additional shell projects belong to the separate 26-project diagnostic.
+Neither the 23-project baseline nor the B Windows wheel was rewritten.
