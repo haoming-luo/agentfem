@@ -278,6 +278,38 @@ def test_cyclic_slip_release_recontact_and_rollback(monkeypatch):
     np.testing.assert_allclose(step.contact_samples("tool")["dissipation"], after["dissipation"])
 
 
+def test_detached_predictor_resets_but_tool_can_recontact(monkeypatch):
+    model, shell = blank("quadrilateral")
+    for field in (shell.displacement, shell.rotation):
+        model.fix(field, on=mesh.everywhere(), components=("x", "y", "z"))
+    plane = bm.rigid_plane(point=(0.0, 0.0, 0.1), normal=(0.0, 0.0, -1.0))
+    z = amplitudes.tabular(range(5), [0., -.01, .01, .02, -.01])
+    zero = amplitudes.constant(0.)
+    model.add_boundary_model(pair().shell_surface(
+        plane, name="tool", side="top", translation=(zero, zero, z)))
+    step = model.step(kind="nonlinear_static", target=shell, duration=4.,
+                      amplitude=amplitudes.constant(1.),
+                      incrementation=steps.automatic(initial=.25, maximum=.25, minimum=.01))
+    advance = step._faces.advance
+    solve = shell.solve_increment
+    starts, forces = [], []
+
+    def perturb(*args, **kw):
+        if kw["time"] >= 3.:
+            shell.state.x.array[0] += 1.e-13  # injected secant predictor drift
+        return advance(*args, **kw)
+
+    def observe(*args, **kw):
+        starts.append(np.max(np.abs(shell.state.x.array-shell._accepted_state.x.array)))
+        return solve(*args, **kw)
+
+    monkeypatch.setattr(step._faces, "advance", perturb)
+    monkeypatch.setattr(shell, "solve_increment", observe)
+    step.solve(accepted=lambda *_: forces.append(step.contact_resultant("tool").force[2]))
+    np.testing.assert_array_equal(starts, np.zeros(4))
+    np.testing.assert_allclose(forces, [-20., 0., 0., -20.], atol=1.e-9)
+
+
 def test_raw_shell_archive(tmp_path):
     from agentfem import results
     import json
