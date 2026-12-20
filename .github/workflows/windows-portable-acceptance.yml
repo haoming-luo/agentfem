@@ -6,6 +6,7 @@ on:
     branches: [feat/056-portable-workflow]
     paths:
       - .github/workflows/windows-portable-acceptance.yml
+      - .gitattributes
       - packaging/runtime/windows_native/**
       - tests/windows/*.ps1
       - tests/test_native_install_kit.py
@@ -95,9 +96,15 @@ jobs:
         with:
           name: native-install-candidate
           path: 'D:\kit test'
-      - name: Use the same repository example bytes as POSIX
+      - name: Verify unchanged example inputs before solving
+        if: matrix.channel == 'conda-forge'
+        shell: pwsh
         run: |
-          git -c core.autocrlf=false checkout-index --force --all
+          $files = git ls-files --eol -- 'examples/**/case.py' 'examples/**/agentfem.toml'
+          if ($LASTEXITCODE -or !$files) { throw 'Missing example inventory.' }
+          foreach ($line in $files) {
+            if ($line -notmatch '^i/lf\s+w/lf\s') { throw "Unexpected checkout EOL $line" }
+          }
       - name: Install, reopen, recover and rerun
         shell: pwsh
         run: |

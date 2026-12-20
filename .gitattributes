@@ -1,3 +1,6 @@
 site/** linguist-generated=true -whitespace
 # Preserve raw pytest traceback formatting in numerical verification evidence.
 evidence/creep/*.xml linguist-generated=true -whitespace
+# Reviewed projects are byte-identical inputs for cross-platform verification.
+examples/**/case.py text eol=lf
+examples/**/agentfem.toml text eol=lf
