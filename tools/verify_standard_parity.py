@@ -25,6 +25,36 @@ def ordered(x):
     return np.lexsort(key.T)
 
 
+def verify_history(path):
+    """Verify pre-integration Windows archives on POSIX, without resealing.
+
+    A-line commit 800fd0a4 already writes portable separators. These earlier
+    B-only wheels sealed Windows relative paths literally. Recreate only
+    that filename layout, using byte copies of the original evidence.
+    """
+    if verify_manifest(path).verified:
+        return
+    from pathlib import PureWindowsPath
+    import shutil
+    import tempfile
+
+    entries = json.loads(path.read_text(encoding="utf-8"))["artifacts"]
+    assert sys.platform != "win32" and any("\\" in v for v in entries.values())
+    with tempfile.TemporaryDirectory() as stage:
+        staged = Path(stage) / path.name
+        shutil.copyfile(path, staged)
+        for name in set(entries.values()):
+            parts = PureWindowsPath(name)
+            assert not parts.anchor and ".." not in parts.parts and "/" not in name
+            assert name == str(parts) and name != path.name
+            source = path.parent.joinpath(*parts.parts)
+            assert source.resolve().is_relative_to(path.parent.resolve()) and source.is_file()
+            if "\\" in name:
+                assert not (path.parent / name).exists()
+            shutil.copyfile(source, staged.parent / name)
+        assert verify_manifest(staged).verified, path
+
+
 def history_data(project):
     from xml.etree import ElementTree as ET
 
@@ -38,7 +68,7 @@ def history_data(project):
     for offset, state in ((0, "Q"), (3, "KAPPA")):
         segments = []
         for i, path in enumerate(results[offset:offset+3]):
-            assert verify_manifest(path).verified
+            verify_history(path)
             record = json.loads(path.read_text(encoding="utf-8"))
             solve = record["metadata"]["solve"]
             assert solve["equilibrium_converged"] and solve["path_complete"] == (i != 1)
