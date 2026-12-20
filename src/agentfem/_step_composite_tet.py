@@ -103,9 +103,10 @@ def lower(model, request):
         state,
         time,
         problems,
-        fracture,
         input_effects,
     )
+    from .backends import _dual
+    from ._dynamic_energy import DynamicEnergyLedger
     from .elements._composite_tet_dolfinx import CompositeTetResidual
 
     options = dict(request.options)
@@ -238,7 +239,7 @@ def lower(model, request):
         from .kernel.dofs import assign_owned
         from .time.explicit import _assign_prescribed_component, _prescribed_kinematics
 
-        assign_owned(history.a, -initial.array * internal.inv_mass)
+        assign_owned(history.a, -_dual.owned(initial) * internal.inv_mass)
         kinematics = collective_call(
             lambda: _prescribed_kinematics(prescribed, time=0.0, dt=dt),
             comm=domain.comm,
@@ -251,7 +252,7 @@ def lower(model, request):
         raise
     finally:
         if initial is not None:
-            initial.destroy()
+            _dual.release(initial)
     options["checkpoint_policy"] = options.pop("checkpoint", None)
     options["name"] = options.get("name") or "composite_tet10_explicit"
     base = problems.explicit_dynamics(
@@ -263,7 +264,7 @@ def lower(model, request):
         prescribed=prescribed,
         constraints=assets,
         update_load=update,
-        history_monitor=fracture.DynamicEnergyLedger(
+        history_monitor=DynamicEnergyLedger(
             energy=_Energy(internal),
             state=history,
             mass=internal.mass_diagonal,

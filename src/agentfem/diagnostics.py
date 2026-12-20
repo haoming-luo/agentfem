@@ -1316,11 +1316,12 @@ class LinearDynamicWorkMonitor(MechanicalEnergyMonitor):
         if self.external is None:
             force = np.zeros(n)
         else:
+            from .backends import _dual
             v = operators.assemble_vector(self.external)
             try:
-                force = v.array.copy()
+                force = _dual.owned(v).copy()
             finally:
-                v.destroy()
+                _dual.release(v)
         return u, force, f.function_space.mesh.comm
 
     def advance(self, *, displacement, velocity):

@@ -78,7 +78,7 @@ def nodal_weights():
 
 def assemble_tet15_mass(V, density):
     from dolfinx import fem
-    from petsc4py import PETSc
+    from dolfinx import la
     from ..provenance import collective_call
     import basix
 
@@ -120,9 +120,7 @@ def assemble_tet15_mass(V, density):
     bs = V.dofmap.index_map_bs
     for ds, m in entries:
         np.add.at(f.x.array.reshape(-1, bs), ds, m[:, None])
-    f.x.petsc_vec.ghostUpdate(
-        addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE
-    )
+    f.x.scatter_reverse(la.InsertMode.add)
     f.x.scatter_forward()
     return f.x.array.copy()
 

@@ -1091,20 +1091,15 @@ class _BoundNodalForce:
         return self.load.summary()
 
     def assemble_vector(self):
-        from petsc4py import PETSc
-        vector = self.target.x.petsc_vec.duplicate()
+        from .backends import _dual
         bs = self.space.dofmap.index_map_bs
-        with vector.localForm() as local:
-            local.set(0)
+
+        def fill(values):
             for node in self.indices:
                 if node >= 0:
-                    local.array[node * bs : (node + 1) * bs] += (
-                        np.asarray(self.load.value) * self.load._scale
-                    )
-        vector.ghostUpdate(
-            addv=PETSc.InsertMode.INSERT_VALUES, mode=PETSc.ScatterMode.FORWARD
-        )
-        return vector
+                    values[node * bs : (node + 1) * bs] += np.asarray(self.load.value) * self.load._scale
+
+        return _dual.assemble(self.target, fill, label="Nodal force", additive=False)
 
 
 def nodal_force(

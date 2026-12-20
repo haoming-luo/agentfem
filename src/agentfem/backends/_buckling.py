@@ -1,12 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Distributed buckling pencil; the geometric matrix need not be definite."""
+"""Structural buckling pencil; the geometric matrix need not be definite."""
 
 import numpy as np
 from dolfinx import fem
 from mpi4py import MPI
-from petsc4py import PETSc
 from ..dependencies import require
 from .._modal_fem import orient_mode_deterministically, require_symmetric_operator
 from ._modal import _free_dof_layout, _run_rank_local_phase
@@ -15,14 +14,37 @@ from ._modal import _free_dof_layout, _run_rank_local_phase
 def solve_buckling(
     stiffness, geometric, target, bcs, *, modes, tolerance, maximum_iterations
 ):
-    """Solve A phi = lambda B phi with B=-KG using GNHEP, never GHEP.
+    """Solve A phi = lambda B phi with B=-KG, possibly indefinite.
 
     Common free-DOF elimination removes spurious constrained eigenvalues.
-    Shift-invert about zero selects the nearest positive critical factors.
+    Use a reciprocal operator in serial and shift-invert GNHEP in SLEPc.
     """
-    SLEPc = require("slepc4py.SLEPc", extra="modal", capability="linear buckling")
     u = getattr(target, "value", target)
     V, comm = u.function_space, u.function_space.mesh.comm
+    from dolfinx import has_petsc
+    if not has_petsc:
+        from ._compiled_forms import UnsupportedForm
+        from ._serial_stability import critical_modes
+        if comm.size != 1:
+            raise UnsupportedForm("The installed stability backend requires a single rank.")
+        local, glob, _ = _free_dof_layout(V, bcs)
+        eigenpairs, converged = critical_modes(
+            stiffness.assemble_matrix(bcs=None), geometric.assemble_matrix(bcs=None), local,
+            modes=modes, tolerance=tolerance, maximum_iterations=maximum_iterations)
+        pairs = []
+        for i, (factor, values, error) in enumerate(eigenpairs, 1):
+            mode = fem.Function(V, name=f"Buckling_mode_{i}")
+            mode.x.array[local] = values / np.max(np.abs(values))
+            orient_mode_deterministically(mode, local, glob)
+            pairs.append((factor, mode, error))
+        return pairs, {
+            "problem_type": "GNHEP", "backend": "scipy.sparse.linalg.eigs",
+            "free_dofs": len(local), "converged_eigenpairs": converged,
+            "normalization": "maximum_absolute_nodal_component_one",
+            "search": "largest_real_reciprocal",
+        }
+    from petsc4py import PETSc
+    SLEPc = require("slepc4py.SLEPc", extra="modal", capability="linear buckling")
     resources = []
     try:
         A = stiffness.assemble_matrix(bcs=None)

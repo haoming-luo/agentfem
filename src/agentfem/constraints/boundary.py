@@ -51,8 +51,8 @@ def scalar_dirichlet_bc(V, marker=None, value=0.0, *, location=None):
 def apply_dirichlet_bcs(function, bcs) -> None:
     """Apply strong Dirichlet boundary conditions to a function vector."""
 
-    import dolfinx.fem.petsc as fem_petsc
-    fem_petsc.set_bc(function.x.petsc_vec, bcs)
+    for bc in bcs:
+        bc.set(function.x.array)
     function.x.scatter_forward()
 
 
