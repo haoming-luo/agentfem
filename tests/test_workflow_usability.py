@@ -226,6 +226,8 @@ def test_runtime_prerequisites_are_explicit_and_do_not_execute(tmp_path, monkeyp
     report = replace(platforms.runtime_report(), required={"precompiled_forms": {
         "available": True, "inspection": "loaded", "scopes": ["demo"]}})
     monkeypatch.setattr(platforms, "runtime_report", lambda: report)
+    from agentfem import feedback
+    monkeypatch.setattr(feedback, "observe_cli", lambda *a, **kw: pytest.fail("must stay local"))
     args = ["check", "--project", str(tmp_path), "--json", "--require-runtime", "forms:demo"]
     assert cli.main(args) == 0
     record = json.loads(capsys.readouterr().out)

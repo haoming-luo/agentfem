@@ -31,6 +31,19 @@ $af = Join-Path $root 'agentfem.cmd'
 & $af doctor --json
 ```
 
+Check explicit prerequisites before starting a project. For example, for an
+input which requests MUMPS, run the following from the project directory.
+
+```powershell
+& $af check --require-runtime petsc --require-runtime mumps --json
+```
+
+Each flag adds one requirement and implies `--runtime`. Other checks include
+`jit`, `dolfinx_mpc` and `forms:GROUP` using the exact group reported by
+`doctor`. An unknown or unsupported requirement fails the check (exit 2).
+The check never executes the case, changes the solver or certifies model
+compatibility. A form group can be present without a specific signature.
+
 Double-click and the no-argument CMD entry pause to keep diagnostics visible.
 For unattended use, set `$root = "D:\check\af"` and pass it explicitly
 with `.\Install-AgentFEM.cmd -Root $root`. Use a short, writable directory
@@ -455,10 +468,12 @@ separately installed PETSc control from the same sources with the reference
 material extension. Run from the matching checkout with new output directories.
 The receiving machine runs its own reviewed projects only.
 A repeated Windows checkout exposed CRLF drift with `core.autocrlf`.
-Repository attributes now pin reviewed example entry points and project
-configuration to LF at checkout. All 26 returned entry points match the
-source bytes. The comparison never normalizes transferred files. Each candidate must
-match the local input hash before any example executes.
+Repository attributes pin reviewed Python inputs, CSV tables and project
+configuration to LF at checkout. The audit hashes project inputs before
+staging and after execution. Matched runs verify the local input map before
+execution. Comparison rechecks both folders against those hashes, without
+normalizing the files. Older records without an input map only prove entry
+point identity. Generated data, caches and documentation are excluded.
 
 ```sh
 v=validation/portability

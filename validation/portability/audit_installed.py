@@ -6,6 +6,7 @@ An inventory entry is a declaration. Only a successful run and verified
 manifest count as execution evidence. Never run projects supplied by the user.
 """
 import argparse
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -108,10 +109,14 @@ def require_templates(report, required):
         raise ValueError("Unverified or absent installed templates: " + ", ".join(missing))
 
 
+@lru_cache(maxsize=1)
+def _release_inventory():
+    return runpy.run_path(str(Path(__file__).resolve().parents[2] / "tools/check_installed_projects.py"))
+
+
 def reviewed_projects():
     """Run the same release inventory, explicitly acknowledging newly reviewed examples."""
-    here = Path(__file__).resolve().parents[2]
-    release = runpy.run_path(str(here / "tools/check_installed_projects.py"))
+    release = _release_inventory()
     examples = release["EXAMPLES"]
     expected = {r["project"] for r in json.loads(
         release["BASELINE"].read_text(encoding="utf-8"))["records"]}
@@ -123,6 +128,27 @@ def reviewed_projects():
     return examples, sorted(found), release["IGNORE"]
 
 
+def project_inputs(folder):
+    """Hash the reviewed example inputs, ignoring generated data and documentation."""
+    ignore = _release_inventory()["IGNORE"]
+    hashes = {}
+    for path, directories, files in os.walk(folder):
+        skipped = ignore(path, directories + files) | {".agentfem-runtime", ".gitignore"}
+        directories[:] = [d for d in directories if d not in skipped]
+        for name in [*directories, *files]:
+            if name in skipped:
+                continue
+            source = Path(path, name)
+            relative = source.relative_to(folder).as_posix()
+            if source.is_symlink():
+                raise ValueError(f"Linked input: {relative}")
+            if source.is_file() and source.suffix.lower() != ".md":
+                hashes[relative] = hashlib.sha256(source.read_bytes()).hexdigest()
+    if "case.py" not in hashes:
+        raise ValueError("Missing reviewed case.py")
+    return dict(sorted(hashes.items()))
+
+
 def matching_projects(examples, names, rows):
     """Select trusted local examples only. Never import or run a returned case."""
     candidates = [r for r in rows if r["verified"] and r["scope"] == "full"]
@@ -130,8 +156,8 @@ def matching_projects(examples, names, rows):
     if not selected or len(selected) != len(candidates) or not selected.issubset(names):
         raise ValueError("Expected unique, reviewed full projects")
     for row in candidates:
-        case = examples / row["project"] / "case.py"
-        if hashlib.sha256(case.read_bytes()).hexdigest() != row["case_sha256"]:
+        inputs = project_inputs(examples / row["project"])
+        if inputs["case.py"] != row["case_sha256"] or inputs != row.get("input_sha256", inputs):
             raise ValueError(f"Input mismatch for {row['project']}")
     return sorted(selected)
 
@@ -152,12 +178,15 @@ def audit_examples(launcher, root, match=None, *, full_length=False, run_timeout
     rows = []
     for name in names:
         folder = root / name
+        inputs = project_inputs(examples / name)
         shutil.copytree(examples / name, folder, ignore=ignore)
+        if project_inputs(folder) != inputs:
+            raise ValueError(f"{name}: inputs changed during staging")
         case = folder / "case.py"
         limits = {"numisheet93_draw_bend": ("--until", "0.125"),
                   "numisheet93_square_cup": ("--until", "15")}
         args = () if full_length or match is not None else limits.get(name, ())
-        row = {"project": name, "case_sha256": hashlib.sha256(case.read_bytes()).hexdigest(),
+        row = {"project": name, "case_sha256": inputs["case.py"], "input_sha256": inputs,
                "verified": False, "scope": "partial" if args else "full", "arguments": args}
         rows.append(row)
         try:
@@ -180,7 +209,7 @@ def audit_examples(launcher, root, match=None, *, full_length=False, run_timeout
             row.update(code="timeout", message=f"{stage} exceeded {exc.timeout}s")
         except RuntimeError as exc:
             row.update(code="process", message=str(exc))
-        if hashlib.sha256(case.read_bytes()).hexdigest() != row["case_sha256"]:
+        if project_inputs(folder) != inputs:
             raise ValueError(f"{name}: input changed")
         print(name, row["scope"], "verified" if row["verified"] else row.get("code"), flush=True)
     return rows

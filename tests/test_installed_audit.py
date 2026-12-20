@@ -79,6 +79,12 @@ def test_peer_selection_only_runs_reviewed_local_full_inputs(tmp_path):
     for invalid in ([row, row], [partial], [dict(row, project="../incoming")], [dict(row, case_sha256="stale")]):
         with pytest.raises(ValueError):
             select(tmp_path, ["local"], invalid)
+    (tmp_path / "local/material.py").write_bytes(b"source")
+    reviewed = dict(row, input_sha256=audit["project_inputs"](tmp_path / "local"))
+    assert select(tmp_path, ["local"], [reviewed]) == ["local"]
+    (tmp_path / "local/material.py").unlink()
+    with pytest.raises(ValueError, match="Input mismatch"):
+        select(tmp_path, ["local"], [reviewed])
     gate = audit["require_projects"]
     gate([row, partial], ["local"], require_all=False)
     with pytest.raises(ValueError, match="limited"):

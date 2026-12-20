@@ -99,6 +99,30 @@ def uniaxial(root):
     return float(np.max(np.abs(np.subtract(forces, path['values']))))
 
 
+def check_material_cycle(root):
+    """Verify the prescribed path and the accepted time in every material cell."""
+    import runpy
+
+    fields = runpy.run_path(str(Path(__file__).with_name("compare_installed.py")))["fields"]
+    path, = (Path(root) / "history_material").glob("outputs/*/results.xdmf")
+    data = dict(fields(path))
+    times = np.arange(1, 17) / 8.
+    prescribed = np.interp(times, [0., .5, 1., 1.5, 2.], [0., .12, .12, -.024, 0.])
+    if sum(k.endswith("/time") for k in data) != len(times):
+        raise ValueError("Expected 16 accepted material frames")
+    for i, (t, displacement) in enumerate(zip(times, prescribed)):
+        prefix = f"{path.name}/{i}/"
+        np.testing.assert_allclose(data[prefix + "time"], t, rtol=0., atol=1.e-13)
+        np.testing.assert_allclose(data[prefix + "Cell/AGE_CELL"], t, rtol=0., atol=1.e-12)
+        right = np.isclose(data[prefix + "points"][:, 0], 1., rtol=0., atol=1.e-12)
+        if not right.any():
+            raise ValueError("Missing loaded edge")
+        np.testing.assert_allclose(data[prefix + "Node/Displacement"][right, 0],
+                                   displacement, rtol=0., atol=1.e-12)
+    if not np.max(np.abs(data[prefix + "Cell/Q_CELL"])) > 0.:
+        raise ValueError("Lost material history at unload")
+
+
 def check_projects(root):
     """Read sealed results only. No imports of returned project code."""
     def results(name):
@@ -152,7 +176,8 @@ def check_projects(root):
     np.testing.assert_allclose(tet["energy_balance_error"][1], error, atol=1.e-14)
     if not tet["station.U1"][1][-1] > 0.:
         raise ValueError("No positive response to the end traction")
-    print("Euler factors, nonlinear paths, pulse and composite energy ledger verified")
+    check_material_cycle(root)
+    print("Euler factors, nonlinear paths, pulse, composite energy ledger and material cycle verified")
 
 
 if __name__ == '__main__':

@@ -70,6 +70,24 @@ def test_full_runs_require_identical_input_and_units(tmp_path):
         compare(a, b, [dict(row, project="../other")])
 
 
+@pytest.mark.parametrize("name", ["material.py", "steel.csv", "agentfem.toml"])
+def test_matched_inputs_include_materials_and_configuration(tmp_path, name):
+    a, b = tmp_path / "a", tmp_path / "b"
+    for root in (a, b):
+        write_result(root)
+        (root / "sample" / name).write_bytes(b"original")
+    inputs = {"case.py": hashlib.sha256(b"same input\n").hexdigest(),
+              name: hashlib.sha256(b"original").hexdigest()}
+    row = dict(project="sample", verified=True, scope="full",
+               case_sha256=inputs["case.py"], input_sha256=inputs)
+    assert not any(compare(a, b, [row])["sample"].values())
+    # Even identical folders must match the inventory recorded before solving.
+    for root in (b, a):
+        (root / "sample" / name).write_bytes(b"changed")
+        with pytest.raises(ValueError, match="different project inputs"):
+            compare(a, b, [row])
+
+
 def test_cancellation_uses_physical_scale_but_rejects_shared_imbalance():
     key = "quantity/force_balance_residual/kg*m/s^2"
     x = {key: 1.e-5, "quantity/external_force_resultant/kg*m/s^2": 2.e7,

@@ -235,6 +235,7 @@ def difference(left, right, key):
 
 def compare(reference, candidate, projects=None):
     hashes = {}
+    manifests = {}
     if projects is None:
         cases = {p.parent.name for p in reference.glob("*/case.py")}
         if cases != {p.parent.name for p in candidate.glob("*/case.py")}:
@@ -250,12 +251,19 @@ def compare(reference, candidate, projects=None):
             if row["verified"] and row["scope"] == "full":
                 cases.add(name)
                 hashes[name] = row["case_sha256"]
+                if "input_sha256" in row:
+                    manifests[name] = row["input_sha256"]
         if any(n == "." or Path(n).is_absolute() or ".." in Path(n).parts for n in cases):
             raise ValueError("Invalid project path")
     if not cases:
         raise ValueError("No comparable input")
     differences = {}
+    if manifests:
+        project_inputs = runpy.run_path(str(Path(__file__).with_name("audit_installed.py")))["project_inputs"]
     for name in sorted(cases):
+        if name in manifests and any(project_inputs(root / name) != manifests[name]
+                                     for root in (reference, candidate)):
+            raise ValueError(f"{name}: different project inputs")
         fingerprint, actual = (hashlib.sha256((root / name / "case.py").read_bytes()).hexdigest()
                                for root in (reference, candidate))
         if fingerprint != actual or hashes.get(name, fingerprint) != fingerprint:

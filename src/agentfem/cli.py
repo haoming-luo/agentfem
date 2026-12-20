@@ -1537,6 +1537,9 @@ def _execute_cli(parsed, reliability):
         # would miss MPI finalization and non-daemon thread joins.
         faulthandler.dump_traceback_later(parsed.trace_after, repeat=True)
         atexit.register(faulthandler.cancel_dump_traceback_later)
+    # Explicit prerequisite checks must stay local, even after telemetry opt-in.
+    if parsed.command == "check" and parsed.require_runtime:
+        return _dispatch(parsed=parsed)
     if parsed.command not in {
         "telemetry",
         "diagnose",
