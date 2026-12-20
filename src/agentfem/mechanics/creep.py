@@ -981,8 +981,7 @@ class ImplicitCreepStep:
                 direction, reason = self._petsc_direction(evaluation)
             else:
                 direction, reason = _newton._serial_direction(
-                    self.tangent_form, self._free, evaluation.residual,
-                    self.solver_options.linear_solver.factor_solver_type)
+                    self.tangent_form, self._free, evaluation.residual, self.solver_options)
             if reason:
                 return NewtonCorrection(False, step_length=0., rejection_reason=reason)
             iterate = self.solution if self._increment_field is None else self._increment_field

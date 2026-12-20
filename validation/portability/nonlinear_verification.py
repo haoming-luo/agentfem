@@ -217,7 +217,7 @@ def check(project, mode):
 def compare(reference, candidate):
     import hashlib
     for name in (*PROJECTS, "reaction"):
-        def digest(root):
+        def digest(root, name=name):
             return hashlib.sha256((root / name / "case.py").read_bytes()).hexdigest()
 
         assert digest(reference) == digest(candidate) == hashlib.sha256(source(name).encode()).hexdigest()

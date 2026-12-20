@@ -45,9 +45,9 @@ def section_probe(destination):
         for step, stretch in enumerate((.012, .003)):
             # A controlled membrane extension + director gradient, followed by unloading.
             shell.state.sub(0).interpolate(
-                lambda x: np.vstack((stretch*x[0], -.2*stretch*x[1], 0.*x[0])))
+                lambda x, stretch=stretch: np.vstack((stretch*x[0], -.2*stretch*x[1], 0.*x[0])))
             shell.state.sub(1).interpolate(
-                lambda x: np.vstack((0.*x[0], .01*stretch*x[0], 0.*x[0])))
+                lambda x, stretch=stretch: np.vstack((0.*x[0], .01*stretch*x[0], 0.*x[0])))
             shell.state.x.scatter_forward()
             shell.refresh(time=step+1., dt=1.)
             section.commit()
@@ -153,7 +153,7 @@ def history_probe(folder):
             assert step.time == 2. and len(step.accepted_increments) == 4
 
 
-def run_project(cli, folder, *arguments):
+def run_project(cli, folder, *arguments, run_timeout=300):
     for action in ("check", "run", "inspect", "verify"):
         cmd = [*cli, action, "--json"]
         if action == "run":
@@ -161,7 +161,7 @@ def run_project(cli, folder, *arguments):
             if arguments:
                 cmd.extend(("--", *arguments))
         proc = subprocess.run(cmd, cwd=folder, capture_output=True, text=True,
-                              encoding="utf-8", timeout=300)
+                              encoding="utf-8", timeout=run_timeout if action == "run" else 300)
         if proc.returncode:
             print(proc.stdout[-1600:], proc.stderr[-1000:])
             proc.check_returncode()

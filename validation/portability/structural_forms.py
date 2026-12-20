@@ -95,6 +95,54 @@ def shell_equilibrium_forms(state):
         yield -tool.work
         yield -ufl.derivative(tool.work, state, trial)
         yield from _coupling_forms(state, tool.work, tool.travel, tool.reaction)
+    yield from profile_forms(shell)
+
+
+def profile_forms(shell):
+    """XZ midsurface fillets: pose, axes, dimensions, pressure and slip law stay live."""
+    from agentfem import boundary_models as bm
+    from agentfem.boundary_models._profile_contact import ShellProfileContact
+    from agentfem.constitutive.quadrature import QuadratureField
+    from agentfem.operators._coupled_shell_tool import _coupling_forms
+    from agentfem.operators._profile_forms import profile_fields
+
+    state = shell.state
+    space = state.function_space
+    domain = space.mesh
+    test, trial = ufl.TestFunction(space), ufl.TrialFunction(space)
+    face = shell.face_position(signed_offset=0.)
+    measure = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 4})
+    variation = ufl.derivative(face, state, test)
+    previous = state.copy()
+    old_face = ufl.replace(face, {state: previous})
+    friction = bm.penalty_coulomb_friction_law(coefficient=.1, tangential_penalty=10.)
+    history = QuadratureField.create(domain, name="shear", degree=4, value_shape=())
+    frozen = QuadratureField.create(domain, name="traction", degree=4, value_shape=(3,))
+    yield face, history.points
+    release = fem.Constant(domain, 1.) * (ufl.dot(frozen.function, variation) * measure)
+    yield -release
+    yield -ufl.derivative(release, state, trial)
+    for stop in (None, 3.):
+        tool = bm.RoundedCorner((1., 2.), ((1., 0.), (0., 1.)), 1., backstop=stop)
+        boundary = ShellProfileContact.from_profile(
+            tool, axes=(0, 2), signed_offset=0., friction=friction,
+            law=bm.ExponentialPressureOverclosure(clearance=.25, pressure_at_touch=2.))
+        travel = fem.Constant(domain, 0.)
+        old_motion = fem.Constant(domain, np.zeros(2))
+        frame, pressure, traction, shear, axis = profile_fields(
+            boundary, face, travel, (0., -1.), old_face, old_motion, history.function)
+        yield shear, history.points
+        accepted = pressure * frame.normal - history.function * frame.tangent
+        yield accepted, history.points
+        initial = ufl.replace(accepted, {state: previous, travel: fem.Constant(domain, 0.)})
+        for i in boundary.axes:
+            yield traction[i] * measure
+            yield initial[i] * measure
+        work = ufl.dot(traction, variation) * measure
+        yield -work
+        yield -ufl.derivative(work, state, trial)
+        reaction = (axis[0] * traction[0] + axis[1] * traction[2]) * measure
+        yield from _coupling_forms(state, work, travel, reaction)
 
 
 def curved_domain():

@@ -16,12 +16,6 @@ def shell_resultant(faces, name, about):
     origin = np.asarray(about, dtype=float)
     if origin.shape != (3,) or not np.isfinite(origin).all():
         raise ValueError("Expected a finite three-component moment origin.")
-    if name in getattr(faces, "profile_faces", {}):
-        item = faces._accepted_face(name)
-        x, force = item.accepted()
-        return ForceMomentResultant(
-            item.weights @ force, item.weights @ np.cross(x - origin, force),
-            origin, float(item.weights.sum()), "shell_profile_reference_area")
     if getattr(faces, "spatial", False):
         face, data = faces._accepted(name)
         moment = face.weights @ np.cross(data["x"] - origin, data["traction"])
@@ -35,6 +29,21 @@ def shell_resultant(faces, name, about):
     import ufl
 
     point, traction, _, measure = faces._accepted_face(name)
+    from dolfinx import has_petsc
+    if not has_petsc:
+        from ..constitutive.quadrature import QuadratureField, _QuadratureExpressionEvaluator
+        anchor = QuadratureField.create(faces.shell.section.domain, name="face", degree=4,
+                                        value_shape=(3,))
+        weights = anchor.owned_physical_weights()
+
+        def sample(expr):
+            return _QuadratureExpressionEvaluator.create(expr, anchor, value_shape=(3,)).evaluate()
+
+        values = sample(traction)
+        return ForceMomentResultant(
+            weights @ values, weights @ np.cross(sample(point) - origin, values), origin,
+            float(weights.sum()), "shell_profile_reference_area",
+        )
     moment = ufl.cross(point - ufl.as_vector(origin.tolist()), traction)
 
     def integrate(expr):

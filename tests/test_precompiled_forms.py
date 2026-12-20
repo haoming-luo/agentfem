@@ -16,6 +16,14 @@ from agentfem.backends import _compiled_forms as forms
 from agentfem.backends.fenicsx import FEniCSxBackend
 
 
+def test_profile_pressure_normalization_is_target_independent():
+    from decimal import Decimal, localcontext
+    from agentfem.boundary_models._soft_pressure import _EXPM1_ONE
+    with localcontext() as context:
+        context.prec = 80
+        assert _EXPM1_ONE == float(Decimal(1).exp() - 1)
+
+
 def test_tet15_lookup_requires_the_exact_operator_and_basis():
     from agentfem import elements
     from agentfem.elements import tet15_mass
@@ -175,7 +183,7 @@ def test_serial_newton_rejects_petsc_options_before_mutating(monkeypatch):
     monkeypatch.setattr(dolfinx, "has_petsc", False)
     for options in (solvers.NonlinearSolverOptions(),
                     solvers.newton(linear_solver=solvers.direct_solver(package="superlu_dist"))):
-        with pytest.raises(forms.UnsupportedForm, match="default direct|superlu_dist"):
+        with pytest.raises(forms.UnsupportedForm, match="direct LU"):
             _newton.attempt(u, None, None, (), options)
     np.testing.assert_array_equal(u.x.array, 0.)
 
@@ -271,6 +279,19 @@ def test_local_increment_cannot_replace_absolute_positions():
     local.update()
     assert np.any(local.field.x.array)
     np.testing.assert_array_equal(u.x.array, 1.e8)
+
+
+def test_cell_expression_keys_ignore_counter_but_preserve_variable_identity():
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    x = ufl.SpatialCoordinate(domain)[0]
+    points = np.array([[.25, .25]])
+    def key(shared):
+        first = ufl.variable(x)
+        second = first if shared else ufl.variable(x)
+        return forms.expression_key(ufl.diff(first * second, first), points)
+    assert key(True) == key(True)
+    assert key(False) == key(False)
+    assert key(False) != key(True)
 
 
 def test_cell_expression_key_distinguishes_point_order():

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Independent checks of local face tangents and requested serial LU."""
+"""Independent checks of local face tangents and portable face identity."""
+import math
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,10 +9,53 @@ import pytest
 
 pytest.importorskip("dolfinx")
 
-from agentfem.backends._serial_direct import factorize
+
 from agentfem.boundary_models._rounded_corner import RoundedCorner
 from agentfem.boundary_models._soft_pressure import ExponentialPressureOverclosure
-from agentfem.operators._profile_face import planar_response
+from agentfem.boundary_models.contact_friction import PenaltyCoulombFrictionLaw
+
+
+def planar_response(pair, points, delta, previous):
+    """Local traction and its unsymmetric derivative with respect to relative motion."""
+    surface = pair.body.surface
+    projected = surface.project(points)
+    if not projected.all_valid:
+        raise ValueError("Profile projection is nonunique.")
+    n, gap = projected.normals, projected.signed_gaps
+    t = np.column_stack((n[:, 1], -n[:, 0]))
+    # The normal turns on the arc and outside the sharp backstop corner.
+    # On each straight face the curvature vanishes.
+    a, b = ((points - surface.center) @ np.asarray(surface.outward_axes).T).T
+    radius = np.where((a > 0) & (b > 0), np.hypot(a, b), np.inf)
+    if surface.backstop is not None:
+        corner = (a < -surface.backstop) & (b > surface.radius)
+        radius[corner] = gap[corner]
+    clearance = pair.law.clearance
+    penetration = np.maximum(1. - gap / clearance, 0.)
+    scale = pair.law.pressure_at_touch / math.expm1(1.)
+    exp = np.exp(penetration)
+    pressure = scale * penetration * (exp - 1.)
+    slope = -scale / clearance * (exp - 1. + penetration * exp)
+    jac = (slope[:, None, None] * n[:, :, None] * n[:, None, :]
+           + (pressure / radius)[:, None, None] * t[:, :, None] * t[:, None, :])
+    force = pressure[:, None] * n
+    shear = None
+    if pair.friction is not None:
+        mu, k = pair.friction.coefficient, pair.friction.tangential_penalty
+        trial = previous + k * np.sum(t * delta, axis=1)
+        limit = mu * pressure
+        shear = np.clip(trial, -limit, limit)
+        # dt/dx = -n (x) t / radius. Include transport of the tangent in
+        # both the stick trial and the final vector traction.
+        stick = k * (1. - np.sum(n * delta, axis=1) / radius)[:, None] * t
+        slide = (np.sign(trial) * mu * slope)[:, None] * n
+        ds = np.where((np.abs(trial) < limit)[:, None], stick, slide)
+        jac += ((shear / radius)[:, None, None] * n[:, :, None] * t[:, None, :]
+                - t[:, :, None] * ds[:, None, :])
+        force -= shear[:, None] * t
+    if not np.isfinite(force).all() or not np.isfinite(jac).all():
+        raise ValueError("Nonfinite profile response.")
+    return force, jac, shear
 
 
 @pytest.mark.parametrize("slip", [None, .001, .58, -.58])
@@ -28,29 +72,27 @@ def test_profile_tangent(slip):
     previous = np.full(len(points), .01)
 
     def evaluate(dx):
-        return planar_response(pair, points + dx, delta + dx, previous)
+        projected = surface.project(points + dx)
+        n = projected.normals
+        t = n[:, ::-1] * [1., -1.]
+        pressure = np.array([float(law.pressure(float(g))) for g in projected.signed_gaps])
+        traction = pressure[:, None] * n
+        if friction is not None:
+            jumps = np.sum((delta + dx) * t, axis=1)
+            values = [float(PenaltyCoulombFrictionLaw._planar_response(
+                float(old), float(jump), float(p), friction.tangential_penalty, friction.coefficient,
+            ).shear) for old, jump, p in zip(previous, jumps, pressure, strict=True)]
+            traction -= np.asarray(values)[:, None] * t
+        return traction
 
-    force, jac, shear = evaluate(0.)
+    force, jac, shear = planar_response(pair, points, delta, previous)
+    np.testing.assert_allclose(force, evaluate(0.), atol=1.e-11)
     np.testing.assert_array_equal(force[-1], 0.)
     assert (shear is None) == (slip is None)
     np.testing.assert_allclose(force[2] @ normals[2], 10., atol=1.e-11)
     for axis, dx in enumerate(1.e-6 * np.eye(2)):
-        difference = (evaluate(dx)[0] - evaluate(-dx)[0]) / 2.e-6
+        difference = (evaluate(dx) - evaluate(-dx)) / 2.e-6
         np.testing.assert_allclose(jac[:, :, axis], difference, rtol=2.e-7, atol=1.e-7)
-
-
-def test_serial_mumps_keeps_unsymmetric_operator_and_reuses_factors():
-    pytest.importorskip("mumps")
-    from scipy.sparse import csr_array
-
-    matrix = csr_array([[3., -2.], [.5, 4.]])
-    factor = factorize(matrix, "mumps")
-    for expected in (np.array([1., -2.]), np.array([2., 3.])):
-        b = matrix @ expected
-        np.testing.assert_allclose(factor.solve(b.copy()), expected, rtol=1.e-13)
-    np.testing.assert_array_equal(matrix.toarray(), [[3., -2.], [.5, 4.]])
-    with pytest.raises(ValueError, match="float64"):
-        factorize(matrix.astype(np.float32), "mumps")
 
 
 def test_reference_identity_preserves_geometry_rule_and_layout():

@@ -215,13 +215,6 @@ def prepare(archive: Path, digest: str, destination: Path, *, seed=None, bootstr
         if sha(binary) != FLAT_BOOTSTRAP:
             raise ValueError("Unexpected bootstrap digest.")
         payload["bootstrap.tar.bz2"] = binary
-    if accelerated:
-        # Keep the numerical build unchanged. These serial solver binaries
-        # are pinned for the exact Windows Python ABI of the candidate kit.
-        if runtime["extension"] != ".cp313-win_amd64.pyd":
-            raise ValueError("The serial LU lock requires Windows x64 CPython 3.13.")
-        additions = Path(__file__).with_name("serial-lu.txt").read_bytes()
-        payload["win-64.txt"] = payload["win-64.txt"].rstrip() + b"\n" + additions
     locked = runtime_lock(payload["win-64.txt"])
     if seed is not None:
         # Packaging may include original archives missing on a lagging mirror.

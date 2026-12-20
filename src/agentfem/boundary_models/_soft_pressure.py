@@ -2,9 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """Normal pressure and recoverable energy per area for exponential contact."""
 from dataclasses import dataclass
-from math import expm1, isfinite
+from math import isfinite
 
 import ufl
+
+
+# Nearest binary64 to exp(1) - 1. The platform libm implementations of
+# expm1(1.) disagree by one ULP, which changes precompiled UFL signatures.
+_EXPM1_ONE = 1.7182818284590453
 
 
 @dataclass(frozen=True)
@@ -38,7 +43,11 @@ def _penetration(gap, clearance, pressure_at_touch):
 def exponential_pressure(gap, *, clearance, pressure_at_touch):
     """Exterior-positive gap; pressure vanishes at and above clearance."""
     x = _penetration(gap, clearance, pressure_at_touch)
-    return (pressure_at_touch/expm1(1.))*x*(ufl.exp(x)-1)
+    return _pressure_from_penetration(x, pressure_at_touch)
+
+
+def _pressure_from_penetration(x, pressure_at_touch):
+    return (pressure_at_touch/_EXPM1_ONE)*x*(ufl.exp(x)-1)
 
 
 def exponential_normal_energy(gap, *, clearance, pressure_at_touch):
@@ -49,4 +58,4 @@ def exponential_normal_energy(gap, *, clearance, pressure_at_touch):
     small = x**3*(1/3 + x*(1/8 + x*(1/30 + x/144)))
     integral = ufl.conditional(ufl.lt(x, 1e-2), small,
                                (x-1)*ufl.exp(x)+1-x*x/2)
-    return clearance*pressure_at_touch/expm1(1.)*integral
+    return clearance*pressure_at_touch/_EXPM1_ONE*integral

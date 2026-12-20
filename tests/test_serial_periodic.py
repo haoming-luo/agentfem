@@ -17,8 +17,9 @@ from agentfem.backends._serial_periodic import SerialPeriodic, paired_nodes
 def test_solver_intent_precedes_assembly(monkeypatch):
     import sys
     monkeypatch.setitem(sys.modules, "mumps", None)
-    with pytest.raises(UnsupportedForm, match="mumps"):
-        PreparedSerialLinear.from_system(None, None, (), solvers.direct_solver(package="mumps"), None)
+    for package in ("mumps", "unavailable"):
+        with pytest.raises(UnsupportedForm, match=package):
+            PreparedSerialLinear.from_system(None, None, (), solvers.direct_solver(package=package), None)
 
 
 def test_one_root_per_component_even_at_corners():

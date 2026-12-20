@@ -307,6 +307,14 @@ class SpatialShellEquilibrium:
 
         try:
             if self.controlled is None:
+                # Once every tool lifts off, extrapolating the last release
+                # increment can accumulate roundoff as spurious plastic flow.
+                # Reset only the predictor. Re-evaluate every contact, material
+                # and external load, including possible recontact, as usual.
+                if self.adaptive and shell._spatial_states and not any(
+                    np.any(row["traction"]) for row in previous.values()
+                ):
+                    shell.state.x.array[:] = shell._accepted_state.x.array
                 iterations = shell.solve_increment(
                     work, bcs, time=time, dt=dt, options=options, update_faces=update
                 )

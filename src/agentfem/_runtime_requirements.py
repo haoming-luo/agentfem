@@ -18,9 +18,9 @@ def _probe(report, name):
     if name not in {"petsc", "mumps", "jit", "dolfinx_mpc"}:
         return None, "Unknown prerequisite.", "Use petsc, mumps, jit, dolfinx_mpc or forms:GROUP."
     if forms is not None and name == "mumps":
-        from .backends._serial_direct import mumps_context, UnsupportedForm
+        from .backends._serial_factor import algebra, UnsupportedForm
         try:
-            mumps_context()
+            algebra("mumps")
         except UnsupportedForm as exc:
             return False, str(exc), "Install a serial runtime with python-mumps or use PETSc with MUMPS."
         return True, "Serial python-mumps is available. PETSc is not required.", ""

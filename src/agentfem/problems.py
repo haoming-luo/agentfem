@@ -67,6 +67,10 @@ _DOCUMENTED_REEXPORTS = {
 }
 
 
+if TYPE_CHECKING:
+    from .mechanics.modal import ModalAnalysisStep
+
+
 def __getattr__(name):
     if name == "ModalAnalysisStep":
         from .mechanics.modal import ModalAnalysisStep

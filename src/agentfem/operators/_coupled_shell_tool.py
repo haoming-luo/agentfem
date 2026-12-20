@@ -6,8 +6,7 @@ import numpy as np
 from time import perf_counter
 import ufl
 from dolfinx import fem
-from scipy.sparse.linalg import splu
-from ..backends._serial_direct import factorize
+from ..backends._local_lu import solve_columns
 from ._bordered_step import bordered_step
 
 
@@ -94,7 +93,7 @@ def _tangent_assembler(forms):
 
 def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predictor,
                            force_atol,sheet_atol,time,dt,max_iterations,timers=None,update_faces=None,
-                           profile_update=None,package=None):
+                           package=None):
     """Eliminate one tool unknown by a Schur complement, not a force-only search.
 
     The caller owns the physical load and reaction forms. No symmetry of
@@ -137,8 +136,6 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
         t = perf_counter()
         if update_faces is None:
             shell.refresh(time=time,dt=dt)
-            if profile_update is not None:
-                profile_update()
         else:
             shell.refresh(time=time,dt=dt,limit_stretch=True)
             update_faces()
@@ -183,11 +180,9 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
             # One tangent factorization, two linear right-hand sides.
             t1 = perf_counter()
             try:
-                # Order by the adjacency graph for spatial contact. The LU
-                # factorization still uses the full unsymmetric tangent.
-                factor = (splu(Kmat, permc_spec="MMD_AT_PLUS_A") if update_faces is not None
-                          else factorize(Kmat, package))
-                step_u,step_h = bordered_step(factor.solve,r,c,b,a,g)
+                step_u,step_h = bordered_step(
+                    lambda rhs, matrix=Kmat: solve_columns(matrix, rhs, package,
+                        spatial=update_faces is not None), r,c,b,a,g)
             except RuntimeError as exc:
                 if update_faces is None:
                     raise

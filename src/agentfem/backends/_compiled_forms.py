@@ -231,6 +231,23 @@ def expression_key(expr, points):
     if x.ndim != 2 or not np.isfinite(x).all():
         raise UnsupportedForm("Expected finite reference cell points.")
     tag = f"{x.shape}:{hashlib.sha256(x.tobytes()).hexdigest()}"
+    # Unlike Form.signature(), FFCx expression keys do not renumber
+    # differentiation labels. The global counter changes with model order.
+    # Rename labels only for lookup; keep distinct variables distinct.
+    from ufl.variable import Label
+    labels = ufl.algorithms.analysis.extract_type(expr, Label)
+    if labels:
+        from ufl.corealg.map_dag import map_expr_dag
+        local = {label: Label(i) for i, label in enumerate(sorted(labels, key=lambda v: v.count()))}
+
+        def canonical(node, *operands):
+            if isinstance(node, Label):
+                return local[node]
+            if all(a is b for a, b in zip(node.ufl_operands, operands)):
+                return node
+            return node._ufl_expr_reconstruct_(*operands)
+
+        expr = map_expr_dag(canonical, expr)
     return "expression:" + compute_signature([(expr, np.empty((0, 0)))], tag)
 
 

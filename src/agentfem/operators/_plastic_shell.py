@@ -581,7 +581,7 @@ class PlasticShellAssembly:
 
     def solve_coupled_tool_increment(self, external_work, bcs, *, travel, reaction,
                                      target, bracket, force_atol, time, dt, options,
-                                     predicted_travel=None, timers=None, profile_update=None):
+                                     predicted_travel=None, timers=None):
         """Equilibrate one translating tool and the sheet at the same time.
 
         Supply the work on the sheet and the scalar reaction form with the
@@ -599,8 +599,7 @@ class PlasticShellAssembly:
                 reaction=reaction, target=target, bracket=bracket, predictor=predicted_travel,
                 force_atol=force_atol, sheet_atol=options["snes_atol"], time=time, dt=dt,
                 max_iterations=options.get("snes_max_it", 50), timers=timers,
-                profile_update=profile_update,
-                package=options.get("pc_factor_mat_solver_type") if profile_update else None)
+                package=options.get("pc_factor_mat_solver_type"))
         except ComputationalFailure as exc:
             code = exc.diagnostic["code"]
             if code not in {"AF-TOOL-LINE-SEARCH","AF-TOOL-ITERATION-LIMIT"}:
@@ -609,9 +608,9 @@ class PlasticShellAssembly:
                 timers["fallback_reason"] = code
         from ..backends._compiled_forms import compile_integral
         self.solve_force_controlled_increment(external_work,bcs,travel=travel,
-            reaction=compile_integral(reaction, self.state.function_space),target=target,bracket=bracket,force_atol=force_atol,
-            time=time,dt=dt,options={**options,"snes_rtol":0.,"snes_stol":0.},local_search=True,
-            update_faces=profile_update)
+            reaction=compile_integral(reaction, self.state.function_space),
+            target=target,bracket=bracket,force_atol=force_atol,
+            time=time,dt=dt,options={**options,"snes_rtol":0.,"snes_stol":0.},local_search=True)
         return None, None
 
     def solve_force_controlled_increment(self, external_work, bcs, *, travel, reaction,
@@ -802,6 +801,8 @@ class PlasticShellAssembly:
             cp.load_portable_state_bundle(path, state=fields,
                 record=record["bundle"]["record"], identities=record["bundle"]["identities"])
             self.section.load(path.parent/record["section"]["path"])
+            if restored_contact.rows:
+                self._contact_history.previous_state(self._accepted_state)
             self._contact_history.restore(restored_contact)
             self._accepted_state.x.array[:] = self.state.x.array
             if local is not None:

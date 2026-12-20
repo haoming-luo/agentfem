@@ -64,7 +64,7 @@ def probe():
                           duration=duration, incrementation=policy,
                           solver_options=solvers.NonlinearSolverOptions(atol=1.e-5, rtol=1.e-10, max_it=32))
 
-        def observe(current, fraction):
+        def observe(current, fraction, *, name=name, step=step):
             if name == "seat" and fraction < 1.:
                 return
             state = snapshot(current)

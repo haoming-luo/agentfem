@@ -1,11 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Independent spatial-contact control. This is NOT a pass of a MUMPS project.
-
-Use the standard press model and time controls. Compare its prescribed PETSc
-solver with a separately requested portable LU solve on the same model.
-"""
+"""Compare the original MUMPS press at shared stations, including restart."""
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -84,8 +80,6 @@ def compare_press(a, b):
 
 
 def probe(mode, root, histories):
-    from agentfem import amplitudes, solvers
-
     source = ROOT / "examples" / "spatial_shell_press" / "case.py"
     case = runpy.run_path(str(source))
 
@@ -93,16 +87,7 @@ def probe(mode, root, histories):
         model, shell = case["build"]()
         if checkpoint:
             shell.load(checkpoint, path_identity="offset-press")
-        if mode == "petsc":
-            return shell, case["forming_step"](model, shell)
-        options, policy = case["controls"](.025)
-        # This separate control requests the platform default LU from the
-        # outset. Never run or rewrite the project's MUMPS request here.
-        direct = solvers.NonlinearSolverOptions(atol=options.atol, rtol=options.rtol,
-                                                max_it=options.max_it)
-        return shell, model.step(kind="nonlinear_static", target=shell,
-                                 amplitude=amplitudes.constant(1.), duration=1.,
-                                 incrementation=policy, solver_options=direct)
+        return shell, case["forming_step"](model, shell)
 
     def advance(shell, step):
         rows = []

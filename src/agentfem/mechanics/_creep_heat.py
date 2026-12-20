@@ -229,7 +229,8 @@ class CreepHeatCoupling:
                 from ..backends._serial_linear import PreparedSerialLinear
                 _check_options(step.solver_options)
                 self._solver = PreparedSerialLinear(self.matrix_form, self.rhs_form,
-                                                    self.increment, self.increment_bcs)
+                                                    self.increment, self.increment_bcs,
+                                                    package=step.solver_options.linear_solver.factor_solver_type)
             self._prepared_dt = dt
             self._prepared_options = step.solver_options.linear_solver
         latest = None

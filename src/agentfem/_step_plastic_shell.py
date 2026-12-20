@@ -48,23 +48,26 @@ class ShellLoadStep:
         if not has_petsc:
             from .backends._newton import direct_policy
             from .backends._compiled_forms import UnsupportedForm
+            from .interactions import ShellSurfaceContact
+            from .boundary_models._profile_contact import ShellProfileContact
             direct_policy(self.options)
-            if shell._reference_position is not None:
-                raise UnsupportedForm("Use PETSc for curved reference shells.")
+            if shell._reference_position is not None or any(
+                    not isinstance(b, (ShellSurfaceContact, ShellProfileContact))
+                    for b in model.boundary_models):
+                raise UnsupportedForm(
+                    "Use PETSc for curved reference shells or other tool families."
+                )
         # Inspect the convergence reason in the assembly: an ordinary divergent
         # SNES must take the typed cutback path, not escape as a PETSc exception.
         self.options["snes_error_if_not_converged"] = False
         test = ufl.TestFunction(shell.state.function_space)
         translation, _ = ufl.split(test)
-        terms, frozen = [], []
+        terms = []
         for load in model.loads:
             if isinstance(load,loads.ShellFaceTraction):
                 if shell._reference_position is not None or load.measure.ufl_domain()!=model.domain.ufl_domain():
                     raise ValueError("Shell face traction requires the same flat reference surface.")
-                if has_petsc:
-                    terms.append(load.form(shell,test))
-                else:
-                    frozen.append(load)
+                terms.append(load.form(shell,test))
                 continue
             reason = loads._shell_load_rejection(load, model.domain)
             if reason:
@@ -84,7 +87,7 @@ class ShellLoadStep:
                 tangent = -n[1]*X.dx(0) + n[0]*X.dx(1)
                 load = replace(load, value=ufl.sqrt(ufl.dot(tangent, tangent))*load.value)
             terms.append(load.form(test if isinstance(load, loads.ShellEdgeMoment) else translation))
-        if not terms and not frozen and not model.boundary_models:
+        if not terms and not model.boundary_models:
             raise ValueError("Activate a shell load or contact.")
         self.shell = shell
         self.name = request.option("name") or "shell_load"
@@ -97,9 +100,6 @@ class ShellLoadStep:
             # A later invalid boundary must not reserve an earlier tool name.
             shell._contact_history.rows = bindings
             raise
-        if frozen:
-            from .operators._profile_face import bind_frozen
-            bind_frozen(self._faces, frozen, test, self.scale)
         self.contacts = self._faces.contacts
         self.work = sum((self.scale*term for term in terms),self._faces.work)
 

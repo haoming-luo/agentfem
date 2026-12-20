@@ -23,8 +23,8 @@ $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$hostPath"
 # 3-D fallback. Keep the test runner and fixtures out of the installed prefix.
 $checks = Join-Path $Root 'native-tests'
 & $python -I -m pip --isolated install --target $checks pytest
-Copy-Item tests/test_hill_surface_native.py,tests/test_serial_shell_profiles.py $checks
-& $python -I -c "import sys, mumps; sys.path.append(sys.argv[1]); import pytest; sys.exit(pytest.main(['-q', sys.argv[1] + '/test_hill_surface_native.py', sys.argv[1] + '/test_serial_shell_profiles.py']))" $checks
+Copy-Item tests/test_hill_surface_native.py,tests/test_serial_shell_profiles.py,tests/test_serial_factor.py $checks
+& $python -I -c "import sys, mumps; sys.path.extend(sys.argv[1:]); import pytest; sys.exit(pytest.main(['-q', sys.argv[1] + '/test_hill_surface_native.py', sys.argv[1] + '/test_serial_shell_profiles.py', sys.argv[1] + '/test_serial_factor.py']))" $checks $runner
 $env:PATH = $hostPath
 # The extension is a test prerequisite of one reviewed project. Never install
 # it into an ordinary kit or use pip to replace any numerical dependency.

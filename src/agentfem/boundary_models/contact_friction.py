@@ -594,9 +594,13 @@ class PenaltyCoulombFrictionLaw:
         old, slip, p = map(ufl.as_ufl, (accepted_shear, tangential_increment, pressure))
         if any(v.ufl_shape != () for v in (old,slip,p)):
             raise ValueError("Profile shear, signed slip increment and pressure must be scalar.")
-        k = self.tangential_penalty
+        return self._planar_response(old, slip, p, self.tangential_penalty, self.coefficient)
+
+    @staticmethod
+    def _planar_response(old, slip, p, k, coefficient):
+        import ufl
         trial = old + k*slip
-        limit = self.coefficient*ufl.max_value(p,0.)
+        limit = coefficient*ufl.max_value(p,0.)
         shear = ufl.max_value(-limit,ufl.min_value(trial,limit))
         return PlanarFrictionTrial(shear, .5*shear**2/k, shear*(trial-shear)/k,
                                    ufl.conditional(ufl.le(p,0.),.5*old**2/k,0.))

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import copy
 import json
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -217,7 +218,11 @@ def test_inspect_curve_uses_saved_path_coordinate(tmp_path, capsys):
     assert cli.main(args) != 0
 
 
-def test_runtime_prerequisites_are_explicit_and_do_not_execute(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("has_mumps", [False, True])
+def test_runtime_prerequisites_are_explicit_and_do_not_execute(tmp_path, monkeypatch, capsys, has_mumps):
+    # A serial installation may provide MUMPS independently of PETSc.
+    provider = SimpleNamespace(Context=object, MUMPSError=RuntimeError)
+    monkeypatch.setitem(sys.modules, "mumps", provider if has_mumps else None)
     from dataclasses import replace
     from agentfem import platforms
 
@@ -237,6 +242,7 @@ def test_runtime_prerequisites_are_explicit_and_do_not_execute(tmp_path, monkeyp
         args.extend(("--require-runtime", name))
     assert cli.main(args) == 2
     items = json.loads(capsys.readouterr().out)["runtime_requirements"]
-    assert [r["status"] for r in items] == ["available", "unsupported", "unsupported", "unsupported", "unknown"]
-    assert all(r["next_action"] for r in items[1:])
+    mumps = "available" if has_mumps else "unsupported"
+    assert [r["status"] for r in items] == ["available", mumps, "unsupported", "unsupported", "unknown"]
+    assert all(r["next_action"] for r in items if r["status"] != "available")
     assert not (tmp_path / "outputs").exists()

@@ -1,35 +1,20 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""One-rank real linear systems with installed forms and SciPy sparse LU."""
+"""One-rank real linear systems with installed forms and sparse direct factors."""
 
 from dataclasses import asdict, dataclass
 
 from dolfinx import fem
 import numpy as np
-from ._serial_direct import algebra, check_package, factorize
 import ufl
 
 from ._compiled_forms import UnsupportedForm, bind
 
-
-class SingularSystem(ValueError):
-    """An installed form is available but its restraints do not define a solution."""
-
-    agentfem_code = "AFM-SERIAL-SINGULAR"
+from ._serial_factor import SingularSystem, algebra, factorize
 
 
 def _factor(matrix, free, package=None):
-    try:
-        factor = factorize(matrix[free][:, free], package)
-    except RuntimeError as exc:
-        raise SingularSystem("Factorization failed; check supports.") from exc
-    if package == 'mumps':
-        return factor  # MUMPS reports singular pivots during factorization.
-    pivots = np.abs(factor.U.diagonal())
-    if (not np.isfinite(pivots).all()
-            or pivots.min() <= np.finfo(float).eps * pivots.size * pivots.max()):
-        raise SingularSystem("Near singular matrix; check supports.")
-    return factor
+    return factorize(matrix[free][:, free], package)
 
 
 def _set_constraints(bcs, x):
@@ -96,9 +81,9 @@ class _DirectInfo:
     residual_norm: float
     relative_residual: float
     constrained_residual_sum: float | None
-    kind: str = "scipy_sparse_direct"
     converged: bool = True
     iterations: int = 1
+    kind: str = "scipy_sparse_direct"
 
     def as_dict(self):
         return asdict(self)
@@ -110,7 +95,7 @@ class PreparedSerialLinear:
     @classmethod
     def from_system(cls, system, solution, bcs, options, mpc):
         from ..solvers import LinearSolverOptions, direct_solver
-        allowed = (None, direct_solver())
+        allowed = (None, direct_solver(), direct_solver(package="mumps"))
         graph = None
         if mpc is not None:
             from ._serial_periodic import SerialPeriodic
@@ -120,15 +105,13 @@ class PreparedSerialLinear:
             if graph.function_space != solution.function_space:
                 raise ValueError("MPC belongs to another space.")
             allowed += (LinearSolverOptions(mpc_assembly="algebraic"),)
-        package = getattr(options, "factor_solver_type", None)
-        if package is not None and mpc is None:
-            check_package(package)
-            allowed += (direct_solver(package=package),)
         if options not in allowed:
             package = getattr(options, "factor_solver_type", None)
             if package:
                 raise UnsupportedForm(f"Explicit solver package {package!r} requires PETSc.")
             raise UnsupportedForm("Specialized solver options require PETSc.")
+        package = getattr(options, "factor_solver_type", None)
+        algebra(package)
         return cls(system.lhs_form(), system.rhs_form(), solution, bcs, graph=graph, package=package)
 
     def __init__(self, lhs, rhs, solution, bcs=(), *, projection=False, graph=None, package=None):
@@ -166,7 +149,7 @@ class PreparedSerialLinear:
             self.transform = T = graph.reduction(self.fixed)
             if not T.shape[1]:
                 raise SingularSystem("No independent degrees of freedom remain.")
-            self.factor = _factor(T.T @ self.matrix @ T, slice(None))
+            self.factor = _factor(T.T @ self.matrix @ T, slice(None), package)
         self.solve_count = 0
         self.closed = False
         self.last_solve_info = None
@@ -209,7 +192,7 @@ class PreparedSerialLinear:
         scalar = not self.solution.ufl_shape
         self.last_solve_info = _DirectInfo(
             norm, relative, float(residual[self.fixed].sum()) if scalar else None,
-            kind="mumps.Context" if self.algebra == "mumps.Context" else "scipy_sparse_direct",
+            kind="mumps_direct" if self.algebra == "mumps.Context" else "scipy_sparse_direct",
         )
         return self.solution
 
