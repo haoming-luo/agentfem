@@ -10,12 +10,12 @@ description: "Check Linux, macOS and Windows support, the recommended WSL route 
 AgentFEM reports platforms by executable evidence, not by whether Python can
 theoretically import one package.
 
-| Route | 26 August 2026 level | Evidence and boundary |
+| Route | Support level | Evidence and boundary |
 | --- | --- | --- |
 | Native Linux | CI verified | Full tests, two-rank MPI, wheel and release Demo gates run on Ubuntu. |
 | Native macOS | Developer verified | Maintainer development and release verification run on Apple Silicon; AgentFEM verifies the MPI launcher against `mpi4py`. |
 | Windows through WSL2 | Recommended Windows route | Uses the Linux FEniCSx/PETSc/MPI stack exercised by CI. Host GUI and filesystem integration remain local setup concerns. |
-| Native Windows | Experimental | [Installed branch tests](reference/windows_native_feasibility.md) cover serial linear elasticity (2D/3D, first- and second-order displacement), steady/transient heat, nonlinear diffusion, small-strain J2, time-domain Maxwell relaxation, temperature-dependent creep and heat feedback. Clean desktop installation is still open. PETSc and `dolfinx_mpc` 0.11 require another target such as WSL2. |
+| Native Windows | Experimental | [Branch qualification](reference/portable_workflow_056.md) covers seven installed templates and 26 projects on x64, including serial MUMPS and shell forming. The clean Windows 11 desktop gate is open. Use a compatible target for explicit PETSc or distributed solves. |
 
 The current machine can produce a compact issue-report record:
 

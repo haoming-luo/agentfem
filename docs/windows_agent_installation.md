@@ -5,6 +5,10 @@ description: "Install through WSL2, reuse existing environments, and finish with
 
 # Windows: WSL → Ubuntu → AgentFEM
 
+**Native Windows requested?** Stop before running WSL commands. Follow the
+[native preview guide](reference/portable_workflow_056.md#two-separate-actions)
+only with a verified candidate. The steps below cover the released WSL2 route.
+
 For an AI assistant: complete the permitted work yourself. Show the user only
 the next action that needs their approval. **No GitHub clone, Windows Python,
 Docker or AgentFEM installer scripts are required.** Already have working

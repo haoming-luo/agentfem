@@ -26,10 +26,16 @@ Python API or always-on service.
   and sampling for parity. A deliberately finer workstation run is a new
   discretization with a new identity, not proof of backend equivalence.
   Never change physics or precision to make a job fit.
-- **Portability:** inputs and results travel. Binary caches, environments and
-  restart state do not. Retain existing same-route restart guarantees.
+- **Portability:** inputs and results travel. Keep binary caches and environments local.
+  Transfer checkpoint payloads only for explicitly verified compatible
+  layouts. Retain existing same-route restart guarantees.
   A project outside local solve capabilities can still be inspected, sent
   to a capable target with permission, and viewed locally.
+
+[Joint installed evidence](reference/portable_workflow_056.md) supersedes
+the earlier surveys below. The numerical and desktop milestones feed a
+single 0.5.6 release decision. The transport and independent-use milestones
+feed 0.6.0.
 
 ## 0.5.6 · Remove the largest risk first
 

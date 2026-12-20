@@ -28,6 +28,14 @@ Read only the references needed for the current physics or failure.
 
 ## Installation and environment changes
 
+For an explicit **native Windows** request, use only a verified x64
+candidate kit. Follow [native setup](docs/reference/portable_workflow_056.md#two-separate-actions).
+Run `.\Install-AgentFEM.exe -Json` with `-Channel tuna` only on mirror request.
+Require exit 0, `status=ready` and `project_executed=false`. Report the version
+and launcher path. Stop at readiness.
+If no verified kit exists, report the missing kit. Do not switch to WSL.
+The remaining instructions cover the released routes.
+
 Before downloading AgentFEM, check the platform and look for a compatible
 FEniCSx environment. Reuse it if available. Otherwise install AgentFEM and
 FEniCSx together using the selected conda channel. A mirror changes only the
@@ -78,7 +86,7 @@ policy. On WSL, prepare `agentfem workspace --protect` once and verify project
 custody before replacing/removing a runtime. Detailed recovery and alternate
 installation routes belong in the installation guide, not every response.
 
-On Windows, show three milestones: `1/3 WSL`, `2/3 Ubuntu and account`,
+On the WSL2 route, show three milestones: `1/3 WSL`, `2/3 Ubuntu and account`,
 `3/3 AgentFEM`. Say what is ready and whether any user action is needed.
 For a new imported Ubuntu, prepare the ordinary working account directly
 when authorised; no online registration or shared password is required.

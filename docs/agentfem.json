@@ -14,6 +14,35 @@
       "macos",
       "windows-wsl2"
     ],
+    "windows_native_candidate": {
+      "status": "unreleased",
+      "requires": "Explicit native request and externally verified x64 candidate kit",
+      "setup": [
+        "Install-AgentFEM.exe",
+        "-Json"
+      ],
+      "execution": "Use the full path in the verified extracted kit. Preserve the returned launcher path for later commands.",
+      "qualification": "docs/reference/windows_native_056/desktop_setup.json",
+      "mirror_arguments": [
+        "-Channel",
+        "tuna"
+      ],
+      "success": {
+        "exit_code": 0,
+        "status": "ready",
+        "project_executed": false
+      },
+      "paths": [
+        "launcher",
+        "viewer"
+      ],
+      "failure": [
+        "code",
+        "error",
+        "next_action"
+      ],
+      "fallback": "Do not silently switch to WSL, pip, another channel or a different solver."
+    },
     "tested_python": "3.11",
     "tested_dolfinx": "0.11",
     "recommended": "mamba create -n agentfem-env --override-channels -c conda-forge python=3.11 fenics-dolfinx=0.11 c-compiler cxx-compiler scipy matplotlib-base gmsh python-gmsh agentfem",
@@ -45,7 +74,7 @@
       "mode": "agent-assisted",
       "requires_repository_checkout": false,
       "detect": {
-        "platform": "Inspect host OS and current shell; Windows uses WSL2. Reuse working Linux/WSL environments.",
+        "platform": "Inspect OS and shell. For explicit native Windows use installation.windows_native_candidate only. Released Windows uses WSL2. Reuse working Linux/WSL environments.",
         "environment": "Before downloading AgentFEM, reuse a compatible FEniCSx environment if available; otherwise install AgentFEM and FEniCSx together using the selected conda channel.",
         "channel": "Use the user's requested or recorded mirror choice; no mirror means ask before switching if conda-forge fails. Do not infer location from IP, language or VPN.",
         "unknown": "Ask only for the missing choice; do not guess installed platform state from a blocked probe."

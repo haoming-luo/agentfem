@@ -10,6 +10,12 @@ project runs without AI. Choose the shortest path that satisfies the request.
 
 ## Start with the user's task
 
+- **Native Windows preview only:** for an explicit native request with
+  a verified x64 kit, run `.\Install-AgentFEM.exe -Json`. Append `-Channel tuna`
+  for the mirror. Require exit 0, `status=ready` and `project_executed=false`.
+  Use the returned `launcher` and `viewer` paths. Stop at readiness. If
+  blocked, report the specific missing kit or error. Never switch to WSL
+  without consent.
 - **Install:** read `installation.onboarding` at
   https://haoming-luo.github.io/agentfem/agentfem.json. Reuse a working environment
   and the user's chosen channel. Finish with installed identity, doctor readiness

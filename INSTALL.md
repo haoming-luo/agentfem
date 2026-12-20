@@ -1,5 +1,10 @@
 # Install AgentFEM
 
+**Native Windows preview.** For a verified development kit only, use
+[the desktop setup guide](docs/reference/portable_workflow_056.md#two-separate-actions).
+An explicit request for native Windows excludes automatic WSL setup.
+If no verified kit is available, report that limitation.
+
 AgentFEM supports Linux, macOS, and Windows through WSL2. It depends on the
 compiled FEniCSx/DOLFINx stack, so use conda-forge unless you already maintain
 a compatible MPI/PETSc/DOLFINx build.

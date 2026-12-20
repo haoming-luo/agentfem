@@ -29,6 +29,42 @@ until the native gate passes.
 New general multi-body contact and progressive fracture follow the portability
 gates. Keep regression fixes for existing physics in scope throughout.
 
+### Release plan · two public deliveries
+
+Keep the five milestone numbers for tracking. Ship **0.5.6** when the first
+three gates pass together. Then target **0.6.0** for verified project handoff
+and independent first use. Use an intermediate patch only for a fix users
+need before that milestone. Keep the current release installation defaults
+until the exact distributable has passed qualification.
+
+**0.5.6 candidate.** The [combined numerical audit](reference/portable_workflow_056.md)
+covers 7 templates and 26 full installed projects on both hosts. One mesh
+replay and two adaptive controls are included in that count. Keep these
+inputs frozen. Qualify the final desktop kit and its SHA-256 separately:
+
+1. Exercise both channels, recovery, upgrades and removal on disposable
+   profiles. A new Windows 11 x64 user without WSL, compiler or SDK must
+   install, disconnect, solve heat and elasticity, reopen a named result and
+   close the viewer. Repeat with an agent. A Server Core pass is supplementary.
+2. Run the existing wheel, sdist, CLI, viewer, Linux, macOS, WSL2 and MPI
+   regressions. Verify accelerator dispatch, default serial LU and explicit
+   MUMPS. Keep the square-cup experimental discrepancy visible.
+3. Freeze binaries and lock, verify source, licenses and distribution integrity,
+   then align the Release Contract, public installer link, Skills and documentation.
+   A CI kit still marked 0.5.5 cannot be promoted as a 0.5.6 release.
+
+**0.6.0.** Move declared inputs through an existing trusted execution target,
+return one exact run and verify it offline. Test failure recovery, interrupted
+transfers and old projects before advertising end-to-end portability.
+
+**Maintenance rule for both milestones.** Define each physical law once.
+Extend the existing form factories and derive pack inventory from the build.
+The two algebra paths share constitutive updates, convergence decisions and
+result semantics. Compare them locally before spending Windows runner time
+on binaries or setup. Require a size and startup delta for new form families.
+Reject unsupported requests before execution where the required capability
+is known. Never rewrite a case or change its solver to improve coverage.
+
 ### Ownership and acceptance
 
 [Track A](https://github.com/haoming-luo/agentfem/issues?q=is%3Aissue+label%3Atrack-a)

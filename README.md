@@ -86,6 +86,10 @@ Prefer manual setup? Continue to [Install](#install).
 
 ## Install
 
+Testing a native Windows x64 candidate? See the [preview installation and
+qualification record](docs/reference/portable_workflow_056.md#two-separate-actions).
+The current public release still uses WSL2 on Windows.
+
 AgentFEM supports **Linux**, **macOS**, and **Windows through WSL2**.
 Already installed? Go straight to [your first model](#run-your-first-model).
 

@@ -8,6 +8,42 @@ The [joint installed audit](#joint-installed-candidate-b4e9752f) covers
 seven templates and all 26 standard projects. One comparison uses shared
 meshes, and two use matching adaptive histories on the serial backend.
 
+## Desktop installer ffffa2bc
+
+[Run 50638739937](https://github.com/haoming-luo/agentfem/actions/runs/50638739937)
+qualified one x64 kit on Windows Server 2025. See [archive digests, timings
+and Mac checks](windows_native_056/desktop_setup.json). The 82 MiB ZIP
+contains setup, the viewer wheels and 529 precompiled forms. It downloads
+the remaining locked packages on first install. Keep the separate review
+tool out of user installations.
+
+| Source and shell | Fresh install | Recheck | First heat run and verify | First solid run and verify |
+| --- | ---: | ---: | ---: | ---: |
+| conda-forge, PowerShell 5.1 | 37.9 s | 2.5 s | 1.3 s | 1.3 s |
+| TUNA, PowerShell 7 | 61.9 s | 3.5 s | 1.9 s | 1.9 s |
+
+These are single observations on different hosted runners. Both routes
+rejected concurrent installation and damaged files, repaired offline and
+preserved the prior launcher. Edge opened Temperature and MISES from the
+first run after the second finished. Closing the last tab stopped each
+worker. The screenshots match across routes. VTK logged OpenGL warnings
+on the headless hosts. Browser display passed. These jobs do not certify
+local offscreen export.
+
+The conda-forge job ran all 7 templates and 26 full projects. The returned
+26 seals verified on Mac. The [same Mac controls](#joint-installed-candidate-b4e9752f)
+matched 160 template records and 6,369 project records, including the shared
+mesh replay and both adaptive controls. Solver and example sources were
+unchanged from the earlier joint run. On the installed Mac wheel, the
+two-rank J2 cylinder passed with a final residual norm of 5.35e-12.
+Single- and two-phase periodic J2 checkpoints resumed across one and two
+ranks in both directions. These are targeted MPI regressions.
+
+A separate standard-user Server Core 2025 container installed a **complete**
+offline kit with networking disabled and ran both examples. The
+[Windows 11 desktop review](#clean-windows-11-review) and independent agent
+trial are still required before release.
+
 ## Joint installed candidate b4e9752f
 
 [Windows 2025 run 50620399842](https://github.com/haoming-luo/agentfem/actions/runs/50620399842)
@@ -76,7 +112,7 @@ Without `--check-fields`, field differences are descriptive.
 ## Two separate actions
 
 1. **Install.** Extract a verified `native-install-candidate` artifact on Windows
-   x64. Double-click `Install-AgentFEM.cmd`, or use the PowerShell command below.
+   x64. Double-click `Install-AgentFEM.exe`, or use the PowerShell command below.
    The standard kit downloads a locked runtime on first use. Expect a path and a ready scope.
    Stop there for an installation request. No project is created or solved.
 2. **Use an existing project or choose an example.** Invoke the printed
@@ -86,16 +122,28 @@ Without `--check-fields`, field differences are descriptive.
    `doctor --json` under `required.precompiled_forms.scopes`. The legacy
    singular field describes only the original heat group. Keep unsupported studies on a capable host.
 
-From PowerShell in the extracted kit, the default setup and an explicit health
-check are:
+For the tested branch build, match the ZIP to the `native-install-candidate`
+SHA-256 in the [qualification record](windows_native_056/desktop_setup.json).
+Use the source revision of that record. If the artifact has expired, report
+that limitation. A different workflow build needs its own verification.
+Do not install the review tool for an ordinary installation request.
+
+From PowerShell in the verified, fully extracted kit:
 
 ```powershell
-$root = Join-Path $env:USERPROFILE 'AF056'
-.\Install-AgentFEM.cmd -Root $root
-if ($LASTEXITCODE -ne 0) { throw 'Installation did not complete' }
-$af = Join-Path $root 'agentfem.cmd'
-& $af doctor --json
+$raw = .\Install-AgentFEM.exe -Json
+if ($LASTEXITCODE -ne 0) { throw ($raw -join " ") }
+$setup = $raw | ConvertFrom-Json
+if ($setup.status -ne 'ready' -or $setup.project_executed -ne $false) { throw 'Invalid receipt' }
+$af = $setup.launcher
+$viewer = $setup.viewer
 ```
+
+The setup process runs doctor before switching launchers. For a mirror
+request, add `-Channel tuna` to that one invocation. Retain the returned
+absolute paths. Later, `& $af doctor --json` checks the selected generation.
+Use `& $viewer $result` for a specific saved result. Keep the launcher and
+the viewer in their original folder. No shell activation is necessary.
 
 Check explicit prerequisites before starting a project. For example, for an
 input which requests MUMPS, run the following from the project directory.
@@ -113,9 +161,9 @@ remains SciPy. Each flag adds one requirement and implies `--runtime`. Other che
 The check never executes the case, changes the solver or certifies model
 compatibility. A form group can be present without a specific signature.
 
-Double-click and the no-argument CMD entry pause to keep diagnostics visible.
+A double-click leaves the setup window open until you press Enter. The CMD and PowerShell shims use the same executable.
 For unattended use, set `$root = "D:\check\af"` and pass it explicitly
-with `.\Install-AgentFEM.cmd -Root $root`. Use a short, writable directory
+with `.\Install-AgentFEM.exe -Json -Root $root`. Use a short, writable directory
 reserved for this candidate. The launcher scopes Python, DLL and MPI paths to
 the child. It does not need activation, a global PATH edit or an existing Python.
 Use `-Channel tuna` only on request. It changes the conda-forge URL prefix for
@@ -131,11 +179,29 @@ that install and uses a separate cache. It does not enable a second source.
 | Environment creation fails | Check space and access to the selected channel. Retry with the same root and channel. An offline first install needs a populated cache. |
 | Existing installation fails its readiness check | Use the same kit, root and channel with `-Repair`. Add `-Offline` to rebuild from that channel's warm cache. |
 
-Repair creates a new prefix. The installer checks the new launcher and forms
-before replacing the active launcher. It keeps older generations and the cache
+Repair creates a new prefix. The installer checks the candidate interpreter,
+accelerators, forms and viewer imports before replacing the active launcher. It keeps older generations and the cache
 on disk. Move **projects and result files**, never copy the environment to
 another machine. A local checksum manifest detects damage. Only a trusted
 external ZIP digest authenticates the expected package bytes.
+
+### Clean Windows 11 review
+
+Keep `separate-desktop-review` out of the customer kit. On an authorized
+fresh Windows 11 x64 VM or PC, verify both archive digests from the same
+successful workflow. Extract both into a private directory. As a standard
+user, run `Review-Windows11.exe`. Repeat with `--channel tuna` on a fresh
+snapshot. This explicit test installs and runs examples. Confirm the image
+and network state, inspect Temperature and MISES in the earlier saved runs,
+then close each last tab. Save the printed folder's `review.json`. It includes
+the build number, payload identity, timings, field samples and seals.
+The operator attests to the clean snapshot, disconnection and display.
+Registry and PATH probes alone cannot establish those facts.
+
+An independent first-use agent trial must use the customer kit alone.
+Record prompts, interventions, environment changes and the exact kit digest.
+Do not relax security settings to force a successful launch. Keep a block by
+device policy or application trust as a failed first-use observation.
 
 ## Read one returned run
 
@@ -150,7 +216,7 @@ agentfem inspect "wall 中文/outputs/001-first/result.json" --field Temperature
 agentfem-view "wall 中文/outputs/001-first/result.json"
 ```
 
-The sender's installation kit does not bundle the optional interactive viewer.
+The desktop kit includes the viewer. On other hosts use an installation with the viewer extra.
 Opening a run leaves it unchanged. Explicit exports require a writable location.
 A successful seal check establishes file integrity. Compare physical values
 against an independent solution separately.
@@ -159,8 +225,8 @@ against an independent solution separately.
 
 The [A workflow](../../.github/workflows/windows-portable-acceptance.yml)
 consumes one successful, same-repository native-forms build. The current operator pack comes from
-[run 50580408942](https://github.com/haoming-luo/agentfem/actions/runs/50580408942)
-at `f6eb4599`. The workflow builds the Python wheel from the A checkout.
+[run 50612390828](https://github.com/haoming-luo/agentfem/actions/runs/50612390828)
+(artifact `17359744769`). The workflow builds the Python wheel from the A checkout.
 CI artifacts expire. For a later build supply a fresh trusted
 `windows-q1-inputs` artifact ID on dispatch where the workflow is available,
 or refresh the branch pin. A missing or expired input stops preparation.
@@ -240,8 +306,8 @@ solver requirements explicit.
 ## Mirror and offline inputs
 
 ```powershell
-.\Install-AgentFEM.cmd -Root $root -Channel tuna
-.\Install-AgentFEM.cmd -Root $root -Channel tuna -Offline -Repair
+.\Install-AgentFEM.exe -Json -Channel tuna
+.\Install-AgentFEM.exe -Json -Channel tuna -Offline -Repair
 ```
 
 For the second command use the same installation and populated cache.
@@ -261,13 +327,14 @@ The 2.5.0 bootstrap uses flat caches. Supply
 `--bootstrap micromamba-2.5.0-1.tar.bz2` to the kit builder. It checks the
 pinned SHA-256 before staging the file. On hosts without long paths enabled,
 use a writable installation root of at most 32 characters. A fresh default
-on these hosts is `%USERPROFILE%\AF056`. The installer leaves the registry
+on these hosts is `%USERPROFILE%\AgentFEM`. The installer leaves the registry
 alone. Existing projects retain their own locations. Use the launcher path
 printed by setup. Keep separate local caches for conda-forge and TUNA.
 
 The packaging host also supplies the matching Visual C++ runtime and license
-for the bootstrap executable. The test kit carries three original archives.
-For the current 221-package lock that leaves 218 downloads on a new machine.
+for the bootstrap executable. It includes selected original archives from
+the lock in the kit. The number of remaining downloads depends on the lock
+and the local cache.
 Use a complete kit on a disconnected machine. On the packaging host, copy a
 verified candidate to a new staging folder and populate it **before transfer**.
 
@@ -282,7 +349,7 @@ conda-forge URLs. Distribute the final ZIP with a trusted SHA-256 digest.
 Extract the complete ZIP and run the following command on the offline host.
 
 ```powershell
-.\Install-AgentFEM.cmd -Root "$env:USERPROFILE\AF056" -Offline
+.\Install-AgentFEM.exe -Offline -Json
 ```
 
 ## Native Windows qualification · 2026-12-20
