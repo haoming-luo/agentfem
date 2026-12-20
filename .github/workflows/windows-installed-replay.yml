@@ -10,6 +10,7 @@ on:
       - 'tools/verify_native_dispatch.py'
       - 'tools/verify_solver_requests.py'
       - 'tools/verify_direct_projects.py'
+      - 'tools/installed_probe_env.ps1'
       - 'docs/reference/windows_native_056/press_stations.json'
 
 permissions:
@@ -72,14 +73,7 @@ jobs:
       - name: Run the installed probes without environment activation or developer paths
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $prefix = 'D:\af-consumer'
-          $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$prefix\Library\usr\bin;$env:SystemRoot\System32;$env:SystemRoot"
-          foreach ($key in @('PYTHONHOME','PYTHONPATH','CONDA_PREFIX','CC','CXX','INCLUDE','LIB','LIBPATH','VSINSTALLDIR','VCINSTALLDIR')) {
-            [Environment]::SetEnvironmentVariable($key, $null, 'Process')
-          }
-          $python = "$prefix\python.exe"
+          . ./tools/installed_probe_env.ps1
           & $python tools/verify_native_dispatch.py windows | Tee-Object probes/dispatch.json
           & $python tools/verify_solver_requests.py windows | Tee-Object probes/refusals.jsonl
           if ((Get-Content -Raw probes/dispatch.json | ConvertFrom-Json).hill48.native -ne 3) { throw "Incorrect dispatch evidence" }
@@ -87,7 +81,26 @@ jobs:
           & $python tools/verify_spatial_path.py windows probes/press.npz --frozen
           & $python tools/verify_forming_entry.py windows probes/cup-entry.npz
           & $python tools/verify_mesh_replay.py windows kit/standard-inputs/reentrant_honeycomb mesh-replay
-          & $python tools/verify_direct_projects.py windows probes/full
+      - name: NAFEMS creep cylinder to 1000 h
+        shell: pwsh
+        run: |
+          . ./tools/installed_probe_env.ps1
+          & $python tools/verify_direct_projects.py windows probes/full nafems_creep_cylinder
+      - name: Offset press and release
+        shell: pwsh
+        run: |
+          . ./tools/installed_probe_env.ps1
+          & $python tools/verify_direct_projects.py windows probes/full spatial_shell_press
+      - name: Draw bend to 70 mm, unload and restart at 69 mm
+        shell: pwsh
+        run: |
+          . ./tools/installed_probe_env.ps1
+          & $python tools/verify_direct_projects.py windows probes/full numisheet93_draw_bend
+      - name: Square cup to 40 mm and restart at 15 mm
+        shell: pwsh
+        run: |
+          . ./tools/installed_probe_env.ps1
+          & $python tools/verify_direct_projects.py windows probes/full numisheet93_square_cup
       - name: Require the original consumer and this independent replay to both pass
         shell: pwsh
         env:

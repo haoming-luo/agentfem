@@ -97,8 +97,11 @@ def check_restart(full, resumed):
     return len(following)
 
 
-def verify(mode, target):
-    for name in (*DIRECT, CUP):
+def verify(mode, target, *projects):
+    allowed = (*DIRECT, CUP)
+    for name in projects or allowed:
+        if name not in allowed:
+            raise ValueError(f"Unknown verification project: {name}")
         print(name, flush=True)
         folder = shutil.copytree(ROOT / "examples" / name, target / name,
                                  ignore=shutil.ignore_patterns("outputs", "__pycache__"))
@@ -117,15 +120,25 @@ def verify(mode, target):
         report = {"case_sha256": digest, "calls": calls, "quantities": accept(folder)}
         run, = folder.glob("outputs/*/result.json")
         report["seal"] = json.loads(run.read_text(encoding="utf-8"))["provenance_seal"]["seal_id"]
-        if name == CUP:
-            sys.path.insert(0, str(ROOT / "validation" / "spatial_shell"))
-            from square_cup import audit
-            report["physical_checks"] = audit(run.parent)
-        if name == DIRECT[2]:
-            checkpoint = run.parent / "forming/states/stroke-69"
-            run_project(cli, folder, "--resume", str(checkpoint), run_timeout=900)
+        if name in (CUP, DIRECT[2]):
+            if name == CUP:
+                sys.path.insert(0, str(ROOT / "validation" / "spatial_shell"))
+                from square_cup import audit, check_restart as compare_restart
+                report["physical_checks"] = audit(run.parent)
+                checkpoint = run.parent / "restart/draw15.json"
+            else:
+                compare_restart = check_restart
+                checkpoint = run.parent / "forming/states/stroke-69"
+            run_project(cli, folder, "--resume", str(checkpoint), run_timeout=3600)
             other, = (p for p in folder.glob("outputs/*/result.json") if p != run)
-            report["exact_restart_frames"] = check_restart(run.parent, other.parent)
+            report["exact_restart_frames"] = compare_restart(run.parent, other.parent)
+            report["restart_seal"] = json.loads(other.read_text(encoding="utf-8"))["provenance_seal"]["seal_id"]
+            restart = json.loads((folder / "restart-dispatch.json").read_text(encoding="utf-8"))
+            if name == CUP:
+                assert not any(restart.values())
+            else:
+                assert restart["mumps_factor"] > 0 and restart["columns"] > 0
+            report["restart_calls"] = restart
         print(json.dumps(report), flush=True)
         (folder / "acceptance.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
@@ -135,4 +148,4 @@ if __name__ == "__main__":
         raise RuntimeError("Verification requires active assertions.")
     if sys.argv[1] == "--worker":
         sys.exit(worker(sys.argv[2], sys.argv[3:]))
-    verify(sys.argv[1], Path(sys.argv[2]).resolve())
+    verify(sys.argv[1], Path(sys.argv[2]).resolve(), *sys.argv[3:])
