@@ -23,6 +23,15 @@ import numpy as np
 import ufl
 
 
+class UnsupportedForm(ValueError):
+    """Preserve a machine-readable refusal without falling back to compilation."""
+
+    agentfem_code = "AFM-FORM-UNSUPPORTED"
+
+    def __init__(self, reason):
+        super().__init__(f"{self.agentfem_code}: {reason} Run this project on a JIT-enabled target.")
+
+
 def directory():
     # No search in project directories, PYTHONPATH or downloaded results.
     return Path(sys.prefix) / "share" / "agentfem" / "forms-v1"
@@ -42,7 +51,7 @@ def signature(expr):
     # Canonicalize only that marker, never coefficient order or quadrature.
     sides = [i for i in expr.integrals() if i.integral_type() == "exterior_facet"]
     if len(sides) != 1 or not isinstance(sides[0].subdomain_id(), int):
-        raise ValueError("AFM-FORM-UNSUPPORTED: expected one marked exterior integral.")
+        raise UnsupportedForm("Expected one marked exterior integral.")
     side = sides[0]
     normalized = ufl.Form([
         i.reconstruct(subdomain_id=1) if i is side else i for i in expr.integrals()
@@ -76,7 +85,7 @@ def _load(key):
     record = _manifest()
     entry = record["forms"].get(key)
     if entry is None:
-        raise ValueError("AFM-FORM-UNSUPPORTED: this form needs a compatible JIT-enabled target.")
+        raise UnsupportedForm("No installed kernel matches this element and weak form.")
     name = entry["module"]
     if not re.fullmatch(r"libffcx_forms_[0-9a-f]+", name):
         raise RuntimeError("AFM-FORM-PACK: invalid extension name.")
@@ -99,7 +108,7 @@ def bind(expr, space):
     key = normalized.signature()
     mod, kernel = _load(key)
     if expr.coefficients() or any(a.ufl_function_space() != space for a in expr.arguments()):
-        raise ValueError("AFM-FORM-UNSUPPORTED: expected a single space and constant parameters.")
+        raise UnsupportedForm("Expected a single space and constant parameters.")
     kind = fem.IntegralType.exterior_facet
     tags = side.subdomain_data()
     if tags is None or tags.topology != space.mesh.topology._cpp_object:

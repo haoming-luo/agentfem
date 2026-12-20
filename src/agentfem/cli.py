@@ -126,7 +126,8 @@ def _copy_template(template: str, target: Path, name: str, *, force: bool) -> No
             .replace("{{PROJECT_NAME}}", name)
             .replace("{{AGENTFEM_VERSION}}", __version__)
         )
-        destination.write_text(text, encoding="utf-8")
+        # The same generated model should have the same bytes on every host.
+        destination.write_text(text, encoding="utf-8", newline="\n")
     (target / "outputs").mkdir(exist_ok=True)
     gitignore = target / ".gitignore"
     if not gitignore.exists():
@@ -315,6 +316,10 @@ def _rank_error(exc: BaseException | None, *, rank: int) -> dict[str, object] | 
         record.update(code="AFM-RUN-INTERRUPTED", message="Run interrupted before completion.")
         return record
     from .step_providers import StepCapabilityError, StepOptionError
+
+    code = getattr(exc, "agentfem_code", None)
+    if isinstance(code, str) and code.startswith("AFM-"):
+        record["code"] = code
 
     if isinstance(exc, StepCapabilityError):
         record["stage"] = "step_capability"

@@ -85,16 +85,16 @@ def verify(output, mode):
     if mode != "petsc":
         cli = [sys.executable, str(Path(__file__).resolve()), "--guard", mode]
 
-    def command(cwd, *args):
+    def command(cwd, *args, expected=0):
         start = perf_counter()
         result = subprocess.run([*cli, *args, "--json"], cwd=cwd, stdout=subprocess.PIPE,
                                 text=True, encoding="utf-8", timeout=120)
-        label = f"{cwd.name}-{args[0]}"
+        label = f"{cwd.name}-{args[0]}" + (f"-{args[1]}" if args[0] == "init" else "")
         evidence["timings_s"][label] = round(perf_counter() - start, 3)
         (output / f"{label}.json").write_text(result.stdout, encoding="utf-8")
-        if result.returncode:
+        if result.returncode != expected:
             print(result.stdout[-2000:])
-            result.check_returncode()
+            raise RuntimeError(f"{label}: exit {result.returncode}, expected {expected}")
         return json.loads(result.stdout)
 
     runtime = command(output, "doctor")
@@ -112,7 +112,7 @@ def verify(output, mode):
         if nx != 30:
             source = case.read_text(encoding="utf-8")
             source = source.replace("(30, 6)", f"({nx}, 6)").replace("conductivity=45.0", f"conductivity={k}.0")
-            case.write_text(source, encoding="utf-8")
+            case.write_text(source, encoding="utf-8", newline="\n")
         digest = hashlib.sha256(case.read_bytes()).hexdigest()
         command(project, "check", "--runtime", "--local-runtime")
         command(project, "run", "--local-runtime")
@@ -123,6 +123,16 @@ def verify(output, mode):
         metrics["case_sha256"] = digest
         evidence["cases"].append(metrics)
         print(json.dumps(metrics), flush=True)
+    if mode != "petsc":
+        project = output / "unsupported"
+        command(output, "init", project.name, "--template", "steady-heat")
+        case = project / "case.py"
+        source = case.read_text(encoding="utf-8").replace('"quadrilateral"', '"triangle"')
+        case.write_text(source, encoding="utf-8", newline="\n")
+        rejected = command(project, "run", "--local-runtime", expected=1)
+        assert rejected["error"]["code"] == "AFM-FORM-UNSUPPORTED"
+        assert not list(project.glob("outputs/*/result.json"))
+        evidence["unsupported"] = rejected["error"]["code"]
     (output / "measurements.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
 
 
