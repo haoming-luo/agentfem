@@ -38,7 +38,7 @@ def surface_forms():
     yield from projections(domain, expressions)
 
 
-def section_forms():
+def section_forms(*, equilibrium=False):
     import basix
     from agentfem.operators._plastic_shell import _flat_kinematics, _localize, _section_gradient
     from agentfem.kernel._local_gradient import LocalTranslation
@@ -48,6 +48,9 @@ def section_forms():
                          mapping=lambda xy: np.vstack((xy, np.zeros_like(xy[0])))),
     ):
         state = fields.shell(domain).value
+        if equilibrium:
+            yield from shell_equilibrium_forms(state)
+            continue
         _, _, _, mid, slope = _flat_kinematics(state)
         gradient = _section_gradient(mid, slope)
         points, _ = basix.make_quadrature(domain.basix_cell(), 2)
@@ -55,6 +58,43 @@ def section_forms():
         yield _localize(state, LocalTranslation(state).field, gradient), points
         yield ufl.SpatialCoordinate(domain), points
         yield ufl.JacobianDeterminant(domain), points
+
+
+def shell_equilibrium_forms(state):
+    from agentfem.constitutive.finite_strain_plasticity import FiniteStrainJ2Logarithmic
+    from agentfem.operators._plastic_shell import PlasticShellAssembly
+    from agentfem.operators._spatial_shell import _FaceForms
+    from agentfem.operators._coupled_shell_tool import _coupling_forms
+    from agentfem.interactions import ForceControlledTranslation
+
+    space = state.function_space
+    domain = space.mesh
+    test, trial = ufl.TestFunction(space), ufl.TrialFunction(space)
+    law = FiniteStrainJ2Logarithmic(young=1000., poisson=.25, yield_stress=10., hardening_modulus=50.)
+    for local in (False, True):
+        shell = PlasticShellAssembly(state, law, thickness=.1, local_gradients=local)
+        for expr in (shell.residual, shell.jacobian):
+            for integral in expr.integrals():
+                yield ufl.Form([integral])
+    load = fem.Constant(domain, np.ones(3))
+    factor = fem.Constant(domain, 1.)
+    for component in ufl.split(test):
+        yield -(factor * forms.boundary_flux_virtual_work(load, component, ufl.ds(1)))
+    yield -(factor * forms.body_load_form(load, ufl.split(test)[0]))
+    for mode in ("fixed_nominal", "isochoric"):
+        face = _FaceForms(shell, test, .05, mode)
+        yield ufl.JacobianDeterminant(domain), face.anchor.points
+        yield ufl.SpatialCoordinate(domain), face.anchor.points
+        yield face.face, face.anchor.points
+        yield -face.work
+        yield -ufl.derivative(face.work, state, trial)
+        ctrl = ForceControlledTranslation((0., 0., -1.), 1., (0., 1.), .1, 1.e-8)
+        axis = fem.Constant(domain, np.asarray(ctrl.direction, dtype=np.float64))
+        yield ufl.dot(axis, face.force.function) * face.measure
+        tool = _FaceForms(shell, test, .05, mode, ctrl)
+        yield -tool.work
+        yield -ufl.derivative(tool.work, state, trial)
+        yield from _coupling_forms(state, tool.work, tool.travel, tool.reaction)
 
 
 def curved_domain():
