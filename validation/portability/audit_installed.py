@@ -101,8 +101,32 @@ def reviewed_projects():
     return examples, sorted(found), release["IGNORE"]
 
 
-def audit_examples(launcher, root):
+def matching_projects(examples, names, rows):
+    """Select trusted local examples only. Never import or run a returned case."""
+    candidates = [r for r in rows if r["verified"] and r["scope"] == "full"]
+    selected = {r["project"] for r in candidates}
+    if not selected or len(selected) != len(candidates) or not selected.issubset(names):
+        raise ValueError("Expected unique, reviewed full projects")
+    for row in candidates:
+        case = examples / row["project"] / "case.py"
+        if hashlib.sha256(case.read_bytes()).hexdigest() != row["case_sha256"]:
+            raise ValueError(f"Input mismatch for {row['project']}")
+    return sorted(selected)
+
+
+def require_projects(rows, required, *, require_all):
+    full = {r["project"] for r in rows if r["verified"] and r["scope"] == "full"}
+    missing = set(required) - full
+    if require_all:
+        missing.update(r["project"] for r in rows if r["project"] not in full)
+    if missing or not rows:
+        raise ValueError(f"Unverified or partial standard projects: {sorted(missing)}")
+
+
+def audit_examples(launcher, root, match=None):
     examples, names, ignore = reviewed_projects()
+    if match is not None:
+        names = matching_projects(examples, names, match)
     rows = []
     for name in names:
         folder = root / name
@@ -147,7 +171,10 @@ if __name__ == "__main__":
     parser.add_argument("--require-all", action="store_true", help="Require full installed template coverage")
     parser.add_argument("--retain", type=Path, help="New directory for cross-platform comparison")
     parser.add_argument("--examples", action="store_true", help="Survey reviewed repository projects only")
+    parser.add_argument("--match", type=Path, help="Rerun full verified projects from a peer audit")
     options = parser.parse_args()
+    if options.match and not options.examples:
+        parser.error("--match requires --examples")
     with tempfile.TemporaryDirectory(prefix="agentfem-audit-") as directory:
         root = Path(directory).resolve()
         if options.retain:
@@ -155,14 +182,13 @@ if __name__ == "__main__":
             root.mkdir(parents=True, exist_ok=False)
         launcher = options.launcher.resolve(strict=True)
         if options.examples:
-            report = {"projects": audit_examples(launcher, root)}
+            match = json.loads(options.match.read_text(encoding="utf-8"))["projects"] if options.match else None
+            report = {"projects": audit_examples(launcher, root, match)}
         else:
             report = audit(launcher, root)
     options.output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     if options.examples:
-        missing = set(options.require) - {p["project"] for p in report["projects"] if p["verified"]}
-        if missing or (options.require_all and any(not p["verified"] for p in report["projects"])):
-            raise ValueError(f"Unverified standard projects: {sorted(missing)}")
+        require_projects(report["projects"], options.require, require_all=options.require_all or bool(options.match))
         raise SystemExit(0)
     for row in report["templates"]:
         print(row["template"], "verified" if row["verified"] else row["code"] or row["stage"])

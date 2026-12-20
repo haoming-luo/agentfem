@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 import json
 from pathlib import Path
 from time import perf_counter
+from typing import TYPE_CHECKING
 
 import numpy as np
 import ufl
@@ -44,6 +45,10 @@ from .state import (
     TransientState,
     second_order_state,
 )
+
+
+if TYPE_CHECKING:
+    from .mechanics.modal import ModalAnalysisStep
 
 
 # Public compatibility types implemented by their current ownership modules.

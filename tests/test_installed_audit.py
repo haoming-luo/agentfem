@@ -64,3 +64,24 @@ def test_reviewed_inventory_keeps_standard_projects_in_scope():
     root, names, _ = audit["reviewed_projects"]()
     assert len(names) >= 26
     assert all((root / name / "case.py").is_file() for name in names)
+
+
+def test_peer_selection_only_runs_reviewed_local_full_inputs(tmp_path):
+    import hashlib
+    import runpy
+    audit = runpy.run_path(str(Path(__file__).parents[1] / "validation/portability/audit_installed.py"))
+    (tmp_path / "local").mkdir()
+    (tmp_path / "local/case.py").write_bytes(b"known")
+    row = dict(project="local", verified=True, scope="full", case_sha256=hashlib.sha256(b"known").hexdigest())
+    partial = dict(row, project="limited", scope="partial")
+    select = audit["matching_projects"]
+    assert select(tmp_path, ["local"], [row, partial]) == ["local"]
+    for invalid in ([row, row], [partial], [dict(row, project="../incoming")], [dict(row, case_sha256="stale")]):
+        with pytest.raises(ValueError):
+            select(tmp_path, ["local"], invalid)
+    gate = audit["require_projects"]
+    gate([row, partial], ["local"], require_all=False)
+    with pytest.raises(ValueError, match="limited"):
+        gate([row, partial], ["limited"], require_all=False)
+    with pytest.raises(ValueError, match="limited"):
+        gate([row, partial], [], require_all=True)
