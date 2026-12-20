@@ -34,9 +34,11 @@ Python API or always-on service.
 ## 0.5.6 · Remove the largest risk first
 
 **Branch evidence:** [Windows and Mac parity](reference/windows_native_feasibility.md)
-now covers 23 installed projects and 43 frames per host. Nonlinear diffusion
-and small-strain J2 loading, unloading and rollback join the earlier
-elasticity and heat checks. Hosted CI passed;
+now covers 30 installed projects and 50 frames per host. The same
+[creep](../validation/portability/creep.py) and
+[Maxwell](../validation/portability/maxwell.py) inputs exercise temperature
+transfer, time-dependent material response, heat feedback and failure
+recovery, alongside elasticity, heat, nonlinear diffusion and J2. Hosted CI passed;
 the clean Windows desktop gate remains open. Treat projects as tests, not a
 list of supported filenames. Extend the shared operators and field recovery
 by verified combinations of elements, materials, loads and constraints.
