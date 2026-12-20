@@ -40,7 +40,14 @@ def audit_project(launcher, root, template):
         ("run", ("--project", template, "--local-runtime")),
     ):
         result["stage"] = stage
-        code, payload = invoke(launcher, root, stage, *args)
+        try:
+            code, payload = invoke(launcher, root, stage, *args)
+        except subprocess.TimeoutExpired as exc:
+            result.update(code="timeout", message=f"{stage} exceeded {exc.timeout}s")
+            return result
+        except RuntimeError as exc:
+            result.update(code="process", message=str(exc))
+            return result
         if code:
             error = payload.get("error") or {}
             result.update(exit_code=code, code=error.get("code"), message=str(

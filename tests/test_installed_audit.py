@@ -85,3 +85,22 @@ def test_peer_selection_only_runs_reviewed_local_full_inputs(tmp_path):
         gate([row, partial], ["limited"], require_all=False)
     with pytest.raises(ValueError, match="limited"):
         gate([row, partial], [], require_all=True)
+
+
+def test_template_timeout_identifies_stage_and_fails_gate(tmp_path, monkeypatch):
+    import subprocess
+    import runpy
+    audit = runpy.run_path(str(Path(__file__).parents[1] / "validation/portability/audit_installed.py"))
+
+    def invoke(_, root, stage, *args):
+        if stage == "init":
+            (root / args[0]).mkdir()
+            (root / args[0] / "case.py").write_text("test")
+            return 0, {}
+        raise subprocess.TimeoutExpired(stage, 150)
+
+    monkeypatch.setitem(audit["audit_project"].__globals__, "invoke", invoke)
+    row = audit["audit_project"](Path("cli"), tmp_path, "sample")
+    assert not row["verified"] and row["stage"] == "check" and row["code"] == "timeout"
+    with pytest.raises(ValueError, match="sample"):
+        audit["require_templates"]({"templates": [row]}, ["sample"])

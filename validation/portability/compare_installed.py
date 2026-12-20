@@ -5,6 +5,7 @@
 import argparse
 import hashlib
 import json
+import runpy
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -65,6 +66,33 @@ def material_points(path):
                 yield f"points/{rule}/{name}", values.reshape((len(ids), *values.shape[2:]))[ids]
 
 
+def elastica_path(histories):
+    """Validate every accepted station against the independent beam solution.
+
+    The two Newton drivers can cut back at different loads. Only compare their
+    physical endpoints directly, after checking both complete paths.
+    """
+    reference = runpy.run_path(str(Path(__file__).resolve().parents[1]
+                                   / "geometric_elasticity/run_elastica.py"))["reference"]
+    row = histories["tip_y_over_L"]
+    x, y = np.asarray(row["abscissa"]), np.asarray(row["values"])
+    if (x.ndim != 1 or x.shape != y.shape or x.size < 2 or not np.isfinite(x).all()
+            or not np.isfinite(y).all() or not np.all(np.diff(x) > 0)):
+        raise ValueError("Invalid elastica path")
+    np.testing.assert_allclose(x[[0, -1]], [0., 2.], atol=2.e-15, rtol=0.)
+    for name in ("newton_residual", "newton_iterations", "increment_size"):
+        step = histories[name]
+        values = np.asarray(step["values"])
+        if values.shape != x[1:].shape or not np.isfinite(values).all() or np.any(values < 0.):
+            raise ValueError("Invalid nonlinear diagnostics")
+        np.testing.assert_allclose(step["abscissa"], x[1:] / 2., atol=1.e-14, rtol=0.)
+    np.testing.assert_allclose(histories["increment_size"]["values"], np.diff(x) / 2.,
+                               atol=1.e-14, rtol=0.)
+    expected = [reference(a)["y"] for a in x]
+    np.testing.assert_allclose(y, expected, rtol=1.e-3, atol=1.e-12)
+    return x[[0, -1]], y[[0, -1]]
+
+
 def records(result, document):
     if document["status"] != "completed":
         raise ValueError("Incomplete run")
@@ -80,9 +108,21 @@ def records(result, document):
         with np.load(result.parent / "dataset/arrays.npz", allow_pickle=False) as arrays:
             for key in arrays.files:
                 yield "dataset/" + key, arrays[key]
+    equilibrium = document.get("metadata", {}).get("static_equilibrium") or {}
+    if "normalization_force" in equilibrium:
+        yield "scale/force", equilibrium["normalization_force"]
     for row in document["quantity_records"]:
         yield f"quantity/{row['name']}/{row.get('unit')}", row["value"]
-    for row in document["history_records"]:
+    histories = {row["name"]: row for row in document["history_records"]}
+    if len(histories) != len(document["history_records"]):
+        raise ValueError("Duplicate history")
+    if result.parents[2].name == "geometric_elastic_cantilever":
+        x, y = elastica_path(histories)
+        yield "elastica/load", x
+        yield "elastica/tip_y_over_L", y
+        for item in ("newton_residual", "newton_iterations", "increment_size", "tip_y_over_L"):
+            del histories[item]
+    for row in histories.values():
         name = row["name"]
         yield f"abscissa/{name}/{row.get('abscissa_unit')}", row["abscissa"]
         if name in {"newton_residual", "newton_iterations"}:
@@ -103,12 +143,15 @@ def inventory(root, name):
         if key in data:
             raise ValueError(f"{name}: duplicate result key {key}")
         data[key] = value
-    return fields, data
+    histories = sorted((row["name"], row.get("unit"), row.get("abscissa_name"), row.get("abscissa_unit"))
+                       for row in document["history_records"])
+    return (fields, histories), data
 
 
 # A residual is the small difference of much larger terms. Check the two
 # balances independently against the reference scale in the same units.
 _BALANCE_SCALES = {
+    "quantity/algebraic_work_balance_error": ("quadratic_system_energy", "equivalent_load_work"),
     "quantity/force_balance_residual": ("external_force_resultant", "reaction_force_resultant"),
     "quantity/energy_balance_error": ("strain_energy", "external_work"),
 }
@@ -134,6 +177,33 @@ def difference(left, right, key):
     if metric in _BALANCE_SCALES:
         scale = max(norm(left[f"{group}/{term}/{unit}"]) for term in _BALANCE_SCALES[metric])
         limit = 1.e-11 + 1.e-10 * scale
+        if metric == "quantity/force_balance_residual":
+            limit = max(limit, 1.e-10 * left.get("scale/force", 0.))
+    elif metric in {"quantity/external_force_resultant", "quantity/reaction_force_resultant"}:
+        # Self-equilibrated loads can have near-zero resultant.
+        limit = max(limit, 1.e-11 * left.get("scale/force", 0.))
+    elif metric in {"quantity/relative_residuals", "quantity/equilibrium_residuals",
+                    "quantity/arc_constraint_errors", "quantity/relative_energy_error"}:
+        if max(norm(x), norm(y)) > 1.e-8:
+            raise ValueError(f"{key}: independent residual exceeds 1e-8")
+        limit = 1.e-8
+    elif metric == "quantity/euler_relative_error":
+        if max(norm(x), norm(y)) > .01:
+            raise ValueError("First critical factor outside Euler tolerance")
+        limit = 1.e-8
+    elif metric == "history/energy_balance_error" and f"history/total_mechanical_energy/{unit}" in left:
+        # Explicit integration has nonzero time discretization error. Scale
+        # its cross-host subtraction by the work and energy, not the defect.
+        scale = max(norm(left[f"history/{term}/{unit}"])
+                    for term in ("external_work", "total_mechanical_energy"))
+        limit += 1.e-10 * scale
+    elif (group == "history" and "abscissa/increment_size/1" in left
+          and name not in {"load_factor", "increment_size"}):
+        # A converged equilibrium path includes the nonlinear stopping error.
+        limit = 1.e-11 + 1.e-7 * norm(x)
+    elif key.endswith("/Cell/SQ"):
+        # The shell control uses an absolute floor for zero transverse shear.
+        limit = 1.e-10 + 1.e-8 * norm(x)
     elif key in _RELATIVE_BALANCES:
         limit = 1.e-8
     elif metric == "history/mechanical_energy_residual":

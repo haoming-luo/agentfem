@@ -25,4 +25,14 @@ $env:PATH = $hostPath
 & $hostPython -I -m pip wheel --no-deps --wheel-dir "$Root\fixtures" examples/extensions/reference_material
 $fixture = (Get-Item "$Root\fixtures\agentfem_reference_material-*.whl").FullName
 & $python -I -m pip --isolated install --no-index --no-deps $fixture
-& $hostPython -I "$runner\audit_installed.py" $launcher "$Root\projects.json" --examples --retain "$Root\projects" --require extensions/reference_material/project creep_heat_feedback norton_constant_load norton_relaxation reversible_creep_heat tabulated_j2 thermal_creep_hold thermal_creep_life thermal_cyclic_creep small_strain_relaxation
+$required = @(
+    'extensions/reference_material/project', 'creep_heat_feedback', 'norton_constant_load',
+    'norton_relaxation', 'reversible_creep_heat', 'tabulated_j2', 'thermal_creep_hold',
+    'thermal_creep_life', 'thermal_cyclic_creep', 'small_strain_relaxation',
+    'elliptic_plate', 'geometric_elastic_cantilever', 'geometric_elastic_column',
+    'shell_edge_bending', 'thermal_cylinder', 'composite_tet_dynamics',
+    'explicit_nodal_pulse', 'linear_buckling_column', 'imperfect_column', 'shallow_arch_arc_length'
+)
+& $hostPython -I "$runner\audit_installed.py" $launcher "$Root\projects.json" --examples --retain "$Root\projects" --require @required
+$env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$hostPath"
+& $python -I "$runner\structural_checks.py" --projects "$Root\projects"

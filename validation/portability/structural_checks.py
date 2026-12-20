@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Independent uniaxial Q1 and finite-strain material controls. No stored answers."""
+"""Independent material, equilibrium, stability and dynamic controls."""
 
 from __future__ import annotations
 
@@ -99,8 +99,67 @@ def uniaxial(root):
     return float(np.max(np.abs(np.subtract(forces, path['values']))))
 
 
+def check_projects(root):
+    """Read sealed results only. No imports of returned project code."""
+    def results(name):
+        path, = (Path(root) / name).glob('outputs/*/result.json')
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data["status"] != "completed":
+            raise ValueError(f"{name} did not complete")
+        return ({r["name"]: np.asarray(r["value"]) for r in data["quantity_records"]},
+                {r["name"]: (np.asarray(r["abscissa"]), np.asarray(r["values"]))
+                 for r in data["history_records"]})
+
+    q, _ = results("linear_buckling_column")
+    factors = q["load_factors"]
+    if (factors.shape != (3,) or not np.isfinite(factors).all() or not np.all(np.diff(factors) > 0)
+            or q["relative_residuals"].shape != factors.shape
+            or not np.all(np.abs(q["relative_residuals"]) < 1.e-8)):
+        raise ValueError("Invalid critical factors or eigenpair residuals")
+    # Clamped-free and clamped-guided columns have different effective lengths.
+    euler = np.pi**2 * 1000. / (48. * 20.**2)
+    np.testing.assert_allclose(factors[0], euler, rtol=.01)
+    q, history = results("imperfect_column")
+    np.testing.assert_allclose(q["ideal_critical_stress"], 4 * euler, rtol=.01)
+    shortening, force = history["compression_force"]
+    np.testing.assert_allclose(shortening[-1], .05, atol=1.e-13, rtol=0)
+    if not np.all(np.diff(shortening) > 0) or not force[-1] > 0:
+        raise ValueError("Invalid compression path")
+
+    q, history = results("shallow_arch_arc_length")
+    crown, load = history["load_displacement"]
+    if (len(load) != 80 or not np.all(np.isfinite(load)) or not np.all(np.diff(crown) > 0)
+            or not np.any(np.diff(load) < 0)):
+        raise ValueError("Arc length did not trace the descending branch")
+    for key in ("equilibrium_residuals", "arc_constraint_errors"):
+        if q[key].shape != load.shape or not np.all(np.abs(q[key]) < 1.e-8):
+            raise ValueError(f"Failed continuation check: {key}")
+
+    _, pulse = results("explicit_nodal_pulse")
+    time, applied = pulse["external_force_2"]
+    np.testing.assert_allclose(time[[0, -1]], [0., 50.e-6], atol=1.e-15, rtol=0.)
+    expected = np.where(time <= 25.e-6, -1230. * np.sin(np.pi * time / 25.e-6), 0.)
+    np.testing.assert_allclose(applied, expected, rtol=1.e-10, atol=1.e-8)
+    work = pulse["external_work"][1]
+    defect = pulse["total_mechanical_energy"][1] - work
+    if not np.all(np.diff(time) > 0) or not work[-1] > 0 or not np.max(abs(defect)) < 1.e-5 * work[-1]:
+        raise ValueError("Invalid time or excessive energy drift in the pulse")
+
+    _, tet = results("composite_tet_dynamics")
+    accepted = tet["accepted_increment"][1]
+    np.testing.assert_array_equal(accepted, np.arange(1, 6))
+    error = tet["external_work"][1] - tet["total_accounted_energy"][1]
+    np.testing.assert_allclose(tet["energy_balance_error"][1], error, atol=1.e-14)
+    if not tet["station.U1"][1][-1] > 0.:
+        raise ValueError("No positive response to the end traction")
+    print("Euler factors, nonlinear paths, pulse and composite energy ledger verified")
+
+
 if __name__ == '__main__':
     import sys
+    if sys.argv[1:2] == ["--projects"]:
+        check_projects(sys.argv[2])
+        sys.exit(0)
     for method in ('newmark', 'generalized_alpha'):
         for a, b in ((.7, .01), (.7, 0.), (0., .01)):
             print(method, a, b, 'peak residual [N]', oscillator(method, a, b))

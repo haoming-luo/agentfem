@@ -80,3 +80,41 @@ def test_cancellation_uses_physical_scale_but_rejects_shared_imbalance():
         difference(x, x, key)
     with pytest.raises(ValueError, match="invalid numerical"):
         difference(x, {**x, key: np.nan}, key)
+
+
+def test_balances_use_mechanical_scales_without_hiding_bad_results():
+    key = "history/energy_balance_error/J"
+    baseline = {key: [1.e-4], "history/external_work/J": [200.],
+                "history/total_mechanical_energy/J": [200.0001]}
+    assert difference(baseline, {**baseline, key: [1.e-4 + 1.e-9]}, key) < 2.e-9
+    with pytest.raises(ValueError, match="exceeds"):
+        difference(baseline, {**baseline, key: [1.e-4 + 1.e-5]}, key)
+    # Other integrations use the same name without an explicit mechanical ledger.
+    with pytest.raises(ValueError, match="exceeds"):
+        difference({key: [0.]}, {key: [1.e-6]}, key)
+    for name in ("relative_residuals", "equilibrium_residuals", "arc_constraint_errors"):
+        key = f"quantity/{name}/None"
+        with pytest.raises(ValueError, match="independent residual"):
+            difference({key: [1.e-4]}, {key: [1.e-4]}, key)
+
+
+def test_every_adaptive_station_is_checked(monkeypatch):
+    def load_reference(_):
+        return {"reference": lambda alpha: {"y": alpha / 4.}}
+
+    monkeypatch.setattr(runpy, "run_path", load_reference)
+    histories = {
+        "tip_y_over_L": {"abscissa": [0., .3, 2.], "values": [0., .075, .5]},
+        "newton_residual": {"abscissa": [.15, 1.], "values": [1.e-10, 1.e-9]},
+        "newton_iterations": {"abscissa": [.15, 1.], "values": [4, 5]},
+        "increment_size": {"abscissa": [.15, 1.], "values": [.15, .85]},
+    }
+    x, y = comparison["elastica_path"](histories)
+    np.testing.assert_array_equal(x, [0., 2.])
+    np.testing.assert_array_equal(y, [0., .5])
+    histories["tip_y_over_L"]["values"][1] += .02
+    with pytest.raises(AssertionError):
+        comparison["elastica_path"](histories)
+    histories["newton_residual"]["values"][0] = np.nan
+    with pytest.raises(ValueError, match="diagnostics"):
+        comparison["elastica_path"](histories)
