@@ -1,0 +1,81 @@
+name: Native Windows Conda
+
+on:
+  push:
+    branches: [feat/056-portable-workflow]
+    paths:
+      - .github/workflows/windows-conda.yml
+      - packaging/conda/**
+      - tests/windows/conda*.ps1
+      - MANIFEST.in
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONNOUSERSITE: "1"
+  AGENTFEM_TELEMETRY: "off"
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: prefix-dev/rattler-build-action@bd1089a7ce9f85e12dc69fadec3a7bab9bfa9978
+        with:
+          setup-only: 'true'
+          rattler-build-version: v0.81.0
+      - name: Build from the source distribution, including the precompiled forms
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install build "setuptools>=77" wheel
+          python -m build --sdist --no-isolation -o D:\s
+          $archive = (Get-Item D:\s\agentfem-*.tar.gz).FullName
+          python packaging/conda/stage.py $archive D:\recipe\recipe.yaml --local
+          rattler-build build -r D:\recipe\recipe.yaml --variant python=3.13 --variant c_compiler=vs2022 --variant cxx_compiler=vs2022 -c conda-forge --output-dir D:\out
+          if (!(Test-Path D:\out\win-64\agentfem-*.conda)) { throw 'No native package' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-conda-channel
+          path: |
+            D:/out/win-64/*.conda
+            D:/out/win-64/repodata.json
+            D:/out/noarch/repodata.json
+          if-no-files-found: error
+          retention-days: 7
+
+  install:
+    runs-on: windows-2025
+    needs: package
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [conda-forge, tuna]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-conda-channel
+          path: D:\local
+      - name: Install the unpublished candidate with single-source dependencies
+        shell: pwsh
+        run: ./tests/windows/conda.ps1 -Channel ${{ matrix.channel }} -Candidate D:\local
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: conda-evidence-${{ matrix.channel }}
+          path: D:/audit/*.json
+          if-no-files-found: warn
+          retention-days: 7

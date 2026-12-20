@@ -1,0 +1,122 @@
+# Generated for the feedstock by stage.py from a single source distribution.
+context:
+  name: agentfem
+  version: "@VERSION@"
+  python_min: "3.11"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
+  sha256: @SHA256@
+
+build:
+  number: 0
+  skip:
+    - win and (target_platform != "win-64" or not match(python, "3.13.*"))
+  noarch: ${{ "python" if not win }}
+  script:
+    - if: win
+      then:
+        - set AGENTFEM_BUILD_NATIVE=1
+        - ${{ PYTHON }} -m pip install . --no-deps --no-build-isolation --no-index
+        - ${{ PYTHON }} -c "from agentfem import _hill_surface, _hex_native"
+        - ${{ PYTHON }} validation/portability/build_forms.py "%PREFIX%/share/agentfem/forms-v1" --cache "%SRC_DIR%/jit"
+      else:
+        - AGENTFEM_BUILD_NATIVE=0 ${{ PYTHON }} -m pip install . --no-deps --no-build-isolation --no-index
+  python:
+    entry_points:
+      - agentfem = agentfem._cli_entry:main
+      - agentfem-view = agentfem.viewer:main
+
+requirements:
+  build:
+    - if: win
+      then:
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+  host:
+    - pip
+    - setuptools >=77
+    - wheel
+    - if: win
+      then:
+        - python
+        - fenics-dolfinx ==0.11.0
+        - fenics-basix ==0.11.0
+        - fenics-ffcx ==0.11.0
+        - fenics-ufl ==2026.1.0
+        - mpi4py
+        - h5py
+        - numpy
+        - scipy
+        - packaging
+      else:
+        - python ${{ python_min }}.*
+  run:
+    - if: win
+      then:
+        - python
+        - fenics-dolfinx ==0.11.0
+        - fenics-basix ==0.11.0
+        - fenics-ffcx ==0.11.0
+        - fenics-ufl ==2026.1.0
+        - python-mumps ==0.0.6
+        - mumps-seq ==5.8.2
+        - pyvista >=0.46
+        - trame >=3.12,<4
+        - trame-vtk >=2.10,<3
+        - trame-vuetify >=3,<4
+        - imageio >=2.31
+        - imageio-ffmpeg >=0.4.9
+      else:
+        - __unix
+        - python >=${{ python_min }}
+        - fenics-dolfinx >=0.11,<0.12.0a0
+        - fenics-ufl
+        - petsc4py
+    - h5py
+    - matplotlib-base
+    - mpi4py
+    - numpy
+    - packaging >=23
+    - python-gmsh >=4.11
+    - scipy >=1.11
+
+tests:
+  - python:
+      imports:
+        - agentfem
+        - agentfem.fields
+        - agentfem.materials
+        - agentfem.mesh
+        - agentfem.operators
+        - gmsh
+        - matplotlib
+        - scipy
+      pip_check: true
+  - script:
+      - python -c "import agentfem; assert agentfem.__version__ == '${{ version }}'"
+      - python -c "import dolfinx; assert dolfinx.__version__.startswith('0.11.')"
+      - agentfem --help
+      - agentfem-view --help
+      - agentfem doctor --json
+      - if: win
+        then:
+          - python -c "import mumps, pyvista, trame.app, trame.ui.vuetify3, trame.widgets.vtk; from agentfem import _hill_surface, _hex_native; from agentfem.backends import _compiled_forms; _compiled_forms.probe()"
+
+about:
+  homepage: https://github.com/haoming-luo/agentfem
+  repository: https://github.com/haoming-luo/agentfem
+  documentation: https://haoming-luo.github.io/agentfem/
+  summary: AI-native finite-element computing for humans and agents
+  license: Apache-2.0
+  license_file:
+    - LICENSE
+    - NOTICE
+
+extra:
+  recipe-maintainers:
+    - haoming-luo
