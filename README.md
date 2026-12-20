@@ -86,9 +86,10 @@ Prefer manual setup? Continue to [Install](#install).
 
 ## Install
 
-Testing a native Windows x64 candidate? See the [preview installation and
-qualification record](docs/reference/portable_workflow_056.md#two-separate-actions).
-The current public release still uses WSL2 on Windows.
+**Windows x64 · upcoming 0.5.6.** [Native Conda setup](INSTALL.md#native-windows-conda)
+uses one package, `agentfem`, from conda-forge or its TUNA mirror.
+It includes the precompiled forms, solver and viewer dependencies.
+Public 0.5.5 users on Windows should keep their WSL2 environment.
 
 AgentFEM supports **Linux**, **macOS**, and **Windows through WSL2**.
 Already installed? Go straight to [your first model](#run-your-first-model).

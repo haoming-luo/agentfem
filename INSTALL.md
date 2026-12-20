@@ -1,9 +1,8 @@
 # Install AgentFEM
 
-**Native Windows preview.** For a verified development kit only, use
-[the desktop setup guide](docs/reference/portable_workflow_056.md#two-separate-actions).
-An explicit request for native Windows excludes automatic WSL setup.
-If no verified kit is available, report that limitation.
+**Windows x64 native · 0.5.6 in qualification.** Go to
+[Native Windows Conda](#native-windows-conda). Skip the Unix commands below.
+Do not start WSL when a user requests a native install.
 
 AgentFEM supports Linux, macOS, and Windows through WSL2. It depends on the
 compiled FEniCSx/DOLFINx stack, so use conda-forge unless you already maintain
@@ -223,10 +222,17 @@ For source development, install from the repository root:
 python -m pip install -e .
 ```
 
-AgentFEM is available from conda-forge as a `noarch` package. Its numerical
+The Unix package on conda-forge uses `noarch`. Its numerical
 dependencies remain platform-specific compiled packages. Conda resolves these
 together; users should not mix a system MPI launcher with the environment's
 MPI libraries.
+
+## Native Windows Conda
+
+Windows x64 release target (0.5.6). Use the [fresh profile instructions](docs/windows_agent_installation.md#native-windows-conda)
+to bootstrap the manager and check for previous installs. The agent needs
+one package name, `agentfem`. Use only conda-forge, or only its TUNA mirror.
+No separate installer, checkout, pip or SDK. Do not run an example on install.
 
 ## Windows
 

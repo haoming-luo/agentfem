@@ -508,11 +508,21 @@ def render_agent_manifest() -> str:
             "windows_native_candidate": {
                 "status": "unreleased",
                 "platform": "win-64",
-                "guide": "INSTALL.md#native-windows-conda",
+                "guide": "windows_agent_installation/#native-windows-conda",
                 "package": "agentfem",
                 "sources": {
                     "default": "https://conda.anaconda.org/conda-forge",
                     "mirror": "https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge",
+                },
+                "reuse": "Check the existing native environment first. Never run create -y on an existing prefix.",
+                "manager": "Use an installed Micromamba or Mamba 2.x. Bootstrap only if needed.",
+                "bootstrap": {
+                    "url": "{source}/win-64/{archive}",
+                    "root": r"%LOCALAPPDATA%\AgentFEM",
+                    "extract": "Verify both archives by SHA256. Extract Library/bin into one fresh tools directory.",
+                    "executable": r"tools\Library\bin\micromamba.exe",
+                    "MAMBA_ROOT_PREFIX": "m",
+                    "scope": "Set the private root for this process only. Remember both full paths for later sessions.",
                 },
                 "bootstrap_sha256": {
                     "micromamba-2.3.0-1.tar.bz2": "dacc5c8b505d73afbff788fd4677789a6c920b578398c9ae6ef31db721581943",
@@ -520,7 +530,9 @@ def render_agent_manifest() -> str:
                 },
                 "setup": ["create", "-y", "--no-rc", "--override-channels", "-c", "{source}",
                           "-n", "agentfem-env", "agentfem"],
-                "check": ["--no-rc", "--json=false", "run", "-n", "agentfem-env", "agentfem", "doctor", "--json"],
+                "locate": "Use env list --json to resolve exactly one agentfem-env. Do not activate it.",
+                "check": [r"{prefix}\agentfem.cmd", "doctor", "--json"],
+                "viewer": r"{prefix}\agentfem-view.cmd",
                 "success": {"exit_code": 0, "solver_ready": True, "platform.route": "native Windows",
                             "required.precompiled_forms.available": True},
                 "stop_after_readiness": True,

@@ -5,10 +5,18 @@ on:
     branches: [feat/056-portable-workflow]
     paths:
       - .github/workflows/windows-conda.yml
-      - packaging/conda/**
+      - packaging/conda/recipe.yaml.in
+      - packaging/conda/stage.py
+      - packaging/conda/launch.cmd
       - tests/windows/conda*.ps1
+      - tests/windows/clean_host.ps1
       - MANIFEST.in
   workflow_dispatch:
+    inputs:
+      public_version:
+        description: Check an already published version without any local package
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -20,6 +28,7 @@ env:
 
 jobs:
   package:
+    if: ${{ !inputs.public_version }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -44,7 +53,7 @@ jobs:
           # Leave room for both MSVC activation scripts under cmd's line limit.
           $builder = (Get-Command rattler-build.exe).Source
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
-          & $builder build -r D:\recipe\recipe.yaml --variant python=3.13 --variant c_compiler=vs2022 --variant cxx_compiler=vs2022 --variant c_stdlib=vs -c conda-forge --output-dir D:\out
+          & $builder build -r D:\recipe\recipe.yaml --variant python=3.13 --variant c_compiler=vs --variant c_compiler_version=2022 --variant cxx_compiler=vs --variant cxx_compiler_version=2022 --variant c_stdlib=vs -c conda-forge --output-dir D:\out
           if (!(Test-Path D:\out\noarch\repodata.json)) {
             New-Item -Force -ItemType Directory D:\out\noarch
             '{"info":{"subdir":"noarch"},"packages":{},"packages.conda":{}}' | Set-Content -Encoding ascii D:\out\noarch\repodata.json
@@ -63,22 +72,35 @@ jobs:
   install:
     runs-on: windows-2025
     needs: package
+    if: ${{ !cancelled() && (needs.package.result == 'success' || inputs.public_version) }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        channel: [conda-forge, tuna]
+        include:
+          - channel: conda-forge
+            shell: powershell
+          - channel: tuna
+            shell: pwsh
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
+        if: ${{ !inputs.public_version }}
         with:
           name: native-conda-channel
           path: D:\local
-      - name: Install the unpublished candidate with single-source dependencies
-        shell: pwsh
-        run: ./tests/windows/conda.ps1 -Channel ${{ matrix.channel }} -Candidate D:\local
+      - name: Verify a fresh install from the selected source
+        shell: ${{ matrix.shell }}
+        env:
+          PUBLIC_VERSION: ${{ inputs.public_version }}
+        run: |
+          if ($env:PUBLIC_VERSION) {
+            ./tests/windows/conda.ps1 -Channel ${{ matrix.channel }} -Version $env:PUBLIC_VERSION
+          } else {
+            ./tests/windows/conda.ps1 -Channel ${{ matrix.channel }} -Candidate D:\local
+          }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -86,3 +108,41 @@ jobs:
           path: D:/audit/*.json
           if-no-files-found: warn
           retention-days: 7
+
+  clean:
+    needs: package
+    if: ${{ !cancelled() && (needs.package.result == 'success' || inputs.public_version) }}
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      IMAGE: mcr.microsoft.com/windows/servercore:ltsc2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        if: ${{ !inputs.public_version }}
+        with:
+          name: native-conda-channel
+          path: local
+      - name: Fresh standard user without Python, Visual Studio, SDK or WSL
+        shell: pwsh
+        env:
+          PUBLIC_VERSION: ${{ inputs.public_version }}
+        run: |
+          $service = Get-Service docker
+          if ($service.Status -ne 'Running') { Start-Service docker }
+          $service.WaitForStatus('Running', '00:01:00')
+          for ($i = 0; $i -lt 12; $i++) {
+            if ((docker info --format '{{.OSType}}' 2>$null) -eq 'windows') { break }
+            Start-Sleep -Seconds 5
+          }
+          if ($i -eq 12) { throw 'Windows container service unavailable.' }
+          $PSNativeCommandUseErrorActionPreference = $true
+          docker pull $env:IMAGE
+          $argsForInstall = if ($env:PUBLIC_VERSION) {
+            @('-Version', $env:PUBLIC_VERSION)
+          } else {
+            @('-Candidate', 'C:\inputs\local')
+          }
+          docker run --rm --user ContainerUser -v "${env:GITHUB_WORKSPACE}:C:\inputs:ro" -w C:\inputs $env:IMAGE powershell.exe -NoProfile -NonInteractive -File tests\windows\conda.ps1 -CleanHost -Channel conda-forge -Root C:\Users\ContainerUser\audit @argsForInstall

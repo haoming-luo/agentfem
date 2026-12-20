@@ -1,28 +1,8 @@
 name: Windows portable workflow acceptance
 
 # Consume the runtime owner's existing artifact. No compiler, solver build or release.
+# Historical kit replay only. windows-conda.yml owns native installation.
 on:
-  push:
-    branches: [feat/056-portable-workflow]
-    paths:
-      - .github/workflows/windows-portable-acceptance.yml
-      - .gitattributes
-      - packaging/runtime/windows_native/**
-      - tests/windows/*.ps1
-      - "!tests/windows/conda*.ps1"
-      - tests/windows/desktop_review.py
-      - tests/test_hill_surface_native.py
-      - tests/test_native_install_kit.py
-      - tests/test_installed_audit.py
-      - tests/test_portable_comparison.py
-      - validation/portability/compare_installed.py
-      - validation/portability/mesh_control.py
-      - validation/portability/check_returned_run.py
-      - validation/portability/audit_installed.py
-      - validation/portability/structural_checks.py
-      - validation/portability/verify_shell_checkpoints.py
-      - tests/test_serial_shell_profiles.py
-      - tests/test_serial_factor.py
   workflow_dispatch:
     inputs:
       artifact:
@@ -45,7 +25,7 @@ jobs:
       - name: Check native-forms origin and digest
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ inputs.artifact || '17359744769' }}
+          ARTIFACT: ${{ inputs.artifact }}
         run: |
           [[ "$ARTIFACT" =~ ^[0-9]+$ ]]
           endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT"

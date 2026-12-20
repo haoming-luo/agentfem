@@ -41,8 +41,8 @@ feed 0.6.0.
 
 **Branch evidence:** [Windows and Mac parity](reference/windows_native_feasibility.md)
 now covers 30 installed projects and 50 frames per host. The same
-[creep](../validation/portability/creep.py) and
-[Maxwell](../validation/portability/maxwell.py) inputs exercise temperature
+[creep](https://github.com/haoming-luo/agentfem/blob/f6eb4599e7d14511c78c9e2df4c038da7465d652/validation/portability/creep.py) and
+[Maxwell](https://github.com/haoming-luo/agentfem/blob/f6eb4599e7d14511c78c9e2df4c038da7465d652/validation/portability/maxwell.py) inputs exercise temperature
 transfer, time-dependent material response, heat feedback and failure
 recovery, alongside elasticity, heat, nonlinear diffusion and J2. Hosted CI passed;
 the clean Windows desktop gate remains open. Treat projects as tests, not a
@@ -137,13 +137,16 @@ Require normalized free residual ≤ 1e-9 against the lifted load for these
 nonzero-load tests. Keep `static_equilibrium` and `static_work` available.
 Backend agreement is not a mesh convergence study.
 
-## 0.5.8 · One native installation
+## Native installation · moved into 0.5.6
 
-- Evaluate a per-user [constructor installer](https://conda.github.io/constructor/cli-options/)
-  with a locked runtime, plus a discoverable AgentFEM launcher and viewer
-  shortcut. Do not replace system Python, expose a whole Conda prefix on
-  PATH or make users choose a Python version. Respect an explicitly selected
-  mirror. Keep Gmsh and Matplotlib. Measure installer bytes and clean startup.
+- Build a single `win-64` Conda package from the same source as the Unix
+  package. Use only conda-forge or only its TUNA mirror. Include the forms
+  and viewer. Keep the package manager private when bootstrapping. Respect
+  existing environments. No independent desktop installer is required.
+- Qualify the candidate first, then repeat with just the public channel and
+  no local packages. Record the version, origin of each package and readiness.
+  A public mirror must be checked independently after synchronization.
+
 - Test an ordinary account, offline launch, another Python/MPI already on PATH,
   PowerShell 5.1 and 7, and a new agent session with WSL disabled. Repeat
   installation, repair, upgrade and uninstall without touching user projects.

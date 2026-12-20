@@ -1,6 +1,6 @@
 # AgentFEM product roadmap
 
-Updated 2026-12-20. This page sets development order. For what works today,
+Updated 2026-12-21. This page sets development order. For what works today,
 see [supported platforms](platform_support.md) and [0.5.5 evidence](release_055.md).
 
 ## Next: one project from Windows to a workstation
@@ -13,13 +13,11 @@ and one result format. No second case language or user-facing edition.
 
 | Milestone | First deliverable | Decision to advance |
 | --- | --- | --- |
-| 0.5.6 | Test the hardest installation risk first. Reuse DOLFINx with a serial SciPy solve. | Run the heat probe on clean Windows without a compiler. Identify the exact supported forms and reject an unsupported one. |
-| 0.5.7 | Bring the installed heat and cantilever projects through the normal Step and result path. | Match independent checks and the PETSc reference, including reactions, energy, heat rate and fields. |
-| 0.5.8 | One native Windows install for a person or agent. | A fresh user can install, run and view both projects without WSL, a development kit or manual environment repair. |
+| 0.5.6 | One native Windows Conda install, including the solver and viewer. Absorbs the computing and installation work planned for 0.5.7–0.5.8. | Both conda-forge and TUNA must work independently for a fresh standard user. Preserve installed template and project parity. No WSL, SDK, separate AgentFEM installer or mixed channels. |
 | 0.5.9 | Hand the same project to a configured target and return the result. | No case edits. Verify run identity, transferred artifacts, failure recovery and offline viewing. |
 | 0.6.0 | Qualify one end-to-end workflow on frozen artifacts. | Independent human and agent first use, platform parity and existing full-route regressions pass. |
 
-These are ordered acceptance milestones, **not five required releases**.
+These are ordered acceptance milestones, **not required release numbers**.
 Start cross-platform file and path tests in 0.5.6. Do not wait until 0.5.9
 to discover an incompatible format. The [execution plan and evidence](portable_projects.md)
 define the scope, ownership, numerical checks and stop conditions.
@@ -31,27 +29,21 @@ gates. Keep regression fixes for existing physics in scope throughout.
 
 ### Release plan · two public deliveries
 
-Keep the five milestone numbers for tracking. Ship **0.5.6** when the first
-three gates pass together. Then target **0.6.0** for verified project handoff
-and independent first use. Use an intermediate patch only for a fix users
-need before that milestone. Keep the current release installation defaults
-until the exact distributable has passed qualification.
+Ship **0.5.6** for native Windows installation. Reuse the existing numerical
+work. Target **0.6.0** for project handoff and independent first use. Only
+introduce an intermediate release for a concrete user need.
 
-**0.5.6 candidate.** The [combined numerical audit](reference/portable_workflow_056.md)
-covers 7 templates and 26 full installed projects on both hosts. One mesh
-replay and two adaptive controls are included in that count. Keep these
-inputs frozen. Qualify the final desktop kit and its SHA-256 separately:
-
-1. Exercise both channels, recovery, upgrades and removal on disposable
-   profiles. A new Windows 11 x64 user without WSL, compiler or SDK must
-   install, disconnect, solve heat and elasticity, reopen a named result and
-   close the viewer. Repeat with an agent. A Server Core pass is supplementary.
-2. Run the existing wheel, sdist, CLI, viewer, Linux, macOS, WSL2 and MPI
-   regressions. Verify accelerator dispatch, default serial LU and explicit
-   MUMPS. Keep the square-cup experimental discrepancy visible.
-3. Freeze binaries and lock, verify source, licenses and distribution integrity,
-   then align the Release Contract, public installer link, Skills and documentation.
-   A CI kit still marked 0.5.5 cannot be promoted as a 0.5.6 release.
+- Qualify one Windows package built from the release source distribution.
+  Test it with each source independently on a clean account. Keep package
+  readiness separate from optional simulations. Check a new Windows 11 x64
+  profile without WSL or an SDK, including offline reuse and the viewer.
+- Preserve the [numerical controls](reference/portable_workflow_056.md)
+  for 7 templates and 26 standard projects, including the shared mesh and
+  two adaptive controls. Run existing Unix, MPI and packaging checks. Keep
+  the square-cup experimental discrepancy visible.
+- Record upstream publication and mirror availability independently.
+  Repeat the install with no local candidate or cache before advertising
+  each channel. If synchronization is pending, keep working installations.
 
 **0.6.0.** Move declared inputs through an existing trusted execution target,
 return one exact run and verify it offline. Test failure recovery, interrupted

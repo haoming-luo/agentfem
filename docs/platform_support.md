@@ -123,6 +123,9 @@ python promotion_gate.py \
 
 ## Windows recommendation
 
+For the 0.5.6 native Conda candidate see [installation](windows_agent_installation.md#native-windows-conda).
+The following instructions cover 0.5.5 on Windows.
+
 Install WSL2 with Ubuntu, install Miniforge inside WSL, and follow
 `INSTALL.md`. Then establish the same durable workspace used by the Complete
 Runtime:
@@ -139,14 +142,11 @@ recomputable scratch data in the Linux filesystem, but should publish accepted
 results back to the protected workspace before upgrading or unregistering the
 distribution.
 
-Native Windows should become supported only after all of the following exist:
-
-1. a supported linear/nonlinear algebra provider for AgentFEM's public steps;
-2. serial solve, XDMF/HDF5, JIT-form, and result tests on `windows-latest`;
-3. a documented MPI story;
-4. an explicit limitation or replacement for workflows requiring
-   `dolfinx_mpc`;
-5. an installed-wheel Demo gate.
+The native Windows x64 gate uses serial algebra and precompiled forms.
+Check solver and viewer readiness with each channel on a fresh profile
+without a compiler. Exercise installed projects separately. For explicit
+PETSc or distributed MPI requirements, keep a compatible Linux, WSL2
+or macOS environment. Never change a requested solver during installation.
 
 ## Gmsh is an optional adapter
 

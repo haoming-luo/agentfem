@@ -1,5 +1,10 @@
 # Windows setup and returned results · 0.5.6 development
 
+**Current delivery gate.** Use the [native Conda route](../windows_agent_installation.md#native-windows-conda).
+The kit and EXE sections below are historical development evidence only.
+They establish solver and desktop behavior on the named artifacts. They
+cannot establish availability or readiness of the new Conda distribution.
+
 This is a test route for the [portable project plan](../portable_projects.md).
 Follow [platform support](../platform_support.md) for released software.
 The development wheel in the pinned build still carries the 0.5.5 version.
@@ -76,10 +81,10 @@ and the [same physical increments and solver settings](#full-forming-and-serial-
 GitHub runners vary. The change from 1,219.5 s in the previous run to
 807.1 s here is an observation, not a controlled speedup measurement.
 Dx and Dy remain in the measured bands. **Dd is 17.588 mm, 1.278 mm above
-the experimental upper limit.** See the [experimental comparison](../../evidence/contact/square-cup-055.md).
+the experimental upper limit.** See the [experimental comparison](https://github.com/haoming-luo/agentfem/blob/bc3c6d37988748fd8304f1bae904c1bac1586dd1/evidence/contact/square-cup-055.md).
 
 The Mac serial control loaded the installed wheel without PETSc or JIT.
-[Actual factor calls](../../tools/verify_direct_projects.py) confirmed
+[Actual factor calls](https://github.com/haoming-luo/agentfem/blob/1146be2a581653ad3462b89a767cd5ddce573d2c/tools/verify_direct_projects.py) confirmed
 MUMPS on the cylinder, press and draw-bend, including the coupled tool
 columns. The cup used the default direct solver. Blocking MUMPS rejected
 all three explicit requests. Same-backend continuations reproduced 140
@@ -223,7 +228,7 @@ against an independent solution separately.
 
 ## Repeat the independent acceptance
 
-The [A workflow](../../.github/workflows/windows-portable-acceptance.yml)
+The [A workflow](https://github.com/haoming-luo/agentfem/blob/a41c5ab9c2762e16ab9333a89e80d25828099e3e/.github/workflows/windows-portable-acceptance.yml)
 consumes one successful, same-repository native-forms build. The current operator pack comes from
 [run 50612390828](https://github.com/haoming-luo/agentfem/actions/runs/50612390828)
 (artifact `17359744769`). The workflow builds the Python wheel from the A checkout.
@@ -438,7 +443,7 @@ over separate implementations of each material, contact law or element.
 
 
 The Mac control with the import changes also re-ran the 23 projects in the
-[installed-project baseline](../../evidence/installed_projects/2026-12-11-macos.json)
+[installed-project baseline](https://github.com/haoming-luo/agentfem/blob/490c77ebe2e24d5496237554f0533d7023804e65/evidence/installed_projects/2026-12-11-macos.json)
 using the existing project checks individually. All 23 passed run identity,
 verification, archive location, cell and frame counts, and finite values
 across 93 frames and 468 arrays. Draw-bend stops at 0.125 mm. The three
@@ -456,7 +461,7 @@ ran separately on the connected conda-forge job after installation. No
 template runs during ordinary setup.
 
 The installed Windows CLI verified **7/7 templates**, up from 4/7. The
-[structural checks](../../validation/portability/structural_checks.py)
+[structural checks](https://github.com/haoming-luo/agentfem/blob/3daec25005aaff7ee2cc7f030ddbde294a8f9d63/validation/portability/structural_checks.py)
 exercise the underlying operators without saved numerical answers.
 
 | Control | Windows maximum absolute difference |
@@ -575,7 +580,7 @@ The 20-project gate adds the following controls to the previous ten.
 
 #### Earlier kernel handoff
 
-The [finite history generator](../../validation/portability/finite_history_forms.py)
+The [finite history generator](https://github.com/haoming-luo/agentfem/blob/1a24f2d311d50f90a0b4d0bb6cd33b73a56b3f8e/validation/portability/finite_history_forms.py)
 is ready for the next shared pack. Register `finite_history_forms(domain, degree)`
 once per plane cell at degree 1. It uses a vector P1/Q1 displacement field,
 a three-dimensional deformation gradient at degree-two quadrature points,
@@ -878,7 +883,7 @@ different adaptive steps, so their comparisons cover 85 and 41 shared
 frames respectively. Across the three routes and the templates 6,529
 result keys were compared. This counts arrays and scalars, not independent
 experiments. Square-cup Dx/Dy/Dd were 29.136771, 29.215978 and 17.587821 mm.
-The [experimental gate](../../evidence/contact/square-cup-055.md) is unchanged.
+The [experimental gate](https://github.com/haoming-luo/agentfem/blob/bc3c6d37988748fd8304f1bae904c1bac1586dd1/evidence/contact/square-cup-055.md) is unchanged.
 
 A first cross-host restart failed even though the outputs matched. The old
 tool fingerprint included physical quadrature weights, whose computed

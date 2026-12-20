@@ -18,6 +18,9 @@ Reuse a working FEniCSx environment, or install AgentFEM and FEniCSx together.
 Stop when the environment is ready. Ask before running an example.
 ```
 
+For native Windows x64, check [the single-channel Conda route](../windows_agent_installation.md#native-windows-conda)
+in development. For public 0.5.5, keep using WSL2.
+
 Prefer manual setup? Use [installation](../getting_started.md), or the
 [Windows WSL/Ubuntu route](../windows_agent_installation.md). After installation,
 check the environment once with `agentfem doctor`. On WSL, prepare

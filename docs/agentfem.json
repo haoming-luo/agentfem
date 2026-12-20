@@ -17,11 +17,21 @@
     "windows_native_candidate": {
       "status": "unreleased",
       "platform": "win-64",
-      "guide": "INSTALL.md#native-windows-conda",
+      "guide": "windows_agent_installation/#native-windows-conda",
       "package": "agentfem",
       "sources": {
         "default": "https://conda.anaconda.org/conda-forge",
         "mirror": "https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge"
+      },
+      "reuse": "Check the existing native environment first. Never run create -y on an existing prefix.",
+      "manager": "Use an installed Micromamba or Mamba 2.x. Bootstrap only if needed.",
+      "bootstrap": {
+        "url": "{source}/win-64/{archive}",
+        "root": "%LOCALAPPDATA%\\AgentFEM",
+        "extract": "Verify both archives by SHA256. Extract Library/bin into one fresh tools directory.",
+        "executable": "tools\\Library\\bin\\micromamba.exe",
+        "MAMBA_ROOT_PREFIX": "m",
+        "scope": "Set the private root for this process only. Remember both full paths for later sessions."
       },
       "bootstrap_sha256": {
         "micromamba-2.3.0-1.tar.bz2": "dacc5c8b505d73afbff788fd4677789a6c920b578398c9ae6ef31db721581943",
@@ -38,16 +48,13 @@
         "agentfem-env",
         "agentfem"
       ],
+      "locate": "Use env list --json to resolve exactly one agentfem-env. Do not activate it.",
       "check": [
-        "--no-rc",
-        "--json=false",
-        "run",
-        "-n",
-        "agentfem-env",
-        "agentfem",
+        "{prefix}\\agentfem.cmd",
         "doctor",
         "--json"
       ],
+      "viewer": "{prefix}\\agentfem-view.cmd",
       "success": {
         "exit_code": 0,
         "solver_ready": true,

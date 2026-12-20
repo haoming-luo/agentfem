@@ -28,13 +28,12 @@ Read only the references needed for the current physics or failure.
 
 ## Installation and environment changes
 
-For an explicit **native Windows** request, use only a verified x64
-candidate kit. Follow [native setup](docs/reference/portable_workflow_056.md#two-separate-actions).
-Run `.\Install-AgentFEM.exe -Json` with `-Channel tuna` only on mirror request.
-Require exit 0, `status=ready` and `project_executed=false`. Report the version
-and launcher path. Stop at readiness.
-If no verified kit exists, report the missing kit. Do not switch to WSL.
-The remaining instructions cover the released routes.
+For **native Windows x64**, use [the native Conda route](INSTALL.md#native-windows-conda).
+Use the single requested source for the package manager, AgentFEM and its dependencies.
+A working native environment takes precedence over a newer download. Check
+`agentfem doctor --json` and report version, path and readiness, then stop.
+If the native package is missing, say so. Never switch to WSL or pip without consent.
+The following Python and PETSc instructions apply to Linux, macOS and WSL2.
 
 Before downloading AgentFEM, check the platform and look for a compatible
 FEniCSx environment. Reuse it if available. Otherwise install AgentFEM and

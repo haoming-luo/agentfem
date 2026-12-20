@@ -96,7 +96,7 @@ for all three tools. Dx / Dy / Dd were 29.136771 / 29.215978 / 17.587821 mm.
 The diagonal projection loss (33.2684 mm) minus material extension
 (15.6806 mm) reproduces Dd. It exceeds the
 [experimental upper bound](https://www.mdpi.com/2075-4701/12/1/52)
-by 1.2778 mm, as in the [earlier study](../../evidence/contact/square-cup-055.md).
+by 1.2778 mm, as in the [earlier study](https://github.com/haoming-luo/agentfem/blob/bc3c6d37988748fd8304f1bae904c1bac1586dd1/evidence/contact/square-cup-055.md).
 Reproduce with `python validation/spatial_shell/square_cup.py RUN --require-experiment`;
 this strict experimental check should exit nonzero.
 
@@ -132,16 +132,16 @@ No project solver options, meshes, increments or tolerances changed.
 | R0027 Test 7 | 1,000 h; 207 accepted of 210 attempts. Radial/hoop/axial relative L2 errors 0.01566% / 0.00683% / 0.01793%, each below 0.5%. All five energy histories and 392 integration points compared. |
 | Off-centre press | Original adaptive runs: 84 vs 96 tool records; punch work 4,099.133 vs 4,099.223 N mm. Replaying shared controls with MUMPS on both paths gives a maximum released U difference of 7.17e-13 mm and equivalent strain difference below 2.6e-14 across five layers. |
 | Draw bend | All 560 increments to 70 mm, then unloading. Flange angle −16.585345°; 702 released points differ by at most 5.13e-11 mm. 85 common frames of 141 vs 111, including all 71 forming outputs and release. Restart at 69 mm matches 42 frames and the released CSV exactly on the serial route. |
-| Square cup | All 240 frames to 40 mm. Maximum holder error below 5.83e-7 N against 4,150 N (limit 0.01 N). Dx/Dy/Dd = 29.136771 / 29.215978 / 17.587821 mm. Maximum differences: U 1.29e-12 mm, five equivalent strains 1.06e-13. The 140 post-checkpoint frames from 15 mm match exactly. Two of three gauges are in range. Dd exceeds the experimental maximum by 1.278 mm; the [strict experimental gate](../../evidence/contact/square-cup-055.md) still fails. |
+| Square cup | All 240 frames to 40 mm. Maximum holder error below 5.83e-7 N against 4,150 N (limit 0.01 N). Dx/Dy/Dd = 29.136771 / 29.215978 / 17.587821 mm. Maximum differences: U 1.29e-12 mm, five equivalent strains 1.06e-13. The 140 post-checkpoint frames from 15 mm match exactly. Two of three gauges are in range. Dd exceeds the experimental maximum by 1.278 mm; the [strict experimental gate](https://github.com/haoming-luo/agentfem/blob/bc3c6d37988748fd8304f1bae904c1bac1586dd1/evidence/contact/square-cup-055.md) still fails. |
 
-For independent checks run [the installed projects](../../tools/verify_direct_projects.py)
+For independent checks run [the installed projects](https://github.com/haoming-luo/agentfem/blob/1146be2a581653ad3462b89a767cd5ddce573d2c/tools/verify_direct_projects.py)
 with `windows` or `emulate` and a new output directory. Factor and solve
 counters observe the real provider, not the requested policy. The separate
-[missing-provider test](../../tools/verify_solver_requests.py) blocks only
+[missing-provider test](https://github.com/haoming-luo/agentfem/blob/ed811eacc18f22a96d988173a377ce45ebc32116/tools/verify_solver_requests.py) blocks only
 the binding and checks that all three explicit requests fail without a result.
-Use [compare_forming_runs.py](../../tools/compare_forming_runs.py) on pairs of
+Use [compare_forming_runs.py](https://github.com/haoming-luo/agentfem/blob/d8e0ace9e9b19d6c24007878d47af698504557ea/tools/compare_forming_runs.py) on pairs of
 complete cylinder, draw-bend or cup run directories. Compare the press with
-[verify_spatial_path.py](../../tools/verify_spatial_path.py) and `--frozen`.
+[verify_spatial_path.py](https://github.com/haoming-luo/agentfem/blob/1db9e82e1deee47e9e374aa6dd638ac483040981/tools/verify_spatial_path.py) and `--frozen`.
 The frozen schedule is a separate diagnostic, never the original adaptive run.
 
 ### Joint integration checklist · A b4e9752f / B 410f35e7
@@ -530,7 +530,7 @@ equations. The yield switch, residual limit, iteration cap, fallback and
 Barlat path are unchanged. Replaying the cup's first 15,680 saved gradients
 per host on Mac gave 112/108 fallbacks before and 0/0 after. A separate
 1,401-strain sweep reproduced three stalls before and none after;
-[the regression](../../tests/test_hill_surface_native.py) checks those
+[the regression](https://github.com/haoming-luo/agentfem/blob/917db541f5dc9e8502f7c69ae3eace340f39e4c3/tests/test_hill_surface_native.py) checks those
 states and all six prescribed derivatives at fixed history.
 
 ### Same backend, different material arithmetic
@@ -591,8 +591,8 @@ the seven new histories the largest absolute differences were 1.16e-16 m
 in displacement, 9.37e-9 N in nodal reaction, 1.31e-6 Pa in stress,
 1.20e-16 in equivalent creep strain and 2.61e-12 K in temperature.
 
-Each new [creep](../../validation/portability/creep.py) or
-[Maxwell](../../validation/portability/maxwell.py) project runs for 2 s,
+Each new [creep](https://github.com/haoming-luo/agentfem/blob/f6eb4599e7d14511c78c9e2df4c038da7465d652/validation/portability/creep.py) or
+[Maxwell](https://github.com/haoming-luo/agentfem/blob/f6eb4599e7d14511c78c9e2df4c038da7465d652/validation/portability/maxwell.py) project runs for 2 s,
 in eight 0.25 s increments. The script uses SI units, a 2 × 1 × 1 mesh
 and the ordinary Step interface. These are small verification problems,
 not material fits.
@@ -606,7 +606,7 @@ not material fits.
 | Thermal expansion, constant stress heat capacity | Volumetric capacity 4 MJ/(m³ K), expansion 1e-5/K | 400.045 K; extension 2.50045 mm |
 | Tet4 Maxwell, ramp–hold–release at 400 and 420 K | Exact exponential branch update and work integral with WLF shift | Stress at end of hold 0.748689 and 0.684150 MPa; residual stress after release −0.174911 and −0.160236 MPa |
 
-The table rounds for display. [Acceptance code](../../validation/portability/history_verification.py)
+The table rounds for display. [Acceptance code](https://github.com/haoming-luo/agentfem/blob/3cb970927c55d5539d52a0bf62f9057c6e9efab0/validation/portability/history_verification.py)
 uses unrounded references at each time. The heated bar and insulated hold
 exercise temperature-dependent flow. The cooled case isolates conduction
 by setting activation energy to zero. Only the expansion case has a nonzero
@@ -627,7 +627,7 @@ on each host between the retry and the uninterrupted path. Use tolerances, not
 bitwise equality, between hosts. XDMF carries the final state; the eight
 windows are compared separately from the recorded histories.
 
-Reproduce with the [installed control](#installed-project--macos-control-056-experiment)
+Reproduce with the [installed control](#installed-project-macos-control-056-experiment)
 and the Windows `windows-q1-results` artifact from this revision:
 
 ```sh
@@ -638,7 +638,7 @@ The reader checks script fingerprints and saved data, without executing a
 downloaded case. Artifact storage is temporary; use the pinned revision and
 the lock hash in the record to repeat the workflow.
 
-**Additional Mac-only check.** The [nonuniform reference](../../tests/test_creep_heat_nonuniform_reference.py)
+**Additional Mac-only check.** The [nonuniform reference](https://github.com/haoming-luo/agentfem/blob/ce4d8d3583cb504c572f5cd53d72a40fce6935f4/tests/test_creep_heat_nonuniform_reference.py)
 uses a 10 K initial temperature variation, cold ends, lateral restraint,
 temperature-dependent flow and thermal expansion. PETSc and precompiled
 serial both passed. At 32 cells and 512 windows, the peak station error
@@ -677,7 +677,7 @@ Each ran 23 projects through check, run, inspect and verify. Mac then
 rechecked the seals and opened all 43 frames from each host with the
 viewer reader, without importing the solver.
 
-The [J2 case](../../validation/portability/j2.py) is a 1 × 0.2 × 0.1 m solid
+The [J2 case](https://github.com/haoming-luo/agentfem/blob/0ccb18f75458a2bc92bed707f938e70ed5b993be/validation/portability/j2.py) is a 1 × 0.2 × 0.1 m solid
 with E = 200 GPa, ν = 0.30, initial yield 200 MPa and linear isotropic
 hardening 10 GPa. No backend import or platform branch is needed. Run Tet4
 and Hex8 with prescribed extension, then with traction. On **each host**:
@@ -702,7 +702,7 @@ balance on the extension-controlled path.
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1.29e-16 | 3.54e-8 | 4.38e-6 | 1.25e-16 | 1.25e-16 | 5.55e-10 |
 
-The gate uses the [existing tolerances](../../validation/portability/solid_verification.py):
+The gate uses the [existing tolerances](https://github.com/haoming-luo/agentfem/blob/fc67175df81313678715862c328e95fa9309befb/validation/portability/solid_verification.py):
 absolute floor + 10⁻⁸ times reference scale per component, separately
 for each accepted step. Floors are 10⁻¹² m or strain, 10⁻³ Pa, 10⁻⁵ N
 and 10⁻⁸ J. Require 10⁻¹² m absolute coordinate agreement. The history
@@ -718,7 +718,7 @@ Remove the artificial limit; the retry must match the uninterrupted
 history exactly on that host. These limits belong to the test harness,
 not the project. This is in-memory rollback, not checkpoint transfer.
 
-The [nonlinear diffusion case](../../validation/portability/reaction.py)
+The [nonlinear diffusion case](https://github.com/haoming-luo/agentfem/blob/0ccb18f75458a2bc92bed707f938e70ed5b993be/validation/portability/reaction.py)
 checks a separate path: −0.1 Δu + 2u³ = 2(1+x)³ with u = 1+x on both x
 ends and insulated transverse edges. The exact field is 1+x. Require
 maximum nodal error and final residual norm below 10⁻¹⁰. One forced
@@ -726,9 +726,9 @@ iteration must leave the initial field intact and produce no completed
 result; a fresh attempt must match the uninterrupted solve. Newton and
 SNES need not take the same number of iterations.
 
-**Reproduce:** use the [installed control instructions](#installed-project--macos-control-056-experiment)
+**Reproduce:** use the [installed control instructions](#installed-project-macos-control-056-experiment)
 and the matching Windows results directory with
-[the comparison tool](../../tools/verify_portable_results.py). The tool
+[the comparison tool](https://github.com/haoming-luo/agentfem/blob/c9cdb5729d62ca356bbca82494226328cab0797c/tools/verify_portable_results.py). The tool
 reads data, never executes transferred scripts. Use the recorded revision
 for historical results. For solver boundaries and extending the catalogue,
 see [the dependency map](portable_solver_boundaries.md).
@@ -785,7 +785,7 @@ differences by group:
 To replay this earlier run, check out its recorded revision first.
 Use the installed PETSc control below and unpack the Windows results
 artifact. In a fresh Python process with the viewer dependencies, run
-[`tools/verify_portable_results.py`](../../tools/verify_portable_results.py):
+[`tools/verify_portable_results.py`](https://github.com/haoming-luo/agentfem/blob/c9cdb5729d62ca356bbca82494226328cab0797c/tools/verify_portable_results.py):
 
 ```sh
 python tools/verify_portable_results.py "$WORK/control" "$WORK/windows-results"
@@ -840,7 +840,7 @@ These are maximum absolute differences, not errors against continuum theory.
   after transfer to macOS. The viewer reader loaded U, UMAG, S, E,
   MISES or Temperature as appropriate without importing solver modules.
 
-To repeat the six-project trial at 2372e476, use [the Windows workflow](../../.github/workflows/windows-native-forms.yml)
+To repeat the six-project trial at 2372e476, use [the Windows workflow](https://github.com/haoming-luo/agentfem/blob/dd33898ebd25c523cea2112fe18481948e24178a/.github/workflows/windows-native-forms.yml)
 and the installed PETSc control below. Unpack the Windows results artifact
 into a fresh directory. Run from the same source revision:
 
@@ -980,7 +980,7 @@ python validation/portability/verify_installed.py emulate "$WORK/serial"
 ```
 
 Use fresh paths; PREFIX is the active interpreter's sys.prefix. The
-[Windows experiment](../../.github/workflows/windows-native-forms.yml)
+[Windows experiment](https://github.com/haoming-luo/agentfem/blob/dd33898ebd25c523cea2112fe18481948e24178a/.github/workflows/windows-native-forms.yml)
 transfers the locked stack, installed-use wheel and compiled forms to a
 second runner. Its `windows` mode checks the actual PETSc-free build.
 Hosted runners include developer tools: removing those from PATH and

@@ -1,13 +1,113 @@
 ---
 title: "Install AgentFEM on Windows with an AI assistant"
-description: "Install through WSL2, reuse existing environments, and finish with a clear readiness check. Try a first example when you choose."
+description: "Check the native Windows Conda route in development or install the released WSL2 version."
 ---
 
-# Windows: WSL → Ubuntu → AgentFEM
+# Install AgentFEM on Windows
 
-**Native Windows requested?** Stop before running WSL commands. Follow the
-[native preview guide](reference/portable_workflow_056.md#two-separate-actions)
-only with a verified candidate. The steps below cover the released WSL2 route.
+Windows 原生版使用 `agentfem` 一个包名，求解器、预编译模块和查看器依赖一起安装。
+指定清华镜像后全程使用同一镜像。已有可用版本先继续使用。
+
+**0.5.5** uses [WSL2](#wsl2-installation). For a native request, stay on the
+native path even if the package has not reached the chosen channel yet.
+
+## Native Windows Conda
+
+**0.5.6 release target, Windows x64.** Public 0.5.5 uses WSL2. Verify that
+the selected channel offers a native build before claiming availability.
+A native install uses the single package `agentfem`. Conda selects Python,
+the numerical libraries, viewer and precompiled forms. No GitHub download,
+separate AgentFEM installer, WSL, SDK, administrator rights or pip step.
+
+> 帮我原生安装 AgentFEM，走清华镜像。装好后只报告版本、环境位置和健康检查结果。
+
+If Micromamba or Mamba 2.x already works, skip the bootstrap. The short
+install command in a clean shell with an unused name is
+`micromamba create -n agentfem-env --no-rc --override-channels -c conda-forge agentfem`.
+Replace `conda-forge` with the full mirror URL for TUNA. Run the readiness
+check below before reporting success.
+
+Reuse an existing healthy native environment. For a new one, use a fresh
+PowerShell process. Select exactly one source for the entire installation.
+Replace the first line with
+`$source = 'https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge'`
+for the mirror. Clear inherited settings only in that process.
+
+```powershell
+$source = 'https://conda.anaconda.org/conda-forge'
+$ErrorActionPreference = 'Stop'
+'CONDARC','MAMBARC','MAMBA_JSON','PYTHONHOME','PYTHONPATH' | ForEach-Object {
+    Remove-Item "Env:$_" -ErrorAction SilentlyContinue
+}
+$env:PYTHONNOUSERSITE = '1'
+$mm = (Get-Command micromamba.exe -ErrorAction SilentlyContinue).Source
+if (!$mm) {
+    $mamba = (Get-Command mamba.exe -ErrorAction SilentlyContinue).Source
+    if ($mamba -and ((& $mamba --version) -match '^2\.')) { $mm = $mamba }
+}
+```
+
+If Micromamba is missing, the agent can bootstrap it in a fresh, user-owned
+folder. Use the same channel. Verify each file before extracting. Retain
+the manager path and root for later sessions. Do not alter the system PATH.
+
+```powershell
+if (!$mm) {
+    $homeDir = Join-Path $env:LOCALAPPDATA 'AgentFEM'
+    $env:MAMBA_ROOT_PREFIX = Join-Path $homeDir 'm'
+    $tools = Join-Path $homeDir 'tools'
+    $mm = Join-Path $tools 'Library\bin\micromamba.exe'
+    if (!(Test-Path -LiteralPath $mm)) {
+        $stage = Join-Path $homeDir ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -Type Directory -Path $stage -Force
+        $files = @{
+            'micromamba-2.3.0-1.tar.bz2' = 'dacc5c8b505d73afbff788fd4677789a6c920b578398c9ae6ef31db721581943'
+            'vs2015_runtime-14.32.31332-h1d6e394_9.tar.bz2' = '6b6feb349d3414655c2f9c549092689e5f99b487ff7ed9c1f1fda69a5dd4a624'
+        }
+        foreach ($name in $files.Keys) {
+            $file = Join-Path $stage $name
+            Invoke-WebRequest "$source/win-64/$name" -UseBasicParsing -OutFile $file
+            if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $files[$name]) { throw "Invalid archive: $name" }
+            tar.exe -xjf $file -C $stage 'Library/bin'
+            if ($LASTEXITCODE) { throw "Extraction failed: $name" }
+        }
+        [IO.Directory]::Move($stage, $tools)
+    }
+}
+```
+
+Inspect the selected manager before creating an environment. An existing
+name skips creation, even when an update is available. Diagnose a failed
+health check in place, or retry in a new environment name. Never overwrite
+the previous one.
+
+```powershell
+$inventory = & $mm --no-rc env list --json | ConvertFrom-Json
+if ($LASTEXITCODE -or $null -eq $inventory.envs) { throw 'Cannot inspect existing environments.' }
+if (!($inventory.envs | Where-Object { (Split-Path $_ -Leaf) -eq 'agentfem-env' })) {
+    & $mm create -y --no-rc --override-channels -c $source -n agentfem-env agentfem
+    if ($LASTEXITCODE) { throw 'Native installation did not complete. Keep the existing environment.' }
+}
+$inventory = & $mm --no-rc env list --json | ConvertFrom-Json
+$matchesFound = @($inventory.envs | Where-Object { (Split-Path $_ -Leaf) -eq 'agentfem-env' })
+if ($LASTEXITCODE -or $matchesFound.Count -ne 1) { throw 'Need one unambiguous environment path.' }
+$prefix = $matchesFound[0]
+& "$prefix\agentfem.cmd" doctor --json
+if ($LASTEXITCODE) { throw 'Readiness check failed.' }
+```
+
+Require `solver_ready=true`, `platform.route="native Windows"` and
+`required.precompiled_forms.available=true`. Report the installed version,
+environment path and readiness. Stop here. If a package is missing, identify
+the source and package. Do not silently switch to another source or WSL.
+Keep the two paths for future sessions. Both launchers work from any
+project directory without activating the environment. They scope runtime
+settings to the child process and bypass compiler activation messages.
+
+- AgentFEM commands use `& "$prefix\agentfem.cmd"` followed by the command.
+- The viewer uses `& "$prefix\agentfem-view.cmd"` followed by the saved run.
+
+## WSL2 installation
 
 For an AI assistant: complete the permitted work yourself. Show the user only
 the next action that needs their approval. **No GitHub clone, Windows Python,
