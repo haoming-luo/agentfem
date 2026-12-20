@@ -4,9 +4,9 @@ This is a test route for the [portable project plan](../portable_projects.md).
 Follow [platform support](../platform_support.md) for released software.
 The development wheel in the pinned build still carries the 0.5.5 version.
 Identify it by the source run and artifact digest, never by that version alone.
-The [current installation audit](#periodic-and-supervised-acceptance) covers seven
-templates and 22 completed standard projects. One comparison uses shared
-meshes. Four reviewed projects remain open.
+The [full installed audit](#full-forming-and-serial-lu-qualification) covers
+seven templates and all 26 standard projects. One comparison uses shared
+meshes, and two use matching adaptive histories on the serial backend.
 
 ## Two separate actions
 
@@ -36,10 +36,13 @@ Check explicit prerequisites before starting a project. For example, for an
 input which requests MUMPS, run the following from the project directory.
 
 ```powershell
-& $af check --require-runtime petsc --require-runtime mumps --json
+& $af check --require-runtime mumps --json
 ```
 
-Each flag adds one requirement and implies `--runtime`. Other checks include
+Add `--require-runtime petsc` only when PETSc itself is required. The new
+serial candidate includes python-mumps and MUMPS-seq for the explicit
+float64 LU request. Missing MUMPS fails preflight. The default direct solver
+remains SciPy. Each flag adds one requirement and implies `--runtime`. Other checks include
 `jit`, `dolfinx_mpc` and `forms:GROUP` using the exact group reported by
 `doctor`. An unknown or unsupported requirement fails the check (exit 2).
 The check never executes the case, changes the solver or certifies model
@@ -512,8 +515,8 @@ and compares each result with the original sender run. The additional
 comparisons are in `replay/differences.json`. This serial validation harness
 does not change normal project execution. Never use an untrusted archive.
 
-The Windows inventory gate requires the seven templates and 22 named
-projects. The comparator pairs nodal, cell and integration-point values by
+The Windows qualification gate requires all seven templates and 26 full
+projects. A partial probe cannot satisfy this gate. The comparator pairs nodal, cell and integration-point values by
 physical location and rejects ambiguous matches. It checks field units,
 frame times, histories, quantities and campaign arrays. Newton iteration
 counts and residuals must be finite but need not follow the same path.
@@ -662,6 +665,93 @@ cache. The offline target remains disconnected. The clean test covers
 Server Core 2025. Clean Windows 11 desktop acceptance is still open.
 
 Three projects explicitly request MUMPS (creep cylinder, draw-bend and
-spatial press). The serial backend rejected those requests. The 15 mm
+spatial press). The earlier serial backend rejected those requests. The 15 mm
 square-cup probe reached its 150 s budget. No shortened forming run counts
 toward full coverage.
+
+## Full forming and serial LU qualification
+
+A candidate `3dd1cda0` includes B through `cef6a79a` and reuses the B
+numerical build. The extra two Windows x64 CPython 3.13 archives are pinned
+in `packaging/runtime/windows_native/serial-lu.txt`. Use the same CLI and
+solver requests on both platforms. No project source or material data was
+changed. This candidate does not add PETSc, distributed solves or JIT to
+Windows.
+
+The former 150 s per-run survey could expire during drawing. Qualification
+runs each unshortened project under a supervised 3,600 s ceiling. The
+installed Mac PETSc controls took 271 s for 40 mm cup drawing and 207 s
+for 70 mm draw-bending including release. These are process times on the
+test host, not projections of Windows performance.
+
+For the spatial joint Newton solve we reuse the cell sparsity structure
+when all bound terms share the same mixed space and CSR graph. Every
+correction zeros the matrix and reassembles live values. The graph ordering
+for LU uses A + Aᵀ, while the actual factored tangent retains all unsymmetric
+terms. A Mac no-JIT control alternated the two implementations on the same
+41 early corrections through the first plastic state. Total assembly fell
+from 2.807 s to 2.098 s, and factorization plus two fixed-seed right-hand
+sides from 1.914 s to 0.977 s. The largest max-entry matrix difference
+relative to the largest entry in its reference matrix was 6.85e-16 or less.
+These isolated timings exclude material updates, contact search, output
+and the rest of the stroke.
+
+The planar profile path supplies traction and the consistent local tangent
+to existing shell-face forms. It supports translated rounded corners,
+exponential pressure and optional penalty Coulomb friction. It retains the
+committed shear, tool work and travel. Release uses a dead quadrature
+traction with a live amplitude. Curved reference shells and unregistered
+laws still require a capable runtime.
+
+When comparing adaptive runs, keep both full histories. Report direct
+differences at shared physical stations separately from strict all-frame
+comparisons. For example, from the source checkout:
+
+```sh
+python tools/verify_installed_archive.py incoming
+python validation/portability/compare_stations.py reference/spatial_shell_press incoming/projects/spatial_shell_press --require 1 2
+python validation/portability/compare_stations.py reference/numisheet93_draw_bend incoming/projects/numisheet93_draw_bend --require 577 578
+```
+
+The station report requires identical inputs, field definitions, fixed
+reference mesh, both endpoints and requested landmarks. It does not
+interpolate, certify unmatched frames or override a failed strict check.
+The draw-bend path uses a dimensionless path coordinate. Clamping ends
+at 17, forming ends at 577 and unloading ends at 578.
+
+
+### Installed candidate 76172a8a
+
+[Windows run 50613912825](https://github.com/haoming-luo/agentfem/actions/runs/50613912825)
+and the [machine-readable comparison](windows_native_056/full_workflow_parity.json)
+cover a fresh Mac wheel and the Windows A candidate. Both completed seven
+templates and 26 unchanged full projects. All 26 transferred results verified
+again on Mac. Use `verify_shell_checkpoints.py` on each pair of project
+directories to check the 72 shell descriptors and their 360 nested payloads.
+
+| Original project | Windows supervised elapsed | Independent check |
+| --- | ---: | --- |
+| NAFEMS R0027 test 7 | 31 s | 1,000 h. Largest relative stress L2 error 0.018% or less. |
+| Spatial press | 46 s | Released profiles at 183 points differ by at most 2.33e-5 mm. |
+| Draw-bend | 806 s | 560 steps to 70 mm, release, 702 points within 7.05e-11 mm. |
+| Square cup | 1,220 s | All 240 frames to 40 mm. Peak displacement difference 5.07e-13 mm. |
+
+23 Windows projects compare directly with Mac PETSc. The honeycomb uses
+its Windows mesh on Mac. Draw-bend and press match all serial Mac fields
+and histories with JIT and PETSc blocked. The independent PETSc runs take
+different adaptive steps, so their comparisons cover 85 and 41 shared
+frames respectively. Across the three routes and the templates 6,529
+result keys were compared. This counts arrays and scalars, not independent
+experiments. Square-cup Dx/Dy/Dd were 29.136771, 29.215978 and 17.587821 mm.
+The [experimental gate](../../evidence/contact/square-cup-055.md) is unchanged.
+
+A first cross-host restart failed even though the outputs matched. The old
+tool fingerprint included physical quadrature weights, whose computed
+Jacobians differed by up to 6.76e-14 in a press control. Substituting the
+transferred weights reproduced all three sender identities. The new identity
+keeps exact input coordinates, connectivity, tool definitions and material,
+and binds the ordered reference rule rather than derived Jacobian bytes.
+Legacy digests still require an exact match. The Windows 15 mm cup
+checkpoint resumed on Mac to 40 mm within 3.49e-13 mm on each gauge.
+The Windows 69 mm draw-bend checkpoint resumed through unloading on Mac
+within 4.53e-11 mm at the released profile.
