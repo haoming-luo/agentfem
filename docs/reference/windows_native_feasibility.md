@@ -1,11 +1,91 @@
 # Native Windows feasibility · what has actually been tested
 
 **2026-12-20 · research for the [portable project plan](../portable_projects.md)**.
-Native Windows **passed the installed 2D/3D linear elasticity and steady/transient heat checks** below. This is a
+Native Windows **passed installed tests for elasticity, heat, nonlinear
+diffusion and small-strain J2 plasticity** on the cases below. This is a
 development branch, not a release. The current supported Windows installation
 route remains [WSL2](../windows_agent_installation.md).
 
-## Native Windows · 18 projects, 38 frames per host
+## Native Windows · nonlinear equilibrium and plasticity
+
+[Run 50576571648](https://github.com/haoming-luo/agentfem/actions/runs/50576571648) tested [74a37793](https://github.com/haoming-luo/agentfem/commit/74a37793042b7cabe40f96ff34f03998300263d2).
+The [comparison record](windows_native_056/nonlinear_parity.json) includes
+the package hashes, runtime versions, case digests and numerical differences.
+The development wheel retains the 0.5.5 distribution label. Use the commit
+and wheel hash to identify this experiment, not the version string.
+
+A Windows x64 builder produced 154 precompiled modules, including
+6 cell expressions (3,244,032 bytes in all). The consumer used
+a fresh prefix without PETSc, WSL, compiler on PATH, source checkout or JIT.
+Mac used PETSc on the same project files. The hosted run does not replace
+a clean Windows desktop install. Both use DOLFINx 0.11, float64, one rank.
+Each ran 23 projects through check, run, inspect and verify. Mac then
+rechecked the seals and opened all 43 frames from each host with the
+viewer reader, without importing the solver.
+
+The [J2 case](../../validation/portability/j2.py) is a 1 × 0.2 × 0.1 m solid
+with E = 200 GPa, ν = 0.30, initial yield 200 MPa and linear isotropic
+hardening 10 GPa. No backend import or platform branch is needed. Run Tet4
+and Hex8 with prescribed extension, then with traction. On **each host**:
+
+| Accepted step | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Axial stress (MPa) | 100 | 200 | 210 | 0 | 210 | 220 | 110 | 0 |
+| Extension (mm) | 0.5 | 1 | 2.05 | 1 | 2.05 | 3.1 | 2.55 | 2 |
+| Equivalent plastic strain (×10⁻³) | 0 | 0 | 1 | 1 | 1 | 2 | 2 | 2 |
+
+Independent check: for this tensile history, p is the nondecreasing
+plastic strain, ε₁₁ = σ/E + p, transverse plastic strain = −p/2, and the
+support resultant is −0.02 σ. At the second release the specimen retains
+2 mm of extension. The hardening energy is 400 J, plastic dissipation
+8,000 J. At every step compare the full tensors at material points and
+the nodal fields by coordinates, not by row number. Check the work
+balance on the extension-controlled path.
+
+**Largest absolute differences, Windows vs Mac PETSc:**
+
+| Displacement (m) | Nodal reaction (N) | Stress (Pa) | Plastic strain | Equivalent plastic strain | Energy (J) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.29e-16 | 3.54e-8 | 4.38e-6 | 1.25e-16 | 1.25e-16 | 5.55e-10 |
+
+The gate uses the [existing tolerances](../../validation/portability/solid_verification.py):
+absolute floor + 10⁻⁸ times reference scale per component, separately
+for each accepted step. Floors are 10⁻¹² m or strain, 10⁻³ Pa, 10⁻⁵ N
+and 10⁻⁸ J. Require 10⁻¹² m absolute coordinate agreement. The history
+check reads 6,144 point samples per host (32 states, 288 or 96 points).
+Only the final state is in each J2 XDMF file; the detailed histories are
+from instrumented replays of the same locally generated project.
+
+**Rejection is part of the test.** Before accepting step 6, separately
+force a plastic increment above the allowed limit and exhaust one
+Newton correction. Check exact restoration of displacement, loading,
+trial and committed state, stress, tangent and accepted energy records.
+Remove the artificial limit; the retry must match the uninterrupted
+history exactly on that host. These limits belong to the test harness,
+not the project. This is in-memory rollback, not checkpoint transfer.
+
+The [nonlinear diffusion case](../../validation/portability/reaction.py)
+checks a separate path: −0.1 Δu + 2u³ = 2(1+x)³ with u = 1+x on both x
+ends and insulated transverse edges. The exact field is 1+x. Require
+maximum nodal error and final residual norm below 10⁻¹⁰. One forced
+iteration must leave the initial field intact and produce no completed
+result; a fresh attempt must match the uninterrupted solve. Newton and
+SNES need not take the same number of iterations.
+
+**Reproduce:** use the [installed control instructions](#installed-project--macos-control-056-experiment)
+and the matching Windows results directory with
+[the comparison tool](../../tools/verify_portable_results.py). The tool
+reads data, never executes transferred scripts. Use the recorded revision
+for historical results. For solver boundaries and extending the catalogue,
+see [the dependency map](portable_solver_boundaries.md).
+
+A separate Mac emulation run exceeded the 120 s doctor timeout once in
+a fresh prefix. The repeat passed all checks with the original timeout.
+A new copy took 12.8 s to load the 154 modules in isolation; the initial
+timeout could not be reproduced. This affects confidence in cold-start
+time, not the independent Windows or PETSc measurements.
+
+## Earlier native Windows · 18 projects, 38 frames per host
 
 [Run 50573136626](https://github.com/haoming-luo/agentfem/actions/runs/50573136626)
 tested [fc67175d](https://github.com/haoming-luo/agentfem/commit/fc67175df81313678715862c328e95fa9309befb).
@@ -48,6 +128,7 @@ differences by group:
   `AFM-FORM-UNSUPPORTED`; free translation failed with `AFM-SERIAL-SINGULAR`.
   No failed project published a result. A clean desktop is still a separate gate.
 
+To replay this earlier run, check out its recorded revision first.
 Use the installed PETSc control below and unpack the Windows results
 artifact. In a fresh Python process with the viewer dependencies, run
 [`tools/verify_portable_results.py`](../../tools/verify_portable_results.py):
