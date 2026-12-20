@@ -278,7 +278,7 @@ def current_support() -> PlatformSupport:
     )
 
 
-def runtime_report(*, initialize_numerics: bool = True) -> RuntimeReport:
+def runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = True) -> RuntimeReport:
     """Return versions and optional integrations useful in issue reports.
 
     Data publication can inspect already loaded modules without starting
@@ -353,11 +353,11 @@ def runtime_report(*, initialize_numerics: bool = True) -> RuntimeReport:
         ),
         execution=_execution_identity(runtime_version=runtime_version),
         workspace=workspace_report().summary(),
-        required=_required_runtime(initialize=initialize_numerics),
+        required=_required_runtime(initialize=initialize_numerics, load_kernels=load_kernels),
     )
 
 
-def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]]:
+def _required_runtime(*, initialize: bool = True, load_kernels: bool = True) -> dict[str, dict[str, object]]:
     """Probe actual imports, not just distribution metadata or an installed wheel."""
 
     modules = {
@@ -391,7 +391,10 @@ def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]
             for module in imports:
                 imported = import_module(module)
                 if package == "precompiled_forms":
-                    imported.probe()
+                    if load_kernels:
+                        imported.probe()
+                    else:
+                        imported.probe(load=False)
         except Exception as exc:
             records[package] = {
                 "available": False,
@@ -405,6 +408,7 @@ def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]
         if records["precompiled_forms"]["available"]:
             from .backends._compiled_forms import CATALOG
             records["precompiled_forms"].update(
+                inspection="loaded" if load_kernels else "abi_and_hashes",
                 scopes=list(CATALOG), ranks=1, scalar="float64", geometry_degree=1,
                 spaces=[{"physics": physics, "cells": list(cells), "degree": degree}
                         for physics, cells, degree in CATALOG.values()],

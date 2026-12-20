@@ -72,8 +72,8 @@ def _manifest():
     return record
 
 
-def probe():
-    """Check each kernel and the advertised groups, independently of JIT."""
+def probe(*, load=True):
+    """Validate all bytes. Doctor also loads and checks every exported symbol."""
     record = _manifest()
     forms = record["forms"]
     groups = record.get("groups", {})
@@ -82,7 +82,10 @@ def probe():
             or set().union(*groups.values()) != forms.keys()):
         raise RuntimeError("AFM-FORM-PACK: incomplete installed forms.")
     for key in forms:
-        _load(key)
+        if load:
+            _load(key)
+        else:
+            _checked_binary(record, key)
 
 
 # The builder and both capability readers consume this same catalogue.
@@ -107,10 +110,8 @@ CATALOG = {
 SCOPES = tuple(CATALOG)
 
 
-@lru_cache(maxsize=None)
-def _load(key):
+def _checked_binary(record, key):
     root = directory().resolve()
-    record = _manifest()
     entry = record["forms"].get(key)
     if entry is None:
         raise UnsupportedForm("No installed kernel matches this element and weak form.")
@@ -123,13 +124,21 @@ def _load(key):
         hashlib.sha256(binary.read_bytes()).hexdigest() != entry["sha256"]
     ):
         raise RuntimeError("AFM-FORM-INTEGRITY: reinstall the precompiled forms.")
+    if not isinstance(entry.get("symbol"), str) or not entry["symbol"].startswith(kind + "_"):
+        raise RuntimeError("AFM-FORM-PACK: invalid kernel symbol.")
+    return binary, name, kind, entry["symbol"]
+
+
+@lru_cache(maxsize=None)
+def _load(key):
+    binary, name, kind, symbol = _checked_binary(_manifest(), key)
     spec = importlib.util.spec_from_file_location(name, binary)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     symbols = [s for s in dir(module.lib) if s.startswith(kind + "_")]
-    if symbols != [entry["symbol"]]:
+    if symbols != [symbol]:
         raise RuntimeError("AFM-FORM-PACK: unexpected form symbol.")
-    return module, getattr(module.lib, entry["symbol"])
+    return module, getattr(module.lib, symbol)
 
 
 def expression_key(expr, points):

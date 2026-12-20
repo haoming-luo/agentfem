@@ -112,6 +112,12 @@ def release(rhs):
         rhs.destroy()
 
 
+def correction_direction(tangent, bcs, rhs, options, free):
+    if free is not None:
+        return _serial_direction(tangent, free, rhs)
+    return _petsc_direction(tangent, bcs, rhs, options)
+
+
 def attempt(solution, residual, tangent, bcs, options, *, update=None, report=None):
     """Solve on the current Dirichlet manifold; the owner accepts or restores state."""
     x = solution.x.array
@@ -123,10 +129,7 @@ def attempt(solution, residual, tangent, bcs, options, *, update=None, report=No
         return NewtonEvaluation(payload, rhs, norm)
 
     def correct(current, iteration):
-        if free is not None:
-            direction, reason = _serial_direction(tangent, free, current.residual)
-        else:
-            direction, reason = _petsc_direction(tangent, bcs, current.residual, options)
+        direction, reason = correction_direction(tangent, bcs, current.residual, options, free)
         if reason:
             return NewtonCorrection(False, step_length=0., rejection_reason=reason)
 

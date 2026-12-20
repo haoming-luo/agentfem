@@ -56,7 +56,7 @@ def test_readiness_separates_jit_from_pack(monkeypatch, tmp_path):
     monkeypatch.setattr(forms, "directory", lambda: tmp_path)
     assert not platforms.runtime_report().solver_ready
     assert not FEniCSxBackend().descriptor.supports("petsc_linear_solve")
-    monkeypatch.setattr(forms, "probe", lambda: None)
+    monkeypatch.setattr(forms, "probe", lambda **kwargs: None)
     monkeypatch.setattr(platforms, "_compiler_runtime", lambda: {"jit_ready": False})
     report = platforms.runtime_report()
     assert report.solver_ready
@@ -204,3 +204,27 @@ def test_incomplete_j2_does_not_publish_or_change_loading_tangent(tmp_path):
     assert not path.exists() and not path.with_suffix(".h5").exists()
     assert step.accepted_load_factor == .375
     np.testing.assert_array_equal(step.state.tangent.values, tangent)
+
+
+def test_inventory_checks_every_binary_without_importing_it(tmp_path, monkeypatch):
+    import hashlib
+    monkeypatch.setattr(forms, "directory", lambda: tmp_path)
+    entries = {}
+    for key in ("a", "b"):
+        name = "libffcx_forms_" + key
+        path = tmp_path / (name + forms.identity()["extension"])
+        path.write_bytes(key.encode())
+        entries[key] = {"module": name, "symbol": "form_" + key,
+                        "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    pack = {"runtime": forms.identity(), "forms": entries,
+            "groups": {scope: list(entries) for scope in forms.SCOPES}}
+    (tmp_path / "manifest.json").write_text(json.dumps(pack))
+    calls = []
+    monkeypatch.setattr(forms, "_load", calls.append)
+    forms.probe(load=False)
+    assert calls == []
+    forms.probe()
+    assert calls == ["a", "b"]
+    path.write_bytes(b"modified")
+    with pytest.raises(RuntimeError, match="AFM-FORM-INTEGRITY"):
+        forms.probe(load=False)

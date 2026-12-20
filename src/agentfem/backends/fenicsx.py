@@ -25,7 +25,7 @@ class FEniCSxBackend(BackendAdapter):
             from ._compiled_forms import SCOPES, probe
 
             try:
-                probe()
+                probe(load=False)
             except (ImportError, OSError, RuntimeError, KeyError, ValueError) as exc:
                 return BackendDescriptor("fenicsx", str(version), (), status="unavailable", notes=str(exc))
             return BackendDescriptor(
