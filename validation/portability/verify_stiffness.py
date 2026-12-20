@@ -8,6 +8,29 @@ import sys
 import numpy as np
 
 
+def verify_mumps_supports():
+    """A free bar has a translation mode; one fixed end gives an affine solution."""
+    from scipy.sparse import diags
+    from agentfem.backends._serial_factor import SingularSystem, factorize
+
+    n = 8192
+    K = diags((-1., 2., -1.), (-1, 0, 1), shape=(n, n), format="csr")
+    K[0, 0] = K[-1, -1] = 1.
+    try:
+        factorize(K, "mumps")
+    except SingularSystem:
+        pass
+    else:
+        raise AssertionError("MUMPS accepted a free translation mode")
+
+    rhs = np.zeros(n-1)
+    rhs[-1] = 1./(n-1)
+    u = factorize(K[1:, 1:], "mumps").solve(rhs)
+    expected = np.arange(1, n)/(n-1)
+    np.testing.assert_allclose(u, expected, atol=1.e-10, rtol=1.e-8)
+    return float(np.max(np.abs(u-expected)))
+
+
 def verify(mode):
     if mode != "petsc":
         from verify_installed import guard
@@ -95,5 +118,7 @@ def verify(mode):
 
 if __name__ == "__main__":
     values = verify(sys.argv[1])
+    if sys.argv[1] == "windows":
+        print("MUMPS free/fixed bar passed. Max displacement error:", verify_mumps_supports())
     Path(sys.argv[2]).write_text(json.dumps(values, indent=2), encoding="utf-8")
     print(f"Verified {len(values)} independent stiffness and force values.")

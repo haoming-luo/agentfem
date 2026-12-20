@@ -70,4 +70,11 @@ def factorize(matrix, package=None):
         raise SingularSystem("MUMPS factorization failed; check supports.") from exc
     if instance.infog[28]:
         raise SingularSystem("MUMPS detected null pivots; check supports.")
+    # Cancellation can leave a free rigid mode just above the native null
+    # threshold. Apply the same relative pivot floor as the default LU to
+    # MUMPS' own scaled factors, without perturbing any of its pivots.
+    smallest, largest = instance.rinfog[20], instance.rinfog[21]
+    if (not np.isfinite(smallest) or not np.isfinite(largest)
+            or smallest <= np.finfo(float).eps * matrix.shape[0] * largest):
+        raise SingularSystem("Near singular MUMPS matrix; check supports.")
     return context

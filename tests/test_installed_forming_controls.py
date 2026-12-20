@@ -87,3 +87,23 @@ def test_public_gauges_have_units_and_complete_stroke(monkeypatch):
             forming_observables({"quantity_records": bad}, cup=True)
     with pytest.raises(AssertionError):
         forming_observables({"quantity_records": rows[:-1]}, cup=True)
+
+
+def test_equal_tool_forces_do_not_prove_equal_contact(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools"))
+    from compare_forming_runs import check_tool
+
+    resultant = dict(source="shell_active_reference_area", measure=8., force=[0., 0., -9.],
+                     moment=[0., 0., 0.], about=[0., 0., 0.])
+    ref = dict(resultant=resultant, translation=[0., 0., 1.], work=7., max_pressure=2.,
+               sliding_points=3, max_penetration=.002, friction_dissipation=.1, separation_release=0.)
+
+    def check(key, a, b):
+        np.testing.assert_array_equal(a, b, err_msg=key)
+
+    check_tool("holder", ref, ref, check)
+    for change in ({"sliding_points": 2}, {"max_penetration": .003}, {"separation_release": .1},
+                   {"resultant": {**resultant, "measure": 9.}},
+                   {"resultant": {**resultant, "about": [1., 0., 0.]}}):
+        with pytest.raises(AssertionError):
+            check_tool("holder", ref, {**ref, **change}, check)

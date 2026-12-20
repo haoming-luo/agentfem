@@ -49,6 +49,14 @@ def test_mumps_multiple_rhs_and_singularity(monkeypatch, storage):
         factorize(storage(np.ones((2, 2))), "mumps")
 
 
+def test_free_and_anchored_bar(monkeypatch):
+    from pathlib import Path
+    pytest.importorskip("mumps")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "validation/portability"))
+    from verify_stiffness import verify_mumps_supports
+    verify_mumps_supports()
+
+
 def test_petsc_tool_columns_use_requested_factor(monkeypatch):
     """Both the displacement and tool directions must use the requested LU."""
     if not dolfinx.has_petsc:

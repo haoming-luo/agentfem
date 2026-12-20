@@ -103,6 +103,17 @@ def forming_observables(record, cup):
     return values
 
 
+def check_tool(tool, a, b, check):
+    """Compare the contact footprint as well as the integrated response."""
+    assert a["resultant"]["source"] == b["resultant"]["source"] == "shell_active_reference_area"
+    assert a["sliding_points"] == b["sliding_points"], (tool, a["sliding_points"], b["sliding_points"])
+    for key in ("force", "moment", "about", "measure"):
+        check(tool+"_"+key, a["resultant"][key], b["resultant"][key])
+    for key in ("work", "translation", "max_pressure", "max_penetration",
+                "friction_dissipation", "separation_release"):
+        check(tool+"_"+key, a[key], b[key])
+
+
 def compare(first, second):
     errors = defaultdict(float)
 
@@ -140,10 +151,7 @@ def compare(first, second):
                         assert y.get("initial") and x["time"] == 0.
                         check(tool+"_translation", a["translation"], b["translation"])
                         continue
-                    for key in ("force", "moment"):
-                        check(tool+"_"+key, a["resultant"][key], b["resultant"][key])
-                    for key in ("work", "translation", "max_pressure", "friction_dissipation"):
-                        check(tool+"_"+key, a[key], b[key])
+                    check_tool(tool, a, b, check)
     else:
         def profile(folder):
             return np.loadtxt(folder / "forming/released-profile.csv", delimiter=",", skiprows=1)
