@@ -104,6 +104,12 @@ class RuntimeReport:
             "workspace": dict(self.workspace),
         }
 
+    def check_requirements(self, names) -> list[dict[str, str]]:
+        """Check explicit runtime prerequisites without importing a project or starting a solve."""
+        from ._runtime_requirements import check_requirements
+
+        return check_requirements(self, names)
+
     def format(self) -> str:
         lines = [self.platform.format(), f"  Python: {self.python}", f"  machine: {self.machine}"]
         lines.append(
@@ -121,25 +127,24 @@ class RuntimeReport:
             if not item["available"]:
                 lines.append(f"  error: {item['code']}: {name}: {item['error']}")
         if any(not item["available"] for item in self.required.values()):
-            lines.append(
-                "  Repair missing/broken dependencies in this active environment "
-                "using its selected package channel; then rerun doctor and a first solve."
-            )
+            if "precompiled_forms" in self.required:
+                lines.append("  Repair the matching native installation and rerun doctor.")
+            else:
+                lines.append("  Repair dependencies in the active environment using its selected channel, "
+                             "then rerun doctor.")
         lines.append(f"  MPI vendor: {self.mpi['vendor']}")
         lines.append(f"  MPI ranks: {self.mpi['rank_count']}")
-        lines.append(f"  PETSc scalar: {self.numerics['petsc_scalar_type']}")
-        lines.append(
-            "  FEniCSx JIT toolchain: "
-            f"{'ready' if self.toolchain['jit_ready'] else 'not ready'}"
-        )
-        lines.append(
-            f"  C compiler: {self.toolchain['c_compiler'] or 'not found'}"
-        )
-        if "precompiled_forms" in self.required:
-            lines.append("  Experimental: serial P1/Q1 heat (steady, transient) and "
-                         "P1/P2/Q1/Q2 elasticity (2D, 3D), P1/Q1 Newton "
-                         "(reaction-diffusion and 3D small-strain J2); SciPy.")
-        elif not self.toolchain["jit_ready"] and self.packages.get("fenics-dolfinx"):
+        forms = self.required.get("precompiled_forms")
+        if forms is not None:
+            inspection = forms.get("inspection", "unavailable")
+            lines.append(f"  Precompiled forms (serial SciPy): {inspection}, "
+                         f"{len(forms.get('scopes', ()))} groups. See required.precompiled_forms in doctor --json.")
+            lines.append("  This route does not use PETSc or compile forms at solve time.")
+        else:
+            lines.append(f"  PETSc scalar: {self.numerics['petsc_scalar_type']}")
+            lines.append(f"  FEniCSx JIT toolchain: {'ready' if self.toolchain['jit_ready'] else 'not ready'}")
+            lines.append(f"  C compiler: {self.toolchain['c_compiler'] or 'not found'}")
+        if forms is None and not self.toolchain["jit_ready"] and self.packages.get("fenics-dolfinx"):
             lines.append(
                 "  error: a C compiler is required to JIT-compile new UFL forms"
             )

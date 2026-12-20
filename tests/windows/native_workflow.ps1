@@ -71,6 +71,20 @@ $origin = if ($Channel -eq 'tuna') { 'https://mirrors.tuna.tsinghua.edu.cn/anaco
           else { 'https://conda.anaconda.org/conda-forge/' }
 if (-not $urls.Count -or ($urls | Where-Object { -not $_.StartsWith($origin) })) { throw 'Unexpected channel.' }
 $records.packages = $urls.Count
+# Confirm the explicit prerequisite query never executes even a broken case.
+$probeDir = Join-Path $Destination 'preflight'
+[IO.Directory]::CreateDirectory($probeDir) | Out-Null
+Set-Content -LiteralPath "$probeDir\agentfem.toml" -Encoding ASCII -Value @('[project]','name="probe"','entrypoint="case.py"')
+Set-Content -LiteralPath "$probeDir\case.py" -Encoding ASCII -Value 'raise RuntimeError("preflight must never execute me")'
+$group = $records.scopes[0]
+$ok = Invoke-Check @('check','--project',$probeDir,'--require-runtime',"forms:$group")
+if ($ok.model_executed -ne $false -or $ok.runtime_requirements[0].status -ne 'available') { throw 'Invalid group probe.' }
+$raw = & $launcher check --project $probeDir --require-runtime mumps --require-runtime jit --require-runtime unknown --json
+if ($LASTEXITCODE -ne 2) { throw 'Unmet prerequisites did not fail preflight.' }
+$blocked = ($raw -join "`n") | ConvertFrom-Json
+$records.prerequisites = @($blocked.runtime_requirements | ForEach-Object { $_.status })
+if (($records.prerequisites -join ',') -ne 'unsupported,unsupported,unknown' -or
+    $blocked.model_executed -ne $false -or (Test-Path "$probeDir\outputs")) { throw 'Unexpected runtime preflight.' }
 & $install -Root $root -Channel $Channel -Offline
 if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $launcher).Hash -ne $first) { throw 'Repeat install changed launcher.' }
 
@@ -109,8 +123,21 @@ $form = Get-ChildItem -Path "$root\r\*\share\agentfem\forms-v1\*.pyd" | Select-O
 if (-not $form) { throw 'Missing installed forms.' }
 Rename-Item -LiteralPath $form.FullName -NewName ($form.Name + '.missing')
 try {
-    & $install -Root $root -Channel $Channel -Offline
-    if ($LASTEXITCODE -eq 0) { throw 'Damaged runtime reported ready.' }
+    $stderr = [Console]::Error
+    $failure = [IO.StringWriter]::new()
+    try {
+        [Console]::SetError($failure)
+        & $install -Root $root -Channel $Channel -Offline
+        if ($LASTEXITCODE -eq 0) { throw 'Damaged runtime reported ready.' }
+        $message = $failure.ToString()
+    } finally {
+        [Console]::SetError($stderr)
+        $failure.Dispose()
+    }
+    if ($message -notmatch 'AFM-INSTALL-EXISTING' -or $message -notmatch 'precompiled_forms' -or
+        $message -notmatch '-Repair' -or $message -match 'community_support') {
+        throw "Missing focused repair advice. $message"
+    }
 } finally {
     Rename-Item -LiteralPath ($form.FullName + '.missing') -NewName $form.Name
 }

@@ -215,3 +215,26 @@ def test_inspect_curve_uses_saved_path_coordinate(tmp_path, capsys):
     assert curve["abscissa_name"] == "distance" and curve["abscissa_unit"] == "mm"
     assert plot.read_bytes().startswith(b"\x89PNG")
     assert cli.main(args) != 0
+
+
+def test_runtime_prerequisites_are_explicit_and_do_not_execute(tmp_path, monkeypatch, capsys):
+    from dataclasses import replace
+    from agentfem import platforms
+
+    (tmp_path / "case.py").write_text("raise AssertionError('case was executed')")
+    (tmp_path / "agentfem.toml").write_text('[project]\nname="safe"\nentrypoint="case.py"\n')
+    report = replace(platforms.runtime_report(), required={"precompiled_forms": {
+        "available": True, "inspection": "loaded", "scopes": ["demo"]}})
+    monkeypatch.setattr(platforms, "runtime_report", lambda: report)
+    args = ["check", "--project", str(tmp_path), "--json", "--require-runtime", "forms:demo"]
+    assert cli.main(args) == 0
+    record = json.loads(capsys.readouterr().out)
+    assert record["runtime_requirements"][0]["status"] == "available"
+    assert record["model_executed"] is False and record["model_compatibility"] == "not_checked"
+    for name in ("forms:demo", "mumps", "jit", "forms:absent", "typo"):
+        args.extend(("--require-runtime", name))
+    assert cli.main(args) == 2
+    items = json.loads(capsys.readouterr().out)["runtime_requirements"]
+    assert [r["status"] for r in items] == ["available", "unsupported", "unsupported", "unsupported", "unknown"]
+    assert all(r["next_action"] for r in items[1:])
+    assert not (tmp_path / "outputs").exists()

@@ -23,10 +23,17 @@ function Set-PrivateEnv([string]$Key, [string]$Value) {
 
 function Test-Readiness([string]$Candidate) {
     $raw = & $Candidate doctor --json
-    if ($LASTEXITCODE -ne 0) { throw "Doctor failed. Check runtime DLLs or retry with -Repair. $raw" }
-    $doctor = ($raw -join "`n") | ConvertFrom-Json
-    if ($doctor.solver_ready -ne $true -or $doctor.required.precompiled_forms.available -ne $true) {
-        throw 'Matching precompiled forms unavailable. Retry with -Repair.'
+    $status = $LASTEXITCODE
+    try { $doctor = ($raw -join "`n") | ConvertFrom-Json -ErrorAction Stop }
+    catch { throw "Doctor did not return JSON (exit $status). Check the runtime and retry with -Repair." }
+    if ($status -ne 0 -or $doctor.solver_ready -ne $true -or $doctor.required.precompiled_forms.available -ne $true) {
+        $failures = @($doctor.required.PSObject.Properties | Where-Object { $_.Value.available -eq $false })
+        if ($failures.Count) {
+            $first = $failures[0]
+            $reason = "$($first.Name) $($first.Value.error)" -replace '[\r\n]+',' '
+            $reason = $reason.Substring(0, [Math]::Min(240, $reason.Length))
+        } else { $reason = 'Cannot verify the numerical runtime.' }
+        throw "Doctor failed (exit $status). $reason Retry this kit with -Repair."
     }
     if ($files.Name -like 'agentfem-*-win_amd64.whl') {
         foreach ($name in 'hex_arithmetic','hill_surface') {
@@ -102,6 +109,7 @@ function Install-Runtime {
     }
     $generation = [Guid]::NewGuid().ToString('N').Substring(0,12)
     $prefix = Join-Path $homeDir "r\$generation"
+    if (Test-Path -LiteralPath $prefix) { throw 'Runtime generation already exists. Retry installation.' }
     $cacheName = if ($Channel -eq 'tuna') { 't' } else { 'c' }
     $cache = Join-Path $homeDir $cacheName
     $tool = Join-Path $cache 'Library\bin\micromamba.exe'
@@ -137,7 +145,10 @@ function Install-Runtime {
     $options = @('create','-y','--no-rc','-p',$prefix,'-f',$spec)
     if ($Offline) { $options += '--offline' }
     & $tool @options
-    if ($LASTEXITCODE -ne 0) { throw "Cannot create locked runtime from $Channel (exit $LASTEXITCODE). Check cache, network and disk space, then retry." }
+    if ($LASTEXITCODE -ne 0) {
+        if ($Offline) { throw "Cannot create the locked runtime offline (exit $LASTEXITCODE). Use the complete kit or restore the $Channel cache." }
+        throw "Cannot create locked runtime from $Channel (exit $LASTEXITCODE). Check cache, network and disk space, then retry."
+    }
     $script:stage = 'package'
     Set-PrivateEnv PATH "$prefix;$prefix\Scripts;$prefix\Library\bin;$prefix\Library\usr\bin;$basePath"
     $wheel = @($files | Where-Object { $_.Name -like 'agentfem-*.whl' })

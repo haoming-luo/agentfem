@@ -328,3 +328,36 @@ def test_scientific_runtime_identity_excludes_only_benchmark_declarations(tmp_pa
         )
         != runtime_after_card
     )
+
+
+def test_prerequisite_queries_do_not_infer_solver_or_pack_support(monkeypatch):
+    from dataclasses import replace
+    from agentfem import _runtime_requirements as prereqs
+
+    report = platforms.runtime_report()
+    full = replace(report, required={"petsc4py": {"available": True}})
+    for installed in (False, True):
+        def probe(name, installed=installed):
+            assert name == "petsc4py.PETSc"
+            return SimpleNamespace(Sys=SimpleNamespace(hasExternalPackage=lambda x: installed and x == "mumps"))
+        monkeypatch.setattr(prereqs, "import_module", probe)
+        assert full.check_requirements("mumps")[0]["status"] == ("available" if installed else "unsupported")
+    packed = replace(report, required={"precompiled_forms": {
+        "available": True, "inspection": "abi_and_hashes", "scopes": ["demo"]}})
+    assert packed.check_requirements("forms:demo")[0]["status"] == "unknown"
+    assert packed.check_requirements("petsc")[0]["status"] == "unsupported"
+    assert "abi_and_hashes" in packed.format()
+    assert "C compiler:" not in packed.format()
+    unchecked = replace(report, required={"petsc4py": {"available": None}})
+    assert unchecked.check_requirements("petsc")[0]["status"] == "unknown"
+
+
+def test_optional_runtime_check_distinguishes_missing_from_broken(monkeypatch):
+    from agentfem import _runtime_requirements as prereqs
+
+    report = platforms.runtime_report()
+    for name, status in (("dolfinx_mpc", "unsupported"), ("transitive_dependency", "unknown")):
+        def missing(package, name=name):
+            raise ModuleNotFoundError("missing", name=name)
+        monkeypatch.setattr(prereqs, "import_module", missing)
+        assert report.check_requirements("dolfinx_mpc")[0]["status"] == status
