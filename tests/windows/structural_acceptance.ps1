@@ -47,3 +47,8 @@ $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$hostPath"
 # Keep the direct run and require a separate capture to reproduce it.
 & $python -I "$runner\mesh_control.py" reentrant_honeycomb $Root "$Root\same-mesh"
 & $python -I tools/verify_installed_archive.py $Root
+# Checkpoint files can be referenced indirectly by a JSON descriptor.
+# Validate all nested payloads before transferring the complete run.
+foreach ($name in 'numisheet93_draw_bend','numisheet93_square_cup','spatial_shell_press') {
+    & $python -I "$runner\verify_shell_checkpoints.py" "$Root\projects\$name"
+}

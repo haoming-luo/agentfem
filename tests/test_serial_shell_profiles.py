@@ -51,3 +51,28 @@ def test_serial_mumps_keeps_unsymmetric_operator_and_reuses_factors():
     np.testing.assert_array_equal(matrix.toarray(), [[3., -2.], [.5, 4.]])
     with pytest.raises(ValueError, match="float64"):
         factorize(matrix.astype(np.float32), "mumps")
+
+
+def test_reference_identity_preserves_geometry_rule_and_layout():
+    from hashlib import sha256
+
+    from agentfem.operators._spatial_shell import _face_identity
+
+    cells = np.array([0, 0], dtype=np.int32)
+    q = np.array([0, 1], dtype=np.int32)
+    geom = (np.zeros((3, 3)), np.array([[0, 1, 2]], dtype=np.int32))
+    rule = SimpleNamespace(points=np.array([[.25, .75], [.75, .25]]), weights=np.array([.5, .5]))
+
+    def identity(order=q):
+        return _face_identity(sha256(b"law"), cells, order, geom, rule)
+
+    ref = identity()
+    assert identity(q.astype(np.int64)) == ref
+    assert identity(q[::-1]) != ref
+    rule.weights[0] = np.nextafter(.5, 1.)
+    assert identity() == ref
+    rule.points[0, 0] += .001
+    assert identity() != ref
+    rule.points[0, 0] = .25
+    geom[0][0, 0] = np.finfo(float).eps
+    assert identity() != ref

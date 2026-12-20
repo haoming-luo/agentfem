@@ -76,6 +76,20 @@ class _FaceForms:
         self.work = ufl.dot(traction, ufl.derivative(face, shell.state, test)) * self.measure
 
 
+def _face_identity(inputs, cells, indices, geometry, rule):
+    """Bind reference inputs and point order, independent of Jacobian evaluation."""
+    digest = inputs.copy()
+    digest.update(b"agentfem.shell.reference-face.v2")
+    # Use fixed-width indices across ABIs. Only the dimensionless Basix
+    # reference table is canonicalized. Mesh coordinates stay bit-exact.
+    for a, dtype in ((cells, "<i8"), (indices, "<i8"), (geometry[0], "<f8"),
+                     (geometry[1], "<i8"), (rule.points.round(13), "<f8"),
+                     (rule.weights.round(13), "<f8")):
+        digest.update(str(a.shape).encode("ascii"))
+        digest.update(np.ascontiguousarray(a, dtype=dtype).tobytes())
+    return digest.hexdigest()
+
+
 class _Face(_FaceForms):
     def __init__(self, shell, pair, test, *, coupled=False):
         self.pair = pair
@@ -101,16 +115,22 @@ class _Face(_FaceForms):
         self.q = self.index % points
         from ..constitutive.quadrature import _material_record
 
-        self.identity = sha256(
+        inputs = sha256(
             json.dumps(
                 [pair.summary(), self.offset, shell.z.tolist(), _material_record(shell.section.material)],
                 sort_keys=True,
                 allow_nan=False,
             ).encode()
         )
-        for a in (self.cells, self.q, self.weights, domain.geometry.x, domain.geometry.dofmaps[0]):
-            self.identity.update(np.ascontiguousarray(a).tobytes())
-        self.identity = self.identity.hexdigest()
+        # The physical weights contain a computed Jacobian. Its final bits
+        # depend on the compiler even when the input geometry is identical.
+        # Retain the old digest only for exact legacy restarts.
+        geometry = domain.geometry.x, domain.geometry.dofmaps[0]
+        legacy = inputs.copy()
+        for a in (self.cells, self.q, self.weights, *geometry):
+            legacy.update(np.ascontiguousarray(a).tobytes())
+        self.legacy_identity = legacy.hexdigest()
+        self.identity = _face_identity(inputs, self.cells, self.q, geometry, self.anchor)
 
     def assign(self, field, values):
         if len(self.index) == field.point_count:
@@ -244,7 +264,7 @@ class SpatialShellEquilibrium:
                 face.check(row)
             else:
                 identity, row = saved
-                if identity != face.identity or len(row["x"]) != len(face.index):
+                if identity not in (face.identity, face.legacy_identity) or len(row["x"]) != len(face.index):
                     raise ValueError(f"{name}: changed shell surface, mesh, law or motion on restart.")
                 ctrl = face.pair.force_control
                 travel = None

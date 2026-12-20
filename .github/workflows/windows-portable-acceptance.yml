@@ -18,6 +18,8 @@ on:
       - validation/portability/check_returned_run.py
       - validation/portability/audit_installed.py
       - validation/portability/structural_checks.py
+      - validation/portability/verify_shell_checkpoints.py
+      - tests/test_serial_shell_profiles.py
   workflow_dispatch:
     inputs:
       artifact:
