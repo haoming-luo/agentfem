@@ -1,0 +1,96 @@
+name: Windows installed replay
+on:
+  push:
+    branches: [feat/056-native-forms]
+    paths:
+      - '.github/workflows/windows-installed-replay.yml'
+      - 'tools/verify_mesh_replay.py'
+      - 'tools/verify_spatial_path.py'
+      - 'tools/verify_forming_entry.py'
+      - 'tools/verify_native_dispatch.py'
+      - 'tools/verify_solver_requests.py'
+      - 'docs/reference/windows_native_056/press_stations.json'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  capture:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: "1"
+      PYTHONNOUSERSITE: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reuse the successful native build only if the computation inputs match
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = (gh run list --branch $env:GITHUB_REF_NAME --status success --limit 50 --json databaseId,headSha,name | ConvertFrom-Json) | Where-Object name -eq 'Windows native forms' | Select-Object -First 1
+          if (!$run) { throw "No tested kernel pack for this branch" }
+          git diff --exit-code $run.headSha HEAD -- src/agentfem examples validation/portability setup.py pyproject.toml .github/workflows/windows-native-forms.yml
+          if ($LASTEXITCODE) { throw "Revalidate the native build first." }
+          Write-Host "Reusing run $($run.databaseId) at $($run.headSha)"
+          gh run download $run.databaseId -n windows-q1-inputs -D kit
+          if ($LASTEXITCODE) { throw "Cannot retrieve the tested input kit" }
+          mkdir probes
+          $run | ConvertTo-Json | Set-Content probes/source.json
+      - name: Install the exact tested platform wheel and form pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:MAMBA_ROOT_PREFIX = 'D:\af-mamba'
+          if ((Get-FileHash kit/bootstrap.tar.bz2).Hash -ne '6283F25F8142606D86E81A43C7103B5D4F1D5C2027E3F9D7326EFF23B33930D8') { throw "Invalid bootstrap" }
+          tar -xjf kit/bootstrap.tar.bz2 Library/bin/micromamba.exe
+          $mm = (Resolve-Path Library/bin/micromamba.exe).Path
+          $prefix = 'D:\af-consumer'
+          & $mm create -y --no-rc -p $prefix -f kit/win-64.txt
+          if ($LASTEXITCODE) { throw "Cannot install pinned environment" }
+          $wheel = (Get-Item kit/accelerated/agentfem-*.whl).FullName
+          & $mm run -p $prefix python -m pip install --no-deps --no-index $wheel
+          if ($LASTEXITCODE) { throw "Cannot install tested wheel" }
+          New-Item -ItemType Directory -Path "$prefix/share/agentfem" -Force
+          Copy-Item kit/forms-v1 "$prefix/share/agentfem/forms-v1" -Recurse
+          (Get-FileHash $wheel).Hash | Set-Content probes/wheel.sha256
+      - name: Run the installed probes without environment activation or developer paths
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $prefix = 'D:\af-consumer'
+          $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$prefix\Library\usr\bin;$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($key in @('PYTHONHOME','PYTHONPATH','CONDA_PREFIX','CC','CXX','INCLUDE','LIB','LIBPATH','VSINSTALLDIR','VCINSTALLDIR')) {
+            [Environment]::SetEnvironmentVariable($key, $null, 'Process')
+          }
+          $python = "$prefix\python.exe"
+          & $python tools/verify_native_dispatch.py windows | Tee-Object probes/dispatch.json
+          & $python tools/verify_solver_requests.py windows | Tee-Object probes/refusals.jsonl
+          if ((Get-Content -Raw probes/dispatch.json | ConvertFrom-Json).hill48.native -ne 3) { throw "Incorrect dispatch evidence" }
+          if (@(Get-Content probes/refusals.jsonl | ForEach-Object { $_ | ConvertFrom-Json }).Count -ne 3) { throw "Incomplete refusal evidence" }
+          & $python tools/verify_spatial_path.py windows probes/press.npz --frozen
+          & $python tools/verify_forming_entry.py windows probes/cup-entry.npz
+          & $python tools/verify_mesh_replay.py windows kit/standard-inputs/reentrant_honeycomb mesh-replay
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-installed-probes
+          path: probes/
+          if-no-files-found: error
+          retention-days: 5
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-mesh-replay
+          path: mesh-replay/
+          if-no-files-found: error
+          retention-days: 5

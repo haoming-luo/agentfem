@@ -75,7 +75,53 @@ def wall(project, mode, nx, conductivity):
     return grid.points[nodes], cells, grid.point_data["Temperature"].ravel()[nodes]
 
 
-def verify(reference, candidate):
+def compare_catalogs(reference, candidate):
+    """Audit the two sets of bindings and bytes, never import a foreign module."""
+    def read(root):
+        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        runtime = manifest["runtime"].copy()
+        for key in ("platform", "machine"):
+            runtime.pop(key)
+        suffix = runtime.pop("extension")
+        forms, groups = manifest["forms"], manifest["groups"]
+        assert forms and groups and suffix.endswith((".so", ".pyd"))
+        assert all(keys and keys == sorted(set(keys)) for keys in groups.values())
+        assert set().union(*groups.values()) == forms.keys()
+        sizes = {}
+        for key, entry in forms.items():
+            binary = (root / (entry["module"] + suffix)).resolve()
+            assert binary.parent == root.resolve() and binary.is_file(), key
+            raw = binary.read_bytes()
+            assert hashlib.sha256(raw).hexdigest() == entry["sha256"], key
+            sizes[binary] = len(raw)
+        return runtime, groups, sum(sizes.values())
+
+    baseline, a, ref_bytes = read(reference)
+    runtime, b, run_bytes = read(candidate)
+    assert baseline == runtime, (baseline, runtime)
+    assert a.keys() == b.keys(), a.keys() ^ b.keys()
+    for group, keys in a.items():
+        assert keys == b[group], (group, set(keys) ^ set(b[group]))
+    return {"groups": len(a), "references": sum(map(len, a.values())),
+            "unique_keys": len(set().union(*a.values())),
+            "reference_bytes": ref_bytes, "candidate_bytes": run_bytes}
+
+
+def compare_operators(reference, candidate):
+    """Compare installed stiffness and force readings, including the enriched basis."""
+    a, b = (json.loads(path.read_text(encoding="utf-8")) for path in (reference, candidate))
+    assert len(a) == 30 and a.keys() == b.keys()
+    assert {"tet15-stiffness", "tet15-force"} <= a.keys()
+    errors = {}
+    for name, value in a.items():
+        assert np.isfinite(value) and np.isfinite(b[name]), name
+        error = abs(value - b[name])
+        assert error <= 1.e-12 + 1.e-11 * abs(value), (name, error)
+        errors[name] = error
+    return errors
+
+
+def verify(reference, candidate, *, operators=None, catalogs=None):
     if not __debug__:
         raise RuntimeError("Run verification with Python assertions enabled.")
     walls = {f"热传导 wall {nx}": (nx, k) for nx, k in ((30, 45), (17, 15))}
@@ -114,6 +160,10 @@ def verify(reference, candidate):
     heat.compare(reference, candidate)
     nonlinear.compare(reference, candidate)
     history.compare(reference, candidate)
+    if catalogs is not None:
+        print(json.dumps({"catalog": compare_catalogs(*catalogs)}))
+    if operators is not None:
+        print(json.dumps({"operator_max_abs": compare_operators(*operators)}))
     assert not any(m in sys.modules for m in ("dolfinx", "petsc4py", "mpi4py.MPI"))
     print(json.dumps({"verified": True, "candidate": report["mode"], "projects_per_host": len(names),
                       "frames_per_host": total, "reject_retry_per_host": len(retries),
@@ -124,5 +174,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--catalogs", type=Path, nargs=2, metavar=("REF_FORMS", "RUN_FORMS"),
+                        help="Also check both forms-v1 directories by key and digest, without loading binaries.")
+    parser.add_argument("--operators", type=Path, nargs=2, metavar=("REF_JSON", "RUN_JSON"),
+                        help="Also compare both installed verify_stiffness.py reports.")
     args = parser.parse_args()
-    verify(args.reference, args.candidate)
+    verify(args.reference, args.candidate, operators=args.operators, catalogs=args.catalogs)

@@ -13,28 +13,29 @@ Run `python validation/portability/audit_dependencies.py` from the repo.
 Ordinary Python is enough. The JSON groups findings by file, line, scope
 and reason. This is a source inventory, **not** a capability test.
 
-At `f6eb4599` the scan covered 560 Python files in `src/agentfem`. Of 58
-with direct PETSc-family imports or vector access, 20 have imports at module
-scope, 36 more import inside functions and two others access `petsc_vec`
-without importing the package. 47 files directly call form or expression
-compilation, 16 of them outside those 58. Counts overlap. Guarded probes
-such as `platforms._numeric_runtime` are review sites, not unconditional
-requirements. Indirect calls, plugins, dynamic imports and binary dependencies
-must also be checked in the installed process.
+At `f13513b9` on Track B, 57 of 562 Python modules reference PETSc-family
+imports or vectors. Of the 562, 19 have module-level imports, 37 have
+function-local imports, 31 access `petsc_vec`, and 43 directly request
+code generation. Categories overlap. Guarded imports count; indirect calls
+and binary dependencies still require installed checks. This snapshot
+does not include Track A's eigensolver and explicit-vector work.
 
 | Part | Reuse | What still depends on the runtime |
 | --- | --- | --- |
 | Project, agent and viewer | Project files, CLI, run identity, inspect/verify, XDMF/H5 reader | Checking an arbitrary script cannot predict every dynamic form. Run evidence decides numerical support. |
 | Mesh, fields, materials and BCs | DOLFINx mesh/space, Basix, UFL, isotropic laws, tagged loads and essential BCs | DOLFINx still uses MPI on one rank. Mixing spaces, cell transfers and custom expressions can require other kernels. |
-| Linear elasticity | Same Study, Step, strain, stress and Mises definitions, equilibrium and work | `LinearSystemProblem.prepare` selects prepared sparse LU without PETSc. KSP, custom PETSc options, block/MPC and distributed algebra stay on PETSc. |
+| Linear elasticity | Same Study, Step, strain, stress and Mises definitions, equilibrium and work | `LinearSystemProblem.prepare` selects prepared sparse LU without PETSc. KSP, custom PETSc options, block systems and distributed algebra stay on PETSc. |
+| [Periodic constraints](../../validation/portability/periodic_verification.py) | Match rectangular boundaries and eliminate slave degrees of freedom with the sparse transform `Tᵀ K T`. Recover reactions from the full residual. | Serial, real nodal Lagrange, one unit master per slave; essential values on independent nodes only. Nonmatching, chained and weighted constraints are not admitted here. |
 | Heat | Steady diffusion, capacity, previous temperature, loads, implicit Euler, probes and balance | A fixed step reuses one effective matrix. Changed operators must be rebuilt. A heat solve alone does not admit staggered thermal stress or creep heating. |
 | Nonlinear equilibrium | Same residual, prescribed values, tangent and `solvers.newton` policy | The variational problem uses SNES with PETSc or Newton plus sparse LU for matching installed integrals. SNES options are not translated silently. |
 | Small-strain J2 | Same global Newton loop, material update, acceptance, rollback, reactions and output | The serial pack targets 3D Tet4 and Hex8, one isotropic law and degree-two quadrature. Other J2 combinations need separate evidence. |
-| Creep and time-domain viscoelasticity | Shared equilibrium, material integration, physical time, reactions and energy | Hex8 stress hold with Norton or Arrhenius flow; Tet4 generalized Maxwell with WLF shift. Frequency-domain blocks still require PETSc. |
+| Creep and time-domain viscoelasticity | Shared equilibrium, material integration, physical time, reactions and energy | Hex8 stress hold with Norton or Arrhenius flow; Tet4 generalized Maxwell with WLF shift. Frequency-domain blocks still require PETSc. A [Q6 axisymmetric hold](../../validation/portability/axisymmetric_verification.py) uses degree-12 quadrature and the default direct solver. A request for MUMPS still requires PETSc. |
+| Finite-strain history | First Piola stress, consistent tangent, temperature path and committed state | Degree-one triangles and quadrilaterals, degree-two quadrature. Compare both full and interrupted runs with the original material file. |
+| [Shell equilibrium](../../validation/portability/shell_verification.py) | Five layers, motion, constitutive history, two faces, friction, tool control and checkpoint rollback | Flat initial geometry, P2/CR1 triangles or MITC4 quads, spatial surfaces. Profile tools and initially curved plastic shells still require PETSc. |
 | Creep heat | Same temperature unknown, integration-point source, thermal balance and staggered acceptance | One homogeneous 3D solid, SI and kelvin. Reuse the serial heat factor only for fixed coefficients and time increment. Nonzero expansion requires a declared heat capacity basis. |
 | Other inelasticity, damage, fracture, nonlinear contact | Local updates, state laws and geometry algorithms can be tested separately | Distributed, mixed and contact paths can still rely on PETSc matrices, lifting, ghost updates or nonlinear solves. |
 | Explicit, shell and composite dynamics | Recurrences, stability calculations and local material kernels | Even a scheme with no linear solve can use PETSc vectors in mass assembly, forces or contact. Shell output can also require JIT. |
-| Modes, buckling and harmonics | Physical inputs and result schema | Current implementations require PETSc; eigenproblems also call SLEPc. Do not silently substitute an eigensolver or a real-only frequency model. |
+| Modes, buckling and harmonics | Physical inputs and result schema | On this B-only snapshot, these implementations require PETSc; eigenproblems also call SLEPc. Do not silently substitute an eigensolver or a real-only frequency model. |
 
 ## One nonlinear path, two linear algebra choices
 

@@ -226,7 +226,43 @@ def probe_data(a, b):
         print(json.dumps({"project": name, "scope": scope, "max_abs": errors}), flush=True)
 
 
-def compare(a, b):
+def field_errors(left, right, name):
+    assert left.keys() == right.keys(), name
+    errors = {}
+    for key in left:
+        x, y = np.asarray(left[key]), np.asarray(right[key])
+        assert x.shape == y.shape, (name, key, x.shape, y.shape, "Check mesh identity before field comparison")
+        assert x.size and np.isfinite(x).all() and np.isfinite(y).all()
+        error = float(np.max(np.abs(x-y)))
+        errors[key] = error
+        scale = float(np.max(np.abs(x)))
+        # Never divide by the response at a neutral layer or support.
+        atol = 1e-12 if key in {"Point", "Cell", "sites"} else 1e-10
+        assert error <= atol + 1e-8*scale, (name, key, error, scale)
+    return errors
+
+
+def replay_fields(name, record, control, archived, native, generated):
+    """The consumer rerun must reproduce the uninstrumented installed result."""
+    trace = json.loads((archived / "meshes.json").read_text(encoding="utf-8"))
+    assert trace == json.loads((control / "meshes.json").read_text(encoding="utf-8"))
+    assert trace["case_sha256"] == record["case_sha256"] and trace["meshes"]
+    for root in (control, archived):
+        assert sha256((root / name / "case.py").read_bytes()).hexdigest() == record["case_sha256"]
+    for i, item in enumerate(trace["meshes"]):
+        assert item["file"] == f"mesh-{i}.msh"
+        assert sha256((archived / item["file"]).read_bytes()).hexdigest() == item["sha256"]
+    recovered = gather(control / name)
+    capture = gather(archived / name)
+    return recovered, {
+        "meshes": trace["meshes"],
+        "independent_generation_cells": [len(generated["Cell"]), len(native["Cell"])],
+        "unmodified_consumer_vs_capture": field_errors(native, capture, name),
+        "replay_vs_capture": field_errors(recovered, capture, name),
+    }
+
+
+def compare(a, b, *, replay=None):
     if not __debug__:
         raise RuntimeError("Run verification with Python assertions enabled.")
 
@@ -235,6 +271,8 @@ def compare(a, b):
 
     checks = manifest(a)
     assert checks == manifest(b) and checks.keys() == set(FULL + SECTIONS)
+    if replay:
+        assert replay[0] in FULL
     for name, case in checks.items():
         assert case["scope"] == ("full" if name in FULL else "section_only")
         for root in (a, b):
@@ -252,20 +290,21 @@ def compare(a, b):
             for root in (a, b):
                 assert (root / name / "steel.csv").read_bytes() == (
                     Path(__file__).resolve().parents[1] / "examples" / name / "steel.csv").read_bytes()
-        errors = {}
-        for key in left:
-            x, y = np.asarray(left[key]), np.asarray(right[key])
-            assert x.shape == y.shape and x.size and np.isfinite(x).all() and np.isfinite(y).all()
-            error = float(np.max(np.abs(x-y)))
-            errors[key] = error
-            scale = float(np.max(np.abs(x)))
-            # Separate SI displacement/strain, stress and force scales. No
-            # relative error division by zero at neutral layers or supports.
-            atol = 1e-12 if key in {"Point", "Cell", "sites"} else 1e-10
-            assert error <= atol + 1e-8*scale, (name, key, error, scale)
+        if replay and replay[0] == name:
+            left, info = replay_fields(name, case, Path(replay[1]), Path(replay[2]), right, left)
+            case = dict(case, mesh_replay=info)
+        errors = field_errors(left, right, name)
         print(json.dumps({"project": name, **case, "max_abs": errors}), flush=True)
 
 
 if __name__ == "__main__":
-    compare(Path(sys.argv[1]), Path(sys.argv[2]))
-    probe_data(Path(sys.argv[1]), Path(sys.argv[2]))
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("--replay", nargs=3, metavar=("PROJECT", "PETSC_REPLAY", "MESH_ARCHIVE"),
+                        help="Require recorded inputs, PETSc replay, and independent consumer agreement.")
+    args = parser.parse_args()
+    compare(args.reference, args.candidate, replay=args.replay)
+    probe_data(args.reference, args.candidate)
