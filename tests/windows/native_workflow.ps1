@@ -1,7 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 # Exercise an installed CMD launcher from an unrelated working directory.
-param([Parameter(Mandatory)][string]$Kit, [Parameter(Mandatory)][string]$Destination)
+param([Parameter(Mandatory)][string]$Kit, [Parameter(Mandatory)][string]$Destination,
+      [ValidateSet('conda-forge','tuna')][string]$Channel = 'conda-forge',
+      [switch]$Offline)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $kitPath = (Resolve-Path -LiteralPath $Kit).Path
@@ -9,7 +11,8 @@ $install = Join-Path $kitPath 'Install-AgentFEM.ps1'
 $root = Join-Path $Destination 'af'
 $launcher = Join-Path $root 'agentfem.cmd'
 $work = Join-Path $Destination 'new user'
-$records = [ordered]@{shell = $PSVersionTable.PSVersion.ToString()}
+$records = [ordered]@{shell = $PSVersionTable.PSVersion.ToString(); channel = $Channel
+    offline_install = [bool]$Offline; projects = @()}
 [IO.Directory]::CreateDirectory($work) | Out-Null
 Set-Location -LiteralPath $work
 $env:PYTHONUTF8 = '1'
@@ -29,10 +32,12 @@ function Invoke-Check([string[]]$Arguments) {
     return ($raw -join "`n") | ConvertFrom-Json
 }
 function Require-Install {
-    if ($PSVersionTable.PSVersion.Major -eq 5) {
-        & (Join-Path $kitPath 'Install-AgentFEM.cmd') -Root $root
+    if ($Offline) {
+        & $install -Root $root -Channel $Channel -Offline
+    } elseif ($PSVersionTable.PSVersion.Major -eq 5) {
+        & (Join-Path $kitPath 'Install-AgentFEM.cmd') -Root $root -Channel $Channel
     } else {
-        & $install -Root $root
+        & $install -Root $root -Channel $Channel
     }
     if ($LASTEXITCODE -ne 0) { throw "Installation failed." }
     if ($env:PATH -ne $oldPath -or $env:PYTHONHOME -ne $work -or $env:MAMBA_JSON -ne 'invalid-inherited-setting') { throw 'Caller environment changed' }
@@ -46,29 +51,42 @@ if ((Get-ChildItem $Destination -Filter case.py -Recurse) | Where-Object { $_.Fu
 $first = (Get-FileHash -LiteralPath $launcher).Hash
 $report = Invoke-Check @('doctor')
 if (-not $report.solver_ready -or $report.toolchain.jit_ready) { throw 'Unexpected runtime readiness.' }
-$records.scope = $report.required.precompiled_forms.scope
-if ($records.scope -ne 'serial_q1_steady_heat_convection_float64') { throw 'Wrong solver capability.' }
-& $install -Root $root -Offline
+$records.scopes = @($report.required.precompiled_forms.scopes)
+foreach ($scope in 'serial_q1_steady_heat_convection_float64','serial_p1_q1_plane_elasticity_float64') {
+    if ($scope -notin $records.scopes) { throw "Missing capability $scope." }
+}
+$urls = @(Get-Content -LiteralPath "$root\cache\$Channel\explicit.txt" | Where-Object { $_ -match '^https:' })
+$origin = if ($Channel -eq 'tuna') { 'https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge/' }
+          else { 'https://conda.anaconda.org/conda-forge/' }
+if (-not $urls.Count -or ($urls | Where-Object { -not $_.StartsWith($origin) })) { throw 'Unexpected channel.' }
+$records.packages = $urls.Count
+& $install -Root $root -Channel $Channel -Offline
 if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $launcher).Hash -ne $first) { throw 'Repeat install changed launcher.' }
 
-# Installation has ended. Explicit acceptance only. Use the shipped template untouched.
-$example = 'wall ' + [char]0x4e2d + [char]0x6587
-$null = Invoke-Check @('init', $example, '--template', 'steady-heat', '--name', 'wall30')
-$case = Join-Path $example 'case.py'
-$records.case_sha256 = (Get-FileHash -LiteralPath $case).Hash
-$null = Invoke-Check @('check','--project',$example,'--runtime','--local-runtime')
-$null = Invoke-Check @('run','--project',$example,'--name','first','--local-runtime')
-$run = Join-Path $example 'outputs\001-first\result.json'
-$seal = Invoke-Check @('verify',$run)
-if (-not $seal.verified) { throw 'First verification failed.' }
-$records.original_seal = $seal.seal_id
+# Installation has ended. Explicit acceptance only. Use the shipped templates untouched.
+function Run-Example($project, $name, $directory) {
+    $null = Invoke-Check @('run','--project',$project.path,'--name',$name,'--local-runtime')
+    $manifest = Join-Path $project.path "outputs\$directory\result.json"
+    $seal = Invoke-Check @('verify',$manifest)
+    if (-not $seal.verified) { throw "Failed verification of $manifest." }
+    $project.runs[$directory] = $seal.seal_id
+}
+foreach ($template in 'steady-heat','static-solid') {
+    $example = $template + ' ' + [char]0x4e2d + [char]0x6587
+    $null = Invoke-Check @('init', $example, '--template', $template, '--name', $template)
+    $project = [ordered]@{template=$template; path=$example; runs=[ordered]@{}
+        case_sha256=(Get-FileHash -LiteralPath (Join-Path $example 'case.py')).Hash}
+    $null = Invoke-Check @('check','--project',$example,'--runtime','--local-runtime')
+    Run-Example $project 'first' '001-first'
+    $records.projects += $project
+}
 
 # A damaged input must not replace the active installation.
 $lock = Join-Path $kitPath 'win-64.txt'
 $original = [IO.File]::ReadAllBytes($lock)
 try {
     Add-Content -LiteralPath $lock -Value '# damaged'
-    & $install -Root $root -Repair -Offline
+    & $install -Root $root -Channel $Channel -Repair -Offline
     if ($LASTEXITCODE -eq 0) { throw 'Corrupt payload accepted.' }
 } finally {
     [IO.File]::WriteAllBytes($lock,$original)
@@ -80,20 +98,23 @@ $form = Get-ChildItem -Path "$root\r\*\share\agentfem\forms-v1\*.pyd" | Select-O
 if (-not $form) { throw 'Missing installed forms.' }
 Rename-Item -LiteralPath $form.FullName -NewName ($form.Name + '.missing')
 try {
-    & $install -Root $root -Offline
+    & $install -Root $root -Channel $Channel -Offline
     if ($LASTEXITCODE -eq 0) { throw 'Damaged runtime reported ready.' }
 } finally {
     Rename-Item -LiteralPath ($form.FullName + '.missing') -NewName $form.Name
 }
-& $install -Root $root -Repair -Offline
+& $install -Root $root -Channel $Channel -Repair -Offline
 if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $launcher).Hash -eq $first) { throw 'Offline repair failed.' }
-$null = Invoke-Check @('run','--project',$example,'--name','second','--local-runtime')
-$second = Invoke-Check @('verify',(Join-Path $example 'outputs\002-second\result.json'))
-$earlier = Invoke-Check @('verify',$run)
-$originalRun = Invoke-Check @('inspect',$run)
-if (-not $second.verified -or -not $earlier.verified -or $earlier.seal_id -ne $records.original_seal -or
-    $originalRun.metadata.run.directory_name -ne '001-first' -or
-    (Get-FileHash -LiteralPath $case).Hash -ne $records.case_sha256) { throw 'Named run or case changed.' }
+foreach ($project in $records.projects) {
+    Run-Example $project 'second' '002-second'
+    $run = Join-Path $project.path 'outputs\001-first\result.json'
+    $earlier = Invoke-Check @('verify',$run)
+    $originalRun = Invoke-Check @('inspect',$run)
+    if (-not $earlier.verified -or $earlier.seal_id -ne $project.runs['001-first'] -or
+        $originalRun.metadata.run.directory_name -ne '001-first' -or
+        (Get-FileHash -LiteralPath (Join-Path $project.path 'case.py')).Hash -ne $project.case_sha256) {
+        throw 'Named run or case changed.'
+    }
+}
 $records.repair = 'offline'
-$records.second_seal = $second.seal_id
-$records | ConvertTo-Json | Set-Content -Encoding ASCII -Path "$Destination\checks.json"
+[IO.File]::WriteAllText("$Destination\checks.json", ($records | ConvertTo-Json -Depth 6), [Text.Encoding]::UTF8)

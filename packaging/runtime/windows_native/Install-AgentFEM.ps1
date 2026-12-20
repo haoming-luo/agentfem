@@ -28,7 +28,10 @@ function Test-Readiness([string]$Candidate) {
     if ($doctor.solver_ready -ne $true -or $doctor.required.precompiled_forms.available -ne $true) {
         throw 'Matching precompiled forms unavailable. Retry with -Repair.'
     }
-    return $doctor.required.precompiled_forms.scope
+    $forms = $doctor.required.precompiled_forms
+    $available = if ($forms.scopes) { $forms.scopes } else { $forms.scope }
+    if (-not $available) { throw 'Missing precompiled capability information.' }
+    return ($available -join ', ')
 }
 
 function Install-Runtime {
@@ -85,6 +88,13 @@ function Install-Runtime {
     [IO.Directory]::CreateDirectory($cache) | Out-Null
     Set-PrivateEnv MAMBA_ROOT_PREFIX $cache
     Set-PrivateEnv CONDA_PKGS_DIRS (Join-Path $cache 'pkgs')
+    $packages = Join-Path $cache 'pkgs'
+    [IO.Directory]::CreateDirectory($packages) | Out-Null
+    foreach ($entry in $files) {
+        if ($entry.Name.StartsWith('archives/')) {
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot $entry.Name) -Destination $packages -Force
+        }
+    }
     $script:stage = 'bootstrap'
     & "$env:SystemRoot\System32\tar.exe" -xjf (Join-Path $PSScriptRoot 'bootstrap.tar.bz2') -C $cache Library/bin/micromamba.exe
     if ($LASTEXITCODE -ne 0) { throw 'Cannot extract micromamba. Check the kit and destination.' }

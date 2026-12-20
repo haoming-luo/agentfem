@@ -18,7 +18,7 @@ def artifact(tmp_path, *, channel="conda-forge", binary=b"fixture"):
     with zipfile.ZipFile(archive, "w") as z:
         z.writestr("agentfem-0.5.5-py3-none-any.whl", b"wheel")
         z.writestr("bootstrap.tar.bz2", b"archive")
-        z.writestr("win-64.txt", f"@EXPLICIT\nhttps://conda.anaconda.org/{channel}/win-64/p-1!2.conda#" + "c"*32)
+        z.writestr("win-64.txt", f"@EXPLICIT\nhttps://conda.anaconda.org/{channel}/win-64/p-1!2.conda#" + hashlib.sha256(b"locked").hexdigest())
         z.writestr("forms-v1/manifest.json", json.dumps({
             "runtime": {"platform": "win32", "machine": "AMD64", "extension": ".cp313-win_amd64.pyd"},
             "forms": {"key": {"module": "libffcx_forms_123", "sha256": hashlib.sha256(b"fixture").hexdigest()}},
@@ -49,3 +49,19 @@ def test_wrong_artifact_is_rejected_before_writing(tmp_path, change):
     with pytest.raises(ValueError):
         PREPARE(archive, "a"*64 if change == "archive" else digest, tmp_path / "kit")
     assert not (tmp_path / "kit").exists()
+
+
+def test_seed_uses_only_exact_locked_archives(tmp_path):
+    inputs = artifact(tmp_path)
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    part = seed / "p-1!2.conda"
+    part.write_bytes(b"locked")
+    PREPARE(*inputs, tmp_path / "good", seed=seed)
+    assert (tmp_path / "good" / "archives" / part.name).read_bytes() == b"locked"
+    part.write_bytes(b"replacement")
+    with pytest.raises(ValueError, match="runtime lock"):
+        PREPARE(*inputs, tmp_path / "damaged", seed=seed)
+    part.rename(seed / "other.conda")
+    with pytest.raises(ValueError, match="Unexpected"):
+        PREPARE(*inputs, tmp_path / "extra", seed=seed)

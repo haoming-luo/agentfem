@@ -7,7 +7,7 @@ on:
     paths:
       - .github/workflows/windows-portable-acceptance.yml
       - packaging/runtime/windows_native/**
-      - tests/windows/native_workflow.ps1
+      - tests/windows/*.ps1
       - tests/test_native_install_kit.py
       - validation/portability/check_returned_run.py
   workflow_dispatch:
@@ -32,7 +32,7 @@ jobs:
       - name: Check native-forms origin and digest
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ inputs.artifact || '17342112494' }}
+          ARTIFACT: ${{ inputs.artifact || '17343830509' }}
         run: |
           [[ "$ARTIFACT" =~ ^[0-9]+$ ]]
           endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT"
@@ -43,7 +43,21 @@ jobs:
           jq -e '.path == ".github/workflows/windows-native-forms.yml" and .conclusion == "success" and .event != "pull_request" and .head_repository.full_name == env.GITHUB_REPOSITORY' run.json
           jq '{id, head_sha, path}' run.json
           gh api "$endpoint/zip" > inputs.zip
-          python packaging/runtime/windows_native/prepare.py inputs.zip "$(jq -r .digest source.json)" kit
+      - name: Supply pinned archives missing from the mirror at freeze time
+        run: |
+          mkdir seed
+          unzip -p inputs.zip win-64.txt > lock.txt
+          while read -r digest filename; do
+            url="https://conda.anaconda.org/conda-forge/win-64/$filename"
+            if grep -Fq "$url#" lock.txt; then
+              curl -fsSL --retry 3 "$url" -o "seed/$filename"
+              echo "$digest  seed/$filename" | sha256sum -c -
+            fi
+          done <<'ARCHIVES'
+          00399944a1e886ded7edaec71c7e46e04bfd70b2579048b630ea519d4852f674 krb5-1.22.5-h88049bf_0.conda
+          9cc01c78d6aa053098b77700645da3d0630036677dc842374c0b37c4b9a721a1 libjpeg-turbo-3.2.2-h7a3f0e1_2.conda
+          ARCHIVES
+          python packaging/runtime/windows_native/prepare.py inputs.zip "$(jq -r .digest source.json)" kit --seed seed
       - uses: actions/upload-artifact@v7
         with:
           name: native-install-candidate
@@ -57,7 +71,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shell: [powershell, pwsh]
+        include:
+          - shell: powershell
+            channel: conda-forge
+          - shell: pwsh
+            channel: tuna
     steps:
       - uses: actions/checkout@v6
         with:
@@ -69,7 +87,7 @@ jobs:
       - name: Install, reopen, recover and rerun
         shell: pwsh
         run: |
-          & '${{ matrix.shell }}.exe' -NoProfile -NonInteractive -File ./tests/windows/native_workflow.ps1 -Kit 'D:\kit test' -Destination D:\check
+          & '${{ matrix.shell }}.exe' -NoProfile -NonInteractive -File ./tests/windows/native_workflow.ps1 -Kit 'D:\kit test' -Destination D:\check -Channel ${{ matrix.channel }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -79,8 +97,22 @@ jobs:
             D:/check/new user/*/case.py
             D:/check/new user/*/outputs/*/result.json
             D:/check/new user/*/outputs/*/temperature.*
+            D:/check/new user/*/outputs/*/fields.*
           if-no-files-found: warn
           retention-days: 7
+      - name: Fresh standard user without compiler, SDK or network
+        if: matrix.channel == 'conda-forge'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = 'D:\offline'
+          $null = New-Item -Type Directory "$stage\archives" -Force
+          Copy-Item 'D:\kit test' "$stage\kit" -Recurse
+          Copy-Item tests/windows/*.ps1 $stage
+          Copy-Item D:\check\af\cache\conda-forge\pkgs\* -Include *.conda,*.tar.bz2 "$stage\archives"
+          $image = 'mcr.microsoft.com/windows/servercore:ltsc2025'
+          docker run --rm --network none --user ContainerUser -v "${stage}:C:\inputs:ro" $image powershell.exe -NoProfile -NonInteractive -File C:\inputs\clean_offline.ps1
+          if ($LASTEXITCODE) { throw 'Offline Windows acceptance failed.' }
   readback:
     needs: acceptance
     strategy:
