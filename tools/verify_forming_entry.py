@@ -69,9 +69,9 @@ def probe():
     raise AssertionError("No accepted plastic station.")
 
 
-def compare(a, b):
+def compare(a, b, *, required=("plastic_time",)):
     with np.load(a) as ref, np.load(b) as run:
-        assert set(ref.files) == set(run.files) and "plastic_time" in ref
+        assert set(ref.files) == set(run.files) and set(required) <= set(ref.files)
         for key in ref.files:
             x, y = ref[key], run[key]
             assert x.shape == y.shape and x.size

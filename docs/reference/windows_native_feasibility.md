@@ -6,9 +6,237 @@ diffusion, J2, creep, viscoelasticity and creep heat feedback**. This is a
 development branch, not a release. The current supported Windows installation
 route remains [WSL2](../windows_agent_installation.md).
 
-## Standard projects · five complete, three section-only
+## B01–B06 · native kernel handoff
 
-**Accepted for integration on Track B.** Windows x64 (Python 3.13, no PETSc,
+**6 complete projects compared directly; a seventh passed after replaying
+the same mesh.** The two installed runtimes passed 360 floating-point
+array comparisons across those projects, three section checks and eight
+independent numerical controls. The 30-project suite separately verified
+50 frames and 12 failed-trial/retry pairs per host. All 30 operator values
+passed. These results do not establish 26/26 joint coverage.
+
+| Handoff | Immutable reference |
+| --- | --- |
+| Computation | [f13513b9](https://github.com/haoming-luo/agentfem/commit/f13513b9d4e0873e201866c8332b5779c4f6218b) · [Windows run 50598038482](https://github.com/haoming-luo/agentfem/actions/runs/50598038482) |
+| Windows CPython 3.13 x64 | [Input kit 17354133969](https://github.com/haoming-luo/agentfem/actions/runs/50598038482/artifacts/17354133969) · [results 17355506223](https://github.com/haoming-luo/agentfem/actions/runs/50598038482/artifacts/17355506223) |
+| Mesh capture only | [e1ed9223](https://github.com/haoming-luo/agentfem/commit/e1ed9223147e502d26573fdf0d4d7c8fa927e19c) · [run 50600236041](https://github.com/haoming-luo/agentfem/actions/runs/50600236041) · [archive 17355855418](https://github.com/haoming-luo/agentfem/actions/runs/50600236041/artifacts/17355855418) |
+| Durable evidence | [Hashes, environments, tolerances, outcomes and per-field errors](windows_native_056/core_parity.json) |
+
+The kit is temporary. Its two development wheels still use the 0.5.5
+version label. Choose them by commit and digest, not version. The native
+extensions are in the platform wheel only. The two wheels and the source
+tree matched across 562 Python files. The Windows form binaries total
+19,587,072 bytes, excluding the interpreter, packages and native extensions.
+
+The B suite counts **whole projects**, **section probes** and **global
+numerical probes** separately. It is not an inventory of the joint installer.
+Do not add its totals to Track A's. Use the same input files on both hosts,
+not separate Windows examples.
+
+### A mesh is an input, not a solver discrepancy
+
+Both hosts used Gmsh 4.15.2 with the same case and mesh size. The finite
+array had 3,466 triangles on Mac and 3,484 on Windows. Independent
+generation fails the field-shape gate. Do not interpolate, match by index
+or increase tolerances.
+
+Capture both meshes on the consumer using the same kit. Before accepting
+the comparison, require that the recorded run reproduces the original
+Windows run (observed: all 14 differences zero). Replay the two original
+binary Gmsh inputs on Mac, without changing the model or reading any
+solution field. The verifier matches the case and mesh digests and checks
+the replay against **both** Windows runs. With this input held fixed,
+the maximum differences are 4.36e−13 for the periodic Poisson ratios,
+4.84e−13 for nodal displacement and 3.01e−13 for the right reaction.
+The portable-project handoff should preserve the mesh as well as its
+generation recipe whenever pointwise agreement is required.
+
+The six direct comparisons were LE10, the geometrically nonlinear column
+and cantilever, shell edge bending, the thermal cylinder and finite-strain
+history. The last compares 51 field and checkpoint groups (maximum
+absolute difference 2.85e−13). Shell and cylinder benchmarks below are
+separate from those six.
+
+### Remaining compatibility work
+
+* For an explicit solver selection, check the solver package, not just JIT.
+  With no PETSc, all three unmodified MUMPS projects returned
+  `AFM-FORM-UNSUPPORTED`, recorded a failed run and published no result in
+  the Mac guard test. Run the same refusal check during integration.
+  A compiler alone does not supply PETSc/MUMPS. Rounded profile tools
+  and curved reference surfaces also still require the PETSc path.
+* The dependency audit (`python validation/portability/audit_dependencies.py`)
+  flags 57 of 562 B-branch modules for review, including 19 with module-level
+  references. Guarded imports count; these are not 57 failed features. Check
+  the integrated tree again because A also owns changes in these areas.
+* Recheck the installed C++ wheel in the integrated stack. The B worker
+  tests the two wheels in sequence. A green result does not prove an
+  arbitrary pure-wheel overlay retains the accelerated extensions.
+* Shared run data should use portable relative paths. For old B artifacts
+  only, the verifier reconstructs the sealed Windows filenames in an
+  isolated temporary directory on POSIX. It copies the original bytes,
+  never rewrites a digest and rejects changed files. A's portable writer
+  is the production fix (`800fd0a4`).
+
+### Why the engine changed
+
+* Keep one residual and tangent for both runtimes. Material parameters and
+  history are runtime fields, not extra compilation axes. Use the existing
+  Newton controller for constrained equilibrium. Check the imposed motion,
+  free equations, rejected state and accepted state separately.
+* Closing a live XDMF frame on Windows needs a writable file handle when
+  flushing to disk. The previous read-only handle failed before publication.
+  [The corrected run](https://github.com/haoming-luo/agentfem/actions/runs/50594725370)
+  verified the two finite-strain laws and all six global shell probes.
+* A matching lock file did **not** guarantee a matching Tet15 signature.
+  [Another runner](https://github.com/haoming-luo/agentfem/actions/runs/50596004458)
+  refused the operator before solving. Floating-point coefficients in a
+  custom element can vary between CPUs. Verify the nodal basis against the
+  fifteen explicit polynomials on the 35-point, degree-four interpolation
+  lattice (absolute tolerance 1e-13), including ordering and orientation.
+  Require the exact local UFL expression on straight-sided cells before
+  using either versioned key. Never substitute by node count, weaken an
+  operator check or change the expression compiled by FFCx.
+* The catalogue has 24 groups with 618 form references but 475 distinct
+  kernels. Reuse is by signature, not by example name. No bundled toolchain
+  is needed for the consumer. Track cold starts, bytes and actual bindings
+  separately from the number of catalogue entries.
+
+### What to verify, and what not to claim
+
+* **History material.** Keep the input project unchanged. For plane-strain
+  viscoelasticity and plane-stress damage, compare all 18 accepted frames,
+  including the temperature turning points, against the two parts of a
+  pause/restart. Compare the full final state, not just the seal. On both
+  triangles and quads, a separate patch checks the scalar material recurrence
+  and rejects a failed trial before retrying. Fourteen first-Piola signatures
+  serve both laws; adding a law with the same weak form needs no new kernel.
+* **Shell mechanics.** The three project-specific tests still stop at
+  the section. In addition, run actual global equilibrium on P2/CR1 triangles
+  and MITC4 quads. Compare a five-layer J2 load/unload path against the
+  elastic recovery of 0.375 rad (2% gate); check rejected increments,
+  checkpoint restore, and all layers. A two-face slide has force
+  (3, 4, −20) and work 0.45 in model units. For three planar tools expect
+  (−20, −8, +28) in the normal direction and travel 0.024. Also verify
+  rollback when the force target cannot be reached inside travel bounds.
+* **Actual square-cup entry, Mac only.** The untouched 28 × 28 model and
+  the original time controls reach the first sampled equivalent plastic
+  strain above 1e−7 at 0.151875 mm. With PETSc and separately in the guarded
+  installed runtime, the holder carries 4,150 N and the punch 136.652 N;
+  all five layers, tangents, positions and reactions agree. This diagnostic
+  does not test the 40 mm profile, unloading or experimental accuracy.
+  The full spatial press, draw bend and cylinder projects explicitly request
+  MUMPS. Do not silently replace that solver or count an alternative solver
+  test as the original project.
+* **Axisymmetric creep.** A separate direct-solver probe runs the full
+  1,000 h R0027 Test 7 hold with Q6 displacements, degree-12 quadrature and
+  eight radial cells. Recompute after restoring a fresh model at a naturally
+  accepted time. Check every energy station, final U, stress, creep tensor and
+  equivalent strain, plus weighted radial, hoop and axial stress errors below
+  0.5%, final relative residual ≤2e−8 and strain estimate ≤5e−4.
+* **Periodic cells.** Use the existing rectangular MPC, not a penalty. One
+  rank, real continuous Lagrange nodal fields, one unit master per slave,
+  matching rectangular sides, no chained or weighted relations. Check each
+  pair of faces before mapping corners directly to roots. Keep the full
+  residual for reactions; solve and check equilibrium on the independent
+  variables. Verify opposing 7 N forces, zero work and the closed-form elastic
+  stiffness for ten space/assumption combinations. Report the effective
+  periodic and finite specimen ratios separately. The latter is not a
+  second estimate of the former.
+
+### Independent off-centre press · Mac only
+
+Compare the original PETSc/MUMPS request to a **separate** direct-LU
+diagnostic using the same model factory, mesh, five layers, 4 mm punch
+stroke, two rollers, friction, retraction and tolerances. The original
+project keeps its MUMPS requirement.
+
+| Observed | PETSc/MUMPS | Serial without JIT |
+|---|---:|---:|
+| Adaptive accepted steps, draw + release | 41 + 42 | 40 + 55 |
+| First increment Newton corrections | 19 | 5 |
+| Second accepted load fraction | 0.0375 | 0.05 |
+| Common-history accepted steps | 42 + 96 | 42 + 96 |
+| Common-history peak punch force (N) | −2330.70422 | −2330.70422 |
+| Released tool forces (N) | 0 | 0 |
+
+The adaptive paths **do not pass** the strict common-history test.
+The first Newton solve crosses the slow-iteration threshold on only one
+backend. The differing load histories give a maximum released displacement
+difference of 3.01e−5 mm. To isolate integration from step selection,
+use the union of accepted stations, retaining the original secant
+predictor. Reject further cutbacks. Never interpolate or compare by frame
+number. The maximum released difference becomes 3.90e−13 mm and all five
+layers agree. Compare each tool's force, moment and work separately;
+they have different units. Restore the peak in a fresh model on each path
+and check the entire retraction again.
+
+### Reproduction
+
+Use the same revision and two clean Mac PETSc prefixes: install
+with `AGENTFEM_BUILD_NATIVE=0` for `$pure` and with
+`AGENTFEM_BUILD_NATIVE=1` for `$native`. These variables below name their
+Python interpreters. Run with assertions enabled. The comparison reader
+needs the viewer dependencies.
+
+```sh
+work=$(mktemp -d)
+"$pure" validation/portability/verify_installed.py petsc "$work/material"
+"$pure" validation/portability/verify_stiffness.py petsc "$work/stiffness.json"
+"$native" validation/portability/standard_projects.py stage "$work/inputs"
+"$native" validation/portability/standard_projects.py petsc "$work/inputs" "$work/standard"
+"$native" validation/portability/shell_verification.py petsc "$work/standard"
+"$native" validation/portability/periodic_verification.py petsc "$work/standard"
+"$native" validation/portability/axisymmetric_verification.py petsc "$work/standard"
+forms=$("$native" -c 'from agentfem.backends._compiled_forms import directory; print(directory())')
+"$native" validation/portability/build_forms.py "$forms" --cache "$work/jit"
+"$native" tools/verify_solver_requests.py emulate
+gh run download 50598038482 -n windows-q1-inputs -D "$work/kit"
+gh run download 50598038482 -n windows-q1-results -D "$work/windows"
+gh run download 50600236041 -n windows-mesh-replay -D "$work/mesh"
+"$native" tools/verify_mesh_replay.py petsc "$work/inputs/reentrant_honeycomb" \
+  "$work/replay" --replay "$work/mesh"
+"$native" tools/verify_standard_parity.py "$work/standard" "$work/windows/standard-results" \
+  --replay reentrant_honeycomb "$work/replay" "$work/mesh"
+"$native" tools/verify_portable_results.py "$work/material" "$work/windows/evidence" \
+  --operators "$work/stiffness.json" "$work/windows/stiffness.json" \
+  --catalogs "$forms" "$work/kit/forms-v1"
+```
+
+The catalog comparison checks both hosts' own module bytes against their
+respective manifests, and matches keys within every group. It does not load
+foreign binaries or require them to be byte-identical. For the square-cup
+entry diagnostic only, use the same fresh Mac installation as above:
+
+```sh
+"$native" tools/verify_forming_entry.py petsc "$work/cup-petsc.npz"
+"$native" tools/verify_forming_entry.py emulate "$work/cup-serial.npz"
+"$native" tools/verify_forming_entry.py compare "$work/cup-petsc.npz" "$work/cup-serial.npz"
+```
+
+A four-run control for the press uses one arithmetic thread. Under the
+uncontrolled thread configuration, PETSc alone exceeded the restart
+test on small moment components (up to 2.06e−9 N mm absolute difference
+among violations). Pin the numerical environment for this comparison;
+do not relax the elementwise restart tolerances (1e−10 absolute,
+1e−9 relative). The selected setting is for verification, not a production
+thread limit.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
+p=tools/verify_spatial_path.py
+for mode in petsc emulate; do
+  "$native" "$p" "$mode" "$work/$mode.npz"
+done
+for mode in petsc emulate; do
+  "$native" "$p" "$mode" "$work/$mode-common.npz" "$work/petsc.npz" "$work/emulate.npz"
+done
+"$native" "$p" compare "$work/petsc-common.npz" "$work/emulate-common.npz"
+```
+
+## Earlier standard projects · five complete, three section-only
+
+**Earlier Track B baseline.** Windows x64 (Python 3.13, no PETSc,
 WSL or end-user compiler) and Mac (3.11, PETSc) passed all 130 array checks
 across five full projects and three five-layer probes. Each host completed
 47,460 native point updates, with no fallback on these paths. The worst
@@ -74,12 +302,9 @@ force (2). Each is checked against an analytical value at
 `atol=1e-12, rtol=1e-11`. These are operator tests, not an eigenvalue,
 imperfection or explicit dynamics project pass.
 
-347 of 349 form keys match the Mac pack. The two Tet15 keys are target-local.
-Basix includes floating-point coefficients and entity transformations in a
-custom element's signature. The enriched space is constructed by quadrature,
-not by copying a named element. Resolve the exact local UFL key against
-the corresponding installed target pack. Never substitute a Mac key in
-a Windows manifest. The two Q2 stress-stiffness keys match on both targets.
+In this earlier pack, 347 of 349 form keys matched the Mac pack. The two
+Tet15 keys were target-local. The certified basis lookup above supersedes
+that approach.
 
 ### Why one green workflow was insufficient
 
@@ -135,29 +360,12 @@ an in-progress run does not require acknowledgement.
 The root wheel stays pure Python for the installer overlay. The Windows
 consumer tests that wheel first (30 material/transport projects and 30
 independent operator values), then installs a matching platform wheel from
-`accelerated/` for the five structures and three section probes. Only the
+`accelerated/` for the standard projects and additional numerical probes. Only the
 builder compiles. The installer that replaces the root wheel does not thereby
 acquire the accelerated section path. Recheck the complete inventory using
 the integrated wheel; do not add the two branches' pass counts.
 
-### Reproduction
-
-Use the same revision and two clean Mac PETSc prefixes: install
-with `AGENTFEM_BUILD_NATIVE=0` for `$pure` and with
-`AGENTFEM_BUILD_NATIVE=1` for `$native`. These variables below name their
-Python interpreters. Run with assertions enabled. The comparison reader
-needs the viewer dependencies.
-
-```sh
-work=$(mktemp -d)
-"$pure" validation/portability/verify_installed.py petsc "$work/material"
-"$pure" validation/portability/verify_stiffness.py petsc "$work/stiffness.json"
-"$native" validation/portability/standard_projects.py stage "$work/inputs"
-"$native" validation/portability/standard_projects.py petsc "$work/inputs" "$work/standard"
-gh run download 50588958358 -n windows-q1-results -D "$work/windows"
-"$native" tools/verify_standard_parity.py "$work/standard" "$work/windows/standard-results"
-"$native" tools/verify_portable_results.py "$work/material" "$work/windows/evidence"
-```
+For the expanded regression, follow the reproduction steps above.
 
 ## Native Windows · material histories and heat feedback
 
