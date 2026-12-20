@@ -136,17 +136,17 @@ jobs:
             D:/check/inventory.json
             D:/check/projects.json
             D:/check/templates/*/case.py
-            D:/check/templates/*/outputs/*/result.json
-            D:/check/templates/*/outputs/*/*.xdmf
-            D:/check/templates/*/outputs/*/*.h5
-            D:/check/templates/*/outputs/*/dataset/arrays.npz
+            D:/check/templates/*/outputs/**/result.json
+            D:/check/templates/*/outputs/**/*.xdmf
+            D:/check/templates/*/outputs/**/*.h5
+            D:/check/templates/*/outputs/**/dataset/arrays.npz
             D:/check/projects/**/*.py
             D:/check/projects/**/*.csv
             D:/check/projects/**/agentfem.toml
-            D:/check/projects/**/outputs/*/result.json
-            D:/check/projects/**/outputs/*/periodic_properties.json
-            D:/check/projects/**/outputs/*/**/*.h5
-            D:/check/projects/**/outputs/*/*.xdmf
+            D:/check/projects/**/outputs/**/result.json
+            D:/check/projects/**/outputs/**/periodic_properties.json
+            D:/check/projects/**/outputs/**/*.h5
+            D:/check/projects/**/outputs/**/*.xdmf
           if-no-files-found: error
           retention-days: 14
   clean:

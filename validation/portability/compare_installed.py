@@ -133,11 +133,11 @@ def periodic_properties(path):
             yield f"periodic/{row['name']}/{row.get('unit')}", row["value"]
 
 
-def records(result, document):
+def records(result, document, project_name):
     if document["status"] != "completed":
         raise ValueError("Incomplete run")
     periodic = result.parent / "periodic_properties.json"
-    if periodic.exists() or result.parents[2].name == "reentrant_honeycomb":
+    if periodic.exists() or project_name == "reentrant_honeycomb":
         yield from periodic_properties(periodic)
     outputs = sorted(result.parent.glob("*.xdmf"))
     if document["field_records"] and not outputs:
@@ -159,7 +159,7 @@ def records(result, document):
     histories = {row["name"]: row for row in document["history_records"]}
     if len(histories) != len(document["history_records"]):
         raise ValueError("Duplicate history")
-    if result.parents[2].name == "geometric_elastic_cantilever":
+    if project_name == "geometric_elastic_cantilever":
         x, y = elastica_path(histories)
         yield "elastica/load", x
         yield "elastica/tip_y_over_L", y
@@ -177,12 +177,12 @@ def records(result, document):
 
 
 def inventory(root, name):
-    result, = (root / name).glob("outputs/*/result.json")
+    result, = (root / name).glob("outputs/**/result.json")
     document = json.loads(result.read_text(encoding="utf-8"))
     fields = sorted((row["name"], row.get("unit"), row.get("location"), row.get("value_shape"))
                     for row in document["field_records"])
     data = {}
-    for key, value in records(result, document):
+    for key, value in records(result, document, name):
         if key in data:
             raise ValueError(f"{name}: duplicate result key {key}")
         data[key] = value

@@ -41,7 +41,12 @@ def supervise(args, argv):
         cleaned.append(token)
     if not args.run_id:
         cleaned.extend(('--run-id', run_id))
-    command = [sys.executable, '-m', 'agentfem.cli', *cleaned, *separator, *case]
+    # A private launcher must not re-enable the working directory or user
+    # packages when the supervised numerical child starts.
+    flags = ['-I'] if sys.flags.isolated else []
+    if sys.flags.utf8_mode:
+        flags.extend(('-X', 'utf8'))
+    command = [sys.executable, *flags, '-m', 'agentfem.cli', *cleaned, *separator, *case]
     if args.mpi > 1:
         from ._cli_entry import _probe_vendor
         from .mpi_runtime import audit_mpi_runtime, mpi_command

@@ -88,6 +88,20 @@ if (($records.prerequisites -join ',') -ne 'unsupported,unsupported,unknown' -or
 & $install -Root $root -Channel $Channel -Offline
 if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $launcher).Hash -ne $first) { throw 'Repeat install changed launcher.' }
 
+# A CMD wrapper must not leave a numerical child holding captured pipes.
+Set-Content -LiteralPath "$probeDir\case.py" -Encoding ASCII -Value @('import time','time.sleep(90)')
+$watch = [Diagnostics.Stopwatch]::StartNew()
+$output = & $launcher run --project $probeDir --local-runtime --run-id deadline --supervise --timeout 2 --json
+$code = $LASTEXITCODE
+$watch.Stop()
+if ($code -ne 124 -or $watch.Elapsed.TotalSeconds -ge 45) { throw "Supervision deadline failed ($code)." }
+$observations = @(Get-ChildItem -LiteralPath "$probeDir\outputs" -Filter process.json -File -Recurse)
+if ($observations.Count -ne 1) { throw 'Missing supervisor evidence.' }
+$observation = Get-Content -LiteralPath ($observations[0].FullName) -Raw | ConvertFrom-Json
+if ($observation.status -ne 'timed_out' -or -not $observation.process_exit_observed -or
+    $observation.manifest_exists) { throw 'Solver timeout was not observed.' }
+$records.supervised_timeout_seconds = $watch.Elapsed.TotalSeconds
+
 # Installation has ended. Explicit acceptance only. Use the shipped templates untouched.
 function Run-Example($project, $name, $directory) {
     $null = Invoke-Check @('run','--project',$project.path,'--name',$name,'--local-runtime')

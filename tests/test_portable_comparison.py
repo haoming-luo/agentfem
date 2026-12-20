@@ -178,3 +178,13 @@ def test_periodic_cell_checks_are_independent_of_array_fields(tmp_path):
         save(path)
     with pytest.raises(ValueError, match="hill_mandel"):
         compare(a, b)
+
+
+def test_supervised_and_numbered_result_layouts_are_equivalent(tmp_path):
+    left, right = tmp_path / "a", tmp_path / "b"
+    write_result(left)
+    source = write_result(right)
+    numbered = source.parent / "sample"
+    numbered.mkdir()
+    source.rename(numbered / "supervised-1")
+    assert not any(compare(left, right)["sample"].values())

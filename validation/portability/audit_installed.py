@@ -20,9 +20,15 @@ import tempfile
 
 def invoke(launcher, cwd, *args, project_args=(), timeout=150):
     suffix = ["--", *project_args] if project_args else []
-    run = subprocess.run([str(launcher), *args, "--json", *suffix], cwd=cwd, capture_output=True,
-                         encoding="utf-8", errors="replace", timeout=timeout,
+    # A Windows CMD wrapper can exit while the solver keeps its output pipes
+    # open. Let the existing supervisor own the solver deadline directly.
+    supervised = args[0] == "run"
+    controls = ["--supervise", "--timeout", str(timeout)] if supervised else []
+    run = subprocess.run([str(launcher), *args, *controls, "--json", *suffix], cwd=cwd, capture_output=True,
+                         encoding="utf-8", errors="replace", timeout=timeout + (30 if supervised else 0),
                          env={**os.environ, "AGENTFEM_TELEMETRY": "off", "PYTHONUTF8": "1"})
+    if supervised and run.returncode == 124:
+        raise subprocess.TimeoutExpired(run.args, timeout)
     try:
         payload = json.loads(run.stdout)
     except ValueError as exc:
@@ -66,6 +72,16 @@ def audit_project(launcher, root, template):
     return verify_result(launcher, root, manifest, result, case, template)
 
 
+def verified_exit(manifest):
+    """Read the supervisor record before publishing a sealed success."""
+    record = json.loads(manifest.with_name("process.json").read_text(encoding="utf-8"))
+    if (record.get("status") != "exited" or record.get("return_code") != 0
+            or record.get("process_exit_observed") is not True or record.get("manifest_exists") is not True
+            or Path(record["result_manifest"]).resolve(strict=True) != manifest.resolve(strict=True)):
+        raise ValueError("Missing or inconsistent evidence of successful process exit")
+    return {"status": "exited", "process_exit_observed": True, "return_code": 0}
+
+
 def verify_result(launcher, root, manifest, result, case, name):
     result["stage"] = "verify"
     code, payload = invoke(launcher, root, "verify", str(manifest.relative_to(root)))
@@ -73,7 +89,7 @@ def verify_result(launcher, root, manifest, result, case, name):
         raise ValueError(f"{name}: unverified completed result")
     if result["case_sha256"] != hashlib.sha256(case.read_bytes()).hexdigest():
         raise ValueError(f"{name}: input changed")
-    result.update(verified=True, seal=payload["seal_id"])
+    result.update(verified=True, seal=payload["seal_id"], process=verified_exit(manifest))
     return result
 
 

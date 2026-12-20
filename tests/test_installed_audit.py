@@ -2,9 +2,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """An installation survey must never infer solve coverage from discovery."""
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
+
+
+def observed_result(path, **changes):
+    path.touch()
+    record = dict(status="exited", return_code=0, process_exit_observed=True,
+                  manifest_exists=True, result_manifest=str(path))
+    record.update(changes)
+    path.with_name("process.json").write_text(json.dumps(record))
 
 
 def survey(tmp_path, monkeypatch, *, tamper=False):
@@ -25,7 +34,7 @@ def survey(tmp_path, monkeypatch, *, tamper=False):
             if args[1] == "future":
                 return 1, {"error": {"code": "AFM-FORM-UNSUPPORTED"}}
             result = root / args[1] / "result.json"
-            result.touch()
+            observed_result(result)
             return 0, {"status": "completed", "result_manifest": str(result)}
         if stage == "verify":
             if tamper:
@@ -144,7 +153,7 @@ def test_full_length_and_matched_control_never_stop_at_probe(tmp_path, monkeypat
         if stage == "run":
             calls.append((kwargs["project_args"], kwargs["timeout"]))
             (cwd / "outputs").mkdir()
-            (cwd / "outputs" / "result.json").touch()
+            observed_result(cwd / "outputs" / "result.json")
             return 0, {"status": "completed", "result_manifest": "outputs/result.json"}
         if stage == "verify":
             return 0, {"verified": True, "seal_id": "record"}
@@ -161,3 +170,33 @@ def test_full_length_and_matched_control_never_stop_at_probe(tmp_path, monkeypat
     for invalid in ([dict(short[0], scope="full")], full + short, [dict(full[0], seal="")]):
         with pytest.raises(ValueError):
             execution["coverage"](invalid)
+
+
+def test_audit_deadline_goes_to_solver_before_case_options(tmp_path, monkeypatch):
+    import runpy
+    import subprocess
+    audit = runpy.run_path(str(Path(__file__).parents[1] / "validation/portability/audit_installed.py"))
+
+    def completed(command, **options):
+        assert command[1:] == ["run", "--local-runtime", "--supervise", "--timeout", "17",
+                               "--json", "--", "--until", ".5"]
+        assert options["timeout"] > 17
+        # Stored output is insufficient when the observed worker timed out.
+        return subprocess.CompletedProcess(command, 124, '{"status":"completed"}', "")
+
+    monkeypatch.setattr(subprocess, "run", completed)
+    with pytest.raises(subprocess.TimeoutExpired) as exc:
+        audit["invoke"]("agentfem", tmp_path, "run", "--local-runtime",
+                        project_args=("--until", ".5"), timeout=17)
+    assert exc.value.timeout == 17
+
+
+@pytest.mark.parametrize("changes", [dict(status="timed_out"), dict(process_exit_observed=False),
+                                     dict(return_code=2), dict(manifest_exists=False)])
+def test_manifest_is_not_proof_of_successful_exit(tmp_path, changes):
+    import runpy
+    audit = runpy.run_path(str(Path(__file__).parents[1] / "validation/portability/audit_installed.py"))
+    manifest = tmp_path / "result.json"
+    observed_result(manifest, **changes)
+    with pytest.raises(ValueError, match="process exit"):
+        audit["verified_exit"](manifest)

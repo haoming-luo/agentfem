@@ -69,7 +69,7 @@ def uniaxial(root):
     import h5py
     from scipy.optimize import brentq
 
-    result, = (Path(root) / 'nonlinear-results' / 'outputs').glob('*/result.json')
+    result, = (Path(root) / 'nonlinear-results' / 'outputs').glob('**/result.json')
     data = json.loads(result.read_text(encoding='utf-8'))
     histories = {h['name']: h for h in data['history_records']}
     path = histories['loaded_end_reaction']
@@ -104,7 +104,7 @@ def check_material_cycle(root):
     import runpy
 
     fields = runpy.run_path(str(Path(__file__).with_name("compare_installed.py")))["fields"]
-    path, = (Path(root) / "history_material").glob("outputs/*/results.xdmf")
+    path, = (Path(root) / "history_material").glob("outputs/**/results.xdmf")
     data = dict(fields(path))
     times = np.arange(1, 17) / 8.
     prescribed = np.interp(times, [0., .5, 1., 1.5, 2.], [0., .12, .12, -.024, 0.])
@@ -126,7 +126,7 @@ def check_material_cycle(root):
 def check_projects(root):
     """Read sealed results only. No imports of returned project code."""
     def results(name):
-        path, = (Path(root) / name).glob('outputs/*/result.json')
+        path, = (Path(root) / name).glob('outputs/**/result.json')
         data = json.loads(path.read_text(encoding="utf-8"))
         if data["status"] != "completed":
             raise ValueError(f"{name} did not complete")

@@ -558,8 +558,12 @@ For a qualification run replace `--full-length` with `--require-all`. Any
 missing or failed project fails qualification. A matched reference run with
 `--match projects.json` always replays the complete verified subset without
 shortening the path. Set its timeout separately. Solver tolerances, load steps
-and case files are unchanged. The coverage report separates full and partial
-sealed runs from unverified attempts. A survey alone cannot qualify a release.
+and case files are unchanged. The installed audit uses `run --supervise --timeout` to apply the budget
+to the numerical child, including its finalizers. A second deadline allows
+30 s for supervisor startup and return. A result must have a successful
+exit observation for the same file and a verified seal. The comparison
+accepts a single numbered or supervised run in each fresh directory.
+The coverage report separates full and partial sealed runs from unverified attempts. A survey alone cannot qualify a release.
 
 
 ### History and installation checks
