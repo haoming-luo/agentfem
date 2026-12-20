@@ -12,7 +12,6 @@ import numpy as np
 import ufl
 import basix.ufl
 from dolfinx import fem
-import dolfinx.fem.petsc as fem_petsc
 
 from ..constitutive import hyperelasticity
 from .field_catalog import resolve_field_variables
@@ -815,6 +814,7 @@ def homogenized_algorithmic_tangent(
     reduced-equilibrium sensitivity residual.
     """
 
+    import dolfinx.fem.petsc as fem_petsc
     from .. import solvers
     from ..constraints import AffineMacroGradientLift
 
@@ -2442,6 +2442,7 @@ def _cell_sample(expression, domain, name: str):
 
 
 def _current_element_volume(J, domain, *, name="EVOL"):
+    import dolfinx.fem.petsc as fem_petsc
     space = fem.functionspace(domain, ("DG", 0))
     output = fem.Function(space, name=name)
     test = ufl.TestFunction(space)

@@ -10,7 +10,7 @@ from typing import Protocol, runtime_checkable
 
 import numpy as np
 import ufl
-from petsc4py import PETSc
+from dolfinx import default_scalar_type
 
 from agentfem import assembly
 from agentfem import fields
@@ -615,6 +615,10 @@ def diffusion_operator(
 def heat_conduction_operator(temperature, conductivity, *, measure=ufl.dx) -> OperatorForm:
     """Create a heat-conduction operator ``K`` for ``-div(k grad(T))``."""
 
+    # Numeric parameters must not specialize the compiled element kernel.
+    if isinstance(conductivity, (float, int, np.floating)) and hasattr(temperature, "trial"):
+        from ..kernel.constants import scalar_constant
+        conductivity = scalar_constant(temperature, conductivity)
     return diffusion_operator(temperature, conductivity, measure=measure).renamed(
         "K",
         kind="heat_conduction_operator",
@@ -686,7 +690,7 @@ def body_force_vector(force, test_function, *, measure=ufl.dx) -> OperatorForm:
         if numeric.shape == tuple(test.ufl_shape) and np.all(numeric == 0):
             from dolfinx import fem
             domain = ufl.domain.extract_unique_domain(test)
-            force = fem.Constant(domain, np.asarray(force, dtype=PETSc.ScalarType))
+            force = fem.Constant(domain, np.asarray(force, dtype=default_scalar_type))
     return OperatorForm(
         name="F_body",
         kind="body_force_vector",
@@ -975,6 +979,7 @@ def _space(V):
 
 
 def _matrix_or_diagonal(operator):
+    from petsc4py import PETSc
     if isinstance(operator, OperatorForm):
         if operator.role != "matrix":
             raise ValueError(

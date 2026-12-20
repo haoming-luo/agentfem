@@ -1,0 +1,116 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Bind install-owned FFCx forms on serial DOLFINx 0.11 without a compiler."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import platform
+import re
+import sys
+import sysconfig
+
+import basix
+import dolfinx
+from dolfinx import fem
+from dolfinx.fem.forms import CompiledForm, get_integration_domains
+import ffcx
+import numpy as np
+import ufl
+
+
+def directory():
+    # No search in project directories, PYTHONPATH or downloaded results.
+    return Path(sys.prefix) / "share" / "agentfem" / "forms-v1"
+
+
+def identity():
+    return {
+        "schema": 1, "platform": sys.platform, "machine": platform.machine(),
+        "extension": sysconfig.get_config_var("EXT_SUFFIX"),
+        "dolfinx": dolfinx.__version__, "ufl": ufl.__version__,
+        "ffcx": ffcx.__version__, "basix": basix.__version__, "scalar": "float64",
+    }
+
+
+def signature(expr):
+    # One marked exterior region; the numeric marker is a runtime binding.
+    # Canonicalize only that marker, never coefficient order or quadrature.
+    sides = [i for i in expr.integrals() if i.integral_type() == "exterior_facet"]
+    if len(sides) != 1 or not isinstance(sides[0].subdomain_id(), int):
+        raise ValueError("AFM-FORM-UNSUPPORTED: expected one marked exterior integral.")
+    side = sides[0]
+    normalized = ufl.Form([
+        i.reconstruct(subdomain_id=1) if i is side else i for i in expr.integrals()
+    ])
+    return normalized, side
+
+
+def _manifest():
+    root = directory().resolve()
+    try:
+        record = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("AFM-FORM-PACK: install the matching precompiled forms.") from exc
+    if record.get("runtime") != identity():
+        raise RuntimeError("AFM-FORM-ABI: install forms matching this Python and DOLFINx build.")
+    return record
+
+
+def probe():
+    """Check that the entire installed Q1 pack loads, independently of JIT."""
+    forms = _manifest()["forms"]
+    if len(forms) != 3:
+        raise RuntimeError("AFM-FORM-PACK: incomplete Q1 diffusion and convection forms.")
+    for key in forms:
+        _load(key)
+
+
+@lru_cache(maxsize=16)
+def _load(key):
+    root = directory().resolve()
+    record = _manifest()
+    entry = record["forms"].get(key)
+    if entry is None:
+        raise ValueError("AFM-FORM-UNSUPPORTED: this form needs a compatible JIT-enabled target.")
+    name = entry["module"]
+    if not re.fullmatch(r"libffcx_forms_[0-9a-f]+", name):
+        raise RuntimeError("AFM-FORM-PACK: invalid extension name.")
+    binary = (root / (name + record["runtime"]["extension"])).resolve()
+    if binary.parent != root or not binary.is_file() or (
+        hashlib.sha256(binary.read_bytes()).hexdigest() != entry["sha256"]
+    ):
+        raise RuntimeError("AFM-FORM-INTEGRITY: reinstall the precompiled forms.")
+    spec = importlib.util.spec_from_file_location(name, binary)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    symbols = [s for s in dir(module.lib) if s.startswith("form_")]
+    if symbols != [entry["symbol"]]:
+        raise RuntimeError("AFM-FORM-PACK: unexpected form symbol.")
+    return module, getattr(module.lib, entry["symbol"])
+
+
+def bind(expr, space):
+    normalized, side = signature(expr)
+    key = normalized.signature()
+    mod, kernel = _load(key)
+    if expr.coefficients() or any(a.ufl_function_space() != space for a in expr.arguments()):
+        raise ValueError("AFM-FORM-UNSUPPORTED: expected a single space and constant parameters.")
+    kind = fem.IntegralType.exterior_facet
+    tags = side.subdomain_data()
+    if tags is None or tags.topology != space.mesh.topology._cpp_object:
+        raise ValueError("AFM-FORM-REGION: expected tags on the solution mesh.")
+    domains = get_integration_domains(kind, tags, [side.subdomain_id()])
+    if not domains or not domains[0][1].size:
+        raise ValueError("AFM-FORM-REGION: no exterior facets selected.")
+    constants = {c: c for c in normalized.constants()}
+    compiled = CompiledForm(normalized, kernel, mod, "", np.float64)
+    form = fem.create_form(
+        compiled, [space] * len(expr.arguments()), space.mesh,
+        {kind: [(1, domains[0][1])]}, {}, constants,
+    )
+    return form, key

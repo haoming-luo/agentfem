@@ -10,7 +10,6 @@ from dataclasses import dataclass
 import numpy as np
 import ufl
 from dolfinx import fem
-from dolfinx.fem import petsc as fem_petsc
 
 from agentfem import assembly
 from agentfem.mesh import owned_cell_measures
@@ -366,6 +365,7 @@ class CellAverageGradientOperator:
 def cell_average_gradient(source_space) -> CellAverageGradientOperator:
     """Assemble a reusable FEM-to-DG0 cell-average gradient transfer."""
 
+    from dolfinx.fem import petsc as fem_petsc
     domain = source_space.mesh
     source_shape = tuple(int(value) for value in source_space.element.value_shape)
     target_shape = (*source_shape, int(domain.geometry.dim))

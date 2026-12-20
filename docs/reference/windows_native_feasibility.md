@@ -53,6 +53,41 @@ PETSc support was present. This isolates reuse; it does not test a PETSc-free
 build, Windows DLLs, installed AgentFEM or field export. The probe uses
 version-specific form bindings. Never load binaries supplied by projects.
 
+## Installed project · macOS control (0.5.6 experiment)
+
+Built the Python wheel with optional native accelerators off. Built the
+FFCx pack separately, installed it at `<prefix>/share/agentfem/forms-v1`,
+and ran the installed CLI from outside the checkout. The projects used
+Chinese names with spaces. Both paths ran doctor, init, check --runtime,
+run, inspect and verify. XDMF/H5 readback checked every node; the serial
+route also checked the hot-edge reaction. Limits: 1e-8 K, 1e-7 W.
+
+| Nodes | k | Max error PETSc (K) | Max error serial (K) | Serial reaction error (W) |
+| ---: | ---: | ---: | ---: | ---: |
+| 217 | 45 | 2.28e-11 | 2.44e-11 | 5.88e-10 |
+| 126 | 15 | 6.88e-12 | 7.45e-12 | 8.15e-11 |
+
+The same template ran unchanged on both paths (SHA-256
+`ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545`).
+The second case changes only the mesh and conductivity. This Mac has
+PETSc installed: the serial test blocks the Python bindings and JIT
+and emulates a non-PETSc DOLFINx build. It is **not** a Windows result.
+
+Reproduce in a disposable prefix with the matching wheel installed:
+
+```sh
+python validation/portability/build_forms.py "$PREFIX/share/agentfem/forms-v1" --cache "$CACHE"
+python validation/portability/verify_installed.py petsc "$WORK/control"
+python validation/portability/verify_installed.py emulate "$WORK/serial"
+```
+
+Use fresh paths; PREFIX is the active interpreter's sys.prefix. The
+[Windows experiment](../../.github/workflows/windows-native-forms.yml)
+transfers the locked stack, installed-use wheel and compiled forms to a
+second runner. Its `windows` mode checks the actual PETSc-free build.
+Hosted runners include developer tools: removing those from PATH and
+blocking JIT tests the execution path, not first installation on a blank PC.
+
 ## Solver comparison · exploratory, not a release fixture
 
 On the same Mac, a separate one-process calculation used the

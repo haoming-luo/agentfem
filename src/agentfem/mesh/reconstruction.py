@@ -11,7 +11,6 @@ import numpy as np
 import ufl
 from dolfinx import fem
 from dolfinx import mesh as dolfinx_mesh
-from dolfinx.fem import petsc as fem_petsc
 
 from .neighborhood import cell_stencil_neighborhood
 
@@ -24,6 +23,7 @@ def owned_cell_measures(domain) -> np.ndarray:
     rank-local energies must count every global cell exactly once.
     """
 
+    from dolfinx.fem import petsc as fem_petsc
     domain = getattr(domain, "domain", domain)
     space = fem.functionspace(domain, ("DG", 0))
     test = ufl.TestFunction(space)

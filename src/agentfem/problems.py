@@ -12,9 +12,8 @@ from time import perf_counter
 
 import numpy as np
 import ufl
-from dolfinx import fem
+from dolfinx import default_scalar_type, fem
 from mpi4py import MPI
-from petsc4py import PETSc
 
 from ._model_support import describe_record as _describe_asset
 from . import assembly
@@ -26,7 +25,6 @@ from .diagnostics import PerformanceLedger
 from .events import SolveEvent
 from .constraints.affine import AffineConstraintDualHistory
 from .kernel import dofs
-from .mechanics.modal import ModalAnalysisStep
 from .operators.core import LumpedMassOperator
 from ._problem_fields import reaction_field as _reaction_field
 from .solvers import (
@@ -62,6 +60,13 @@ _DOCUMENTED_REEXPORTS = {
     "FirstOrderTransientStep": "_transient_problems",
     "ImplicitDynamicsStep": "_transient_problems",
 }
+
+
+def __getattr__(name):
+    if name == "ModalAnalysisStep":
+        from .mechanics.modal import ModalAnalysisStep
+        return ModalAnalysisStep
+    raise AttributeError(name)
 
 
 @dataclass
@@ -228,6 +233,12 @@ class LinearSystemProblem:
         """Prepare the constant linear operator for one or more solves."""
 
         solution = self._solution()
+        from dolfinx import has_petsc
+        if not has_petsc:
+            from .backends._serial_linear import PreparedSerialLinear
+            return PreparedSerialLinear(
+                self.system, solution, self.bcs, self.solver_options, self.mpc_constraint
+            )
         if self.mpc_constraint is None:
             return prepare_linear_problem(
                 fem.form(self.system.lhs_form()),
@@ -296,9 +307,9 @@ class LinearSystemProblem:
                 else _describe_asset(self.mpc_constraint)
             ),
             "solver": (
-                self.solver_options.summary()
-                if self.solver_options is not None
-                else LinearSolverOptions().summary()
+                self.last_lifecycle_summary["solver"]
+                if self.last_lifecycle_summary and "solver" in self.last_lifecycle_summary
+                else (self.solver_options or LinearSolverOptions()).summary()
             ),
             "last_solve": (
                 None if self.last_solve_info is None else self.last_solve_info.as_dict()
@@ -810,7 +821,7 @@ def first_order_transient(
         target_function = fields.unwrap(target)
         inverse_dt = fem.Constant(
             target_function.function_space.mesh,
-            PETSc.ScalarType(1.0 / dt),
+            default_scalar_type(1.0 / dt),
         )
     except (AttributeError, TypeError):
         # Preserve compatibility for symbolic construction without a concrete
@@ -1079,6 +1090,8 @@ def modal_analysis(
     """Create an undamped linear structural modal analysis."""
 
     from . import procedures
+
+    from .mechanics.modal import ModalAnalysisStep
 
     _require_study_analysis(study, "modal")
     return ModalAnalysisStep(

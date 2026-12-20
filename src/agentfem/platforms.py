@@ -76,10 +76,10 @@ class RuntimeReport:
 
     @property
     def solver_ready(self) -> bool:
-        """Whether core imports and the JIT compiler are available (not a solve)."""
+        """Whether the selected runtime can load its required components (not a solve)."""
 
         return bool(
-            self.toolchain["jit_ready"]
+            ("precompiled_forms" in self.required or self.toolchain["jit_ready"])
             and self.packages.get("fenics-dolfinx")
             and self.required
             and all(item["available"] for item in self.required.values())
@@ -135,7 +135,9 @@ class RuntimeReport:
         lines.append(
             f"  C compiler: {self.toolchain['c_compiler'] or 'not found'}"
         )
-        if not self.toolchain["jit_ready"] and self.packages.get("fenics-dolfinx"):
+        if "precompiled_forms" in self.required:
+            lines.append("  Experimental: serial Q1 steady heat with convection only (SciPy).")
+        elif not self.toolchain["jit_ready"] and self.packages.get("fenics-dolfinx"):
             lines.append(
                 "  error: a C compiler is required to JIT-compile new UFL forms"
             )
@@ -370,8 +372,13 @@ def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]
     }
     records = {}
     for package, imports in modules.items():
+        if package == "petsc4py" and getattr(sys.modules.get("dolfinx"), "has_petsc", None) is False:
+            package = "precompiled_forms"
+            imports = ("agentfem.backends._compiled_forms",)
         if not initialize:
-            loaded = all(sys.modules.get(module) is not None for module in imports)
+            loaded = package != "precompiled_forms" and all(
+                sys.modules.get(module) is not None for module in imports
+            )
             records[package] = {
                 "available": True if loaded else None,
                 "code": "AFM-RUNTIME-DEPENDENCY-READY" if loaded else "AFM-RUNTIME-DEPENDENCY-NOT-CHECKED",
@@ -380,7 +387,9 @@ def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]
             continue
         try:
             for module in imports:
-                import_module(module)
+                imported = import_module(module)
+                if package == "precompiled_forms":
+                    imported.probe()
         except Exception as exc:
             records[package] = {
                 "available": False,
@@ -389,6 +398,8 @@ def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]
             }
         else:
             records[package] = {"available": True, "code": "AFM-RUNTIME-DEPENDENCY-READY", "error": None}
+    if "precompiled_forms" in records:
+        records["precompiled_forms"]["scope"] = "serial_q1_steady_heat_convection_float64"
     return records
 
 

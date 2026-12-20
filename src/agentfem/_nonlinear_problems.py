@@ -18,7 +18,7 @@ from time import perf_counter
 import numpy as np
 from dolfinx import fem
 from mpi4py import MPI
-from petsc4py import PETSc
+from dolfinx import default_scalar_type
 
 from . import checkpointing
 from ._problem_fields import reaction_field as _reaction_field
@@ -234,6 +234,7 @@ class IncrementalNonlinearVariationalProblem:
     def solve(self, *, until: float = 1.0):
         """Advance to one accepted load factor without discarding prior history."""
 
+        from petsc4py import PETSc
         from . import steps as step_controls
         from .diagnostics import (
             SolveEventRecorder,
@@ -1047,7 +1048,7 @@ class IncrementalNonlinearVariationalProblem:
         )
 
     def _update_factor(self, factor: float) -> None:
-        self.factor.value = PETSc.ScalarType(factor)
+        self.factor.value = default_scalar_type(factor)
         self.value_path.update(factor)
         if self.update_load is not None:
             self.update_load(float(factor))

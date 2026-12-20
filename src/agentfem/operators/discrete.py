@@ -4,7 +4,6 @@
 
 from dataclasses import dataclass
 import numpy as np
-from petsc4py import PETSc
 
 
 @dataclass(frozen=True)
@@ -20,6 +19,7 @@ class DiscreteVectorSum:
             )
 
     def assemble_vector(self):
+        from petsc4py import PETSc
         from .core import assemble_vector
 
         result = None

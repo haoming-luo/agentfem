@@ -8,9 +8,7 @@ from __future__ import annotations
 import numpy as np
 import ufl
 from dolfinx import fem
-from petsc4py import PETSc
 
-import dolfinx.fem.petsc as fem_petsc
 
 
 def _assemble_newton_rhs(residual_form, tangent_form, bcs, solution, *, add_local=None):
@@ -19,6 +17,8 @@ def _assemble_newton_rhs(residual_form, tangent_form, bcs, solution, *, add_loca
     Native contact contributions must enter before lifting and reverse scatter.
     If any operation fails, no partially assembled vector escapes.
     """
+    from petsc4py import PETSc
+    import dolfinx.fem.petsc as fem_petsc
     residual = fem_petsc.assemble_vector(residual_form)
     try:
         if add_local is not None:
@@ -43,6 +43,8 @@ def make_form(ufl_form):
 def assemble_vector(form):
     """Assemble a vector and accumulate ghost contributions to owned entries."""
 
+    from petsc4py import PETSc
+    import dolfinx.fem.petsc as fem_petsc
     vector = fem_petsc.assemble_vector(form)
     vector.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
     return vector
@@ -60,6 +62,7 @@ def assemble_cell_residual(space, cell_contributions):
     spaces: their one block dof per cell makes the cell identity explicit.
     """
 
+    from petsc4py import PETSc
     element = space.element
     basix_element = element.basix_element
     if int(basix_element.degree) != 0 or not bool(basix_element.discontinuous):
@@ -105,6 +108,7 @@ def assemble_cell_residual(space, cell_contributions):
 def assemble_matrix(form, bcs=None):
     """Assemble a matrix and apply optional strong Dirichlet BC structure."""
 
+    import dolfinx.fem.petsc as fem_petsc
     matrix = fem_petsc.assemble_matrix(form, bcs=[] if bcs is None else bcs)
     matrix.assemble()
     return matrix

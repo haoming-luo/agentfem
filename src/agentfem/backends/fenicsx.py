@@ -21,10 +21,21 @@ class FEniCSxBackend(BackendAdapter):
             version = getattr(dolfinx, "__version__", "unknown")
         except ImportError:
             version = "unavailable"
+        if version != "unavailable" and not dolfinx.has_petsc:
+            from ._compiled_forms import probe
+
+            try:
+                probe()
+            except (ImportError, OSError, RuntimeError, KeyError, ValueError) as exc:
+                return BackendDescriptor("fenicsx", str(version), (), status="unavailable", notes=str(exc))
+            return BackendDescriptor(
+                "fenicsx", str(version), ("serial_q1_steady_heat_convection_float64", "xdmf_output"),
+                notes="Experimental installed forms with SciPy sparse LU; no PETSc or JIT.",
+            )
         return BackendDescriptor(
             name="fenicsx",
             version=str(version),
-            capabilities=(
+            capabilities=() if version == "unavailable" else (
                 "ufl_form_compilation",
                 "matrix_assembly",
                 "vector_assembly",

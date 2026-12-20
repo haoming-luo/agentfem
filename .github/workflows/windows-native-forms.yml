@@ -1,0 +1,98 @@
+name: Windows native forms
+
+on:
+  push:
+    branches: [feat/056-native-forms]
+    paths:
+      - '.github/workflows/windows-native-forms.yml'
+      - 'src/agentfem/**'
+      - 'validation/portability/**'
+      - 'pyproject.toml'
+      - 'setup.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONNOUSERSITE: "1"
+  AGENTFEM_BUILD_NATIVE: "0"
+  MAMBA_ROOT_PREFIX: D:\af-mamba
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Resolve the native stack and build the forms
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          mkdir dist
+          Invoke-WebRequest 'https://conda.anaconda.org/conda-forge/win-64/micromamba-2.10.0-0.tar.bz2' -OutFile bootstrap.tar.bz2
+          if ((Get-FileHash bootstrap.tar.bz2).Hash -ne "6283f25f8142606d86e81a43c7103b5d4f1d5c2027e3f9d7326eff23b33930d8") { throw "bootstrap hash" }
+          tar -xjf bootstrap.tar.bz2 Scripts/micromamba.exe
+          Copy-Item Scripts/micromamba.exe dist/
+          $mm = Resolve-Path dist/micromamba.exe
+          $prefix = "D:\af-build"
+          & $mm create -y -p $prefix --no-rc --override-channels -c conda-forge python=3.13 fenics-dolfinx=0.11 numpy scipy h5py mpi4py matplotlib-base python-gmsh packaging pip "setuptools>=77" wheel
+          & $mm list --no-rc -p $prefix --explicit --md5 | Set-Content -Encoding ascii dist/win-64.txt
+          & $mm run -p $prefix python -m pip wheel --no-deps --no-build-isolation --no-index -w dist .
+          $wheel = (Get-Item dist/agentfem-*.whl).FullName
+          & $mm run -p $prefix python -m pip install --no-deps --no-index $wheel
+          & $mm run -p $prefix python validation/portability/build_forms.py dist/forms-v1 --cache D:\af-jit
+          Copy-Item validation/portability/verify_installed.py dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-q1-inputs
+          path: dist/
+          if-no-files-found: error
+          retention-days: 5
+
+  consume:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      # No checkout, same package lock, different prefix, no activation or JIT cache.
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-q1-inputs
+          path: dist
+      - name: Run installed projects without a build environment
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $prefix = "D:\af-user"
+          & .\dist\micromamba.exe create -y --no-rc -p $prefix -f dist/win-64.txt
+          $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$prefix\Library\usr\bin;$prefix\Library\lib\mpi\intel64\bin;$prefix\Library\bin\mpi;$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($name in "CC","CXX","INCLUDE","LIB","LIBPATH","VSINSTALLDIR","VCINSTALLDIR","PYTHONPATH") {
+            Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+          }
+          foreach ($app in "cl","clang","gcc","g++","cc","msbuild") {
+            if (Get-Command $app -CommandType Application -ErrorAction SilentlyContinue) { throw "Unexpected $app" }
+          }
+          $wheel = (Get-Item dist/agentfem-*.whl).FullName
+          python -m pip install --no-deps --no-index $wheel
+          New-Item "$prefix\share\agentfem" -ItemType Directory -Force
+          Copy-Item dist/forms-v1 "$prefix\share\agentfem" -Recurse
+          agentfem doctor --json
+          python dist/verify_installed.py windows evidence
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-q1-results
+          path: |
+            evidence/*.json
+            evidence/*/case.py
+            evidence/*/outputs/*/result.json
+            evidence/*/outputs/*/logs/
+            evidence/*/outputs/*/temperature.*
+          if-no-files-found: warn
+          retention-days: 14
