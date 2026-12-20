@@ -6,6 +6,159 @@ diffusion, J2, creep, viscoelasticity and creep heat feedback**. This is a
 development branch, not a release. The current supported Windows installation
 route remains [WSL2](../windows_agent_installation.md).
 
+## Standard projects · five complete, three section-only
+
+**Accepted for integration on Track B.** Windows x64 (Python 3.13, no PETSc,
+WSL or end-user compiler) and Mac (3.11, PETSc) passed all 130 array checks
+across five full projects and three five-layer probes. Each host completed
+47,460 native point updates, with no fallback on these paths. The worst
+absolute difference in the loading tangent fell to 1.14e-9 for draw bend
+and 3.39e-10 for the cup, in model units. No error limit was changed.
+The 30-project regression also passed (50 frames and 12 failure/retry
+checks per host), as did all 30 operator values. The pure wheel's Python
+sources match all 561 Python files in the accelerated wheel.
+
+[Windows run 50588958358](https://github.com/haoming-luo/agentfem/actions/runs/50588958358)
+at [917db541](https://github.com/haoming-luo/agentfem/commit/917db541f5dc9e8502f7c69ae3eace340f39e4c3).
+[Comparison record](windows_native_056/standard_parity.json) ·
+[Windows input kit](https://github.com/haoming-luo/agentfem/actions/runs/50588958358/artifacts/17350737709).
+The kit is temporary; the record identifies the lock, both wheels and the
+manifest by their digests. Do not select these development wheels by version
+label.
+
+[Track A's installed inventory](https://github.com/haoming-luo/agentfem/actions/runs/50581074237)
+found eight projects whose **first** blocker was an unavailable form.
+A missing kernel did not say whether the rest of the global solver was portable.
+The checks below keep the eight original project scripts, not special-case solvers.
+
+| Project | Reusable capability | Independent check or remaining limit |
+| --- | --- | --- |
+| `elliptic_plate` | Isoparametric Hex27, quadratic displacement, continuous linear stress recovery | NAFEMS LE10 surface S22 at D, displacement, area, balance of force and energy |
+| `geometric_elastic_cantilever` | Plane-stress Saint-Venant–Kirchhoff Q2, adaptive dead loading | Both deflections against the independent elastica boundary-value solution at every accepted load; reactions against applied force |
+| `geometric_elastic_column` | Same weak form on an imperfect geometry | All 40 stations, 10,700 N final reaction; tip displacement and complete end field |
+| `shell_edge_bending` | Flat MITC4 linear shell, distributed edge couple, section recovery | Strain energy 3 N mm; nodal U/UR and cell SF/SM/SQ plus S_SP1, S_SP2, S_SP3 |
+| `thermal_cylinder` | Quadratic heat transfer, mapped solid thermal strain, unsmoothed Gauss-point fields | Temperature and radial/hoop stress relative volume L2 each below 1%, force balance below 1e-10 |
+| `numisheet93_draw_bend` | P2/CR1 triangle, local translation and five-layer section | Section only. Profile friction history and coupled tool equilibrium remain separate. |
+| `numisheet93_square_cup`, `spatial_shell_press` | Quadrilateral section kinematics and five-layer updates | Section only. Spatial tool projection, contact tangent and global tool equilibrium remain separate. |
+
+The two geometrically nonlinear structures share an internal force, its
+derivative, and a marked traction integral. Young's modulus and Poisson's
+ratio are live inputs, including zero Poisson's ratio. The Q2 residual
+removes rigid translation **only** when every use of the displacement
+is through its gradient. Corrections use compensated summation. If ordinary
+sparse multiplication fails the relative linear check, a compensated defect
+and one refinement reuse the same factorization. The correction is tested
+in split form at 1e-9. The nonlinear test still acts on assembled equilibrium.
+Local scratch values are private to that attempt.
+
+The thermal audit evaluates the same stresses, temperature, reference
+coordinates and geometric Jacobian at degree-six quadrature. The radial
+formulas remain in the independent benchmark; no radius, boundary
+temperature, force target or analytical answer is a compiled kernel.
+
+For the three section checks, the harness intercepts the public shell factory
+after the unmodified project constructs its mesh and material. It applies a
+specified axial stretch, lateral contraction and director gradient and then
+unloads. An invalid intermediate trial must leave all five layers unchanged.
+Compare physical sites, F, plastic gradients, equivalent plastic strains,
+resultants and tangents at both states. These checks **do not** integrate
+punch travel, tool motion, contact forces or springback. They do not add three
+completed projects to the 26-project count.
+
+### Operators supplied to the workflow track
+
+Unit-measure affine patches check tension and compression for geometric
+stiffness (12 combinations × 2 signs), plane-strain Q2 Neo-Hookean internal
+force and derivative (2 × 2), and enriched Tet15 stiffness and internal
+force (2). Each is checked against an analytical value at
+`atol=1e-12, rtol=1e-11`. These are operator tests, not an eigenvalue,
+imperfection or explicit dynamics project pass.
+
+347 of 349 form keys match the Mac pack. The two Tet15 keys are target-local.
+Basix includes floating-point coefficients and entity transformations in a
+custom element's signature. The enriched space is constructed by quadrature,
+not by copying a named element. Resolve the exact local UFL key against
+the corresponding installed target pack. Never substitute a Mac key in
+a Windows manifest. The two Q2 stress-stiffness keys match on both targets.
+
+### Why one green workflow was insufficient
+
+[Run 50587956931](https://github.com/haoming-luo/agentfem/actions/runs/50587956931)
+passed the Windows job, but offline parity rejected draw bend and cup.
+Windows and Mac admitted different points to the condensed Hill48 return;
+a few used a slower 3-D fallback. The loading tangent errors were 1.034
+and 1.019 times their existing limits. Do not use that run as the handoff.
+
+For small elastic strains the difference between two metric entries near
+one can lose the last Newton correction. With old plastic gradient B,
+plastic increment D and Fp = exp(D) B, evaluate
+
+    C - I = Fp^(-T) [(G - B^T B) - B^T (exp(2D) - I) B] Fp^(-1)
+
+after eight Hill iterations, using expm1 and log1p in the same differentiated
+equations. The yield switch, residual limit, iteration cap, fallback and
+Barlat path are unchanged. Replaying the cup's first 15,680 saved gradients
+per host on Mac gave 112/108 fallbacks before and 0/0 after. A separate
+1,401-strain sweep reproduced three stalls before and none after;
+[the regression](../../tests/test_hill_surface_native.py) checks those
+states and all six prescribed derivatives at fixed history.
+
+### Same backend, different material arithmetic
+
+The [first run](https://github.com/haoming-luo/agentfem/actions/runs/50584881533)
+exhausted the 25-minute consumer budget in the last square-cup section.
+It is **not** an accepted handoff. A separate Mac PETSc comparison between
+the condensed native update and the Python 3-D return also failed the
+cross-route tangent criterion. The worst ratios to the unchanged tolerance
+were 4.03 (spatial), 4.87 (draw bend) and 4.51 (cup). Resultants differed by
+less than 4.6e-10 in model units.
+
+At the largest loading mismatch of the cup (raw site 332, zero-based),
+re-solve transverse equilibrium with fixed initial history and independently
+perturb all six in-plane gradient entries of each layer. Extrapolate central
+differences of the 3-D nominal force as (4 D(h/2) - D(h))/3 at h=1e-5,
+7.5e-6 and 5e-6. Maximum absolute matrix error divided by maximum absolute
+reference entry was at most 9.2e-9 for the native tangent and about
+4.1e-8 to 5.1e-8 for the Python tangent. This isolates a derivative discrepancy
+on that sample, not a force or history discrepancy. Do not certify a mix of
+these two paths on the basis of the same-kernel cross-platform run.
+
+### Integration handoff
+
+Track A owns installation, templates and end-to-end workflow checks. Track B
+owns the operator catalogue, compiled pack and numerical controls. Use the
+last **accepted** pack while the next batch is in progress. Hand off one
+commit, run, input artifact and comparison record per batch. Interrupt the
+other track only for a breaking contract change or a reproducible blocker;
+an in-progress run does not require acknowledgement.
+
+The root wheel stays pure Python for the installer overlay. The Windows
+consumer tests that wheel first (30 material/transport projects and 30
+independent operator values), then installs a matching platform wheel from
+`accelerated/` for the five structures and three section probes. Only the
+builder compiles. The installer that replaces the root wheel does not thereby
+acquire the accelerated section path. Recheck the complete inventory using
+the integrated wheel; do not add the two branches' pass counts.
+
+### Reproduction
+
+Use the same revision and two clean Mac PETSc prefixes: install
+with `AGENTFEM_BUILD_NATIVE=0` for `$pure` and with
+`AGENTFEM_BUILD_NATIVE=1` for `$native`. These variables below name their
+Python interpreters. Run with assertions enabled. The comparison reader
+needs the viewer dependencies.
+
+```sh
+work=$(mktemp -d)
+"$pure" validation/portability/verify_installed.py petsc "$work/material"
+"$pure" validation/portability/verify_stiffness.py petsc "$work/stiffness.json"
+"$native" validation/portability/standard_projects.py stage "$work/inputs"
+"$native" validation/portability/standard_projects.py petsc "$work/inputs" "$work/standard"
+gh run download 50588958358 -n windows-q1-results -D "$work/windows"
+"$native" tools/verify_standard_parity.py "$work/standard" "$work/windows/standard-results"
+"$native" tools/verify_portable_results.py "$work/material" "$work/windows/evidence"
+```
+
 ## Native Windows · material histories and heat feedback
 
 [Run 50580408942](https://github.com/haoming-luo/agentfem/actions/runs/50580408942) tested [f6eb4599](https://github.com/haoming-luo/agentfem/commit/f6eb4599e7d14511c78c9e2df4c038da7465d652).
