@@ -45,7 +45,7 @@ jobs:
           if ($LASTEXITCODE) { throw "Cannot retrieve the tested input kit" }
           mkdir probes
           $run | ConvertTo-Json | Set-Content probes/source.json
-      - name: Check actual native dispatch and rejection of unsupported solver requests
+      - name: Install the exact tested platform wheel and form pack
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -63,19 +63,24 @@ jobs:
           New-Item -ItemType Directory -Path "$prefix/share/agentfem" -Force
           Copy-Item kit/forms-v1 "$prefix/share/agentfem/forms-v1" -Recurse
           (Get-FileHash $wheel).Hash | Set-Content probes/wheel.sha256
-          & $mm run -p $prefix python tools/verify_native_dispatch.py windows | Tee-Object probes/dispatch.json
-          & $mm run -p $prefix python tools/verify_solver_requests.py windows | Tee-Object probes/refusals.jsonl
-      - name: Exercise loading, release and restart; capture the first plastic square-cup state
+      - name: Run the installed probes without environment activation or developer paths
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $env:MAMBA_ROOT_PREFIX = 'D:\af-mamba'
-          $mm = (Resolve-Path Library/bin/micromamba.exe).Path
           $prefix = 'D:\af-consumer'
-          & $mm run -p $prefix python tools/verify_spatial_path.py windows probes/press.npz --frozen
-          & $mm run -p $prefix python tools/verify_forming_entry.py windows probes/cup-entry.npz
-          & $mm run -p $prefix python tools/verify_mesh_replay.py windows kit/standard-inputs/reentrant_honeycomb mesh-replay
+          $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$prefix\Library\usr\bin;$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($key in @('PYTHONHOME','PYTHONPATH','CONDA_PREFIX','CC','CXX','INCLUDE','LIB','LIBPATH','VSINSTALLDIR','VCINSTALLDIR')) {
+            [Environment]::SetEnvironmentVariable($key, $null, 'Process')
+          }
+          $python = "$prefix\python.exe"
+          & $python tools/verify_native_dispatch.py windows | Tee-Object probes/dispatch.json
+          & $python tools/verify_solver_requests.py windows | Tee-Object probes/refusals.jsonl
+          if ((Get-Content -Raw probes/dispatch.json | ConvertFrom-Json).hill48.native -ne 3) { throw "Incorrect dispatch evidence" }
+          if (@(Get-Content probes/refusals.jsonl | ForEach-Object { $_ | ConvertFrom-Json }).Count -ne 3) { throw "Incomplete refusal evidence" }
+          & $python tools/verify_spatial_path.py windows probes/press.npz --frozen
+          & $python tools/verify_forming_entry.py windows probes/cup-entry.npz
+          & $python tools/verify_mesh_replay.py windows kit/standard-inputs/reentrant_honeycomb mesh-replay
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -38,9 +38,23 @@ def test_replay_rejects_a_different_case(press, tmp_path, monkeypatch):
         press.common_endpoints(["--frozen"], "peak")
 
 
+def test_sites_not_values_determine_alignment(press, tmp_path):
+    a, b = tmp_path / "a.npz", tmp_path / "b.npz"
+    xyz = np.eye(3)
+    u = np.arange(9).reshape(3, 3)
+    np.savez(a, peak_U=u, peak_U_sites=xyz, peak_UR=u, peak_UR_sites=xyz)
+    required = ("peak_U", "peak_U_sites", "peak_UR", "peak_UR_sites")
+    np.savez(b, peak_U=u[::-1], peak_U_sites=xyz[::-1], peak_UR=u, peak_UR_sites=xyz)
+    press.compare(a, b, required=required)
+    for bad in (xyz, xyz[::-1]+1.e-8, np.zeros_like(xyz)):
+        np.savez(b, peak_U=u[::-1], peak_U_sites=bad, peak_UR=u, peak_UR_sites=xyz)
+        with pytest.raises(AssertionError):
+            press.compare(a, b, required=required)
+
+
 def test_compare_requires_all_layers_and_each_tool_work(press, tmp_path):
     a, b = tmp_path / "a.npz", tmp_path / "b.npz"
-    data = {f"{phase}_{key}": np.ones(1) for phase in ("peak", "free")
+    data = {f"{phase}_{key}": np.ones((1, 3)) for phase in ("peak", "free")
             for key in press.SHELL_FIELDS}
     for phase, time in (("peak", 1.), ("free", 2.)):
         path = np.zeros((1, 22))
