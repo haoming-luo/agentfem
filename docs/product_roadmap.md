@@ -29,6 +29,23 @@ until the native gate passes.
 New general multi-body contact and progressive fracture follow the portability
 gates. Keep regression fixes for existing physics in scope throughout.
 
+### Ownership and acceptance
+
+[Track A](https://github.com/haoming-luo/agentfem/issues?q=is%3Aissue+label%3Atrack-a)
+maintains packaging, project portability and independent installed checks.
+[Track B](https://github.com/haoming-luo/agentfem/issues?q=is%3Aissue+label%3Atrack-b)
+maintains numerical kernels, native builds and independent mathematical controls.
+Use the [milestones](https://github.com/haoming-luo/agentfem/milestones) for
+dependencies and attach one commit, run, artifact digest and comparison per batch.
+
+The heat and cantilever tests remain first-use checks. The expanded
+[0.5.7 inventory](https://github.com/haoming-luo/agentfem/issues/231) targets
+seven templates and 26 complete projects. Checkpoint probes, section checks
+and overlapping validation suites do not increase that count. Review the
+capability matrix beyond this inventory at the
+[0.6.0 decision](https://github.com/haoming-luo/agentfem/issues/242).
+Retain the physics, requested solver, numerical stopping criteria and original case.
+
 ## Earlier plans and evidence
 
 The versioned sections below preserve past decisions, scope limits and test

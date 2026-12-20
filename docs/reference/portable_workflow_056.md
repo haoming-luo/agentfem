@@ -492,3 +492,34 @@ enforce an independent `1e-8` bound. The explicit pulse must stay within
 defect also allows `1e-10` times peak work or mechanical energy. Pure
 bending uses a `1e-10` absolute floor for zero transverse shear. No
 verification tolerance changes the solver's stopping criteria.
+
+### Integrated candidate checks
+
+The workflow consumes the [accepted B build](https://github.com/haoming-luo/agentfem/actions/runs/50588958358).
+The builder verifies the archive digest and matches the compiled C/C++ inputs
+and ABI against the application candidate. It uses the checked-out Python files,
+the two accepted Windows extensions and platform wheel metadata, regenerating
+the wheel file list and hashes. This requires the Python wheel tool on the
+builder only. Installation ends after readiness. A separate installed test
+checks extension paths and runs the Hill48 reference comparisons.
+
+The template inventory keeps provider, material and mesh declarations separate
+from available compiled spaces and accelerator status. A missing section is
+unknown. A successful seal identifies the stored run. Independent comparisons
+are recorded separately.
+
+For a survey with the normal short forming probes, use the installed audit
+without the full-length switch. To attempt the whole reviewed inventory with
+a larger per-solve process budget, run the following outside the checkout
+with the installed reference-material fixture and new output directories.
+
+```sh
+python "$v/audit_installed.py" "$AF_CLI" projects.json --examples --full-length --run-timeout 7200 --retain runs
+```
+
+For a qualification run replace `--full-length` with `--require-all`. Any
+missing or failed project fails qualification. A matched reference run with
+`--match projects.json` always replays the complete verified subset without
+shortening the path. Set its timeout separately. Solver tolerances, load steps
+and case files are unchanged. The coverage report separates full and partial
+sealed runs from unverified attempts. A survey alone cannot qualify a release.

@@ -88,14 +88,16 @@ record the blocker and review the cost of a narrow alternative such as
 [scikit-fem](https://scikit-fem.readthedocs.io/en/latest/). Keep WSL2 available
 by choice. Do not ship a second kernel or hide a compiler installation.
 
-## 0.5.7 · Two real projects, one solver boundary
+## 0.5.7 · From first-use controls to full project checks
 
 Work through the [existing ownership boundaries](ownership_contract.md).
 The serial path must also run on a development host with PETSc present so
 that comparisons do not conflate OS, compiler and solver changes.
 Limit native admission to the proven study, cell, field, boundary and output
-combinations. Distributed solves, MPC, eigenproblems, history laws, contact
-and arbitrary user forms stay on the routes that already support them.
+combinations. Track each combination
+through the [installed inventory](reference/portable_workflow_056.md#integrated-candidate-checks).
+Keep unqualified combinations on their established routes. Never substitute
+another solver when a project explicitly selects one.
 
 | Owner | First change in the 0.5.5 tree | Regression to prevent |
 | --- | --- | --- |

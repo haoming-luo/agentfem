@@ -19,6 +19,12 @@ $templates = Join-Path $Root 'templates'
 $hostPath = $env:PATH
 $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$hostPath"
 & $python -I "$runner\structural_checks.py" $templates
+# Run the original reference comparisons, including a hard failure on unwanted
+# 3-D fallback. Keep the test runner and fixtures out of the installed prefix.
+$checks = Join-Path $Root 'native-tests'
+& $python -I -m pip --isolated install --target $checks pytest
+Copy-Item tests/test_hill_surface_native.py $checks
+& $python -I -c "import sys; sys.path.append(sys.argv[1]); import pytest; sys.exit(pytest.main(['-q', sys.argv[1] + '/test_hill_surface_native.py']))" $checks
 $env:PATH = $hostPath
 # The extension is a test prerequisite of one reviewed project. Never install
 # it into an ordinary kit or use pip to replace any numerical dependency.

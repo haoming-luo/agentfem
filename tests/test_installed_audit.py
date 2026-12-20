@@ -104,3 +104,54 @@ def test_template_timeout_identifies_stage_and_fails_gate(tmp_path, monkeypatch)
     assert not row["verified"] and row["stage"] == "check" and row["code"] == "timeout"
     with pytest.raises(ValueError, match="sample"):
         audit["require_templates"]({"templates": [row]}, ["sample"])
+
+
+def test_install_inventory_distinguishes_availability_and_declarations():
+    import runpy
+    audit = runpy.run_path(str(Path(__file__).parents[1] / "validation/portability/audit_installed.py"))
+    record = audit["capability_inventory"]({
+        "runtime": {"platform": {"route": "test"}, "required": {"precompiled_forms": {"available": False}},
+                    "execution": {"accelerators": {"hill_surface": {"status": "not_built"}}}},
+        "step_providers": [{"name": "declared", "analyses": ["static"]}],
+        "unavailable_sections": {"mesh_cells": {"status": "not_checked"}},
+    })
+    assert record["runtime_limits"]["precompiled_forms"]["available"] is False
+    assert record["runtime_limits"]["accelerators"]["hill_surface"] == "not_built"
+    assert record["declared_providers"] == {"declared": ["static"]}
+    assert record["declarations"]["mesh_cells"] is None
+    assert "mesh_cells" in record["unavailable_sections"]
+
+
+def test_full_length_and_matched_control_never_stop_at_probe(tmp_path, monkeypatch):
+    import hashlib
+    import runpy
+    execution = runpy.run_path(str(Path(__file__).parents[1] / "validation/portability/audit_installed.py"))
+    audit = execution["audit_examples"]
+    name = "numisheet93_draw_bend"
+    folder = tmp_path / "inputs" / name
+    folder.mkdir(parents=True)
+    (folder / "case.py").write_text("local")
+    monkeypatch.setitem(audit.__globals__, "reviewed_projects", lambda: (folder.parent, [name], None))
+    calls = []
+
+    def invoke(_, cwd, stage, *args, **kwargs):
+        if stage == "run":
+            calls.append((kwargs["project_args"], kwargs["timeout"]))
+            (cwd / "outputs").mkdir()
+            (cwd / "outputs" / "result.json").touch()
+            return 0, {"status": "completed", "result_manifest": "outputs/result.json"}
+        if stage == "verify":
+            return 0, {"verified": True, "seal_id": "record"}
+        return 0, {"status": "passed"}
+
+    monkeypatch.setitem(audit.__globals__, "invoke", invoke)
+    short = audit(None, tmp_path / "quick")
+    full = audit(None, tmp_path / "long", full_length=True, run_timeout=1200)
+    peer = audit(None, tmp_path / "paired", match=full, run_timeout=1800)
+    assert calls == [(("--until", "0.125"), 150), ((), 1200), ((), 1800)]
+    assert execution["coverage"](short)["partial_verified"] == [name]
+    assert execution["coverage"](peer)["full_verified"] == [name]
+    assert peer[0]["case_sha256"] == hashlib.sha256(b"local").hexdigest()
+    for invalid in ([dict(short[0], scope="full")], full + short, [dict(full[0], seal="")]):
+        with pytest.raises(ValueError):
+            execution["coverage"](invalid)

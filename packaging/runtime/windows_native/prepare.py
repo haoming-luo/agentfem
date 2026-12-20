@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import tarfile
+import tempfile
 import zipfile
 
 
@@ -109,7 +110,47 @@ def complete_offline_kit(kit, cache, *, fetch_missing=False):
 FLAT_BOOTSTRAP = "01a89be3d83786b1258ff388f70e641b036852f7cac0a0f6fd051889f21962ea"
 
 
-def prepare(archive: Path, digest: str, destination: Path, *, seed=None, bootstrap=None, wheel=None):
+def accelerated_candidate(wheel, binary, extension):
+    """Use the A checkout for Python and the trusted B build for matching compiled sources."""
+    from wheel.wheelfile import WheelFile
+
+    match = re.fullmatch(r"[.](cp3[0-9]+)-win_amd64[.]pyd", extension)
+    if not match:
+        raise ValueError("Invalid Windows extension ABI.")
+    abi = match[1]
+    tag = f"{abi}-{abi}-win_amd64"
+    stem = wheel.name.removesuffix("-py3-none-any.whl")
+    name = f"{stem}-{tag}.whl"
+    info = f"{stem}.dist-info/"
+    modules = {"agentfem/" + mod + extension for mod in ("_hex_native", "_hill_surface")}
+    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(io.BytesIO(binary)) as native, WheelFile(wheel) as client:
+        for archive in (client, native):
+            if len(set(archive.namelist())) != len(archive.namelist()):
+                raise ValueError("Duplicate wheel entries.")
+        if {n for n in native.namelist() if n.endswith(".pyd")} != modules:
+            raise ValueError("Missing or incompatible Windows accelerators.")
+        metadata = native.read(info + "WHEEL")
+        if f"Tag: {tag}" not in metadata.decode().splitlines() or b"Root-Is-Purelib: false" not in metadata:
+            raise ValueError("Unexpected platform wheel metadata.")
+        def sources(archive):
+            return {n: archive.read(n) for n in archive.namelist() if n.endswith((".c", ".cpp", ".h"))}
+        inputs = sources(client)
+        if not {"agentfem/_hex_native.c", "agentfem/_hill_surface.cpp"} <= inputs.keys() or inputs != sources(native):
+            raise ValueError("Native sources differ from the accepted build. Rebuild the shared pack.")
+        output = Path(tmp) / name
+        with WheelFile(output, mode="w") as target:
+            for path in client.namelist():
+                if path.endswith((".pyd", ".so")):
+                    raise ValueError("Expected a pure Python candidate.")
+                if path != info + "RECORD":
+                    target.writestr(path, metadata if path == info + "WHEEL" else client.read(path))
+            for path in sorted(modules):
+                target.writestr(path, native.read(path))
+        return name, output.read_bytes()
+
+
+def prepare(archive: Path, digest: str, destination: Path, *, seed=None, bootstrap=None, wheel=None,
+            accelerated=False):
     if sha(archive.read_bytes()) != digest.removeprefix("sha256:"):
         raise ValueError("Expected the GitHub artifact digest of the trusted build.")
     with zipfile.ZipFile(archive) as source:
@@ -132,7 +173,18 @@ def prepare(archive: Path, digest: str, destination: Path, *, seed=None, bootstr
             if member not in files:
                 files.append(member)
         payload = {name: source.read(name) for name in files}
-    if wheel is not None:
+        if accelerated:
+            if wheel is None or wheel.name != wheels[0] or not wheel.name.endswith("-py3-none-any.whl"):
+                raise ValueError("Expected a matching pure Python candidate wheel.")
+            binaries = [n for n in source.namelist() if n.startswith("accelerated/") and n.endswith(".whl")]
+            if len(binaries) != 1:
+                raise ValueError("Expected one accelerated wheel in the shared build.")
+            name, data = accelerated_candidate(wheel, source.read(binaries[0]), runtime["extension"])
+            if binaries[0] != "accelerated/" + name:
+                raise ValueError("Accelerated wheel version or ABI mismatch.")
+            del payload[wheels[0]]
+            payload[name] = data
+    if wheel is not None and not accelerated:
         # CI overlays only the checked-out pure Python client. The ABI lock,
         # native modules and all bootstrap hashes remain owned by the same build.
         if wheel.name != wheels[0] or not wheel.name.endswith("-py3-none-any.whl"):
@@ -175,5 +227,7 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=Path, help="Verified archives from this exact runtime lock.")
     parser.add_argument("--bootstrap", type=Path, required=True, help="Pinned flat-cache bootstrap archive.")
     parser.add_argument("--wheel", type=Path, help="Matching pure Python wheel built from this checkout.")
+    parser.add_argument("--accelerated", action="store_true", help="Require a matching native wheel from the same build.")
     args = parser.parse_args()
-    prepare(args.archive, args.sha256, args.destination, seed=args.seed, bootstrap=args.bootstrap, wheel=args.wheel)
+    prepare(args.archive, args.sha256, args.destination, seed=args.seed, bootstrap=args.bootstrap, wheel=args.wheel,
+            accelerated=args.accelerated)

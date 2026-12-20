@@ -501,6 +501,7 @@ def _native_accelerators() -> dict[str, object]:
     records = {}
     for name, module_name, entry_point in (
         ("hex_arithmetic", "agentfem._hex_native", "body_response"),
+        ("hill_surface", "agentfem._hill_surface", "batch"),
         ("material_body_pipeline", "agentfem._body_pipeline", "run"),
         ("q1_geometry", "agentfem._q1_native", None),
     ):

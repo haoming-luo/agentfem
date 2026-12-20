@@ -17,10 +17,10 @@ import subprocess
 import tempfile
 
 
-def invoke(launcher, cwd, *args, project_args=()):
+def invoke(launcher, cwd, *args, project_args=(), timeout=150):
     suffix = ["--", *project_args] if project_args else []
     run = subprocess.run([str(launcher), *args, "--json", *suffix], cwd=cwd, capture_output=True,
-                         encoding="utf-8", errors="replace", timeout=150,
+                         encoding="utf-8", errors="replace", timeout=timeout,
                          env={**os.environ, "AGENTFEM_TELEMETRY": "off", "PYTHONUTF8": "1"})
     try:
         payload = json.loads(run.stdout)
@@ -76,13 +76,28 @@ def verify_result(launcher, root, manifest, result, case, name):
     return result
 
 
+def capability_inventory(catalog):
+    """Preserve runtime limits without extrapolating from one passing project."""
+    runtime = catalog["runtime"]
+    compiled = runtime.get("required", {}).get("precompiled_forms", {})
+    return {
+        "version": catalog.get("agentfem_version"),
+        "platform": runtime["platform"]["route"],
+        "declared_providers": {p["name"]: p["analyses"] for p in catalog["step_providers"]},
+        "declarations": {k: catalog.get(k) for k in ("step_providers", "constitutive", "mesh_cells")},
+        "unavailable_sections": catalog.get("unavailable_sections", {}),
+        "runtime_limits": {
+            "precompiled_forms": {k: compiled.get(k) for k in ("available", "scopes", "spaces", "scalar", "ranks")},
+            "accelerators": {k: v["status"] for k, v in runtime.get("execution", {}).get("accelerators", {}).items()},
+        },
+    }
+
+
 def audit(launcher, root):
     code, catalog = invoke(launcher, root, "capabilities")
     if code or not catalog["templates"] or not catalog["step_providers"]:
         raise ValueError("Missing installed capabilities")
-    providers = {p["name"]: p["analyses"] for p in catalog["step_providers"]}
-    return {"platform": catalog["runtime"]["platform"]["route"],
-            "declared_providers": providers,
+    return {**capability_inventory(catalog),
             "templates": [audit_project(launcher, root, name) for name in sorted(catalog["templates"])]}
 
 
@@ -130,7 +145,7 @@ def require_projects(rows, required, *, require_all):
         raise ValueError(f"Unverified or partial standard projects: {sorted(missing)}")
 
 
-def audit_examples(launcher, root, match=None):
+def audit_examples(launcher, root, match=None, *, full_length=False, run_timeout=150):
     examples, names, ignore = reviewed_projects()
     if match is not None:
         names = matching_projects(examples, names, match)
@@ -141,7 +156,7 @@ def audit_examples(launcher, root, match=None):
         case = folder / "case.py"
         limits = {"numisheet93_draw_bend": ("--until", "0.125"),
                   "numisheet93_square_cup": ("--until", "15")}
-        args = limits.get(name, ())
+        args = () if full_length or match is not None else limits.get(name, ())
         row = {"project": name, "case_sha256": hashlib.sha256(case.read_bytes()).hexdigest(),
                "verified": False, "scope": "partial" if args else "full", "arguments": args}
         rows.append(row)
@@ -149,7 +164,8 @@ def audit_examples(launcher, root, match=None):
             for stage in ("check", "run"):
                 row["stage"] = stage
                 code, data = invoke(launcher, folder, stage, "--local-runtime",
-                                    project_args=args if stage == "run" else ())
+                                    project_args=args if stage == "run" else (),
+                                    timeout=run_timeout if stage == "run" else 150)
                 if code or data.get("status") != ("passed" if stage == "check" else "completed"):
                     error = data.get("error") or {}
                     row.update(exit_code=code, code=error.get("code"),
@@ -160,8 +176,8 @@ def audit_examples(launcher, root, match=None):
                 if not manifest.is_relative_to((folder / "outputs").resolve()):
                     raise ValueError("Manifest outside project")
                 verify_result(launcher, folder, manifest, row, case, name)
-        except subprocess.TimeoutExpired:
-            row["code"] = "timeout"
+        except subprocess.TimeoutExpired as exc:
+            row.update(code="timeout", message=f"{stage} exceeded {exc.timeout}s")
         except RuntimeError as exc:
             row.update(code="process", message=str(exc))
         if hashlib.sha256(case.read_bytes()).hexdigest() != row["case_sha256"]:
@@ -170,16 +186,39 @@ def audit_examples(launcher, root, match=None):
     return rows
 
 
+def coverage(rows):
+    """Count distinct execution outcomes, never infer scientific parity from a seal."""
+    states = {"full_verified": [], "partial_verified": [], "unverified": []}
+    seen = set()
+    for row in rows:
+        name = row["project"]
+        if name in seen or row["scope"] not in ("full", "partial"):
+            raise ValueError(f"Invalid project coverage: {name}")
+        seen.add(name)
+        if row["verified"] and (not row.get("seal") or (row["scope"] == "full" and row["arguments"])):
+            raise ValueError(f"Invalid project evidence: {name}")
+        states[row["scope"] + "_verified" if row["verified"] else "unverified"].append(name)
+    return states
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--require", nargs="+", default=[], help="Templates that cannot regress or disappear")
-    parser.add_argument("--require-all", action="store_true", help="Require full installed template coverage")
+    parser.add_argument("--require-all", action="store_true", help="Require all templates, or run and require every project at full length")
     parser.add_argument("--retain", type=Path, help="New directory for cross-platform comparison")
     parser.add_argument("--examples", action="store_true", help="Survey reviewed repository projects only")
     parser.add_argument("--match", type=Path, help="Rerun full verified projects from a peer audit")
+    parser.add_argument("--full-length", action="store_true", help="Disable short probes without requiring all to pass")
+    parser.add_argument("--run-timeout", type=int, default=150, help="Per-project solve budget in seconds")
     options = parser.parse_args()
+    if options.run_timeout <= 0:
+        parser.error("--run-timeout must be positive")
+    if (options.full_length or options.run_timeout != 150) and not options.examples:
+        parser.error("--full-length and --run-timeout require --examples")
+    if options.require_all and options.match:
+        parser.error("--match selects a subset and cannot certify --require-all")
     if options.match and not options.examples:
         parser.error("--match requires --examples")
     with tempfile.TemporaryDirectory(prefix="agentfem-audit-") as directory:
@@ -190,7 +229,9 @@ if __name__ == "__main__":
         launcher = options.launcher.resolve(strict=True)
         if options.examples:
             match = json.loads(options.match.read_text(encoding="utf-8"))["projects"] if options.match else None
-            report = {"projects": audit_examples(launcher, root, match)}
+            rows = audit_examples(launcher, root, match, full_length=options.full_length or options.require_all,
+                                  run_timeout=options.run_timeout)
+            report = {"projects": rows, "coverage": coverage(rows)}
         else:
             report = audit(launcher, root)
     options.output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")

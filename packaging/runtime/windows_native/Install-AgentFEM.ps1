@@ -28,6 +28,12 @@ function Test-Readiness([string]$Candidate) {
     if ($doctor.solver_ready -ne $true -or $doctor.required.precompiled_forms.available -ne $true) {
         throw 'Matching precompiled forms unavailable. Retry with -Repair.'
     }
+    if ($files.Name -like 'agentfem-*-win_amd64.whl') {
+        foreach ($name in 'hex_arithmetic','hill_surface') {
+            $probe = $doctor.execution.accelerators.$name
+            if ($probe.available -ne $true) { throw "Native extension $name unavailable. Retry with -Repair." }
+        }
+    }
     $forms = $doctor.required.precompiled_forms
     $available = if ($forms.scopes) { $forms.scopes } else { $forms.scope }
     if (-not $available) { throw 'Missing precompiled capability information.' }

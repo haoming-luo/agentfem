@@ -106,7 +106,7 @@ def test_runtime_report_is_serializable_and_names_optional_integrations():
     assert "source" in report["execution"]
     assert "distribution" in report["execution"]
     assert set(report["execution"]["accelerators"]) == {
-        "hex_arithmetic", "material_body_pipeline", "q1_geometry"
+        "hex_arithmetic", "hill_surface", "material_body_pipeline", "q1_geometry"
     }
     assert report["workspace"]["schema"] == "agentfem.workspace"
     assert isinstance(
@@ -142,7 +142,8 @@ def test_native_inventory_distinguishes_missing_broken_and_loadable(monkeypatch)
     monkeypatch.setattr(platforms, "import_module", importer)
     records = platforms._native_accelerators()
     json.dumps(records, allow_nan=False)
-    assert len(seen) == 3
+    assert len(seen) == 4
+    assert records["hill_surface"]["status"] == "load_failed"
     assert records["hex_arithmetic"]["status"] == "not_built"
     assert records["material_body_pipeline"]["available"] is True
     assert records["q1_geometry"]["status"] == "load_failed"

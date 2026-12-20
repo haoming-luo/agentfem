@@ -123,3 +123,48 @@ def test_installed_expression_pack_and_matching_candidate(tmp_path):
         PREPARE(*args, tmp_path / "kit2", wheel=tmp_path / "agentfem-0.6-py3-none-any.whl")
     with pytest.raises(ValueError, match="digest"):
         PREPARE(*artifact(tmp_path, expression=True, binary=b"changed"), tmp_path / "kit3")
+
+
+def test_integrated_wheel_keeps_client_and_verified_native_sources(tmp_path):
+    import io
+    from wheel.wheelfile import WheelFile
+
+    client = tmp_path / "agentfem-0.5.5-py3-none-any.whl"
+    root = "agentfem-0.5.5.dist-info/"
+    extension = ".cp313-win_amd64.pyd"
+    sources = {"agentfem/_hex_native.c": b"hex", "agentfem/_hill_surface.cpp": b"hill"}
+    with WheelFile(client, "w") as package:
+        for name, data in sources.items():
+            package.writestr(name, data)
+        package.writestr("agentfem/client.py", b"new")
+        package.writestr(root + "WHEEL", b"Root-Is-Purelib: true\nTag: py3-none-any\n")
+
+    def compiled(*, stale=False, missing=False):
+        content = io.BytesIO()
+        with zipfile.ZipFile(content, "w") as package:
+            for name, data in sources.items():
+                package.writestr(name, b"stale" if stale else data)
+            package.writestr("agentfem/client.py", b"old")
+            package.writestr(root + "WHEEL", b"Root-Is-Purelib: false\nTag: cp313-cp313-win_amd64\n")
+            package.writestr("agentfem/_hex_native" + extension, b"hex bin")
+            if not missing:
+                package.writestr("agentfem/_hill_surface" + extension, b"hill bin")
+        return content.getvalue()
+
+    merge = BUILDER["accelerated_candidate"]
+    filename, data = merge(client, compiled(), extension)
+    assert filename == "agentfem-0.5.5-cp313-cp313-win_amd64.whl"
+    path = tmp_path / filename
+    path.write_bytes(data)
+    with WheelFile(path) as package:
+        assert package.read("agentfem/client.py") == b"new"
+        assert package.read("agentfem/_hill_surface" + extension) == b"hill bin"
+        assert package.read("agentfem/_hex_native" + extension) == b"hex bin"
+        assert b"cp313-cp313-win_amd64" in package.read(root + "WHEEL")
+        assert b"_hill_surface.cp313-win_amd64.pyd,sha256=" in package.read(root + "RECORD")
+    with pytest.raises(ValueError, match="Native sources"):
+        merge(client, compiled(stale=True), extension)
+    with pytest.raises(ValueError, match="accelerators"):
+        merge(client, compiled(missing=True), extension)
+    with pytest.raises(ValueError, match="accelerators"):
+        merge(client, compiled(), ".cp312-win_amd64.pyd")

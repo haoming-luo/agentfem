@@ -53,6 +53,14 @@ $first = (Get-FileHash -LiteralPath $launcher).Hash
 $report = Invoke-Check @('doctor')
 if (-not $report.solver_ready -or $report.toolchain.jit_ready) { throw 'Unexpected runtime readiness.' }
 if ($report.platform.route -ne 'native Windows') { throw 'Unexpected host platform.' }
+$records.accelerators = @()
+foreach ($name in 'hex_arithmetic','hill_surface') {
+    $probe = $report.execution.accelerators.$name
+    if (-not $probe.available -or -not $probe.path.StartsWith("$root\r\", [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Missing or external accelerator $name."
+    }
+    $records.accelerators += $name
+}
 $records.platform = $report.platform.route
 $records.scopes = @($report.required.precompiled_forms.scopes)
 foreach ($scope in 'serial_q1_steady_heat_convection_float64','serial_p1_q1_plane_elasticity_float64') {
