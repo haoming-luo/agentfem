@@ -9,6 +9,7 @@ on:
       - .gitattributes
       - packaging/runtime/windows_native/**
       - tests/windows/*.ps1
+      - "!tests/windows/conda*.ps1"
       - tests/windows/desktop_review.py
       - tests/test_hill_surface_native.py
       - tests/test_native_install_kit.py

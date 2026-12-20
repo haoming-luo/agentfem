@@ -13,23 +13,21 @@ if (!$Version) {
     $Version = (Select-String -Path pyproject.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
 }
 if (!$Version) { throw 'Missing version.' }
+$native = (Get-Content docs/agentfem.json -Raw -Encoding UTF8 | ConvertFrom-Json).installation.windows_native_candidate
 $controls = (Resolve-Path validation/portability).Path
 $env:MAMBA_ROOT_PREFIX = "$Root\m"
 $env:AGENTFEM_TELEMETRY = 'off'
 $env:PYTHONUTF8 = '1'
 $env:PYTHONNOUSERSITE = '1'
-$prefix = "$Root\af"
+$prefix = "$env:MAMBA_ROOT_PREFIX\envs\agentfem-env"
 $null = New-Item -Type Directory -Path $Root
 Set-Location -LiteralPath $Root
 # A fresh machine can lack the VC runtime needed by the package manager
 # itself. Extract its matching runtime beside it, never into System32.
-$bootstrap = @{
-    'micromamba-2.3.0-1.tar.bz2' = 'dacc5c8b505d73afbff788fd4677789a6c920b578398c9ae6ef31db721581943'
-    'vs2015_runtime-14.32.31332-h1d6e394_9.tar.bz2' = '6b6feb349d3414655c2f9c549092689e5f99b487ff7ed9c1f1fda69a5dd4a624'
-}
-foreach ($archive in $bootstrap.Keys) {
+foreach ($entry in $native.bootstrap_sha256.PSObject.Properties) {
+    $archive = $entry.Name
     Invoke-WebRequest "$source/win-64/$archive" -OutFile $archive -UseBasicParsing
-    if ((Get-FileHash $archive).Hash -ne $bootstrap[$archive]) { throw "Digest mismatch: $archive" }
+    if ((Get-FileHash $archive).Hash -ne $entry.Value) { throw "Digest mismatch: $archive" }
     tar.exe -xjf $archive 'Library/bin'
     if ($LASTEXITCODE) { throw "Cannot extract $archive" }
 }
@@ -56,10 +54,11 @@ if ('agentfem' -notin $packages -or 'python-mumps' -notin $packages) { throw 'In
 $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$prefix\Library\usr\bin;$env:SystemRoot\System32;$env:SystemRoot"
 $launcher = "$prefix\Scripts\agentfem.exe"
 $python = "$prefix\python.exe"
-& $launcher doctor --json | Set-Content -Encoding utf8 doctor.json
+$check = $native.check
+& $mm @check | Set-Content -Encoding utf8 doctor.json
 if ($LASTEXITCODE) { throw 'Readiness check failed.' }
 $report = Get-Content doctor.json -Raw | ConvertFrom-Json
-if (!$report.solver_ready -or $report.execution.distribution_version -ne $Version -or
+if ($report.platform.route -ne 'native Windows' -or !$report.solver_ready -or $report.execution.distribution_version -ne $Version -or
     $report.toolchain.jit_ready -or !$report.required.precompiled_forms.available -or
     !$report.execution.accelerators.hex_arithmetic.available -or !$report.execution.accelerators.hill_surface.available) {
     throw 'Unexpected runtime identity or capabilities.'

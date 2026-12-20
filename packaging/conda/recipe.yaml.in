@@ -37,6 +37,7 @@ requirements:
       then:
         - ${{ compiler('c') }}
         - ${{ compiler('cxx') }}
+        - ${{ stdlib("c") }}
   host:
     - pip
     - setuptools >=77
@@ -67,6 +68,9 @@ requirements:
         - mumps-seq ==5.8.2
         - pyvista >=0.46
         - trame >=3.12,<4
+        # trame 3.x metadata on conda-forge lacks its upstream upper bounds.
+        - trame-client >=3.12.2,<4
+        - trame-server >=3.12.2,<4
         - trame-vtk >=2.10,<3
         - trame-vuetify >=3,<4
         - imageio >=2.31

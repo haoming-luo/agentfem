@@ -44,7 +44,11 @@ jobs:
           # Leave room for both MSVC activation scripts under cmd's line limit.
           $builder = (Get-Command rattler-build.exe).Source
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
-          & $builder build -r D:\recipe\recipe.yaml --variant python=3.13 --variant c_compiler=vs2022 --variant cxx_compiler=vs2022 -c conda-forge --output-dir D:\out
+          & $builder build -r D:\recipe\recipe.yaml --variant python=3.13 --variant c_compiler=vs2022 --variant cxx_compiler=vs2022 --variant c_stdlib=vs -c conda-forge --output-dir D:\out
+          if (!(Test-Path D:\out\noarch\repodata.json)) {
+            New-Item -Force -ItemType Directory D:\out\noarch
+            '{"info":{"subdir":"noarch"},"packages":{},"packages.conda":{}}' | Set-Content -Encoding ascii D:\out\noarch\repodata.json
+          }
           if (!(Test-Path D:\out\win-64\agentfem-*.conda)) { throw 'No native package' }
       - uses: actions/upload-artifact@v7
         with:
