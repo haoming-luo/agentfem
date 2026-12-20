@@ -70,3 +70,20 @@ def test_compare_requires_all_layers_and_each_tool_work(press, tmp_path):
     np.savez(b, **data)
     with pytest.raises(AssertionError):
         press.compare_press(b, b)
+
+
+def test_public_gauges_have_units_and_complete_stroke(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools"))
+    from compare_forming_runs import forming_observables
+
+    rows = [dict(name=k, unit="mm", value=v)
+            for k, v in (("stroke", 40.), ("Dx", 29.), ("Dy", 29.), ("Dd", 17.58))]
+    record = {"quantity_records": rows}
+    # A correct comparison must retain an out-of-envelope experiment.
+    assert forming_observables(record, cup=True)["Dd"] == 17.58
+    for change in ({"unit": "m"}, {"value": 15.}, {"name": "Dx"}):
+        bad = [{**rows[0], **change}, *rows[1:]]
+        with pytest.raises(AssertionError):
+            forming_observables({"quantity_records": bad}, cup=True)
+    with pytest.raises(AssertionError):
+        forming_observables({"quantity_records": rows[:-1]}, cup=True)

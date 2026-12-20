@@ -7,7 +7,7 @@ import sys
 
 import numpy as np
 import pytest
-from scipy.sparse import csr_matrix
+from scipy.sparse import csr_array, csr_matrix
 
 dolfinx = pytest.importorskip("dolfinx")
 
@@ -24,10 +24,11 @@ def test_unavailable_newton_solver_is_not_replaced(monkeypatch):
             _newton.direct_policy({"pc_factor_mat_solver_type": package})
 
 
-def test_mumps_multiple_rhs_and_singularity(monkeypatch):
+@pytest.mark.parametrize("storage", [csr_matrix, csr_array])
+def test_mumps_multiple_rhs_and_singularity(monkeypatch, storage):
     pytest.importorskip("mumps")
     monkeypatch.setattr(dolfinx, "has_petsc", False)
-    matrix = csr_matrix([[2., 2.], [3., 5.]])
+    matrix = storage([[2., 2.], [3., 5.]])
     rhs = np.eye(2)
     expected = np.array([[1.25, -.5], [-.75, .5]])
     policy = _newton.direct_policy({"pc_factor_mat_solver_type": "mumps"})
@@ -38,5 +39,31 @@ def test_mumps_multiple_rhs_and_singularity(monkeypatch):
     np.testing.assert_allclose(factor.solve(np.ones(2)), [.75, -.25], rtol=1.e-14)
     np.testing.assert_allclose(solve_columns(matrix, rhs, "mumps"), expected, rtol=1.e-14)
     np.testing.assert_array_equal(rhs, np.eye(2))
+    np.testing.assert_array_equal(matrix.toarray(), [[2., 2.], [3., 5.]])
+    with pytest.raises(ValueError, match="float64"):
+        factorize(matrix.astype(np.float32), "mumps")
     with pytest.raises(SingularSystem):
-        factorize(csr_matrix(np.ones((2, 2))), "mumps")
+        factorize(storage(np.ones((2, 2))), "mumps")
+
+
+def test_petsc_tool_columns_use_requested_factor(monkeypatch):
+    """Both the displacement and tool directions must use the requested LU."""
+    if not dolfinx.has_petsc:
+        pytest.skip("PETSc reference path")
+    from petsc4py import PETSc
+    from agentfem import solvers
+    if not PETSc.Sys.hasExternalPackage("mumps"):
+        pytest.skip("PETSc without MUMPS")
+    seen = []
+    original = solvers.solve_matrix_system
+
+    def record(*args, ksp, **kwargs):
+        result = original(*args, ksp=ksp, **kwargs)
+        seen.append((ksp.handle, ksp.getPC().getFactorSolverType()))
+        return result
+
+    monkeypatch.setattr(solvers, "solve_matrix_system", record)
+    matrix = csr_matrix([[2., 2.], [3., 5.]])
+    answer = solve_columns(matrix, np.eye(2), "mumps")
+    np.testing.assert_allclose(answer, [[1.25, -.5], [-.75, .5]], rtol=1.e-14)
+    assert len(seen) == 2 and seen[0] == seen[1] and seen[0][1] == "mumps"

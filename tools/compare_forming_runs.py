@@ -70,7 +70,37 @@ def cylinder(first, second, check):
     assert t == s == 1000.
     check("U", field["U"], other["U"])
     check("mesh", field["geometry"], other["geometry"])
+    np.testing.assert_array_equal(field["connectivity"], other["connectivity"])
     return len(a["internal_energy"]["values"])
+
+
+def forming_observables(record, cup):
+    """Require the published gauges as well as the underlying FE fields."""
+    if cup:
+        expected = dict.fromkeys(("stroke", "Dx", "Dy", "Dd"), "mm")
+    else:
+        expected = {"punch_stroke": "mm", **{f"{name}_work": "N mm"
+                    for name in ("punch", "holder", "die")}}
+        expected.update({f"edge_{y}_{gauge}_angle": "deg"
+                         for y in (0, 5) for gauge in ("flange", "wall")})
+    values = {}
+    for item in record["quantity_records"]:
+        name = item["name"]
+        if name in expected:
+            assert item["unit"] == expected[name] and name not in values
+            values[name] = item["value"]
+    assert values.keys() == expected.keys()
+    if cup:
+        assert values["stroke"] == 40.
+    else:
+        meta = record["metadata"]
+        assert meta["stage"] == "released" and values["punch_stroke"] == 70.
+        tools = meta["forming_tool_resultants"]
+        assert abs(tools["holder"]["force"][2] + 175.) <= 1.e-5
+        for name in ("punch", "holder", "die"):
+            for key in ("about", "force", "moment"):
+                values[name+"_"+key] = tools[name][key]
+    return values
 
 
 def compare(first, second):
@@ -92,6 +122,10 @@ def compare(first, second):
         return {"stations": count, "maximum_absolute_errors": errors}
 
     cup = (first / "draw40").is_dir()
+    a, b = (forming_observables(json.loads((path / "result.json").read_text(encoding="utf-8")), cup)
+            for path in (first, second))
+    for key in a:
+        check(key, a[key], b[key])
     if cup:
         schedule = []
         for stage, end in (("seat", 1.), ("draw15", 16.), ("draw40", 41.)):
@@ -113,7 +147,9 @@ def compare(first, second):
     else:
         def profile(folder):
             return np.loadtxt(folder / "forming/released-profile.csv", delimiter=",", skiprows=1)
-        check("profile", profile(first), profile(second))
+        x, y = profile(first), profile(second)
+        assert x.shape == (702, 4)
+        check("profile", x, y)
 
     required = {"U", "UR_CELL", *(f"equivalent_plastic_strain_SP{i}" for i in range(1, 6))}
     count = 0

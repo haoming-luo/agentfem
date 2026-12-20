@@ -16,6 +16,14 @@ from agentfem.backends import _compiled_forms as forms
 from agentfem.backends.fenicsx import FEniCSxBackend
 
 
+def test_profile_pressure_normalization_is_target_independent():
+    from decimal import Decimal, localcontext
+    from agentfem.boundary_models._soft_pressure import _EXPM1_ONE
+    with localcontext() as context:
+        context.prec = 80
+        assert _EXPM1_ONE == float(Decimal(1).exp() - 1)
+
+
 def test_tet15_lookup_requires_the_exact_operator_and_basis():
     from agentfem import elements
     from agentfem.elements import tet15_mass
