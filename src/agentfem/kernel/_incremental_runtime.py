@@ -80,6 +80,7 @@ def run_newton_attempt(
     ],
     release: Callable[[ResidualT], None],
     on_iteration: Callable[[int, float, float], None] | None = None,
+    convergence_limit: Callable[[float], float] | None = None,
 ) -> NewtonAttemptResult[PayloadT]:
     """Run one Newton attempt while deterministically releasing residuals.
 
@@ -110,9 +111,8 @@ def run_newton_attempt(
             norm = float(current.residual_norm)
             if initial_norm is None:
                 initial_norm = norm
-            threshold = float(policy.absolute_tolerance) + (
-                float(policy.relative_tolerance) * initial_norm
-            )
+            threshold = (convergence_limit(initial_norm) if convergence_limit is not None else
+                         float(policy.absolute_tolerance) + float(policy.relative_tolerance)*initial_norm)
             if isfinite(norm) and norm <= threshold:
                 release(current.residual)
                 return NewtonAttemptResult(

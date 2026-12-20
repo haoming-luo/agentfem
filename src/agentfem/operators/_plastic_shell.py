@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Private finite-rotation shell assembly on an oriented XY parameter domain."""
 
+from functools import cached_property
+
 import numpy as np
 import ufl
 import json
@@ -153,7 +155,7 @@ class PlasticShellAssembly:
             def stable(expr):
                 # Remove rigid translation only inside the gradient terms.
                 return _localize(state, self._local_translation.field, expr)
-        self.evaluate = self.section.layers[0].compile_expression(stable(g), value_shape=(12,))
+        self._gradient_expression = stable(g)
         fields = self.section.transaction.trial
         residual, jacobian = section_internal_forms(state, g, fields["resultants"].function,
             fields["tangent"].function, self.section.measure)
@@ -167,12 +169,21 @@ class PlasticShellAssembly:
             drill = .5*(relative[1,0]-relative[0,1])
         size2 = (ufl.CellDiameter(domain)**2 if reference_surface is None else
                  2*ufl.CellVolume(domain)*area)
-        auxiliary = (.5*(5/6)*material.young/(2*(1+material.poisson))*thickness*ufl.dot(shear, shear)
-            + .5*material.young*thickness**3/size2*drill**2)*area*self.section.measure
+        # Keep section parameters live: changing alloy or sheet gauge
+        # must not create a new element kernel.
+        from dolfinx import fem
+        shear_weight = fem.Constant(domain, float(.5*(5/6)*material.young/(2*(1+material.poisson))*thickness))
+        drill_weight = fem.Constant(domain, float(.5*material.young*thickness**3))
+        auxiliary = (shear_weight*ufl.dot(shear, shear)
+                     + drill_weight/size2*drill**2)*area*self.section.measure
         self.auxiliary_energy = stable(auxiliary)
         extra = ufl.derivative(auxiliary, state, test)
         self.residual = stable(residual+extra)
         self.jacobian = stable(jacobian+ufl.derivative(extra, state, du))
+
+    @cached_property
+    def evaluate(self):
+        return self.section.layers[0].compile_expression(self._gradient_expression, value_shape=(12,))
 
     @property
     def displacement(self):
@@ -326,6 +337,8 @@ class PlasticShellAssembly:
     def _equilibrium_forms(self, external_work):
         # External virtual work need not be a dead load: e.g. a traction
         # acting at a rotating offset has a geometric load tangent.
+        if self.state not in external_work.coefficients():
+            return self.residual-external_work, self.jacobian
         tangent = ufl.derivative(external_work, self.state, ufl.TrialFunction(self.state.function_space))
         return self.residual-external_work, self.jacobian-tangent
 
@@ -348,14 +361,62 @@ class PlasticShellAssembly:
                             reference_maps=self.reference_maps)
 
     def solve_increment(self, external_work, bcs, *, time, dt, options, update_faces=None):
-        """Existing SNES assembly, refreshed at every residual/Jacobian probe."""
-        from dolfinx.fem import petsc as fp
-        from petsc4py import PETSc
-        state = self.state
+        """One transaction for all displacements, rotations and layers."""
+        from dolfinx import has_petsc
         if not np.isfinite([time, dt]).all() or dt <= 0 or not np.isclose(
                 time-self.accepted_time, dt, rtol=1e-12, atol=0.):
             raise ValueError("Increment must start at the accepted physical time.")
         accepted_layers = self.section.snapshot()
+
+        def update():
+            self.refresh(time=time, dt=dt)
+            if update_faces is not None:
+                update_faces()
+
+        try:
+            solve = self._snes_increment if has_petsc else self._serial_increment
+            count = solve(external_work, bcs, options, time, update)
+            self._accept_current(time)
+            return count
+        except Exception:
+            self.state.x.array[:] = self._accepted_state.x.array
+            self.state.x.scatter_forward()
+            local = self._local_translation
+            if local is not None:
+                local.tail.x.array[:] = local.accepted_tail.x.array
+            self.section.restore(accepted_layers)
+            raise
+
+    def _serial_increment(self, work, bcs, options, time, update):
+        from ..backends import _newton
+        from ..diagnostics import ComputationalFailure
+        policy = _newton.direct_policy(options)
+        previous = getattr(self, "_serial_binding", None)
+        if previous is None or previous[0] is not work:
+            bound = _newton.prepare(*self._equilibrium_forms(work), self.state, bcs, policy)
+            self._serial_binding = work, bound
+        residual, tangent = self._serial_binding[1]
+        # Match SNES absolute OR relative convergence, including force
+        # brackets that require the absolute threshold alone.
+        relative = options.get("snes_rtol", policy.relative_tolerance)
+        outcome = _newton.attempt(
+            self.state, residual, tangent, bcs, policy, update=update,
+            translation=self._local_translation,
+            convergence_limit=lambda norm: max(policy.absolute_tolerance, relative*norm))
+        if not outcome.converged:
+            norm = outcome.residual_norm
+            raise ComputationalFailure(dict(code="AF-SHELL-NONLINEAR-DIVERGENCE",
+                stage="nonlinear_solve", time=float(time), iterations=outcome.iterations,
+                residual_norm=float(norm) if np.isfinite(norm) else None,
+                reason=outcome.rejection_reason, backend="serial_newton",
+                suggestions=["Inspect the last accepted state and the requested increment."]),
+                f"Plastic shell increment rejected at time {time:g}: {outcome.rejection_reason}")
+        return outcome.iterations
+
+    def _snes_increment(self, external_work, bcs, options, time, update):
+        from dolfinx.fem import petsc as fp
+        from petsc4py import PETSc
+        state = self.state
         residual_form, jacobian_form = self._equilibrium_forms(external_work)
         problem = fp.NonlinearProblem(residual_form, state, bcs=bcs,
             J=jacobian_form, petsc_options_prefix="afm_private_plastic_shell_",
@@ -386,9 +447,7 @@ class PlasticShellAssembly:
             serial = self.section.domain.comm.size == 1
             if serial and previous_iterate is not None and np.array_equal(values, previous_iterate):
                 return
-            self.refresh(time=time, dt=dt)
-            if update_faces is not None:
-                update_faces()
+            update()
             if serial:
                 previous_iterate = values.copy()
         def refresh(x):
@@ -426,17 +485,7 @@ class PlasticShellAssembly:
                     f"Plastic shell increment rejected (SNES reason {reason}, time={time:g}, "
                     f"iterations={iterations}, residual={residual_norm:.6g}).")
             refresh_section()
-            self._accept_current(time)
             return int(problem.solver.getIterationNumber())
-        except Exception:
-            # The caller may have supplied a predictor as the starting iterate.
-            # Roll back to the same increment as the committed layer history.
-            state.x.array[:] = self._accepted_state.x.array
-            state.x.scatter_forward()
-            if local is not None:
-                local.tail.x.array[:]=local.accepted_tail.x.array
-            self.section.restore(accepted_layers)
-            raise
         finally:
             # Avoid retaining the Python callbacks and their PETSc problem.
             problem.solver.setFunction(None)

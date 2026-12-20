@@ -25,7 +25,71 @@ def ordered(x):
     return np.lexsort(key.T)
 
 
+def history_data(project):
+    from xml.etree import ElementTree as ET
+
+    source = Path(__file__).resolve().parents[1] / "examples" / project.name
+    for filename in ("case.py", "material.py", "agentfem.toml"):
+        assert (project / filename).read_bytes() == (source / filename).read_bytes()
+    results = sorted(project.glob("outputs/*/result.json"))
+    assert len(results) == 6
+    data = {}
+    times = np.sort(np.r_[np.arange(1, 17)/8, .6, 1.4])
+    for offset, state in ((0, "Q"), (3, "KAPPA")):
+        segments = []
+        for i, path in enumerate(results[offset:offset+3]):
+            assert verify_manifest(path).verified
+            record = json.loads(path.read_text(encoding="utf-8"))
+            solve = record["metadata"]["solve"]
+            assert solve["equilibrium_converged"] and solve["path_complete"] == (i != 1)
+            assert record["status"] == ("partial" if i == 1 else "completed")
+            xdmf = path.parent / "results.xdmf"
+            frames = [float(t.get("Value")) for t in ET.parse(xdmf).findall(".//Time")]
+            np.testing.assert_allclose(frames, (times, times[:9], times[8:])[i], rtol=0, atol=1e-13)
+            series = {}
+            for j, t in enumerate(frames):
+                grid = read_visualization_frame(xdmf, frame=j)
+                assert {"AGE_CELL", "P_CELL", "S_CELL", state+"_CELL"} <= set(grid.cell_data)
+                assert "Displacement" in grid.point_data
+                np.testing.assert_allclose(grid.cell_data["AGE_CELL"], t, rtol=0, atol=1e-12)
+                for kind, fields, xyz in (("point", grid.point_data, grid.points),
+                                         ("cell", grid.cell_data, grid.cell_centers().points)):
+                    order = ordered(xyz)
+                    if i == j == 0:
+                        data[kind.title()] = xyz[order]
+                    for key, field in fields.items():
+                        series.setdefault(kind+"/"+key, []).append(np.asarray(field)[order])
+            segments.append({k: np.stack(v) for k, v in series.items()})
+        whole, pause, resume = segments
+        assert whole.keys() == pause.keys() == resume.keys()
+        for key, values in whole.items():
+            np.testing.assert_allclose(resume[key][0], pause[key][-1], rtol=1e-9, atol=1e-10)
+            np.testing.assert_allclose(np.concatenate((pause[key], resume[key][1:])), values,
+                                       atol=1e-10, rtol=1e-9)
+            data[state+"/"+key] = values
+        with (np.load(results[offset].parent / "final.npz") as full,
+              np.load(results[offset+2].parent / "final.npz") as resumed):
+            assert full.files == resumed.files
+            for k in full.files:
+                if full[k].dtype.kind in "fiu":
+                    np.testing.assert_allclose(resumed[k], full[k], rtol=1e-9, atol=1e-10)
+                    data[state+"/checkpoint/"+k] = full[k]
+        sample = {h["name"]: h for h in record["history_records"] if h["name"].startswith("sample.")}
+        for k in ("AGE", "TEMP", "F", "E_GL", "P", "S", state):
+            h = sample["sample."+k]
+            np.testing.assert_allclose(h["abscissa"], times, rtol=0, atol=1e-13)
+            data[state+"/sample/"+k] = np.asarray(h["values"])
+        np.testing.assert_allclose(data[state+"/sample/TEMP"],
+                                   np.interp(times, [0., .6, 1.4, 2.], [300., 360., 360., 300.]))
+        if state == "KAPPA":
+            damage = whole["cell/KAPPA_CELL"]
+            assert damage.max() > 0. and (np.diff(damage, axis=0) >= -1e-13).all()
+    return data
+
+
 def gather(project):
+    if project.name == "history_material":
+        return history_data(project)
     result, = project.glob("outputs/*/result.json")
     assert verify_manifest(result).verified
     record = json.loads(result.read_text(encoding="utf-8"))
@@ -100,6 +164,24 @@ def section_data(root, name):
         return {key: fields[key][order] for key in fields.files}
 
 
+def shell_probes(a, b):
+    for kind in ("triangle", "quadrilateral"):
+        for check in ("bend", "press", "coordinated"):
+            name = f"{kind}_{check}"
+            errors = {}
+            with np.load(a / f"{name}.npz") as ref, np.load(b / f"{name}.npz") as run:
+                assert set(ref.files) == set(run.files) and ref.files
+                for key in ref.files:
+                    x, y = ref[key], run[key]
+                    assert x.shape == y.shape and x.size and np.isfinite(x).all() and np.isfinite(y).all()
+                    if x.dtype.kind in "iub":
+                        np.testing.assert_array_equal(x, y)
+                        continue
+                    errors[key] = float(np.max(np.abs(x-y)))
+                    assert errors[key] <= 1.e-10 + 1.e-8*np.max(np.abs(x)), (name, key, errors[key])
+            print(json.dumps({"project": name, "scope": "shell_probe", "max_abs": errors}), flush=True)
+
+
 def compare(a, b):
     if not __debug__:
         raise RuntimeError("Run verification with Python assertions enabled.")
@@ -142,3 +224,4 @@ def compare(a, b):
 
 if __name__ == "__main__":
     compare(Path(sys.argv[1]), Path(sys.argv[2]))
+    shell_probes(Path(sys.argv[1]), Path(sys.argv[2]))

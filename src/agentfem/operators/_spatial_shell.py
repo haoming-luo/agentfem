@@ -49,33 +49,42 @@ def _field(domain, name, shape):
     return QuadratureField.create(domain, name=name, degree=4, value_shape=shape)
 
 
-class _Face:
-    def __init__(self, shell, pair, test, *, coupled=False):
-        self.pair = pair
-        self.projector = ToolProjector(pair)
-        self.domain = domain = shell.section.domain
-        self.offset = shell.section.thickness * (0.5 if pair.side == "top" else -0.5)
-        self.face = face = shell.face_position(signed_offset=self.offset, thickness_mode=pair.thickness_mode)
+class _FaceForms:
+    """Same virtual work for all tools; offset and axis are runtime data."""
+
+    def __init__(self, shell, test, offset, thickness_mode, ctrl=None):
+        from dolfinx import fem
+        domain = shell.section.domain
+        self.face = face = shell.face_position(signed_offset=fem.Constant(domain, float(offset)),
+                                               thickness_mode=thickness_mode)
         self.force = _field(domain, "face_traction", (3,))
         self.anchor = _field(domain, "face_trial", (3,))
         self.jac = _field(domain, "face_tangent", (3, 3))
-        self.evaluate = _QuadratureExpressionEvaluator.create(face, self.anchor, value_shape=(3,))
         self.measure = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 4})
         # The update is external to UFL. This affine expansion is evaluated at
         # its own anchor. Derivative of the virtual face gives the moment term.
         traction = self.force.function + self.jac.function * (face - self.anchor.function)
         self.travel = None
-        if coupled:
-            from dolfinx import fem
-            ctrl = pair.force_control
+        if ctrl is not None:
             self.travel = fem.Constant(domain, float(ctrl.initial_travel))
             self.travel_anchor = fem.Constant(domain, float(ctrl.initial_travel))
-            axis = ufl.as_vector(ctrl.direction)
+            axis = fem.Constant(domain, np.asarray(ctrl.direction, dtype=np.float64))
             # Linearize at the same physical surface point and tool pose.
             # Coulomb sliding need not give transposed off-diagonal blocks.
             traction -= self.jac.function * axis * (self.travel - self.travel_anchor)
             self.reaction = ufl.dot(axis, traction) * self.measure
         self.work = ufl.dot(traction, ufl.derivative(face, shell.state, test)) * self.measure
+
+
+class _Face(_FaceForms):
+    def __init__(self, shell, pair, test, *, coupled=False):
+        self.pair = pair
+        self.projector = ToolProjector(pair)
+        self.domain = domain = shell.section.domain
+        self.offset = shell.section.thickness * (0.5 if pair.side == "top" else -0.5)
+        super().__init__(shell, test, self.offset, pair.thickness_mode,
+                         pair.force_control if coupled else None)
+        self.evaluate = _QuadratureExpressionEvaluator.create(self.face, self.anchor, value_shape=(3,))
         points = len(self.anchor.points)
         cells = np.arange(len(self.anchor.values) // points)
         if pair.region is not None:
@@ -195,9 +204,10 @@ class SpatialShellEquilibrium:
             face = self.contacts[self.controlled.name]
             ctrl = self.controlled.force_control
             self.travel = fem.Constant(face.domain, float(ctrl.initial_travel))
-            self.reaction = fem.form(
-                ufl.dot(ufl.as_vector(ctrl.direction), face.force.function) * face.measure
-            )
+            from ..backends._compiled_forms import compile_integral
+            axis = fem.Constant(face.domain, np.asarray(ctrl.direction, dtype=np.float64))
+            self.reaction = compile_integral(ufl.dot(axis, face.force.function) * face.measure,
+                                             shell.state.function_space)
         self._revision = None
         if shell._spatial_states:
             self._previous()

@@ -44,13 +44,18 @@ class ShellLoadStep:
         if not isinstance(opts, solvers.NonlinearSolverOptions):
             raise TypeError("Shell step requires NonlinearSolverOptions.")
         from dolfinx import has_petsc
-        if not has_petsc:
-            from .backends._compiled_forms import UnsupportedForm
-            raise UnsupportedForm(
-                "Plastic shell section evaluation is available, but global plastic "
-                "shell equilibrium and tool contact still require PETSc SNES."
-            )
         self.options = opts.petsc_options()
+        if not has_petsc:
+            from .backends._newton import direct_policy
+            from .backends._compiled_forms import UnsupportedForm
+            from .interactions import ShellSurfaceContact
+            direct_policy(self.options)
+            if shell._reference_position is not None or any(
+                    not isinstance(b, ShellSurfaceContact)
+                    for b in model.boundary_models):
+                raise UnsupportedForm(
+                    "Use PETSc for curved reference shells or profile tools."
+                )
         # Inspect the convergence reason in the assembly: an ordinary divergent
         # SNES must take the typed cutback path, not escape as a PETSc exception.
         self.options["snes_error_if_not_converged"] = False

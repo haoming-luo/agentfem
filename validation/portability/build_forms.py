@@ -137,15 +137,15 @@ def reaction_forms(domain, degree):
 
 
 def kernels(physics, cells, degree):
-    if physics in {"linear_shell", "shell_gradient", "curved_solid"}:
+    if physics in {"linear_shell", "shell_gradient", "shell_equilibrium", "curved_solid"}:
         if __package__:
             from .structural_forms import surface_forms, curved_domain, thermal_forms, section_forms
         else:
             from structural_forms import surface_forms, curved_domain, thermal_forms, section_forms
         if physics == "linear_shell":
             yield from surface_forms()
-        elif physics == "shell_gradient":
-            yield from section_forms()
+        elif physics in {"shell_gradient", "shell_equilibrium"}:
+            yield from section_forms(equilibrium=physics == "shell_equilibrium")
         else:
             domain = curved_domain()
             yield from heat_forms(domain, transient=False, degree=degree)
@@ -169,6 +169,12 @@ def kernels(physics, cells, degree):
             yield from material_forms(domain, degree)
         elif physics in {"creep", "maxwell", "creep_heat"}:
             yield from history_forms(domain, degree, physics)
+        elif physics == "finite_history":
+            if __package__:
+                from .finite_history_forms import finite_history_forms
+            else:
+                from finite_history_forms import finite_history_forms
+            yield from finite_history_forms(domain, degree)
         elif physics in {"neo_hookean", "stvk"}:
             if __package__:
                 from .finite_strain_forms import finite_strain_forms

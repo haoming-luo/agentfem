@@ -161,7 +161,7 @@ def correction_direction(tangent, bcs, rhs, options, free):
 
 
 def attempt(solution, residual, tangent, bcs, options, *, update=None, report=None,
-            translation=None):
+            translation=None, convergence_limit=None):
     """Solve on the current Dirichlet manifold; the owner accepts or restores state."""
     x = solution.x.array
     free = constrain(solution, bcs, options)
@@ -201,7 +201,7 @@ def attempt(solution, residual, tangent, bcs, options, *, update=None, report=No
         return NewtonCorrection(False, step_length=0., rejection_reason="line search could not reduce residual")
 
     return run_newton_attempt(options, evaluate=evaluate, correct=correct,
-                              release=release, on_iteration=report)
+                              release=release, on_iteration=report, convergence_limit=convergence_limit)
 
 
 @dataclass(frozen=True)
@@ -244,6 +244,29 @@ def _gradient_translation(residual, solution):
                     node, ufl.differentiation.Grad):
                 return None
     return LocalTranslation(solution)
+
+
+def direct_policy(options):
+    """Translate the common direct Newton subset without dropping solver requests."""
+    from ._compiled_forms import UnsupportedForm
+    from ..solvers import newton
+
+    defaults = {"snes_type": "newtonls", "ksp_type": "preonly", "pc_type": "lu",
+                "snes_stol": 0.}
+    for key, value in options.items():
+        if key in {"snes_atol", "snes_rtol", "snes_max_it", "snes_error_if_not_converged"}:
+            continue
+        if key == "snes_linesearch_type" and value in {"basic", "bt"}:
+            continue
+        if key not in defaults or defaults[key] != value:
+            raise UnsupportedForm(f"Requested {key}={value} requires PETSc. Use the full runtime.")
+    return newton(absolute_tolerance=options.get("snes_atol", 1.e-10),
+                  # Tool bracketing requests absolute-only convergence. Its
+                  # zero relative limit is applied by the convergence callback.
+                  relative_tolerance=(1.e-8 if options.get("snes_rtol") == 0.
+                                      else options.get("snes_rtol", 1.e-8)),
+                  maximum_iterations=options.get("snes_max_it", 50),
+                  line_search=options.get("snes_linesearch_type", "bt"))
 
 
 def solve_serial(residual, solution, bcs, tangent, options):

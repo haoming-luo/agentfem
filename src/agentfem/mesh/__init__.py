@@ -1291,9 +1291,17 @@ def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
                 raise ValueError("Specify a supported cell_type or an explicit coordinate_element.")
             if isinstance(geometry_degree, bool) or geometry_degree not in (1, 2):
                 raise ValueError("geometry_degree must be 1 or 2 for the cell_type shortcut.")
+            # DOLFINx rectangle/box use GLL-warped geometry. For linear
+            # bulk cells both variants are exactly the same vertex basis.
+            # Reuse those installed kernels without aliasing arbitrary UFL
+            # signatures or changing user-supplied/high-order coordinate maps.
+            from dolfinx import has_petsc
+            variant = basix.LagrangeVariant.equispaced
+            if (not has_petsc and geometry_degree == 1 and points.shape[1] in (2, 3)
+                    and len(basix.topology(basix.CellType[cell_type])) - 1 == points.shape[1]):
+                variant = basix.LagrangeVariant.gll_warped
             element = basix.ufl.element("Lagrange", cell_type, int(geometry_degree),
-                                       shape=(points.shape[1],),
-                                       lagrange_variant=basix.LagrangeVariant.equispaced)
+                                       shape=(points.shape[1],), lagrange_variant=variant)
             expected = element.dim // points.shape[1]
             if topology.shape[1] != expected:
                 raise ValueError("Cell connectivity width does not match the coordinate element.")

@@ -26,20 +26,35 @@ def check_stretch(previous, trial):
             raise SectionTrialRejected("Spatial tool trial exceeds the layer stretch increment bound.")
 
 
+def _coupling_forms(state, work, travel, reaction):
+    """Only the controlled tool contributes to the travel column."""
+    marker = ufl.variable(travel)
+
+    def dh(form):
+        return ufl.diff(ufl.replace(form, {travel: marker}), marker)
+
+    active = ufl.Form([i for i in work.integrals()
+                       if any(c is travel for c in ufl.Form([i]).constants())])
+    row = ufl.derivative(reaction, state, ufl.TestFunction(state.function_space))
+    return -dh(active), row, dh(reaction), reaction
+
+
 def _tool_forms(shell, work, travel, reaction):
     """Bind once per problem; never cache assembled values or tangents."""
     key = (shell.state, shell.residual, shell.jacobian, work, travel, reaction)
     previous = getattr(shell, "_tool_form_binding", None)
     if previous is not None and all(a is b for a, b in zip(key, previous[0])):
         return previous[1]
-    marker = ufl.variable(travel)
-
-    def dh(form):
-        return ufl.diff(ufl.replace(form, {travel: marker}), marker)
-
+    from dolfinx import has_petsc
     r, k = shell._equilibrium_forms(work)
-    row = ufl.derivative(reaction, shell.state, ufl.TestFunction(shell.state.function_space))
-    forms = tuple(fem.form(f) for f in (r, k, -dh(work), row, dh(reaction), reaction))
+    coupling = _coupling_forms(shell.state, work, travel, reaction)
+    if has_petsc:
+        forms = tuple(fem.form(f) for f in (r, k, *coupling))
+    else:
+        from ..backends._compiled_forms import compile_integral
+        from ..backends._serial_linear import _terms
+        space = shell.state.function_space
+        forms = (_terms(r, space), _terms(k, space), *(compile_integral(f, space) for f in coupling))
     shell._tool_form_binding = key, forms
     return forms
 
@@ -67,6 +82,14 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
         raise ValueError("Joint solve requires a starting tool position inside the travel bounds.")
     stamp = perf_counter()
     rform,kform,col,row,diag,gform = _tool_forms(shell,work,travel,reaction)
+    if isinstance(rform, tuple):
+        from ..backends._serial_linear import _assemble as vector, _matrix as matrix
+    else:
+        def vector(form):
+            return fem.assemble_vector(form).array
+
+        def matrix(form):
+            return fem.assemble_matrix(form).to_scipy().tocsr()
     if timers is not None:
         timers.update(forms=perf_counter()-stamp,section=0.,assembly=0.,linear=0.)
     history = shell.section.snapshot()
@@ -85,7 +108,7 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
             shell.refresh(time=time,dt=dt,limit_stretch=True)
             update_faces()
         t1 = perf_counter()
-        result = fem.assemble_vector(rform).array[free],float(fem.assemble_scalar(gform))-target
+        result = vector(rform)[free],float(fem.assemble_scalar(gform))-target
         if timers is not None:
             timers["section"] += t1-t
             timers["assembly"] += perf_counter()-t1
@@ -118,7 +141,7 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
             if it == max_iterations:
                 break
             t = perf_counter()
-            Kmat = fem.assemble_matrix(kform).to_scipy().tocsr()[free][:,free].tocsc()
+            Kmat = matrix(kform)[free][:,free].tocsc()
             c = fem.assemble_vector(col).array[free]
             b = fem.assemble_vector(row).array[free]
             a = float(fem.assemble_scalar(diag))

@@ -187,6 +187,42 @@ def test_installed_scopes_distinguish_shell_sampling_and_geometry():
     assert {r["physics"] for r in records if r["geometry_degree"] == 2} == {"curved_solid"}
 
 
+@pytest.mark.parametrize("cell", ["triangle", "quadrilateral", "tetrahedron", "hexahedron"])
+def test_linear_bulk_mesh_shortcut_reuses_the_same_reference_basis(monkeypatch, cell):
+    import basix
+    from agentfem import mesh as geometry
+
+    shape = basix.CellType[cell]
+    dimension = len(basix.topology(shape)) - 1
+    grid = dict(axes=([0., 1.],)*dimension, cell_type=cell)
+    conventional = geometry.mapped_grid(**grid)
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
+    installed = geometry.mapped_grid(**grid)
+    standard = (mesh.create_unit_square if dimension == 2 else mesh.create_unit_cube)(
+        MPI.COMM_WORLD, *(1,)*dimension, cell_type=mesh.CellType[cell])
+    assert installed.ufl_domain().ufl_coordinate_element() == standard.ufl_domain().ufl_coordinate_element()
+    points, _ = basix.make_quadrature(shape, 6)
+    def coordinate(domain):
+        return domain.ufl_domain().ufl_coordinate_element().basix_element
+    a, b = coordinate(conventional), coordinate(installed)
+    assert a.entity_dofs == b.entity_dofs
+    np.testing.assert_array_equal(a.points, b.points)
+    np.testing.assert_array_equal(a.tabulate(2, points), b.tabulate(2, points))
+
+
+def test_serial_shell_solver_does_not_override_explicit_requests():
+    from agentfem import solvers
+    from agentfem.backends._newton import direct_policy
+    settings = solvers.NonlinearSolverOptions(atol=1.e-12, rtol=1.e-11, max_it=23).petsc_options()
+    policy = direct_policy(settings)
+    assert (policy.absolute_tolerance, policy.relative_tolerance, policy.maximum_iterations) == (
+        1.e-12, 1.e-11, 23)
+    for key, value in (("pc_factor_mat_solver_type", "mumps"), ("ksp_type", "cg"),
+                       ("snes_linesearch_type", "l2"), ("ksp_rtol", 1.e-12)):
+        with pytest.raises(forms.UnsupportedForm, match=key):
+            direct_policy({**settings, key: value})
+
+
 def test_serial_compensated_product_captures_small_defect():
     from scipy.sparse import csr_matrix
     from agentfem.backends._newton import _accurate_defect

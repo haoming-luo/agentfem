@@ -94,6 +94,7 @@ def probe(*, load=True):
 PLANE = ("triangle", "quadrilateral")
 SOLID = ("tetrahedron", "hexahedron")
 CATALOG = {
+    "serial_shell_equilibrium_float64": ("shell_equilibrium", PLANE, 2),
     "serial_shell_gradient_float64": ("shell_gradient", PLANE, 2),
     "serial_q2_stvk_float64": ("stvk", ("quadrilateral",), 2),
     "serial_q1_shell_float64": ("linear_shell", ("quadrilateral",), 1),
@@ -110,6 +111,7 @@ CATALOG = {
     "serial_p1_q1_creep_float64": ("creep", SOLID, 1),
     "serial_p1_q1_maxwell_float64": ("maxwell", SOLID, 1),
     "serial_p1_q1_creep_heat_float64": ("creep_heat", SOLID, 1),
+    "serial_p1_q1_finite_history_float64": ("finite_history", PLANE, 1),
     "serial_p1_q1_neo_hookean_float64": ("neo_hookean", SOLID, 1),
     "serial_q2_neo_hookean_plane_strain_float64": ("neo_hookean", ("quadrilateral",), 2),
     "serial_p1_q1_reaction_diffusion_float64": ("reaction_diffusion", PLANE + SOLID, 1),
@@ -124,11 +126,16 @@ def space_records():
             yield dict(physics=physics, cells=list(cells), degree=degree, geometry_degree=1,
                        enrichment="face_and_cell_bubbles", embedded_superdegree=4,
                        operation="stiffness_and_internal_force")
-        elif physics == "shell_gradient":
+        elif physics == "finite_history":
+            yield dict(physics=physics, cells=list(cells), degree=degree, geometry_degree=1,
+                       quadrature_degree=2, operation="first_piola_equilibrium")
+        elif physics in {"shell_gradient", "shell_equilibrium"}:
             for cell, translation, rotation in (("triangle", 2, "CR1"), ("quadrilateral", 1, "Q1")):
                 yield dict(physics=physics, cells=[cell], degree=translation,
                            rotation=rotation, geometry_degree=1, quadrature_degree=degree,
-                           operation="section_gradient_only", global_equilibrium=False)
+                           operation=("section_gradient_only" if physics == "shell_gradient"
+                                      else "flat_shell_and_spatial_tools"),
+                           global_equilibrium=physics == "shell_equilibrium")
         else:
             yield dict(physics=physics, cells=list(cells), degree=degree,
                        geometry_degree=2 if physics == "curved_solid" else 1)

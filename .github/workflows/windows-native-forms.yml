@@ -52,6 +52,7 @@ jobs:
           Copy-Item validation/portability/verify_installed.py dist/
           Copy-Item validation/portability/verify_stiffness.py dist/
           Copy-Item validation/portability/standard_projects.py dist/
+          Copy-Item validation/portability/shell_verification.py dist/
           & $mm run -p $prefix python validation/portability/standard_projects.py stage dist/standard-inputs
           Copy-Item validation/portability/solid_verification.py dist/
           Copy-Item validation/portability/heat_verification.py dist/
