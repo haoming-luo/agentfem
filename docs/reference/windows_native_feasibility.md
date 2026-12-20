@@ -1,8 +1,53 @@
 # Native Windows feasibility · what has actually been tested
 
 **2026-12-20 · research for the [portable project plan](../portable_projects.md)**.
-No native Windows process ran in these experiments. The current installation
-route is [WSL2](../windows_agent_installation.md).
+Native Windows **passed the scoped installed heat test** below. This is a
+development branch, not a release. The current supported Windows installation
+route remains [WSL2](../windows_agent_installation.md).
+
+## Native Windows · two hosts, one unchanged project
+
+[Run 50567725416](https://github.com/haoming-luo/agentfem/actions/runs/50567725416)
+tested [97e060bc](https://github.com/haoming-luo/agentfem/commit/97e060bce8d4a73effa1ec3aa83d424f0f6de1fe).
+The first x64 Windows runner built the wheel and three FFCx extensions.
+The second used a different prefix, no checkout, no WSL and no compiler
+on PATH. Python 3.13.18, DOLFINx 0.11.0 without PETSc, Intel MPI (one
+rank), real float64, SciPy 1.18.1 sparse LU. Doctor reported no C
+compiler, JIT unavailable and the installed forms available. The test
+rejected calls to FFCx JIT and compiler launches in the worker.
+
+| Grid | Max error vs analytical (K) | Hot-edge error (W) | Max difference vs Mac PETSc (K) | CLI run (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 30 × 6 | 5.32e-11 | 9.81e-10 | 3.10e-11 | 1.233 |
+| 17 × 6 | 1.17e-11 | 1.19e-10 | 5.06e-12 | 1.173 |
+
+The timings cover one instrumented CLI run each, not installation or a
+speed comparison. Both passed the original 1e-8 K and 1e-7 W gates.
+The triangular variant returned exit 1 and `AFM-FORM-UNSUPPORTED` with
+no completed result. This admission covers only the matching Q1 steady
+diffusion/convection forms, not arbitrary UFL or mechanical problems.
+
+On macOS, the downloaded Windows manifests passed `verify`. Both case
+hashes and cell incidence sets matched the controls below. Reference
+coordinates agreed within 4.45e-16 m. The viewer's PyVista reader opened
+all 217 + 126 temperatures from the relocated XDMF/H5 pairs without
+importing DOLFINx, PETSc or MPI. A probe through the transferred
+`result.json` reported 400 K at display node 0 on the 30 × 6 grid.
+
+Retained from the run (text normalized to LF): [measurements](windows_native_056/measurements.json),
+[form signatures and binary digests](windows_native_056/manifest.json),
+[221-package environment lock](windows_native_056/win-64.txt).
+The **development wheel**, SHA-256
+`3c7cf69e4bda41c1da5382e6d856a06cbc0cada4de8b62c117f6e75a3eff9b50`,
+still embeds the 0.5.5 version. A published 0.5.5 wheel cannot replace it.
+The lock alone is not an installer. The three extensions total 53,760
+bytes and must be distributed separately from the portable project.
+
+**Open gate:** on a clean Windows 11 x64 standard account without a
+developer kit, WSL or Python, record first installation, start from a
+Chinese directory with spaces, repeat offline after install, and read
+back the saved field. Hosted Windows CI cannot demonstrate the absence
+of an installed SDK or prove the desktop onboarding experience.
 
 ## Why keep DOLFINx
 
@@ -69,7 +114,17 @@ route also checked the hot-edge reaction. Limits: 1e-8 K, 1e-7 W.
 
 The same template ran unchanged on both paths (SHA-256
 `ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545`).
-The second case changes only the mesh and conductivity. This Mac has
+The second case changes only the mesh and conductivity (SHA-256
+`8828312d653187201e2cd3304772c9fe25440e6f97ef917fbf70760ab61931c8`).
+Match nodes by reference coordinates, not rank-local row number; compare
+cell incidence in this order. The PETSc/serial maximum nodal differences
+were 2.10e-12 and 1.14e-12 K. The original 217-node project also ran
+through the installed CLI on two PETSc ranks. The saved geometry agreed
+within 3.34e-16 m and the field within 3.59e-12 K of the one-rank PETSc
+control; both connectivity and the case hash matched. `verify` checked
+publication integrity separately from these numerical comparisons.
+
+This Mac has
 PETSc installed: the serial test blocks the Python bindings and JIT
 and emulates a non-PETSc DOLFINx build. It is **not** a Windows result.
 

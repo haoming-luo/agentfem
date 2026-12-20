@@ -1,0 +1,30 @@
+{
+  "runtime": {
+    "schema": 1,
+    "platform": "win32",
+    "machine": "AMD64",
+    "extension": ".cp313-win_amd64.pyd",
+    "dolfinx": "0.11.0",
+    "ufl": "2026.1.0",
+    "ffcx": "0.11.0",
+    "basix": "0.11.0",
+    "scalar": "float64"
+  },
+  "forms": {
+    "f0959748e6f3aae4acc223a994601e9fe619ba30ef470993d2bfe7b60c4bdca1917febc2cbdbf5caa89aa563ca790599c44a490cf8a934016a8b2adda152c031": {
+      "module": "libffcx_forms_3628fff9e945bc0a7395d352bdaa1da68a4691a7",
+      "symbol": "form_b96d5b16aa59ed0aa43597ffccdfee671eb39152",
+      "sha256": "c7c2eeee7786659e53588d893a2eb12acfe3326c75d79df9c478476b19602aea"
+    },
+    "867dea681d383652115f2fc0dbd4e325b1a8a0796dee68f6910c183a26bb008b9a1a01304a9a9b3ca4926ecf69d83cd7521ca18d9714e156fb35566306e62599": {
+      "module": "libffcx_forms_3e8ef40406829ed34af714f90daae1cd337b3ff5",
+      "symbol": "form_0c8d89c6fbddfef23d76d1f92c1b45f000e052b5",
+      "sha256": "aa28a12df77e92592a0226e7be60761e36deb167be39c5ddf250abceab8c57bb"
+    },
+    "589b9f6c3e447d9db971f69cd725e4bffe47d1eeef38eb4844f24d8585339757500e34b85c2d33b5474dde40d26328315da6218538dd0d6391d861ffa1713371": {
+      "module": "libffcx_forms_6a27b8defd8de705aa2e5c6a9266cd0f899f1847",
+      "symbol": "form_196ce7ff519e8db08e913081ae35a5e2762f87eb",
+      "sha256": "149db836f1a5f39f2a36d5d2d477f2f0daf4f6cb75fdccfbb48594322b8f2a0d"
+    }
+  }
+}

@@ -250,7 +250,7 @@ def support_for(
             level="experimental",
             evidence=("FEniCSx 0.11 has conda-forge win-64 builds",),
             limitations=(
-                "AgentFEM has no native-Windows CI gate",
+                "native Windows testing is limited to serial Q1 steady heat with precompiled forms",
                 "the current PETSc-based solver path is not available as a standard conda-forge win-64 stack",
                 "dolfinx_mpc 0.11 is unavailable on conda-forge win-64, so the distributed Abaqus equation workflow is excluded",
             ),

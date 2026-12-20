@@ -15,7 +15,7 @@ theoretically import one package.
 | Native Linux | CI verified | Full tests, two-rank MPI, wheel and release Demo gates run on Ubuntu. |
 | Native macOS | Developer verified | Maintainer development and release verification run on Apple Silicon; AgentFEM verifies the MPI launcher against `mpi4py`. |
 | Windows through WSL2 | Recommended Windows route | Uses the Linux FEniCSx/PETSc/MPI stack exercised by CI. Host GUI and filesystem integration remain local setup concerns. |
-| Native Windows | Experimental | FEniCSx 0.11 has `win-64` builds, but AgentFEM's PETSc route and `dolfinx_mpc` 0.11 do not form a complete conda-forge native-Windows stack, and AgentFEM has no native-Windows CI gate. |
+| Native Windows | Experimental | [The development branch](reference/windows_native_feasibility.md) has tested serial Q1 steady heat with precompiled forms. This is not a general Windows installation. The PETSc route and `dolfinx_mpc` 0.11 still require another target such as WSL2. |
 
 The current machine can produce a compact issue-report record:
 
