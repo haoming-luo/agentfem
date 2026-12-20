@@ -76,6 +76,8 @@ def verify(reference, candidate):
     for root, mode in ((reference, "petsc"), (candidate, "portable")):
         report = json.loads((root / "measurements.json").read_text(encoding="utf-8"))
         assert len(report["cases"]) == len(names)
+        retries = {row.get("project") for row in report["cases"] if row.get("retry_matches_clean") is True}
+        assert retries == {*nonlinear.PROJECTS, "reaction"}, "Missing rollback and retry evidence"
         recorded = sorted(row["case_sha256"] for row in report["cases"])
         actual = sorted(hashlib.sha256((root / n / "case.py").read_bytes()).hexdigest() for n in names)
         assert recorded == actual, f"Case scripts differ from the measured inputs in {root}"
@@ -105,7 +107,8 @@ def verify(reference, candidate):
     nonlinear.compare(reference, candidate)
     assert not any(m in sys.modules for m in ("dolfinx", "petsc4py", "mpi4py.MPI"))
     print(json.dumps({"verified": True, "candidate": report["mode"], "projects_per_host": len(names),
-                      "frames_per_host": total, "solver_imports": False}))
+                      "frames_per_host": total, "reject_retry_per_host": len(retries),
+                      "solver_imports": False}))
 
 
 if __name__ == "__main__":

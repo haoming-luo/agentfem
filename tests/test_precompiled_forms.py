@@ -147,7 +147,9 @@ def test_serial_newton_rejects_petsc_options_before_mutating(monkeypatch):
 
 
 def test_serial_newton_exception_restores_solution(monkeypatch):
+    from agentfem import solvers
     from agentfem.backends import _newton
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
 
     domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
     u = fem.Function(fem.functionspace(domain, ("Lagrange", 1)))
@@ -161,7 +163,7 @@ def test_serial_newton_exception_restores_solution(monkeypatch):
     monkeypatch.setattr(_newton, "prepare", lambda *args: (None, None))
     monkeypatch.setattr(_newton, "attempt", broken)
     with pytest.raises(RuntimeError, match="trial failure"):
-        _newton.solve_serial(None, u, (), object(), None)
+        solvers.solve_nonlinear_problem(None, u, jacobian_form=object())
     np.testing.assert_array_equal(u.x.array, before)
 
 

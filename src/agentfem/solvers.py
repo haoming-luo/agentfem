@@ -1337,12 +1337,27 @@ def solve_nonlinear_problem(
     options: NonlinearSolverOptions | NewtonSolverOptions | None = None,
     petsc_options_prefix: str = "agentfem_nonlinear_",
 ) -> tuple[object, NonlinearSolveInfo | SerialNewtonInfo]:
-    """Solve ``R(u; v) = 0`` with SNES or installed single-rank Newton forms."""
+    """Solve R(u; v) = 0. Only a converged solve may change the live field."""
 
     from dolfinx import has_petsc
-    if not has_petsc:
-        from .backends._newton import solve_serial
-        return solve_serial(residual_form, solution, bcs, jacobian_form, options)
+    original = solution.x.array.copy()
+    accepted = False
+    try:
+        if has_petsc:
+            solved, info = _solve_snes(
+                residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix)
+        else:
+            from .backends._newton import solve_serial
+            solved, info = solve_serial(residual_form, solution, bcs, jacobian_form, options)
+        accepted = info.converged
+        return solved, info
+    finally:
+        if not accepted:
+            solution.x.array[:] = original
+            solution.x.scatter_forward()
+
+
+def _solve_snes(residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix):
     from dolfinx.fem.petsc import NonlinearProblem
 
     selected = options or NonlinearSolverOptions()

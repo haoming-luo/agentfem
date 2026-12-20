@@ -402,6 +402,8 @@ class NonlinearVariationalProblem:
 
         started = perf_counter()
         solution = self.solve()
+        if not self.last_solve_info.converged:
+            raise RuntimeError("AFM-NEWTON-FAILED: cannot publish an unconverged solution.")
         solve_seconds = perf_counter() - started
         result_started = perf_counter()
         result = from_nonlinear_variational_problem(

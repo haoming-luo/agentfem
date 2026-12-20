@@ -28,9 +28,35 @@ must also be checked in the installed process.
 | Mesh, fields, materials and BCs | DOLFINx mesh/space, Basix, UFL, isotropic laws, tagged loads and essential BCs | DOLFINx still uses MPI on one rank. Mixing spaces, cell transfers and custom expressions can require other kernels. |
 | Linear elasticity | Same Study, Step, strain, stress and Mises definitions, equilibrium and work | `LinearSystemProblem.prepare` selects prepared sparse LU without PETSc. KSP, custom PETSc options, block/MPC and distributed algebra stay on PETSc. |
 | Heat | Steady diffusion, capacity, previous temperature, loads, implicit Euler, probes and balance | A fixed step reuses one effective matrix. Changed operators must be rebuilt. A heat solve alone does not admit staggered thermal stress or creep heating. |
-| Inelasticity, damage, fracture, nonlinear contact | Local updates, state laws and geometry algorithms can be tested separately | `mechanics`, `fracture`, `_hybrid_nonlinear` and contact rows still rely on PETSc matrices, lifting, ghost updates or nonlinear solves. |
+| Nonlinear equilibrium | Same residual, prescribed values, tangent and `solvers.newton` policy | The variational problem uses SNES with PETSc or Newton plus sparse LU for matching installed integrals. SNES options are not translated silently. |
+| Small-strain J2 | Same global Newton loop, material update, acceptance, rollback, reactions and output | The serial pack targets 3D Tet4 and Hex8, one isotropic law and degree-two quadrature. Other J2 combinations need separate evidence. |
+| Other inelasticity, damage, fracture, nonlinear contact | Local updates, state laws and geometry algorithms can be tested separately | Distributed, mixed and contact paths can still rely on PETSc matrices, lifting, ghost updates or nonlinear solves. |
 | Explicit, shell and composite dynamics | Recurrences, stability calculations and local material kernels | Even a scheme with no linear solve can use PETSc vectors in mass assembly, forces or contact. Shell output can also require JIT. |
 | Modes, buckling and harmonics | Physical inputs and result schema | Current implementations require PETSc; eigenproblems also call SLEPc. Do not silently substitute an eigensolver or a real-only frequency model. |
+
+## One nonlinear path, two linear algebra choices
+
+Start with the [ordinary J2 project](../../validation/portability/j2.py).
+The case sets the boundary conditions, yield law and load history. No platform
+switch, compilation call or state-copying code belongs in the case.
+
+- [Newton corrections](../../src/agentfem/backends/_newton.py) enforce prescribed
+  values before evaluating the residual. The serial solve corrects free rows
+  only. Keep the original residual for support reactions. Rebuild a changing
+  tangent; never reuse yesterday's factorization for a new plastic state.
+- [The increment loop](../../src/agentfem/kernel/_incremental_runtime.py) reuses
+  a successful line-search evaluation. The material step owns acceptance:
+  converge **and** satisfy the increment limit before committing. On rejection,
+  restore the actual stress and tangent rather than computing them again at
+  yield, where a second evaluation can give the unloading tangent.
+- For a [single-field residual](../../validation/portability/reaction.py), the
+  live field changes only on convergence. With `error_if_not_converged=False`,
+  use `solve()` and read `last_solve_info`; `solve_result()` still refuses to
+  turn an unsuccessful attempt into a completed result.
+- The installed pack binds cell expressions by their UFL signature **and**
+  ordered reference points. Check both the assembly and the diagnostics.
+  An available matrix alone does not prove the strain, history or energy
+  can be evaluated without a compiler.
 
 ## Add one capability, not another platform API
 

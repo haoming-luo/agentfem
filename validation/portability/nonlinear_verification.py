@@ -88,10 +88,28 @@ def history(factory, control, *, fail):
 
 def challenge(project):
     # Run only on the host that just generated this local fixture, never on a downloaded result.
-    _, control = PROJECTS[project.name]
     if (project / "case.py").read_bytes() != source(project.name).encode():
-        raise ValueError("Expected the unmodified local J2 validation fixture.")
+        raise ValueError("Expected an unmodified local validation fixture.")
     factory = runpy.run_path(str(project / "case.py"))["specimen"]
+    if project.name == "reaction":
+        problem = factory()
+        u = problem.solution.x.array
+        initial, options = u.copy(), problem.solver_options
+        problem.solver_options = replace(options, maximum_iterations=1, error_if_not_converged=False)
+        try:
+            problem.solve_result()
+        except RuntimeError as exc:
+            assert "AFM-NEWTON-FAILED" in str(exc)
+        else:
+            raise AssertionError("A failed Newton attempt produced a result.")
+        assert not problem.last_solve_info.converged and problem.last_solve_info.iterations == 1
+        np.testing.assert_array_equal(u, initial)
+        problem.solver_options = options
+        problem.solve()
+        assert problem.last_solve_info.converged
+        np.testing.assert_array_equal(u, factory().solve().x.array)
+        return "Nonlinear rollback and retry passed"
+    _, control = PROJECTS[project.name]
     clean, _ = history(factory, control, fail=False)
     retried, reason = history(factory, control, fail=True)
     for key, ref in clean.items():
@@ -193,8 +211,7 @@ def check(project, mode):
                                rtol=0, atol=1.e-14)
     if control == "extension":
         assert np.max(np.abs(history["energy_balance_error"]["values"])) < 1.e-8
-    return {"project": name, "increments": 8, "points": len(data["points"]),
-            "rollback": reason, "retry_matches_clean": True}
+    return {"project": name, "increments": 8, "points": len(data["points"]), "rollback": reason}
 
 
 def compare(reference, candidate):

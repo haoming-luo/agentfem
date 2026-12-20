@@ -37,6 +37,7 @@ def prepare(residual, tangent, solution, bcs, options):
         raise UnsupportedForm("Expected a residual and its bilinear tangent.")
     return _terms(residual, V), _terms(tangent, V)
 
+
 def _petsc_direction(tangent_form, bcs, rhs, options):
     from dolfinx.fem import petsc
     from ..solvers import solve_matrix_system
@@ -155,7 +156,7 @@ def automatic_tangent(residual, solution):
 
 
 def solve_serial(residual, solution, bcs, tangent, options):
-    """Direct single-field solve. Failed trials cannot escape through the live field."""
+    """One single-field attempt; the public solver owns rollback on both backends."""
     from ..solvers import newton
 
     selected = newton() if options is None else options
@@ -163,16 +164,8 @@ def solve_serial(residual, solution, bcs, tangent, options):
     if tangent is None:
         tangent = automatic_tangent(residual, solution)
     r, j = prepare(residual, tangent, solution, constraints, selected)
-    previous = solution.x.array.copy()
-    accepted = False
-    try:
-        outcome = attempt(solution, r, j, constraints, selected)
-        if not outcome.converged and selected.error_if_not_converged:
-            raise RuntimeError(f"AFM-NEWTON-FAILED: {outcome.rejection_reason}")
-        accepted = outcome.converged
-        return solution, SerialNewtonInfo(accepted, outcome.iterations, outcome.residual_norm,
-                                          outcome.rejection_reason)
-    finally:
-        if not accepted:
-            solution.x.array[:] = previous
-            solution.x.scatter_forward()
+    outcome = attempt(solution, r, j, constraints, selected)
+    if not outcome.converged and selected.error_if_not_converged:
+        raise RuntimeError(f"AFM-NEWTON-FAILED: {outcome.rejection_reason}")
+    return solution, SerialNewtonInfo(outcome.converged, outcome.iterations, outcome.residual_norm,
+                                      outcome.rejection_reason)
