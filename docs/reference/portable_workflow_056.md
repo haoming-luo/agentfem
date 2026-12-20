@@ -4,8 +4,8 @@ This is a test route for the [portable project plan](../portable_projects.md).
 Follow [platform support](../platform_support.md) for released software.
 The development wheel in the pinned build still carries the 0.5.5 version.
 Identify it by the source run and artifact digest, never by that version alone.
-The [current installation audit](#integrated-candidate-checks) covers seven
-templates, 20 completed standard projects and six explicit gaps.
+The [current installation audit](#history-and-installation-checks) covers seven
+templates, 21 completed standard projects and five explicit gaps.
 
 ## Two separate actions
 
@@ -437,7 +437,7 @@ The 20-project gate adds the following controls to the previous ten.
 | Shallow arch | Check 80 accepted increments, increasing crown displacement, a descending load branch, equilibrium and arc constraint errors. |
 | Explicit nodal pulse and composite tetrahedra | Check the applied half sine, duration, transient work and energy, displacement histories and saved fields. |
 
-#### Next kernel handoff
+#### Earlier kernel handoff
 
 The [finite history generator](../../validation/portability/finite_history_forms.py)
 is ready for the next shared pack. Register `finite_history_forms(domain, degree)`
@@ -560,3 +560,34 @@ missing or failed project fails qualification. A matched reference run with
 shortening the path. Set its timeout separately. Solver tolerances, load steps
 and case files are unchanged. The coverage report separates full and partial
 sealed runs from unverified attempts. A survey alone cannot qualify a release.
+
+
+### History and installation checks
+
+[All six A jobs](https://github.com/haoming-luo/agentfem/actions/runs/50596944915)
+passed for `c93bb04b` with [B runtime f230c628](https://github.com/haoming-luo/agentfem/actions/runs/50594725370).
+The [paired evidence](windows_native_056/history_workflow_parity.json) includes
+source and archive identities, installation checks and differences from the
+installed Mac PETSc control. The Windows serial installation passed 7/7
+templates and 21/26 complete reviewed projects. Across 103 frames the
+comparison covered 493 field arrays and 40 integration-point arrays, with
+1,522 checks in total. Every full project matched its source input map.
+
+The default finite-strain material cycle was checked at all 16 stations.
+The loaded edge followed the prescribed displacement through hold, reversal
+and unload. Accepted material time matched physical time in all cells and
+the internal variable remained nonzero after unloading. Maximum absolute
+cross-host differences were 2.16e-16 in displacement and 1.67e-13 in S
+(rounded up, example units). This is a numerical control on a synthetic law.
+
+PowerShell 5.1 with conda-forge and PowerShell 7 with TUNA each installed
+221 locked packages. Both rejected a second installer and an incomplete
+runtime, repaired offline, and retained a working previous launcher.
+The clean offline test used Windows Server Core 2025 as a standard user.
+Windows 11 desktop acceptance remains separate. Windows and Ubuntu receivers
+and the Mac control rechecked named runs and rejected damaged copies.
+
+The creep cylinder, draw-bend and spatial press explicitly request MUMPS.
+The honeycomb needs matching periodic constraints. The square-cup probe
+exceeded the 150 s solve budget. Neither forming probe certifies the full
+load path. No model inputs, solver choices or physical tolerances changed.
