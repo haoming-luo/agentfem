@@ -1,4 +1,6 @@
 name: Windows installed replay
+# The optional named-solver batch never produces an all-project artifact.
+run-name: ${{ startsWith(github.event.head_commit.message, '[mumps-only]') && 'MUMPS projects only' || 'Full installed replay' }}
 on:
   push:
     branches: [feat/056-native-forms]
@@ -97,6 +99,7 @@ jobs:
           . ./tools/installed_probe_env.ps1
           & $python tools/verify_direct_projects.py windows probes/full numisheet93_draw_bend
       - name: Square cup to 40 mm and restart at 15 mm
+        if: ${{ !startsWith(github.event.head_commit.message, '[mumps-only]') }}
         shell: pwsh
         run: |
           . ./tools/installed_probe_env.ps1
@@ -112,7 +115,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: windows-installed-probes
+          name: ${{ startsWith(github.event.head_commit.message, '[mumps-only]') && 'windows-mumps-probes' || 'windows-installed-probes' }}
           path: |
             probes/
             !probes/full/numisheet93_draw_bend/outputs/*/forming/states/**

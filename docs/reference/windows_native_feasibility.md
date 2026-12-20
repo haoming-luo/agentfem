@@ -6,7 +6,7 @@ diffusion, J2, creep, viscoelasticity and creep heat feedback**. This is a
 development branch, not a release. The current supported Windows installation
 route remains [WSL2](../windows_agent_installation.md).
 
-## Native direct solves · B branch dd33898e
+## Native direct solves · B branch 410f35e7
 
 **An explicit solver is part of the model's execution contract.** The Windows
 lock now requests [python-mumps 0.0.6](https://anaconda.org/conda-forge/python-mumps)
@@ -27,6 +27,87 @@ benchmark mesh, material table or load schedule. Curved references and other
 unregistered tool laws still need the full runtime. The independent 3D
 spatial-tool path is unchanged for a default-LU square cup.
 
+### Windows installed verification · separate the two batches
+
+[The first full run](https://github.com/haoming-luo/agentfem/actions/runs/50613010723)
+used [build 3cb97092](https://github.com/haoming-luo/agentfem/actions/runs/50612390828).
+All four projects ran and verified. An independent comparison then **failed**
+on one of 560 section tangents after releasing the off-centre press.
+The displacements differed by less than 8e-13 mm, but the maximum tangent
+difference was 10,830.64. An accepted secant predictor continued to drift
+after all tools had lifted off. At a point on the yield surface this
+changed the active branch. Green execution checks alone missed it.
+
+* `d8e0ace9`: after factorization, check the scaled MUMPS pivot extrema
+  (RINFOG 20/21) against the same relative floor as the default LU.
+  INFOG(28) alone missed a free translation on a bar with 8,192 unknowns.
+  This is a singularity diagnostic, not a condition number estimate.
+  The fixed-end control must recover a linear displacement. On the Mac
+  serial installation, all 1,680 HDF5 datasets of the three original
+  named-solver projects were identical before and after this check.
+* `410f35e7`: for adaptive prescribed spatial tools with zero traction at
+  **every** sample, start the next solve from the accepted equilibrium.
+  Re-evaluate every load, contact, material point and convergence test.
+  The free segment must remain stationary, with an unchanged final tangent.
+  Recontact must still produce load. Neither the yield law nor its
+  tolerance changed. A force-controlled tool uses a separate path.
+
+The Windows builds ran on hosted x64 workers. The consumer installed
+the platform wheel in a fresh prefix without activation, PETSc, JIT or
+a compiler on PATH. These are not the joint A/B installer or clean
+Windows 11 desktop tests. Identify the kit by commit and digest, not
+its development version string. [Numerical record](windows_native_056/mumps_parity.json).
+
+[Windows build 410f35e7](https://github.com/haoming-luo/agentfem/actions/runs/50618755128/artifacts/17363412759)
+supplied the [named-solver replay](https://github.com/haoming-luo/agentfem/actions/runs/50619542866)
+at `1db9e82e` ([three projects](https://github.com/haoming-luo/agentfem/actions/runs/50619542866/artifacts/17364145845)).
+The `[mumps-only]` replay checks only these three; the default replay includes
+the cup. Its [40 mm run and restart](https://github.com/haoming-luo/agentfem/actions/runs/50613010723/artifacts/17362632113)
+below are from the first build. The cup uses neither the named solver nor
+the detached, prescribed-tool predictor.
+
+| Original project | Windows vs macOS PETSc |
+| --- | --- |
+| NAFEMS creep cylinder | 1433 MUMPS factors. 207 accepted increments to 1,000 h. Max raw stress difference 1.867e-7 MPa across 392 sites. |
+| Off-centre press | 211 MUMPS factors. Punch work 4099.2226 vs 4099.1326 N mm on adaptive paths. Separately, 42+96 shared stations with peak restore: max released U difference 3.375e-14 mm. |
+| Draw bend | 6802 MUMPS factors and 6327 two-column solves. 70 mm and full release, -16.585345°. 85 matching stations, including all 71 required forming frames. Max 702-point profile difference 5.127e-11 mm. 42 exact frames after 69 mm restart. |
+| Square cup | Default LU preserved, no MUMPS calls. 240 frames to 40 mm. Max U / five-layer strain differences 1.035e-12 mm / 6.445e-14. 140 exact post-15 mm frames and tool records. Peak 59.8373 kN. |
+
+The corrected press's maximum released tangent difference was
+6.567e-10.
+Displacement, cell rotation and all five plastic strain fields were
+stationary for all 34 free frames on each installation. For the draw bend,
+compare 85 common stations out of 141 vs 111; do not interpolate between
+different adaptive unloading stations. The 148 local regression tests
+are listed in the numerical record.
+
+All three named projects also ran with only the optional binding hidden.
+Each refused with `AFM-FORM-UNSUPPORTED` and published no result. The cylinder's
+largest directional relative L2 error was 0.01793% (limit 0.5%).
+The additional 30 installed probes, 30 operator checks and 12 retry tests
+are not extra standard projects.
+
+**Square cup: cross-platform pass, experimental miss.** This is a
+loaded 40 mm draw, not a release simulation. The quarter-model holder
+target was 4,150 N (max error 5.822e-7 N).
+The active reference areas, moment origins, force, moment, pressure,
+penetration, sliding-point counts, work and friction histories were checked
+for all three tools. Dx / Dy / Dd were 29.136771 / 29.215978 / 17.587821 mm.
+The diagonal projection loss (33.2684 mm) minus material extension
+(15.6806 mm) reproduces Dd. It exceeds the
+[experimental upper bound](https://www.mdpi.com/2075-4701/12/1/52)
+by 1.2778 mm, as in the [earlier study](../../evidence/contact/square-cup-055.md).
+Reproduce with `python validation/spatial_shell/square_cup.py RUN --require-experiment`;
+this strict experimental check should exit nonzero.
+
+Track A readers at `76172a8a` independently reproduced the draw and cup
+field errors and checked ten checkpoint payloads for press and cup. Draw
+checkpoints were exercised on the Windows host, not included in the download.
+For the three nested shell outputs on macOS, the verifier reconstructed the
+Windows filename layout in a temporary directory, without changing the
+signed records. Retain A's portable path writer (`800fd0a4`) and reference
+input checks (`76172a8a`) in the combined build.
+
 ### Cross-platform build invariant
 
 The first Windows and Mac packs agreed on 481/529 keys. All 48 differing
@@ -38,11 +119,13 @@ binary64 to exp(1) − 1 for both pressure and stored energy, checked against
 and group memberships with `verify_portable_results.py --catalogs` and
 independently verify each platform's binaries against its own manifest.
 
-### Mac installed control · PETSc vs precompiled, JIT and PETSc blocked
+### Earlier Mac control · PETSc vs precompiled (JIT and PETSc blocked)
 
 Use the original four projects with one arithmetic thread. The control is a
 separate Mac installation with the sequential binding; it is not Windows
-evidence. No project solver options, meshes, increments or tolerances changed.
+evidence. This table predates the lift-off correction; the press tangent
+failure above supersedes the original displacement-only conclusion.
+No project solver options, meshes, increments or tolerances changed.
 
 | Project | Evidence |
 | --- | --- |
@@ -61,11 +144,12 @@ complete cylinder, draw-bend or cup run directories. Compare the press with
 [verify_spatial_path.py](../../tools/verify_spatial_path.py) and `--frozen`.
 The frozen schedule is a separate diagnostic, never the original adaptive run.
 
-### Joint integration checklist · A 3dd1cda0 / B 3cb97092
+### Joint integration checklist · A b4e9752f / B 410f35e7
 
-These commits overlap. Do not stack two factor providers or two contact
-laws. Keep the installer, portable paths, runtime discovery, shared prepared
-matrix setup and Newmark in A. Integrate the following checks together:
+A's integration branch already includes B's computation commit. Reuse
+the single factor provider and planar profile implementation. Keep A's
+reference-face identity for restart together with B's lift-off correction.
+Repeat the following checks against the combined installation:
 
 * Keep B's rank, real precision, matrix size and null-pivot guards. Pass
   the named package through the prepared operator, including after MPC

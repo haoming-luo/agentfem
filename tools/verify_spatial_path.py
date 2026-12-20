@@ -91,8 +91,21 @@ def probe(mode, root, histories):
 
     def advance(shell, step):
         rows = []
+        previous_free = None
 
         def observe(current, fraction):
+            nonlocal previous_free
+            if histories and current.accepted_time > 1.:
+                # This case ends with two stationary, fully detached stations.
+                # An extrapolated predictor must not create plastic flow.
+                if fraction == 1.:
+                    assert previous_free is not None
+                    same(previous_free, snapshot(current), exact=True)
+                elif not any(np.any(current._spatial_states[name][1]["traction"])
+                             for name in ("punch", "left", "right")):
+                    previous_free = snapshot(current)
+                else:
+                    previous_free = None
             row = [current.accepted_time]
             for name in ("punch", "left", "right"):
                 load = step.contact_resultant(name)
