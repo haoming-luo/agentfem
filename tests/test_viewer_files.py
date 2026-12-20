@@ -224,3 +224,44 @@ def test_parallel_frame_checks_all_pieces_within_the_selected_run(tmp_path):
     pieces("frame.pvtu")
     with pytest.raises(ValueError, match="VTU"):
         directory.result(manifest)
+
+
+def test_read_only_view_does_not_create_project_exports(tmp_path):
+    from agentfem._viewer_files import ViewerDownloads
+
+    exports = tmp_path / "viewer-exports"
+    downloads = ViewerDownloads(exports)
+    served = Path(downloads.directory)
+    try:
+        assert not exports.exists()
+        folder = exports / "view-1"
+        folder.mkdir(parents=True)
+        (folder / "view.json").write_text("{}")
+        (folder / "private.txt").write_text("not a download")
+        assert downloads.publish(folder) == "viewer-exports/view-1/"
+        assert [p.name for p in (served / "view-1").iterdir()] == ["view.json"]
+        downloads.forget(folder)
+        assert not (served / "view-1/view.json").exists()
+        assert (folder / "view.json").is_file()
+    finally:
+        downloads.close()
+    assert not served.exists()
+
+
+def test_viewer_rejects_redirected_exports(tmp_path):
+    from agentfem._viewer_files import ViewerDownloads
+
+    folder = tmp_path / "exports" / "view-1"
+    folder.mkdir(parents=True)
+    secret = tmp_path / "private"
+    secret.write_text("private")
+    try:
+        (folder / "figure.png").symlink_to(secret)
+    except OSError:
+        pytest.skip("File links unavailable")
+    downloads = ViewerDownloads(folder.parent)
+    try:
+        with pytest.raises(ValueError, match="symlinks"):
+            downloads.publish(folder)
+    finally:
+        downloads.close()

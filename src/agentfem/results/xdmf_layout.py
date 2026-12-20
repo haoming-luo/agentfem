@@ -91,7 +91,7 @@ def consolidate_xdmf_fields(source, destination) -> Path:
             heavy = (source.parent / filename).resolve()
             if not heavy.is_file():
                 raise FileNotFoundError(heavy)
-            item.text = os.path.relpath(heavy, destination.parent) + ":" + dataset
+            item.text = Path(os.path.relpath(heavy, destination.parent)).as_posix() + ":" + dataset
             if item.get("Precision") is None:
                 missing.setdefault(heavy, {}).setdefault(dataset, []).append(item)
     if missing:

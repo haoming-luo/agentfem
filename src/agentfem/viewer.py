@@ -15,7 +15,7 @@ from agentfem.results import (
     deform_visualization_frame, inspect_visualization, read_visualization_frame,
 )
 from agentfem._viewer_state import initialize_viewer_state as _initialize_viewer_state
-from agentfem._viewer_files import ResultDirectory, result_browser_root
+from agentfem._viewer_files import ResultDirectory, ViewerDownloads, result_browser_root
 from agentfem._viewer_visibility import visible_grid
 from agentfem._viewer_export import (PRESETS, palette_items,
     apply_camera, validate_view, display_frame, color_map, centered_range)
@@ -133,11 +133,10 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
         reference_geometry=reference_geometry, displacement=displacement,
     )
     export_root = directory.root / "viewer-exports"
-    # Only derived exports are served, never the project directory or H5 files.
-    export_root.mkdir(exist_ok=True)
-    if export_root.is_symlink():
-        raise ValueError("The viewer export directory must not be a symlink.")
-    server.serve["viewer-exports"] = str(export_root)
+    # The HTTP server needs an existing directory. Opening a result must
+    # work on a read-only volume and must not add files to a sealed run.
+    downloads = ViewerDownloads(export_root)
+    server.serve["viewer-exports"] = downloads.directory
     job = ExportJob(export_root)
     playback = {"task": None}
     scene_ready = asyncio.Event()
@@ -756,7 +755,7 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
             raise ValueError("Select a saved frame on the slider before saving a still view. Smooth videos retain their interpolation recipe.")
         sync_camera(camera)
         selected = int(state.field)
-        view = dict(schema="agentfem.view.v1", source=str(path.relative_to(directory.root)),
+        view = dict(schema="agentfem.view.v1", source=path.relative_to(directory.root).as_posix(),
                     frame=int(state.frame), choice=list(cache["choices"][selected]) if selected >= 0 else None,
                     range=[float(state.range_min), float(state.range_max)], preset=state.preset,
                     palette=state.palette, color_mode=state.color_mode, scale=float(state.scale), reference_geometry=bool(state.reference_geometry),
@@ -788,9 +787,10 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
     def save_view(camera=None, **_):
         try:
             view = snapshot(camera)
+            downloads.check_root()
             target = export_root / ("view-" + uuid4().hex[:12]) / "view.json"
             atomic_write_text(target, json.dumps(view, indent=2, allow_nan=False))
-            state.export_record = "viewer-exports/" + str(target.relative_to(export_root))
+            state.export_record = downloads.publish(target.parent) + "view.json"
             state.view_notice = "View saved."
             list_views()
             state.view_selection = str(target.relative_to(export_root))
@@ -847,7 +847,7 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
             update()
             sync_camera(view_record.get("camera"))
             ctrl.view_camera()
-            prefix = "viewer-exports/" + str(selected.parent.relative_to(export_root)) + "/"
+            prefix = downloads.publish(selected.parent)
             state.export_record = prefix + "view.json"
             state.export_image = prefix + "figure.png" if (selected.parent / "figure.png").is_file() else ""
             state.export_video = prefix + "animation.mp4" if (selected.parent / "animation.mp4").is_file() else ""
@@ -868,6 +868,7 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
             selected.resolve(strict=True).relative_to(export_root.resolve())
             archived = selected.with_name(".removed-view-" + uuid4().hex + ".json")
             selected.rename(archived)
+            downloads.forget(selected.parent)
             state.removed_view = str(archived.relative_to(export_root))
             state.view_selection = None
             state.view_notice = "View removed. Results and exported media are unchanged."
@@ -923,12 +924,13 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
                 state.export_image = ""
                 state.export_video = ""
                 state.export_step = 3
+            downloads.check_root()
             target = await job.run(request, progress)
             with state:
                 if target is None:
                     state.export_progress = "Export cancelled. No partial file published."
                 else:
-                    prefix = "viewer-exports/" + target.name + "/"
+                    prefix = downloads.publish(target)
                     if mode == "image":
                         state.export_image = prefix + "figure.png"
                     else:
@@ -1321,6 +1323,7 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
     ctrl.on_server_exited.add(cancel_folder_picker)
     ctrl.on_server_exited.add(cancel_range)
     ctrl.on_server_exited.add(job.close)
+    ctrl.on_server_exited.add(downloads.close)
     def close_view(**_):
         # Trame supplies state keyword arguments to lifecycle callbacks.
         plotter.close()

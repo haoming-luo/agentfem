@@ -902,7 +902,7 @@ def _portable_artifact_path(path: str | Path, base: Path) -> str:
     selected = Path(path)
     resolved = selected.resolve() if selected.is_absolute() else (base / selected).resolve()
     try:
-        return str(resolved.relative_to(base))
+        return resolved.relative_to(base).as_posix()
     except ValueError:
         return str(selected)
 

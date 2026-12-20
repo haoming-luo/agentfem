@@ -161,3 +161,45 @@ class ResultDirectory:
                         raise ValueError("VTK companion and target file types must match.")
                     pending.append(companion)
         return path
+
+
+class ViewerDownloads:
+    """Expose only selected, completed exports through the session's HTTP root."""
+
+    def __init__(self, root):
+        from tempfile import TemporaryDirectory
+
+        self.root = Path(root)
+        self.check_root()
+        self._session = TemporaryDirectory(prefix="agentfem-downloads-")
+        self.directory = self._session.name
+
+    def check_root(self):
+        if self.root.is_symlink() or (self.root.exists() and not self.root.is_dir()):
+            raise ValueError("The viewer export directory must be a directory, not a symlink.")
+
+    def publish(self, folder):
+        from shutil import copyfile
+
+        self.check_root()
+        if folder.parent != self.root or folder.is_symlink() or not folder.is_dir():
+            raise ValueError("Select a local export.")
+        target = Path(self.directory) / folder.name
+        target.mkdir(exist_ok=True)
+        for name in ("view.json", "figure.png", "animation.mp4"):
+            source = folder / name
+            link = target / name
+            if source.is_symlink():
+                raise ValueError("Export files must not be symlinks.")
+            if source.is_file() and not link.exists():
+                try:
+                    link.hardlink_to(source)
+                except OSError:  # Different volumes or read-only media.
+                    copyfile(source, link)
+        return f"viewer-exports/{folder.name}/"
+
+    def forget(self, folder):
+        (Path(self.directory) / folder.name / "view.json").unlink(missing_ok=True)
+
+    def close(self, **_):
+        self._session.cleanup()

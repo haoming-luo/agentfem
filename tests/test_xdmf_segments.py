@@ -172,3 +172,20 @@ def test_overlap_policy_must_be_explicit(tmp_path):
     a = segment(tmp_path / "a", [0., 1.])
     with pytest.raises(ValueError, match="overlap"):
         results.join_xdmf_segments([a], tmp_path / "failed.xdmf", overlap="latest_wins")
+
+
+def test_nested_view_can_move_with_its_heavy_data(tmp_path):
+    from agentfem.results.core import _portable_artifact_path
+
+    base = tmp_path / "first"
+    source = segment(base / "data" / "测量 A", [0., 1.])
+    view = results.join_xdmf_segments([source], base / "views" / "all.xdmf")
+    assert _portable_artifact_path(view, base.resolve()) == "views/all.xdmf"
+    moved = base.rename(tmp_path / "复核 copy")
+    root = ET.parse(moved / "views" / "all.xdmf")
+    assert root.find(".//Information[@Name='source_segment']").get("Value") == "../data/测量 A/results.xdmf"
+    for item in root.iter("DataItem"):
+        file, dataset = item.text.split(":", 1)
+        assert file == "../data/测量 A/data.h5"
+        with h5py.File(moved / "views" / file, "r") as storage:
+            assert dataset in storage
