@@ -16,8 +16,10 @@ import ufl
 
 from agentfem import elements, forms, operators, studies
 from agentfem.constitutive import elasticity
-from agentfem.backends._compiled_forms import CATALOG, PLANE, identity, signature, expression_key
-from agentfem.operators.elasticity import internal_force_vector, stiffness_operator
+from agentfem.backends._compiled_forms import (
+    CATALOG, PLANE, expression_key, form_key, identity, signature, tet15_templates,
+)
+from agentfem.operators.elasticity import stiffness_operator
 from agentfem.results.projection import _projection_forms, _small_strain_expressions
 
 
@@ -213,11 +215,7 @@ def kernels(physics, cells, degree):
             yield from elastic_forms(domain, degree)
         elif physics == "tet15_elasticity":
             space = fem.functionspace(domain, elements.tet15_mass_lumped())
-            test = ufl.TestFunction(space)
-            study = studies.static_solid(dimension=3)
-            material = elasticity.isotropic_elastic(young=1., poisson=.25, density=1.)
-            yield stiffness_operator(ufl.TrialFunction(space), test, material, study=study).expression
-            yield internal_force_vector(fem.Function(space), test, material, study=study).expression
+            yield from tet15_templates(space).values()
         elif physics == "small_strain_j2":
             yield from material_forms(domain, degree)
         elif physics in {"creep", "maxwell", "creep_heat"}:
@@ -255,7 +253,7 @@ def build(destination, cache):
                 normalized, key = expr, expression_key(*expr)
             else:
                 normalized, _ = signature(expr)
-                key = normalized.signature()
+                key = form_key(normalized)
             keys.add(key)
             if key in entries:
                 continue

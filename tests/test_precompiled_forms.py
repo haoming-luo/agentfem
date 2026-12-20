@@ -16,6 +16,30 @@ from agentfem.backends import _compiled_forms as forms
 from agentfem.backends.fenicsx import FEniCSxBackend
 
 
+def test_tet15_lookup_requires_the_exact_operator_and_basis():
+    from agentfem import elements
+    from agentfem.elements import tet15_mass
+
+    domain = mesh.create_unit_cube(MPI.COMM_SELF, 1, 1, 1)
+    space = fem.functionspace(domain, elements.tet15_mass_lumped())
+    for name, form in forms.tet15_templates(space).items():
+        assert forms.form_key(form) == f"tet15-p2-enriched-v1:{name}"
+        changed = 2. * form
+        assert forms.form_key(changed) == changed.signature()
+    standard = fem.functionspace(domain, ("Lagrange", 2, (3,)))
+    for form in forms.tet15_templates(standard).values():
+        assert forms.form_key(form) == form.signature()
+
+    class Permuted:
+        dof_transformations_are_identity = True
+
+        def tabulate(self, *args):
+            return tet15_mass.scalar_element().tabulate(*args)[:, :, ::-1, :]
+
+    with pytest.raises(ValueError, match="AFM-TET15-BASIS"):
+        tet15_mass._check_polynomial_basis(Permuted())
+
+
 def test_reject_wrong_pack_before_loading(tmp_path, monkeypatch):
     monkeypatch.setattr(forms, "directory", lambda: tmp_path)
     with pytest.raises(RuntimeError, match="AFM-FORM-PACK"):
