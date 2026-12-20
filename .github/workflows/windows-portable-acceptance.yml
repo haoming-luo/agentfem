@@ -1,0 +1,81 @@
+name: Windows portable workflow acceptance
+
+# Consume the runtime owner's existing artifact. No compiler, solver build or release.
+on:
+  push:
+    branches: [feat/056-portable-workflow]
+    paths:
+      - .github/workflows/windows-portable-acceptance.yml
+      - packaging/runtime/windows_native/**
+      - tests/windows/native_workflow.ps1
+  workflow_dispatch:
+    inputs:
+      artifact:
+        description: Trusted windows-q1-inputs artifact ID from this repository
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check native-forms origin and digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ inputs.artifact || '17342112494' }}
+        run: |
+          [[ "$ARTIFACT" =~ ^[0-9]+$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT"
+          gh api "$endpoint" > source.json
+          jq -e '.name == "windows-q1-inputs" and (.expired == false)' source.json
+          run=$(jq -r .workflow_run.id source.json)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > run.json
+          jq -e '.path == ".github/workflows/windows-native-forms.yml" and .conclusion == "success" and .event != "pull_request" and .head_repository.full_name == env.GITHUB_REPOSITORY' run.json
+          jq '{id, head_sha, path}' run.json
+          gh api "$endpoint/zip" > inputs.zip
+          python packaging/runtime/windows_native/prepare.py inputs.zip "$(jq -r .digest source.json)" kit
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-install-candidate
+          path: kit/
+          retention-days: 5
+          if-no-files-found: error
+  acceptance:
+    needs: prepare
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-install-candidate
+          path: 'D:\kit test'
+      - name: Install, reopen, recover and rerun
+        shell: ${{ matrix.shell }}
+        run: |
+          ./tests/windows/native_workflow.ps1 -Kit 'D:\kit test' -Destination D:\check
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: returned-runs-${{ matrix.shell }}
+          path: |
+            D:/check/checks.json
+            D:/check/new user/*/case.py
+            D:/check/new user/*/outputs/*/result.json
+            D:/check/new user/*/outputs/*/temperature.*
+          if-no-files-found: warn
+          retention-days: 7

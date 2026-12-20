@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Packaging checks, independent of the numerical runtime and host OS."""
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import zipfile
+
+import pytest
+
+
+PREPARE = runpy.run_path(str(Path(__file__).parents[1] / "packaging/runtime/windows_native/prepare.py"))["prepare"]
+
+
+def artifact(tmp_path, *, channel="conda-forge", binary=b"fixture"):
+    archive = tmp_path / "native.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("agentfem-0.5.5-py3-none-any.whl", b"wheel")
+        z.writestr("bootstrap.tar.bz2", b"archive")
+        z.writestr("win-64.txt", f"@EXPLICIT\nhttps://conda.anaconda.org/{channel}/win-64/p-1!2.conda#" + "c"*32)
+        z.writestr("forms-v1/manifest.json", json.dumps({
+            "runtime": {"platform": "win32", "machine": "AMD64", "extension": ".cp313-win_amd64.pyd"},
+            "forms": {"key": {"module": "libffcx_forms_123", "sha256": hashlib.sha256(b"fixture").hexdigest()}},
+        }))
+        z.writestr("forms-v1/libffcx_forms_123.cp313-win_amd64.pyd", binary)
+        z.writestr("Test-AgentFEM.cmd", b"example")
+        z.writestr("verify_installed.py", b"example")
+        z.writestr("../extra", b"excluded")
+    return archive, hashlib.sha256(archive.read_bytes()).hexdigest()
+
+
+def test_install_kit_excludes_test_runner_and_extras(tmp_path):
+    destination = tmp_path / "new kit"
+    PREPARE(*artifact(tmp_path), destination)
+    hashes = json.loads((destination / "payload.json").read_text())
+    assert set(hashes) == {"agentfem-0.5.5-py3-none-any.whl", "bootstrap.tar.bz2",
+                           "win-64.txt", "forms-v1/manifest.json", "forms-v1/libffcx_forms_123.cp313-win_amd64.pyd",
+                           "agentfem.cmd.in", "Install-AgentFEM.ps1", "Install-AgentFEM.cmd"}
+    assert not (tmp_path / "extra").exists()
+    for name, digest in hashes.items():
+        assert hashlib.sha256((destination / name).read_bytes()).hexdigest() == digest
+
+
+@pytest.mark.parametrize("change", ["archive", "form", "channel"])
+def test_wrong_artifact_is_rejected_before_writing(tmp_path, change):
+    archive, digest = artifact(tmp_path, channel="other" if change == "channel" else "conda-forge",
+                               binary=b"broken" if change == "form" else b"fixture")
+    with pytest.raises(ValueError):
+        PREPARE(archive, "a"*64 if change == "archive" else digest, tmp_path / "kit")
+    assert not (tmp_path / "kit").exists()
