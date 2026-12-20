@@ -177,6 +177,10 @@ def check_projects(root):
     if not tet["station.U1"][1][-1] > 0.:
         raise ValueError("No positive response to the end traction")
     check_material_cycle(root)
+    q, _ = results("reentrant_honeycomb")
+    # Clapeyron's theorem for monotonic linear extension of the 3x3 array.
+    work = .5 * (3. * np.sqrt(3.) * .001) * q["right_reaction"]
+    np.testing.assert_allclose(q["strain_energy"], work, rtol=1.e-8, atol=1.e-14)
     print("Euler factors, nonlinear paths, pulse, composite energy ledger and material cycle verified")
 
 

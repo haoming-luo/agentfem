@@ -152,3 +152,29 @@ def test_segmented_results_are_compared_and_cannot_escape_run(tmp_path):
     index.write_text(source.replace("data-data/", "../"))
     with pytest.raises(ValueError, match="local HDF5"):
         compare(left, right)
+
+
+def test_periodic_cell_checks_are_independent_of_array_fields(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    q = dict(effective_stiffness=np.eye(3).tolist(), compliance=np.eye(3).tolist(),
+             young_moduli=[1., 1.], poisson_ratios=[[0., 0.], [0., 0.]], solid_fraction=.2,
+             equilibrium_relative_errors=[0.] * 3, periodic_relative_errors=[0.] * 3,
+             hill_mandel_relative_errors=[0.] * 3, stiffness_symmetry_error=0.)
+    paths = [write_result(root) / "periodic_properties.json" for root in (a, b)]
+
+    def save(path):
+        rows = [dict(name=name, value=value) for name, value in q.items()]
+        path.write_text(json.dumps(dict(status="completed", quantity_records=rows)))
+
+    for path in paths:
+        save(path)
+    assert not any(compare(a, b)["sample"].values())
+    q["solid_fraction"] = .3
+    save(paths[1])
+    with pytest.raises(ValueError, match="periodic/solid_fraction"):
+        compare(a, b)
+    q["hill_mandel_relative_errors"][1] = 1.e-5
+    for path in paths:
+        save(path)
+    with pytest.raises(ValueError, match="hill_mandel"):
+        compare(a, b)
