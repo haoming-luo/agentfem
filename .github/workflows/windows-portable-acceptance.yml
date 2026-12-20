@@ -14,6 +14,7 @@ on:
       - tests/test_installed_audit.py
       - tests/test_portable_comparison.py
       - validation/portability/compare_installed.py
+      - validation/portability/mesh_control.py
       - validation/portability/check_returned_run.py
       - validation/portability/audit_installed.py
       - validation/portability/structural_checks.py
@@ -135,6 +136,8 @@ jobs:
           path: |
             D:/check/inventory.json
             D:/check/projects.json
+            D:/check/mesh-controls/**/*.msh
+            D:/check/mesh-controls/**/meshes.json
             D:/check/templates/*/case.py
             D:/check/templates/*/outputs/**/result.json
             D:/check/templates/*/outputs/**/*.xdmf

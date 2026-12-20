@@ -304,6 +304,11 @@ def compare(reference, candidate, projects=None):
         if not left or left.keys() != right.keys():
             raise ValueError(f"{name}: different field, quantity or history inventory")
         try:
+            # Validate discretization before interpreting differences in derived properties.
+            for key in left:
+                if key.endswith("/points") and np.shape(left[key]) != np.shape(right[key]):
+                    raise ValueError(f"{key}: different mesh sizes {np.shape(left[key])} vs "
+                                     f"{np.shape(right[key])}. Compare with identical input meshes.")
             differences[name] = {key: difference(left, right, key) for key in left}
         except (KeyError, ValueError) as exc:
             raise ValueError(f"{name}: {exc}") from exc

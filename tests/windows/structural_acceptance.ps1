@@ -42,3 +42,6 @@ $required = @(
 & $hostPython -I "$runner\audit_installed.py" $launcher "$Root\projects.json" --examples --retain "$Root\projects" --require @required
 $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$hostPath"
 & $python -I "$runner\structural_checks.py" --projects "$Root\projects"
+# Independently regenerated Gmsh meshes can differ even for identical inputs.
+# Keep the direct run and require a separate capture to reproduce it.
+& $python -I "$runner\mesh_control.py" reentrant_honeycomb $Root "$Root\same-mesh"

@@ -188,3 +188,32 @@ def test_supervised_and_numbered_result_layouts_are_equivalent(tmp_path):
     numbered.mkdir()
     source.rename(numbered / "supervised-1")
     assert not any(compare(left, right)["sample"].values())
+
+
+def test_mesh_control_checks_binary_format_dimension_and_digest(tmp_path):
+    control = runpy.run_path(str(Path(__file__).parents[1] / "validation/portability/mesh_control.py"))
+    path = tmp_path / "0.msh"
+    path.write_bytes(b"$MeshFormat\n4.1 1 8\n")
+    record = dict(sha256=control["digest"](path), dimension=2)
+    check = control["checked_mesh"]
+    assert check(tmp_path, 0, record, 2) == path
+    with pytest.raises(ValueError, match="identity"):
+        check(tmp_path, 0, record, 3)
+    path.write_bytes(b"$MeshFormat\n4.1 0 8\n")
+    with pytest.raises(ValueError, match="identity"):
+        check(tmp_path, 0, record, 2)
+    record["sha256"] = control["digest"](path)
+    with pytest.raises(ValueError, match="binary"):
+        check(tmp_path, 0, record, 2)
+
+
+def test_different_point_counts_require_a_shared_mesh(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    write_result(a)
+    out = write_result(b)
+    with h5py.File(out / "data.h5", "r+") as archive:
+        del archive["nodes"], archive["u"]
+        archive["nodes"] = np.arange(4., dtype=float)[:, None]
+        archive["u"] = np.arange(4., dtype=float)
+    with pytest.raises(ValueError, match="different mesh sizes"):
+        compare(a, b)
