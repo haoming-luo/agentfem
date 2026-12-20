@@ -41,7 +41,10 @@ jobs:
           python -m build --sdist --no-isolation -o D:\s
           $archive = (Get-Item D:\s\agentfem-*.tar.gz).FullName
           python packaging/conda/stage.py $archive D:\recipe\recipe.yaml --local
-          rattler-build build -r D:\recipe\recipe.yaml --variant python=3.13 --variant c_compiler=vs2022 --variant cxx_compiler=vs2022 -c conda-forge --output-dir D:\out
+          # Leave room for both MSVC activation scripts under cmd's line limit.
+          $builder = (Get-Command rattler-build.exe).Source
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          & $builder build -r D:\recipe\recipe.yaml --variant python=3.13 --variant c_compiler=vs2022 --variant cxx_compiler=vs2022 -c conda-forge --output-dir D:\out
           if (!(Test-Path D:\out\win-64\agentfem-*.conda)) { throw 'No native package' }
       - uses: actions/upload-artifact@v7
         with:

@@ -21,14 +21,20 @@ $env:PYTHONNOUSERSITE = '1'
 $prefix = "$Root\af"
 $null = New-Item -Type Directory -Path $Root
 Set-Location -LiteralPath $Root
-$archive = 'micromamba-2.5.0-1.tar.bz2'
-Invoke-WebRequest "$source/win-64/$archive" -OutFile $archive -UseBasicParsing
-if ((Get-FileHash $archive).Hash -ne '01a89be3d83786b1258ff388f70e641b036852f7cac0a0f6fd051889f21962ea') {
-    throw 'Wrong environment manager digest.'
+# A fresh machine can lack the VC runtime needed by the package manager
+# itself. Extract its matching runtime beside it, never into System32.
+$bootstrap = @{
+    'micromamba-2.3.0-1.tar.bz2' = 'dacc5c8b505d73afbff788fd4677789a6c920b578398c9ae6ef31db721581943'
+    'vs2015_runtime-14.32.31332-h1d6e394_9.tar.bz2' = '6b6feb349d3414655c2f9c549092689e5f99b487ff7ed9c1f1fda69a5dd4a624'
 }
-tar.exe -xjf $archive Library/bin/micromamba.exe
-if ($LASTEXITCODE) { throw 'Cannot extract the package manager.' }
+foreach ($archive in $bootstrap.Keys) {
+    Invoke-WebRequest "$source/win-64/$archive" -OutFile $archive -UseBasicParsing
+    if ((Get-FileHash $archive).Hash -ne $bootstrap[$archive]) { throw "Digest mismatch: $archive" }
+    tar.exe -xjf $archive 'Library/bin'
+    if ($LASTEXITCODE) { throw "Cannot extract $archive" }
+}
 $mm = "$Root\Library\bin\micromamba.exe"
+if ((& $mm --version) -ne '2.3.0') { throw 'Unexpected manager.' }
 $channels = @()
 if ($Candidate) {
     $uri = ([uri](Resolve-Path $Candidate).Path).AbsoluteUri
