@@ -14,10 +14,10 @@ from mpi4py import MPI
 import numpy as np
 import ufl
 
-from agentfem import forms, studies
+from agentfem import elements, forms, operators, studies
 from agentfem.constitutive import elasticity
 from agentfem.backends._compiled_forms import CATALOG, PLANE, identity, signature, expression_key
-from agentfem.operators.elasticity import stiffness_operator
+from agentfem.operators.elasticity import internal_force_vector, stiffness_operator
 from agentfem.results.projection import _projection_forms, _small_strain_expressions
 
 
@@ -50,7 +50,10 @@ def elastic_forms(domain, degree):
     for assumption in (("plane_strain", "plane_stress") if dim == 2 else (None,)):
         study = studies.static_solid(dimension=dim, assumption=assumption)
         yield stiffness_operator(u, v, material, study=study).expression
-        fields = _small_strain_expressions(fem.Function(space), material, study=study)
+        reference = fem.Function(space)
+        stress = elasticity.stress(reference, material, study=study)
+        yield operators.geometric_stiffness(reference, stress).expression
+        fields = _small_strain_expressions(reference, material, study=study)
         for name, expression in fields.items():
             lhs, rhs, _ = _projection_forms(
                 [(expression, ufl.dx(domain=domain))], domain=domain,
@@ -155,6 +158,13 @@ def kernels(physics, cells, degree):
         domain = factory(MPI.COMM_SELF, *shape, cell_type=mesh.CellType[cell])
         if physics == "elasticity":
             yield from elastic_forms(domain, degree)
+        elif physics == "tet15_elasticity":
+            space = fem.functionspace(domain, elements.tet15_mass_lumped())
+            test = ufl.TestFunction(space)
+            study = studies.static_solid(dimension=3)
+            material = elasticity.isotropic_elastic(young=1., poisson=.25, density=1.)
+            yield stiffness_operator(ufl.TrialFunction(space), test, material, study=study).expression
+            yield internal_force_vector(fem.Function(space), test, material, study=study).expression
         elif physics == "small_strain_j2":
             yield from material_forms(domain, degree)
         elif physics in {"creep", "maxwell", "creep_heat"}:

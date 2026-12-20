@@ -102,11 +102,13 @@ CATALOG = {
     "serial_p1_q1_solid_elasticity_float64": ("elasticity", SOLID, 1),
     "serial_p2_q2_solid_elasticity_float64": ("elasticity", SOLID, 2),
     "serial_p1_q1_transient_heat_float64": ("transient_heat", PLANE + SOLID, 1),
+    "serial_tet15_elasticity_float64": ("tet15_elasticity", ("tetrahedron",), 2),
     "serial_p1_q1_j2_float64": ("small_strain_j2", SOLID, 1),
     "serial_p1_q1_creep_float64": ("creep", SOLID, 1),
     "serial_p1_q1_maxwell_float64": ("maxwell", SOLID, 1),
     "serial_p1_q1_creep_heat_float64": ("creep_heat", SOLID, 1),
     "serial_p1_q1_neo_hookean_float64": ("neo_hookean", SOLID, 1),
+    "serial_q2_neo_hookean_plane_strain_float64": ("neo_hookean", ("quadrilateral",), 2),
     "serial_p1_q1_reaction_diffusion_float64": ("reaction_diffusion", PLANE + SOLID, 1),
 }
 SCOPES = tuple(CATALOG)
@@ -115,7 +117,11 @@ SCOPES = tuple(CATALOG)
 def space_records():
     """Report actual interpolation orders; quadrature order is not a field degree."""
     for physics, cells, degree in CATALOG.values():
-        if physics == "shell_gradient":
+        if physics == "tet15_elasticity":
+            yield dict(physics=physics, cells=list(cells), degree=degree, geometry_degree=1,
+                       enrichment="face_and_cell_bubbles", embedded_superdegree=4,
+                       operation="stiffness_and_internal_force")
+        elif physics == "shell_gradient":
             for cell, translation, rotation in (("triangle", 2, "CR1"), ("quadrilateral", 1, "Q1")):
                 yield dict(physics=physics, cells=[cell], degree=translation,
                            rotation=rotation, geometry_degree=1, quadrature_degree=degree,

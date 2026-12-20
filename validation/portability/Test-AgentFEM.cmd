@@ -43,7 +43,12 @@ copy /y "forms-v1\*" "%AF_ENV%\share\agentfem\forms-v1\" >nul || exit /b 1
 "%AF_ENV%\Scripts\agentfem.exe" doctor --json >doctor.json || (type doctor.json & exit /b 1)
 
 echo [3/3] Checking mechanics, heat transfer, material histories and rollback.
+"%AF_ENV%\python.exe" verify_stiffness.py windows stiffness.json || exit /b 1
 "%AF_ENV%\python.exe" verify_installed.py windows evidence || exit /b 1
+for %%W in (accelerated\agentfem-*.whl) do (
+  "%AF_ENV%\python.exe" -m pip install --no-deps --no-index --force-reinstall "%%W" || exit /b 1
+)
+"%AF_ENV%\python.exe" -c "from agentfem import _hill_surface; print(_hill_surface.__file__)" || exit /b 1
 "%AF_ENV%\python.exe" standard_projects.py windows standard-inputs standard-results || exit /b 1
 echo Passed. Test summaries: evidence\measurements.json and standard-results\standard.json
 exit /b 0
