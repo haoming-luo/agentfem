@@ -12,6 +12,7 @@ on:
       - tests/test_installed_audit.py
       - validation/portability/check_returned_run.py
       - validation/portability/audit_installed.py
+      - validation/portability/structural_checks.py
   workflow_dispatch:
     inputs:
       artifact:
@@ -34,7 +35,7 @@ jobs:
       - name: Check native-forms origin and digest
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ inputs.artifact || '17344201907' }}
+          ARTIFACT: ${{ inputs.artifact || '17347675693' }}
         run: |
           [[ "$ARTIFACT" =~ ^[0-9]+$ ]]
           endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT"
@@ -63,7 +64,8 @@ jobs:
           # 2.6+ stores the full channel URL in each cache path. Keep the
           # bootstrap independent of the shared numerical wheel and lock.
           curl -fsSL --retry 3 https://conda.anaconda.org/conda-forge/win-64/micromamba-2.5.0-1.tar.bz2 -o flat.tar.bz2
-          python packaging/runtime/windows_native/prepare.py inputs.zip "$(jq -r .digest source.json)" kit --seed seed --bootstrap flat.tar.bz2
+          AGENTFEM_BUILD_NATIVE=0 python -m pip wheel --no-deps -w candidate .
+          python packaging/runtime/windows_native/prepare.py inputs.zip "$(jq -r .digest source.json)" kit --seed seed --bootstrap flat.tar.bz2 --wheel candidate/agentfem-*.whl
           test -s kit/bootstrap/msvcp140.dll
       - uses: actions/upload-artifact@v7
         with:
@@ -74,7 +76,7 @@ jobs:
   acceptance:
     needs: prepare
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -91,6 +93,9 @@ jobs:
         with:
           name: native-install-candidate
           path: 'D:\kit test'
+      - name: Use the same repository example bytes as POSIX
+        run: |
+          git -c core.autocrlf=false checkout-index --force --all
       - name: Install, reopen, recover and rerun
         shell: pwsh
         run: |
@@ -107,14 +112,26 @@ jobs:
             D:/check/new user/*/outputs/*/fields.*
           if-no-files-found: warn
           retention-days: 7
-      - name: Audit every installed template separately from setup
+      - name: Check installed templates, independent structural balances and reviewed projects
         if: matrix.channel == 'conda-forge'
-        run: python -I -X utf8 validation/portability/audit_installed.py D:\check\af\agentfem.cmd D:\check\inventory.json --require steady-heat heat-campaign static-solid static-results
+        shell: pwsh
+        run: ./tests/windows/structural_acceptance.ps1 -Root D:\check
       - uses: actions/upload-artifact@v7
         if: always() && matrix.channel == 'conda-forge'
         with:
           name: installed-inventory
-          path: D:/check/inventory.json
+          path: |
+            D:/check/inventory.json
+            D:/check/projects.json
+            D:/check/templates/*/case.py
+            D:/check/templates/*/outputs/*/result.json
+            D:/check/templates/*/outputs/*/*.xdmf
+            D:/check/templates/*/outputs/*/*.h5
+            D:/check/templates/*/outputs/*/dataset/arrays.npz
+            D:/check/projects/**/case.py
+            D:/check/projects/**/outputs/*/result.json
+            D:/check/projects/**/outputs/*/*.h5
+            D:/check/projects/**/outputs/*/*.xdmf
           if-no-files-found: error
           retention-days: 14
   clean:

@@ -56,3 +56,11 @@ def test_baseline_rejects_both_removed_and_failed_templates(tmp_path, monkeypatc
     require(report, ["ready"])
     with pytest.raises(ValueError, match="absent, future"):
         require(report, ["ready", "future", "absent"])
+
+
+def test_reviewed_inventory_keeps_standard_projects_in_scope():
+    import runpy
+    audit = runpy.run_path(str(Path(__file__).parents[1] / "validation/portability/audit_installed.py"))
+    root, names, _ = audit["reviewed_projects"]()
+    assert len(names) >= 26
+    assert all((root / name / "case.py").is_file() for name in names)

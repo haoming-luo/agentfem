@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+# Run only on a disposable acceptance prefix after the no-example installation test.
+param([Parameter(Mandatory)][string]$Root)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$launcher = Join-Path $Root 'af\agentfem.cmd'
+if ((Get-Content -Raw -LiteralPath $launcher) -notmatch 'AF_ROOT=%~dp0r\\([0-9a-f]{12})"') {
+    throw 'Cannot locate the installed runtime.'
+}
+$prefix = Join-Path $Root "af\r\$($Matches[1])"
+$python = Join-Path $prefix 'python.exe'
+$hostPython = (Get-Command python.exe).Source
+$env:AGENTFEM_TELEMETRY = 'off'
+$env:PYTHONUTF8 = '1'
+$runner = (Resolve-Path 'validation/portability').Path
+$templates = Join-Path $Root 'templates'
+& $hostPython -I "$runner\audit_installed.py" $launcher "$Root\inventory.json" --retain $templates --require-all --require steady-heat heat-campaign static-solid static-results structural-dynamics dynamic-results nonlinear-results
+$hostPath = $env:PATH
+$env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$hostPath"
+& $python -I "$runner\structural_checks.py" $templates
+$env:PATH = $hostPath
+# The extension is a test prerequisite of one reviewed project. Never install
+# it into an ordinary kit or use pip to replace any numerical dependency.
+& $hostPython -I -m pip wheel --no-deps --wheel-dir "$Root\fixtures" examples/extensions/reference_material
+$fixture = (Get-Item "$Root\fixtures\agentfem_reference_material-*.whl").FullName
+& $python -I -m pip --isolated install --no-index --no-deps $fixture
+& $hostPython -I "$runner\audit_installed.py" $launcher "$Root\projects.json" --examples --retain "$Root\projects" --require extensions/reference_material/project creep_heat_feedback norton_constant_load norton_relaxation reversible_creep_heat tabulated_j2 thermal_creep_hold thermal_creep_life thermal_cyclic_creep small_strain_relaxation

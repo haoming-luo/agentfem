@@ -109,7 +109,7 @@ def complete_offline_kit(kit, cache, *, fetch_missing=False):
 FLAT_BOOTSTRAP = "01a89be3d83786b1258ff388f70e641b036852f7cac0a0f6fd051889f21962ea"
 
 
-def prepare(archive: Path, digest: str, destination: Path, *, seed=None, bootstrap=None):
+def prepare(archive: Path, digest: str, destination: Path, *, seed=None, bootstrap=None, wheel=None):
     if sha(archive.read_bytes()) != digest.removeprefix("sha256:"):
         raise ValueError("Expected the GitHub artifact digest of the trusted build.")
     with zipfile.ZipFile(archive) as source:
@@ -121,9 +121,10 @@ def prepare(archive: Path, digest: str, destination: Path, *, seed=None, bootstr
         runtime = manifest["runtime"]
         if runtime["platform"] != "win32" or runtime["machine"] != "AMD64" or not manifest["forms"]:
             raise ValueError("Expected packaged Windows x64 forms.")
-        for form in manifest["forms"].values():
+        for signature, form in manifest["forms"].items():
             name = form["module"] + runtime["extension"]
-            if not re.fullmatch(r"libffcx_forms_[0-9a-f]+\.cp3\d+-win_amd64\.pyd", name):
+            kind = "expressions" if signature.startswith("expression:") else "forms"
+            if not re.fullmatch(rf"libffcx_{kind}_[0-9a-f]+\.cp3\d+-win_amd64\.pyd", name):
                 raise ValueError("Invalid module name.")
             member = "forms-v1/" + name
             if sha(source.read(member)) != form["sha256"]:
@@ -131,6 +132,12 @@ def prepare(archive: Path, digest: str, destination: Path, *, seed=None, bootstr
             if member not in files:
                 files.append(member)
         payload = {name: source.read(name) for name in files}
+    if wheel is not None:
+        # CI overlays only the checked-out pure Python client. The ABI lock,
+        # native modules and all bootstrap hashes remain owned by the same build.
+        if wheel.name != wheels[0] or not wheel.name.endswith("-py3-none-any.whl"):
+            raise ValueError("Expected a matching pure Python candidate wheel.")
+        payload[wheel.name] = wheel.read_bytes()
     if bootstrap is not None:
         binary = bootstrap.read_bytes()
         if sha(binary) != FLAT_BOOTSTRAP:
@@ -167,5 +174,6 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path)
     parser.add_argument("--seed", type=Path, help="Verified archives from this exact runtime lock.")
     parser.add_argument("--bootstrap", type=Path, required=True, help="Pinned flat-cache bootstrap archive.")
+    parser.add_argument("--wheel", type=Path, help="Matching pure Python wheel built from this checkout.")
     args = parser.parse_args()
-    prepare(args.archive, args.sha256, args.destination, seed=args.seed, bootstrap=args.bootstrap)
+    prepare(args.archive, args.sha256, args.destination, seed=args.seed, bootstrap=args.bootstrap, wheel=args.wheel)

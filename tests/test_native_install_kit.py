@@ -14,17 +14,19 @@ BUILDER = runpy.run_path(str(Path(__file__).parents[1] / "packaging/runtime/wind
 PREPARE = BUILDER["prepare"]
 
 
-def artifact(tmp_path, *, channel="conda-forge", binary=b"fixture"):
+def artifact(tmp_path, *, channel="conda-forge", binary=b"fixture", expression=False):
     archive = tmp_path / "native.zip"
+    name = "libffcx_expressions_abc" if expression else "libffcx_forms_123"
+    signature = "expression:key" if expression else "key"
     with zipfile.ZipFile(archive, "w") as z:
         z.writestr("agentfem-0.5.5-py3-none-any.whl", b"wheel")
         z.writestr("bootstrap.tar.bz2", b"archive")
         z.writestr("win-64.txt", f"@EXPLICIT\nhttps://conda.anaconda.org/{channel}/win-64/p-1!2.conda#" + hashlib.sha256(b"locked").hexdigest())
         z.writestr("forms-v1/manifest.json", json.dumps({
             "runtime": {"platform": "win32", "machine": "AMD64", "extension": ".cp313-win_amd64.pyd"},
-            "forms": {"key": {"module": "libffcx_forms_123", "sha256": hashlib.sha256(b"fixture").hexdigest()}},
+            "forms": {signature: {"module": name, "sha256": hashlib.sha256(b"fixture").hexdigest()}},
         }))
-        z.writestr("forms-v1/libffcx_forms_123.cp313-win_amd64.pyd", binary)
+        z.writestr(f"forms-v1/{name}.cp313-win_amd64.pyd", binary)
         z.writestr("Test-AgentFEM.cmd", b"example")
         z.writestr("verify_installed.py", b"example")
         z.writestr("../extra", b"excluded")
@@ -108,3 +110,16 @@ def test_pinned_bootstrap_excludes_unverified_substitutions(tmp_path):
     with pytest.raises(ValueError, match="bootstrap digest"):
         PREPARE(*artifact(tmp_path), tmp_path / "kit", bootstrap=bootstrap)
     assert not (tmp_path / "kit").exists()
+
+def test_installed_expression_pack_and_matching_candidate(tmp_path):
+    kit = tmp_path / "kit"
+    wheel = tmp_path / "agentfem-0.5.5-py3-none-any.whl"
+    wheel.write_bytes(b"branch wheel")
+    args = artifact(tmp_path, expression=True)
+    PREPARE(*args, kit, wheel=wheel)
+    assert (kit / wheel.name).read_bytes() == wheel.read_bytes()
+    assert (kit / "forms-v1/libffcx_expressions_abc.cp313-win_amd64.pyd").read_bytes() == b"fixture"
+    with pytest.raises(ValueError, match="matching"):
+        PREPARE(*args, tmp_path / "kit2", wheel=tmp_path / "agentfem-0.6-py3-none-any.whl")
+    with pytest.raises(ValueError, match="digest"):
+        PREPARE(*artifact(tmp_path, expression=True, binary=b"changed"), tmp_path / "kit3")
