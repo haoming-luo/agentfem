@@ -211,3 +211,71 @@ def test_integrated_wheel_keeps_client_and_verified_native_sources(tmp_path):
         merge(client, compiled(missing=True), extension)
     with pytest.raises(ValueError, match="accelerators"):
         merge(client, compiled(), ".cp312-win_amd64.pyd")
+
+
+NATIVE = Path(__file__).parents[1] / "packaging/runtime/windows_native"
+INSTALL = runpy.run_path(str(NATIVE / "install.py"))
+
+
+def test_desktop_keeps_locked_libraries_and_includes_viewer():
+    select = runpy.run_path(str(NATIVE / "desktop.py"))["viewer_wheels"]
+    archives = ["vtk-9.7.0-py313.conda", "matplotlib-base-3.11.1-py313.conda", "numpy-2.4.0-py313.conda"]
+    wheels = [Path(name + "-1.0-py3-none-any.whl") for name in ("numpy", "matplotlib", "vtk", "pyvista", "trame")]
+    assert list(select(archives, wheels)) == wheels[3:]
+    with pytest.raises(ValueError, match="Unexpected runtime"):
+        list(select([], wheels))
+
+
+def test_bootstrap_never_modifies_parent_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("SYSTEMROOT", str(tmp_path))
+    for key in ("PYTHONPATH", "PIP_TARGET", "CONDARC", "MPI_HOME", "MAMBA_JSON"):
+        monkeypatch.setenv(key, "foreign")
+    env = INSTALL["environment"]()
+    assert env["SYSTEMROOT"] == str(tmp_path)
+    assert env["PIP_CONFIG_FILE"] == "NUL" and "foreign" not in env.values()
+    assert INSTALL["os"].environ["MAMBA_JSON"] == "foreign"
+
+
+def test_installer_identity_and_safe_repair():
+    existing = INSTALL["existing"]
+    template = (NATIVE / "agentfem.cmd.in").read_bytes().decode("ascii")
+    current, generation = "F" * 64, "1" * 12
+    text = INSTALL["launcher_text"](template, current, generation)
+    assert existing(text, current, template, False) == generation
+    assert existing(text, current, template, True) is None
+    assert existing(text, "B" * 64, template, False) is None
+    with pytest.raises(ValueError, match="Changed launcher"):
+        existing(text + "changed", current, template, False)
+    with pytest.raises(ValueError, match="Unmanaged"):
+        existing("user script", current, template, True)
+
+
+def test_payload_rejects_missing_viewer_or_modified_archive(tmp_path):
+    kit = tmp_path / "kit"
+    PREPARE(*artifact(tmp_path), kit)
+    with pytest.raises(ValueError, match="Incomplete"):
+        INSTALL["payload"](kit)
+    manifest = kit / "payload.json"
+    records = json.loads(manifest.read_bytes())
+    path = kit / "viewer/test.whl"
+    path.parent.mkdir()
+    path.write_bytes(b"trusted")
+    records["viewer/test.whl"] = INSTALL["digest"](path)
+    manifest.write_text(json.dumps(records))
+    assert INSTALL["payload"](kit)[1].startswith("agentfem-")
+    path.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="Damaged"):
+        INSTALL["payload"](kit)
+
+
+def test_user_install_root_selection(tmp_path):
+    root = tmp_path.resolve()
+    env = {"USERPROFILE": str(root), "LOCALAPPDATA": str(root / "local")}
+    select = INSTALL["select_root"]
+    assert select(None, env, True) == root / "AgentFEM"
+    assert select(None, env, False) == root / "local/AgentFEM"
+    (root / "AF056").mkdir()
+    (root / "AF056/agentfem.cmd").touch()
+    assert select(None, env, False) == root / "AF056"
+    with pytest.raises(ValueError, match="short"):
+        INSTALL["check_root"](root / ("a" * 33), True)

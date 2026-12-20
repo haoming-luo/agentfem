@@ -9,6 +9,7 @@ on:
       - .gitattributes
       - packaging/runtime/windows_native/**
       - tests/windows/*.ps1
+      - tests/windows/desktop_review.py
       - tests/test_hill_surface_native.py
       - tests/test_native_install_kit.py
       - tests/test_installed_audit.py
@@ -84,12 +85,43 @@ jobs:
           test -s kit/bootstrap/msvcp140.dll
       - uses: actions/upload-artifact@v7
         with:
+          name: solver-inputs
+          path: kit/
+          retention-days: 1
+          if-no-files-found: error
+  desktop:
+    needs: prepare
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: solver-inputs
+          path: kit/
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install "pyinstaller>=6.16,<7" "wheel>=0.45,<1"
+      - run: python -I packaging/runtime/windows_native/desktop.py kit
+      - name: Package a separate opt-in clean desktop review
+        run: python -m PyInstaller --clean --onefile --noupx --name Review-Windows11 --distpath review tests/windows/desktop_review.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: separate-desktop-review
+          path: review/Review-Windows11.exe
+          retention-days: 5
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
           name: native-install-candidate
           path: kit/
           retention-days: 5
           if-no-files-found: error
   acceptance:
-    needs: prepare
+    needs: desktop
     runs-on: windows-2025
     timeout-minutes: 150
     strategy:
@@ -121,12 +153,20 @@ jobs:
         shell: pwsh
         run: |
           & '${{ matrix.shell }}.exe' -NoProfile -NonInteractive -File ./tests/windows/native_workflow.ps1 -Kit 'D:\kit test' -Destination D:\check -Channel ${{ matrix.channel }}
+      - name: Open earlier results with the installed viewer and verify browser shutdown
+        shell: pwsh
+        run: |
+          python -m pip install playwright
+          if ($LASTEXITCODE) { throw 'Cannot prepare isolated browser control.' }
+          python -I tests/windows/desktop_review.py --server-control D:\check
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: returned-runs-${{ matrix.shell }}
           path: |
             D:/check/checks.json
+            D:/check/*.png
+            D:/check/*.log
             D:/check/new user/*/case.py
             D:/check/new user/*/outputs/*/result.json
             D:/check/new user/*/outputs/*/temperature.*
@@ -158,7 +198,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   clean:
-    needs: prepare
+    needs: desktop
     runs-on: windows-2025
     timeout-minutes: 30
     env:

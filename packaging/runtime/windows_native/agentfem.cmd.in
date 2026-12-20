@@ -4,7 +4,7 @@ rem SPDX-License-Identifier: Apache-2.0
 setlocal EnableExtensions DisableDelayedExpansion
 set "AF_ROOT=%~dp0r\@GENERATION@"
 if not exist "%AF_ROOT%\python.exe" (
-  echo AFM-RUNTIME-MISSING: Run Install-AgentFEM.ps1 -Repair from the matching kit. 1>&2
+  echo AFM-RUNTIME-MISSING: Run Install-AgentFEM.exe -Repair from the matching kit. 1>&2
   exit /b 2
 )
 set "PATH=%AF_ROOT%;%AF_ROOT%\Scripts;%AF_ROOT%\Library\bin;%AF_ROOT%\Library\usr\bin;%SystemRoot%\System32;%SystemRoot%"
@@ -12,5 +12,10 @@ for %%V in (PYTHONHOME PYTHONPATH PYTHONSTARTUP VIRTUAL_ENV CONDA_PREFIX CONDA_D
 set "PYTHONUTF8=1"
 set "PYTHONSAFEPATH=1"
 set "PYTHONNOUSERSITE=1"
+if "%_AGENTFEM_VIEW_ENTRY%"=="1" goto viewer
 "%AF_ROOT%\python.exe" -I -X utf8 -m agentfem.cli %*
+exit /b %errorlevel%
+:viewer
+set "_AGENTFEM_VIEW_ENTRY="
+"%AF_ROOT%\python.exe" -I -u -X utf8 -m agentfem.viewer %*
 exit /b %errorlevel%

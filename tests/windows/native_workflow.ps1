@@ -7,7 +7,7 @@ param([Parameter(Mandatory)][string]$Kit, [Parameter(Mandatory)][string]$Destina
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $kitPath = (Resolve-Path -LiteralPath $Kit).Path
-$install = Join-Path $kitPath 'Install-AgentFEM.ps1'
+$install = Join-Path $kitPath 'Install-AgentFEM.exe'
 $root = Join-Path $Destination 'af'
 $launcher = Join-Path $root 'agentfem.cmd'
 $work = Join-Path $Destination 'new user'
@@ -85,7 +85,14 @@ $blocked = ($raw -join "`n") | ConvertFrom-Json
 $records.prerequisites = @($blocked.runtime_requirements | ForEach-Object { $_.status })
 if (($records.prerequisites -join ',') -ne 'available,unsupported,unknown' -or
     $blocked.model_executed -ne $false -or (Test-Path "$probeDir\outputs")) { throw 'Unexpected runtime preflight.' }
-& $install -Root $root -Channel $Channel -Offline
+$reused = & $install -Root $root -Channel $Channel -Offline -Json
+$receipt = $reused | ConvertFrom-Json
+if (-not $receipt.reused -or $receipt.status -ne 'ready' -or $receipt.launcher -ne $launcher -or
+    $receipt.project_executed -ne $false -or -not $receipt.version -or -not (Test-Path $receipt.viewer)) {
+    throw 'Invalid machine-readable readiness record.'
+}
+$records.warm_seconds = $receipt.seconds
+$records.payload_sha256 = $receipt.payload_sha256
 if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $launcher).Hash -ne $first) { throw 'Repeat install changed launcher.' }
 
 # A CMD wrapper must not leave a numerical child holding captured pipes.
@@ -104,11 +111,13 @@ $records.supervised_timeout_seconds = $watch.Elapsed.TotalSeconds
 
 # Installation has ended. Explicit acceptance only. Use the shipped templates untouched.
 function Run-Example($project, $name, $directory) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
     $null = Invoke-Check @('run','--project',$project.path,'--name',$name,'--local-runtime')
     $manifest = Join-Path $project.path "outputs\$directory\result.json"
     $seal = Invoke-Check @('verify',$manifest)
     if (-not $seal.verified) { throw "Failed verification of $manifest." }
     $project.runs[$directory] = $seal.seal_id
+    $records["$($project.template)_${name}_run_and_verify_seconds"] = $timer.Elapsed.TotalSeconds
 }
 foreach ($template in 'steady-heat','static-solid') {
     $example = $template + ' ' + [char]0x4e2d + [char]0x6587
@@ -148,17 +157,8 @@ $form = Get-ChildItem -Path "$root\r\*\share\agentfem\forms-v1\*.pyd" | Select-O
 if (-not $form) { throw 'Missing installed forms.' }
 Rename-Item -LiteralPath $form.FullName -NewName ($form.Name + '.missing')
 try {
-    $stderr = [Console]::Error
-    $failure = [IO.StringWriter]::new()
-    try {
-        [Console]::SetError($failure)
-        & $install -Root $root -Channel $Channel -Offline
-        if ($LASTEXITCODE -eq 0) { throw 'Damaged runtime reported ready.' }
-        $message = $failure.ToString()
-    } finally {
-        [Console]::SetError($stderr)
-        $failure.Dispose()
-    }
+    $message = & $install -Root $root -Channel $Channel -Offline -Json
+    if ($LASTEXITCODE -eq 0) { throw 'Damaged runtime reported ready.' }
     if ($message -notmatch 'AFM-INSTALL-EXISTING' -or $message -notmatch 'precompiled_forms' -or
         $message -notmatch '-Repair' -or $message -match 'community_support') {
         throw "Missing focused repair advice. $message"
