@@ -8,6 +8,8 @@ on:
       - .github/workflows/windows-portable-acceptance.yml
       - packaging/runtime/windows_native/**
       - tests/windows/native_workflow.ps1
+      - tests/test_native_install_kit.py
+      - validation/portability/check_returned_run.py
   workflow_dispatch:
     inputs:
       artifact:
@@ -79,3 +81,37 @@ jobs:
             D:/check/new user/*/outputs/*/temperature.*
           if-no-files-found: warn
           retention-days: 7
+  readback:
+    needs: acceptance
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      AGENTFEM_BUILD_NATIVE: '0'
+      AGENTFEM_TELEMETRY: 'off'
+      PYVISTA_OFF_SCREEN: 'true'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install the receiving viewer without a solver
+        run: python -m pip install ".[viewer]" pytest
+      - name: Nested file and installation contracts
+        run: python -m pytest -q tests/test_xdmf_segments.py::test_nested_view_can_move_with_its_heavy_data tests/test_native_install_kit.py tests/test_viewer_files.py
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: returned-runs-*
+          path: ${{ runner.temp }}/returned
+      - name: Read Windows PowerShell results and reject corrupt data
+        working-directory: ${{ runner.temp }}
+        run: python -I -X utf8 "${{ github.workspace }}/validation/portability/check_returned_run.py" returned/returned-runs-powershell
+      - name: Read PowerShell 7 results and reject corrupt data
+        working-directory: ${{ runner.temp }}
+        run: python -I -X utf8 "${{ github.workspace }}/validation/portability/check_returned_run.py" returned/returned-runs-pwsh

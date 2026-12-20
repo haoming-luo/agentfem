@@ -29,7 +29,7 @@ def snapshot(root):
 
 
 def command(command_name, path, *options, expect_failure=False):
-    run = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), "--read", command_name,
+    run = subprocess.run([sys.executable, "-I", "-X", "utf8", str(Path(__file__).resolve()), "--read", command_name,
                           str(path), *options, "--json"], capture_output=True, text=True,
                          encoding="utf-8", timeout=60, cwd=path.parents[3])
     require((run.returncode != 0) == expect_failure, f"{command_name}: {run.stdout[-400:]} {run.stderr[-400:]}")
@@ -114,14 +114,26 @@ def check(path, expected_case, expected_seal, field):
 
 if __name__ == "__main__":
     sys.addaudithook(guard)
-    if sys.argv[1:2] == ["--read"]:
+    if sys.argv[1:2] == ["--read"] and sys.argv[2:3] in (["verify"], ["inspect"]):
         del sys.argv[1]
         runpy.run_module("agentfem.cli", run_name="__main__")
         sys.exit(0)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("result", type=Path)
-    parser.add_argument("--case-sha256", required=True)
-    parser.add_argument("--seal", required=True)
+    parser.add_argument("result", type=Path, help="Named result.json or a native acceptance artifact directory")
+    parser.add_argument("--case-sha256")
+    parser.add_argument("--seal")
     parser.add_argument("--field", default="Temperature")
     args = parser.parse_args()
-    print(json.dumps(check(args.result.resolve(strict=True), args.case_sha256, args.seal, args.field)))
+    target = args.result.resolve(strict=True)
+    if target.is_file() and args.case_sha256 and args.seal:
+        report = check(target, args.case_sha256, args.seal, args.field)
+    elif target.is_dir() and not (args.case_sha256 or args.seal):
+        records = json.loads((target / "checks.json").read_text(encoding="utf-8"))
+        case, = target.glob("new user/*/case.py")
+        report = [check(case.parent / "outputs" / run / "result.json",
+                        records["case_sha256"].lower(), records[seal], args.field)
+                  for run, seal in (("001-first", "original_seal"), ("002-second", "second_seal"))]
+        require(report[0]["run"] != report[1]["run"], "Repeated run identity")
+    else:
+        parser.error("Specify --case-sha256 and --seal together for one result.json.")
+    print(json.dumps(report))
