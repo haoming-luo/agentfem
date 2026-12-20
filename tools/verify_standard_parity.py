@@ -119,6 +119,18 @@ def gather(project):
         assert abs(q["energy_balance_error"]) < 1.e-9 * q["strain_energy"]
         for key in ("surface_S22_D", "displacement_D", "strain_energy", "reaction_force_resultant"):
             data[key] = q[key]
+    elif name == "reentrant_honeycomb":
+        periodic = json.loads((result.parent / "periodic_properties.json").read_text(encoding="utf-8"))
+        cell = {item["name"]: item["value"] for item in periodic["quantity_records"]}
+        for key in ("equilibrium_relative_errors", "periodic_relative_errors", "hill_mandel_relative_errors"):
+            assert max(cell[key]) < 1.e-8
+        assert cell["poisson_ratios"][0][1] < -.5 and cell["poisson_ratios"][1][0] < -.2
+        assert q["relative_force_balance_error"] < 1.e-9
+        assert abs(q["energy_balance_error"]) < 1.e-9 * q["strain_energy"]
+        for key in ("effective_stiffness", "young_moduli", "poisson_ratios", "solid_fraction"):
+            data[key] = cell[key]
+        for key in ("apparent_poisson_ratio", "right_reaction", "strain_energy"):
+            data[key] = q[key]
     elif name == "shell_edge_bending":
         assert q["relative_energy_error"] < 1.e-8
         assert {"Cell/SF", "Cell/SM", "Cell/SQ", "Cell/S_SP1", "Cell/S_SP2", "Cell/S_SP3",
@@ -164,22 +176,24 @@ def section_data(root, name):
         return {key: fields[key][order] for key in fields.files}
 
 
-def shell_probes(a, b):
-    for kind in ("triangle", "quadrilateral"):
-        for check in ("bend", "press", "coordinated"):
-            name = f"{kind}_{check}"
-            errors = {}
-            with np.load(a / f"{name}.npz") as ref, np.load(b / f"{name}.npz") as run:
-                assert set(ref.files) == set(run.files) and ref.files
-                for key in ref.files:
-                    x, y = ref[key], run[key]
-                    assert x.shape == y.shape and x.size and np.isfinite(x).all() and np.isfinite(y).all()
-                    if x.dtype.kind in "iub":
-                        np.testing.assert_array_equal(x, y)
-                        continue
-                    errors[key] = float(np.max(np.abs(x-y)))
-                    assert errors[key] <= 1.e-10 + 1.e-8*np.max(np.abs(x)), (name, key, errors[key])
-            print(json.dumps({"project": name, "scope": "shell_probe", "max_abs": errors}), flush=True)
+def probe_data(a, b):
+    checks = [(f"{kind}_{case}", "shell_probe")
+              for kind in ("triangle", "quadrilateral")
+              for case in ("bend", "press", "coordinated")]
+    checks.extend([("axisymmetric_creep", "direct_solver_probe"), ("periodic", "mpc_probe")])
+    for name, scope in checks:
+        errors = {}
+        with np.load(a / f"{name}.npz") as ref, np.load(b / f"{name}.npz") as run:
+            assert set(ref.files) == set(run.files) and ref.files
+            for key in ref.files:
+                x, y = ref[key], run[key]
+                assert x.shape == y.shape and x.size and np.isfinite(x).all() and np.isfinite(y).all()
+                if x.dtype.kind in "iub":
+                    np.testing.assert_array_equal(x, y)
+                    continue
+                errors[key] = float(np.max(np.abs(x-y)))
+                assert errors[key] <= 1.e-10 + 1.e-8*np.max(np.abs(x)), (name, key, errors[key])
+        print(json.dumps({"project": name, "scope": scope, "max_abs": errors}), flush=True)
 
 
 def compare(a, b):
@@ -224,4 +238,4 @@ def compare(a, b):
 
 if __name__ == "__main__":
     compare(Path(sys.argv[1]), Path(sys.argv[2]))
-    shell_probes(Path(sys.argv[1]), Path(sys.argv[2]))
+    probe_data(Path(sys.argv[1]), Path(sys.argv[2]))

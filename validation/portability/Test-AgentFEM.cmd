@@ -51,5 +51,7 @@ for %%W in (accelerated\agentfem-*.whl) do (
 "%AF_ENV%\python.exe" -c "from agentfem import _hill_surface; print(_hill_surface.__file__)" || exit /b 1
 "%AF_ENV%\python.exe" standard_projects.py windows standard-inputs standard-results || exit /b 1
 "%AF_ENV%\python.exe" shell_verification.py windows standard-results || exit /b 1
+"%AF_ENV%\python.exe" axisymmetric_verification.py windows standard-results || exit /b 1
+"%AF_ENV%\python.exe" periodic_verification.py windows standard-results || exit /b 1
 echo Passed. Test summaries: evidence\measurements.json and standard-results\standard.json
 exit /b 0

@@ -105,6 +105,9 @@ CATALOG = {
     "serial_p1_q1_transient_heat_float64": ("transient_heat", PLANE + SOLID, 1),
     "serial_tet15_elasticity_float64": ("tet15_elasticity", ("tetrahedron",), 2),
     "serial_p1_q1_j2_float64": ("small_strain_j2", SOLID, 1),
+    "serial_p1_q1_periodic_elasticity_float64": ("periodic_elasticity", PLANE + SOLID, 1),
+    "serial_p2_q2_periodic_elasticity_float64": ("periodic_elasticity", PLANE, 2),
+    "serial_q6_axisymmetric_creep_float64": ("axisymmetric_creep", ("quadrilateral",), 6),
     "serial_p1_q1_creep_float64": ("creep", SOLID, 1),
     "serial_p1_q1_maxwell_float64": ("maxwell", SOLID, 1),
     "serial_p1_q1_creep_heat_float64": ("creep_heat", SOLID, 1),
@@ -123,6 +126,9 @@ def space_records():
             yield dict(physics=physics, cells=list(cells), degree=degree, geometry_degree=1,
                        enrichment="face_and_cell_bubbles", embedded_superdegree=4,
                        operation="stiffness_and_internal_force")
+        elif physics == "axisymmetric_creep":
+            yield dict(physics=physics, cells=list(cells), degree=degree, geometry_degree=1,
+                       quadrature_degree=2*degree, operation="pressure_and_creep_equilibrium")
         elif physics == "finite_history":
             yield dict(physics=physics, cells=list(cells), degree=degree, geometry_degree=1,
                        quadrature_degree=2, operation="first_piola_equilibrium")
