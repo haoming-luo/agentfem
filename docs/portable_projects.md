@@ -33,6 +33,17 @@ Python API or always-on service.
 
 ## 0.5.6 · Remove the largest risk first
 
+**Branch evidence:** [Windows and Mac parity](reference/windows_native_feasibility.md)
+now covers the installed heat and static-solid projects. Hosted CI passed;
+the clean Windows desktop gate remains open. Treat projects as tests, not a
+list of supported filenames. Extend the shared operators and field recovery
+by verified combinations of elements, materials, loads and constraints.
+On this branch, `doctor --json` lists the installed groups under
+`required.precompiled_forms.scopes`; the original singular `scope` is
+retained for compatibility. A group is not a guarantee for an arbitrary
+weak form. A missing combination must keep the project intact, explain
+the limitation and allow the same input on a capable target.
+
 Try **Windows 11 x64, standard CPython, one process, real float64**. Start
 with a Q1 quadrilateral conducting wall. Its nonzero prescribed temperature
 and convective edge expose errors a zero-clamp beam would miss. Reuse

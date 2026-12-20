@@ -1,11 +1,65 @@
 # Native Windows feasibility · what has actually been tested
 
 **2026-12-20 · research for the [portable project plan](../portable_projects.md)**.
-Native Windows **passed the scoped installed heat test** below. This is a
+Native Windows **passed the installed plane elasticity and heat checks** below. This is a
 development branch, not a release. The current supported Windows installation
 route remains [WSL2](../windows_agent_installation.md).
 
-## Native Windows · two hosts, one unchanged project
+## Native Windows · same mechanical projects on macOS and Windows
+
+[Run 50570817287](https://github.com/haoming-luo/agentfem/actions/runs/50570817287)
+tested [2372e476](https://github.com/haoming-luo/agentfem/commit/2372e4761dfe28c8f19d9196ee23c701dcdd45f1).
+A Windows x64 builder produced 31 FFCx modules (482,816 bytes). A second
+Windows host installed the locked stack and wheel in a fresh prefix, without
+a checkout. No WSL, PETSc, compiler on PATH or JIT calls. Windows used
+Python 3.13.18 and SciPy sparse LU; the Mac control used Python 3.11.15
+and PETSc. Both ran DOLFINx 0.11.0, real float64, one rank. The development
+wheels still report 0.5.5. Use the revision and [saved evidence](windows_native_056/solid_parity.json)
+to identify the tested build, not the version string.
+
+Both hosts ran the installed CLI: init, check, run, inspect and verify.
+Each pair had byte-identical input scripts. The default static-solid case
+was unchanged. The comparison matched nodal coordinates, cell connectivity,
+field records and time before testing each component against the
+[predefined tolerances](../portable_projects.md#numerical-admission-tests).
+These are maximum absolute differences, not errors against continuum theory.
+
+| Project | U (m) | Cell stress (Pa) | Reaction (N) | Moment (N m) | Energy/work (J) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Plane strain, 20 × 4 Q1 | 4.72e-16 | 2.79e-5 | 3.82e-7 | 3.39e-7 | 4.72e-11 |
+| Double traction | 9.44e-16 | 5.58e-5 | 7.63e-7 | 6.77e-7 | 1.89e-10 |
+| P1 plane stress, imposed motion | 4.88e-19 | 1.20e-7 | 2.00e-8 | 9.71e-9 | 1.23e-12 |
+| Two tractions + body force | 4.81e-16 | 2.85e-5 | 3.69e-7 | 3.29e-7 | 4.91e-11 |
+
+- The beam clamp supplied +200,000 N vertically and +200,000 N m about
+  the origin. Doubling traction doubled displacement and reaction and
+  quadrupled strain energy (42.73026547 to 170.92106188 J).
+- Independent tension check: 1.6 MPa on an 80 GPa strip with Poisson
+  ratio 0.25 gives axial strain 2e-5 and transverse strain −5e-6.
+  A 0.1 mm support translation changes support work to −16 J. Applied
+  work 19.2 J plus support work leaves 3.2 J of strain energy.
+- Independently tagged top and end loads plus a horizontal body force
+  require (−20,000, 210,000) N and 207,000 N m. This exposed a PETSc
+  assembly issue: separate tag sets must share one integration table.
+  Regression tests cover reused marker numbers and overlapping loads,
+  including two ranks on macOS.
+- Maximum Windows free residual relative to the lifted load: 1.43e-12
+  or less. The unsupported P2 request and missing triangular heat form
+  returned `AFM-FORM-UNSUPPORTED`; a free vertical translation returned
+  `AFM-SERIAL-SINGULAR`. None published a completed result.
+- Both heat controls passed again. All six Windows manifests verified
+  after transfer to macOS. The viewer reader loaded U, UMAG, S, E,
+  MISES or Temperature as appropriate without importing solver modules.
+
+To repeat, use [the Windows workflow](../../.github/workflows/windows-native-forms.yml)
+and the installed PETSc control below. Unpack the Windows results artifact
+into a fresh directory. Run from the same source revision:
+
+```sh
+python validation/portability/solid_verification.py "$WORK/control" "$WORK/windows-results"
+```
+
+## Earlier native Windows heat trial · two hosts, one unchanged project
 
 [Run 50567725416](https://github.com/haoming-luo/agentfem/actions/runs/50567725416)
 tested [97e060bc](https://github.com/haoming-luo/agentfem/commit/97e060bce8d4a73effa1ec3aa83d424f0f6de1fe).

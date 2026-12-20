@@ -1,0 +1,368 @@
+{
+  "revision": "2372e4761dfe28c8f19d9196ee23c701dcdd45f1",
+  "run": "https://github.com/haoming-luo/agentfem/actions/runs/50570817287",
+  "windows_input_artifact_sha256": "e0a0bafc0d4db6fcceafe415883f9bf5b324588c69f9a78bc222bb6ff0b3d8fa",
+  "windows_wheel_sha256": "aa17de533ce69cd2400a6e1da3f85a718e3e07589d533cd1abfd21ca272ae13e",
+  "units": {
+    "U": "m",
+    "UMAG": "m",
+    "S": "Pa",
+    "MISES": "Pa",
+    "E": "1",
+    "energy": "J",
+    "moment": "N m",
+    "force": "N"
+  },
+  "windows": {
+    "mode": "windows",
+    "python": "3.13.18 | packaged by conda-forge | (main, Nov 27 2026, 03:59:20) [MSC v.1944 64 bit (AMD64)]",
+    "timings_s": {
+      "evidence-doctor": 0.593,
+      "evidence-capabilities": 0.588,
+      "evidence-init-beam": 0.385,
+      "beam-check": 0.593,
+      "beam-run": 1.036,
+      "beam-inspect": 0.324,
+      "beam-verify": 0.326,
+      "evidence-init-double": 0.383,
+      "double-check": 0.59,
+      "double-run": 1.017,
+      "double-inspect": 0.326,
+      "double-verify": 0.326,
+      "evidence-init-strip": 0.37,
+      "strip-check": 0.622,
+      "strip-run": 1.093,
+      "strip-inspect": 0.316,
+      "strip-verify": 0.326,
+      "evidence-init-combined": 0.36,
+      "combined-check": 0.603,
+      "combined-run": 1.021,
+      "combined-inspect": 0.316,
+      "combined-verify": 0.32,
+      "evidence-init-热传导 wall 30": 0.354,
+      "热传导 wall 30-check": 0.6,
+      "热传导 wall 30-run": 0.996,
+      "热传导 wall 30-inspect": 0.339,
+      "热传导 wall 30-verify": 0.318,
+      "evidence-init-热传导 wall 17": 0.344,
+      "热传导 wall 17-check": 0.596,
+      "热传导 wall 17-run": 0.968,
+      "热传导 wall 17-inspect": 0.334,
+      "热传导 wall 17-verify": 0.315,
+      "evidence-init-unsupported": 0.344,
+      "unsupported-run": 0.91,
+      "evidence-init-higher": 0.364,
+      "higher-run": 0.904,
+      "evidence-init-unrestrained": 0.351,
+      "unrestrained-run": 0.908
+    },
+    "cases": [
+      {
+        "name": "beam",
+        "max_displacement_m": 0.0004319658050560278,
+        "force_N": [
+          7.350172381848097e-8,
+          199999.9999997844
+        ],
+        "moment_Nm": 199999.99999976938,
+        "strain_energy_J": 42.730265470979845,
+        "solve": {
+          "constrained_residual_sum": null,
+          "converged": true,
+          "kind": "scipy_sparse_direct",
+          "relative_residual": 1.4224342960089342e-12,
+          "residual_norm": 1.3305654477156047e-7
+        },
+        "case_sha256": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0"
+      },
+      {
+        "name": "double",
+        "max_displacement_m": 0.0008639316101120556,
+        "force_N": [
+          1.4700344763696194e-7,
+          399999.9999995688
+        ],
+        "moment_Nm": 399999.99999953876,
+        "strain_energy_J": 170.92106188391938,
+        "solve": {
+          "constrained_residual_sum": null,
+          "converged": true,
+          "kind": "scipy_sparse_direct",
+          "relative_residual": 1.4224342960089342e-12,
+          "residual_norm": 2.6611308954312094e-7
+        },
+        "case_sha256": "52bf0b1be34bd4097e5c8c16a2b03f29e993802d8df0f8ddabc4a430289d721f"
+      },
+      {
+        "name": "strip",
+        "max_displacement_m": 0.0001200041665943298,
+        "force_N": [
+          -319999.99999997293,
+          1.0881194612011313e-8
+        ],
+        "moment_Nm": 32000.000000001353,
+        "strain_energy_J": 3.2000000000010633,
+        "solve": {
+          "constrained_residual_sum": null,
+          "converged": true,
+          "kind": "scipy_sparse_direct",
+          "relative_residual": 1.7360551785620994e-15,
+          "residual_norm": 1.7378203422525035e-8
+        },
+        "case_sha256": "c9a3ceeadfabe751c26e59fe631caf9dd01bd60206d3e0cd0a796bd06cc17829"
+      },
+      {
+        "name": "combined",
+        "max_displacement_m": 0.00044018491951455433,
+        "force_N": [
+          -19999.999999936554,
+          209999.99999979034
+        ],
+        "moment_Nm": 206999.99999977526,
+        "strain_energy_J": 44.37205162854732,
+        "solve": {
+          "constrained_residual_sum": null,
+          "converged": true,
+          "kind": "scipy_sparse_direct",
+          "relative_residual": 1.3330423625574488e-12,
+          "residual_norm": 1.2484796421432952e-7
+        },
+        "case_sha256": "ac8030a49afb13ef45e48d0f7adfbf363d4dcaa5c591734fa474521b357a5e7f"
+      },
+      {
+        "nodes": 217,
+        "conductivity": 45,
+        "max_error_K": 5.32054400537163e-11,
+        "cold_K": 364.2857142857642,
+        "convective_W": 321.42857142882207,
+        "reaction_W": 321.4285714275902,
+        "error_W": 9.81231096375268e-10,
+        "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545"
+      },
+      {
+        "nodes": 126,
+        "conductivity": 15,
+        "max_error_K": 1.1709744285326451e-11,
+        "cold_K": 337.5000000000083,
+        "convective_W": 187.50000000004263,
+        "reaction_W": 187.49999999988074,
+        "error_W": 1.1928591447940562e-10,
+        "case_sha256": "8828312d653187201e2cd3304772c9fe25440e6f97ef917fbf70760ab61931c8"
+      }
+    ],
+    "packages": {
+      "agentfem": "0.5.5",
+      "fenics-basix": "0.11.0",
+      "fenics-dolfinx": "0.11.0",
+      "fenics-ffcx": "0.11.0",
+      "fenics-ufl": "2026.1.0",
+      "h5py": "3.16.0",
+      "mpi4py": "4.1.2",
+      "numpy": "2.5.5",
+      "packaging": "26.4",
+      "petsc4py": null,
+      "scipy": "1.18.1"
+    },
+    "unsupported": "AFM-FORM-UNSUPPORTED",
+    "higher": "AFM-FORM-UNSUPPORTED",
+    "unrestrained": "AFM-SERIAL-SINGULAR"
+  },
+  "mac": {
+    "mode": "petsc",
+    "python": "3.11.15 | packaged by conda-forge | (main, Jun 11 2026, 03:29:05) [Clang 19.1.7 ]",
+    "timings_s": {
+      "petsc8-doctor": 0.513,
+      "petsc8-init-beam": 0.109,
+      "beam-check": 0.433,
+      "beam-run": 5.131,
+      "beam-inspect": 0.097,
+      "beam-verify": 0.097,
+      "petsc8-init-double": 0.099,
+      "double-check": 0.44,
+      "double-run": 3.256,
+      "double-inspect": 0.09,
+      "double-verify": 0.094,
+      "petsc8-init-strip": 0.089,
+      "strip-check": 0.421,
+      "strip-run": 4.759,
+      "strip-inspect": 0.087,
+      "strip-verify": 0.087,
+      "petsc8-init-combined": 0.088,
+      "combined-check": 0.414,
+      "combined-run": 5.008,
+      "combined-inspect": 0.081,
+      "combined-verify": 0.079,
+      "petsc8-init-热传导 wall 30": 0.081,
+      "热传导 wall 30-check": 0.37,
+      "热传导 wall 30-run": 1.006,
+      "热传导 wall 30-inspect": 0.083,
+      "热传导 wall 30-verify": 0.079,
+      "petsc8-init-热传导 wall 17": 0.08,
+      "热传导 wall 17-check": 0.37,
+      "热传导 wall 17-run": 0.984,
+      "热传导 wall 17-inspect": 0.082,
+      "热传导 wall 17-verify": 0.08
+    },
+    "cases": [
+      {
+        "name": "beam",
+        "max_displacement_m": 0.0004319658050565044,
+        "force_N": [
+          3.4293043427169323e-7,
+          200000.000000166
+        ],
+        "moment_Nm": 200000.00000010812,
+        "strain_energy_J": 42.73026547099945,
+        "solve": {
+          "converged": true,
+          "converged_reason": 4,
+          "iterations": 1,
+          "kind": "linear_solve_info",
+          "residual_norm": 0
+        },
+        "case_sha256": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0"
+      },
+      {
+        "name": "double",
+        "max_displacement_m": 0.0008639316101130088,
+        "force_N": [
+          6.858608685433865e-7,
+          400000.000000332
+        ],
+        "moment_Nm": 400000.00000021624,
+        "strain_energy_J": 170.9210618839978,
+        "solve": {
+          "converged": true,
+          "converged_reason": 4,
+          "iterations": 1,
+          "kind": "linear_solve_info",
+          "residual_norm": 0
+        },
+        "case_sha256": "52bf0b1be34bd4097e5c8c16a2b03f29e993802d8df0f8ddabc4a430289d721f"
+      },
+      {
+        "name": "strip",
+        "max_displacement_m": 0.0001200041665943303,
+        "force_N": [
+          -319999.99999995297,
+          -7.2177499532699585e-9
+        ],
+        "moment_Nm": 31999.99999999164,
+        "strain_energy_J": 3.20000000000229,
+        "solve": {
+          "converged": true,
+          "converged_reason": 4,
+          "iterations": 1,
+          "kind": "linear_solve_info",
+          "residual_norm": 0
+        },
+        "case_sha256": "c9a3ceeadfabe751c26e59fe631caf9dd01bd60206d3e0cd0a796bd06cc17829"
+      },
+      {
+        "name": "combined",
+        "max_displacement_m": 0.0004401849195150391,
+        "force_N": [
+          -19999.999999652624,
+          210000.00000015978
+        ],
+        "moment_Nm": 207000.00000010408,
+        "strain_energy_J": 44.372051628570546,
+        "solve": {
+          "converged": true,
+          "converged_reason": 4,
+          "iterations": 1,
+          "kind": "linear_solve_info",
+          "residual_norm": 0
+        },
+        "case_sha256": "ac8030a49afb13ef45e48d0f7adfbf363d4dcaa5c591734fa474521b357a5e7f"
+      },
+      {
+        "nodes": 217,
+        "conductivity": 45,
+        "max_error_K": 2.2794210963184014e-11,
+        "cold_K": 364.2857142857351,
+        "convective_W": 321.4285714286777,
+        "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545"
+      },
+      {
+        "nodes": 126,
+        "conductivity": 15,
+        "max_error_K": 6.87805368215777e-12,
+        "cold_K": 337.50000000000495,
+        "convective_W": 187.50000000002643,
+        "case_sha256": "8828312d653187201e2cd3304772c9fe25440e6f97ef917fbf70760ab61931c8"
+      }
+    ],
+    "packages": {
+      "agentfem": "0.5.5",
+      "fenics-basix": "0.11.0",
+      "fenics-dolfinx": "0.11.0",
+      "fenics-ffcx": "0.11.0",
+      "fenics-ufl": "2026.1.0",
+      "h5py": "3.16.0",
+      "mpi4py": "4.1.2",
+      "numpy": "2.4.6",
+      "packaging": "26.2",
+      "petsc4py": "3.25.2",
+      "scipy": "1.17.1"
+    }
+  },
+  "comparison": [
+    {
+      "project": "beam",
+      "sha256": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0",
+      "max_absolute_errors": {
+        "U": 4.721700461174372e-16,
+        "UMAG": 4.766152750246277e-16,
+        "S": 0.000027894973754882812,
+        "E": 1.1270281582986819e-16,
+        "MISES": 0.000023495405912399292,
+        "force": 3.816094249486923e-7,
+        "moment": 3.387394826859236e-7,
+        "energy": 4.7208459363901056e-11
+      }
+    },
+    {
+      "project": "double",
+      "sha256": "52bf0b1be34bd4097e5c8c16a2b03f29e993802d8df0f8ddabc4a430289d721f",
+      "max_absolute_errors": {
+        "U": 9.443400922348744e-16,
+        "UMAG": 9.532305500492555e-16,
+        "S": 0.000055789947509765625,
+        "E": 2.2540563165973637e-16,
+        "MISES": 0.000046990811824798584,
+        "force": 7.632188498973846e-7,
+        "moment": 6.774789653718472e-7,
+        "energy": 1.8883383745560423e-10
+      }
+    },
+    {
+      "project": "strip",
+      "sha256": "c9a3ceeadfabe751c26e59fe631caf9dd01bd60206d3e0cd0a796bd06cc17829",
+      "max_absolute_errors": {
+        "U": 4.87890977618477e-19,
+        "UMAG": 5.014435047745458e-19,
+        "S": 1.2014061212539673e-7,
+        "E": 1.4907779871675686e-18,
+        "MISES": 1.180451363325119e-7,
+        "force": 1.996522769331932e-8,
+        "moment": 9.713403414934874e-9,
+        "energy": 1.226574397605873e-12
+      }
+    },
+    {
+      "project": "combined",
+      "sha256": "ac8030a49afb13ef45e48d0f7adfbf363d4dcaa5c591734fa474521b357a5e7f",
+      "max_absolute_errors": {
+        "U": 4.814941848008125e-16,
+        "UMAG": 4.858309934907545e-16,
+        "S": 0.000028450042009353638,
+        "E": 1.1496608786493168e-16,
+        "MISES": 0.00002396106719970703,
+        "force": 3.6944402381777763e-7,
+        "moment": 3.288150765001774e-7,
+        "energy": 4.907008133159252e-11
+      }
+    }
+  ]
+}
