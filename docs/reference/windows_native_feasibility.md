@@ -6,6 +6,34 @@ diffusion, J2, creep, viscoelasticity and creep heat feedback**. This is a
 development branch, not a release. The current supported Windows installation
 route remains [WSL2](../windows_agent_installation.md).
 
+## Installed integration · 20 December
+
+[Track A run 50600965079](https://github.com/haoming-luo/agentfem/actions/runs/50600965079)
+reported **22/26 full projects verified on Windows**. Of those, 19 could
+be reverified from the downloaded inventory. The upload omitted five files:
+`history_material` and `thermal_cyclic_creep` need their registered NPZ
+checkpoints, and `small_strain_relaxation` needs both checkpoint JSONs.
+Collect the files named by each seal, including nested directories, then
+run `python tools/verify_installed_archive.py <extracted-inventory>` on
+the receiver. It checks the exact run without executing the case. Missing
+files fail the check. Do not regenerate seals or count the archive as 22/22.
+
+The Track A candidate at `79ebb494` contained all 567 Python files from its
+source, both original Windows extensions and the same 475 kernels as B.
+The 490 payload hashes matched. Six complete installed projects passed
+63 location-aware checks each against the B Windows and Mac PETSc results
+(LE10, shell bending, thermal cylinder, column, cantilever and honeycomb).
+Use matching meshes for the honeycomb. This is a subset, not 22 numerical
+comparisons. See [identities, per-field errors and missing files](windows_native_056/installed_replay.json).
+
+[Installed B replay 50602833467](https://github.com/haoming-luo/agentfem/actions/runs/50602833467)
+used the existing platform wheel directly, without activation, JIT or
+developer paths. On the same inputs the Hill48 batch took three points
+through C++ and two through the reference return. The combined response
+matched the independent 3D return. One ordinary determinant stayed native;
+one cancellation-sensitive matrix required LU. Archive these results separately
+from merely checking if a module imports.
+
 ## B01–B06 · native kernel handoff
 
 **6 complete projects compared directly; a seventh passed after replaying
@@ -62,16 +90,16 @@ separate from those six.
 * For an explicit solver selection, check the solver package, not just JIT.
   With no PETSc, all three unmodified MUMPS projects returned
   `AFM-FORM-UNSUPPORTED`, recorded a failed run and published no result in
-  the Mac guard test. Run the same refusal check during integration.
+  both the Mac guard test and the Windows replay. The installed
+  inventory also shows all three explicit refusals.
   A compiler alone does not supply PETSc/MUMPS. Rounded profile tools
   and curved reference surfaces also still require the PETSc path.
 * The dependency audit (`python validation/portability/audit_dependencies.py`)
   flags 57 of 562 B-branch modules for review, including 19 with module-level
   references. Guarded imports count; these are not 57 failed features. Check
   the integrated tree again because A also owns changes in these areas.
-* Recheck the installed C++ wheel in the integrated stack. The B worker
-  tests the two wheels in sequence. A green result does not prove an
-  arbitrary pure-wheel overlay retains the accelerated extensions.
+* Keep the tested binaries in the installed wheel. Repeat the dispatch
+  probe after any change to the platform wheel or runtime.
 * Shared run data should use portable relative paths. For old B artifacts
   only, the verifier reconstructs the sealed Windows filenames in an
   isolated temporary directory on POSIX. It copies the original bytes,
@@ -111,18 +139,17 @@ separate from those six.
   triangles and quads, a separate patch checks the scalar material recurrence
   and rejects a failed trial before retrying. Fourteen first-Piola signatures
   serve both laws; adding a law with the same weak form needs no new kernel.
-* **Shell mechanics.** The three project-specific tests still stop at
-  the section. In addition, run actual global equilibrium on P2/CR1 triangles
+* **Shell mechanics.** The three section probes test local updates only. In addition, run actual global equilibrium on P2/CR1 triangles
   and MITC4 quads. Compare a five-layer J2 load/unload path against the
   elastic recovery of 0.375 rad (2% gate); check rejected increments,
   checkpoint restore, and all layers. A two-face slide has force
   (3, 4, −20) and work 0.45 in model units. For three planar tools expect
   (−20, −8, +28) in the normal direction and travel 0.024. Also verify
   rollback when the force target cannot be reached inside travel bounds.
-* **Actual square-cup entry, Mac only.** The untouched 28 × 28 model and
+* **Square-cup entry, Mac and Windows.** The untouched 28 × 28 model and
   the original time controls reach the first sampled equivalent plastic
-  strain above 1e−7 at 0.151875 mm. With PETSc and separately in the guarded
-  installed runtime, the holder carries 4,150 N and the punch 136.652 N;
+  strain above 1e−7 at 0.151875 mm. With PETSc and on the serial
+  installed runtimes, the holder carries 4,150 N and the punch 136.652 N;
   all five layers, tangents, positions and reactions agree. This diagnostic
   does not test the 40 mm profile, unloading or experimental accuracy.
   The full spatial press, draw bend and cylinder projects explicitly request
@@ -144,7 +171,7 @@ separate from those six.
   periodic and finite specimen ratios separately. The latter is not a
   second estimate of the former.
 
-### Independent off-centre press · Mac only
+### Independent off-centre press · Mac and Windows
 
 Compare the original PETSc/MUMPS request to a **separate** direct-LU
 diagnostic using the same model factory, mesh, five layers, 4 mm punch
@@ -170,6 +197,24 @@ number. The maximum released difference becomes 3.90e−13 mm and all five
 layers agree. Compare each tool's force, moment and work separately;
 they have different units. Restore the peak in a fresh model on each path
 and check the entire retraction again.
+
+The [Windows replay](https://github.com/haoming-luo/agentfem/actions/runs/50602833467/artifacts/17356288799)
+used the [same frozen inputs](windows_native_056/press_stations.json).
+Of 165 displacement sites, 64 occupied different rows on the two hosts.
+Comparing raw rows suggested a 2.54 mm error. Match displacement, rotation
+and section variables by **their own** undeformed positions. Require unique
+positions, compare the original coordinates within 1e−12 mm and compare
+values without rounding. Never sort by response. The 56 checks cover
+loading and release, including the five layers and all three tools.
+Maximum differences: released U 3.50e−13 mm, tool force 1.87e−9 N,
+moment 7.01e−8 N mm, work 9.78e−11 N mm. Both hosts repeated release from
+a freshly loaded peak checkpoint.
+
+For the square cup, 63 checks passed at seating, first draw and first
+plasticity (0.151875 mm). Track A's partial output agreed separately on
+21 fields at those same three stations. Its 150 s probe saved 25 frames
+through 2.222578125 mm. It neither reached the 15 mm checkpoint nor
+completed 40 mm. These controls do not replace the four open projects.
 
 ### Reproduction
 
@@ -232,6 +277,10 @@ for mode in petsc emulate; do
   "$native" "$p" "$mode" "$work/$mode-common.npz" "$work/petsc.npz" "$work/emulate.npz"
 done
 "$native" "$p" compare "$work/petsc-common.npz" "$work/emulate-common.npz"
+gh run download 50602833467 -n windows-installed-probes -D "$work/probes"
+"$native" "$p" petsc "$work/fixed.npz" --frozen
+"$native" "$p" compare "$work/fixed.npz" "$work/probes/press.npz"
+"$native" tools/verify_forming_entry.py compare "$work/cup-petsc.npz" "$work/probes/cup-entry.npz"
 ```
 
 ## Earlier standard projects · five complete, three section-only
