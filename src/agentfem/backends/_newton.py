@@ -59,6 +59,38 @@ def _petsc_direction(tangent_form, bcs, rhs, options):
         tangent.destroy()
 
 
+def _accurate_defect(matrix, x, rhs):
+    """Compute b-Ax with compensated products and row sums, even on Win64.
+
+    Used only when ordinary sparse matvecs fail the Newton correction check.
+    Splitting binary64 into high/low words avoids relying on extended precision.
+    """
+    def split(values):
+        scaled = (2.**27 + 1.) * values
+        high = scaled - (scaled - values)
+        return high, values - high
+
+    a, v = matrix.data, x[matrix.indices]
+    ah, al = split(a)
+    vh, vl = split(v)
+    products = a * v
+    tails = ((ah * vh - products) + ah * vl + al * vh) + al * vl
+    # Each row has its own accumulator. TwoSum recovers roundoff at each add.
+    total = rhs.copy()
+    lost = np.zeros_like(total)
+    start = matrix.indptr[:-1]
+    counts = np.diff(matrix.indptr)
+    for j in range(counts.max(initial=0)):
+        rows = np.flatnonzero(counts > j)
+        k = start[rows] + j
+        before = total[rows]
+        after = before - products[k]
+        part = after - before
+        lost[rows] += (before - (after - part)) - (products[k] + part) - tails[k]
+        total[rows] = after
+    return total + lost
+
+
 def _serial_direction(tangent, free, rhs):
     from ._serial_linear import _factor, _matrix, SingularSystem
 
@@ -67,11 +99,21 @@ def _serial_direction(tangent, free, rhs):
     if not free.any():
         return direction, None
     try:
-        direction[free] = _factor(matrix, free).solve(rhs[free])
+        factor = _factor(matrix, free)
+        direction[free] = factor.solve(rhs[free])
     except SingularSystem as exc:
         return None, str(exc)
     error = np.linalg.norm((matrix @ direction - rhs)[free])
     scale = max(np.linalg.norm(rhs[free]), np.finfo(float).tiny)
+    if np.isfinite(error) and error > 1e-9 * scale:
+        # Slender structures: keep the small correction separate until the
+        # refined equation has passed the same residual gate. The actual
+        # rounded displacement must still pass the nonlinear equilibrium test.
+        defect = _accurate_defect(matrix, direction, rhs)[free]
+        low = np.zeros_like(direction)
+        low[free] = factor.solve(defect)
+        error = np.linalg.norm(defect - (matrix @ low)[free])
+        direction += low
     if not np.isfinite(direction).all() or not error <= 1e-9 * scale:
         return None, "linear correction failed the free residual check"
     return direction, None
@@ -112,12 +154,15 @@ def release(rhs):
         rhs.destroy()
 
 
-def attempt(solution, residual, tangent, bcs, options, *, update=None, report=None):
+def attempt(solution, residual, tangent, bcs, options, *, update=None, report=None,
+            translation=None):
     """Solve on the current Dirichlet manifold; the owner accepts or restores state."""
     x = solution.x.array
     free = constrain(solution, bcs, options)
 
     def evaluate():
+        if translation is not None:
+            translation.update()
         payload = update() if update else None
         rhs, norm = correction_rhs(residual, tangent, bcs, solution, free)
         return NewtonEvaluation(payload, rhs, norm)
@@ -131,10 +176,17 @@ def attempt(solution, residual, tangent, bcs, options, *, update=None, report=No
             return NewtonCorrection(False, step_length=0., rejection_reason=reason)
 
         base = x.copy()
+        if translation is not None:
+            from ..kernel._local_gradient import compensated_add
+            tail = translation.tail.x.array
+            base_tail = tail.copy()
         alpha = 1.
         while alpha + 1.e-15 >= options.minimum_step_length:
             x[:] = base
-            x[:len(direction)] += alpha * direction
+            if translation is not None:
+                x[:], tail[:] = compensated_add(base, base_tail + alpha * direction)
+            else:
+                x[:len(direction)] += alpha * direction
             solution.x.scatter_forward()
             if options.line_search in {None, "basic"}:
                 return NewtonCorrection(True)
@@ -171,6 +223,26 @@ def automatic_tangent(residual, solution):
     return ufl.derivative(ufl.Form(dependent), solution)
 
 
+def _gradient_translation(residual, solution):
+    """Local coordinates only for gradient-only vector Q2 residuals.
+
+    A fresh scratch field per attempt prevents failed trial corrections from
+    becoming part of accepted displacement or restart state.
+    """
+    V = solution.function_space
+    if (solution.ufl_shape != (2,) or V.mesh.topology.cell_name() != "quadrilateral"
+            or V.dofmap.bs != 2 or V.element.basix_element.degree != 2):
+        return None
+    from ufl.corealg.traversal import unique_pre_traversal
+    from ..kernel._local_gradient import LocalTranslation
+    for integral in residual.integrals():
+        for node in unique_pre_traversal(integral.integrand()):
+            if any(arg is solution for arg in node.ufl_operands) and not isinstance(
+                    node, ufl.differentiation.Grad):
+                return None
+    return LocalTranslation(solution)
+
+
 def solve_serial(residual, solution, bcs, tangent, options):
     """One single-field attempt; the public solver owns rollback on both backends."""
     from ..solvers import newton
@@ -179,8 +251,11 @@ def solve_serial(residual, solution, bcs, tangent, options):
     constraints = tuple(bcs or ())
     if tangent is None:
         tangent = automatic_tangent(residual, solution)
+    translation = _gradient_translation(residual, solution)
+    if translation is not None:
+        residual = ufl.replace(residual, {solution: translation.field})
     r, j = prepare(residual, tangent, solution, constraints, selected)
-    outcome = attempt(solution, r, j, constraints, selected)
+    outcome = attempt(solution, r, j, constraints, selected, translation=translation)
     if not outcome.converged and selected.error_if_not_converged:
         raise RuntimeError(f"AFM-NEWTON-FAILED: {outcome.rejection_reason}")
     return solution, SerialNewtonInfo(outcome.converged, outcome.iterations, outcome.residual_norm,

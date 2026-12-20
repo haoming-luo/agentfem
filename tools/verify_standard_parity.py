@@ -1,0 +1,137 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Compare sealed standard results and separate five-layer probes by physical site."""
+from __future__ import annotations
+
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+
+from agentfem.provenance import verify_manifest
+from agentfem.results import read_visualization_frame
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "validation"))
+from geometric_elasticity.run_elastica import reference
+from portability.standard_projects import FULL, SECTIONS
+
+
+def ordered(x):
+    # Only the sort key is rounded. All comparisons use the original coordinate.
+    key = x.round(10)
+    assert len(np.unique(key, axis=0)) == len(x)
+    return np.lexsort(key.T)
+
+
+def gather(project):
+    result, = project.glob("outputs/*/result.json")
+    assert verify_manifest(result).verified
+    record = json.loads(result.read_text(encoding="utf-8"))
+    q = {item["name"]: item["value"] for item in record["quantity_records"]}
+    data = {}
+    path, = result.parent.glob("*.xdmf")
+    grid = read_visualization_frame(path, frame=0)
+    assert grid.n_points and grid.n_cells and "U" in grid.point_data
+    for center, fields, sites in (("Point", grid.point_data, grid.points),
+                                  ("Cell", grid.cell_data, grid.cell_centers().points)):
+        order = ordered(sites)
+        data[center] = sites[order]
+        for name, field in fields.items():
+            data[center + "/" + name] = np.asarray(field)[order]
+
+    name = project.name
+    if name == "elliptic_plate":
+        assert {"Cell/S", "Cell/E", "Cell/MISES"} <= data.keys()
+        # Same five limits as nafems_le10_3d_benchmark. Compare the surface
+        # recovery at D, not the closest discontinuous cell value.
+        assert abs(q["surface_S22_D"] / -5.38e6 - 1.) < .05
+        target = np.array([-2.76353e-5, 0., -9.8182e-5])
+        assert np.linalg.norm(q["displacement_D"] - target) < .03 * np.linalg.norm(target)
+        expected = -.25 * np.pi * (3.25*2.75 - 2.) * 1.e6
+        assert abs(q["external_force_resultant"][2] / expected - 1.) < 5.e-5
+        assert q["relative_force_balance_error"] < 1.e-9
+        assert abs(q["energy_balance_error"]) < 1.e-9 * q["strain_energy"]
+        for key in ("surface_S22_D", "displacement_D", "strain_energy", "reaction_force_resultant"):
+            data[key] = q[key]
+    elif name == "shell_edge_bending":
+        assert q["relative_energy_error"] < 1.e-8
+        assert {"Cell/SF", "Cell/SM", "Cell/SQ", "Cell/S_SP1", "Cell/S_SP2", "Cell/S_SP3",
+                "Point/UR"} <= data.keys()
+        data["energy"] = q["strain_energy"]
+    elif name == "thermal_cylinder":
+        assert {"Point/Temperature", "Cell/S", "Cell/E_TOTAL", "Cell/E_EIGEN",
+                "Cell/E_MECH", "Cell/MISES", "Cell/SENER"} <= data.keys()
+        audit = record["metadata"]["thermal_cylinder_reference"]
+        assert audit["acceptable"] and q["relative_force_balance_error"] < 1.e-10
+        assert len(audit["quantities"]) == 3 and max(audit["quantities"].values()) < .01
+        data.update(audit["quantities"])
+        data["energy"] = q["quadratic_system_energy"]
+    else:
+        curve = np.loadtxt(result.parent / "load_displacement.csv", delimiter=",", skiprows=1)
+        assert np.isfinite(curve).all() and np.all(np.diff(curve[:, 0]) > 0.)
+        if name == "geometric_elastic_column":
+            np.testing.assert_allclose(curve[:, 0], np.linspace(0., 10700., 41), atol=1e-9, rtol=0.)
+            np.testing.assert_allclose(curve[:, -1], curve[:, 0], atol=1e-6, rtol=1e-9)
+            assert 11 < curve[-1, 1] < 13
+            data["column_tip"] = curve[:, 1]
+            data["reaction"] = curve[:, 2]
+        else:
+            np.testing.assert_allclose(curve[[0, -1], 0], [0., 2.], atol=2e-15, rtol=0.)
+            np.testing.assert_allclose(curve[:, -1], -curve[:, 0]*1e6/(12*100**2),
+                                       atol=1e-6, rtol=1e-9)
+            # Adaptive stations need not coincide. Check every one against the
+            # independent beam BVP; compare both FE solutions at full load.
+            for load, x, y, _ in curve[1:]:
+                ref = reference(load)
+                np.testing.assert_allclose([x, y], [ref["x"], ref["y"]], rtol=1e-3, atol=0.)
+            data["tip_and_reaction"] = curve[-1, 1:]
+    return data
+
+def section_data(root, name):
+    with np.load(root / f"{name}.npz", allow_pickle=False) as fields:
+        order = ordered(fields["sites"])
+        assert len(fields.files) == 27
+        for step in range(2):
+            for k in range(5):
+                assert f"{step}_layer_{k}_equivalent_plastic_strain" in fields
+            assert fields[f"{step}_F"].shape == (len(order), 5, 3, 3)
+        return {key: fields[key][order] for key in fields.files}
+
+
+def compare(a, b):
+    def manifest(root):
+        return json.loads((root / "standard.json").read_text(encoding="utf-8"))
+
+    checks = manifest(a)
+    assert checks == manifest(b) and checks.keys() == set(FULL + SECTIONS)
+    for name, case in checks.items():
+        assert case["scope"] == ("full" if name in FULL else "section_only")
+        for root in (a, b):
+            assert sha256((root / name / "case.py").read_bytes()).hexdigest() == case["case_sha256"]
+        if name in FULL:
+            left, right = gather(a / name), gather(b / name)
+        else:
+            left, right = section_data(a, name), section_data(b, name)
+        assert left.keys() == right.keys()
+        if name == "numisheet93_draw_bend":
+            for root in (a, b):
+                assert (root / name / "steel.csv").read_bytes() == (
+                    Path(__file__).resolve().parents[1] / "examples" / name / "steel.csv").read_bytes()
+        errors = {}
+        for key in left:
+            x, y = np.asarray(left[key]), np.asarray(right[key])
+            assert x.shape == y.shape and x.size and np.isfinite(x).all() and np.isfinite(y).all()
+            error = float(np.max(np.abs(x-y)))
+            errors[key] = error
+            scale = float(np.max(np.abs(x)))
+            # Separate SI displacement/strain, stress and force scales. No
+            # relative error division by zero at neutral layers or supports.
+            atol = 1e-12 if key in {"Point", "Cell", "sites"} else 1e-10
+            assert error <= atol + 1e-8*scale, (name, key, error, scale)
+        print(json.dumps({"project": name, **case, "max_abs": errors}), flush=True)
+
+
+if __name__ == "__main__":
+    compare(Path(sys.argv[1]), Path(sys.argv[2]))

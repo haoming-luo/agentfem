@@ -21,8 +21,8 @@ from agentfem.operators.elasticity import stiffness_operator
 from agentfem.results.projection import _projection_forms, _small_strain_expressions
 
 
-def heat_forms(domain, *, transient):
-    space = fem.functionspace(domain, ("Lagrange", 1))
+def heat_forms(domain, *, transient, degree=1):
+    space = fem.functionspace(domain, ("Lagrange", degree))
     u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
     k, h, ambient = (fem.Constant(domain, 1.) for _ in range(3))
     yield forms.diffusion_form(k, u, v)
@@ -134,6 +134,21 @@ def reaction_forms(domain, degree):
 
 
 def kernels(physics, cells, degree):
+    if physics in {"linear_shell", "shell_gradient", "curved_solid"}:
+        if __package__:
+            from .structural_forms import surface_forms, curved_domain, thermal_forms, section_forms
+        else:
+            from structural_forms import surface_forms, curved_domain, thermal_forms, section_forms
+        if physics == "linear_shell":
+            yield from surface_forms()
+        elif physics == "shell_gradient":
+            yield from section_forms()
+        else:
+            domain = curved_domain()
+            yield from heat_forms(domain, transient=False, degree=degree)
+            yield from elastic_forms(domain, degree)
+            yield from thermal_forms(domain, degree)
+        return
     for cell in cells:
         factory = mesh.create_unit_square if cell in PLANE else mesh.create_unit_cube
         shape = (1, 1) if cell in PLANE else (1, 1, 1)
@@ -144,12 +159,12 @@ def kernels(physics, cells, degree):
             yield from material_forms(domain, degree)
         elif physics in {"creep", "maxwell", "creep_heat"}:
             yield from history_forms(domain, degree, physics)
-        elif physics == "neo_hookean":
+        elif physics in {"neo_hookean", "stvk"}:
             if __package__:
                 from .finite_strain_forms import finite_strain_forms
             else:
                 from finite_strain_forms import finite_strain_forms
-            yield from finite_strain_forms(domain, degree)
+            yield from finite_strain_forms(domain, degree, physics)
         elif physics == "reaction_diffusion":
             yield from reaction_forms(domain, degree)
         else:

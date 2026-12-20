@@ -12,6 +12,24 @@ from ._finite_shell import rotation_matrix, section_internal_forms, shell_face_p
 from ._linear_shell import _check_nonlinear_shell
 
 
+def _flat_kinematics(state):
+    u, theta = ufl.split(state)
+    normal = ufl.as_vector((0., 0., 1.))
+    rotation = rotation_matrix(theta)
+    director = rotation * normal
+    return normal, rotation, director, ufl.Identity(3) + ufl.grad(u), ufl.grad(director)
+
+
+def _section_gradient(mid, slope):
+    return ufl.as_vector([a[i, j] for a in (mid, slope) for i in range(3) for j in range(2)])
+
+
+def _localize(state, translation, expression):
+    _, theta = ufl.split(state)
+    local = ufl.as_vector([translation[i] for i in range(3)] + [theta[i] for i in range(3)])
+    return ufl.replace(expression, {state: local})
+
+
 def plastic_shell(model, *, thickness, layers=5, local_gradients=False):
     """Finite rotations on a flat XY triangle or four-node quad midsurface.
 
@@ -73,11 +91,8 @@ class PlasticShellAssembly:
         u, theta = ufl.split(state)
         self.reference_maps = None
         self._chart_signature = None
-        normal = ufl.as_vector((0., 0., 1.))
-        R = rotation_matrix(theta)
-        d = R*normal
-        F = ufl.Identity(3)+ufl.grad(u)
-        mid, slope = F, ufl.grad(d)
+        normal, R, d, F, slope = _flat_kinematics(state)
+        mid = F
         area = 1.
         if reference_surface is not None:
             # The flat mesh is a parameter domain; reference_surface is the
@@ -128,19 +143,16 @@ class PlasticShellAssembly:
         self._reference_position = reference_surface
         self._reference_area_ratio = area
         self._reference_director = normal
-        g = ufl.as_vector([a[i, j] for a in (mid, slope) for i in range(3) for j in range(2)])
+        g = _section_gradient(mid, slope)
         self._local_translation=None
         def stable(expr):
             return expr
         if local_gradients:
-            from ._shell_local_gradient import LocalTranslation
+            from ..kernel._local_gradient import LocalTranslation
             self._local_translation=LocalTranslation(state)
-            localized=ufl.as_vector([self._local_translation.field[i] for i in range(3)]
-                                    +[theta[i] for i in range(3)])
             def stable(expr):
-                # Only internal terms: translations enter solely through
-                # their gradient. Absolute tool positions must be unchanged.
-                return ufl.replace(expr,{state:localized})
+                # Remove rigid translation only inside the gradient terms.
+                return _localize(state, self._local_translation.field, expr)
         self.evaluate = self.section.layers[0].compile_expression(stable(g), value_shape=(12,))
         fields = self.section.transaction.trial
         residual, jacobian = section_internal_forms(state, g, fields["resultants"].function,
@@ -359,7 +371,7 @@ class PlasticShellAssembly:
             # correction smaller than an ulp of the total displacement
             # must still affect strain. The boundary and load callbacks
             # continue to receive physical, not incremental, positions.
-            from ._shell_local_gradient import compensated_add
+            from ..kernel._local_gradient import compensated_add
             from dolfinx import fem
             delta=fem.Function(state.function_space)
             base=np.where(local.translation,self._accepted_state.x.array,0.)

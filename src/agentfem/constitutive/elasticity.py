@@ -193,9 +193,16 @@ def thermal_strain(temperature, properties, *, dimension: int):
     """Return isotropic free thermal strain ``alpha (T-T_ref) I``."""
 
     selected = field_api.unwrap(temperature)
-    increment = selected - properties.reference_temperature
+    return _thermal_dilatation(selected, properties) * ufl.Identity(int(dimension))
+
+
+def _thermal_dilatation(selected, properties):
+    from ..backends._coefficients import live_scalars
     alpha = _coefficient(properties, "thermal_expansion", selected)
-    return alpha * increment * ufl.Identity(int(dimension))
+    reference = properties.reference_temperature
+    if isinstance(alpha, (int, float, np.number)) and hasattr(selected, "ufl_shape"):
+        alpha, reference = live_scalars(selected, alpha, reference)
+    return alpha * (selected - reference)
 
 
 def thermoelastic_stress(displacement, temperature, properties, *, study=None):
@@ -276,12 +283,10 @@ def thermal_expansion_stress(temperature, properties, *, study=None, dimension=N
     selected_dimension = int(
         dimension if dimension is not None else getattr(study, "dimension", 3)
     )
-    young, poisson = _elastic_coefficients(properties, selected)
+    young, poisson = _elastic_coefficients(properties, selected, selected)
     lambda_ = young * poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson))
     mu = young / (2.0 * (1.0 + poisson))
-    alpha_delta = _coefficient(properties, "thermal_expansion", selected) * (
-        selected - properties.reference_temperature
-    )
+    alpha_delta = _thermal_dilatation(selected, properties)
     if _axisymmetric.is_axisymmetric(study):
         return (2.0 * mu + 3.0 * lambda_) * alpha_delta * ufl.Identity(3)
     if selected_dimension == 2 and getattr(study, "assumption", None) == "plane_stress":
@@ -443,13 +448,8 @@ def _elastic_coefficients(properties, temperature=None, strain_tensor=None):
         _coefficient(properties, "poisson", temperature),
     )
     if strain_tensor is not None and all(isinstance(x, (int, float, np.number)) for x in values):
-        from dolfinx import fem, has_petsc
-        if not has_petsc:
-            # Material values are data, not part of an installed form's signature.
-            domain = ufl.domain.extract_unique_domain(strain_tensor)
-            if domain is not None and domain.ufl_cargo() is not None:
-                pair = fem.Constant(domain, np.asarray(values, dtype=np.float64))
-                return pair[0], pair[1]
+        from ..backends._coefficients import live_scalars
+        return live_scalars(strain_tensor, *values)
     return values
 
 

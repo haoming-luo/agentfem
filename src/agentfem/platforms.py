@@ -403,11 +403,10 @@ def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]
     if "precompiled_forms" in records:
         records["precompiled_forms"]["scope"] = "serial_q1_steady_heat_convection_float64"
         if records["precompiled_forms"]["available"]:
-            from .backends._compiled_forms import CATALOG
+            from .backends._compiled_forms import SCOPES, space_records
             records["precompiled_forms"].update(
-                scopes=list(CATALOG), ranks=1, scalar="float64", geometry_degree=1,
-                spaces=[{"physics": physics, "cells": list(cells), "degree": degree}
-                        for physics, cells, degree in CATALOG.values()],
+                scopes=list(SCOPES), ranks=1, scalar="float64", geometry_degree=1,
+                geometry_degrees=[1, 2], spaces=list(space_records()),
             )
     return records
 

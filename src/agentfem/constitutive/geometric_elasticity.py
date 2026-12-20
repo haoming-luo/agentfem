@@ -14,6 +14,8 @@ from math import isfinite
 import numpy as np
 import ufl
 
+from ..backends._coefficients import live_scalars
+
 
 @dataclass(frozen=True)
 class SaintVenantKirchhoffProperties:
@@ -94,21 +96,24 @@ def thickness_squared(F, material):
     if not material.plane_stress or _dimension(F, material) != 2:
         raise ValueError("Thickness condensation requires plane-stress StVK.")
     E = (F.T * F - ufl.Identity(2)) / 2
-    return 1 - 2 * material.lambda_ / (material.lambda_ + 2 * material.mu) * ufl.tr(E)
+    ratio, = live_scalars(F, 2 * material.lambda_ / (material.lambda_ + 2 * material.mu))
+    return 1 - ratio * ufl.tr(E)
 
 
 def energy(F, material):
     dimension = _dimension(F, material)
     E = (F.T * F - ufl.Identity(dimension)) / 2
     lam = material.reduced_lambda if material.plane_stress else material.lambda_
-    return lam / 2 * ufl.tr(E) ** 2 + material.mu * ufl.inner(E, E)
+    lam, mu = live_scalars(F, lam, material.mu)
+    return lam / 2 * ufl.tr(E) ** 2 + mu * ufl.inner(E, E)
 
 
 def first_piola(F, material):
     dimension = _dimension(F, material)
     E = (F.T * F - ufl.Identity(dimension)) / 2
     lam = material.reduced_lambda if material.plane_stress else material.lambda_
-    return F * (lam * ufl.tr(E) * ufl.Identity(dimension) + 2 * material.mu * E)
+    lam, mu = live_scalars(F, lam, material.mu)
+    return F * (lam * ufl.tr(E) * ufl.Identity(dimension) + 2 * mu * E)
 
 
 def response_value(F, material: SaintVenantKirchhoffProperties) -> dict[str, object]:

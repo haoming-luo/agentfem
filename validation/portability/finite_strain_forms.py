@@ -10,14 +10,24 @@ import ufl
 from agentfem.constitutive import hyperelasticity as law
 
 
-def finite_strain_forms(domain, degree):
+def finite_strain_forms(domain, degree, physics="neo_hookean"):
     dim = domain.geometry.dim
     space = fem.functionspace(domain, ("Lagrange", degree, (dim,)))
     u = fem.Function(space)
-    material = law.neo_hookean(young=1., poisson=.25)
+    material = (law.SaintVenantKirchhoffProperties(young=1., poisson=.25, plane_stress=True)
+                if physics == "stvk" else law.neo_hookean(young=1., poisson=.25))
     residual = law.internal_virtual_work(u, ufl.TestFunction(space), material)
     yield residual
     yield law.tangent(residual, u)
+    if physics == "stvk":
+        from agentfem import forms
+        from agentfem.kernel._local_gradient import LocalTranslation
+        yield ufl.replace(residual, {u: LocalTranslation(u).field})
+        load = forms.boundary_load_form(fem.Constant(domain, np.ones(dim)),
+                                        ufl.TestFunction(space), ufl.ds(1))
+        external = -(fem.Constant(domain, 1.) * load)
+        yield external
+        yield law.tangent(external, u)
     F = law.deformation_gradient(u)
     J = ufl.det(F)
     energy = law.strain_energy_density(u, material)
@@ -34,6 +44,9 @@ def finite_strain_forms(domain, degree):
     for order in (4, 8):
         points, _ = basix.make_quadrature(domain.basix_cell(), order)
         yield J, points
+        if physics == "stvk":
+            from agentfem.constitutive.geometric_elasticity import thickness_squared
+            yield thickness_squared(F, material), points
     points = fem.functionspace(domain, ("DG", 0)).element.interpolation_points
     stress = law.cauchy_stress(u, material)
     deviator = stress - ufl.tr(stress) / 3. * ufl.Identity(dim)

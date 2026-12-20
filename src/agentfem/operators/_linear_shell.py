@@ -102,6 +102,10 @@ def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
     e, b, g, d = _strains(trial, domain, xi, warped=warped)
     ev, bv, gv, dv = _strains(test, domain, xi, warped=warped)
 
+    from ..backends._coefficients import live_scalars
+    parameters = E, nu, t, k, drill
+    E, nu, t, k, drill = live_scalars(trial, *parameters)
+
     def isotropic(a, v):
         return (1-nu)*ufl.inner(a, v) + nu*ufl.tr(a)*ufl.tr(v)
 
@@ -109,6 +113,7 @@ def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
     density += E*t**3/(12*(1-nu**2))*isotropic(b, bv)
     density += k*E*t/(2*(1+nu))*ufl.inner(g, gv)
     density += drill*E*t**3/ufl.CellDiameter(domain)**2*d*dv
+    E, nu, t, k, drill = parameters
     return OperatorForm(name=name, expression=density*ufl.Measure(
         "dx", domain=domain, metadata={"quadrature_degree": 2}),
         kind="linear_shell", role="matrix", family="elastic_shell",
