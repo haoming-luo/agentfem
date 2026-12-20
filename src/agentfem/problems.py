@@ -236,13 +236,13 @@ class LinearSystemProblem:
         from dolfinx import has_petsc
         if not has_petsc:
             from .backends._serial_linear import PreparedSerialLinear
-            return PreparedSerialLinear(
+            return PreparedSerialLinear.from_system(
                 self.system, solution, self.bcs, self.solver_options, self.mpc_constraint
             )
         if self.mpc_constraint is None:
             return prepare_linear_problem(
                 fem.form(self.system.lhs_form()),
-                fem.form(self.system.rhs_form()),
+                assembly.make_form(self.system.rhs_form()),
                 solution,
                 bcs=self.bcs,
                 options=self.solver_options,
@@ -325,12 +325,20 @@ class LinearSystemProblem:
         and contact reactions require their own verified definitions.
         """
 
+        from dolfinx import has_petsc
+        solution = self._solution()
+        if not has_petsc:
+            from .backends._serial_linear import actions
+            internal, applied = actions(self.system, solution)
+            reaction = fem.Function(solution.function_space, name=name)
+            reaction.x.array[:] = internal - applied
+            return reaction
+
         import dolfinx.fem.petsc as fem_petsc
         from petsc4py import PETSc
 
-        solution = self._solution()
         lhs = fem.form(self.system.lhs_form())
-        rhs = fem.form(self.system.rhs_form())
+        rhs = assembly.make_form(self.system.rhs_form())
         matrix = fem_petsc.assemble_matrix(lhs)
         matrix.assemble()
         external = fem_petsc.assemble_vector(rhs)

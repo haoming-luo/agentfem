@@ -78,6 +78,7 @@ def measure(project, nx, k, mode):
 
 def verify(output, mode):
     import agentfem
+    from solid_verification import PROJECTS, check, specimen
     assert Path(agentfem.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     output.mkdir(parents=True, exist_ok=False)
     evidence = {"mode": mode, "python": sys.version, "timings_s": {}, "cases": []}
@@ -105,6 +106,23 @@ def verify(output, mode):
     if mode != "petsc":
         assert runtime["required"]["precompiled_forms"]["available"]
         assert "precompiled_forms" in json.dumps(command(output, "capabilities", "runtime"))
+    for name in PROJECTS:
+        project = output / name
+        command(output, "init", name, "--template", "static-solid", "--name", name)
+        case = project / "case.py"
+        if name != "beam":
+            case.write_text(specimen(case.read_text(encoding="utf-8"), name),
+                            encoding="utf-8", newline="\n")
+        digest = hashlib.sha256(case.read_bytes()).hexdigest()
+        command(project, "check", "--runtime", "--local-runtime")
+        command(project, "run", "--local-runtime")
+        command(project, "inspect")
+        assert command(project, "verify")["verified"]
+        assert hashlib.sha256(case.read_bytes()).hexdigest() == digest
+        metrics = check(project, mode)
+        metrics["case_sha256"] = digest
+        evidence["cases"].append(metrics)
+        print(json.dumps(metrics), flush=True)
     for nx, k in [(30, 45), (17, 15)]:
         project = output / f"热传导 wall {nx}"
         command(output, "init", project.name, "--template", "steady-heat", "--name", f"wall{nx}")
@@ -133,6 +151,21 @@ def verify(output, mode):
         assert rejected["error"]["code"] == "AFM-FORM-UNSUPPORTED"
         assert not list(project.glob("outputs/*/result.json"))
         evidence["unsupported"] = rejected["error"]["code"]
+        for name, before, after, code in (
+            ("higher", "degree=1", "degree=2", "AFM-FORM-UNSUPPORTED"),
+            ("unrestrained", "model.clamp(displacement, on=left)",
+             "model.fix(displacement, on=left, component=0)", "AFM-SERIAL-SINGULAR"),
+        ):
+            project = output / name
+            command(output, "init", name, "--template", "static-solid", "--name", name)
+            case = project / "case.py"
+            source = case.read_text(encoding="utf-8")
+            assert before in source
+            case.write_text(source.replace(before, after), encoding="utf-8", newline="\n")
+            rejected = command(project, "run", "--local-runtime", expected=1)
+            assert rejected["error"]["code"] == code, rejected["error"]
+            assert not list(project.glob("outputs/*/result.json"))
+            evidence[name] = code
     (output / "measurements.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
 
 

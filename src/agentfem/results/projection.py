@@ -195,7 +195,7 @@ def project_piecewise(
         prepared.close()
 
 
-def _prepare_projection_terms(
+def _projection_forms(
     terms,
     *,
     domain,
@@ -243,6 +243,15 @@ def _prepare_projection_terms(
             "the projection mass operator contains a mutable UFL coefficient. "
             "Use results.project(...) after each change instead."
         )
+    return lhs, rhs, output
+
+
+def _prepare_projection_terms(terms, **kwargs):
+    lhs, rhs, output = _projection_forms(terms, **kwargs)
+    from dolfinx import has_petsc
+    if not has_petsc:
+        from ..backends._serial_linear import PreparedSerialLinear
+        return PreparedProjection(PreparedSerialLinear(lhs, rhs, output, projection=True), output)
     problem = prepare_linear_problem(
         lhs,
         rhs,

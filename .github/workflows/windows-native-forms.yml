@@ -49,6 +49,7 @@ jobs:
           & $mm run -p $prefix python -m pip install --no-deps --no-index $wheel
           & $mm run -p $prefix python validation/portability/build_forms.py dist/forms-v1 --cache D:\af-jit
           Copy-Item validation/portability/verify_installed.py dist/
+          Copy-Item validation/portability/solid_verification.py dist/
           Copy-Item validation/portability/Test-AgentFEM.cmd dist/
       - uses: actions/upload-artifact@v7
         with:
@@ -80,5 +81,6 @@ jobs:
             dist/evidence/*/outputs/*/result.json
             dist/evidence/*/outputs/*/logs/
             dist/evidence/*/outputs/*/temperature.*
+            dist/evidence/*/outputs/*/fields.*
           if-no-files-found: warn
           retention-days: 14

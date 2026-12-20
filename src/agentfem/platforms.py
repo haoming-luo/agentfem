@@ -136,7 +136,7 @@ class RuntimeReport:
             f"  C compiler: {self.toolchain['c_compiler'] or 'not found'}"
         )
         if "precompiled_forms" in self.required:
-            lines.append("  Experimental: serial Q1 steady heat with convection only (SciPy).")
+            lines.append("  Experimental: serial Q1 heat and P1/Q1 plane elasticity (SciPy).")
         elif not self.toolchain["jit_ready"] and self.packages.get("fenics-dolfinx"):
             lines.append(
                 "  error: a C compiler is required to JIT-compile new UFL forms"
@@ -250,7 +250,7 @@ def support_for(
             level="experimental",
             evidence=("FEniCSx 0.11 has conda-forge win-64 builds",),
             limitations=(
-                "native Windows testing is limited to serial Q1 steady heat with precompiled forms",
+                "native Windows testing covers installed serial Q1 heat and P1/Q1 plane elasticity forms",
                 "the current PETSc-based solver path is not available as a standard conda-forge win-64 stack",
                 "dolfinx_mpc 0.11 is unavailable on conda-forge win-64, so the distributed Abaqus equation workflow is excluded",
             ),
@@ -400,6 +400,9 @@ def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]
             records[package] = {"available": True, "code": "AFM-RUNTIME-DEPENDENCY-READY", "error": None}
     if "precompiled_forms" in records:
         records["precompiled_forms"]["scope"] = "serial_q1_steady_heat_convection_float64"
+        if records["precompiled_forms"]["available"]:
+            from .backends._compiled_forms import SCOPES
+            records["precompiled_forms"]["scopes"] = list(SCOPES)
     return records
 
 

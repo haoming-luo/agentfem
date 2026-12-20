@@ -50,6 +50,8 @@ def signature(expr):
     # One marked exterior region; the numeric marker is a runtime binding.
     # Canonicalize only that marker, never coefficient order or quadrature.
     sides = [i for i in expr.integrals() if i.integral_type() == "exterior_facet"]
+    if not sides:
+        return expr, None
     if len(sides) != 1 or not isinstance(sides[0].subdomain_id(), int):
         raise UnsupportedForm("Expected one marked exterior integral.")
     side = sides[0]
@@ -71,15 +73,22 @@ def _manifest():
 
 
 def probe():
-    """Check that the entire installed Q1 pack loads, independently of JIT."""
-    forms = _manifest()["forms"]
-    if len(forms) != 3:
-        raise RuntimeError("AFM-FORM-PACK: incomplete Q1 diffusion and convection forms.")
+    """Check each kernel and the advertised groups, independently of JIT."""
+    record = _manifest()
+    forms = record["forms"]
     for key in forms:
         _load(key)
+    groups = record.get("groups", {})
+    if (not isinstance(groups, dict) or groups.keys() != set(SCOPES)
+            or not all(isinstance(keys, list) and keys for keys in groups.values())
+            or set().union(*groups.values()) != forms.keys()):
+        raise RuntimeError("AFM-FORM-PACK: incomplete installed forms.")
 
 
-@lru_cache(maxsize=16)
+SCOPES = ("serial_q1_steady_heat_convection_float64", "serial_p1_q1_plane_elasticity_float64")
+
+
+@lru_cache(maxsize=64)
 def _load(key):
     root = directory().resolve()
     record = _manifest()
@@ -107,8 +116,23 @@ def bind(expr, space):
     normalized, side = signature(expr)
     key = normalized.signature()
     mod, kernel = _load(key)
-    if expr.coefficients() or any(a.ufl_function_space() != space for a in expr.arguments()):
-        raise UnsupportedForm("Expected a single space and constant parameters.")
+    if any(a.ufl_function_space() != space for a in expr.arguments()):
+        raise UnsupportedForm("Expected one argument space.")
+    coefficients = {c: c for c in normalized.coefficients()}
+    if any(not isinstance(c, fem.Function) or c.function_space.mesh is not space.mesh
+           for c in coefficients):
+        raise UnsupportedForm("Expected fields on the integration mesh.")
+    regions = {} if side is None else _exterior_domains(side, space)
+    constants = {c: c for c in normalized.constants()}
+    compiled = CompiledForm(normalized, kernel, mod, "", np.float64)
+    form = fem.create_form(
+        compiled, [space] * len(expr.arguments()), space.mesh,
+        regions, coefficients, constants,
+    )
+    return form, key
+
+
+def _exterior_domains(side, space):
     kind = fem.IntegralType.exterior_facet
     tags = side.subdomain_data()
     if tags is None or tags.topology != space.mesh.topology._cpp_object:
@@ -116,10 +140,4 @@ def bind(expr, space):
     domains = get_integration_domains(kind, tags, [side.subdomain_id()])
     if not domains or not domains[0][1].size:
         raise ValueError("AFM-FORM-REGION: no exterior facets selected.")
-    constants = {c: c for c in normalized.constants()}
-    compiled = CompiledForm(normalized, kernel, mod, "", np.float64)
-    form = fem.create_form(
-        compiled, [space] * len(expr.arguments()), space.mesh,
-        {kind: [(1, domains[0][1])]}, {}, constants,
-    )
-    return form, key
+    return {kind: [(1, domains[0][1])]}

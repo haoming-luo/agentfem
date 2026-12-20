@@ -5,6 +5,7 @@
 import json
 
 import dolfinx
+import numpy as np
 import pytest
 import ufl
 from dolfinx import fem, mesh
@@ -51,3 +52,31 @@ def test_readiness_separates_jit_from_pack(monkeypatch, tmp_path):
     assert report.solver_ready
     assert FEniCSxBackend().descriptor.supports(report.required["precompiled_forms"]["scope"])
     assert not platforms.runtime_report(initialize_numerics=False).solver_ready
+
+
+def test_plane_stiffness_is_independent_of_values_and_creation_order(monkeypatch):
+    from agentfem import studies
+    from agentfem.constitutive import elasticity
+    from agentfem.operators.elasticity import stiffness_operator
+
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1, cell_type=mesh.CellType.quadrilateral)
+    V = fem.functionspace(domain, ("Lagrange", 1, (2,)))
+    u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+    study = studies.static_solid(dimension=2, assumption="plane_strain")
+    keys = set()
+    for i in range(55):
+        steel = elasticity.isotropic_elastic(young=100. + i, poisson=.3, density=1.)
+        form = stiffness_operator(u, v, steel, study=study).expression
+        values, = form.constants()
+        np.testing.assert_array_equal(values.value, [100. + i, .3])
+        keys.add(form.signature())
+    assert len(keys) == 1
+
+
+@pytest.mark.parametrize("options,mpc", [({}, None), (None, object())])
+def test_reject_explicit_solver_or_mpc_before_assembly(options, mpc):
+    from agentfem.backends._serial_linear import PreparedSerialLinear
+
+    with pytest.raises(forms.UnsupportedForm, match="require PETSc"):
+        PreparedSerialLinear.from_system(None, None, (), options, mpc)
