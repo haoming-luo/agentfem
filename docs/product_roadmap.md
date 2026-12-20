@@ -1,9 +1,39 @@
 # AgentFEM product roadmap
-> **0.5.5 · Release scope frozen 2026-12-19.** [Scope and joint checks](release_055.md)
-> take precedence over planning estimates. Only regression fixes, evidence
-> and handoff remain. Experimental work stays separate from release claims.
 
-Updated 2026-12-19. This page owns current priorities, not historical run logs.
+Updated 2026-12-20. This page sets development order. For what works today,
+see [supported platforms](platform_support.md) and [0.5.5 evidence](release_055.md).
+
+## Next: one project from Windows to a workstation
+
+**Write the problem once. Choose where to run it. Open the result on either
+machine.** The first user should be able to install on Windows without WSL,
+solve a small problem locally, run the unchanged project on Linux, macOS or
+WSL2 and bring back the exact result. Keep one AgentFEM, one public workflow
+and one result format. No second case language or user-facing edition.
+
+| Milestone | First deliverable | Decision to advance |
+| --- | --- | --- |
+| 0.5.6 | Test the hardest installation risk first. Reuse DOLFINx with a serial SciPy solve. | Run the heat probe on clean Windows without a compiler. Identify the exact supported forms and reject an unsupported one. |
+| 0.5.7 | Bring the installed heat and cantilever projects through the normal Step and result path. | Match independent checks and the PETSc reference, including reactions, energy, heat rate and fields. |
+| 0.5.8 | One native Windows install for a person or agent. | A fresh user can install, run and view both projects without WSL, a development kit or manual environment repair. |
+| 0.5.9 | Hand the same project to a configured target and return the result. | No case edits. Verify run identity, transferred artifacts, failure recovery and offline viewing. |
+| 0.6.0 | Qualify one end-to-end workflow on frozen artifacts. | Independent human and agent first use, platform parity and existing full-route regressions pass. |
+
+These are ordered acceptance milestones, **not five required releases**.
+Start cross-platform file and path tests in 0.5.6. Do not wait until 0.5.9
+to discover an incompatible format. The [execution plan and evidence](portable_projects.md)
+define the scope, ownership, numerical checks and stop conditions.
+The [current Windows guide](windows_agent_installation.md) remains the install route
+until the native gate passes.
+
+New general multi-body contact and progressive fracture follow the portability
+gates. Keep regression fixes for existing physics in scope throughout.
+
+## Earlier plans and evidence
+
+The versioned sections below preserve past decisions, scope limits and test
+records. Follow the sequence above for new work; use the original review
+gates below when changing an existing subsystem.
 
 ## 0.5.5: model a new problem and judge the result
 
@@ -279,7 +309,7 @@ thermomechanical energy ledger remain separate gates.
 - [P92 evidence](p92_validation.md): experimental comparisons.
 - [Testing policy](development_testing.md): proportional checks and CI.
 
-## Next development priorities
+## Earlier contact and thin-structure priorities
 
 ### 0.5.x contact and thin-structure sequence (2026-12-02)
 

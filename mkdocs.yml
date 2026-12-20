@@ -20,6 +20,7 @@ not_in_nav: |
   release_2026_08_26.md
   publishing.md
   development_testing.md
+  reference/windows_native_feasibility.md
   project/engineering_notes.md
   architecture_review.md
   fem_foundation_audit_2026_08_05.md
@@ -216,6 +217,7 @@ nav:
   - Project:
       - project/index.md
       - Product Roadmap: product_roadmap.md
+      - One Project Across Platforms (Planned): portable_projects.md
       - Coupling Design (Planned): coupling_design.md
       - Nonmatching Interfaces (Experimental): nonmatching_interfaces.md
       - Uniform-Strain Hex8 (Experimental): hex8_uniform_strain.md
