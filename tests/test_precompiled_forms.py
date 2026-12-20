@@ -166,7 +166,7 @@ def test_serial_newton_exception_restores_solution(monkeypatch):
     u.x.array[:] = np.arange(len(u.x.array))
     before = u.x.array.copy()
 
-    def broken(solution, *args):
+    def broken(solution, *args, **kwargs):
         solution.x.array[:] = 42.
         raise RuntimeError("trial failure")
 
@@ -175,6 +175,42 @@ def test_serial_newton_exception_restores_solution(monkeypatch):
     with pytest.raises(RuntimeError, match="trial failure"):
         solvers.solve_nonlinear_problem(None, u, jacobian_form=object())
     np.testing.assert_array_equal(u.x.array, before)
+
+
+def test_installed_scopes_distinguish_shell_sampling_and_geometry():
+    records = list(forms.space_records())
+    assert {r["physics"] for r in records} == {v[0] for v in forms.CATALOG.values()}
+    sections = [r for r in records if r["physics"] == "shell_gradient"]
+    assert all(not r["global_equilibrium"] and r["quadrature_degree"] == 2 for r in sections)
+    assert {(r["cells"][0], r["degree"], r["rotation"]) for r in sections} == {
+        ("triangle", 2, "CR1"), ("quadrilateral", 1, "Q1")}
+    assert {r["physics"] for r in records if r["geometry_degree"] == 2} == {"curved_solid"}
+
+
+def test_serial_compensated_product_captures_small_defect():
+    from scipy.sparse import csr_matrix
+    from agentfem.backends._newton import _accurate_defect
+    # Cancellation in the row sum and in the product itself.
+    matrix = csr_matrix([[1e16, 1., -1e16, 0.], [0., 0., 0., 1. + 2.**-27]])
+    x = np.array([1., 1., 1., 1. - 2.**-27])
+    defect = _accurate_defect(matrix, x, np.array([0., 1.]))
+    np.testing.assert_array_equal(defect, [-1., 2.**-54])
+
+
+def test_local_increment_cannot_replace_absolute_positions():
+    from agentfem.backends._newton import _gradient_translation
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 2, 1, cell_type=mesh.CellType.quadrilateral)
+    V = fem.functionspace(domain, ("Lagrange", 2, (2,)))
+    u = fem.Function(V)
+    v = ufl.TestFunction(V)
+    gradient = ufl.inner(ufl.grad(u), ufl.grad(v))*ufl.dx
+    assert _gradient_translation(gradient + ufl.inner(u, v)*ufl.dx, u) is None
+    local = _gradient_translation(gradient, u)
+    u.x.array[:] = 1.e8
+    local.tail.x.array[:] = np.arange(u.x.array.size)*1.e-12
+    local.update()
+    assert np.any(local.field.x.array)
+    np.testing.assert_array_equal(u.x.array, 1.e8)
 
 
 def test_cell_expression_key_distinguishes_point_order():

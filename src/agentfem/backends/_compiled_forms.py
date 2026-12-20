@@ -89,10 +89,15 @@ def probe(*, load=True):
 
 
 # The builder and both capability readers consume this same catalogue.
-# These are approximation spaces on first-order geometry, not CAD import types.
+# These are approximation spaces, not CAD import types. Curved solid
+# forms use degree-two geometry; shell gradients are section evaluation only.
 PLANE = ("triangle", "quadrilateral")
 SOLID = ("tetrahedron", "hexahedron")
 CATALOG = {
+    "serial_shell_gradient_float64": ("shell_gradient", PLANE, 2),
+    "serial_q2_stvk_float64": ("stvk", ("quadrilateral",), 2),
+    "serial_q1_shell_float64": ("linear_shell", ("quadrilateral",), 1),
+    "serial_q2_curved_solid_float64": ("curved_solid", ("hexahedron",), 2),
     "serial_q1_steady_heat_convection_float64": ("heat", ("quadrilateral",), 1),
     "serial_p1_q1_steady_heat_float64": ("heat", PLANE + SOLID, 1),
     "serial_p1_q1_plane_elasticity_float64": ("elasticity", PLANE, 1),
@@ -108,6 +113,19 @@ CATALOG = {
     "serial_p1_q1_reaction_diffusion_float64": ("reaction_diffusion", PLANE + SOLID, 1),
 }
 SCOPES = tuple(CATALOG)
+
+
+def space_records():
+    """Report actual interpolation orders; quadrature order is not a field degree."""
+    for physics, cells, degree in CATALOG.values():
+        if physics == "shell_gradient":
+            for cell, translation, rotation in (("triangle", 2, "CR1"), ("quadrilateral", 1, "Q1")):
+                yield dict(physics=physics, cells=[cell], degree=translation,
+                           rotation=rotation, geometry_degree=1, quadrature_degree=degree,
+                           operation="section_gradient_only", global_equilibrium=False)
+        else:
+            yield dict(physics=physics, cells=list(cells), degree=degree,
+                       geometry_degree=2 if physics == "curved_solid" else 1)
 
 
 def _checked_binary(record, key):

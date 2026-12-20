@@ -75,7 +75,7 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
         free[bc.dof_indices()[0]] = False
     local=getattr(shell,"_local_translation",None)
     if local is not None:
-        from ._shell_local_gradient import compensated_add
+        from ..kernel._local_gradient import compensated_add
         trans=local.translation[free]
     def evaluate():
         t = perf_counter()

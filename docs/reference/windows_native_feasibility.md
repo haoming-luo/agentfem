@@ -2,11 +2,99 @@
 
 **2026-12-20 · research for the [portable project plan](../portable_projects.md)**.
 Native Windows **passed installed tests for elasticity, heat, nonlinear
-diffusion and small-strain J2 plasticity** on the cases below. This is a
+diffusion, J2, creep, viscoelasticity and creep heat feedback**. This is a
 development branch, not a release. The current supported Windows installation
 route remains [WSL2](../windows_agent_installation.md).
 
-## Native Windows · nonlinear equilibrium and plasticity
+## Native Windows · material histories and heat feedback
+
+[Run 50580408942](https://github.com/haoming-luo/agentfem/actions/runs/50580408942) tested [f6eb4599](https://github.com/haoming-luo/agentfem/commit/f6eb4599e7d14511c78c9e2df4c038da7465d652).
+The [numerical record](windows_native_056/history_parity.json) identifies the
+wheel, lock, module manifest, projects and errors. This is a development
+build labelled 0.5.5. Reproduce by commit, not by that label.
+
+The builder supplied 248 modules to a different Windows x64 runner.
+The consumer installed into a fresh prefix without a checkout, WSL, PETSc or
+compiler on PATH. Its validation rejects JIT and compiler launches. Mac ran
+the installed PETSc reference. Both used DOLFINx 0.11, float64 and one rank.
+
+Both hosts completed **30 projects**, including seven new histories. Each
+used byte-identical `case.py` inputs on both systems. The reader checked
+50 frames per host, and 12 projects exercised rejection and retry. Across
+the seven new histories the largest absolute differences were 1.16e-16 m
+in displacement, 9.37e-9 N in nodal reaction, 1.31e-6 Pa in stress,
+1.20e-16 in equivalent creep strain and 2.61e-12 K in temperature.
+
+Each new [creep](../../validation/portability/creep.py) or
+[Maxwell](../../validation/portability/maxwell.py) project runs for 2 s,
+in eight 0.25 s increments. The script uses SI units, a 2 × 1 × 1 mesh
+and the ordinary Step interface. These are small verification problems,
+not material fits.
+
+| Check | Independent reference | Expected response |
+| --- | --- | --- |
+| Hex8, 100 MPa hold after elastic preload | Norton rate 0.001/s, E = 200 GPa | Equivalent creep strain 0.002; extension 2.5 mm over 1 m |
+| Solve heat, transfer temperature, then hold | Both ends 420 K, interior temperature free; Arrhenius Q = 40 kJ/mol | Creep strain 0.00354619 |
+| Heat from creep drives the next material trial | Scalar backward Euler energy balance solved by bracketing, 90% heat fraction | 404.8795 K and creep strain 0.00216866 |
+| Heat conduction to 400 K ends | Two linear elements with a consistent capacity matrix; solve the one free temperature | Midplane 400.1125 K; total outflow 0.0017775 J |
+| Thermal expansion, constant stress heat capacity | Volumetric capacity 4 MJ/(m³ K), expansion 1e-5/K | 400.045 K; extension 2.50045 mm |
+| Tet4 Maxwell, ramp–hold–release at 400 and 420 K | Exact exponential branch update and work integral with WLF shift | Stress at end of hold 0.748689 and 0.684150 MPa; residual stress after release −0.174911 and −0.160236 MPa |
+
+The table rounds for display. [Acceptance code](../../validation/portability/history_verification.py)
+uses unrounded references at each time. The heated bar and insulated hold
+exercise temperature-dependent flow. The cooled case isolates conduction
+by setting activation energy to zero. Only the expansion case has a nonzero
+thermal expansion coefficient. These checks address the chosen discrete time
+steps, not convergence as the time increment tends to zero.
+
+At every accepted time, compare the nodal displacement and reactions and all
+stress, strain and branch states by physical location. Use the original per-component
+limit: absolute floor + 1e-8 × the largest reference magnitude of that component
+in that increment. Floors: 1e-12 m, 1e-12 strain, 1e-3 Pa or J/m³, 1e-5 N and
+1e-8 J. Temperature uses 1e-8 K absolute. Both thermal balance and free thermal
+residual must be below 1e-8 relative.
+
+In all seven cases, interrupt the sixth increment **after** recording energy.
+In each of the three feedback cases also exhaust the coupling iteration budget
+in the third increment. Require the previous state back, then exact array equality
+on each host between the retry and the uninterrupted path. Use tolerances, not
+bitwise equality, between hosts. XDMF carries the final state; the eight
+windows are compared separately from the recorded histories.
+
+Reproduce with the [installed control](#installed-project--macos-control-056-experiment)
+and the Windows `windows-q1-results` artifact from this revision:
+
+```sh
+python tools/verify_portable_results.py "$WORK/control" "$WORK/windows-results"
+```
+
+The reader checks script fingerprints and saved data, without executing a
+downloaded case. Artifact storage is temporary; use the pinned revision and
+the lock hash in the record to repeat the workflow.
+
+**Additional Mac-only check.** The [nonuniform reference](../../tests/test_creep_heat_nonuniform_reference.py)
+uses a 10 K initial temperature variation, cold ends, lateral restraint,
+temperature-dependent flow and thermal expansion. PETSc and precompiled
+serial both passed. At 32 cells and 512 windows, the peak station error
+was 0.01335 K (0.134% of 10 K; limit 1%). Cell-average relative L2 errors
+were 0.381% for creep strain (limit 2%) and 0.214% for stress (limit 1%).
+The change between successively finer meshes fell from 0.403% to 0.101%
+(8, 16, 32 cells with 512 windows). The change under time refinement fell
+from 0.286% to 0.146% (128, 256, 512 windows on 32 cells). These are
+differences between refinements, not a claim that the combined error fell
+at every mesh size. This was not one of the 30 Windows projects.
+
+**Startup note.** macOS PETSc does not use the serial pack. In a separate
+Mac emulation with fresh copies of the 248 modules, the guarded doctor
+exceeded 120 s. A simultaneous loader probe took 245.9 s. On another fresh
+copy, ten sampled libraries averaged 1.34 s just to load, versus 0.0016 s
+on a second process; hash checks averaged about 0.0011 s on the first.
+These are host-specific observations under load, not timings for Windows.
+Keep the cold-start issue separate from numerical parity; do not extend the
+timeout or skip integrity checks. A repeat with the same deadline took 1.37 s for doctor and
+passed all 30 projects. The installed Mac PETSc control took 0.47 s for doctor.
+
+## Earlier native Windows · nonlinear equilibrium and plasticity
 
 [Run 50576571648](https://github.com/haoming-luo/agentfem/actions/runs/50576571648) tested [74a37793](https://github.com/haoming-luo/agentfem/commit/74a37793042b7cabe40f96ff34f03998300263d2).
 The [comparison record](windows_native_056/nonlinear_parity.json) includes

@@ -13,11 +13,11 @@ Run `python validation/portability/audit_dependencies.py` from the repo.
 Ordinary Python is enough. The JSON groups findings by file, line, scope
 and reason. This is a source inventory, **not** a capability test.
 
-At `fc67175d` the scan covered 559 Python files in `src/agentfem`. Of 60
-with direct PETSc-family imports or vector access, 24 have imports at module
-scope, 34 more import inside functions and two others access `petsc_vec`
+At `f6eb4599` the scan covered 560 Python files in `src/agentfem`. Of 58
+with direct PETSc-family imports or vector access, 20 have imports at module
+scope, 36 more import inside functions and two others access `petsc_vec`
 without importing the package. 47 files directly call form or expression
-compilation, 15 of them outside those 60. Counts overlap. Guarded probes
+compilation, 16 of them outside those 58. Counts overlap. Guarded probes
 such as `platforms._numeric_runtime` are review sites, not unconditional
 requirements. Indirect calls, plugins, dynamic imports and binary dependencies
 must also be checked in the installed process.
@@ -30,6 +30,8 @@ must also be checked in the installed process.
 | Heat | Steady diffusion, capacity, previous temperature, loads, implicit Euler, probes and balance | A fixed step reuses one effective matrix. Changed operators must be rebuilt. A heat solve alone does not admit staggered thermal stress or creep heating. |
 | Nonlinear equilibrium | Same residual, prescribed values, tangent and `solvers.newton` policy | The variational problem uses SNES with PETSc or Newton plus sparse LU for matching installed integrals. SNES options are not translated silently. |
 | Small-strain J2 | Same global Newton loop, material update, acceptance, rollback, reactions and output | The serial pack targets 3D Tet4 and Hex8, one isotropic law and degree-two quadrature. Other J2 combinations need separate evidence. |
+| Creep and time-domain viscoelasticity | Shared equilibrium, material integration, physical time, reactions and energy | Hex8 stress hold with Norton or Arrhenius flow; Tet4 generalized Maxwell with WLF shift. Frequency-domain blocks still require PETSc. |
+| Creep heat | Same temperature unknown, integration-point source, thermal balance and staggered acceptance | One homogeneous 3D solid, SI and kelvin. Reuse the serial heat factor only for fixed coefficients and time increment. Nonzero expansion requires a declared heat capacity basis. |
 | Other inelasticity, damage, fracture, nonlinear contact | Local updates, state laws and geometry algorithms can be tested separately | Distributed, mixed and contact paths can still rely on PETSc matrices, lifting, ghost updates or nonlinear solves. |
 | Explicit, shell and composite dynamics | Recurrences, stability calculations and local material kernels | Even a scheme with no linear solve can use PETSc vectors in mass assembly, forces or contact. Shell output can also require JIT. |
 | Modes, buckling and harmonics | Physical inputs and result schema | Current implementations require PETSc; eigenproblems also call SLEPc. Do not silently substitute an eigensolver or a real-only frequency model. |
@@ -57,6 +59,22 @@ switch, compilation call or state-copying code belongs in the case.
   ordered reference points. Check both the assembly and the diagnostics.
   An available matrix alone does not prove the strain, history or energy
   can be evaluated without a compiler.
+
+## Material history is part of the result
+
+Use [creep under load](../../validation/portability/creep.py) or
+[relaxation and release](../../validation/portability/maxwell.py). The same
+`model.step` solves both targets. In `metadata.step.equilibrium`, check
+`algebra` and `forms` to identify the actual path. The material law and
+boundary conditions stay in the project.
+
+A failed increment must restore **one physical time**: displacement, material
+history, the accepted stress and tangent, and any temperature, heat source
+and energy records. Restart the trial at that state. Recomputing stress
+before the rollback snapshot can change the tangent even if displacement
+did not move. The [history checks](../../validation/portability/history_verification.py)
+deliberately fail after energy integration and exhaust the heat iterations,
+then compare the retry with a clean path.
 
 ## Add one capability, not another platform API
 

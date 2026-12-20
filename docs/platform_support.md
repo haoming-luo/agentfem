@@ -15,7 +15,7 @@ theoretically import one package.
 | Native Linux | CI verified | Full tests, two-rank MPI, wheel and release Demo gates run on Ubuntu. |
 | Native macOS | Developer verified | Maintainer development and release verification run on Apple Silicon; AgentFEM verifies the MPI launcher against `mpi4py`. |
 | Windows through WSL2 | Recommended Windows route | Uses the Linux FEniCSx/PETSc/MPI stack exercised by CI. Host GUI and filesystem integration remain local setup concerns. |
-| Native Windows | Experimental | [Installed branch tests](reference/windows_native_feasibility.md) cover serial linear elasticity (2D/3D, first- and second-order displacement), steady/transient heat, a nonlinear diffusion problem and small-strain J2 on Tet4 and Hex8. Clean desktop installation is still open. PETSc and `dolfinx_mpc` 0.11 require another target such as WSL2. |
+| Native Windows | Experimental | [Installed branch tests](reference/windows_native_feasibility.md) cover serial linear elasticity (2D/3D, first- and second-order displacement), steady/transient heat, nonlinear diffusion, small-strain J2, time-domain Maxwell relaxation, temperature-dependent creep and heat feedback. Clean desktop installation is still open. PETSc and `dolfinx_mpc` 0.11 require another target such as WSL2. |
 
 The current machine can produce a compact issue-report record:
 

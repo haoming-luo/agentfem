@@ -43,6 +43,25 @@ def primary_fields(step, solution):
     return displacement, rotation
 
 
+def _shell_expressions(solution, data, *, warped=False):
+    from ..backends._coefficients import live_scalars
+    domain = solution.function_space.mesh
+    from ..operators._linear_shell import _strains
+    e, b, g, _ = _strains(solution, domain, warped=warped)
+    n = ufl.CellNormal(domain)
+    P = ufl.Identity(3)-ufl.outer(n, n)
+    E, nu, t, k = live_scalars(solution, data["young"], data["poisson"],
+                               data["thickness"], data["shear_correction"])
+
+    def elastic(a):
+        return (1-nu)*a + nu*ufl.tr(a)*P
+
+    expressions = {"SF": E*t/(1-nu**2)*elastic(e),
+                   "SM": E*t**3/(12*(1-nu**2))*elastic(b),
+                   "SQ": k*E*t/(2*(1+nu))*g}
+    return expressions, t
+
+
 def section_fields(step, solution, requested=None):
     """Recover resultants, never relabel section forces as solid stress."""
     from .projection import project, project_piecewise
@@ -53,18 +72,7 @@ def section_fields(step, solution, requested=None):
     basis = "global_cartesian"
     warped = kind == "linear_shell" and data.get("interpolation") == "MITC4_PLUS_Q1_Q1"
     if kind == "linear_shell":
-        from ..operators._linear_shell import _strains
-        e, b, g, _ = _strains(solution, domain, warped=warped)
-        n = ufl.CellNormal(domain)
-        P = ufl.Identity(3)-ufl.outer(n, n)
-        E, nu, t = data["young"], data["poisson"], data["thickness"]
-
-        def elastic(a):
-            return (1-nu)*a + nu*ufl.tr(a)*P
-
-        expressions = {"SF": E*t/(1-nu**2)*elastic(e),
-                       "SM": E*t**3/(12*(1-nu**2))*elastic(b),
-                       "SQ": data["shear_correction"]*E*t/(2*(1+nu))*g}
+        expressions, t = _shell_expressions(solution, data, warped=warped)
     elif kind == "reissner_mindlin_plate":
         w, theta = ufl.split(solution)
         b, nu = ufl.sym(ufl.grad(theta)), data["poisson"]

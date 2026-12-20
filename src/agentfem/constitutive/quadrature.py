@@ -800,6 +800,14 @@ class QuadratureField:
         )
         return coordinates.reshape((owned, len(self.points), -1))
 
+    def evaluate_owned(self, expression) -> np.ndarray:
+        """Evaluate a UFL field on the same owned sites as physical weights."""
+        domain = self.function.function_space.mesh
+        cells = np.arange(domain.topology.index_map(domain.topology.dim).size_local,
+                          dtype=np.int32)
+        values = _cell_expression(expression, self.points).eval(domain, cells)
+        return np.asarray(values).reshape(len(cells), len(self.points), *expression.ufl_shape)
+
     def owned_physical_weights(self, *, multipliers=None) -> np.ndarray:
         """Return physical weights for owned integration points.
 

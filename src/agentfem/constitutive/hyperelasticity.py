@@ -531,14 +531,8 @@ def green_lagrange_strain(displacement):
 
 def _lame_coefficients(F, properties):
     """Keep the same material law across builds, with live constants on no-JIT targets."""
-    values = properties.mu, properties.lambda_
-    from dolfinx import fem, has_petsc
-    if not has_petsc:
-        domain = ufl.domain.extract_unique_domain(F)
-        if domain is not None and domain.ufl_cargo() is not None:
-            pair = fem.Constant(domain, np.asarray(values, dtype=np.float64))
-            return pair[0], pair[1]
-    return values
+    from ..backends._coefficients import live_scalars
+    return live_scalars(F, properties.mu, properties.lambda_)
 
 
 def strain_energy_density_from_gradient(

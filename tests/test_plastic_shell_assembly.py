@@ -31,7 +31,7 @@ def test_shell_frame_reads_only_accepted_kinematics_and_named_layers():
 
 
 def test_sub_ulp_translation_increment_is_not_lost_at_checkpoint(tmp_path):
-    from agentfem.operators._shell_local_gradient import compensated_add
+    from agentfem.kernel._local_gradient import compensated_add
     mesh,W,_,_=roof(2,flat=True,comm=MPI.COMM_SELF)
     def build():
         law=FiniteStrainJ2Logarithmic(young=2000.,poisson=.3,yield_stress=10.,hardening_modulus=100.)

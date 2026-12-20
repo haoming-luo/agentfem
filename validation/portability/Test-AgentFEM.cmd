@@ -44,5 +44,6 @@ copy /y "forms-v1\*" "%AF_ENV%\share\agentfem\forms-v1\" >nul || exit /b 1
 
 echo [3/3] Checking mechanics, heat transfer, material histories and rollback.
 "%AF_ENV%\python.exe" verify_installed.py windows evidence || exit /b 1
-echo Passed. Test summary: evidence\measurements.json
+"%AF_ENV%\python.exe" standard_projects.py windows standard-inputs standard-results || exit /b 1
+echo Passed. Test summaries: evidence\measurements.json and standard-results\standard.json
 exit /b 0
