@@ -99,8 +99,10 @@ or refresh the branch pin. A missing or expired input stops preparation.
 Windows PowerShell 5.1 and PowerShell 7 each install with inherited Python,
 MPI and mamba interference, check repeat installation, then explicitly run
 the unchanged steady-heat and static-solid templates. Each job damages a copy of the package,
-checks that the working launcher survives, removes an installed form to test
-rejection, restores it, and rebuilds offline. A second run must leave the
+checks that the working launcher survives concurrent installation and damage,
+removes an installed form to test
+rejection, restores it, and rebuilds offline. The previous launcher must match the initial hash and
+still pass the full runtime check. A second run must leave the
 original run verifiable. The returned artifacts contain only the evidence
 needed for readback, not the full editable project.
 

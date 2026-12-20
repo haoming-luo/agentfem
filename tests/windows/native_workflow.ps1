@@ -106,6 +106,17 @@ foreach ($template in 'steady-heat','static-solid') {
     $records.projects += $project
 }
 
+# A second installer must leave the current generation and launcher untouched.
+$busy = [IO.File]::Open((Join-Path $root '.install.lock'), 'Open', 'ReadWrite', 'None')
+try {
+    & $install -Root $root -Channel $Channel -Offline
+    if ($LASTEXITCODE -eq 0) { throw 'Concurrent installation was accepted.' }
+} finally {
+    $busy.Dispose()
+}
+if ((Get-FileHash -LiteralPath $launcher).Hash -ne $first) { throw 'Concurrent installation changed launcher.' }
+$records.concurrent_install_rejected = $true
+
 # A damaged input must not replace the active installation.
 $lock = Join-Path $kitPath 'win-64.txt'
 $original = [IO.File]::ReadAllBytes($lock)
@@ -143,6 +154,16 @@ try {
 }
 & $install -Root $root -Channel $Channel -Repair -Offline
 if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $launcher).Hash -eq $first) { throw 'Offline repair failed.' }
+$backups = @(Get-ChildItem -LiteralPath $root -File -Filter '*.previous.cmd')
+if ($backups.Count -ne 1 -or (Get-FileHash -LiteralPath $backups[0].FullName).Hash -ne $first) {
+    throw 'Repair lost the previous launcher.'
+}
+$backupPath = $backups[0].FullName
+$previous = & $backupPath doctor --json
+if ($LASTEXITCODE -ne 0 -or -not (($previous -join "`n") | ConvertFrom-Json).solver_ready) {
+    throw 'Previous generation is unusable after repair.'
+}
+$records.previous_generation_ready = $true
 foreach ($project in $records.projects) {
     Run-Example $project 'second' '002-second'
     $run = Join-Path $project.path 'outputs\001-first\result.json'
