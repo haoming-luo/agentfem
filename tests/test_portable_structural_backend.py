@@ -122,3 +122,38 @@ def test_history_pack_covers_live_material_weak_forms(cell, monkeypatch):
         model.material(law(mechanism=mechanism))
         model.step(target=u, duration=1., reference_thickness=thickness)
     assert len(seen) >= 3 and seen <= signatures
+
+
+@pytest.mark.parametrize("periodic", [False, True])
+def test_prepared_factorization_reuses_lift_with_and_without_periodic_pairs(periodic):
+    """Three springs, nonzero support, and an optional x1=x2 tie. Reuse the LU."""
+    from agentfem.backends._serial_linear import PreparedSerialLinear
+    from agentfem.backends._serial_periodic import SerialPeriodic
+
+    system = PreparedSerialLinear.__new__(PreparedSerialLinear)
+    support = np.array([0])
+    value = np.array([1.])
+    system.bcs = [SimpleNamespace(dof_indices=lambda: (support, 1),
+                                  set=lambda x: x.__setitem__(0, value[0]))]
+    system.solution = SimpleNamespace(x=SimpleNamespace(array=np.zeros(3)), ufl_shape=())
+    system.signatures, system.constants = [], []
+    system._load_vector = lambda: np.array([0., 3., 5.])
+    graph = None
+    if periodic:
+        graph = SerialPeriodic.__new__(SerialPeriodic)
+        graph.roots, graph.slaves = np.array([1]), np.array([2])
+    K = csr_matrix([[2., -1., -1.], [-1., 3., 0.], [-1., 0., 4.]])
+    system._factorize(K, require_support=True, graph=graph)
+    factor = system.factor
+    for prescribed in (1., -2.):
+        value[0] = prescribed
+        x = system.solve().x.array
+        free = ([(8. + 2. * prescribed) / 7.] * 2 if periodic else
+                [(3. + prescribed) / 3., (5. + prescribed) / 4.])
+        np.testing.assert_allclose(x, [prescribed, *free], atol=1.e-14, rtol=0.)
+        assert system.factor is factor
+        assert ("periodic_relative_error" in system.summary()) == periodic
+    assert system.solve_count == 2
+    system.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        system.solve()

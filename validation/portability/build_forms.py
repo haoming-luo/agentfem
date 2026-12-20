@@ -63,6 +63,28 @@ def elastic_forms(domain, degree):
             yield rhs
 
 
+def periodic_forms(domain, degree):
+    from agentfem.mechanics.homogenization import _cell_response
+    dim = domain.geometry.dim
+    w = fem.Function(fem.functionspace(domain, ("Lagrange", degree, (dim,))))
+    # Preserve runtime coefficient order for UFL's canonical numbering.
+    probe = fem.Constant(domain, np.zeros((dim, dim)))
+    macro = fem.Constant(domain, np.zeros((dim, dim)))
+    cell = ufl.dx(domain=domain)
+    side = ufl.ds(1, domain=domain)
+    yield 1. * cell
+    yield 1. * side
+    for i in range(dim):
+        yield w[i] * side
+    material = elasticity.isotropic_elastic(young=1., poisson=.25, density=1.)
+    for assumption in (("plane_strain", "plane_stress") if dim == 2 else (None,)):
+        study = studies.static_solid(dimension=dim, assumption=assumption)
+        load, stress, work = _cell_response(w, macro, material, study, cell)
+        yield load
+        yield ufl.inner(stress, probe) * cell
+        yield work
+
+
 def material_forms(domain, degree):
     from agentfem.constitutive.quadrature import J2QuadratureState
     space = fem.functionspace(domain, ("Lagrange", degree, (3,)))
@@ -123,6 +145,37 @@ def history_forms(domain, degree, physics):
                     yield expr
 
 
+def axisymmetric_forms(domain, degree):
+    """Full-revolution weighting for the elastic predictor and history solve."""
+    from agentfem import _axisymmetric, fields, mesh as geometry, models
+    from agentfem.constitutive.quadrature import CreepQuadratureState, QuadratureField
+
+    study = studies.static_solid(dimension=2, assumption="axisymmetric")
+    model = models.create(study=study, mesh=domain)
+    u = model.field(fields.displacement(domain, degree=degree))
+    elastic = elasticity.isotropic_elastic(young=1., poisson=.25, density=1.)
+    model.pressure(1., on=geometry.face(domain, axis="x", value=1., tag=1))
+    load = model.external_force(u).expression
+    yield load
+    yield stiffness_operator(u, elastic, study=study).expression
+    factor = fem.Constant(domain, 1.)
+    yield -(factor * load)
+    order = 2*degree
+    state = CreepQuadratureState.create(domain, degree=order)
+    weight = _axisymmetric.integration_weight(u.value, study)
+    stress = state.stress.function
+    yield from forms._material_equilibrium(
+        stress, state.tangent.function, elasticity.strain(u.test, study=study),
+        elasticity.strain(u.trial, study=study), state.measure, weight)
+    for expression in (elasticity.strain(u.value, study=study), ufl.SpatialCoordinate(domain),
+                       ufl.JacobianDeterminant(domain)):
+        yield expression, state.stress.points
+    scratch = fem.Function(stress.function_space)
+    energy = QuadratureField.create(domain, name="energy", degree=order, value_shape=())
+    yield weight * ufl.inner(stress, scratch) * state.measure
+    yield weight * energy.function * state.measure
+
+
 def reaction_forms(domain, degree):
     from agentfem.backends._newton import automatic_tangent
 
@@ -169,6 +222,10 @@ def kernels(physics, cells, degree):
             yield from material_forms(domain, degree)
         elif physics in {"creep", "maxwell", "creep_heat"}:
             yield from history_forms(domain, degree, physics)
+        elif physics == "periodic_elasticity":
+            yield from periodic_forms(domain, degree)
+        elif physics == "axisymmetric_creep":
+            yield from axisymmetric_forms(domain, degree)
         elif physics == "finite_history":
             if __package__:
                 from .finite_history_forms import finite_history_forms

@@ -14,7 +14,7 @@ from unittest.mock import patch
 import numpy as np
 
 FULL = ("elliptic_plate", "geometric_elastic_column", "geometric_elastic_cantilever",
-        "shell_edge_bending", "thermal_cylinder", "history_material")
+        "shell_edge_bending", "thermal_cylinder", "history_material", "reentrant_honeycomb")
 SECTIONS = ("spatial_shell_press", "numisheet93_draw_bend", "numisheet93_square_cup")
 HERE = Path(__file__).resolve().parent
 

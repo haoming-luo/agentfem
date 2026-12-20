@@ -106,9 +106,39 @@ def elastica_path(histories):
     return x[[0, -1]], y[[0, -1]]
 
 
+def periodic_properties(path):
+    """Compare the cell separately from any finite-array response in result.json."""
+    record = json.loads(path.read_text(encoding="utf-8"))
+    rows = record["quantity_records"]
+    q = {row["name"]: np.asarray(row["value"]) for row in rows}
+    if len(q) != len(rows) or record["status"] != "completed":
+        raise ValueError("Incomplete periodic result or duplicate quantity")
+    diagnostics = ("equilibrium_relative_errors", "periodic_relative_errors",
+                   "hill_mandel_relative_errors", "stiffness_symmetry_error")
+    for name in diagnostics:
+        error = q[name]
+        if not np.isfinite(error).all() or norm(error) >= 1.e-8:
+            raise ValueError(f"Failed unit-cell check: {name}")
+    stiffness = q["effective_stiffness"]
+    if not np.isfinite(stiffness).all() or not np.linalg.eigvalsh(stiffness).min() > 0.:
+        raise ValueError("Unstable periodic stiffness")
+    compliance = q["compliance"]
+    np.testing.assert_allclose(stiffness @ compliance, np.eye(len(stiffness)), rtol=0., atol=1.e-8)
+    young = q["young_moduli"]
+    nu = q["poisson_ratios"]
+    reciprocity = nu / young[:, None]
+    np.testing.assert_allclose(reciprocity, reciprocity.T, rtol=1.e-8, atol=1.e-11)
+    for row in rows:
+        if row["name"] not in diagnostics:
+            yield f"periodic/{row['name']}/{row.get('unit')}", row["value"]
+
+
 def records(result, document):
     if document["status"] != "completed":
         raise ValueError("Incomplete run")
+    periodic = result.parent / "periodic_properties.json"
+    if periodic.exists() or result.parents[2].name == "reentrant_honeycomb":
+        yield from periodic_properties(periodic)
     outputs = sorted(result.parent.glob("*.xdmf"))
     if document["field_records"] and not outputs:
         raise ValueError("Missing field output")

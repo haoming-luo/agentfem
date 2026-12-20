@@ -34,7 +34,7 @@ $fixture = (Get-Item "$Root\fixtures\agentfem_reference_material-*.whl").FullNam
 $required = @(
     'extensions/reference_material/project', 'creep_heat_feedback', 'norton_constant_load',
     'norton_relaxation', 'reversible_creep_heat', 'tabulated_j2', 'thermal_creep_hold',
-    'thermal_creep_life', 'thermal_cyclic_creep', 'small_strain_relaxation', 'history_material',
+    'thermal_creep_life', 'thermal_cyclic_creep', 'small_strain_relaxation', 'history_material', 'reentrant_honeycomb',
     'elliptic_plate', 'geometric_elastic_cantilever', 'geometric_elastic_column',
     'shell_edge_bending', 'thermal_cylinder', 'composite_tet_dynamics',
     'explicit_nodal_pulse', 'linear_buckling_column', 'imperfect_column', 'shallow_arch_arc_length'
