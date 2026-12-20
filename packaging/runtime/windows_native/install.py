@@ -52,6 +52,14 @@ def run(args, env, timeout=180, *, capture=False):
                             stdout=subprocess.PIPE, timeout=timeout)
     text = result.stdout.decode("utf-8", errors="replace").strip()
     if result.returncode:
+        if "doctor" in args:
+            try:
+                details = json.loads(text)
+                errors = [f"{key}: {value.get('error') or value.get('code')}"
+                          for key, value in details["required"].items() if not value.get("available")]
+                text = "; ".join(errors)[:640] or "Doctor rejected the runtime."
+            except (KeyError, ValueError, AttributeError):
+                pass
         raise RuntimeError(f"{Path(args[0]).name} exited {result.returncode}. {text[-700:]}")
     if capture:
         return text
@@ -145,6 +153,13 @@ def provision(kit, files, wheel, home, prefix, options, env, report):
     env["PATH"] = os.pathsep.join([str(prefix), str(prefix / "Library/bin"), env["PATH"]])
     run([prefix / "python.exe", "-I", "-m", "pip", "--isolated", "install", "--no-index",
          "--no-deps", "--no-input", kit / wheel, *wheels], env)
+    # Native forms are platform-specific data outside the Python wheel.
+    for name in files:
+        if name.startswith("forms-v1/"):
+            target = prefix / "share/agentfem" / name
+            target.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(kit / name, target)
+
 
 
 def install(options, kit, report):

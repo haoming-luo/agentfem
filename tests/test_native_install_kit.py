@@ -279,3 +279,39 @@ def test_user_install_root_selection(tmp_path):
     assert select(None, env, False) == root / "AF056"
     with pytest.raises(ValueError, match="short"):
         INSTALL["check_root"](root / ("a" * 33), True)
+
+
+def test_native_provision_stages_only_manifest_forms_before_doctor(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    kit = tmp_path / "kit"
+    PREPARE(*artifact(tmp_path), kit)
+    (kit / "forms-v1/unlisted.pyd").write_bytes(b"unexpected")
+    files = json.loads((kit / "payload.json").read_bytes())
+    wheel, = [name for name in files if name.endswith(".whl")]
+    commands = []
+
+    def stub(args, *unused, **kwargs):
+        commands.append(args)
+        return "2.5.0" if "--version" in args else None
+
+    provision = INSTALL["provision"]
+    monkeypatch.setitem(provision.__globals__, "run", stub)
+    home = tmp_path / "home"
+    target = home / "r/a"
+    provision(kit, files, wheel, home, target, SimpleNamespace(channel="tuna", offline=True),
+              {"SYSTEMROOT": str(tmp_path), "PATH": ""}, lambda stage: None)
+    copied = target / "share/agentfem/forms-v1"
+    assert {p.name: INSTALL["digest"](p) for p in copied.iterdir()} == {
+        Path(k).name: v for k, v in files.items() if k.startswith("forms-v1/")}
+    assert "--offline" in commands[2] and "--no-deps" in commands[3]
+    assert "mirrors.tuna.tsinghua.edu.cn" in (home / "t/explicit.txt").read_text()
+
+
+def test_native_doctor_failure_reports_the_missing_component(monkeypatch):
+    failure = {"required": {"precompiled_forms": {"available": False, "error": "missing manifest"}},
+               "unrelated": "x" * 2000}
+    result = subprocess.CompletedProcess([], 2, stdout=json.dumps(failure).encode())
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kw: result)
+    with pytest.raises(RuntimeError, match="precompiled_forms: missing manifest"):
+        INSTALL["run"](["python", "doctor", "--json"], {})
