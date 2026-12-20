@@ -119,6 +119,8 @@ def test_energy_record_failure_keeps_last_accepted_state(monkeypatch, tmp_path, 
     step.solve(until=1.)
     old_u = step.solution.x.array.copy()
     old_state = step.state.snapshot()
+    old_stress = step.state.stress.values.copy()
+    old_tangent = step.state.tangent.values.copy()
     old_energy = list(step.energy_history)
     old_points = list(step._point_history.frames)
     old_accepted = list(step.accepted_increments)
@@ -133,6 +135,8 @@ def test_energy_record_failure_keeps_last_accepted_state(monkeypatch, tmp_path, 
         step.solve()
     assert step.accepted_time == 1.
     np.testing.assert_array_equal(step.solution.x.array, old_u)
+    np.testing.assert_array_equal(step.state.stress.values, old_stress)
+    np.testing.assert_array_equal(step.state.tangent.values, old_tangent)
     for name, value in old_state.items():
         np.testing.assert_array_equal(step.state.snapshot()[name], value)
     assert step.energy_history == old_energy

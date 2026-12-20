@@ -1315,14 +1315,9 @@ class J2PlasticityStep:
                     ),
                 }
             )
-        if has_petsc:
-            compile_energy = fem.form
-        else:
-            from ..backends._compiled_forms import bind
-            def compile_energy(expr):
-                return bind(expr, self.solution.function_space)[0]
+        from ..backends._compiled_forms import compile_integral
         self._energy_forms = {
-            name: compile_energy(weight * density * self.state.measure)
+            name: compile_integral(weight * density * self.state.measure, self.solution.function_space)
             for name, density in densities.items()
         }
 
@@ -1471,10 +1466,7 @@ class J2PlasticityStep:
         return {
             "kind": "j2_plasticity_step",
             "name": self.name,
-            "equilibrium": {
-                "method": "newton", "algebra": "petsc_ksp" if has_petsc else "scipy.sparse.linalg.splu",
-                "forms": "jit" if has_petsc else "precompiled",
-            },
+            "equilibrium": _newton.equilibrium_info(),
             "units": None if self.unit_system is None else self.unit_system.summary(),
             "study": (
                 None

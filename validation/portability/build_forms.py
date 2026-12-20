@@ -45,6 +45,7 @@ def elastic_forms(domain, degree):
     load = fem.Constant(domain, np.ones(dim))
     yield forms.boundary_load_form(load, v, ufl.ds(1))
     yield forms.body_load_form(load, v)
+    yield forms.mass_form(fem.Constant(domain, 1.), u, v)
     material = elasticity.isotropic_elastic(young=1., poisson=.25, density=1.)
     for assumption in (("plane_strain", "plane_stress") if dim == 2 else (None,)):
         study = studies.static_solid(dimension=dim, assumption=assumption)
@@ -77,6 +78,46 @@ def material_forms(domain, degree):
     factor = fem.Constant(domain, 1.)
     yield -(factor * forms.boundary_load_form(load, v, ufl.ds(1)))
     yield -(factor * forms.body_load_form(load, v))
+    return state
+
+
+def history_forms(domain, degree, physics):
+    from agentfem import fields
+    from agentfem.constitutive.quadrature import QuadratureField
+
+    state = yield from material_forms(domain, degree)
+    V = fem.functionspace(domain, ("Lagrange", degree, (3,)))
+    test = ufl.TestFunction(V)
+    load = fem.Constant(domain, np.ones(3))
+    yield forms.boundary_load_form(load, test, ufl.ds(1))
+    yield forms.body_load_form(load, test)
+    # Preserve the procedure's UFL coefficient order: new T, old T, heat source.
+    target = fields.temperature(domain, degree=degree)
+    old = fem.Function(target.space)
+    scalar = QuadratureField.create(domain, name="power", degree=2, value_shape=())
+    yield target.value, scalar.points
+    if physics == "maxwell":
+        return
+    measure = state.measure
+    scratch = fem.Function(state.stress.function.function_space)
+    yield ufl.inner(state.stress.function, scratch) * measure
+    if physics == "creep_heat":
+        from agentfem.mechanics._creep_heat import _heat_forms
+        dx = ufl.Measure("dx", domain=domain)
+        yield fem.Constant(domain, 1.) * dx
+        for field in (target.value, fem.Function(V)):
+            delta = field - fem.Function(field.function_space)
+            yield ufl.inner(delta, delta) * dx
+            yield ufl.inner(field, field) * dx
+        dt = fem.Constant(domain, 1.)
+        extra = fem.Function(scalar.function.function_space)
+        for power in (scalar.function, scalar.function + extra):
+            for key, expr in _heat_forms(target, old, power, dt, 1., 1., measure).items():
+                if key in {"matrix", "rhs"}:
+                    for integral in expr.integrals():
+                        yield ufl.Form([integral])
+                else:
+                    yield expr
 
 
 def reaction_forms(domain, degree):
@@ -101,6 +142,14 @@ def kernels(physics, cells, degree):
             yield from elastic_forms(domain, degree)
         elif physics == "small_strain_j2":
             yield from material_forms(domain, degree)
+        elif physics in {"creep", "maxwell", "creep_heat"}:
+            yield from history_forms(domain, degree, physics)
+        elif physics == "neo_hookean":
+            if __package__:
+                from .finite_strain_forms import finite_strain_forms
+            else:
+                from finite_strain_forms import finite_strain_forms
+            yield from finite_strain_forms(domain, degree)
         elif physics == "reaction_diffusion":
             yield from reaction_forms(domain, degree)
         else:

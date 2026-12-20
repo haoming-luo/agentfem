@@ -76,13 +76,13 @@ def probe():
     """Check each kernel and the advertised groups, independently of JIT."""
     record = _manifest()
     forms = record["forms"]
-    for key in forms:
-        _load(key)
     groups = record.get("groups", {})
     if (not isinstance(groups, dict) or groups.keys() != set(SCOPES)
             or not all(isinstance(keys, list) and keys for keys in groups.values())
             or set().union(*groups.values()) != forms.keys()):
         raise RuntimeError("AFM-FORM-PACK: incomplete installed forms.")
+    for key in forms:
+        _load(key)
 
 
 # The builder and both capability readers consume this same catalogue.
@@ -98,6 +98,10 @@ CATALOG = {
     "serial_p2_q2_solid_elasticity_float64": ("elasticity", SOLID, 2),
     "serial_p1_q1_transient_heat_float64": ("transient_heat", PLANE + SOLID, 1),
     "serial_p1_q1_j2_float64": ("small_strain_j2", SOLID, 1),
+    "serial_p1_q1_creep_float64": ("creep", SOLID, 1),
+    "serial_p1_q1_maxwell_float64": ("maxwell", SOLID, 1),
+    "serial_p1_q1_creep_heat_float64": ("creep_heat", SOLID, 1),
+    "serial_p1_q1_neo_hookean_float64": ("neo_hookean", SOLID, 1),
     "serial_p1_q1_reaction_diffusion_float64": ("reaction_diffusion", PLANE + SOLID, 1),
 }
 SCOPES = tuple(CATALOG)
@@ -167,6 +171,11 @@ class InstalledExpression(fem.Expression):
         )
         if not np.array_equal(self.X(), points):
             raise RuntimeError("AFM-FORM-PACK: unexpected integration points.")
+
+
+def compile_integral(expr, space):
+    """Bind a scalar or single-space diagnostic on the same mesh as the solution."""
+    return fem.form(expr) if dolfinx.has_petsc else bind(expr, space)[0]
 
 
 def bind(expr, space):
