@@ -4,7 +4,7 @@ This is a test route for the [portable project plan](../portable_projects.md).
 Follow [platform support](../platform_support.md) for released software.
 The development wheel in the pinned build still carries the 0.5.5 version.
 Identify it by the source run and artifact digest, never by that version alone.
-The [current installation audit](#structural-project-handoff) covers seven
+The [current installation audit](#integrated-candidate-checks) covers seven
 templates, 20 completed standard projects and six explicit gaps.
 
 ## Two separate actions
@@ -494,6 +494,26 @@ bending uses a `1e-10` absolute floor for zero transverse shear. No
 verification tolerance changes the solver's stopping criteria.
 
 ### Integrated candidate checks
+
+[Windows acceptance 50592945656](https://github.com/haoming-luo/agentfem/actions/runs/50592945656)
+at `9ae725fb` passed all six jobs. Both installation channels loaded the
+hex and Hill accelerators from the new environment. The installed Windows
+and Mac wheels each passed the six native sheet tests, including a
+no-fallback check. The offline standard-user test ran on Server Core 2025.
+A clean Windows 11 desktop and first-time agent installation remain open.
+
+[Integrated comparison](windows_native_056/integrated_parity.json) uses the
+same input hashes and per-project counts as the [preceding inventory](windows_native_056/structural_parity.json).
+Mac PETSc and Windows serial results passed 1,372 comparisons across seven
+templates and 20 complete projects, including 87 frames, 397 field arrays
+and 40 integration-point arrays. Eight returned results also passed Mac
+readback and tamper checks. Times in the record are single CI observations.
+
+Six projects remain unqualified. Finite-strain history needs the new
+operator group. The creep cylinder pins a solver and the honeycomb requires
+exact periodic constraints. Three forming projects need global equilibrium
+and contact. The two NUMISHEET probes stop early and cannot certify forming
+or springback. See [A02](https://github.com/haoming-luo/agentfem/issues/231).
 
 The workflow consumes the [accepted B build](https://github.com/haoming-luo/agentfem/actions/runs/50588958358).
 The builder verifies the archive digest and matches the compiled C/C++ inputs
