@@ -4,9 +4,74 @@ This is a test route for the [portable project plan](../portable_projects.md).
 Follow [platform support](../platform_support.md) for released software.
 The development wheel in the pinned build still carries the 0.5.5 version.
 Identify it by the source run and artifact digest, never by that version alone.
-The [full installed audit](#full-forming-and-serial-lu-qualification) covers
+The [joint installed audit](#joint-installed-candidate-b4e9752f) covers
 seven templates and all 26 standard projects. One comparison uses shared
 meshes, and two use matching adaptive histories on the serial backend.
+
+## Joint installed candidate b4e9752f
+
+[Windows 2025 run 50620399842](https://github.com/haoming-luo/agentfem/actions/runs/50620399842)
+used B through `410f35e7` and the authenticated 529-module
+[build 50612390828](https://github.com/haoming-luo/agentfem/actions/runs/50612390828).
+[Measurements and digests](windows_native_056/joint_workflow_parity.json)
+refer to this candidate only. Both installation channels passed. The full
+inventory ran on the conda-forge job. A separate Server Core 2025 job
+covered disconnected installation without a preinstalled SDK. Clean
+Windows 11 desktop acceptance remains open.
+
+Both installed CLIs verified all 7 templates and 26 full projects.
+All 26 Windows results verified again after transfer to Mac, including
+72 shell checkpoints with 360 nested files. The comparisons cover 6,529
+array and scalar records. Of the 26 projects, 23 use direct Mac PETSc
+controls, one replays the Windows mesh, and two have an additional Mac
+serial control to match every adaptive load step. See
+[comparison commands](#repeat-the-comparison).
+
+| Project | Windows wall time | Numerical checks |
+| --- | ---: | --- |
+| NAFEMS creep cylinder | 15.5 s | Benchmark accepted. Compared 207 accepted steps and 392 integration sites with Mac PETSc. |
+| Spatial press | 27.9 s | 96 matching serial frames, maximum displacement difference 7.11e-14 mm. Mac PETSc shares 41 frames, released profile difference 2.33e-5 mm. |
+| NUMISHEET draw-bend | 320.0 s | 70 mm and release, 111 matching serial frames. Mac PETSc shares 85 frames including all 71 forming outputs. Released profile difference 5.08e-11 mm or less across 702 points. |
+| NUMISHEET square cup | 807.1 s | 40 mm, all 240 frames against Mac PETSc. Maximum displacement difference 5.07e-13 mm. Quarter holder load error below 5.83e-7 N at a 0.01 N limit. |
+
+Single-run times include supervised execution. The earlier 150 s survey
+budget could not cover the cup. The joint candidate uses a full-run budget
+and the [same physical increments and solver settings](#full-forming-and-serial-lu-qualification).
+GitHub runners vary. The change from 1,219.5 s in the previous run to
+807.1 s here is an observation, not a controlled speedup measurement.
+Dx and Dy remain in the measured bands. **Dd is 17.588 mm, 1.278 mm above
+the experimental upper limit.** See the [experimental comparison](../../evidence/contact/square-cup-055.md).
+
+The Mac serial control loaded the installed wheel without PETSc or JIT.
+[Actual factor calls](../../tools/verify_direct_projects.py) confirmed
+MUMPS on the cylinder, press and draw-bend, including the coupled tool
+columns. The cup used the default direct solver. Blocking MUMPS rejected
+all three explicit requests. Same-backend continuations reproduced 140
+cup and 42 draw-bend frames exactly.
+
+### Compare cross-host continuations
+
+Keep the original result under `incoming/projects`. Use fresh local copies
+of the reviewed inputs in `continued` and resume the cup from 15 mm and
+the draw-bend from 69 mm. The first required output is defined by the
+project schedule. It can be after the checkpoint. Do not infer it from
+the first file that arrived.
+
+```sh
+v=validation/portability
+cup=numisheet93_square_cup
+bend=numisheet93_draw_bend
+python "$v/compare_stations.py" "incoming/projects/$cup" "continued/$cup" --first-returned 16.08 --require 41 --check-fields
+python "$v/compare_stations.py" "incoming/projects/$bend" "continued/$bend" --first-returned 569 --require 577 578 --check-fields
+```
+
+All 140 cup frames after restart matched the Windows suffix within
+the field tolerances. The three final gauges differed by at most
+3.49e-13 mm. The draw-bend unload selected different adaptive steps.
+All 16 common frames passed the field checks. The final profile differed
+by at most 5.07e-11 mm. The report preserves both frame counts and flags
+a partial overlap. Without `--first-returned`, both endpoints must agree.
+Without `--check-fields`, field differences are descriptive.
 
 ## Two separate actions
 
@@ -461,7 +526,7 @@ only after a shared build, an installed run and a full comparison. A
 checkpoint is for compatible runtime layouts. Cross-host viewing only needs
 the results and their referenced heavy data.
 
-The other five pending projects need three capabilities. The three forming
+The other five pending projects at that point needed three capabilities. The three forming
 projects require global plastic shell equilibrium with tool contact beyond
 the section evaluations. The creep cylinder requests a specific MUMPS
 solver and degree-six axisymmetric fields. The honeycomb needs exact
@@ -484,26 +549,32 @@ point identity. Generated data, caches and documentation are excluded.
 ```sh
 v=validation/portability
 python "$v/audit_installed.py" "$AF_CLI" templates.json --retain controls --require-all
-python "$v/audit_installed.py" "$AF_CLI" projects.json --examples --retain reference --match incoming/projects.json
+python "$v/audit_installed.py" "$AF_CLI" projects.json --examples --retain reference --match incoming/projects.json --run-timeout 3600
 python "$v/compare_installed.py" controls incoming/templates > templates-parity.json
-python "$v/compare_installed.py" reference incoming/projects --projects incoming/projects.json > projects-parity.json
 ```
 
 Gmsh can triangulate the same geometry differently across hosts. A direct
 comparison must reject different grids. Keep the direct runs. For an
-authenticated inventory with a separate Gmsh control, split the evaluation
-explicitly. Run the replay with the installed reference interpreter.
+authenticated full inventory, split out that control and the two adaptive
+histories. Use a second serial control (`serial-reference`) produced with
+the same reviewed inputs and form pack, with PETSc and JIT disabled. Run
+the replay with the installed PETSc reference interpreter.
 
 ```sh
 python - <<'PYTHON'
 import json
 from pathlib import Path
 rows = json.loads(Path("incoming/projects.json").read_text(encoding="utf-8"))["projects"]
-direct = [r for r in rows if r["project"] != "reentrant_honeycomb"]
-assert len(direct) == len(rows) - 1
-Path("direct.json").write_text(json.dumps({"projects": direct}), encoding="utf-8")
+adaptive = {"spatial_shell_press", "numisheet93_draw_bend"}
+assert len(rows) == 26 and all(r["scope"] == "full" and r["verified"] for r in rows)
+for name, count in (("direct", 23), ("serial", 2)):
+    selected = [r for r in rows if r["project"] != "reentrant_honeycomb"
+                and (r["project"] in adaptive) == (name == "serial")]
+    assert len(selected) == count
+    Path(name + ".json").write_text(json.dumps({"projects": selected}), encoding="utf-8")
 PYTHON
 python "$v/compare_installed.py" reference incoming/projects --projects direct.json > direct-parity.json
+python "$v/compare_installed.py" serial-reference incoming/projects --projects serial.json > serial-parity.json
 "$AF_PYTHON" -I "$v/mesh_control.py" reentrant_honeycomb incoming replay --replay
 ```
 
@@ -556,7 +627,7 @@ templates and 20 complete projects, including 87 frames, 397 field arrays
 and 40 integration-point arrays. Eight returned results also passed Mac
 readback and tamper checks. Times in the record are single CI observations.
 
-Six projects remain unqualified. Finite-strain history needs the new
+Six projects remained unqualified at this stage. Finite-strain history needs the new
 operator group. The creep cylinder pins a solver and the honeycomb requires
 exact periodic constraints. Three forming projects need global equilibrium
 and contact. The two NUMISHEET probes stop early and cannot certify forming
@@ -671,12 +742,11 @@ toward full coverage.
 
 ## Full forming and serial LU qualification
 
-A candidate `3dd1cda0` includes B through `cef6a79a` and reuses the B
-numerical build. The extra two Windows x64 CPython 3.13 archives are pinned
-in `packaging/runtime/windows_native/serial-lu.txt`. Use the same CLI and
-solver requests on both platforms. No project source or material data was
-changed. This candidate does not add PETSc, distributed solves or JIT to
-Windows.
+The early candidate `3dd1cda0` supplemented the B numerical build with
+two serial LU packages. The joint build sources both from the same explicit
+Windows runtime lock as every other dependency. The precompiled route
+uses the same CLI, solver requests, project source and material data,
+without PETSc, distributed solves or JIT on Windows.
 
 The former 150 s per-run survey could expire during drawing. Qualification
 runs each unshortened project under a supervised 3,600 s ceiling. The
@@ -686,8 +756,8 @@ test host, not projections of Windows performance.
 
 For the spatial joint Newton solve we reuse the cell sparsity structure
 when all bound terms share the same mixed space and CSR graph. Every
-correction zeros the matrix and reassembles live values. The graph ordering
-for LU uses A + Aᵀ, while the actual factored tangent retains all unsymmetric
+correction zeros the matrix and reassembles live values. The default spatial SuperLU
+ordering uses the graph of A + Aᵀ, while the actual factored tangent retains all unsymmetric
 terms. A Mac no-JIT control alternated the two implementations on the same
 41 early corrections through the first plastic state. Total assembly fell
 from 2.807 s to 2.098 s, and factorization plus two fixed-seed right-hand
@@ -696,12 +766,10 @@ relative to the largest entry in its reference matrix was 6.85e-16 or less.
 These isolated timings exclude material updates, contact search, output
 and the rest of the stroke.
 
-The planar profile path supplies traction and the consistent local tangent
-to existing shell-face forms. It supports translated rounded corners,
-exponential pressure and optional penalty Coulomb friction. It retains the
-committed shear, tool work and travel. Release uses a dead quadrature
-traction with a live amplitude. Curved reference shells and unregistered
-laws still require a capable runtime.
+Both runtimes now use the same UFL definitions of the planar profile,
+pressure and friction, including their derivatives. A separate test checks
+the local tangent on the faces, fillet and backstop, with sticking, sliding
+and separation. Tool work, travel and committed shear survive restart.
 
 When comparing adaptive runs, keep both full histories. Report direct
 differences at shared physical stations separately from strict all-frame

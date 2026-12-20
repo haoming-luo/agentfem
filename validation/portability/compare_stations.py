@@ -13,7 +13,7 @@ import runpy
 import numpy as np
 
 
-def shared(a, b, *, required=()):
+def shared(a, b, *, required=(), first_returned=None):
     """Match accepted times one-to-one to roundoff and require both endpoints."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     if any(t.ndim != 1 or not t.size or not np.isfinite(t).all() for t in (a, b)):
@@ -32,7 +32,13 @@ def shared(a, b, *, required=()):
             i += 1
         else:
             j += 1
-    if not pairs or pairs[0] != (0, 0) or pairs[-1] != (len(a)-1, len(b)-1):
+    # A continuation can start at the checkpoint or its first accepted
+    # successor. The reviewer must supply that time, never infer it from b.
+    if first_returned is None:
+        first_returned = a[0]
+    if (not pairs or pairs[0][1] != 0 or not np.isfinite(first_returned)
+            or max(abs(a[pairs[0][0]] - first_returned), abs(b[0] - first_returned)) > eps
+            or pairs[-1] != (len(a)-1, len(b)-1)):
         raise ValueError("History endpoints differ.")
     for t in required:
         if not any(max(abs(t-a[i]), abs(t-b[j])) <= eps for i, j in pairs):
@@ -52,9 +58,11 @@ def frames(data):
     return [result[key] for key in sorted(result)]
 
 
-def compare_frames(left, right, required=()):
+def compare_frames(left, right, required=(), *, first_returned=None, check_fields=False):
     a, b = ([row["time"] for row in side] for side in (left, right))
-    pairs = shared(a, b, required=required)
+    pairs = shared(a, b, required=required, first_returned=first_returned)
+    if check_fields:
+        difference = runpy.run_path(str(Path(__file__).with_name("compare_installed.py")))["difference"]
     peaks = {}
     keys = left[0].keys()
     if not any("/" in k for k in keys) or "points" not in keys:
@@ -80,13 +88,15 @@ def compare_frames(left, right, required=()):
             x, y = left[i][key], right[j][key]
             if x.shape != y.shape:
                 raise ValueError(f"{key}: incompatible field shapes.")
-            error = float(np.max(np.abs(x-y)))
+            error = difference(left[i], right[j], key) if check_fields else float(np.max(np.abs(x-y)))
             peaks[key] = max(peaks.get(key, 0.), error)
     return dict(frames=[len(a), len(b)], shared=len(pairs), identical_grid=len(pairs)==len(a)==len(b),
+                first_reference_index=pairs[0][0], fields_checked=check_fields,
+                identical_suffix=len(pairs)==len(a)-pairs[0][0]==len(b),
                 stations=[a[i] for i, _ in pairs], max_absolute_difference=peaks)
 
 
-def report(left, right, required):
+def report(left, right, required, *, first_returned=None, check_fields=False):
     inventory = runpy.run_path(str(Path(__file__).with_name("compare_installed.py")))["inventory"]
     inputs = runpy.run_path(str(Path(__file__).with_name("audit_installed.py")))["project_inputs"]
     source = inputs(left)
@@ -95,7 +105,7 @@ def report(left, right, required):
     (first, x), (second, y) = (inventory(p.parent, p.name) for p in (left, right))
     if first != second:
         raise ValueError("Different field or history definitions.")
-    return compare_frames(frames(x), frames(y), required)
+    return compare_frames(frames(x), frames(y), required, first_returned=first_returned, check_fields=check_fields)
 
 
 if __name__ == "__main__":
@@ -103,5 +113,9 @@ if __name__ == "__main__":
     parser.add_argument("reference", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--require", type=float, nargs="+", default=[])
+    parser.add_argument("--first-returned", type=float, help="Required first output time for a continuation")
+    parser.add_argument("--check-fields", action="store_true", help="Apply installed tolerances at every shared time")
     args = parser.parse_args()
-    print(json.dumps(report(args.reference, args.candidate, args.require), indent=2, allow_nan=False))
+    data = report(args.reference, args.candidate, args.require, first_returned=args.first_returned,
+                  check_fields=args.check_fields)
+    print(json.dumps(data, indent=2, allow_nan=False))

@@ -77,3 +77,25 @@ def test_reference_coordinate_roundoff_and_topology():
     b["Triangle"][0] = 3
     with pytest.raises(AssertionError):
         compare([a], [b])
+
+
+def test_continuation_requires_declared_start_and_preserves_full_history_scope():
+    a = [frame(t, t) for t in (0., .25, .5, .75, 1.)]
+    with pytest.raises(ValueError, match="endpoints"):
+        compare(a, a[2:])
+    for start in (.25, np.nan, .6):
+        with pytest.raises(ValueError, match="endpoints"):
+            compare(a, a[2:], first_returned=start)
+    for tail in (a[2:-1], [frame(.5, .5), frame(.5, .5), a[-1]]):
+        with pytest.raises(ValueError):
+            compare(a, tail, first_returned=.5)
+    exact = compare(a, a[2:], first_returned=.5, check_fields=True)
+    assert exact["identical_suffix"] and not exact["identical_grid"]
+    assert exact["first_reference_index"] == 2 and exact["fields_checked"]
+    other = [a[2], frame(.8, 1.), a[-1]]
+    partial = compare(a, other, first_returned=.5, check_fields=True)
+    assert partial["stations"] == [.5, 1.] and not partial["identical_suffix"]
+    with pytest.raises(ValueError, match="Missing shared"):
+        compare(a, other, [.75], first_returned=.5)
+    with pytest.raises(ValueError, match="exceeds"):
+        compare(a, [a[2], frame(.75, .8), a[-1]], first_returned=.5, check_fields=True)
