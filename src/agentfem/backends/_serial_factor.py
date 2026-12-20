@@ -50,8 +50,12 @@ def factorize(matrix, package=None):
             raise SingularSystem("Near singular matrix; check supports.")
         return factor
     Context, MUMPSError = _provider(package)
-    if matrix.dtype != np.float64 or not np.isfinite(matrix.data).all():
-        raise ValueError("MUMPS requires finite float64 coefficients.")
+    # The sequential binding converts row and column numbers to MUMPS_INT.
+    # Reject out-of-range inputs before conversion or native allocation.
+    if (matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1] or not matrix.shape[0]
+            or max(matrix.shape[0], matrix.nnz) > np.iinfo(np.int32).max
+            or matrix.dtype != np.float64 or not np.isfinite(matrix.data).all()):
+        raise ValueError("MUMPS requires a finite square float64 system with 32-bit indices.")
     context = Context()
     context.set_matrix(matrix)
     # python-mumps exposes one-based Fortran controls. Do not accept

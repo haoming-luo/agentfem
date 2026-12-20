@@ -52,7 +52,7 @@ def verify(mode):
         for degree in (1, 2):
             space = fem.functionspace(domain, ("Lagrange", degree, (dim,)))
             u = fem.Function(space)
-            u.interpolate(lambda p: np.vstack((p[0], np.zeros_like(p[1:dim]))))
+            u.interpolate(lambda p, dim=dim: np.vstack((p[0], np.zeros_like(p[1:dim]))))
             x = u.x.array.copy()
             for strain in (-.02, .01):
                 u.x.array[:] = strain * x

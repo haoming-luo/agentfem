@@ -84,7 +84,7 @@ def uniaxial(root):
         if len(frames) != len(extension):
             raise ValueError('Missing accepted states.')
         for i, stretch in enumerate(1. + extension):
-            lateral = brentq(lambda t: mu * (t*t - 1.) + lame * np.log(stretch*t*t),
+            lateral = brentq(lambda t, stretch=stretch: mu * (t*t - 1.) + lame * np.log(stretch*t*t),
                              .5, 1.5, xtol=1.e-15)
             nominal = mu * (stretch - lateral**2 / stretch)
             forces.append(nominal)

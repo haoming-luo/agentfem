@@ -42,6 +42,9 @@ def test_mumps_multiple_rhs_and_singularity(monkeypatch, storage):
     np.testing.assert_array_equal(matrix.toarray(), [[2., 2.], [3., 5.]])
     with pytest.raises(ValueError, match="float64"):
         factorize(matrix.astype(np.float32), "mumps")
+    for invalid in (storage((0, 0)), storage((2, 3)), storage([[np.inf]])):
+        with pytest.raises(ValueError, match="square"):
+            factorize(invalid, "mumps")
     with pytest.raises(SingularSystem):
         factorize(storage(np.ones((2, 2))), "mumps")
 

@@ -150,7 +150,7 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
             t1 = perf_counter()
             try:
                 step_u,step_h = bordered_step(
-                    lambda rhs: solve_columns(Kmat, rhs, package), r,c,b,a,g)
+                    lambda rhs, matrix=Kmat: solve_columns(matrix, rhs, package), r,c,b,a,g)
             except RuntimeError as exc:
                 if update_faces is None:
                     raise

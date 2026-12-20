@@ -159,7 +159,7 @@ def validate(data, name):
             if name == "creep-adiabatic":
                 # Backward Euler: a scalar root, independent of the FE staggered iterations.
                 from scipy.optimize import brentq
-                t = brentq(lambda x: x - last - .9 * stress * .25 * rate(x) / 40000.,
+                t = brentq(lambda x, last=last, stress=stress: x - last - .9 * stress * .25 * rate(x) / 40000.,
                            last, 420., xtol=1.e-13)
             if name == "creep-expansion":
                 t += .9 * stress * .001 * .25 / 4.e6

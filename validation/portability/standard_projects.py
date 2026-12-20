@@ -45,9 +45,9 @@ def section_probe(destination):
         for step, stretch in enumerate((.012, .003)):
             # A controlled membrane extension + director gradient, followed by unloading.
             shell.state.sub(0).interpolate(
-                lambda x: np.vstack((stretch*x[0], -.2*stretch*x[1], 0.*x[0])))
+                lambda x, stretch=stretch: np.vstack((stretch*x[0], -.2*stretch*x[1], 0.*x[0])))
             shell.state.sub(1).interpolate(
-                lambda x: np.vstack((0.*x[0], .01*stretch*x[0], 0.*x[0])))
+                lambda x, stretch=stretch: np.vstack((0.*x[0], .01*stretch*x[0], 0.*x[0])))
             shell.state.x.scatter_forward()
             shell.refresh(time=step+1., dt=1.)
             section.commit()

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 import json
 from pathlib import Path
 from time import perf_counter
+from typing import TYPE_CHECKING
 
 import numpy as np
 import ufl
@@ -60,6 +61,10 @@ _DOCUMENTED_REEXPORTS = {
     "FirstOrderTransientStep": "_transient_problems",
     "ImplicitDynamicsStep": "_transient_problems",
 }
+
+
+if TYPE_CHECKING:
+    from .mechanics.modal import ModalAnalysisStep
 
 
 def __getattr__(name):
