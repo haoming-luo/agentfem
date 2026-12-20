@@ -105,6 +105,9 @@ class ShellFaceEquilibrium:
         self._identities = {}
         self._work_probes = {}
         self._prescribed_axes = {}
+        self.profile_faces = {}
+        self._frozen = []
+        from dolfinx import has_petsc
         for boundary in boundaries:
             if boundary.name in self.contacts:
                 raise ValueError("Give each active shell contact a distinct name.")
@@ -133,6 +136,24 @@ class ShellFaceEquilibrium:
                     raise ValueError("Use fixed increments for a force-controlled shell tool.")
                 travel = fem.Constant(domain,float(control.initial_travel))
                 motion = tuple(d*travel for d in control.direction)
+            if not has_petsc:
+                from ._profile_face import ProfileFace
+                name = boundary.name
+                history = shell._contact_history.bind(name, self._identities[name]) if boundary.friction else None
+                item = ProfileFace(shell, boundary, test, history, factor if schedule else None)
+                self.profile_faces[name] = self.contacts[name] = item
+                self._face_tractions[name] = item
+                contributions.append(item.work)
+                if history:
+                    self._friction[name] = (history, item, None, schedule, control)
+                if boundary.track_work:
+                    self._work_probes[name] = item
+                if control:
+                    key = self._axis_key(boundary, control.direction)
+                    self._legacy_axis_key = json.dumps((boundary.body.scientific_identity, boundary.axes,
+                                                        control.direction, boundary.signed_offset))
+                    self._force_tool = (control, item.travel, item.reaction, name, key)
+                continue
             face = shell.face_position(signed_offset=boundary.signed_offset)
             frame = boundary.frame(face,translation=motion)
             pressure = boundary.law.pressure(frame.gap)
@@ -217,6 +238,14 @@ class ShellFaceEquilibrium:
     def frozen_contact_load(self,name):
         """Snapshot the accepted tool traction for a subsequent tool-removal step."""
         from ..constitutive.quadrature import QuadratureField,_QuadratureExpressionEvaluator
+        if name in self.profile_faces:
+            item = self._accepted_face(name)
+            _, force = item.accepted()
+            field = QuadratureField.create(self.shell.section.domain, name="frozen_traction", degree=4, value_shape=(3,))
+            field.assign(force)
+            return loads.shell_face_traction(field.function, signed_offset=item.pair.signed_offset,
+                                             domain=self.shell.section.domain, measure=item.measure,
+                                             name=f"Release {name}")
         _,traction,offset,measure = self._accepted_face(name)
         domain = self.shell.section.domain
         field = QuadratureField.create(domain,name="frozen_traction",degree=4,value_shape=(3,))
@@ -225,7 +254,7 @@ class ShellFaceEquilibrium:
         return loads.shell_face_traction(field.function,signed_offset=offset,domain=domain,
                                          measure=measure,name=f"Release {name}")
 
-    def _solve_tool(self,work,bcs,*,time,dt,options):
+    def _solve_tool(self,work,bcs,*,time,dt,options,update_faces=None):
         control, travel, reaction, name, key = self._force_tool
         old = self.shell._tool_travels.get(name)
         if old is not None:
@@ -238,7 +267,7 @@ class ShellFaceEquilibrium:
                 travel.value = float(control.initial_travel)
         iterations,_ = self.shell.solve_coupled_tool_increment(work,bcs,travel=travel,
             reaction=reaction,target=control.target(time),bracket=control.travel_bounds,
-            force_atol=control.force_atol,time=time,dt=dt,options=options)
+            force_atol=control.force_atol,time=time,dt=dt,options=options,profile_update=update_faces)
         self.shell._tool_travels[name] = {"frame":key,"travel":float(travel.value)}
         return iterations
     def _prepare_shear(self):
@@ -251,7 +280,11 @@ class ShellFaceEquilibrium:
     def advance(self,work,bcs,*,time,dt,options):
         shell = self.shell
         solve = self._solve_tool if self._force_tool is not None else shell.solve_increment
-        if self._friction:
+        for face, load, scale in self._frozen:
+            face.force.function.x.array[:] = float(scale.value) * load.value.x.array
+        for name, item in self.profile_faces.items():
+            item.begin(shell._tool_travels.get(name), shell.accepted_time)
+        if self._previous is not None:
             self._previous.x.array[:] = shell._accepted_state.x.array
             for name,(_,_,old_motion,schedule,control) in self._friction.items():
                 prior = shell._tool_travels.get(name,{})
@@ -271,7 +304,11 @@ class ShellFaceEquilibrium:
                     updates[n] = p.advance(previous[n])
             shell._stage_face_history = prepare
         try:
-            iterations = solve(work,bcs,time=time,dt=dt,options=options)
+            def refresh():
+                for face in self.profile_faces.values():
+                    face.refresh()
+            kwargs = {"update_faces": refresh} if self.profile_faces else {}
+            iterations = solve(work,bcs,time=time,dt=dt,options=options,**kwargs)
         finally:
             shell._stage_face_history = None
         for history,*_ in self._friction.values():

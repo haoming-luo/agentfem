@@ -16,6 +16,12 @@ def shell_resultant(faces, name, about):
     origin = np.asarray(about, dtype=float)
     if origin.shape != (3,) or not np.isfinite(origin).all():
         raise ValueError("Expected a finite three-component moment origin.")
+    if name in getattr(faces, "profile_faces", {}):
+        item = faces._accepted_face(name)
+        x, force = item.accepted()
+        return ForceMomentResultant(
+            item.weights @ force, item.weights @ np.cross(x - origin, force),
+            origin, float(item.weights.sum()), "shell_profile_reference_area")
     if getattr(faces, "spatial", False):
         face, data = faces._accepted(name)
         moment = face.weights @ np.cross(data["x"] - origin, data["traction"])

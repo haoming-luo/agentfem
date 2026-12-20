@@ -18,7 +18,10 @@ def _check_options(options):
     from ._compiled_forms import UnsupportedForm
     from ..solvers import direct_solver, NewtonSolverOptions
 
-    if not isinstance(options, NewtonSolverOptions) or options.linear_solver != direct_solver():
+    from ._serial_direct import check_package
+    package = getattr(getattr(options, "linear_solver", None), "factor_solver_type", None)
+    check_package(package)
+    if not isinstance(options, NewtonSolverOptions) or options.linear_solver != direct_solver(package=package):
         raise UnsupportedForm("Expected Newton with the default direct linear solve.")
 
 
@@ -91,7 +94,7 @@ def _accurate_defect(matrix, x, rhs):
     return total + lost
 
 
-def _serial_direction(tangent, free, rhs):
+def _serial_direction(tangent, free, rhs, package=None):
     from ._serial_linear import _factor, _matrix, SingularSystem
 
     matrix = _matrix(tangent)
@@ -99,7 +102,7 @@ def _serial_direction(tangent, free, rhs):
     if not free.any():
         return direction, None
     try:
-        factor = _factor(matrix, free)
+        factor = _factor(matrix, free, package)
         direction[free] = factor.solve(rhs[free])
     except SingularSystem as exc:
         return None, str(exc)
@@ -119,9 +122,11 @@ def _serial_direction(tangent, free, rhs):
     return direction, None
 
 
-def equilibrium_info():
+def equilibrium_info(options=None):
+    from ._serial_direct import algebra
+    package = getattr(getattr(options, "linear_solver", None), "factor_solver_type", None)
     return {"method": "newton",
-            "algebra": "petsc_ksp" if dolfinx.has_petsc else "scipy.sparse.linalg.splu",
+            "algebra": "petsc_ksp" if dolfinx.has_petsc else algebra(package),
             "forms": "jit" if dolfinx.has_petsc else "precompiled"}
 
 
@@ -156,7 +161,7 @@ def release(rhs):
 
 def correction_direction(tangent, bcs, rhs, options, free):
     if free is not None:
-        return _serial_direction(tangent, free, rhs)
+        return _serial_direction(tangent, free, rhs, options.linear_solver.factor_solver_type)
     return _petsc_direction(tangent, bcs, rhs, options)
 
 
@@ -210,9 +215,10 @@ class SerialNewtonInfo:
     iterations: int
     function_norm: float
     rejection_reason: str | None
+    linear_solver: str = "scipy.sparse.linalg.splu"
 
     def as_dict(self):
-        return {"kind": "serial_newton", "linear_solver": "scipy.sparse.linalg.splu",
+        return {"kind": "serial_newton",
                 "forms": "precompiled", **vars(self)}
 
 
@@ -249,10 +255,15 @@ def _gradient_translation(residual, solution):
 def direct_policy(options):
     """Translate the common direct Newton subset without dropping solver requests."""
     from ._compiled_forms import UnsupportedForm
-    from ..solvers import newton
+    from ..solvers import newton, direct_solver
+    from ._serial_direct import check_package
 
     defaults = {"snes_type": "newtonls", "ksp_type": "preonly", "pc_type": "lu",
                 "snes_stol": 0.}
+    package = options.get("pc_factor_mat_solver_type")
+    if package == "mumps":
+        check_package(package)
+        defaults["pc_factor_mat_solver_type"] = package
     for key, value in options.items():
         if key in {"snes_atol", "snes_rtol", "snes_max_it", "snes_error_if_not_converged"}:
             continue
@@ -260,7 +271,8 @@ def direct_policy(options):
             continue
         if key not in defaults or defaults[key] != value:
             raise UnsupportedForm(f"Requested {key}={value} requires PETSc. Use the full runtime.")
-    return newton(absolute_tolerance=options.get("snes_atol", 1.e-10),
+    return newton(linear_solver=direct_solver(package=package),
+                  absolute_tolerance=options.get("snes_atol", 1.e-10),
                   # Tool bracketing requests absolute-only convergence. Its
                   # zero relative limit is applied by the convergence callback.
                   relative_tolerance=(1.e-8 if options.get("snes_rtol") == 0.
@@ -285,4 +297,4 @@ def solve_serial(residual, solution, bcs, tangent, options):
     if not outcome.converged and selected.error_if_not_converged:
         raise RuntimeError(f"AFM-NEWTON-FAILED: {outcome.rejection_reason}")
     return solution, SerialNewtonInfo(outcome.converged, outcome.iterations, outcome.residual_norm,
-                                      outcome.rejection_reason)
+                                      outcome.rejection_reason, equilibrium_info(selected)["algebra"])

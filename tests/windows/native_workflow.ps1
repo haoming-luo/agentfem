@@ -83,7 +83,7 @@ $raw = & $launcher check --project $probeDir --require-runtime mumps --require-r
 if ($LASTEXITCODE -ne 2) { throw 'Unmet prerequisites did not fail preflight.' }
 $blocked = ($raw -join "`n") | ConvertFrom-Json
 $records.prerequisites = @($blocked.runtime_requirements | ForEach-Object { $_.status })
-if (($records.prerequisites -join ',') -ne 'unsupported,unsupported,unknown' -or
+if (($records.prerequisites -join ',') -ne 'available,unsupported,unknown' -or
     $blocked.model_executed -ne $false -or (Test-Path "$probeDir\outputs")) { throw 'Unexpected runtime preflight.' }
 & $install -Root $root -Channel $Channel -Offline
 if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $launcher).Hash -ne $first) { throw 'Repeat install changed launcher.' }

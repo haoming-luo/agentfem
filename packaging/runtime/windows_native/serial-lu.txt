@@ -1,0 +1,2 @@
+https://conda.anaconda.org/conda-forge/win-64/mumps-seq-5.8.1-hd297af6_4.conda#963dd511d87c00b7ec0b386e227aa6233a1866f43b12547642dd21fdb2c9baeb
+https://conda.anaconda.org/conda-forge/win-64/python-mumps-0.0.5-np2py313h42dfcba_0.conda#5d97679fe4192983990fa5d243f56bb50937fcc90c27fb8bc019a1123de3af73

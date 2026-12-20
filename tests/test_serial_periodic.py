@@ -14,7 +14,9 @@ from agentfem.backends._serial_linear import PreparedSerialLinear
 from agentfem.backends._serial_periodic import SerialPeriodic, paired_nodes
 
 
-def test_solver_intent_precedes_assembly():
+def test_solver_intent_precedes_assembly(monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, "mumps", None)
     with pytest.raises(UnsupportedForm, match="mumps"):
         PreparedSerialLinear.from_system(None, None, (), solvers.direct_solver(package="mumps"), None)
 

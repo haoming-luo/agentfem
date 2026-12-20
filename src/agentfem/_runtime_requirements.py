@@ -17,6 +17,13 @@ def _probe(report, name):
         return True, "The named group loaded. Individual form signatures still require binding.", ""
     if name not in {"petsc", "mumps", "jit", "dolfinx_mpc"}:
         return None, "Unknown prerequisite.", "Use petsc, mumps, jit, dolfinx_mpc or forms:GROUP."
+    if forms is not None and name == "mumps":
+        from .backends._serial_direct import mumps_context, UnsupportedForm
+        try:
+            mumps_context()
+        except UnsupportedForm as exc:
+            return False, str(exc), "Install a serial runtime with python-mumps or use PETSc with MUMPS."
+        return True, "Serial python-mumps is available. PETSc is not required.", ""
     if forms is not None and name != "dolfinx_mpc":
         return False, "The precompiled serial route does not use PETSc or JIT.", (
             "Select a runtime with the requested capability. Preserve the solver settings.")

@@ -23,8 +23,8 @@ $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$hostPath"
 # 3-D fallback. Keep the test runner and fixtures out of the installed prefix.
 $checks = Join-Path $Root 'native-tests'
 & $python -I -m pip --isolated install --target $checks pytest
-Copy-Item tests/test_hill_surface_native.py $checks
-& $python -I -c "import sys; sys.path.append(sys.argv[1]); import pytest; sys.exit(pytest.main(['-q', sys.argv[1] + '/test_hill_surface_native.py']))" $checks
+Copy-Item tests/test_hill_surface_native.py,tests/test_serial_shell_profiles.py $checks
+& $python -I -c "import sys, mumps; sys.path.append(sys.argv[1]); import pytest; sys.exit(pytest.main(['-q', sys.argv[1] + '/test_hill_surface_native.py', sys.argv[1] + '/test_serial_shell_profiles.py']))" $checks
 $env:PATH = $hostPath
 # The extension is a test prerequisite of one reviewed project. Never install
 # it into an ordinary kit or use pip to replace any numerical dependency.
@@ -32,6 +32,7 @@ $env:PATH = $hostPath
 $fixture = (Get-Item "$Root\fixtures\agentfem_reference_material-*.whl").FullName
 & $python -I -m pip --isolated install --no-index --no-deps $fixture
 $required = @(
+    'nafems_creep_cylinder', 'numisheet93_draw_bend', 'numisheet93_square_cup', 'spatial_shell_press',
     'extensions/reference_material/project', 'creep_heat_feedback', 'norton_constant_load',
     'norton_relaxation', 'reversible_creep_heat', 'tabulated_j2', 'thermal_creep_hold',
     'thermal_creep_life', 'thermal_cyclic_creep', 'small_strain_relaxation', 'history_material', 'reentrant_honeycomb',
@@ -39,9 +40,10 @@ $required = @(
     'shell_edge_bending', 'thermal_cylinder', 'composite_tet_dynamics',
     'explicit_nodal_pulse', 'linear_buckling_column', 'imperfect_column', 'shallow_arch_arc_length'
 )
-& $hostPython -I "$runner\audit_installed.py" $launcher "$Root\projects.json" --examples --retain "$Root\projects" --require @required
+& $hostPython -I "$runner\audit_installed.py" $launcher "$Root\projects.json" --examples --full-length --run-timeout 3600 --require-all --retain "$Root\projects" --require @required
 $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$hostPath"
 & $python -I "$runner\structural_checks.py" --projects "$Root\projects"
 # Independently regenerated Gmsh meshes can differ even for identical inputs.
 # Keep the direct run and require a separate capture to reproduce it.
 & $python -I "$runner\mesh_control.py" reentrant_honeycomb $Root "$Root\same-mesh"
+& $python -I tools/verify_installed_archive.py $Root

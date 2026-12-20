@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 
 from dolfinx import fem
 import numpy as np
-from scipy.sparse.linalg import splu
+from ._serial_direct import algebra, check_package, factorize
 import ufl
 
 from ._compiled_forms import UnsupportedForm, bind
@@ -18,11 +18,13 @@ class SingularSystem(ValueError):
     agentfem_code = "AFM-SERIAL-SINGULAR"
 
 
-def _factor(matrix, free):
+def _factor(matrix, free, package=None):
     try:
-        factor = splu(matrix[free][:, free].tocsc())
+        factor = factorize(matrix[free][:, free], package)
     except RuntimeError as exc:
         raise SingularSystem("Factorization failed; check supports.") from exc
+    if package == 'mumps':
+        return factor  # MUMPS reports singular pivots during factorization.
     pivots = np.abs(factor.U.diagonal())
     if (not np.isfinite(pivots).all()
             or pivots.min() <= np.finfo(float).eps * pivots.size * pivots.max()):
@@ -94,11 +96,12 @@ class _DirectInfo:
     residual_norm: float
     relative_residual: float
     constrained_residual_sum: float | None
+    kind: str = "scipy_sparse_direct"
     converged: bool = True
     iterations: int = 1
 
     def as_dict(self):
-        return {"kind": "scipy_sparse_direct", **asdict(self)}
+        return asdict(self)
 
 
 class PreparedSerialLinear:
@@ -117,21 +120,25 @@ class PreparedSerialLinear:
             if graph.function_space != solution.function_space:
                 raise ValueError("MPC belongs to another space.")
             allowed += (LinearSolverOptions(mpc_assembly="algebraic"),)
+        package = getattr(options, "factor_solver_type", None)
+        if package is not None and mpc is None:
+            check_package(package)
+            allowed += (direct_solver(package=package),)
         if options not in allowed:
             package = getattr(options, "factor_solver_type", None)
             if package:
                 raise UnsupportedForm(f"Explicit solver package {package!r} requires PETSc.")
             raise UnsupportedForm("Specialized solver options require PETSc.")
-        return cls(system.lhs_form(), system.rhs_form(), solution, bcs, graph=graph)
+        return cls(system.lhs_form(), system.rhs_form(), solution, bcs, graph=graph, package=package)
 
-    def __init__(self, lhs, rhs, solution, bcs=(), *, projection=False, graph=None):
+    def __init__(self, lhs, rhs, solution, bcs=(), *, projection=False, graph=None, package=None):
         self._set_space(solution, bcs)
         V = solution.function_space
         a = _terms(lhs, V)
         self.rhs = _terms(rhs, V)
         self.signatures = [key for _, key in a + self.rhs]
         self.constants = [(c, c.value.copy()) for c in lhs.constants()]
-        self._factorize(_matrix(a), require_support=solution.ufl_shape and not projection, graph=graph)
+        self._factorize(_matrix(a), require_support=solution.ufl_shape and not projection, graph=graph, package=package)
 
     def _set_space(self, solution, bcs):
         V = solution.function_space
@@ -141,7 +148,8 @@ class PreparedSerialLinear:
             raise ValueError("AFM-SERIAL-LINEAR: constraint belongs to another space.")
         self.solution, self.bcs = solution, tuple(bcs)
 
-    def _factorize(self, matrix, *, require_support, graph=None):
+    def _factorize(self, matrix, *, require_support, graph=None, package=None):
+        self.algebra = algebra(package)
         self.matrix = matrix
         self.fixed = np.zeros(self.matrix.shape[0], dtype=bool)
         for bc in self.bcs:
@@ -153,7 +161,7 @@ class PreparedSerialLinear:
         self.graph = graph
         self.transform = None
         if graph is None:
-            self.factor = _factor(self.matrix, free)
+            self.factor = _factor(self.matrix, free, package)
         else:
             self.transform = T = graph.reduction(self.fixed)
             if not T.shape[1]:
@@ -200,7 +208,8 @@ class PreparedSerialLinear:
         # A scalar flux can be summed. Cartesian reaction components cannot.
         scalar = not self.solution.ufl_shape
         self.last_solve_info = _DirectInfo(
-            norm, relative, float(residual[self.fixed].sum()) if scalar else None
+            norm, relative, float(residual[self.fixed].sum()) if scalar else None,
+            kind="mumps.Context" if self.algebra == "mumps.Context" else "scipy_sparse_direct",
         )
         return self.solution
 
@@ -214,7 +223,7 @@ class PreparedSerialLinear:
         return {**evidence, "kind": "prepared_serial_linear", "closed": self.closed,
                 "matrix_assembly_count": 1, "rhs_assembly_count": self.solve_count,
                 "solve_count": self.solve_count,
-                "solver": {"kind": "scipy.sparse.linalg.splu", "forms": "precompiled",
+                "solver": {"kind": self.algebra, "forms": "precompiled",
                            "signatures": self.signatures, "precision": "float64"}}
 
     def close(self):

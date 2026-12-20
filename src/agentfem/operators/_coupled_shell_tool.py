@@ -7,6 +7,7 @@ from time import perf_counter
 import ufl
 from dolfinx import fem
 from scipy.sparse.linalg import splu
+from ..backends._serial_direct import factorize
 from ._bordered_step import bordered_step
 
 
@@ -55,12 +56,45 @@ def _tool_forms(shell, work, travel, reaction):
         from ..backends._serial_linear import _terms
         space = shell.state.function_space
         forms = (_terms(r, space), _terms(k, space), *(compile_integral(f, space) for f in coupling))
-    shell._tool_form_binding = key, forms
+    shell._tool_form_binding = key, forms, _tangent_assembler(forms[1])
     return forms
 
 
+def _tangent_assembler(forms):
+    """Reuse a cell-only graph for a bound joint Newton system, never its values.
+
+    Each term acts on the same complete mixed space. Facet contributions
+    or different cell subsets need their own sparsity graphs.
+    """
+    if not isinstance(forms, tuple):
+        return lambda: fem.assemble_matrix(forms).to_scipy().tocsr()
+    from ..backends._serial_linear import _matrix
+
+    terms = [form for form, _ in forms]
+    if any(set(f.integral_types) != {fem.IntegralType.cell} for f in terms):
+        return lambda: _matrix(forms)
+    space = terms[0].function_spaces[0]
+    if any(any(v != space for v in f.function_spaces) for f in terms):
+        return lambda: _matrix(forms)
+    # The first term may be restricted. Reuse only when the CSR graphs agree.
+    matrices = [fem.create_matrix(f) for f in terms]
+    native = matrices[0]
+    if any(not np.array_equal(m.indptr, native.indptr) or not np.array_equal(m.indices, native.indices)
+           for m in matrices[1:]):
+        return lambda: _matrix(forms)
+
+    def assemble():
+        native.data.fill(0.)
+        for form in terms:
+            fem.assemble_matrix(native, form)
+        return native.to_scipy().tocsr()
+
+    return assemble
+
+
 def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predictor,
-                           force_atol,sheet_atol,time,dt,max_iterations,timers=None,update_faces=None):
+                           force_atol,sheet_atol,time,dt,max_iterations,timers=None,update_faces=None,
+                           profile_update=None,package=None):
     """Eliminate one tool unknown by a Schur complement, not a force-only search.
 
     The caller owns the physical load and reaction forms. No symmetry of
@@ -83,13 +117,12 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
     stamp = perf_counter()
     rform,kform,col,row,diag,gform = _tool_forms(shell,work,travel,reaction)
     if isinstance(rform, tuple):
-        from ..backends._serial_linear import _assemble as vector, _matrix as matrix
+        from ..backends._serial_linear import _assemble as vector
     else:
         def vector(form):
             return fem.assemble_vector(form).array
 
-        def matrix(form):
-            return fem.assemble_matrix(form).to_scipy().tocsr()
+    matrix = shell._tool_form_binding[2]
     if timers is not None:
         timers.update(forms=perf_counter()-stamp,section=0.,assembly=0.,linear=0.)
     history = shell.section.snapshot()
@@ -104,6 +137,8 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
         t = perf_counter()
         if update_faces is None:
             shell.refresh(time=time,dt=dt)
+            if profile_update is not None:
+                profile_update()
         else:
             shell.refresh(time=time,dt=dt,limit_stretch=True)
             update_faces()
@@ -141,14 +176,18 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
             if it == max_iterations:
                 break
             t = perf_counter()
-            Kmat = matrix(kform)[free][:,free].tocsc()
+            Kmat = matrix()[free][:,free].tocsc()
             c = fem.assemble_vector(col).array[free]
             b = fem.assemble_vector(row).array[free]
             a = float(fem.assemble_scalar(diag))
             # One tangent factorization, two linear right-hand sides.
             t1 = perf_counter()
             try:
-                step_u,step_h = bordered_step(splu(Kmat).solve,r,c,b,a,g)
+                # Order by the adjacency graph for spatial contact. The LU
+                # factorization still uses the full unsymmetric tangent.
+                factor = (splu(Kmat, permc_spec="MMD_AT_PLUS_A") if update_faces is not None
+                          else factorize(Kmat, package))
+                step_u,step_h = bordered_step(factor.solve,r,c,b,a,g)
             except RuntimeError as exc:
                 if update_faces is None:
                     raise

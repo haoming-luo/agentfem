@@ -981,7 +981,8 @@ class ImplicitCreepStep:
                 direction, reason = self._petsc_direction(evaluation)
             else:
                 direction, reason = _newton._serial_direction(
-                    self.tangent_form, self._free, evaluation.residual)
+                    self.tangent_form, self._free, evaluation.residual,
+                    self.solver_options.linear_solver.factor_solver_type)
             if reason:
                 return NewtonCorrection(False, step_length=0., rejection_reason=reason)
             iterate = self.solution if self._increment_field is None else self._increment_field
@@ -2114,7 +2115,7 @@ class ImplicitCreepStep:
     def summary(self) -> dict[str, object]:
         return {
             "kind": "implicit_creep_step",
-            "equilibrium": _newton.equilibrium_info(),
+            "equilibrium": _newton.equilibrium_info(self.solver_options),
             "name": self.name,
             "study": None if self.study is None else self.study.summary(),
             "procedure": self.procedure.summary(),
