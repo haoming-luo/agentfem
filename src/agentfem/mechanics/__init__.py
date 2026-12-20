@@ -7,7 +7,7 @@ from importlib import import_module as _import_module
 
 # Preserve public discovery order. Geometry and material helpers must not
 # load unrelated nonlinear solvers or require their optional dependencies.
-_LAZY_EXPORTS = {
+_DOCUMENTED_REEXPORTS = {
     "displacement_controlled_response": "path_response",
     "load_controlled_response": "path_response",
     "periodic_elasticity": "homogenization",
@@ -64,13 +64,13 @@ _LAZY_EXPORTS = {
     "surface_deformation_gradient": "shell",
     "quasistatic_viscoelastic_step": "viscoelasticity",
 }
-__all__ = list(_LAZY_EXPORTS)
-_MODULES = frozenset(_LAZY_EXPORTS.values())
+__all__ = list(_DOCUMENTED_REEXPORTS)
+_MODULES = frozenset(_DOCUMENTED_REEXPORTS.values())
 
 
 def __getattr__(name: str):
-    if name in _LAZY_EXPORTS:
-        value = getattr(_import_module(f".{_LAZY_EXPORTS[name]}", __name__), name)
+    if name in _DOCUMENTED_REEXPORTS:
+        value = getattr(_import_module(f".{_DOCUMENTED_REEXPORTS[name]}", __name__), name)
     elif name in _MODULES:
         value = _import_module(f".{name}", __name__)
     else:
@@ -80,4 +80,4 @@ def __getattr__(name: str):
 
 
 def __dir__():
-    return sorted(set(globals()) | _MODULES | _LAZY_EXPORTS.keys())
+    return sorted(set(globals()) | _MODULES | _DOCUMENTED_REEXPORTS.keys())

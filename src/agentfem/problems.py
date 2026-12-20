@@ -236,13 +236,13 @@ class LinearSystemProblem:
         from dolfinx import has_petsc
         if not has_petsc:
             from .backends._serial_linear import PreparedSerialLinear
-            return PreparedSerialLinear(
+            return PreparedSerialLinear.from_system(
                 self.system, solution, self.bcs, self.solver_options, self.mpc_constraint
             )
         if self.mpc_constraint is None:
             return prepare_linear_problem(
                 fem.form(self.system.lhs_form()),
-                fem.form(self.system.rhs_form()),
+                assembly.make_form(self.system.rhs_form()),
                 solution,
                 bcs=self.bcs,
                 options=self.solver_options,
@@ -325,12 +325,20 @@ class LinearSystemProblem:
         and contact reactions require their own verified definitions.
         """
 
+        from dolfinx import has_petsc
+        solution = self._solution()
+        if not has_petsc:
+            from .backends._serial_linear import actions
+            internal, applied = actions(self.system, solution)
+            reaction = fem.Function(solution.function_space, name=name)
+            reaction.x.array[:] = internal - applied
+            return reaction
+
         import dolfinx.fem.petsc as fem_petsc
         from petsc4py import PETSc
 
-        solution = self._solution()
         lhs = fem.form(self.system.lhs_form())
-        rhs = fem.form(self.system.rhs_form())
+        rhs = assembly.make_form(self.system.rhs_form())
         matrix = fem_petsc.assemble_matrix(lhs)
         matrix.assemble()
         external = fem_petsc.assemble_vector(rhs)
@@ -360,7 +368,7 @@ class LinearSystemProblem:
 
 @dataclass
 class NonlinearVariationalProblem:
-    """Nonlinear residual problem ``R(u; v) = 0`` solved by PETSc SNES."""
+    """Nonlinear residual problem solved by SNES or serial Newton."""
 
     residual_form: object
     solution: object
@@ -387,13 +395,15 @@ class NonlinearVariationalProblem:
         return solution
 
     def solve_result(self):
-        """Solve and return a result with SNES convergence evidence."""
+        """Solve and return a result with nonlinear convergence evidence."""
 
         from .results._problem import from_nonlinear_variational_problem
         from .results.performance import attach_performance
 
         started = perf_counter()
         solution = self.solve()
+        if not self.last_solve_info.converged:
+            raise RuntimeError("AFM-NEWTON-FAILED: cannot publish an unconverged solution.")
         solve_seconds = perf_counter() - started
         result_started = perf_counter()
         result = from_nonlinear_variational_problem(
@@ -412,16 +422,18 @@ class NonlinearVariationalProblem:
         )
 
     def summary(self) -> dict[str, object]:
+        from dolfinx import has_petsc
+        from .solvers import newton
+
+        options = self.solver_options
+        if options is None:
+            options = NonlinearSolverOptions() if has_petsc else newton()
         return {
             "kind": "nonlinear_variational_problem",
             "name": self.name,
             "solution": getattr(self.solution, "name", type(self.solution).__name__),
             "num_bcs": len(self.bcs),
-            "solver": (
-                self.solver_options.summary()
-                if self.solver_options is not None
-                else NonlinearSolverOptions().summary()
-            ),
+            "solver": options.summary(),
             "last_solve": (
                 None if self.last_solve_info is None else self.last_solve_info.as_dict()
             ),

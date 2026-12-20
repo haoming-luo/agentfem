@@ -5,6 +5,7 @@
 import json
 
 import dolfinx
+import numpy as np
 import pytest
 import ufl
 from dolfinx import fem, mesh
@@ -51,3 +52,145 @@ def test_readiness_separates_jit_from_pack(monkeypatch, tmp_path):
     assert report.solver_ready
     assert FEniCSxBackend().descriptor.supports(report.required["precompiled_forms"]["scope"])
     assert not platforms.runtime_report(initialize_numerics=False).solver_ready
+
+
+def test_plane_stiffness_is_independent_of_values_and_creation_order(monkeypatch):
+    from agentfem import studies
+    from agentfem.constitutive import elasticity
+    from agentfem.operators.elasticity import stiffness_operator
+
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1, cell_type=mesh.CellType.quadrilateral)
+    V = fem.functionspace(domain, ("Lagrange", 1, (2,)))
+    u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+    study = studies.static_solid(dimension=2, assumption="plane_strain")
+    keys = set()
+    for i in range(55):
+        steel = elasticity.isotropic_elastic(young=100. + i, poisson=.3, density=1.)
+        form = stiffness_operator(u, v, steel, study=study).expression
+        values, = form.constants()
+        np.testing.assert_array_equal(values.value, [100. + i, .3])
+        keys.add(form.signature())
+    assert len(keys) == 1
+
+
+@pytest.mark.parametrize("options,mpc", [({}, None), (None, object())])
+def test_reject_explicit_solver_or_mpc_before_assembly(options, mpc):
+    from agentfem.backends._serial_linear import PreparedSerialLinear
+
+    with pytest.raises(forms.UnsupportedForm, match="require PETSc"):
+        PreparedSerialLinear.from_system(None, None, (), options, mpc)
+
+
+def test_inventory_distinguishes_import_time_from_form_compilation():
+    import ast
+    from validation.portability.audit_dependencies import dependencies
+
+    sites = dependencies(ast.parse("""
+from dolfinx import fem as f
+from dolfinx.fem import petsc as fp
+def solve(u):
+    import petsc4py.PETSc
+    return f.form(u), u.x.petsc_vec
+"""))
+    assert [(s["kind"], s["scope"]) for s in sites] == [
+        ("petsc_module", ""), ("petsc_local", "solve"),
+        ("codegen", "solve"), ("petsc_vector", "solve")]
+
+
+def test_composed_forms_match_catalog_without_jit(monkeypatch):
+    from validation.portability.build_forms import kernels
+    from agentfem.backends import _serial_linear as serial
+
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
+    keys = {forms.signature(expr)[0].signature()
+            for expr in kernels("transient_heat", ("hexahedron",), 1)}
+    domain = mesh.create_unit_cube(MPI.COMM_SELF, 2, 1, 1, cell_type=mesh.CellType.hexahedron)
+    V = fem.functionspace(domain, ("Lagrange", 1))
+    u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
+    from agentfem import forms as weak
+    mass = weak.mass_form(fem.Constant(domain, 8.), u, v)
+    diffusion = weak.diffusion_form(fem.Constant(domain, 2.), u, v)
+    rate = fem.Constant(domain, 100.)
+    monkeypatch.setattr(serial, "bind", lambda expr, space: (space, forms.signature(expr)[0].signature()))
+    matrix = serial._terms(diffusion + rate * mass, V)
+    history = serial._terms(rate * ufl.action(mass, fem.Function(V)), V)
+    assert len(matrix) == 2 and len(history) == 1
+    assert {key for _, key in matrix + history} <= keys
+
+
+def test_newton_tangent_binds_only_unknown_dependent_terms():
+    from agentfem.backends._newton import automatic_tangent
+
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    space = fem.functionspace(domain, ("Lagrange", 1))
+    u, other = fem.Function(space), fem.Function(space)
+    v = ufl.TestFunction(space)
+    lhs, load = u**3 * v * ufl.dx, other**3 * v * ufl.dx
+    assert automatic_tangent(lhs + load, u).signature() == ufl.derivative(lhs, u).signature()
+    with pytest.raises(forms.UnsupportedForm, match="does not depend"):
+        automatic_tangent(load, u)
+
+
+def test_serial_newton_rejects_petsc_options_before_mutating(monkeypatch):
+    from agentfem.backends import _newton
+    from agentfem import solvers
+
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    u = fem.Function(fem.functionspace(domain, ("Lagrange", 1)))
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
+    for options in (solvers.NonlinearSolverOptions(),
+                    solvers.newton(linear_solver=solvers.direct_solver(package="mumps"))):
+        with pytest.raises(forms.UnsupportedForm, match="default direct"):
+            _newton.attempt(u, None, None, (), options)
+    np.testing.assert_array_equal(u.x.array, 0.)
+
+
+def test_serial_newton_exception_restores_solution(monkeypatch):
+    from agentfem import solvers
+    from agentfem.backends import _newton
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
+
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    u = fem.Function(fem.functionspace(domain, ("Lagrange", 1)))
+    u.x.array[:] = np.arange(len(u.x.array))
+    before = u.x.array.copy()
+
+    def broken(solution, *args):
+        solution.x.array[:] = 42.
+        raise RuntimeError("trial failure")
+
+    monkeypatch.setattr(_newton, "prepare", lambda *args: (None, None))
+    monkeypatch.setattr(_newton, "attempt", broken)
+    with pytest.raises(RuntimeError, match="trial failure"):
+        solvers.solve_nonlinear_problem(None, u, jacobian_form=object())
+    np.testing.assert_array_equal(u.x.array, before)
+
+
+def test_cell_expression_key_distinguishes_point_order():
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    points = np.array([[.25, .25], [.5, .25]])
+    x = ufl.SpatialCoordinate(domain)
+    key = forms.expression_key(x, points)
+    assert key != forms.expression_key(x, points[::-1])
+    with np.printoptions(precision=0, threshold=1):
+        assert key == forms.expression_key(x, points.copy())
+
+
+def test_incomplete_j2_does_not_publish_or_change_loading_tangent(tmp_path):
+    from dataclasses import replace
+    from validation.portability.j2 import specimen
+
+    step = specimen()
+    step.solve(until=.375)
+    assert step.accepted_increments[-1].plastic_points > 0
+    tangent = step.state.tangent.values.copy()
+    step.solver_options = replace(step.solver_options, error_if_not_converged=False,
+                                  maximum_iterations=1, absolute_tolerance=1.e-30,
+                                  relative_tolerance=1.e-30)
+    path = tmp_path / "failed.xdmf"
+    with pytest.raises(RuntimeError, match="incomplete J2"):
+        step.solve_result(output=path, strict_output=True)
+    assert not path.exists() and not path.with_suffix(".h5").exists()
+    assert step.accepted_load_factor == .375
+    np.testing.assert_array_equal(step.state.tangent.values, tangent)

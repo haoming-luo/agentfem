@@ -16,6 +16,14 @@ def stiffness_form(stress, strain_test, measure=ufl.dx):
     return ufl.inner(stress, strain_test) * measure
 
 
+def _material_equilibrium(stress, tangent, test_strain, trial_strain, measure, weight=1.):
+    """Virtual work and its linearization for a live integration-point response."""
+    i, j, k, l = ufl.indices(4)
+    action = ufl.as_tensor(tangent[i, j, k, l] * trial_strain[k, l], (i, j))
+    return (weight * ufl.inner(stress, test_strain) * measure,
+            weight * ufl.inner(action, test_strain) * measure)
+
+
 def mass_form(density, trial_function, test_function, measure=ufl.dx):
     """Consistent mass form, ``rho * trial . test``."""
 

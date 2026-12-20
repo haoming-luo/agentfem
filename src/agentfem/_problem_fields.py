@@ -11,11 +11,23 @@ from dolfinx import fem
 def reaction_field(residual_form, solution, *, name: str):
     """Assemble an unconstrained residual into a field-shaped diagnostic."""
 
-    return compiled_reaction_field(fem.form(residual_form), solution, name=name)
+    from dolfinx import has_petsc
+    if has_petsc:
+        form = fem.form(residual_form)
+    else:
+        from .backends._serial_linear import _terms
+        form = _terms(residual_form, solution.function_space)
+    return compiled_reaction_field(form, solution, name=name)
 
 
 def compiled_reaction_field(form, solution, *, name: str):
     """Assemble an already compiled full residual, including constrained rows."""
+    from dolfinx import has_petsc
+    if not has_petsc:
+        from .backends._serial_linear import _assemble
+        reaction = fem.Function(solution.function_space, name=name)
+        reaction.x.array[:] = _assemble(form)
+        return reaction
     import dolfinx.fem.petsc as fem_petsc
     from petsc4py import PETSc
 

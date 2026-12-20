@@ -33,6 +33,21 @@ Python API or always-on service.
 
 ## 0.5.6 · Remove the largest risk first
 
+**Branch evidence:** [Windows and Mac parity](reference/windows_native_feasibility.md)
+now covers 23 installed projects and 43 frames per host. Nonlinear diffusion
+and small-strain J2 loading, unloading and rollback join the earlier
+elasticity and heat checks. Hosted CI passed;
+the clean Windows desktop gate remains open. Treat projects as tests, not a
+list of supported filenames. Extend the shared operators and field recovery
+by verified combinations of elements, materials, loads and constraints.
+On this branch, `doctor --json` lists the installed groups under
+`required.precompiled_forms.scopes`. Read `spaces` for study, cell family
+and field degree, and `geometry_degree` for the mesh map. The original
+singular `scope` remains for compatibility. See [which parts need PETSc](reference/portable_solver_boundaries.md).
+A group is not a guarantee for an arbitrary
+weak form. A missing combination must keep the project intact, explain
+the limitation and allow the same input on a capable target.
+
 Try **Windows 11 x64, standard CPython, one process, real float64**. Start
 with a Q1 quadrilateral conducting wall. Its nonzero prescribed temperature
 and convective edge expose errors a zero-clamp beam would miss. Reuse
@@ -100,6 +115,8 @@ association, component order and step coordinates separately.
 | --- | --- | --- |
 | `steady-heat` | Unit-depth wall, length 1 m, area 0.2 m², left 400 K, ambient 300 K, conductivity 45 W/(m K), film 25 W/(m² K). Right edge 364.285714… K; heat rate 321.428571… W. | Maximum nodal error < 1e-8 K; integrated hot and cooled fluxes each within 1e-7 W of the analytical rate with opposite outward signs. Repeat at conductivity 15 and 17 × 6 cells. |
 | `static-solid` | Plane strain, 20 × 4 cells, unit depth. For the right-edge downward traction, the clamp supplies +200,000 N vertically and +200,000 N m about the origin. | Force, moment and linear work balance each within 1e-8 of the applied force, moment or energy scale. Compare displacement, unsmoothed stress/strain and energy with PETSc. Double traction: twice displacement and reactions, four times energy. |
+| Uniaxial tension | E = 80 GPa, ν = 0.25, 1.6 MPa traction. Compare axial strain 2e-5 and transverse strain −5e-6 on linear and quadratic fields, first-order geometry. | Check all components, Mises, support force and moment, energy and work on triangles, quadrilaterals, tetrahedra and hexahedra. |
+| Transient heat | Insulated unit body heating at 15 K/s or decay of a separable sine mode. Five backward Euler steps of 0.01 s. | All six fields, center histories and content match independent discrete predictions and PETSc within 1e-8 in SI. One fixed matrix, five solves. |
 | Negative and changed inputs | Impose a nonzero displacement and check support work. Remove the restraint; request an unsupported MPC or solver; change the element order. | No false success on a singular system. Reject unsupported requests before stepping. No weakened constraints, unrequested remote job, or completed run on failure. |
 
 For each paired field or scalar require maximum absolute difference

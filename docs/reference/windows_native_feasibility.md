@@ -1,11 +1,200 @@
 # Native Windows feasibility · what has actually been tested
 
 **2026-12-20 · research for the [portable project plan](../portable_projects.md)**.
-Native Windows **passed the scoped installed heat test** below. This is a
+Native Windows **passed installed tests for elasticity, heat, nonlinear
+diffusion and small-strain J2 plasticity** on the cases below. This is a
 development branch, not a release. The current supported Windows installation
 route remains [WSL2](../windows_agent_installation.md).
 
-## Native Windows · two hosts, one unchanged project
+## Native Windows · nonlinear equilibrium and plasticity
+
+[Run 50576571648](https://github.com/haoming-luo/agentfem/actions/runs/50576571648) tested [74a37793](https://github.com/haoming-luo/agentfem/commit/74a37793042b7cabe40f96ff34f03998300263d2).
+The [comparison record](windows_native_056/nonlinear_parity.json) includes
+the package hashes, runtime versions, case digests and numerical differences.
+The development wheel retains the 0.5.5 distribution label. Use the commit
+and wheel hash to identify this experiment, not the version string.
+
+A Windows x64 builder produced 154 precompiled modules, including
+6 cell expressions (3,244,032 bytes in all). The consumer used
+a fresh prefix without PETSc, WSL, compiler on PATH, source checkout or JIT.
+Mac used PETSc on the same project files. The hosted run does not replace
+a clean Windows desktop install. Both use DOLFINx 0.11, float64, one rank.
+Each ran 23 projects through check, run, inspect and verify. Mac then
+rechecked the seals and opened all 43 frames from each host with the
+viewer reader, without importing the solver.
+
+The [J2 case](../../validation/portability/j2.py) is a 1 × 0.2 × 0.1 m solid
+with E = 200 GPa, ν = 0.30, initial yield 200 MPa and linear isotropic
+hardening 10 GPa. No backend import or platform branch is needed. Run Tet4
+and Hex8 with prescribed extension, then with traction. On **each host**:
+
+| Accepted step | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Axial stress (MPa) | 100 | 200 | 210 | 0 | 210 | 220 | 110 | 0 |
+| Extension (mm) | 0.5 | 1 | 2.05 | 1 | 2.05 | 3.1 | 2.55 | 2 |
+| Equivalent plastic strain (×10⁻³) | 0 | 0 | 1 | 1 | 1 | 2 | 2 | 2 |
+
+Independent check: for this tensile history, p is the nondecreasing
+plastic strain, ε₁₁ = σ/E + p, transverse plastic strain = −p/2, and the
+support resultant is −0.02 σ. At the second release the specimen retains
+2 mm of extension. The hardening energy is 400 J, plastic dissipation
+8,000 J. At every step compare the full tensors at material points and
+the nodal fields by coordinates, not by row number. Check the work
+balance on the extension-controlled path.
+
+**Largest absolute differences, Windows vs Mac PETSc:**
+
+| Displacement (m) | Nodal reaction (N) | Stress (Pa) | Plastic strain | Equivalent plastic strain | Energy (J) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.29e-16 | 3.54e-8 | 4.38e-6 | 1.25e-16 | 1.25e-16 | 5.55e-10 |
+
+The gate uses the [existing tolerances](../../validation/portability/solid_verification.py):
+absolute floor + 10⁻⁸ times reference scale per component, separately
+for each accepted step. Floors are 10⁻¹² m or strain, 10⁻³ Pa, 10⁻⁵ N
+and 10⁻⁸ J. Require 10⁻¹² m absolute coordinate agreement. The history
+check reads 6,144 point samples per host (32 states, 288 or 96 points).
+Only the final state is in each J2 XDMF file; the detailed histories are
+from instrumented replays of the same locally generated project.
+
+**Rejection is part of the test.** Before accepting step 6, separately
+force a plastic increment above the allowed limit and exhaust one
+Newton correction. Check exact restoration of displacement, loading,
+trial and committed state, stress, tangent and accepted energy records.
+Remove the artificial limit; the retry must match the uninterrupted
+history exactly on that host. These limits belong to the test harness,
+not the project. This is in-memory rollback, not checkpoint transfer.
+
+The [nonlinear diffusion case](../../validation/portability/reaction.py)
+checks a separate path: −0.1 Δu + 2u³ = 2(1+x)³ with u = 1+x on both x
+ends and insulated transverse edges. The exact field is 1+x. Require
+maximum nodal error and final residual norm below 10⁻¹⁰. One forced
+iteration must leave the initial field intact and produce no completed
+result; a fresh attempt must match the uninterrupted solve. Newton and
+SNES need not take the same number of iterations.
+
+**Reproduce:** use the [installed control instructions](#installed-project--macos-control-056-experiment)
+and the matching Windows results directory with
+[the comparison tool](../../tools/verify_portable_results.py). The tool
+reads data, never executes transferred scripts. Use the recorded revision
+for historical results. For solver boundaries and extending the catalogue,
+see [the dependency map](portable_solver_boundaries.md).
+
+A separate Mac emulation run exceeded the 120 s doctor timeout once in
+a fresh prefix. The repeat passed all checks with the original timeout.
+A new copy took 12.8 s to load the 154 modules in isolation; the initial
+timeout could not be reproduced. This affects confidence in cold-start
+time, not the independent Windows or PETSc measurements.
+
+## Earlier native Windows · 18 projects, 38 frames per host
+
+[Run 50573136626](https://github.com/haoming-luo/agentfem/actions/runs/50573136626)
+tested [fc67175d](https://github.com/haoming-luo/agentfem/commit/fc67175df81313678715862c328e95fa9309befb).
+One Windows x64 machine built the wheel and 116 distinct FFCx extensions
+(2,482,176 bytes of extensions). A second installed into a fresh prefix.
+No checkout, WSL, PETSc, compiler on PATH or JIT was used on the consumer.
+The Mac ran the installed PETSc control and a separate serial control.
+Python 3.13.18 on Windows and 3.11.15 on Mac used DOLFINx 0.11.0, one rank
+and real float64. This is a **development build** with the 0.5.5 version
+string. [Per-project inputs, errors, package hashes and timings](windows_native_056/element_parity.json)
+identify the tested artifacts.
+
+All 18 scripts matched byte for byte. Both hosts ran check, run, inspect
+and verify. After transfer the Mac verified the manifests, opened all
+frames with the viewer reader without solver imports, and compared fields
+by location and cell incidence. Maximum absolute **Windows versus PETSc**
+differences by group:
+
+| Mechanical projects | U (m) | S (Pa) | Force (N) | Moment (N m) | Energy/work (J) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tet4, Tet10, Hex8, Hex27 tension | 1.53e-18 | 1.59e-7 | 3.73e-9 | 4.75e-10 | 2.43e-14 |
+| Tri3, Tri6, Quad4, Quad9 tension | 4.74e-19 | 5.68e-8 | 1.11e-8 | 2.48e-9 | 7.86e-14 |
+| Four plane controls below | 9.44e-16 | 5.58e-5 | 7.63e-7 | 6.77e-7 | 1.89e-10 |
+
+- Linear geometry, first- or second-order displacement. The 3D block has
+  1.6 MPa axial stress, 20 µm extension, −32 kN support force and 0.32 J
+  strain energy. The checks include transverse contraction, full stress,
+  strain and Mises, not only the tip value. The largest relative free
+  residual in the 12 mechanical runs was 1.43e-12 or less. Uniform tension
+  is a patch check, not evidence for curved geometry or bending accuracy.
+- Four transient heat cases: maximum difference 1.31e-12 K over all nodes
+  and six frames, 4.10e-12 in thermal content (SI). On triangles and
+  tetrahedra the insulated body heats at 120 / 8 = 15 K/s. On bilinear and
+  trilinear meshes the sine mode decays by the discrete consistent-mass
+  backward Euler factor. This is an independent **discrete** solution.
+  One matrix assembly served five solves per case. The balance check includes
+  the heat removed at fixed-temperature faces; it is not a zero residual
+  test there. Two steady walls differed by at most 3.10e-11 K.
+- Cubic displacement and quadratic temperature requests failed with
+  `AFM-FORM-UNSUPPORTED`; free translation failed with `AFM-SERIAL-SINGULAR`.
+  No failed project published a result. A clean desktop is still a separate gate.
+
+To replay this earlier run, check out its recorded revision first.
+Use the installed PETSc control below and unpack the Windows results
+artifact. In a fresh Python process with the viewer dependencies, run
+[`tools/verify_portable_results.py`](../../tools/verify_portable_results.py):
+
+```sh
+python tools/verify_portable_results.py "$WORK/control" "$WORK/windows-results"
+```
+
+Check the final JSON line for `verified: true` and `candidate: windows`.
+See [solver boundaries](portable_solver_boundaries.md) before extending the pack.
+
+## Earlier native Windows trial · same mechanical projects on macOS and Windows
+
+[Run 50570817287](https://github.com/haoming-luo/agentfem/actions/runs/50570817287)
+tested [2372e476](https://github.com/haoming-luo/agentfem/commit/2372e4761dfe28c8f19d9196ee23c701dcdd45f1).
+A Windows x64 builder produced 31 FFCx modules (482,816 bytes). A second
+Windows host installed the locked stack and wheel in a fresh prefix, without
+a checkout. No WSL, PETSc, compiler on PATH or JIT calls. Windows used
+Python 3.13.18 and SciPy sparse LU; the Mac control used Python 3.11.15
+and PETSc. Both ran DOLFINx 0.11.0, real float64, one rank. The development
+wheels still report 0.5.5. Use the revision and [saved evidence](windows_native_056/solid_parity.json)
+to identify the tested build, not the version string.
+
+Both hosts ran the installed CLI: init, check, run, inspect and verify.
+Each pair had byte-identical input scripts. The default static-solid case
+was unchanged. The comparison matched nodal coordinates, cell connectivity,
+field records and time before testing each component against the
+[predefined tolerances](../portable_projects.md#numerical-admission-tests).
+These are maximum absolute differences, not errors against continuum theory.
+
+| Project | U (m) | Cell stress (Pa) | Reaction (N) | Moment (N m) | Energy/work (J) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Plane strain, 20 × 4 Q1 | 4.72e-16 | 2.79e-5 | 3.82e-7 | 3.39e-7 | 4.72e-11 |
+| Double traction | 9.44e-16 | 5.58e-5 | 7.63e-7 | 6.77e-7 | 1.89e-10 |
+| P1 plane stress, imposed motion | 4.88e-19 | 1.20e-7 | 2.00e-8 | 9.71e-9 | 1.23e-12 |
+| Two tractions + body force | 4.81e-16 | 2.85e-5 | 3.69e-7 | 3.29e-7 | 4.91e-11 |
+
+- The beam clamp supplied +200,000 N vertically and +200,000 N m about
+  the origin. Doubling traction doubled displacement and reaction and
+  quadrupled strain energy (42.73026547 to 170.92106188 J).
+- Independent tension check: 1.6 MPa on an 80 GPa strip with Poisson
+  ratio 0.25 gives axial strain 2e-5 and transverse strain −5e-6.
+  A 0.1 mm support translation changes support work to −16 J. Applied
+  work 19.2 J plus support work leaves 3.2 J of strain energy.
+- Independently tagged top and end loads plus a horizontal body force
+  require (−20,000, 210,000) N and 207,000 N m. This exposed a PETSc
+  assembly issue: separate tag sets must share one integration table.
+  Regression tests cover reused marker numbers and overlapping loads,
+  including two ranks on macOS.
+- Maximum Windows free residual relative to the lifted load: 1.43e-12
+  or less. The unsupported P2 request and missing triangular heat form
+  returned `AFM-FORM-UNSUPPORTED`; a free vertical translation returned
+  `AFM-SERIAL-SINGULAR`. None published a completed result.
+- Both heat controls passed again. All six Windows manifests verified
+  after transfer to macOS. The viewer reader loaded U, UMAG, S, E,
+  MISES or Temperature as appropriate without importing solver modules.
+
+To repeat the six-project trial at 2372e476, use [the Windows workflow](../../.github/workflows/windows-native-forms.yml)
+and the installed PETSc control below. Unpack the Windows results artifact
+into a fresh directory. Run from the same source revision:
+
+```sh
+python validation/portability/solid_verification.py "$WORK/control" "$WORK/windows-results"
+```
+
+## Earlier native Windows heat trial · two hosts, one unchanged project
 
 [Run 50567725416](https://github.com/haoming-luo/agentfem/actions/runs/50567725416)
 tested [97e060bc](https://github.com/haoming-luo/agentfem/commit/97e060bce8d4a73effa1ec3aa83d424f0f6de1fe).

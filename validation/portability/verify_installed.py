@@ -12,7 +12,7 @@ from time import perf_counter
 import xml.etree.ElementTree as ET
 
 
-def guarded_cli(mode, args):
+def guard(mode):
     """Do not mask missing packages on Windows; forbid compiler and JIT use."""
     def reject_build(event, data):
         if event == "subprocess.Popen" and Path(str(data[0])).stem.lower() in {
@@ -36,6 +36,10 @@ def guarded_cli(mode, args):
         raise AssertionError("Unexpected FFCx JIT")
 
     dolfinx.jit.ffcx_jit = reject_jit
+
+
+def guarded_cli(mode, args):
+    guard(mode)
     # Guard the actual doctor worker, not its process supervisor.
     from agentfem.cli import main
     return main(args)
@@ -78,6 +82,9 @@ def measure(project, nx, k, mode):
 
 def verify(output, mode):
     import agentfem
+    import heat_verification
+    import nonlinear_verification as nonlinear
+    from solid_verification import CELLS, PROJECTS, check, specimen
     assert Path(agentfem.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     output.mkdir(parents=True, exist_ok=False)
     evidence = {"mode": mode, "python": sys.version, "timings_s": {}, "cases": []}
@@ -105,13 +112,9 @@ def verify(output, mode):
     if mode != "petsc":
         assert runtime["required"]["precompiled_forms"]["available"]
         assert "precompiled_forms" in json.dumps(command(output, "capabilities", "runtime"))
-    for nx, k in [(30, 45), (17, 15)]:
-        project = output / f"热传导 wall {nx}"
-        command(output, "init", project.name, "--template", "steady-heat", "--name", f"wall{nx}")
+    def exercise(project, source=None):
         case = project / "case.py"
-        if nx != 30:
-            source = case.read_text(encoding="utf-8")
-            source = source.replace("(30, 6)", f"({nx}, 6)").replace("conductivity=45.0", f"conductivity={k}.0")
+        if source is not None:
             case.write_text(source, encoding="utf-8", newline="\n")
         digest = hashlib.sha256(case.read_bytes()).hexdigest()
         command(project, "check", "--runtime", "--local-runtime")
@@ -119,6 +122,52 @@ def verify(output, mode):
         command(project, "inspect")
         assert command(project, "verify")["verified"]
         assert hashlib.sha256(case.read_bytes()).hexdigest() == digest
+        return digest
+
+    for name in (*nonlinear.PROJECTS, "reaction"):
+        project = output / name
+        template = "steady-heat" if name == "reaction" else "static-solid"
+        command(output, "init", name, "--template", template, "--name", name)
+        digest = exercise(project, nonlinear.source(name))
+        subprocess.run([sys.executable, str(Path(__file__).resolve()), "--challenge", mode],
+                       cwd=project, timeout=120, check=True)
+        metrics = nonlinear.check(project, mode)
+        metrics["retry_matches_clean"] = True
+        metrics["case_sha256"] = digest
+        evidence["cases"].append(metrics)
+        print(json.dumps(metrics), flush=True)
+    for stem in ("tension", "transient"):
+        template = "static-solid" if stem == "tension" else "steady-heat"
+        text = Path(__file__).with_name(stem + ".py").read_text(encoding="utf-8")
+        for cell in CELLS:
+            for degree in ((1, 2) if stem == "tension" else (1,)):
+                name = f"{stem}-{cell}-{degree}"
+                project = output / name
+                command(output, "init", name, "--template", template, "--name", name)
+                source = text.replace('CELL = "hexahedron"', f'CELL = "{cell}"')
+                digest = exercise(project, source.replace("DEGREE = 1", f"DEGREE = {degree}"))
+                metrics = check(project, mode) if stem == "tension" else heat_verification.check(project)
+                metrics["case_sha256"] = digest
+                evidence["cases"].append(metrics)
+                print(json.dumps(metrics), flush=True)
+    for name in PROJECTS:
+        project = output / name
+        command(output, "init", name, "--template", "static-solid", "--name", name)
+        case = project / "case.py"
+        digest = exercise(project, None if name == "beam" else specimen(case.read_text(encoding="utf-8"), name))
+        metrics = check(project, mode)
+        metrics["case_sha256"] = digest
+        evidence["cases"].append(metrics)
+        print(json.dumps(metrics), flush=True)
+    for nx, k in [(30, 45), (17, 15)]:
+        project = output / f"热传导 wall {nx}"
+        command(output, "init", project.name, "--template", "steady-heat", "--name", f"wall{nx}")
+        case = project / "case.py"
+        source = None
+        if nx != 30:
+            source = case.read_text(encoding="utf-8")
+            source = source.replace("(30, 6)", f"({nx}, 6)").replace("conductivity=45.0", f"conductivity={k}.0")
+        digest = exercise(project, source)
         metrics = measure(project, nx, k, mode)
         metrics["case_sha256"] = digest
         evidence["cases"].append(metrics)
@@ -127,16 +176,39 @@ def verify(output, mode):
         project = output / "unsupported"
         command(output, "init", project.name, "--template", "steady-heat")
         case = project / "case.py"
-        source = case.read_text(encoding="utf-8").replace('"quadrilateral"', '"triangle"')
+        source = case.read_text(encoding="utf-8").replace("domain, value=300.", "domain, degree=2, value=300.")
         case.write_text(source, encoding="utf-8", newline="\n")
         rejected = command(project, "run", "--local-runtime", expected=1)
         assert rejected["error"]["code"] == "AFM-FORM-UNSUPPORTED"
         assert not list(project.glob("outputs/*/result.json"))
         evidence["unsupported"] = rejected["error"]["code"]
+        for name, before, after, code in (
+            ("higher", "degree=1", "degree=3", "AFM-FORM-UNSUPPORTED"),
+            ("unrestrained", "model.clamp(displacement, on=left)",
+             "model.fix(displacement, on=left, component=0)", "AFM-SERIAL-SINGULAR"),
+        ):
+            project = output / name
+            command(output, "init", name, "--template", "static-solid", "--name", name)
+            case = project / "case.py"
+            source = case.read_text(encoding="utf-8")
+            assert before in source
+            case.write_text(source.replace(before, after), encoding="utf-8", newline="\n")
+            rejected = command(project, "run", "--local-runtime", expected=1)
+            assert rejected["error"]["code"] == code, rejected["error"]
+            assert not list(project.glob("outputs/*/result.json"))
+            evidence[name] = code
     (output / "measurements.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Validation requires Python assertions.")
+    if sys.argv[1:2] == ["--challenge"]:
+        if sys.argv[2] != "petsc":
+            guard(sys.argv[2])
+        from nonlinear_verification import challenge
+        print(challenge(Path.cwd()), flush=True)
+        sys.exit(0)
     if sys.argv[1:2] == ["--guard"]:
         sys.exit(guarded_cli(sys.argv[2], sys.argv[3:]))
     parser = argparse.ArgumentParser(description=__doc__)

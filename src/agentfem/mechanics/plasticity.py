@@ -12,8 +12,7 @@ from pathlib import Path
 import numpy as np
 import ufl
 from dolfinx import fem
-import dolfinx.fem.petsc as fem_petsc
-from petsc4py import PETSc
+from dolfinx import default_scalar_type, has_petsc
 
 from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
 from .. import _axisymmetric
@@ -23,7 +22,8 @@ from .. import amplitudes
 from .._mpi_collectives import object_allgather
 from .. import steps as step_controls
 from .._problem_fields import compiled_reaction_field
-from ..assembly import _assemble_newton_rhs
+from ..backends import _newton
+from ..forms import _material_equilibrium
 from ..constitutive import elasticity
 from ..constitutive.plasticity import (
     ChabocheCombinedHardening,
@@ -40,16 +40,7 @@ from ..constitutive.quadrature import (
 )
 from ..diagnostics import _step_reporter
 from ..events import SolveEvent
-from ..solvers import (
-    NewtonSolverOptions,
-    newton,
-    solve_matrix_system,
-)
-from ._incremental_runtime import (
-    NewtonCorrection,
-    NewtonEvaluation,
-    run_newton_attempt,
-)
+from ..solvers import NewtonSolverOptions, newton
 
 
 @dataclass(frozen=True)
@@ -241,6 +232,9 @@ class J2PlasticityStep:
         self._strain_evaluator = self.state.compile_strain(
             elasticity.strain(self.solution, study=self.study)
         )
+        if not has_petsc:
+            # Refuse a missing diagnostic kernel before any trial or state commit.
+            self._prepare_energy_assembly()
 
     def checkpoint_capabilities(self) -> checkpointing.CheckpointCapabilities:
         """Declare serial and portable J2 restart formats."""
@@ -446,14 +440,9 @@ class J2PlasticityStep:
                 )
                 continue
 
-            self.solution.x.array[:] = displacement_snapshot
-            self.solution.x.scatter_forward()
-            self.state.restore(state_snapshot)
-            self._apply_loading(accepted_factor)
-            self.state.update(
-                self.state.evaluate_strain(self._strain_evaluator),
-                self.material,
-            )
+            # Re-integrating the accepted state can replace the loading tangent
+            # at yield with an unloading tangent. Restore the actual response.
+            restore_trial()
             if not isinstance(
                 self.incrementation,
                 step_controls.AutomaticIncrementation,
@@ -913,6 +902,8 @@ class J2PlasticityStep:
             if self.accepted_load_factor < 1.0 - 1.0e-12
             else self.solution
         )
+        if self.accepted_load_factor < 1.0 - 1.0e-12:
+            raise RuntimeError("Cannot publish an incomplete J2 load path. Inspect last_solve_info.")
         result = from_solution(
             solution,
             name=self.name,
@@ -1324,8 +1315,14 @@ class J2PlasticityStep:
                     ),
                 }
             )
+        if has_petsc:
+            compile_energy = fem.form
+        else:
+            from ..backends._compiled_forms import bind
+            def compile_energy(expr):
+                return bind(expr, self.solution.function_space)[0]
         self._energy_forms = {
-            name: fem.form(weight * density * self.state.measure)
+            name: compile_energy(weight * density * self.state.measure)
             for name, density in densities.items()
         }
 
@@ -1474,6 +1471,10 @@ class J2PlasticityStep:
         return {
             "kind": "j2_plasticity_step",
             "name": self.name,
+            "equilibrium": {
+                "method": "newton", "algebra": "petsc_ksp" if has_petsc else "scipy.sparse.linalg.splu",
+                "forms": "jit" if has_petsc else "precompiled",
+            },
             "units": None if self.unit_system is None else self.unit_system.summary(),
             "study": (
                 None
@@ -1512,65 +1513,9 @@ class J2PlasticityStep:
         target_factor: float,
         reporter,
     ) -> J2IncrementInfo:
-        # Keep all Newton candidates on this increment's Dirichlet space,
-        # as in the creep and finite-strain Procedures. The enclosing solve
-        # owns the accepted displacement/material snapshot for rollback.
-        fem_petsc.set_bc(self.solution.x.petsc_vec, self.bcs)
-        self.solution.x.scatter_forward()
-        def evaluate():
-            update_info = self.state.update(
-                self.state.evaluate_strain(self._strain_evaluator),
-                self.material,
-            )
-            rhs, norm = self._correction_rhs()
-            return NewtonEvaluation(update_info, rhs, norm)
-
-        linear_failure = {"message": None}
-
-        def correct(evaluation, _iteration):
-            tangent = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
-            correction = None
-            try:
-                tangent.assemble()
-                correction = evaluation.residual.duplicate()
-                correction.set(0.0)
-                linear_info = solve_matrix_system(
-                    tangent, evaluation.residual, correction,
-                    self.solver_options.linear_solver, raise_on_failure=False,
-                )
-                direction = correction.array_r.copy() if linear_info.converged else None
-            finally:
-                if correction is not None:
-                    correction.destroy()
-                tangent.destroy()
-            if not linear_info.converged:
-                message = (
-                    "linear correction failed: "
-                    f"KSP reason {linear_info.converged_reason}"
-                )
-                linear_failure["message"] = message
-                return NewtonCorrection(
-                    False,
-                    step_length=0.0,
-                    rejection_reason=message,
-                )
-            base = self.solution.x.array.copy()
-            alpha, accepted_trial = self._line_search(
-                base,
-                direction,
-                evaluation.residual_norm,
-            )
-            return NewtonCorrection(
-                alpha > 0.0,
-                step_length=alpha,
-                next_evaluation=(
-                    None
-                    if accepted_trial is None
-                    else NewtonEvaluation(*accepted_trial)
-                ),
-                rejection_reason=(
-                    None if alpha > 0.0 else "line search could not reduce residual"
-                ),
+        def update():
+            return self.state.update(
+                self.state.evaluate_strain(self._strain_evaluator), self.material
             )
 
         def report_iteration(iteration_number, residual_norm, step_length):
@@ -1587,16 +1532,12 @@ class J2PlasticityStep:
                     iteration=iteration_number,
                     residual_norm=residual_norm,
                     step_length=step_length,
-                    message=linear_failure["message"],
                 ),
             )
 
-        outcome = run_newton_attempt(
-            self.solver_options,
-            evaluate=evaluate,
-            correct=correct,
-            release=lambda residual: residual.destroy(),
-            on_iteration=report_iteration,
+        outcome = _newton.attempt(
+            self.solution, self.residual_form, self.tangent_form, self.bcs,
+            self.solver_options, update=update, report=report_iteration,
         )
         update_info = outcome.payload or {
             "plastic_points": 0,
@@ -1618,40 +1559,7 @@ class J2PlasticityStep:
             rejection_reason=outcome.rejection_reason,
         )
 
-    def _line_search(
-        self,
-        base,
-        direction,
-        base_norm: float,
-    ) -> tuple[float, tuple[dict[str, float | int], object, float] | None]:
-        options = self.solver_options
-        alpha = 1.0
-        if options.line_search in {None, "basic"}:
-            self._assign_trial(base, direction, alpha)
-            return alpha, None
-        while alpha + 1.0e-15 >= options.minimum_step_length:
-            self._assign_trial(base, direction, alpha)
-            update_info = self.state.update(
-                self.state.evaluate_strain(self._strain_evaluator),
-                self.material,
-            )
-            rhs, trial_norm = self._correction_rhs()
-            if np.isfinite(trial_norm) and trial_norm < base_norm:
-                return alpha, (update_info, rhs, trial_norm)
-            rhs.destroy()
-            alpha *= options.line_search_reduction
-        self.solution.x.array[:] = base
-        self.solution.x.scatter_forward()
-        self.state.rollback()
-        return 0.0, None
 
-    def _assign_trial(self, base, direction, alpha: float) -> None:
-        self.solution.x.array[:] = base
-        self.solution.x.array[: len(direction)] += alpha * direction
-        self.solution.x.scatter_forward()
-
-    def _correction_rhs(self):
-        return _assemble_newton_rhs(self.residual_form, self.tangent_form, self.bcs, self.solution)
 
     def _reporter(self):
         return _step_reporter(self.execution_events, self.progress, self.solution, status_file=self.status_file)
@@ -1670,7 +1578,7 @@ class J2PlasticityStep:
 
     def _apply_loading(self, step_coordinate: float) -> None:
         value = self.amplitude(step_coordinate)
-        self.load_factor.value = PETSc.ScalarType(value)
+        self.load_factor.value = default_scalar_type(value)
         self._set_prescribed_factor(value)
 
     def _record_energy(self, step_coordinate: float) -> None:
@@ -1804,6 +1712,9 @@ def j2_plasticity_step(
             "QuadratureMaterialMap of one J2 family."
         )
     domain = displacement.value.function_space.mesh
+    if not has_petsc and not isinstance(material, _J2IsotropicHardening):
+        from ..backends._compiled_forms import UnsupportedForm
+        raise UnsupportedForm("Installed J2 kernels require one isotropic hardening law.")
     axisymmetric = _axisymmetric.is_axisymmetric(study)
     if domain.geometry.dim != 3 and not (
         domain.geometry.dim == 2 and axisymmetric
@@ -1825,21 +1736,16 @@ def j2_plasticity_step(
     )
     if not np.isclose(selected_amplitude(0.0), 0.0):
         raise ValueError("A J2 load amplitude must start at zero.")
-    load_factor = fem.Constant(domain, PETSc.ScalarType(0.0))
+    load_factor = fem.Constant(domain, default_scalar_type(0.0))
     strain_test = elasticity.strain(displacement.test, study=study)
     strain_trial = elasticity.strain(displacement.trial, study=study)
     stress = state.stress.function
     tangent = state.tangent.function
-    i, j, k, l = ufl.indices(4)
-    tangent_action = ufl.as_tensor(
-        tangent[i, j, k, l] * strain_trial[k, l],
-        (i, j),
-    )
     weight = _axisymmetric.integration_weight(displacement.value, study)
-    residual = weight * ufl.inner(stress, strain_test) * state.measure
+    residual, jacobian = _material_equilibrium(
+        stress, tangent, strain_test, strain_trial, state.measure, weight)
     if external_force is not None:
         residual -= load_factor * external_force.expression
-    jacobian = weight * ufl.inner(tangent_action, strain_test) * state.measure
     selected_bcs = []
     prescribed_values = []
     for item in constraints or ():
@@ -1868,19 +1774,21 @@ def j2_plasticity_step(
                 )
         else:
             selected_bcs.append(item)
+    options = newton() if solver_options is None else solver_options
+    r, j = _newton.prepare(residual, jacobian, displacement.value, selected_bcs, options)
     return J2PlasticityStep(
         name=name,
         solution=displacement.value,
         material=material,
         state=state,
-        residual_form=fem.form(residual),
-        tangent_form=fem.form(jacobian),
+        residual_form=r,
+        tangent_form=j,
         load_factor=load_factor,
         amplitude=selected_amplitude,
         bcs=tuple(selected_bcs),
         prescribed_values=tuple(prescribed_values),
         incrementation=step_controls.normalize(incrementation),
-        solver_options=newton() if solver_options is None else solver_options,
+        solver_options=options,
         study=study,
         unit_system=unit_system,
         progress=progress,

@@ -183,7 +183,7 @@ def isotropic_stress(
             )
 
     eps = strain(displacement)
-    young, poisson = _elastic_coefficients(properties, temperature)
+    young, poisson = _elastic_coefficients(properties, temperature, eps)
     lambda_ = young * poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson))
     mu = young / (2.0 * (1.0 + poisson))
     return lambda_ * ufl.tr(eps) * ufl.Identity(len(displacement)) + 2.0 * mu * eps
@@ -244,7 +244,7 @@ def stress_from_strain(strain_tensor, properties, *, study=None, temperature=Non
     if isinstance(properties, ElasticIsotropicProperties) or (
         hasattr(properties, "young") and hasattr(properties, "poisson")
     ):
-        young, poisson = _elastic_coefficients(properties, temperature)
+        young, poisson = _elastic_coefficients(properties, temperature, eps)
         mu = young / (2.0 * (1.0 + poisson))
         if dimension == 2 and getattr(study, "assumption", None) == "plane_stress":
             lambda_ = young * poisson / (1.0 - poisson**2)
@@ -303,7 +303,7 @@ def isotropic_plane_strain_2d(
 
     displacement = field_api.unwrap(displacement)
     eps = strain(displacement)
-    young, poisson = _elastic_coefficients(properties, temperature)
+    young, poisson = _elastic_coefficients(properties, temperature, eps)
     lambda_ = young * poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson))
     mu = young / (2.0 * (1.0 + poisson))
     return lambda_ * ufl.tr(eps) * ufl.Identity(2) + 2.0 * mu * eps
@@ -316,7 +316,7 @@ def isotropic_plane_stress_2d(
 
     displacement = field_api.unwrap(displacement)
     eps = strain(displacement)
-    young, poisson = _elastic_coefficients(properties, temperature)
+    young, poisson = _elastic_coefficients(properties, temperature, eps)
     mu = young / (2.0 * (1.0 + poisson))
     plane_stress_lambda = young * poisson / (1.0 - poisson**2)
     return plane_stress_lambda * ufl.tr(eps) * ufl.Identity(2) + 2.0 * mu * eps
@@ -437,11 +437,20 @@ def _coefficient(properties, name: str, temperature=None):
     return getattr(properties, name)
 
 
-def _elastic_coefficients(properties, temperature=None):
-    return (
+def _elastic_coefficients(properties, temperature=None, strain_tensor=None):
+    values = (
         _coefficient(properties, "young", temperature),
         _coefficient(properties, "poisson", temperature),
     )
+    if strain_tensor is not None and all(isinstance(x, (int, float, np.number)) for x in values):
+        from dolfinx import fem, has_petsc
+        if not has_petsc:
+            # Material values are data, not part of an installed form's signature.
+            domain = ufl.domain.extract_unique_domain(strain_tensor)
+            if domain is not None and domain.ufl_cargo() is not None:
+                pair = fem.Constant(domain, np.asarray(values, dtype=np.float64))
+                return pair[0], pair[1]
+    return values
 
 
 def _require_elastic_study_supported(study) -> None:

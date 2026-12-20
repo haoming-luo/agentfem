@@ -22,14 +22,14 @@ class FEniCSxBackend(BackendAdapter):
         except ImportError:
             version = "unavailable"
         if version != "unavailable" and not dolfinx.has_petsc:
-            from ._compiled_forms import probe
+            from ._compiled_forms import SCOPES, probe
 
             try:
                 probe()
             except (ImportError, OSError, RuntimeError, KeyError, ValueError) as exc:
                 return BackendDescriptor("fenicsx", str(version), (), status="unavailable", notes=str(exc))
             return BackendDescriptor(
-                "fenicsx", str(version), ("serial_q1_steady_heat_convection_float64", "xdmf_output"),
+                "fenicsx", str(version), (*SCOPES, "xdmf_output"),
                 notes="Experimental installed forms with SciPy sparse LU; no PETSc or JIT.",
             )
         return BackendDescriptor(
@@ -56,11 +56,21 @@ class FEniCSxBackend(BackendAdapter):
         return assembly.make_form(expression)
 
     def assemble_matrix(self, expression, *, bcs=None):
+        from dolfinx import has_petsc
+        if not has_petsc:
+            from ._serial_linear import assembled_matrix, UnsupportedForm
+            if bcs:
+                raise UnsupportedForm("Apply constraints through the prepared linear problem.")
+            return assembled_matrix(expression)
         from agentfem import assembly
 
         return assembly.assemble_matrix(self.compile_form(expression), bcs=bcs)
 
     def assemble_vector(self, expression):
+        from dolfinx import has_petsc
+        if not has_petsc:
+            from ._serial_linear import assembled_load
+            return assembled_load(expression)
         from agentfem import assembly
 
         return assembly.assemble_vector(self.compile_form(expression))

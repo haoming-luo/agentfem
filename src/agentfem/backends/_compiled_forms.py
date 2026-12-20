@@ -50,6 +50,8 @@ def signature(expr):
     # One marked exterior region; the numeric marker is a runtime binding.
     # Canonicalize only that marker, never coefficient order or quadrature.
     sides = [i for i in expr.integrals() if i.integral_type() == "exterior_facet"]
+    if not sides:
+        return expr, None
     if len(sides) != 1 or not isinstance(sides[0].subdomain_id(), int):
         raise UnsupportedForm("Expected one marked exterior integral.")
     side = sides[0]
@@ -71,15 +73,37 @@ def _manifest():
 
 
 def probe():
-    """Check that the entire installed Q1 pack loads, independently of JIT."""
-    forms = _manifest()["forms"]
-    if len(forms) != 3:
-        raise RuntimeError("AFM-FORM-PACK: incomplete Q1 diffusion and convection forms.")
+    """Check each kernel and the advertised groups, independently of JIT."""
+    record = _manifest()
+    forms = record["forms"]
     for key in forms:
         _load(key)
+    groups = record.get("groups", {})
+    if (not isinstance(groups, dict) or groups.keys() != set(SCOPES)
+            or not all(isinstance(keys, list) and keys for keys in groups.values())
+            or set().union(*groups.values()) != forms.keys()):
+        raise RuntimeError("AFM-FORM-PACK: incomplete installed forms.")
 
 
-@lru_cache(maxsize=16)
+# The builder and both capability readers consume this same catalogue.
+# These are approximation spaces on first-order geometry, not CAD import types.
+PLANE = ("triangle", "quadrilateral")
+SOLID = ("tetrahedron", "hexahedron")
+CATALOG = {
+    "serial_q1_steady_heat_convection_float64": ("heat", ("quadrilateral",), 1),
+    "serial_p1_q1_steady_heat_float64": ("heat", PLANE + SOLID, 1),
+    "serial_p1_q1_plane_elasticity_float64": ("elasticity", PLANE, 1),
+    "serial_p2_q2_plane_elasticity_float64": ("elasticity", PLANE, 2),
+    "serial_p1_q1_solid_elasticity_float64": ("elasticity", SOLID, 1),
+    "serial_p2_q2_solid_elasticity_float64": ("elasticity", SOLID, 2),
+    "serial_p1_q1_transient_heat_float64": ("transient_heat", PLANE + SOLID, 1),
+    "serial_p1_q1_j2_float64": ("small_strain_j2", SOLID, 1),
+    "serial_p1_q1_reaction_diffusion_float64": ("reaction_diffusion", PLANE + SOLID, 1),
+}
+SCOPES = tuple(CATALOG)
+
+
+@lru_cache(maxsize=None)
 def _load(key):
     root = directory().resolve()
     record = _manifest()
@@ -87,7 +111,8 @@ def _load(key):
     if entry is None:
         raise UnsupportedForm("No installed kernel matches this element and weak form.")
     name = entry["module"]
-    if not re.fullmatch(r"libffcx_forms_[0-9a-f]+", name):
+    kind = "expression" if key.startswith("expression:") else "form"
+    if not re.fullmatch(rf"libffcx_{kind}s_[0-9a-f]+", name):
         raise RuntimeError("AFM-FORM-PACK: invalid extension name.")
     binary = (root / (name + record["runtime"]["extension"])).resolve()
     if binary.parent != root or not binary.is_file() or (
@@ -97,18 +122,79 @@ def _load(key):
     spec = importlib.util.spec_from_file_location(name, binary)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    symbols = [s for s in dir(module.lib) if s.startswith("form_")]
+    symbols = [s for s in dir(module.lib) if s.startswith(kind + "_")]
     if symbols != [entry["symbol"]]:
         raise RuntimeError("AFM-FORM-PACK: unexpected form symbol.")
     return module, getattr(module.lib, entry["symbol"])
 
 
+def expression_key(expr, points):
+    """Use FFCx renumbering and exact point bytes, independent of NumPy print options."""
+    from ffcx.naming import compute_signature
+    x = np.ascontiguousarray(points, dtype=np.float64)
+    if x.ndim != 2 or not np.isfinite(x).all():
+        raise UnsupportedForm("Expected finite reference cell points.")
+    tag = f"{x.shape}:{hashlib.sha256(x.tobytes()).hexdigest()}"
+    return "expression:" + compute_signature([(expr, np.empty((0, 0)))], tag)
+
+
+class InstalledExpression(fem.Expression):
+    """DOLFINx 0.11 expression with an installed UFCx kernel, not a JIT call."""
+
+    def __init__(self, expr, points):
+        from dolfinx.cpp.fem import create_expression_float64
+
+        domain, = ufl.domain.extract_domains(expr)
+        mesh = domain.ufl_cargo()
+        if (mesh.comm.size != 1 or mesh.geometry.x.dtype != np.float64
+                or ufl.algorithms.extract_arguments(expr)):
+            raise UnsupportedForm("Expected a serial float64 cell expression without arguments.")
+        mod, kernel = _load(expression_key(expr, points))
+        fields = ufl.algorithms.extract_coefficients(expr)
+        constants = ufl.algorithms.analysis.extract_constants(expr)
+        if (any(not isinstance(f, fem.Function) or f.function_space.mesh.ufl_domain() != domain
+                or f.x.array.dtype != np.float64 for f in fields)
+                or any(c.value.dtype != np.float64 for c in constants)):
+            raise UnsupportedForm("Expected float64 data on the integration mesh.")
+        self._ufl_expression, self._ufcx_expression = expr, kernel
+        self._argument_space, self._code = None, ""
+        self._module = mod
+        positions = kernel.original_coefficient_positions
+        self._cpp_object = create_expression_float64(
+            mod.ffi.cast("uintptr_t", mod.ffi.addressof(kernel)),
+            [fields[positions[i]]._cpp_object for i in range(kernel.num_coefficients)],
+            [c._cpp_object for c in constants], [], None,
+        )
+        if not np.array_equal(self.X(), points):
+            raise RuntimeError("AFM-FORM-PACK: unexpected integration points.")
+
+
 def bind(expr, space):
+    if space.mesh.comm.size != 1 or space.mesh.geometry.x.dtype != np.float64:
+        raise UnsupportedForm("Requires one rank and real float64 geometry.")
     normalized, side = signature(expr)
     key = normalized.signature()
     mod, kernel = _load(key)
-    if expr.coefficients() or any(a.ufl_function_space() != space for a in expr.arguments()):
-        raise UnsupportedForm("Expected a single space and constant parameters.")
+    if any(a.ufl_function_space() != space for a in expr.arguments()):
+        raise UnsupportedForm("Expected one argument space.")
+    coefficients = {c: c for c in normalized.coefficients()}
+    if any(not isinstance(c, fem.Function) or c.function_space.mesh is not space.mesh
+           for c in coefficients):
+        raise UnsupportedForm("Expected fields on the integration mesh.")
+    regions = {} if side is None else _exterior_domains(side, space)
+    constants = {c: c for c in normalized.constants()}
+    if (any(c.x.array.dtype != np.float64 for c in coefficients)
+            or any(c.value.dtype != np.float64 for c in constants)):
+        raise UnsupportedForm("Expected float64 coefficients and constants.")
+    compiled = CompiledForm(normalized, kernel, mod, "", np.float64)
+    form = fem.create_form(
+        compiled, [space] * len(expr.arguments()), space.mesh,
+        regions, coefficients, constants,
+    )
+    return form, key
+
+
+def _exterior_domains(side, space):
     kind = fem.IntegralType.exterior_facet
     tags = side.subdomain_data()
     if tags is None or tags.topology != space.mesh.topology._cpp_object:
@@ -116,10 +202,4 @@ def bind(expr, space):
     domains = get_integration_domains(kind, tags, [side.subdomain_id()])
     if not domains or not domains[0][1].size:
         raise ValueError("AFM-FORM-REGION: no exterior facets selected.")
-    constants = {c: c for c in normalized.constants()}
-    compiled = CompiledForm(normalized, kernel, mod, "", np.float64)
-    form = fem.create_form(
-        compiled, [space] * len(expr.arguments()), space.mesh,
-        {kind: [(1, domains[0][1])]}, {}, constants,
-    )
-    return form, key
+    return {kind: [(1, domains[0][1])]}

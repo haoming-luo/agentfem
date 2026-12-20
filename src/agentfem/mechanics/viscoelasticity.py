@@ -41,7 +41,7 @@ from ..diagnostics import _step_reporter
 from ..events import SolveEvent
 from ..solvers import NewtonSolverOptions, newton, solve_matrix_system
 from ..solvers import LinearSolveInfo, LinearSolverOptions
-from ._incremental_runtime import (
+from ..kernel._incremental_runtime import (
     NewtonCorrection,
     NewtonEvaluation,
     run_newton_attempt,

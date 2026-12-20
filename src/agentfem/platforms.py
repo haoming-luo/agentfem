@@ -136,7 +136,9 @@ class RuntimeReport:
             f"  C compiler: {self.toolchain['c_compiler'] or 'not found'}"
         )
         if "precompiled_forms" in self.required:
-            lines.append("  Experimental: serial Q1 steady heat with convection only (SciPy).")
+            lines.append("  Experimental: serial P1/Q1 heat (steady, transient) and "
+                         "P1/P2/Q1/Q2 elasticity (2D, 3D), P1/Q1 Newton "
+                         "(reaction-diffusion and 3D small-strain J2); SciPy.")
         elif not self.toolchain["jit_ready"] and self.packages.get("fenics-dolfinx"):
             lines.append(
                 "  error: a C compiler is required to JIT-compile new UFL forms"
@@ -250,7 +252,7 @@ def support_for(
             level="experimental",
             evidence=("FEniCSx 0.11 has conda-forge win-64 builds",),
             limitations=(
-                "native Windows testing is limited to serial Q1 steady heat with precompiled forms",
+                "native Windows testing covers serial heat, elasticity and selected Newton forms",
                 "the current PETSc-based solver path is not available as a standard conda-forge win-64 stack",
                 "dolfinx_mpc 0.11 is unavailable on conda-forge win-64, so the distributed Abaqus equation workflow is excluded",
             ),
@@ -400,6 +402,13 @@ def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]
             records[package] = {"available": True, "code": "AFM-RUNTIME-DEPENDENCY-READY", "error": None}
     if "precompiled_forms" in records:
         records["precompiled_forms"]["scope"] = "serial_q1_steady_heat_convection_float64"
+        if records["precompiled_forms"]["available"]:
+            from .backends._compiled_forms import CATALOG
+            records["precompiled_forms"].update(
+                scopes=list(CATALOG), ranks=1, scalar="float64", geometry_degree=1,
+                spaces=[{"physics": physics, "cells": list(cells), "degree": degree}
+                        for physics, cells, degree in CATALOG.values()],
+            )
     return records
 
 

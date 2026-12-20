@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from math import isfinite
 from numbers import Real
 import time
+from typing import TYPE_CHECKING
 
 import numpy as np
 from mpi4py import MPI
@@ -18,6 +19,9 @@ from dolfinx import fem
 from . import steps as step_controls
 from ._affine_equilibrium import solve_serial_affine_equilibrium
 from .events import SolveEvent
+
+if TYPE_CHECKING:
+    from .backends._newton import SerialNewtonInfo
 
 
 def __getattr__(name):
@@ -1332,9 +1336,28 @@ def solve_nonlinear_problem(
     jacobian_form=None,
     options: NonlinearSolverOptions | NewtonSolverOptions | None = None,
     petsc_options_prefix: str = "agentfem_nonlinear_",
-) -> tuple[object, NonlinearSolveInfo]:
-    """Solve ``R(u; v) = 0`` with the current DOLFINx PETSc/SNES interface."""
+) -> tuple[object, NonlinearSolveInfo | SerialNewtonInfo]:
+    """Solve R(u; v) = 0. Only a converged solve may change the live field."""
 
+    from dolfinx import has_petsc
+    original = solution.x.array.copy()
+    accepted = False
+    try:
+        if has_petsc:
+            solved, info = _solve_snes(
+                residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix)
+        else:
+            from .backends._newton import solve_serial
+            solved, info = solve_serial(residual_form, solution, bcs, jacobian_form, options)
+        accepted = info.converged
+        return solved, info
+    finally:
+        if not accepted:
+            solution.x.array[:] = original
+            solution.x.scatter_forward()
+
+
+def _solve_snes(residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix):
     from dolfinx.fem.petsc import NonlinearProblem
 
     selected = options or NonlinearSolverOptions()

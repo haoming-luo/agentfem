@@ -36,7 +36,7 @@ from ..solvers import NewtonSolverOptions, newton, solve_matrix_system
 from ..diagnostics import StandardRunReporter, SolveEventRecorder, compose_reporters
 from ..events import SolveEvent
 from .._prescribed_fields import PrescribedField, FrozenPrescribedField
-from ._incremental_runtime import NewtonCorrection, NewtonEvaluation, run_newton_attempt
+from ..kernel._incremental_runtime import NewtonCorrection, NewtonEvaluation, run_newton_attempt
 
 
 _RESPONSE_CHANNELS = frozenset({
