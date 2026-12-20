@@ -169,7 +169,7 @@ def isotropic_stress(
         _require_elastic_study_supported(study)
         if _axisymmetric.is_axisymmetric(study):
             eps = strain(displacement, study=study)
-            young, poisson = _elastic_coefficients(properties, temperature)
+            young, poisson = _elastic_coefficients(properties, temperature, eps)
             lambda_ = young * poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson))
             mu = young / (2.0 * (1.0 + poisson))
             return lambda_ * ufl.tr(eps) * ufl.Identity(3) + 2.0 * mu * eps
