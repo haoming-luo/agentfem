@@ -78,7 +78,8 @@ def complete_offline_kit(kit, cache, *, fetch_missing=False):
 
         def download(url):
             path = cache / url.rsplit("/", 1)[-1]
-            subprocess.run(["curl", "-fsS", "--retry", "3", "-o", str(path), url], check=True)
+            subprocess.run(["curl", "-fsSL", "--proto", "=https", "--retry", "3",
+                            "-o", str(path), url], check=True)
             return path
 
         urls = (line.strip().split("#")[0] for line in data.decode("ascii").splitlines()

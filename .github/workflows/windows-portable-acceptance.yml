@@ -88,11 +88,6 @@ jobs:
         with:
           name: native-install-candidate
           path: 'D:\kit test'
-      - name: Prefetch clean OS in parallel with the installed checks
-        if: matrix.channel == 'conda-forge'
-        shell: pwsh
-        run: |
-          Start-Process docker -ArgumentList 'pull','mcr.microsoft.com/windows/servercore:ltsc2025' -RedirectStandardOutput D:\pull.log -RedirectStandardError D:\pull.err
       - name: Install, reopen, recover and rerun
         shell: pwsh
         run: |
@@ -119,19 +114,44 @@ jobs:
           path: D:/check/inventory.json
           if-no-files-found: error
           retention-days: 14
-      - name: Fresh standard user without compiler, SDK or network
-        if: matrix.channel == 'conda-forge'
+  clean:
+    needs: prepare
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      IMAGE: mcr.microsoft.com/windows/servercore:ltsc2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare host container service and clean Windows image
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $stage = 'D:\offline'
-          $null = New-Item -Type Directory $stage -Force
-          Copy-Item 'D:\kit test' "$stage\kit" -Recurse
-          Copy-Item tests/windows/*.ps1 $stage
-          python -I packaging/runtime/windows_native/offline.py "$stage\kit" D:\check\af\cache\conda-forge\pkgs --fetch-missing
+          $service = Get-Service docker
+          if ($service.Status -ne 'Running') { Start-Service docker }
+          $service.WaitForStatus('Running', '00:01:00')
+          for ($i = 0; $i -lt 12; $i++) {
+            if ((docker info --format '{{.OSType}}' 2>$null) -eq 'windows') { break }
+            Start-Sleep -Seconds 5
+          }
+          if ($i -eq 12) { throw 'Windows container service unavailable on the CI host.' }
+          docker pull $env:IMAGE
+          if ($LASTEXITCODE) { throw 'Failed to acquire the clean OS image.' }
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-install-candidate
+          path: D:/offline/kit
+      - name: Assemble a complete offline kit on the connected host
+        shell: pwsh
+        run: |
+          Copy-Item tests/windows/*.ps1 D:\offline
+          python -I packaging/runtime/windows_native/offline.py D:\offline\kit D:\archives --fetch-missing
           if ($LASTEXITCODE) { throw 'Incomplete offline kit.' }
-          $image = 'mcr.microsoft.com/windows/servercore:ltsc2025'
-          docker run --rm --network none --user ContainerUser -v "${stage}:C:\inputs:ro" $image powershell.exe -NoProfile -NonInteractive -File C:\inputs\clean_offline.ps1
+          Write-Host "Offline payload SHA256 $((Get-FileHash D:\offline\kit\payload.json).Hash)"
+      - name: Fresh standard user without compiler, SDK or network
+        shell: pwsh
+        run: |
+          docker run --rm --network none --user ContainerUser -v 'D:\offline:C:\inputs:ro' $env:IMAGE powershell.exe -NoProfile -NonInteractive -File C:\inputs\clean_offline.ps1
           if ($LASTEXITCODE) { throw 'Offline Windows acceptance failed.' }
   readback:
     needs: acceptance
