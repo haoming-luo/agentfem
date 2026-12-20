@@ -1,0 +1,1057 @@
+{
+  "scope": "Track B, hosted Windows x64 vs macOS PETSc. Two installed builds, not a joint inventory or a release. Initial spatial press tangent failed; use the corrected named-solver results. The cup missed Dd.",
+  "acceptance": {
+    "per_group_maximum_absolute": "1e-10 + 1e-8 * max(abs(reference))",
+    "restart": "Exact agreement per runtime; checkpoint interchange not tested.",
+    "sheet": "Require 71 forming outputs and release. No interpolation on adaptive paths.",
+    "press": "Separate test: frozen stations from both accepted schedules; compare forces, moments and work separately.",
+    "cup": "All stations, all five layers. Experimental extrema from Metals 12 (2022), 52 Table 1, no extra tolerance."
+  },
+  "corrected_named_solvers": {
+    "build": {
+      "scope": "Track B installed runtime, independent of the joint inventory",
+      "platform": "Windows x64, CPython 3.13.18, DOLFINx 0.11.0, real double, one rank, no PETSc, compiler or JIT during consumption",
+      "source": "410f35e771f94e7f7b7c409da5bdc395f2ac7a21",
+      "workflow": 50618755128,
+      "kit": {
+        "id": 17363412759,
+        "name": "windows-q1-inputs",
+        "bytes": 17986586,
+        "sha256": "27a129f8bab37f7f6798065e25fc1202b6f833d3c14988c34965b12dffec422f"
+      },
+      "outputs": {
+        "id": 17363453574,
+        "name": "windows-q1-results",
+        "bytes": 10813556,
+        "sha256": "f35dbf016e53486ff245e73f7622c736dcff5d1ca79ee09287274b1e22702f0e"
+      },
+      "accelerated_wheel_sha256": "3edbbd4911db90cf49811aae9d8d6df5675257f049dc4fedee9f3fb75212ceaa",
+      "explicit_lock_sha256": "b8e9475a8b81a071b56a86031507db3193dd26ad45b955f77e419cada2b5ae9d",
+      "form_manifest_sha256": "73c3cea96f73ebeee95bb70d4ad11369bb92022a65c52a0a57680abaed7c5bf7",
+      "packages": {
+        "binding": "python-mumps 0.0.6 nompi_h88661b0",
+        "sequential": "mumps-seq 5.8.2 flang_h3fd9f6e_3"
+      },
+      "catalog": {
+        "groups": 24,
+        "references": 672,
+        "unique_keys": 529,
+        "reference_bytes": 35226480,
+        "candidate_bytes": 20567040
+      },
+      "portable": {
+        "verified": true,
+        "candidate": "windows",
+        "projects_per_host": 30,
+        "frames_per_host": 50,
+        "reject_retry_per_host": 12,
+        "solver_imports": false
+      },
+      "operators": {
+        "triangle-1-plane_stress--0.02": 3.552713678800501e-15,
+        "triangle-1-plane_strain--0.02": 3.552713678800501e-15,
+        "triangle-1-plane_stress-0.01": 1.7763568394002505e-15,
+        "triangle-1-plane_strain-0.01": 1.7763568394002505e-15,
+        "triangle-2-plane_stress--0.02": 3.197442310920451e-14,
+        "triangle-2-plane_strain--0.02": 1.0658141036401503e-14,
+        "triangle-2-plane_stress-0.01": 1.5987211554602254e-14,
+        "triangle-2-plane_strain-0.01": 5.329070518200751e-15,
+        "quadrilateral-1-plane_stress--0.02": 3.552713678800501e-15,
+        "quadrilateral-1-plane_strain--0.02": 3.552713678800501e-15,
+        "quadrilateral-1-plane_stress-0.01": 1.7763568394002505e-15,
+        "quadrilateral-1-plane_strain-0.01": 1.7763568394002505e-15,
+        "quadrilateral-2-plane_stress--0.02": 6.039613253960852e-14,
+        "quadrilateral-2-plane_strain--0.02": 1.4210854715202004e-14,
+        "PK1--0.02": 7.105427357601002e-15,
+        "dPK1--0.02": 3.183231456205249e-12,
+        "quadrilateral-2-plane_stress-0.01": 3.019806626980426e-14,
+        "quadrilateral-2-plane_strain-0.01": 7.105427357601002e-15,
+        "PK1-0.01": 8.881784197001252e-15,
+        "dPK1-0.01": 2.0463630789890885e-12,
+        "tetrahedron-1-None--0.02": 1.4210854715202004e-14,
+        "tetrahedron-1-None-0.01": 7.105427357601002e-15,
+        "tetrahedron-2-None--0.02": 1.7763568394002505e-14,
+        "tetrahedron-2-None-0.01": 8.881784197001252e-15,
+        "hexahedron-1-None--0.02": 3.552713678800501e-15,
+        "hexahedron-1-None-0.01": 1.7763568394002505e-15,
+        "hexahedron-2-None--0.02": 4.973799150320701e-14,
+        "hexahedron-2-None-0.01": 2.4868995751603507e-14,
+        "tet15-stiffness": 1.1368683772161603e-12,
+        "tet15-force": 3.552713678800501e-15
+      },
+      "compared_arrays_by_scope": {
+        "full": 114,
+        "section_only": 81,
+        "shell_probe": 146,
+        "direct_solver_probe": 8,
+        "mpc_probe": 11
+      },
+      "matching_mesh": [
+        {
+          "file": "mesh-0.msh",
+          "sha256": "87314b974dcdb36836b73682105a0cba473b906aac8a42c14de59a1f863d0d26",
+          "dimension": 2,
+          "cells": 568
+        },
+        {
+          "file": "mesh-1.msh",
+          "sha256": "219a4e6faa7f229f6e5d637be08ee0ca8f95b4eead74521e52f0f82ea7d68033",
+          "dimension": 2,
+          "cells": 3484
+        }
+      ],
+      "pure_wheel_sha256": "14dafd629ca4ad4050997c3c7075c2d9f96b45bff20770054d10ae38fc2688b3",
+      "accelerated_contents": [
+        565,
+        {
+          "agentfem/_hex_native.cp313-win_amd64.pyd": "221ceb8ad33fd7c2fc74331679c3e48d70db1c1f4f849fbb88ef1eca9c5ae3da",
+          "agentfem/_hill_surface.cp313-win_amd64.pyd": "1fc6162efa45b45de9c6814a794b9f04f51d68eaac203d65a02acc0c9336b397"
+        }
+      ],
+      "pure_contents": [
+        565,
+        {}
+      ],
+      "free_bar_rejected": true,
+      "anchored_bar_error": 4.5081394173251965e-10
+    },
+    "macos": {
+      "architecture": "Apple arm64, Python 3.11.15, DOLFINx 0.11.0, petsc4py 3.25.2, one rank",
+      "projects": {
+        "spatial_shell_press": {
+          "fingerprint": "sha256:4592fd622bb18fb6650b66be9520ba61ea883443189cbc5d7d6a387d94fd0d71",
+          "distribution_record": "4dc4bd8a20977256ee371d8cb0b2a5313676c6c059868bdd945d562083c35d1c"
+        },
+        "numisheet93_draw_bend": {
+          "fingerprint": "sha256:daf3319c0ad07a7c57019eae35416aac37ff5433466b30fbfff0ef507d5a357b",
+          "distribution_record": "6f93db0ffca9387391c8ef3f908555f63b6c64f5c3f088ff1c0996a6e4881c05"
+        },
+        "nafems_creep_cylinder": {
+          "fingerprint": "sha256:daf3319c0ad07a7c57019eae35416aac37ff5433466b30fbfff0ef507d5a357b",
+          "distribution_record": "6f93db0ffca9387391c8ef3f908555f63b6c64f5c3f088ff1c0996a6e4881c05"
+        }
+      }
+    },
+    "windows_step_wall_seconds_including_checks": {
+      "Install the exact tested platform wheel and form pack": 59,
+      "NAFEMS creep cylinder to 1000 h": 23,
+      "Offset press and release": 36,
+      "Draw bend to 70 mm, unload and restart at 69 mm": 657
+    },
+    "tests": {
+      "source": "410f35e771f94e7f7b7c409da5bdc395f2ac7a21",
+      "kit_build": 50618755128,
+      "validation": 50619542866,
+      "nafems_creep_cylinder": {
+        "case_sha256": "d2901712658dda8337e0ceaec384a0d17b60eca7dd1c106f22944065f097865c",
+        "calls": {
+          "mumps_factor": 1433,
+          "vector": 1433,
+          "columns": 0
+        },
+        "quantities": {
+          "analysis_time": 1000,
+          "maximum_equivalent_creep_strain": 59.546863997125044,
+          "creeping_integration_points": 392
+        },
+        "seal": "sha256:f361c715472ec5df82fa6932c545c725c5d9034e7bf55d8b899f0abdf476bf8f",
+        "seal_check": "direct",
+        "reference_seal": "sha256:5018bd824448e592ed6956ea6bfe18c492eb16f607d10848139f14c8d3049147",
+        "benchmark": {
+          "acceptable": true,
+          "mpi_ranks": 1,
+          "name": "nafems_r0027_test_7_secondary_creep",
+          "quantities": {
+            "accepted_increment_count": 207,
+            "attempt_count": 210,
+            "axial_stress_relative_l2": 0.00017930997401735608,
+            "displacement_degree": 6,
+            "final_relative_residual": 1.172481346189682e-9,
+            "final_residual_norm": 0.0005492774064450753,
+            "formulation_axisymmetric": 1,
+            "hoop_stress_relative_l2": 0.00006827331979460366,
+            "maximum_creep_strain_error_estimate": 0.0004155377170495259,
+            "maximum_equivalent_creep_strain": 59.546863997125044,
+            "minimum_increment_hours": 0.0005,
+            "quadrature_degree": 12,
+            "radial_stress_relative_l2": 0.00015659717197674322
+          },
+          "tolerances": {
+            "axial_stress_relative_l2": 0.005,
+            "final_relative_residual": 2e-8,
+            "hoop_stress_relative_l2": 0.005,
+            "maximum_creep_strain_error_estimate": 0.0005,
+            "radial_stress_relative_l2": 0.005
+          }
+        },
+        "cross_platform": {
+          "stations": 207,
+          "maximum_absolute_errors": {
+            "elastic_strain_energy_abscissa": 0,
+            "elastic_strain_energy_values": 0.0000027632922865450382,
+            "internal_energy_abscissa": 0,
+            "internal_energy_values": 0.00032806396484375,
+            "external_work_abscissa": 0,
+            "external_work_values": 0.000324249267578125,
+            "creep_dissipation_abscissa": 0,
+            "creep_dissipation_values": 0.0003261566162109375,
+            "creep_dissipation_increment_abscissa": 0,
+            "creep_dissipation_increment_values": 0.000002462416887283325,
+            "raw_S": 1.867393848442589e-7,
+            "raw_CE": 1.185999339421878e-10,
+            "raw_CEEQ": 4.980904577678302e-12,
+            "raw_MISES": 5.583444817602867e-10,
+            "raw_sites": 8.526512829121202e-14,
+            "U": 5.420588422566652e-10,
+            "mesh": 5.684341886080802e-14
+          }
+        }
+      },
+      "spatial_shell_press": {
+        "case_sha256": "f0833e2f5f29637b463ca8c7344962e65a065731bd4f4dba59376b4085bea233",
+        "calls": {
+          "mumps_factor": 211,
+          "vector": 211,
+          "columns": 0
+        },
+        "quantities": {
+          "punch_work": 4099.22256885275,
+          "left_work": 0,
+          "right_work": 0
+        },
+        "seal": "sha256:84204b3fc26831ffd3262918d34f3a513e133e13c3279c549b9ea34e4fdd121c",
+        "seal_check": "Windows path layout on POSIX",
+        "reference_seal": "sha256:10f058e41dabe5c3d333c9f6280e1ff1f0bd1831abd693bba9641e1aca965508",
+        "reference_punch_work_N_mm": 4099.132571729841,
+        "common_schedule": [
+          42,
+          96
+        ],
+        "common_station_maximum_absolute_errors": {
+          "peak punch force": 3.878994903061539e-10,
+          "peak punch moment": 3.14321368932724e-9,
+          "peak punch work": 1.3096723705530167e-10,
+          "peak left force": 1.9138042262056842e-9,
+          "peak left moment": 6.701520760543644e-8,
+          "peak left work": 0,
+          "peak right force": 1.3509513507869997e-9,
+          "peak right moment": 4.728315161628416e-8,
+          "peak right work": 0,
+          "free punch force": 6.602931534871459e-10,
+          "free punch moment": 5.322362994775176e-9,
+          "free punch work": 1.0913936421275139e-10,
+          "free left force": 2.1514097170438617e-9,
+          "free left moment": 9.717768989503384e-8,
+          "free left work": 3.40207861881936e-11,
+          "free right force": 1.7425918485969305e-9,
+          "free right moment": 6.099435267969966e-8,
+          "free right work": 3.001332515850663e-11,
+          "peak_path": 6.701520760543644e-8,
+          "peak_layer_0_plastic_deformation_gradient": 5.329070518200751e-15,
+          "peak_layer_0_equivalent_plastic_strain": 4.926614671774132e-15,
+          "peak_layer_1_plastic_deformation_gradient": 4.440892098500626e-15,
+          "peak_layer_1_equivalent_plastic_strain": 5.9396931817445875e-15,
+          "peak_layer_2_plastic_deformation_gradient": 2.9976021664879227e-15,
+          "peak_layer_2_equivalent_plastic_strain": 3.0253577421035516e-15,
+          "peak_layer_3_plastic_deformation_gradient": 3.3306690738754696e-15,
+          "peak_layer_3_equivalent_plastic_strain": 3.5301622736128024e-15,
+          "peak_layer_4_plastic_deformation_gradient": 4.218847493575595e-15,
+          "peak_layer_4_equivalent_plastic_strain": 4.269154474378922e-15,
+          "peak_F": 5.10702591327572e-15,
+          "peak_resultants": 1.1684164746839087e-10,
+          "peak_tangent": 3.756140358746052e-7,
+          "peak_section_sites": 2.1316282072803006e-14,
+          "peak_U_sites": 1.4210854715202004e-14,
+          "peak_U": 2.609024107869118e-14,
+          "peak_UR_sites": 1.4210854715202004e-14,
+          "peak_UR": 7.150530167976399e-15,
+          "free_path": 9.717768989503384e-8,
+          "free_layer_0_plastic_deformation_gradient": 5.329070518200751e-15,
+          "free_layer_0_equivalent_plastic_strain": 4.926614671774132e-15,
+          "free_layer_1_plastic_deformation_gradient": 4.440892098500626e-15,
+          "free_layer_1_equivalent_plastic_strain": 5.9396931817445875e-15,
+          "free_layer_2_plastic_deformation_gradient": 2.9976021664879227e-15,
+          "free_layer_2_equivalent_plastic_strain": 3.0253577421035516e-15,
+          "free_layer_3_plastic_deformation_gradient": 3.3306690738754696e-15,
+          "free_layer_3_equivalent_plastic_strain": 3.5301622736128024e-15,
+          "free_layer_4_plastic_deformation_gradient": 4.218847493575595e-15,
+          "free_layer_4_equivalent_plastic_strain": 4.269154474378922e-15,
+          "free_F": 5.218048215738236e-15,
+          "free_resultants": 1.198614540953713e-10,
+          "free_tangent": 6.566551746800542e-10,
+          "free_section_sites": 2.1316282072803006e-14,
+          "free_U_sites": 1.4210854715202004e-14,
+          "free_U": 3.375077994860476e-14,
+          "free_UR_sites": 1.4210854715202004e-14,
+          "free_UR": 6.248473960468459e-15
+        }
+      },
+      "numisheet93_draw_bend": {
+        "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+        "calls": {
+          "mumps_factor": 6802,
+          "vector": 850,
+          "columns": 6327
+        },
+        "quantities": {
+          "die_work": 0,
+          "punch_work": 9453.271135978135,
+          "holder_work": 16.859981086657246,
+          "punch_stroke": 70,
+          "edge_0_flange_angle": -16.585344875770218,
+          "edge_0_wall_angle": 98.94123283268009,
+          "edge_5_flange_angle": -16.58534487577023,
+          "edge_5_wall_angle": 98.9411605944054
+        },
+        "seal": "sha256:4a0954f2619fe4e228c8fcc6ef245cc22bffedbd3b82e376701380a75b4691ca",
+        "exact_restart_frames": 42,
+        "restart_seal": "sha256:78049d865a5d23fa986c6ab69618f577990a27f634fdb89cdd36ed24999faadd",
+        "restart_calls": {
+          "mumps_factor": 542,
+          "vector": 801,
+          "columns": 93
+        },
+        "seal_check": "Windows path layout on POSIX",
+        "reference_seal": "sha256:edeea404a271b677c60ed97650ccad2a88d6e2d0413c0a249632cf84b266f1aa",
+        "restart_seal_check": "Windows path layout on POSIX",
+        "cross_platform": {
+          "frames": 85,
+          "totals": [
+            141,
+            111
+          ],
+          "maximum_absolute_errors": {
+            "die_work": 0,
+            "punch_work": 6.730260793119669e-11,
+            "holder_work": 9.318767979493714e-12,
+            "punch_stroke": 0,
+            "edge_0_flange_angle": 3.4564351381050074e-11,
+            "edge_0_wall_angle": 1.5376144801848568e-11,
+            "edge_5_flange_angle": 3.455724595369247e-11,
+            "edge_5_wall_angle": 1.5418777365994174e-11,
+            "punch_about": 0,
+            "punch_force": 3.694822225952521e-12,
+            "punch_moment": 4.18367562815547e-11,
+            "holder_about": 0,
+            "holder_force": 3.979039320256561e-13,
+            "holder_moment": 5.4569682106375694e-11,
+            "die_about": 0,
+            "die_force": 2.2737367544323206e-12,
+            "die_moment": 9.276845958083868e-11,
+            "profile": 5.126921109877003e-11,
+            "connectivity": 0,
+            "geometry": 2.220446049250313e-16,
+            "U": 4.339067949388209e-8,
+            "UMAG": 9.564587344357278e-9,
+            "UR_CELL": 6.246296674339291e-10,
+            "equivalent_plastic_strain_SP1": 5.626055177287981e-14,
+            "equivalent_plastic_strain_SP2": 3.7442271505483404e-14,
+            "equivalent_plastic_strain_SP3": 1.09159507604914e-15,
+            "equivalent_plastic_strain_SP4": 2.9004576518332215e-14,
+            "equivalent_plastic_strain_SP5": 4.782285678572862e-14
+          }
+        }
+      },
+      "artifact": {
+        "id": 17364145845,
+        "name": "windows-mumps-probes",
+        "bytes": 15371638,
+        "sha256": "4411089715b552c9e665c60875709d7b79b5b64710263ede86a5f37af6eb0bdb"
+      },
+      "dispatch": {
+        "abi": "cp313-win_amd64",
+        "platform": "win-amd64",
+        "version": "0.5.5",
+        "hill48": {
+          "file": "_hill_surface.cp313-win_amd64.pyd",
+          "sha256": "1fc6162efa45b45de9c6814a794b9f04f51d68eaac203d65a02acc0c9336b397",
+          "native": 3,
+          "reference": 2,
+          "max_abs": {
+            "F": 3.3306690738754696e-16,
+            "P": 2.0037305148434825e-11,
+            "tangent": 0.0006318990053841844,
+            "state": 3.7990444123892075e-16
+          }
+        },
+        "determinants": {
+          "file": "_hex_native.cp313-win_amd64.pyd",
+          "sha256": "221ceb8ad33fd7c2fc74331679c3e48d70db1c1f4f849fbb88ef1eca9c5ae3da",
+          "native": 1,
+          "lu": 1
+        }
+      },
+      "missing_binding": [
+        "spatial_shell_press",
+        "numisheet93_draw_bend",
+        "nafems_creep_cylinder"
+      ],
+      "code_if_missing": "AFM-FORM-UNSUPPORTED",
+      "cross_review": {
+        "source": "76172a8a",
+        "shared_draw_stations": 85,
+        "press_payloads": 5
+      },
+      "replay_commit": "1db9e82e1deee47e9e374aa6dd638ac483040981",
+      "independent_fields": {
+        "numisheet93_draw_bend": {
+          "frames": [
+            141,
+            111
+          ],
+          "shared": 85,
+          "identical_grid": false,
+          "first_reference_index": 0,
+          "fields_checked": true,
+          "identical_suffix": false,
+          "max_absolute_difference": {
+            "Node/U": 4.339067949388209e-8,
+            "Node/UMAG": 9.564587344357278e-9,
+            "Cell/UR_CELL": 6.246296674339291e-10,
+            "Cell/equivalent_plastic_strain_SP1": 5.626055177287981e-14,
+            "Cell/equivalent_plastic_strain_SP2": 3.7442271505483404e-14,
+            "Cell/equivalent_plastic_strain_SP3": 1.09159507604914e-15,
+            "Cell/equivalent_plastic_strain_SP4": 2.9004576518332215e-14,
+            "Cell/equivalent_plastic_strain_SP5": 4.782285678572862e-14
+          }
+        }
+      }
+    },
+    "stationary_press": {
+      "windows": {
+        "inactive_frames": 34,
+        "first": 1.1827010273933412,
+        "max_delta": {
+          "U": 0,
+          "UR_CELL": 0,
+          "ep": 0
+        }
+      },
+      "macos_petsc": {
+        "inactive_frames": 34,
+        "first": 1.1875,
+        "max_delta": {
+          "U": 0,
+          "UR_CELL": 0,
+          "ep": 0
+        }
+      },
+      "macos_serial": {
+        "inactive_frames": 34,
+        "first": 1.1827010273933412,
+        "max_delta": {
+          "U": 0,
+          "UR_CELL": 0,
+          "ep": 0
+        }
+      },
+      "final_two_frozen_station_arrays_identical": true
+    }
+  },
+  "initial_full_batch": {
+    "scope": "Initial full projects including the complete force-controlled square cup. The independent post-run spatial press tangent failed; use corrected_named_solvers for those three projects.",
+    "macos": {
+      "architecture": "Apple arm64, Python 3.11.15, DOLFINx 0.11.0, petsc4py 3.25.2, one rank",
+      "direct": {
+        "fingerprint": "sha256:daf3319c0ad07a7c57019eae35416aac37ff5433466b30fbfff0ef507d5a357b",
+        "distribution_record": "6f93db0ffca9387391c8ef3f908555f63b6c64f5c3f088ff1c0996a6e4881c05"
+      },
+      "cup": {
+        "fingerprint": "sha256:e9b05d455f0c112298b2f7e82bc79c32074c15e73fdba27624a859e1d48fd246",
+        "distribution_record": "93c6a8884fc3f7ae301557a1a9a27a08dc05156ae95538c3f1a0e5b4e8a04585"
+      }
+    },
+    "acceptance": {
+      "per_group_maximum_absolute": "1e-10 + 1e-8 * max(abs(reference))",
+      "restart": "Exact agreement per runtime; checkpoint interchange not tested.",
+      "sheet": "Require 71 forming outputs and release. No interpolation on adaptive paths.",
+      "press": "Separate test: frozen stations from both accepted schedules; compare forces, moments and work separately.",
+      "cup": "All stations, all five layers. Experimental extrema from Metals 12 (2022), 52 Table 1, no extra tolerance."
+    },
+    "build": {
+      "scope": "Track B installed runtime, independent of the joint inventory",
+      "platform": "Windows x64, CPython 3.13.18, DOLFINx 0.11.0, real double, one rank, no PETSc, compiler or JIT during consumption",
+      "source": "3cb970927c55d5539d52a0bf62f9057c6e9efab0",
+      "workflow": 50612390828,
+      "kit": {
+        "id": 17359744769,
+        "name": "windows-q1-inputs",
+        "bytes": 17984744,
+        "sha256": "fdd9e7be86cf26fb5bd9aceb7aa0feec80424f03473d964abc69073ec4d29cb6"
+      },
+      "outputs": {
+        "id": 17359944964,
+        "name": "windows-q1-results",
+        "bytes": 10813745,
+        "sha256": "5061b0ba0828a9f87e179bbdece635b523590b031b56b1901618991eeff7b7c5"
+      },
+      "accelerated_wheel_sha256": "16d8f324681212c596bc12f432703764a7352a8a768eb4f57e3df25f153638c6",
+      "explicit_lock_sha256": "b8e9475a8b81a071b56a86031507db3193dd26ad45b955f77e419cada2b5ae9d",
+      "form_manifest_sha256": "6c0b87db97cac1700966e7f5df5586b0fb13729eac86b51e2152920511cc7e58",
+      "packages": {
+        "binding": "python-mumps 0.0.6 nompi_h88661b0",
+        "sequential": "mumps-seq 5.8.2 flang_h3fd9f6e_3"
+      },
+      "catalog": {
+        "groups": 24,
+        "references": 672,
+        "unique_keys": 529,
+        "reference_bytes": 35226480,
+        "candidate_bytes": 20567552
+      },
+      "portable": {
+        "verified": true,
+        "candidate": "windows",
+        "projects_per_host": 30,
+        "frames_per_host": 50,
+        "reject_retry_per_host": 12,
+        "solver_imports": false
+      },
+      "operators": {
+        "triangle-1-plane_stress--0.02": 3.552713678800501e-15,
+        "triangle-1-plane_strain--0.02": 3.552713678800501e-15,
+        "triangle-1-plane_stress-0.01": 1.7763568394002505e-15,
+        "triangle-1-plane_strain-0.01": 1.7763568394002505e-15,
+        "triangle-2-plane_stress--0.02": 3.197442310920451e-14,
+        "triangle-2-plane_strain--0.02": 1.0658141036401503e-14,
+        "triangle-2-plane_stress-0.01": 1.5987211554602254e-14,
+        "triangle-2-plane_strain-0.01": 5.329070518200751e-15,
+        "quadrilateral-1-plane_stress--0.02": 3.552713678800501e-15,
+        "quadrilateral-1-plane_strain--0.02": 3.552713678800501e-15,
+        "quadrilateral-1-plane_stress-0.01": 1.7763568394002505e-15,
+        "quadrilateral-1-plane_strain-0.01": 1.7763568394002505e-15,
+        "quadrilateral-2-plane_stress--0.02": 6.039613253960852e-14,
+        "quadrilateral-2-plane_strain--0.02": 1.4210854715202004e-14,
+        "PK1--0.02": 7.105427357601002e-15,
+        "dPK1--0.02": 3.183231456205249e-12,
+        "quadrilateral-2-plane_stress-0.01": 3.019806626980426e-14,
+        "quadrilateral-2-plane_strain-0.01": 7.105427357601002e-15,
+        "PK1-0.01": 8.881784197001252e-15,
+        "dPK1-0.01": 2.0463630789890885e-12,
+        "tetrahedron-1-None--0.02": 1.4210854715202004e-14,
+        "tetrahedron-1-None-0.01": 7.105427357601002e-15,
+        "tetrahedron-2-None--0.02": 1.7763568394002505e-14,
+        "tetrahedron-2-None-0.01": 8.881784197001252e-15,
+        "hexahedron-1-None--0.02": 3.552713678800501e-15,
+        "hexahedron-1-None-0.01": 1.7763568394002505e-15,
+        "hexahedron-2-None--0.02": 4.973799150320701e-14,
+        "hexahedron-2-None-0.01": 2.4868995751603507e-14,
+        "tet15-stiffness": 1.1368683772161603e-12,
+        "tet15-force": 3.552713678800501e-15
+      },
+      "compared_arrays_by_scope": {
+        "full": 114,
+        "section_only": 81,
+        "shell_probe": 146,
+        "direct_solver_probe": 8,
+        "mpc_probe": 11
+      },
+      "matching_mesh": [
+        {
+          "file": "mesh-0.msh",
+          "sha256": "87314b974dcdb36836b73682105a0cba473b906aac8a42c14de59a1f863d0d26",
+          "dimension": 2,
+          "cells": 568
+        },
+        {
+          "file": "mesh-1.msh",
+          "sha256": "219a4e6faa7f229f6e5d637be08ee0ca8f95b4eead74521e52f0f82ea7d68033",
+          "dimension": 2,
+          "cells": 3484
+        }
+      ]
+    },
+    "windows_step_wall_seconds_including_checks": {
+      "Install the exact tested platform wheel and form pack": 48,
+      "NAFEMS creep cylinder to 1000 h": 29,
+      "Offset press and release": 47,
+      "Draw bend to 70 mm, unload and restart at 69 mm": 828,
+      "Square cup to 40 mm and restart at 15 mm": 2103
+    },
+    "tests": {
+      "source": "3cb970927c55d5539d52a0bf62f9057c6e9efab0",
+      "kit_build": 50612390828,
+      "validation": 50613010723,
+      "nafems_creep_cylinder": {
+        "case_sha256": "d2901712658dda8337e0ceaec384a0d17b60eca7dd1c106f22944065f097865c",
+        "calls": {
+          "mumps_factor": 1433,
+          "vector": 1433,
+          "columns": 0
+        },
+        "quantities": {
+          "analysis_time": 1000,
+          "maximum_equivalent_creep_strain": 59.546863997125044,
+          "creeping_integration_points": 392
+        },
+        "seal": "sha256:e1055e689d226d32c98b3d338a437b8430e12cb22bfc03e8ec70341bc574c987",
+        "seal_check": "direct",
+        "reference_seal": "sha256:5018bd824448e592ed6956ea6bfe18c492eb16f607d10848139f14c8d3049147",
+        "benchmark": {
+          "acceptable": true,
+          "mpi_ranks": 1,
+          "name": "nafems_r0027_test_7_secondary_creep",
+          "quantities": {
+            "accepted_increment_count": 207,
+            "attempt_count": 210,
+            "axial_stress_relative_l2": 0.00017931002650031812,
+            "displacement_degree": 6,
+            "final_relative_residual": 1.1703058558435357e-9,
+            "final_residual_norm": 0.0005482582449540833,
+            "formulation_axisymmetric": 1,
+            "hoop_stress_relative_l2": 0.00006827333981909927,
+            "maximum_creep_strain_error_estimate": 0.0004155377170495192,
+            "maximum_equivalent_creep_strain": 59.546863997125044,
+            "minimum_increment_hours": 0.0005,
+            "quadrature_degree": 12,
+            "radial_stress_relative_l2": 0.00015659721794967197
+          },
+          "tolerances": {
+            "axial_stress_relative_l2": 0.005,
+            "final_relative_residual": 2e-8,
+            "hoop_stress_relative_l2": 0.005,
+            "maximum_creep_strain_error_estimate": 0.0005,
+            "radial_stress_relative_l2": 0.005
+          }
+        },
+        "cross_platform": {
+          "stations": 207,
+          "maximum_absolute_errors": {
+            "elastic_strain_energy_abscissa": 0,
+            "elastic_strain_energy_values": 0.00000438647111877799,
+            "internal_energy_abscissa": 0,
+            "internal_energy_values": 0.00033092498779296875,
+            "external_work_abscissa": 0,
+            "external_work_values": 0.0003223419189453125,
+            "creep_dissipation_abscissa": 0,
+            "creep_dissipation_values": 0.00032806396484375,
+            "creep_dissipation_increment_abscissa": 0,
+            "creep_dissipation_increment_values": 0.000002477318048477173,
+            "raw_S": 1.8946838054034743e-7,
+            "raw_CE": 1.1971723799254834e-10,
+            "raw_CEEQ": 5.17985654369113e-12,
+            "raw_MISES": 6.893401405250188e-10,
+            "raw_sites": 8.526512829121202e-14,
+            "U": 5.493347998708487e-10,
+            "mesh": 5.684341886080802e-14
+          }
+        }
+      },
+      "spatial_shell_press": {
+        "case_sha256": "f0833e2f5f29637b463ca8c7344962e65a065731bd4f4dba59376b4085bea233",
+        "calls": {
+          "mumps_factor": 214,
+          "vector": 214,
+          "columns": 0
+        },
+        "quantities": {
+          "punch_work": 4099.222568852932,
+          "left_work": 0,
+          "right_work": 0
+        },
+        "seal": "sha256:0c7d8d382b4136307a5a83a094275718a28d051816a45a15d70be9d9844bf495",
+        "seal_check": "Windows path layout on POSIX",
+        "reference_seal": "sha256:b70c96336ffb798e50a4c6f5c324ead5de5150c8b561799ee54cf3c151e0b7c0",
+        "reference_punch_work_N_mm": 4099.132571729841,
+        "common_schedule": [
+          42,
+          96
+        ],
+        "failed_gate": {
+          "field": "free_tangent",
+          "error": 10830.64193162715,
+          "verified": false
+        },
+        "common_station_maximum_absolute_errors": {
+          "peak punch force": 7.357812137342989e-10,
+          "peak punch moment": 5.951733328402042e-9,
+          "peak punch work": 6.912159733474255e-11,
+          "peak left force": 1.7522552298032679e-9,
+          "peak left moment": 6.135815056040883e-8,
+          "peak left work": 0,
+          "peak right force": 2.2689619072480127e-9,
+          "peak right moment": 7.94607331044972e-8,
+          "peak right work": 0,
+          "free punch force": 6.648406269960105e-10,
+          "free punch moment": 5.376932676881552e-9,
+          "free punch work": 6.411937647499144e-11,
+          "free left force": 2.313299773959443e-9,
+          "free left moment": 8.567440090700984e-8,
+          "free left work": 1.2732925824820995e-11,
+          "free right force": 2.0907009457005188e-9,
+          "free right moment": 7.310882210731506e-8,
+          "free right work": 1.6058265828178264e-11,
+          "peak_path": 7.94607331044972e-8,
+          "peak_layer_0_plastic_deformation_gradient": 4.884981308350689e-15,
+          "peak_layer_0_equivalent_plastic_strain": 4.8433479449272454e-15,
+          "peak_layer_1_plastic_deformation_gradient": 3.4416913763379853e-15,
+          "peak_layer_1_equivalent_plastic_strain": 5.995204332975845e-15,
+          "peak_layer_2_plastic_deformation_gradient": 3.1086244689504383e-15,
+          "peak_layer_2_equivalent_plastic_strain": 3.1138286393783687e-15,
+          "peak_layer_3_plastic_deformation_gradient": 3.4416913763379853e-15,
+          "peak_layer_3_equivalent_plastic_strain": 3.696695727306576e-15,
+          "peak_layer_4_plastic_deformation_gradient": 5.218048215738236e-15,
+          "peak_layer_4_equivalent_plastic_strain": 5.509481759702339e-15,
+          "peak_F": 5.440092820663267e-15,
+          "peak_resultants": 9.825384950090665e-11,
+          "peak_tangent": 3.0390219762921333e-7,
+          "peak_section_sites": 2.1316282072803006e-14,
+          "peak_U_sites": 7.105427357601002e-15,
+          "peak_U": 4.1744385725905886e-14,
+          "peak_UR_sites": 7.105427357601002e-15,
+          "peak_UR": 8.132595360676526e-15,
+          "free_path": 8.567440090700984e-8,
+          "free_layer_0_plastic_deformation_gradient": 1.432187701766452e-14,
+          "free_layer_0_equivalent_plastic_strain": 1.547373340571312e-14,
+          "free_layer_1_plastic_deformation_gradient": 3.4416913763379853e-15,
+          "free_layer_1_equivalent_plastic_strain": 5.995204332975845e-15,
+          "free_layer_2_plastic_deformation_gradient": 3.1086244689504383e-15,
+          "free_layer_2_equivalent_plastic_strain": 3.1138286393783687e-15,
+          "free_layer_3_plastic_deformation_gradient": 3.4416913763379853e-15,
+          "free_layer_3_equivalent_plastic_strain": 3.696695727306576e-15,
+          "free_layer_4_plastic_deformation_gradient": 5.218048215738236e-15,
+          "free_layer_4_equivalent_plastic_strain": 6.522560269672795e-15,
+          "free_F": 2.6673108166619386e-14,
+          "free_resultants": 1.1790746157203102e-9
+        }
+      },
+      "numisheet93_draw_bend": {
+        "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+        "calls": {
+          "mumps_factor": 6802,
+          "vector": 851,
+          "columns": 6327
+        },
+        "quantities": {
+          "die_work": 0,
+          "punch_work": 9453.271135978153,
+          "holder_work": 16.85998108665753,
+          "punch_stroke": 70,
+          "edge_0_flange_angle": -16.585344875770325,
+          "edge_0_wall_angle": 98.94123283267973,
+          "edge_5_flange_angle": -16.585344875770318,
+          "edge_5_wall_angle": 98.94116059440508
+        },
+        "seal": "sha256:3ada81db63a5ad2aa9b334b9e2f29ab641e3cb3601349481424a023a1a73705c",
+        "exact_restart_frames": 42,
+        "restart_seal": "sha256:8f277c635cde2deabfbb67b67256617511fa5a155c787c3efa4981e7f9bdf0ab",
+        "restart_calls": {
+          "mumps_factor": 542,
+          "vector": 802,
+          "columns": 93
+        },
+        "seal_check": "Windows path layout on POSIX",
+        "reference_seal": "sha256:edeea404a271b677c60ed97650ccad2a88d6e2d0413c0a249632cf84b266f1aa",
+        "restart_seal_check": "Windows path layout on POSIX",
+        "cross_platform": {
+          "frames": 85,
+          "totals": [
+            141,
+            111
+          ],
+          "maximum_absolute_errors": {
+            "die_work": 0,
+            "punch_work": 4.9112713895738125e-11,
+            "holder_work": 9.034550885189674e-12,
+            "punch_stroke": 0,
+            "edge_0_flange_angle": 3.445776997068606e-11,
+            "edge_0_wall_angle": 1.5731416169728618e-11,
+            "edge_5_flange_angle": 3.446842811172246e-11,
+            "edge_5_wall_angle": 1.574562702444382e-11,
+            "punch_about": 0,
+            "punch_force": 6.0822458181064576e-12,
+            "punch_moment": 3.8198777474462986e-11,
+            "holder_about": 0,
+            "holder_force": 5.968558980384842e-13,
+            "holder_moment": 2.000888343900442e-11,
+            "die_about": 0,
+            "die_force": 9.094947017729282e-13,
+            "die_moment": 7.275957614183426e-12,
+            "profile": 5.118394597047882e-11,
+            "connectivity": 0,
+            "geometry": 2.8968792884003906e-16,
+            "U": 4.3390810944288205e-8,
+            "UMAG": 9.564736558331788e-9,
+            "UR_CELL": 6.246310135793465e-10,
+            "equivalent_plastic_strain_SP1": 4.5727310826748635e-14,
+            "equivalent_plastic_strain_SP2": 2.4202861936828413e-14,
+            "equivalent_plastic_strain_SP3": 1.0318081025001424e-15,
+            "equivalent_plastic_strain_SP4": 2.6256774532384952e-14,
+            "equivalent_plastic_strain_SP5": 4.068967385251199e-14
+          }
+        }
+      },
+      "numisheet93_square_cup": {
+        "case_sha256": "9f00a9261dd5f47b7e61044a90f37ef43d99f35c3d3bd89bd0ae8224788dd534",
+        "calls": {
+          "mumps_factor": 0,
+          "vector": 0,
+          "columns": 0
+        },
+        "quantities": {
+          "stroke": 40,
+          "Dx": 29.136771001397296,
+          "Dy": 29.215978321012187,
+          "Dd": 17.587820547322096
+        },
+        "seal": "sha256:ef50659cb3297cf33af12daca3313f1aae1c56571715051c62f116596c11b010",
+        "physical_checks": {
+          "frames": 240,
+          "quarter_balance_N": 5.809779395349324e-7,
+          "quarter_holder_error_N": 5.821702870889567e-7,
+          "peak_punch_kN": 59.83731313792434,
+          "max_penetration_mm": 0.05138961266704811,
+          "quarter_cells": 784,
+          "stroke_mm": 40,
+          "draw_in_mm": {
+            "Dx": {
+              "value": 29.13677100139729,
+              "experiment": [
+                26.75,
+                29.6
+              ],
+              "inside": true,
+              "distance_mm": 0
+            },
+            "Dy": {
+              "value": 29.21597832101218,
+              "experiment": [
+                26.75,
+                29.58
+              ],
+              "inside": true,
+              "distance_mm": 0
+            },
+            "Dd": {
+              "value": 17.587820547322096,
+              "experiment": [
+                14.6,
+                16.31
+              ],
+              "inside": false,
+              "distance_mm": 1.2778205473220972
+            }
+          }
+        },
+        "exact_restart_frames": 140,
+        "restart_seal": "sha256:572463c153d8fddb4b3fbf5f531a6c02ee12ff2ec560fbc62b0518a90ed159af",
+        "restart_calls": {
+          "mumps_factor": 0,
+          "vector": 0,
+          "columns": 0
+        },
+        "seal_check": "Windows path layout on POSIX",
+        "reference_seal": "sha256:d6e195e251210a8ec3671db067921d671bb3eea4a9ed5a5295e4ebf8d0e01674",
+        "restart_seal_check": "Windows path layout on POSIX",
+        "cross_platform": {
+          "frames": 240,
+          "totals": [
+            240,
+            240
+          ],
+          "maximum_absolute_errors": {
+            "stroke": 0,
+            "Dx": 1.7763568394002505e-13,
+            "Dy": 1.6342482922482304e-13,
+            "Dd": 2.1316282072803006e-13,
+            "holder_translation": 1.239286451237831e-14,
+            "punch_translation": 0,
+            "die_translation": 0,
+            "holder_force": 2.5947883841581643e-9,
+            "holder_moment": 1.2022792361676693e-7,
+            "holder_about": 0,
+            "holder_measure": 1.77351466845721e-11,
+            "holder_work": 5.10453901370056e-11,
+            "holder_max_pressure": 1.9315393728902563e-10,
+            "holder_max_penetration": 1.609823385706477e-14,
+            "holder_friction_dissipation": 5.729816621169448e-11,
+            "holder_separation_release": 3.75699471533153e-12,
+            "punch_force": 2.7721398510038853e-9,
+            "punch_moment": 6.196205504238605e-8,
+            "punch_about": 0,
+            "punch_measure": 7.105427357601002e-13,
+            "punch_work": 3.841705620288849e-9,
+            "punch_max_pressure": 1.7053025658242404e-10,
+            "punch_max_penetration": 1.4210854715202004e-14,
+            "punch_friction_dissipation": 5.070432962384075e-11,
+            "punch_separation_release": 2.635114348947809e-13,
+            "die_force": 1.407897798344493e-9,
+            "die_moment": 4.400499165058136e-8,
+            "die_about": 0,
+            "die_measure": 1.77351466845721e-11,
+            "die_work": 0,
+            "die_max_pressure": 1.7053025658242404e-10,
+            "die_max_penetration": 1.4210854715202004e-14,
+            "die_friction_dissipation": 3.2741809263825417e-10,
+            "die_separation_release": 4.286349053472804e-12,
+            "connectivity": 0,
+            "geometry": 2.1316282072803006e-14,
+            "U": 1.034863167381772e-12,
+            "UMAG": 3.197442310920451e-13,
+            "UR_CELL": 1.5959629451334223e-13,
+            "equivalent_plastic_strain_SP1": 5.2208237732997986e-14,
+            "equivalent_plastic_strain_SP2": 3.3834046675451646e-14,
+            "equivalent_plastic_strain_SP3": 2.020605904817785e-14,
+            "equivalent_plastic_strain_SP4": 4.39648317751562e-14,
+            "equivalent_plastic_strain_SP5": 6.444844657949034e-14
+          }
+        }
+      },
+      "artifact": {
+        "id": 17362632113,
+        "name": "windows-installed-probes",
+        "bytes": 47591403,
+        "sha256": "8afcc23204c96c643587615d03b7cbebd8aed206a236228ad5260e4cbab62819"
+      },
+      "dispatch": {
+        "abi": "cp313-win_amd64",
+        "platform": "win-amd64",
+        "version": "0.5.5",
+        "hill48": {
+          "file": "_hill_surface.cp313-win_amd64.pyd",
+          "sha256": "464dc27427ac02b33a371bad0d94cbd85169e7d1a551c613010ed77b955f6530",
+          "native": 3,
+          "reference": 2,
+          "max_abs": {
+            "F": 8.068530131124272e-15,
+            "P": 5.979137206513402e-10,
+            "tangent": 0.0006317521474556997,
+            "state": 5.875603007629985e-16
+          }
+        },
+        "determinants": {
+          "file": "_hex_native.cp313-win_amd64.pyd",
+          "sha256": "d3a2251cdeb56405c840ce8815fcb8ca6b65610037582773ce82ccdec3a4de7a",
+          "native": 1,
+          "lu": 1
+        }
+      },
+      "missing_binding": [
+        "spatial_shell_press",
+        "numisheet93_draw_bend",
+        "nafems_creep_cylinder"
+      ],
+      "code_if_missing": "AFM-FORM-UNSUPPORTED",
+      "cross_review": {
+        "source": "76172a8a",
+        "shared_draw_stations": 85,
+        "shared_cup_stations": 240,
+        "press_and_cup_checkpoint_payloads": 10
+      },
+      "diagnostic": {
+        "loads": {
+          "peak_stroke_mm": 22.76,
+          "peak_punch_kN": 59.83731313792434,
+          "terminal_punch_kN": 50.58118624784104
+        },
+        "extra_contact_deltas": {
+          "punch_contact_area": 7.105427357601002e-13,
+          "punch_sliding_points": 0,
+          "punch_max_penetration": 1.4210854715202004e-14,
+          "punch_separation_release": 2.635114348947809e-13,
+          "holder_contact_area": 1.77351466845721e-11,
+          "holder_sliding_points": 0,
+          "holder_max_penetration": 1.609823385706477e-14,
+          "holder_separation_release": 3.75699471533153e-12,
+          "die_contact_area": 1.77351466845721e-11,
+          "die_sliding_points": 0,
+          "die_max_penetration": 1.4210854715202004e-14,
+          "die_separation_release": 4.286349053472804e-12
+        }
+      },
+      "diagonal": {
+        "samples": 240,
+        "cells": 28,
+        "max_arc_quadrature_difference_mm": 5.684341886080802e-14,
+        "final": {
+          "path_mm": 121.74662884964378,
+          "projection_loss_mm": 33.26843221898376,
+          "extension_mm": 15.680611671661651,
+          "draw_mm": 17.58782054732211,
+          "off_axis_mm": -0.6879610434148842
+        },
+        "edge_intersection_mm": 18.258478933692263,
+        "max_path_diff_mm": 2.4158453015843406e-13,
+        "max_log_thickness_proxy_diff": 1.7282616310287935e-14
+      },
+      "replay_commit": "1146be2a581653ad3462b89a767cd5ddce573d2c"
+    },
+    "earlier_observation": {
+      "source": "dd33898ebd25c523cea2112fe18481948e24178a",
+      "build": 50609600035,
+      "validation": 50610816751,
+      "artifact": {
+        "id": 17361477338,
+        "name": "windows-installed-probes",
+        "bytes": 37848265,
+        "sha256": "5a662d1efccb6bf77c60a7528657fa6528c4031c9de7cb716b967162972cb74a"
+      },
+      "cross_catalog_key_mismatches": 48
+    },
+    "cup_diagonal": {
+      "path_mm": 121.74662884964378,
+      "projection_loss_mm": 33.26843221898376,
+      "extension_mm": 15.680611671661651,
+      "draw_mm": 17.58782054732211,
+      "off_axis_mm": -0.6879610434148842
+    },
+    "strict_experimental_gate_passed": false
+  },
+  "pivot_guard": {
+    "source": "d8e0ace9e9b19d6c24007878d47af698504557ea",
+    "workflow": 50617661583,
+    "free_bar_rejected": true,
+    "fixed_bar_max_error": 4.5262860126626947e-10,
+    "macos_serial_vs_before": {
+      "nafems_creep_cylinder": {
+        "hdf5_datasets": 20,
+        "max_abs_error": 0,
+        "calls": {
+          "mumps_factor": 1433,
+          "vector": 1433,
+          "columns": 0
+        },
+        "seal": "sha256:2a658d268addfd0869eb81736b7f2c42267d6dbc702a1cfdc6573e8d1d4c3479"
+      },
+      "spatial_shell_press": {
+        "hdf5_datasets": 770,
+        "max_abs_error": 0,
+        "calls": {
+          "mumps_factor": 214,
+          "vector": 214,
+          "columns": 0
+        },
+        "seal": "sha256:b4ad6876a1fd5a6c4f918420ad39045b6416e4713a31a417ddb4f24bee539e58"
+      },
+      "numisheet93_draw_bend": {
+        "hdf5_datasets": 890,
+        "max_abs_error": 0,
+        "calls": {
+          "mumps_factor": 6802,
+          "vector": 850,
+          "columns": 6327
+        },
+        "seal": "sha256:894d4dbab7f840004212721764671fb8ac7c26d1d61bb3df40c9aaefd00b0d5e",
+        "restart": 42
+      }
+    }
+  },
+  "regression": {
+    "test_files": [
+      "tests/test_spatial_shell_contact.py",
+      "tests/test_installed_forming_controls.py",
+      "tests/test_serial_factor.py",
+      "tests/test_serial_periodic.py",
+      "tests/test_precompiled_forms.py",
+      "tests/test_capstan_shell_work.py",
+      "tests/test_shell_load_path.py",
+      "tests/test_plastic_shell_assembly.py",
+      "tests/test_quad_shell_contact_handoff.py",
+      "tests/test_quad_shell_handoff.py",
+      "tests/test_portable_operator_evidence.py",
+      "tests/test_portable_manifests.py",
+      "tests/test_curved_shell_release.py"
+    ],
+    "passed": 148
+  }
+}
