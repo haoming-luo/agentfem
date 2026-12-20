@@ -92,15 +92,17 @@ jobs:
           name: native-conda-channel
           path: D:\local
       - name: Verify a fresh install from the selected source
-        shell: ${{ matrix.shell }}
+        shell: pwsh
         env:
           PUBLIC_VERSION: ${{ inputs.public_version }}
         run: |
-          if ($env:PUBLIC_VERSION) {
-            ./tests/windows/conda.ps1 -Channel ${{ matrix.channel }} -Version $env:PUBLIC_VERSION
+          $sourceArgs = if ($env:PUBLIC_VERSION) {
+            @('-Version', $env:PUBLIC_VERSION)
           } else {
-            ./tests/windows/conda.ps1 -Channel ${{ matrix.channel }} -Candidate D:\local
+            @('-Candidate', 'D:\local')
           }
+          & '${{ matrix.shell }}.exe' -NoProfile -NonInteractive -File ./tests/windows/conda.ps1 -Channel ${{ matrix.channel }} @sourceArgs
+          if ($LASTEXITCODE) { throw 'Native Windows acceptance failed.' }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
