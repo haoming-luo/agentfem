@@ -1,0 +1,311 @@
+{
+  "source": "ccc7d20268e2105846c7e4dbf9d83b04fbf5983d",
+  "windows_ci": 50588713910,
+  "installed_inventory_zip_sha256": "152439049a672b65ebbaf19175f6896b03ab6cf04e18ff2f04de7218b78b7bd1",
+  "native_forms_commit": "5a86978e",
+  "native_forms_ci": 50587956931,
+  "native_forms_artifact": 17350577425,
+  "native_forms_zip_sha256": "9a8edc8d20b6b4c7fc3d141aa57df6889ac3f1f2249803331ad01ad75308c11a",
+  "mac_control_wheel_sha256": "e6877ff6a2a0fe4ea835984ce606c542369c545ca302ffa2a45659950a93391d",
+  "comparison": "Windows x64 serial float64, installed vs Mac arm64 PETSc, installed",
+  "readback_mac": {
+    "pwsh": {
+      "verified": 4,
+      "tamper_rejected": 4
+    },
+    "powershell": {
+      "verified": 4,
+      "tamper_rejected": 4
+    }
+  },
+  "templates": {
+    "surveyed": 7,
+    "passed_full": 7,
+    "passed": [
+      {
+        "name": "dynamic-results",
+        "case_sha256": "10637725d337cf18ad90e00c1af60956f4d51e89c9d3159a68342a972990d133",
+        "frames": 3,
+        "field_arrays": 12,
+        "integration_point_arrays": 0,
+        "compared_entries": 37
+      },
+      {
+        "name": "heat-campaign",
+        "case_sha256": "0a8709aba9acc6f050de28073fc923a7466fbeff65ed8f1452b81d55d363d7fd",
+        "frames": 0,
+        "field_arrays": 0,
+        "integration_point_arrays": 0,
+        "compared_entries": 3
+      },
+      {
+        "name": "nonlinear-results",
+        "case_sha256": "b8a49941b5c3bea236e245f36cf3519693af7e2f777ee8306057e18b0ef94a86",
+        "frames": 5,
+        "field_arrays": 15,
+        "integration_point_arrays": 0,
+        "compared_entries": 38
+      },
+      {
+        "name": "static-results",
+        "case_sha256": "bc008059d5f8e236ebcb600bed2cc2da0f422cc0ab01e80a6f794b996ced8d5e",
+        "frames": 1,
+        "field_arrays": 3,
+        "integration_point_arrays": 0,
+        "compared_entries": 20
+      },
+      {
+        "name": "static-solid",
+        "case_sha256": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 0,
+        "compared_entries": 24
+      },
+      {
+        "name": "steady-heat",
+        "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+        "frames": 1,
+        "field_arrays": 1,
+        "integration_point_arrays": 0,
+        "compared_entries": 8
+      },
+      {
+        "name": "structural-dynamics",
+        "case_sha256": "75b11cee05fd35fa982a81a654a8e3648d894059a5ea6567e23e3bcf7a3f5935",
+        "frames": 2,
+        "field_arrays": 8,
+        "integration_point_arrays": 0,
+        "compared_entries": 30
+      }
+    ]
+  },
+  "projects": {
+    "surveyed": 26,
+    "passed_full": 20,
+    "passed": [
+      {
+        "name": "composite_tet_dynamics",
+        "case_sha256": "440d296fddc3a6bb137a0d58c74bebd7e4c660f86ee345feb48a9eddaf6e20ab",
+        "frames": 6,
+        "field_arrays": 42,
+        "integration_point_arrays": 0,
+        "compared_entries": 120
+      },
+      {
+        "name": "creep_heat_feedback",
+        "case_sha256": "323d8d3e5b0a3c7307b5ae525bc7f2e1c927d75c4510f6f9cdb6f71d95ca1880",
+        "frames": 1,
+        "field_arrays": 9,
+        "integration_point_arrays": 5,
+        "compared_entries": 81
+      },
+      {
+        "name": "elliptic_plate",
+        "case_sha256": "38119ea201c36cbc2e0acf1ff448e86d803cbe28f4393fb39a02b24d7bec072c",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 0,
+        "compared_entries": 22
+      },
+      {
+        "name": "explicit_nodal_pulse",
+        "case_sha256": "4c137a8df3a40cfb2b7ce4b1bca2ce2de24f2560621783474db49fcf5d017577",
+        "frames": 50,
+        "field_arrays": 200,
+        "integration_point_arrays": 0,
+        "compared_entries": 404
+      },
+      {
+        "name": "extensions/reference_material/project",
+        "case_sha256": "1999650f35fdc88642711b0f61475202903a35d5a3ec0edda5a1dc21299d3e7b",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 0,
+        "compared_entries": 21
+      },
+      {
+        "name": "geometric_elastic_cantilever",
+        "case_sha256": "fd32bd08543f0962f3278c3cf0f0458a0a4708ed61507d8776133b21bba67af3",
+        "frames": 1,
+        "field_arrays": 2,
+        "integration_point_arrays": 0,
+        "compared_entries": 7
+      },
+      {
+        "name": "geometric_elastic_column",
+        "case_sha256": "00b4978046488f0b6c3ee194fc1ed478d2cb3b8d23ea5ca87f17cd40d51bf772",
+        "frames": 1,
+        "field_arrays": 2,
+        "integration_point_arrays": 0,
+        "compared_entries": 14
+      },
+      {
+        "name": "imperfect_column",
+        "case_sha256": "eadf3e899b812dfa3f5ddfaf7f762c5459a864ccd52cb195d8db8cbd32f93530",
+        "frames": 1,
+        "field_arrays": 2,
+        "integration_point_arrays": 0,
+        "compared_entries": 14
+      },
+      {
+        "name": "linear_buckling_column",
+        "case_sha256": "84003cf4f30588b2f6bca5b8201eeffec6c4dabff4b1f45c7db03668f8d2f27c",
+        "frames": 1,
+        "field_arrays": 4,
+        "integration_point_arrays": 0,
+        "compared_entries": 11
+      },
+      {
+        "name": "norton_constant_load",
+        "case_sha256": "64b3e762edf5600edcb3fef3e312213fe636576b12c703df1c5762852b837515",
+        "frames": 1,
+        "field_arrays": 7,
+        "integration_point_arrays": 4,
+        "compared_entries": 46
+      },
+      {
+        "name": "norton_relaxation",
+        "case_sha256": "14b9c4fcc052520530f9588e5a51debef191f5bd4a54148db97e413c44e4d9e5",
+        "frames": 1,
+        "field_arrays": 7,
+        "integration_point_arrays": 4,
+        "compared_entries": 52
+      },
+      {
+        "name": "reversible_creep_heat",
+        "case_sha256": "13f4585ddbcafda90a46156cf583769f3c46c74158bd81510e44ef90ebc63c02",
+        "frames": 1,
+        "field_arrays": 10,
+        "integration_point_arrays": 6,
+        "compared_entries": 87
+      },
+      {
+        "name": "shallow_arch_arc_length",
+        "case_sha256": "935f60cf5cbddc71f3ddea12441dae5513c225ae2cefc2d81e85860dfcbd1ded",
+        "frames": 1,
+        "field_arrays": 2,
+        "integration_point_arrays": 0,
+        "compared_entries": 12
+      },
+      {
+        "name": "shell_edge_bending",
+        "case_sha256": "34c77fa3d85765ba579f3ba094ef5835cf98749dc09465fcbd1449698f7adc54",
+        "frames": 1,
+        "field_arrays": 9,
+        "integration_point_arrays": 0,
+        "compared_entries": 17
+      },
+      {
+        "name": "small_strain_relaxation",
+        "case_sha256": "dc8dafb304339dfc6b663db2143de8001db7a5768a26591eedc73aac4865ca6b",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 2,
+        "compared_entries": 18
+      },
+      {
+        "name": "tabulated_j2",
+        "case_sha256": "dbe179ac5f5d67cb66fb2bb38fe6ac47ad83a02b55a9f32eaa8335f46169d055",
+        "frames": 1,
+        "field_arrays": 7,
+        "integration_point_arrays": 4,
+        "compared_entries": 45
+      },
+      {
+        "name": "thermal_creep_hold",
+        "case_sha256": "377216e49832f5b6889572135dfc3c845ed828fb09c65c24c668b09c25f8890b",
+        "frames": 1,
+        "field_arrays": 8,
+        "integration_point_arrays": 4,
+        "compared_entries": 53
+      },
+      {
+        "name": "thermal_creep_life",
+        "case_sha256": "d2e7ccba3731b79cf7c9f76291b791ef16807743f55e1172f429de4f848af0ac",
+        "frames": 1,
+        "field_arrays": 8,
+        "integration_point_arrays": 4,
+        "compared_entries": 79
+      },
+      {
+        "name": "thermal_cyclic_creep",
+        "case_sha256": "6d06312bee63d333aba4c88ba8db295cf91b2ed3009468f9575dabc8a0f990d8",
+        "frames": 1,
+        "field_arrays": 10,
+        "integration_point_arrays": 7,
+        "compared_entries": 86
+      },
+      {
+        "name": "thermal_cylinder",
+        "case_sha256": "3e14811a39fc86e7936eb80719d3e24b24116368fbd4e50ba58d62fff59aa46b",
+        "frames": 1,
+        "field_arrays": 9,
+        "integration_point_arrays": 0,
+        "compared_entries": 23
+      }
+    ],
+    "blocked": [
+      {
+        "name": "history_material",
+        "scope": "full",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      },
+      {
+        "name": "nafems_creep_cylinder",
+        "scope": "full",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      },
+      {
+        "name": "numisheet93_draw_bend",
+        "scope": "partial",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      },
+      {
+        "name": "numisheet93_square_cup",
+        "scope": "partial",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      },
+      {
+        "name": "reentrant_honeycomb",
+        "scope": "full",
+        "stage": "run",
+        "first_code": null
+      },
+      {
+        "name": "spatial_shell_press",
+        "scope": "full",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      }
+    ]
+  },
+  "max_absolute_delta": {
+    "template_temperature_K": 3.097966327914037e-11,
+    "dynamic_tip_m": 8.470329472543003e-22,
+    "neo_hookean_reaction_N": 1.4370016288012266e-09,
+    "neo_hookean_displacement_m": 9.792514021889076e-16,
+    "neo_hookean_cauchy_stress_Pa": 1.7967972209430594e-09,
+    "standard_project_temperature_K": 4.7123194235609844e-11,
+    "tabulated_j2_point_stress_Pa": 3.725290298461914e-07,
+    "critical_factors": 4.2290260182653583e-10,
+    "imperfection_lateral_response": 8.86101525487959e-09,
+    "shallow_arch_factor_vs_deflection": 1.1379786002407855e-15,
+    "pulse_sensor_mm": 9.159339953157541e-16,
+    "composite_tet_displacement_m": 8.673617379884035e-18,
+    "thermal_cylinder_stress_Pa": 0.0007722377777099609
+  },
+  "windows_controls": {
+    "first_factor": 0.5131443531364188,
+    "euler_relative_error": 0.0017460498080567044,
+    "largest_eigenpair_relative_residual": 4.347665076283104e-10,
+    "arch_steps": 80,
+    "arch_peak_equilibrium_residual": 8.529599846281845e-09,
+    "pulse_steps": 1222,
+    "pulse_max_absolute_energy_defect_over_peak_work": 3.2408547307976294e-06
+  }
+}

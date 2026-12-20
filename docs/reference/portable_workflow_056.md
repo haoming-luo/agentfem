@@ -4,8 +4,8 @@ This is a test route for the [portable project plan](../portable_projects.md).
 Follow [platform support](../platform_support.md) for released software.
 The development wheel in the pinned build still carries the 0.5.5 version.
 Identify it by the source run and artifact digest, never by that version alone.
-The [current installation audit](#installed-template-and-example-coverage)
-covers seven templates and lists the first blockers for the wider project set.
+The [current installation audit](#structural-project-handoff) covers seven
+templates, 20 completed standard projects and six explicit gaps.
 
 ## Two separate actions
 
@@ -163,7 +163,7 @@ solver requirements explicit.
 For the second command use the same installation and populated cache.
 Packaging accepts a `--seed` directory of original locked archives. A
 packager must authenticate them before inclusion. The workflow pins SHA-256
-for the two archives absent on TUNA at freeze time. The packager checks
+for locked archives absent on TUNA at freeze time. The packager checks
 membership and the lock checksum, then adds each payload SHA-256. The
 installer places them in the selected channel's local cache. The remaining
 downloads use that channel alone. No second solve of the dependency graph,
@@ -334,7 +334,7 @@ cell field arrays and 40 integration-point field arrays. Both channels
 returned four runs each. Mac readback verified all eight and rejected
 all eight damaged copies.
 
-### Standard projects
+### Earlier standard project baseline (248 modules)
 
 Ten full runs passed both project verification and numerical comparison:
 `creep_heat_feedback`, `extensions/reference_material/project`,
@@ -368,6 +368,86 @@ The draw-bend and square-cup probes stop at 0.125 mm and 15 mm respectively. Nei
 can count as a full run. Resolving a first blocker can expose further
 requirements. Native acceptance never substitutes WSL or changes a project.
 
+### Structural project handoff
+
+[Windows installed run](https://github.com/haoming-luo/agentfem/actions/runs/50588713910)
+at `ccc7d202` passed **7/7 templates and 20/26 full standard projects**.
+The full set ran on Windows Server 2025 x64 using the conda-forge route.
+Both PowerShell 5.1 (upstream) and PowerShell 7 (TUNA) returned four heat
+and elasticity results each. Mac readback preserved all eight originals
+and rejected all eight intentionally corrupted copies. Windows Server 2025 and
+Ubuntu also passed readback. A separate Windows Server Core container
+passed offline installation, recovery and reruns as a standard user with
+no network, compiler or SDK. Desktop Windows 11 remains a separate check.
+
+The [comparison record](windows_native_056/structural_parity.json) ties
+each completed project to its input hash, the Windows artifact and a
+separately installed Mac arm64 PETSc control. All 26 source entry points
+matched. The 27 completed pairs cover 87 frames, 397 nodal or cell field
+arrays and 40 integration-point arrays. The same 27 pairs passed locally
+with PETSc and JIT blocked on the serial side.
+
+| Independent control | Observed result |
+| --- | ---: |
+| First cantilever critical load vs Euler | 0.175% relative error |
+| Three critical factors vs PETSc/SLEPc | 4.23e-10 maximum absolute difference |
+| Shallow arch, including the descending branch | 80 increments, peak equilibrium residual 8.53e-9 |
+| Pulse energy defect / peak work | 3.25e-6 or less over 1,222 increments |
+| Elastica transverse tip position at each adaptive station | Within 0.1% at 20 Windows and 54 Mac increments |
+
+#### Batch ownership
+
+The runtime owner supplies one tested build, including the numerical kernels.
+Use the commit, successful consumer run, artifact ID and SHA-256 to identify
+the batch. The workflow owner builds the application wheel and runs the
+installed projects against that artifact. Keep the two branches independent.
+Coordinate at operator changes, shared interface conflicts and acceptance
+handoffs. Routine progress belongs in the test logs.
+
+The [runtime build](https://github.com/haoming-luo/agentfem/actions/runs/50587956931)
+at `5a86978e` provides 349 kernels. The A branch adds serial buckling,
+explicit structural dynamics and arc-length continuation. Each uses the
+same model and time or load controls as the full-stack project. Run
+`doctor` after installing a fresh pack. On macOS, loading all modules for
+the first time during `check --runtime` exceeded the 150 s harness limit
+once. A timeout fails the required template and records its stage.
+
+The 20-project gate adds the following controls to the previous ten.
+
+| Group | Checks |
+| --- | --- |
+| Elliptic plate, thermal cylinder, shell edge bending | Compare fields, reactions, work and balance. Distinguish self-equilibrated tractions from absent loads. |
+| Geometric elastic column and cantilever | Check end states. At every adaptive cantilever load, compare the transverse tip response with the independent elastica boundary value solution. |
+| Linear buckling and imperfect column | Check critical loads against the two effective lengths, eigenpair residuals in the original equation, and the full compression path. |
+| Shallow arch | Check 80 accepted increments, increasing crown displacement, a descending load branch, equilibrium and arc constraint errors. |
+| Explicit nodal pulse and composite tetrahedra | Check the applied half sine, duration, transient work and energy, displacement histories and saved fields. |
+
+#### Next kernel handoff
+
+The [finite history generator](../../validation/portability/finite_history_forms.py)
+is ready for the next shared pack. Register `finite_history_forms(domain, degree)`
+once per plane cell at degree 1. It uses a vector P1/Q1 displacement field,
+a three-dimensional deformation gradient at degree-two quadrature points,
+live first Piola stress and a fourth-order material tangent. Reference
+thickness, load amplitude and traction or body force are runtime constants.
+Verify the same signatures on triangles and quadrilaterals with
+`tests/test_portable_structural_backend.py`. The generator supplies 14
+signatures across both cells. It is independent of the material state schema.
+
+A separate Mac development pack passed the default history law and a
+plane-stress damage law with temperature cycling. A half-path checkpoint
+reproduced all eight and eleven numeric final arrays respectively, exactly.
+These tests do not count towards the Windows inventory. Promote the project
+only after a shared build, an installed run and a full comparison. A
+checkpoint is for compatible runtime layouts. Cross-host viewing only needs
+the results and their referenced heavy data.
+
+The other five pending projects need three capabilities. The three forming
+projects require global plastic shell equilibrium with tool contact beyond
+the section evaluations. The creep cylinder requests a specific MUMPS
+solver and degree-six axisymmetric fields. The honeycomb needs exact
+periodic constraints. Preserve the requested model and solver choices.
+
 ### Repeat the comparison
 
 Extract a trusted `installed-inventory` artifact to `incoming`. Use a
@@ -388,13 +468,13 @@ python "$v/compare_installed.py" controls incoming/templates > templates-parity.
 python "$v/compare_installed.py" reference incoming/projects --projects incoming/projects.json > projects-parity.json
 ```
 
-The Windows inventory gate requires the seven templates and ten named
+The Windows inventory gate requires the seven templates and twenty named
 projects. The comparator pairs nodal, cell and integration-point values by
 physical location and rejects ambiguous matches. It checks field units,
 frame times, histories, quantities and campaign arrays. Newton iteration
 counts and residuals must be finite but need not follow the same path.
 
-For each array the infinity norm tolerance is `1e-11 + 1e-8 * max(abs(reference))`.
+The default array infinity norm tolerance is `1e-11 + 1e-8 * max(abs(reference))`.
 Static force and energy balances are also checked separately on both hosts
 with a `1e-10` fraction of the reference load or work plus `1e-11` in the
 declared units. Dimensionless force and thermal balance checks use `1e-8`.
@@ -402,3 +482,13 @@ Incremental mechanical work can exclude thermal transfer. Compare its
 residual history with an extra allowance of 128 machine epsilons times the
 energy scale for cancellation. Agreement between hosts alone cannot establish
 physical validity.
+
+For displacement and force histories on incremental nonlinear paths the
+relative allowance is `1e-7`. Adaptive cantilever stations can differ.
+Check each path against the elastica solution to `1e-3` relative error and
+compare the common endpoints. For eigenpair and continuation residuals
+enforce an independent `1e-8` bound. The explicit pulse must stay within
+`1e-5` of peak work in energy defect. The cross-host difference of that
+defect also allows `1e-10` times peak work or mechanical energy. Pure
+bending uses a `1e-10` absolute floor for zero transverse shear. No
+verification tolerance changes the solver's stopping criteria.

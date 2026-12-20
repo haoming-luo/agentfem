@@ -79,3 +79,46 @@ def test_serial_dual_composition_and_parallel_rejection(monkeypatch):
     comm.size = 2
     with pytest.raises(ValueError, match="one rank"):
         _dual.assemble(field, lambda a: None, label="test")
+
+
+@pytest.mark.parametrize("cell", ["triangle", "quadrilateral"])
+def test_history_pack_covers_live_material_weak_forms(cell, monkeypatch):
+    """A new state schema or thickness must not require a new binary."""
+    from pathlib import Path
+    import runpy
+
+    from dolfinx import mesh
+    from mpi4py import MPI
+    from agentfem import fields, models, studies
+    from agentfem.backends import _compiled_forms as pack, _newton
+    from agentfem.constitutive import quadrature
+
+    root = Path(__file__).resolve().parents[1]
+    factory = runpy.run_path(str(root / "validation/portability/finite_history_forms.py"))
+    law = runpy.run_path(str(root / "examples/history_material/material.py"))["HistoryMaterial"]
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 2, 2, cell_type=mesh.CellType[cell])
+    signatures = {
+        pack.expression_key(*item) if isinstance(item, tuple) else pack.signature(item)[0].signature()
+        for item in factory["finite_history_forms"](domain, 1)
+    }
+    assert len(signatures) == 7
+    original_prepare, original_expression = _newton.prepare, quadrature._cell_expression
+    seen = set()
+
+    def prepare(r, j, *args):
+        seen.update(pack.signature(term)[0].signature() for term in (r, j))
+        return original_prepare(r, j, *args)
+
+    def expression(expr, points):
+        seen.add(pack.expression_key(expr, points))
+        return original_expression(expr, points)
+
+    monkeypatch.setattr(_newton, "prepare", prepare)
+    monkeypatch.setattr(quadrature, "_cell_expression", expression)
+    for mechanism, thickness in (("viscoelastic", 1.), ("damage", 2.)):
+        model = models.create(mesh=domain, study=studies.static_solid(
+            dimension=2, assumption="plane_strain", nonlinear=True))
+        u = model.field(fields.displacement(domain, degree=1))
+        model.material(law(mechanism=mechanism))
+        model.step(target=u, duration=1., reference_thickness=thickness)
+    assert len(seen) >= 3 and seen <= signatures
