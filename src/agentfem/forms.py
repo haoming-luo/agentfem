@@ -24,10 +24,23 @@ def _material_equilibrium(stress, tangent, test_strain, trial_strain, measure, w
             weight * ufl.inner(action, test_strain) * measure)
 
 
+def _inertia_coefficient(value, trial):
+    # Keep density and viscous coefficients live, like elastic moduli. One
+    # installed kernel serves all material values and both inertia operators.
+    if isinstance(value, (int, float)):
+        from dolfinx import fem, has_petsc
+        if not has_petsc:
+            domain = ufl.domain.extract_unique_domain(trial)
+            if domain is not None and domain.ufl_cargo() is not None:
+                return fem.Constant(domain, float(value))
+    return value
+
+
 def mass_form(density, trial_function, test_function, measure=ufl.dx):
     """Consistent mass form, ``rho * trial . test``."""
 
     trial_function = field_api.unwrap(trial_function)
+    density = _inertia_coefficient(density, trial_function)
     return ufl.inner(density * trial_function, test_function) * measure
 
 
@@ -35,6 +48,7 @@ def damping_form(coefficient, trial_function, test_function, measure=ufl.dx):
     """Viscous damping form, ``c * trial . test``."""
 
     trial_function = field_api.unwrap(trial_function)
+    coefficient = _inertia_coefficient(coefficient, trial_function)
     return ufl.inner(coefficient * trial_function, test_function) * measure
 
 

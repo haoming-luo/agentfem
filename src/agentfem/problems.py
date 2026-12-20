@@ -1166,32 +1166,34 @@ def implicit_dynamics(
     af = selected.alpha_f
     beta = selected.beta
     gamma = selected.gamma
-    effective_expression = (
-        (1.0 - am) * mass.expression
-        + (1.0 - af) * gamma * dt * (0 if damping is None else damping.expression)
-        + (1.0 - af) * beta * dt**2 * stiffness.expression
-    )
     V = state.a.value.function_space
     u_predictor = fem.Function(V, name="DisplacementPredictor")
     v_predictor = fem.Function(V, name="VelocityPredictor")
     u_alpha_predictor = fem.Function(V, name="DisplacementAlphaPredictor")
     v_alpha_predictor = fem.Function(V, name="VelocityAlphaPredictor")
-    rhs = force.expression - am * ufl.action(
-        mass.expression,
-        state.a.value,
-    )
+    # Each term contributes to the effective matrix and the predictor force.
+    # Share the time-discretization coefficients between both assembly paths.
+    terms = [(mass.expression, 1.0 - am, am, state.a.value)]
     if damping is not None:
-        rhs -= ufl.action(damping.expression, v_alpha_predictor)
-    rhs -= ufl.action(stiffness.expression, u_alpha_predictor)
+        terms.append((damping.expression, (1.0 - af) * gamma * dt, 1., v_alpha_predictor))
+    terms.append((stiffness.expression, (1.0 - af) * beta * dt**2, 1., u_alpha_predictor))
     source_bcs = _collect_bcs(constraints=constraints, bcs=bcs)
     acceleration_bcs = _zero_kinematic_bcs(source_bcs)
-    problem = LinearVariationalProblem(
-        bilinear_form=fem.form(effective_expression),
-        linear_form=fem.form(rhs),
-        solution=state.a_next.value,
-        bcs=acceleration_bcs,
-        solver_options=solver_options,
-    )
+    from dolfinx import has_petsc
+    if has_petsc:
+        lhs = sum(weight * form for form, weight, _, _ in terms)
+        rhs = force.expression
+        for form, _, weight, predictor in terms:
+            if weight:
+                rhs -= weight * ufl.action(form, predictor)
+        problem = LinearVariationalProblem(
+            fem.form(lhs), fem.form(rhs), state.a_next.value, acceleration_bcs, solver_options
+        )
+    else:
+        from .backends._serial_dynamics import SerialEffectiveProblem
+        problem = SerialEffectiveProblem(
+            terms, force.expression, state.a_next.value, acceleration_bcs, solver_options
+        )
     return ImplicitDynamicsStep(
         name=name,
         state=state,

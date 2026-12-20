@@ -111,28 +111,38 @@ class PreparedSerialLinear:
         return cls(system.lhs_form(), system.rhs_form(), solution, bcs)
 
     def __init__(self, lhs, rhs, solution, bcs=(), *, projection=False):
+        self._set_space(solution, bcs)
+        V = solution.function_space
+        a = _terms(lhs, V)
+        self.rhs = _terms(rhs, V)
+        self.signatures = [key for _, key in a + self.rhs]
+        self.constants = [(c, c.value.copy()) for c in lhs.constants()]
+        self._factorize(_matrix(a), require_support=solution.ufl_shape and not projection)
+
+    def _set_space(self, solution, bcs):
         V = solution.function_space
         if V.mesh.comm.size != 1 or solution.x.array.dtype != np.float64:
             raise UnsupportedForm("Requires one rank and real float64.")
         if any(not V._cpp_object.contains(bc.function_space) for bc in bcs):
             raise ValueError("AFM-SERIAL-LINEAR: constraint belongs to another space.")
         self.solution, self.bcs = solution, tuple(bcs)
-        a = _terms(lhs, V)
-        self.rhs = _terms(rhs, V)
-        self.signatures = [key for _, key in a + self.rhs]
-        self.constants = [(c, c.value.copy()) for c in lhs.constants()]
-        self.matrix = _matrix(a)
+
+    def _factorize(self, matrix, *, require_support):
+        self.matrix = matrix
         self.fixed = np.zeros(self.matrix.shape[0], dtype=bool)
         for bc in self.bcs:
             self.fixed[bc.dof_indices()[0]] = True
         free = ~self.fixed
         # Positive capacity or convection can anchor a scalar problem by itself.
-        if (solution.ufl_shape and not projection and not self.fixed.any()) or not free.any():
+        if (require_support and not self.fixed.any()) or not free.any():
             raise SingularSystem("Check the constrained and free degrees of freedom.")
         self.factor = _factor(self.matrix, free)
         self.solve_count = 0
         self.closed = False
         self.last_solve_info = None
+
+    def _load_vector(self):
+        return _assemble(self.rhs)
 
     def solve(self):
         if self.closed:
@@ -140,7 +150,7 @@ class PreparedSerialLinear:
         self.last_solve_info = None
         if any(not np.array_equal(c.value, old) for c, old in self.constants):
             raise ValueError("AFM-SERIAL-LINEAR: matrix constants changed; prepare again.")
-        b = _assemble(self.rhs)
+        b = self._load_vector()
         x = np.zeros_like(b)
         _set_constraints(self.bcs, x)
         free = ~self.fixed
