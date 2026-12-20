@@ -86,7 +86,11 @@ function Install-Runtime {
     }
     $homeDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
     [IO.Directory]::CreateDirectory($homeDir) | Out-Null
-    $script:lockHandle = [IO.File]::Open((Join-Path $homeDir '.install.lock'), 'OpenOrCreate','ReadWrite','None')
+    try {
+        $script:lockHandle = [IO.File]::Open((Join-Path $homeDir '.install.lock'), 'OpenOrCreate','ReadWrite','None')
+    } catch [IO.IOException] {
+        throw 'Cannot lock the installation directory. Wait for any other installer to finish and check write access.'
+    }
     $launcher = Join-Path $homeDir 'agentfem.cmd'
     $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'agentfem.cmd.in'))
     $marker = "rem AgentFEM-Q1 $id"
