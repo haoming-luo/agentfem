@@ -4,6 +4,8 @@ This is a test route for the [portable project plan](../portable_projects.md).
 Follow [platform support](../platform_support.md) for released software.
 The development wheel in the pinned build still carries the 0.5.5 version.
 Identify it by the source run and artifact digest, never by that version alone.
+The [current installation audit](#installed-template-and-example-coverage)
+covers seven templates and lists the first blockers for the wider project set.
 
 ## Two separate actions
 
@@ -13,8 +15,8 @@ Identify it by the source run and artifact digest, never by that version alone.
    Stop there for an installation request. No project is created or solved.
 2. **Use an existing project or choose an example.** Invoke the printed
    `agentfem.cmd` path directly. Keep the same `case.py`, CLI options and result
-   files on every host. The current serial float64 pack covers selected steady and
-   transient heat operators and first- and second-order plane and solid elasticity. Read the groups in
+   files on every host. The serial float64 pack includes selected heat, elasticity, material
+   history, implicit dynamics and three-dimensional Neo-Hookean operators. Read the groups in
    `doctor --json` under `required.precompiled_forms.scopes`. The legacy
    singular field describes only the original heat group. Keep unsupported studies on a capable host.
 
@@ -74,8 +76,9 @@ against an independent solution separately.
 ## Repeat the independent acceptance
 
 The [A workflow](../../.github/workflows/windows-portable-acceptance.yml)
-consumes one successful, same-repository native-forms build. The current heat and elasticity source
-is [run 50573136626](https://github.com/haoming-luo/agentfem/actions/runs/50573136626) at `fc67175d`.
+consumes one successful, same-repository native-forms build. The current operator pack comes from
+[run 50580408942](https://github.com/haoming-luo/agentfem/actions/runs/50580408942)
+at `f6eb4599`. The workflow builds the Python wheel from the A checkout.
 CI artifacts expire. For a later build supply a fresh trusted
 `windows-q1-inputs` artifact ID on dispatch where the workflow is available,
 or refresh the branch pin. A missing or expired input stops preparation.
@@ -244,6 +247,8 @@ scaling are separate execution characteristics. Explicit backend or MPI
 requests must be honored or rejected. A remote or WSL solution does not count
 as a native pass.
 
+### Earlier 116-signature survey
+
 The same 31 providers across nine analysis categories were registered in the
 two installations. Installed CLI results on the seven matching template hashes:
 
@@ -253,16 +258,7 @@ two installations. Installed CLI results on the seven matching template hashes:
 | dynamic-results, structural-dynamics | Verified | Missing compiled form during execution |
 | nonlinear-results | Verified | Missing petsc4py during execution |
 
-`--require` protects the four verified templates against regression or removal.
-Keep `--require-all` as the full-template gate. The two dynamic examples share
-a failure code. Diagnose the required operators before adding a kernel.
-Consult the [B dependency review](https://github.com/haoming-luo/agentfem/blob/33a6cd6c/docs/reference/portable_solver_boundaries.md)
-for the shared numerical work. Promote each analysis family with an independent
-benchmark and numerical comparison, including its critical outputs, failure and
-restart behavior. Template counts alone cannot certify contact, material history,
-buckling, modal response or explicitly requested solver features.
-
-### First blockers beyond the templates
+This was the starting point for the subsequent dynamics and nonlinear work.
 
 A second diagnostic ran copies of all 26 project directories with
 `agentfem.toml` under the frozen examples tree. It used Mac arm64 with the
@@ -297,3 +293,112 @@ verification, archive location, cell and frame counts, and finite values
 across 93 frames and 468 arrays. Draw-bend stops at 0.125 mm. The three
 additional shell projects belong to the separate 26-project diagnostic.
 Neither the 23-project baseline nor the B Windows wheel was rewritten.
+
+## Installed template and example coverage
+
+[Windows acceptance](https://github.com/haoming-luo/agentfem/actions/runs/50582525950)
+used the A wheel at `05baae98` and the B pack of 248 modules. The Windows
+Server Core 2025 test installed and repaired offline as a standard user with
+no preinstalled compiler, SDK, Python or MPI. The mirror and upstream jobs
+both verified heat and static elasticity after recovery. The full inventory
+ran separately on the connected conda-forge job after installation. No
+template runs during ordinary setup.
+
+The installed Windows CLI verified **7/7 templates**, up from 4/7. The
+[structural checks](../../validation/portability/structural_checks.py)
+exercise the underlying operators without saved numerical answers.
+
+| Control | Windows maximum absolute difference |
+| --- | ---: |
+| Dynamic tip displacement history against installed Mac PETSc | 8.47e-22 m |
+| Dynamic balance against a consistent-mass one-mode system | 1.33e-15 N |
+| Loaded-end force against installed Mac PETSc | 1.44e-9 N |
+| Loaded-end force against a traction-free lateral stretch solution | 1.78e-9 N |
+
+- Newmark and generalized-alpha share the time integrator. The serial path
+  combines mass, damping and stiffness before imposing constraints. A unit
+  square with zero Poisson ratio gives mass `rho/3` and stiffness `E`.
+  Mass damping, stiffness damping and both together give 30 checked increments.
+  Reusing the factored matrix is checked separately from the balance.
+- For a unit cube at five axial stretches from 1 to 1.1, solve the zero
+  lateral traction equation independently. Check the loaded face, every
+  displacement and all Cauchy stress components. This covers compressible
+  Neo-Hookean solids with the installed forms.
+- Discovery checks ABI, group coverage and file hashes. The full health
+  check loads every module. Binding still checks the actual requested kernel.
+
+The [machine-readable comparison](windows_native_056/installed_parity.json)
+records the source, artifact digest, case hashes, first blockers and
+selected differences. The 17 paired runs contain 23 frames, 120 nodal or
+cell field arrays and 40 integration-point field arrays. Both channels
+returned four runs each. Mac readback verified all eight and rejected
+all eight damaged copies.
+
+### Standard projects
+
+Ten full runs passed both project verification and numerical comparison:
+`creep_heat_feedback`, `extensions/reference_material/project`,
+`norton_constant_load`, `norton_relaxation`, `reversible_creep_heat`,
+`small_strain_relaxation`, `tabulated_j2`, `thermal_creep_hold`,
+`thermal_creep_life` and `thermal_cyclic_creep`. The external material
+is installed only in the acceptance environment.
+
+| First blocker on native Windows | Projects | Shared work to investigate |
+| --- | --- | --- |
+| Missing expression kernel | numisheet93_draw_bend, numisheet93_square_cup, spatial_shell_press | Shell section quadrature evaluation |
+| Missing variational form | geometric_elastic_cantilever, geometric_elastic_column | Geometric residual and tangent |
+| Missing variational form | elliptic_plate, thermal_cylinder | Second-order geometry in the signature catalogue |
+| Missing variational form | shell_edge_bending | Shell assembly and boundary moments |
+| PETSc dependency | composite_tet_dynamics, explicit_nodal_pulse | Explicit force buffers, mass accumulation and ghost exchange |
+| PETSc dependency | imperfect_column, linear_buckling_column | Constrained eigenproblem, mode recovery and residuals |
+| PETSc dependency | history_material, shallow_arch_arc_length | Finite-strain material import and continuation algebra |
+| Requested MUMPS backend | nafems_creep_cylinder | Preserve solver choice and degree-six axisymmetric fields |
+| Exact periodic constraint | reentrant_honeycomb | Preserve the MPC relation and its verification |
+
+The Mac guard disabled PETSc and JIT, then recorded the first rejected
+operator for each of the eight missing-form cases. The square cup and spatial
+press share one 12-component expression on the four-point quadrilateral
+rule. Draw-bend needs a three-point triangular rule. Both geometric models
+first request a cell residual on Q2 displacement over Q1 geometry. The
+elliptic plate and thermal cylinder request vector and scalar cell matrices
+respectively on Q2 hexahedral geometry. Shell edge bending first requests a
+mixed cell matrix. These traces identify the first gap only.
+
+The draw-bend and square-cup probes stop at 0.125 mm and 15 mm respectively. Neither
+can count as a full run. Resolving a first blocker can expose further
+requirements. Native acceptance never substitutes WSL or changes a project.
+
+### Repeat the comparison
+
+Extract a trusted `installed-inventory` artifact to `incoming`. Use a
+separately installed PETSc control from the same sources with the reference
+material extension. Run from the matching checkout with new output directories.
+The receiving machine runs its own reviewed projects only.
+A repeated Windows checkout exposed CRLF drift with `core.autocrlf`.
+Repository attributes now pin reviewed example entry points and project
+configuration to LF at checkout. All 26 returned entry points match the
+source bytes. The comparison never normalizes transferred files. Each candidate must
+match the local input hash before any example executes.
+
+```sh
+v=validation/portability
+python "$v/audit_installed.py" "$AF_CLI" templates.json --retain controls --require-all
+python "$v/audit_installed.py" "$AF_CLI" projects.json --examples --retain reference --match incoming/projects.json
+python "$v/compare_installed.py" controls incoming/templates > templates-parity.json
+python "$v/compare_installed.py" reference incoming/projects --projects incoming/projects.json > projects-parity.json
+```
+
+The Windows inventory gate requires the seven templates and ten named
+projects. The comparator pairs nodal, cell and integration-point values by
+physical location and rejects ambiguous matches. It checks field units,
+frame times, histories, quantities and campaign arrays. Newton iteration
+counts and residuals must be finite but need not follow the same path.
+
+For each array the infinity norm tolerance is `1e-11 + 1e-8 * max(abs(reference))`.
+Static force and energy balances are also checked separately on both hosts
+with a `1e-10` fraction of the reference load or work plus `1e-11` in the
+declared units. Dimensionless force and thermal balance checks use `1e-8`.
+Incremental mechanical work can exclude thermal transfer. Compare its
+residual history with an extra allowance of 128 machine epsilons times the
+energy scale for cancellation. Agreement between hosts alone cannot establish
+physical validity.
