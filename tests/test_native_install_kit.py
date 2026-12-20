@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import subprocess
 import zipfile
 
 import pytest
@@ -102,6 +103,48 @@ def test_only_builder_fetches_missing_original_archive(tmp_path, monkeypatch):
     monkeypatch.setattr(BUILDER["subprocess"], "run", fetch)
     BUILDER["complete_offline_kit"](kit, tmp_path / "empty", fetch_missing=True)
     assert (kit / "archives" / "p-1!2.conda").read_bytes() == b"locked"
+
+
+@pytest.mark.parametrize("error,attempts", [(3221225477, 2), (-11, 2), (22, 1), (60, 1)])
+def test_offline_transfer_failure_leaves_no_partial_archive(tmp_path, monkeypatch, error, attempts):
+    kit, cache = tmp_path / "kit", tmp_path / "cache"
+    PREPARE(*artifact(tmp_path), kit)
+    manifest = (kit / "payload.json").read_bytes()
+    transfers = []
+
+    def interrupt(command, *, check):
+        part = Path(command[-2])
+        assert check and not part.exists()
+        transfers.append(part)
+        part.write_bytes(b"partial")
+        raise subprocess.CalledProcessError(error, command)
+
+    monkeypatch.setattr(subprocess, "run", interrupt)
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        BUILDER["complete_offline_kit"](kit, cache, fetch_missing=True)
+    assert failure.value.returncode == error and len(transfers) == attempts
+    assert not list(cache.iterdir()) and (kit / "payload.json").read_bytes() == manifest
+
+
+def test_offline_retry_verifies_download_before_cache_publish(tmp_path, monkeypatch):
+    kit, cache = tmp_path / "kit", tmp_path / "cache"
+    PREPARE(*artifact(tmp_path), kit)
+    transfers = iter([b"bad digest", b"interrupted", b"locked"])
+
+    def fetch(command, *, check):
+        part = Path(command[-2])
+        assert check and not part.exists() and not (cache / part.name).exists()
+        content = next(transfers)
+        part.write_bytes(content)
+        if content == b"interrupted":
+            raise subprocess.CalledProcessError(0xC0000005, command)
+
+    monkeypatch.setattr(subprocess, "run", fetch)
+    with pytest.raises(ValueError, match="runtime lock"):
+        BUILDER["complete_offline_kit"](kit, cache, fetch_missing=True)
+    assert not list(cache.iterdir())
+    BUILDER["complete_offline_kit"](kit, cache, fetch_missing=True)
+    assert (cache / "p-1!2.conda").read_bytes() == (kit / "archives/p-1!2.conda").read_bytes() == b"locked"
 
 
 def test_pinned_bootstrap_excludes_unverified_substitutions(tmp_path):

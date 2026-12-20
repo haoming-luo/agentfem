@@ -57,6 +57,29 @@ def check_archive(data, expected):
         raise ValueError("Offline package does not match the runtime lock.")
 
 
+def fetch_locked_archive(url, cache, expected):
+    """Publish only verified downloads. A crashed transfer must not poison the cache."""
+    archive = cache / url.rsplit("/", 1)[-1]
+    with tempfile.TemporaryDirectory(dir=cache) as scratch:
+        part = Path(scratch) / archive.name
+        # curl retries transient HTTP failures itself, but cannot retry a process crash.
+        for attempt in range(2):
+            try:
+                subprocess.run(["curl", "-q", "-fsSL", "--proto", "=https", "--retry", "3",
+                                "--connect-timeout", "20", "--max-time", "240",
+                                "-o", str(part), url], check=True)
+                break
+            except subprocess.CalledProcessError as exc:
+                # Windows may return an unsigned NTSTATUS. Preserve ordinary curl errors.
+                if attempt or 0 <= exc.returncode < 0x80000000:
+                    raise
+                print(f"Archive transfer terminated ({exc.returncode}), retrying {archive.name}", flush=True)
+                part.unlink(missing_ok=True)
+        check_archive(part.read_bytes(), expected)
+        part.replace(archive)
+    return archive
+
+
 def complete_offline_kit(kit, cache, *, fetch_missing=False):
     """On a trusted packaging host only, complete a staging copy from a local cache."""
     manifest = kit / "payload.json"
@@ -78,10 +101,7 @@ def complete_offline_kit(kit, cache, *, fetch_missing=False):
         from concurrent.futures import ThreadPoolExecutor
 
         def download(url):
-            path = cache / url.rsplit("/", 1)[-1]
-            subprocess.run(["curl", "-fsSL", "--proto", "=https", "--retry", "3",
-                            "-o", str(path), url], check=True)
-            return path
+            return fetch_locked_archive(url, cache, locked[url.rsplit("/", 1)[-1]])
 
         urls = (line.strip().split("#")[0] for line in data.decode("ascii").splitlines()
                 if line.strip().startswith("https://"))
