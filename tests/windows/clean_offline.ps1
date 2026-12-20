@@ -23,12 +23,11 @@ foreach ($tools in 'Windows Kits','Microsoft Visual Studio') {
 }
 Write-Host "Windows $([Environment]::OSVersion.Version) user=$env:USERNAME network=none"
 $target = Join-Path $env:USERPROFILE 'work'
-$packages = Join-Path $target 'af\cache\conda-forge\pkgs'
-$null = [IO.Directory]::CreateDirectory($packages)
+$null = [IO.Directory]::CreateDirectory($target)
 Copy-Item 'C:\inputs\kit' "$target\kit" -Recurse
-# Transfer only the archives. No extracted environment, Python, DLL directory or JIT cache.
-Copy-Item 'C:\inputs\archives\*' $packages
-$archives = @(Get-ChildItem -File -LiteralPath $packages)
+$archives = @(Get-ChildItem -File -LiteralPath "$target\kit\archives")
+$expected = @(Get-Content "$target\kit\win-64.txt" | Where-Object { $_ -match '^https:' })
+if (-not $expected.Count -or $archives.Count -ne $expected.Count) { throw 'Incomplete offline kit.' }
 Write-Host "Received $($archives.Count) locked runtime archives."
 & C:\inputs\native_workflow.ps1 -Kit "$target\kit" -Destination $target -Offline
 Get-Content "$target\checks.json"

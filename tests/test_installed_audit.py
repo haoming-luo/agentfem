@@ -47,3 +47,12 @@ def test_catalog_growth_does_not_imply_execution(tmp_path, monkeypatch):
 def test_verified_output_cannot_hide_input_mutation(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="input changed"):
         survey(tmp_path, monkeypatch, tamper=True)
+
+
+def test_baseline_rejects_both_removed_and_failed_templates(tmp_path, monkeypatch):
+    import runpy
+    require = runpy.run_path(str(Path(__file__).parents[1] / "validation/portability/audit_installed.py"))["require_templates"]
+    report = survey(tmp_path, monkeypatch)
+    require(report, ["ready"])
+    with pytest.raises(ValueError, match="absent, future"):
+        require(report, ["ready", "future", "absent"])

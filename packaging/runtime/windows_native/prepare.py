@@ -37,6 +37,73 @@ def bootstrap_runtime(data):
     return files
 
 
+def runtime_lock(data):
+    lock = [s.strip() for s in data.decode("ascii").splitlines()
+            if s.strip() and not s.startswith("#")]
+    if len(lock) < 2 or lock[0] != "@EXPLICIT" or not all(re.fullmatch(
+            r"https://conda\.anaconda\.org/conda-forge/(win-64|noarch)/[\w.!+-]+#([a-f0-9]{32}|[a-f0-9]{64})", s)
+            for s in lock[1:]):
+        raise ValueError("Expected an explicit single-channel Windows lock with hashes.")
+    locked = {line.rsplit("/", 1)[1].split("#")[0]: line.split("#")[1] for line in lock[1:]}
+    if len(locked) != len(lock) - 1:
+        raise ValueError("Ambiguous runtime archive names.")
+    return locked
+
+
+def check_archive(data, expected):
+    algorithm = "sha256" if len(expected) == 64 else "md5"
+    if hashlib.new(algorithm, data, usedforsecurity=False).hexdigest() != expected:
+        raise ValueError("Offline package does not match the runtime lock.")
+
+
+def complete_offline_kit(kit, cache, *, fetch_missing=False):
+    """On a trusted packaging host only, complete a staging copy from a local cache."""
+    manifest = kit / "payload.json"
+    hashes = json.loads(manifest.read_text(encoding="ascii"))
+    data = (kit / "win-64.txt").read_bytes()
+    if sha(data) != hashes["win-64.txt"]:
+        raise ValueError("Runtime lock changed.")
+    locked = runtime_lock(data)
+    sources = {}
+    # Some mamba versions nest archives by channel and subdirectory.
+    for path in cache.rglob("*"):
+        if path.name in locked and path.is_file() and not path.is_symlink():
+            sources[path.name] = path
+    missing = [name for name in locked if name not in sources and "archives/" + name not in hashes]
+    if missing and fetch_missing:
+        # Only on the connected builder, from the validated original lock.
+        # Never enable a network fallback in the offline installer.
+        cache.mkdir(exist_ok=True, parents=True)
+        from concurrent.futures import ThreadPoolExecutor
+
+        def download(url):
+            path = cache / url.rsplit("/", 1)[-1]
+            subprocess.run(["curl", "-fsS", "--retry", "3", "-o", str(path), url], check=True)
+            return path
+
+        urls = (line.strip().split("#")[0] for line in data.decode("ascii").splitlines()
+                if line.strip().startswith("https://"))
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for path in pool.map(download, (url for url in urls if url.rsplit("/", 1)[-1] in missing)):
+                sources[path.name] = path
+    elif missing:
+        raise ValueError(f"Incomplete archive cache ({len(missing)} missing): {missing[:3]}")
+    (kit / "archives").mkdir(exist_ok=True)
+    for name, expected in locked.items():
+        key = "archives/" + name
+        if key in hashes:
+            data = (kit / key).read_bytes()
+            if sha(data) != hashes[key]:
+                raise ValueError(f"Damaged seed archive: {name}")
+        else:
+            data = sources[name].read_bytes()
+            check_archive(data, expected)
+            (kit / key).write_bytes(data)
+            hashes[key] = sha(data)
+    manifest.write_text(json.dumps(hashes, indent=2, sort_keys=True), encoding="ascii")
+    print(f"Offline kit contains {len(locked)} locked archives.")
+
+
 def prepare(archive: Path, digest: str, destination: Path, *, seed=None):
     if sha(archive.read_bytes()) != digest.removeprefix("sha256:"):
         raise ValueError("Expected the GitHub artifact digest of the trusted build.")
@@ -59,24 +126,16 @@ def prepare(archive: Path, digest: str, destination: Path, *, seed=None):
             if member not in files:
                 files.append(member)
         payload = {name: source.read(name) for name in files}
-    lock = [s.strip() for s in payload["win-64.txt"].decode("ascii").splitlines()
-            if s.strip() and not s.startswith("#")]
-    if len(lock) < 2 or lock[0] != "@EXPLICIT" or not all(re.fullmatch(
-            r"https://conda\.anaconda\.org/conda-forge/(win-64|noarch)/[\w.!+-]+#([a-f0-9]{32}|[a-f0-9]{64})", s)
-            for s in lock[1:]):
-        raise ValueError("Expected an explicit single-channel Windows lock with hashes.")
+    locked = runtime_lock(payload["win-64.txt"])
     if seed is not None:
         # Packaging may include original archives missing on a lagging mirror.
         # Never substitute another build or resolve dependencies on the user host.
-        locked = {line.rsplit("/", 1)[1].split("#")[0]: line.split("#")[1] for line in lock[1:]}
         for path in seed.iterdir():
             expected = locked.get(path.name)
             if not expected or not path.is_file() or path.is_symlink():
                 raise ValueError("Unexpected offline package.")
             data = path.read_bytes()
-            algorithm = "sha256" if len(expected) == 64 else "md5"
-            if hashlib.new(algorithm, data, usedforsecurity=False).hexdigest() != expected:
-                raise ValueError("Offline package does not match the runtime lock.")
+            check_archive(data, expected)
             payload["archives/" + path.name] = data
             if path.name.startswith("vc14_runtime-"):
                 payload.update(bootstrap_runtime(data))

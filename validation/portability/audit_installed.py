@@ -72,10 +72,18 @@ def audit(launcher, root):
             "templates": [audit_project(launcher, root, name) for name in sorted(catalog["templates"])]}
 
 
+def require_templates(report, required):
+    verified = {row["template"] for row in report["templates"] if row["verified"]}
+    missing = sorted(set(required) - verified)
+    if missing:
+        raise ValueError("Unverified or absent installed templates: " + ", ".join(missing))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--require", nargs="+", default=[], help="Templates that cannot regress or disappear")
     parser.add_argument("--require-all", action="store_true", help="Require full installed template coverage")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="agentfem-audit-") as directory:
@@ -83,5 +91,6 @@ if __name__ == "__main__":
     options.output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     for row in report["templates"]:
         print(row["template"], "verified" if row["verified"] else row["code"] or row["stage"])
-    if options.require_all and not all(row["verified"] for row in report["templates"]):
-        raise SystemExit("Incomplete template coverage")
+    require_templates(report, options.require)
+    if options.require_all:
+        require_templates(report, [row["template"] for row in report["templates"]])

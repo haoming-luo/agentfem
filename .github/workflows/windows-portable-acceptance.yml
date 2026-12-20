@@ -111,9 +111,9 @@ jobs:
           retention-days: 7
       - name: Audit every installed template separately from setup
         if: matrix.channel == 'conda-forge'
-        run: python -I -X utf8 validation/portability/audit_installed.py D:\check\af\agentfem.cmd D:\check\inventory.json
+        run: python -I -X utf8 validation/portability/audit_installed.py D:\check\af\agentfem.cmd D:\check\inventory.json --require steady-heat heat-campaign static-solid static-results
       - uses: actions/upload-artifact@v7
-        if: matrix.channel == 'conda-forge'
+        if: always() && matrix.channel == 'conda-forge'
         with:
           name: installed-inventory
           path: D:/check/inventory.json
@@ -125,10 +125,11 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $stage = 'D:\offline'
-          $null = New-Item -Type Directory "$stage\archives" -Force
+          $null = New-Item -Type Directory $stage -Force
           Copy-Item 'D:\kit test' "$stage\kit" -Recurse
           Copy-Item tests/windows/*.ps1 $stage
-          Copy-Item D:\check\af\cache\conda-forge\pkgs\* -Include *.conda,*.tar.bz2 "$stage\archives"
+          python -I packaging/runtime/windows_native/offline.py "$stage\kit" D:\check\af\cache\conda-forge\pkgs --fetch-missing
+          if ($LASTEXITCODE) { throw 'Incomplete offline kit.' }
           $image = 'mcr.microsoft.com/windows/servercore:ltsc2025'
           docker run --rm --network none --user ContainerUser -v "${stage}:C:\inputs:ro" $image powershell.exe -NoProfile -NonInteractive -File C:\inputs\clean_offline.ps1
           if ($LASTEXITCODE) { throw 'Offline Windows acceptance failed.' }

@@ -10,7 +10,8 @@ import zipfile
 import pytest
 
 
-PREPARE = runpy.run_path(str(Path(__file__).parents[1] / "packaging/runtime/windows_native/prepare.py"))["prepare"]
+BUILDER = runpy.run_path(str(Path(__file__).parents[1] / "packaging/runtime/windows_native/prepare.py"))
+PREPARE = BUILDER["prepare"]
 
 
 def artifact(tmp_path, *, channel="conda-forge", binary=b"fixture"):
@@ -65,3 +66,37 @@ def test_seed_uses_only_exact_locked_archives(tmp_path):
     part.rename(seed / "other.conda")
     with pytest.raises(ValueError, match="Unexpected"):
         PREPARE(*inputs, tmp_path / "extra", seed=seed)
+
+
+def test_offline_kit_requires_all_archives_even_in_nested_caches(tmp_path):
+    complete = BUILDER["complete_offline_kit"]
+    kit = tmp_path / "kit"
+    PREPARE(*artifact(tmp_path), kit)
+    cache = tmp_path / "cache"
+    nested = cache / "https" / "conda-forge" / "win-64"
+    nested.mkdir(parents=True)
+    archive = nested / "p-1!2.conda"
+    with pytest.raises(ValueError, match="Incomplete archive"):
+        complete(kit, cache)
+    archive.write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="runtime lock"):
+        complete(kit, cache)
+    archive.write_bytes(b"locked")
+    complete(kit, cache)
+    assert (kit / "archives" / archive.name).read_bytes() == b"locked"
+    hashes = json.loads((kit / "payload.json").read_text())
+    assert hashes["archives/" + archive.name] == hashlib.sha256(b"locked").hexdigest()
+
+
+def test_only_builder_fetches_missing_original_archive(tmp_path, monkeypatch):
+    kit = tmp_path / "kit"
+    PREPARE(*artifact(tmp_path), kit)
+
+    def fetch(command, *, check):
+        assert command[-1] == "https://conda.anaconda.org/conda-forge/win-64/p-1!2.conda"
+        assert check
+        Path(command[-2]).write_bytes(b"locked")
+
+    monkeypatch.setattr(BUILDER["subprocess"], "run", fetch)
+    BUILDER["complete_offline_kit"](kit, tmp_path / "empty", fetch_missing=True)
+    assert (kit / "archives" / "p-1!2.conda").read_bytes() == b"locked"
