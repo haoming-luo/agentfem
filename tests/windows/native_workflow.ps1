@@ -27,8 +27,12 @@ function Invoke-Check([string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "Failed: $Arguments. $raw" }
     return ($raw -join "`n") | ConvertFrom-Json
 }
-function Require-Install([string[]]$Options) {
-    & $install -Root $root @Options
+function Require-Install {
+    if ($PSVersionTable.PSVersion.Major -eq 5) {
+        & (Join-Path $kitPath 'Install-AgentFEM.cmd') -Root $root
+    } else {
+        & $install -Root $root
+    }
     if ($LASTEXITCODE -ne 0) { throw "Installation failed: $Options" }
     if ($env:PATH -ne $oldPath -or $env:PYTHONHOME -ne $work) { throw 'Caller environment changed' }
 }
