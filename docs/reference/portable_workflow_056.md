@@ -4,8 +4,9 @@ This is a test route for the [portable project plan](../portable_projects.md).
 Follow [platform support](../platform_support.md) for released software.
 The development wheel in the pinned build still carries the 0.5.5 version.
 Identify it by the source run and artifact digest, never by that version alone.
-The [current installation audit](#history-and-installation-checks) covers seven
-templates, 21 completed standard projects and five explicit gaps.
+The [current installation audit](#periodic-and-supervised-acceptance) covers seven
+templates and 22 completed standard projects. One comparison uses shared
+meshes. Four reviewed projects remain open.
 
 ## Two separate actions
 
@@ -485,7 +486,33 @@ python "$v/compare_installed.py" controls incoming/templates > templates-parity.
 python "$v/compare_installed.py" reference incoming/projects --projects incoming/projects.json > projects-parity.json
 ```
 
-The Windows inventory gate requires the seven templates and twenty named
+Gmsh can triangulate the same geometry differently across hosts. A direct
+comparison must reject different grids. Keep the direct runs. For an
+authenticated inventory with a separate Gmsh control, split the evaluation
+explicitly. Run the replay with the installed reference interpreter.
+
+```sh
+python - <<'PYTHON'
+import json
+from pathlib import Path
+rows = json.loads(Path("incoming/projects.json").read_text(encoding="utf-8"))["projects"]
+direct = [r for r in rows if r["project"] != "reentrant_honeycomb"]
+assert len(direct) == len(rows) - 1
+Path("direct.json").write_text(json.dumps({"projects": direct}), encoding="utf-8")
+PYTHON
+python "$v/compare_installed.py" reference incoming/projects --projects direct.json > direct-parity.json
+"$AF_PYTHON" -I "$v/mesh_control.py" reentrant_honeycomb incoming replay --replay
+```
+
+The sender repeats the reviewed case once to save binary MSH 4.1 files at
+the Gmsh import boundary. It must reproduce the ordinary run before emitting
+the control manifest. The receiver uses its own reviewed source, verifies
+input and mesh hashes, checks import order, dimensions and physical groups,
+and compares each result with the original sender run. The additional
+comparisons are in `replay/differences.json`. This serial validation harness
+does not change normal project execution. Never use an untrusted archive.
+
+The Windows inventory gate requires the seven templates and 22 named
 projects. The comparator pairs nodal, cell and integration-point values by
 physical location and rejects ambiguous matches. It checks field units,
 frame times, histories, quantities and campaign arrays. Newton iteration
@@ -595,3 +622,46 @@ The creep cylinder, draw-bend and spatial press explicitly request MUMPS.
 The honeycomb needs matching periodic constraints. The square-cup probe
 exceeded the 150 s solve budget. Neither forming probe certifies the full
 load path. No model inputs, solver choices or physical tolerances changed.
+
+
+### Periodic and supervised acceptance
+
+[A installation run 50602423546](https://github.com/haoming-luo/agentfem/actions/runs/50602423546)
+passed at `8fa6a805` using [B build f13513b9](https://github.com/haoming-luo/agentfem/actions/runs/50598038482).
+The [comparison record](windows_native_056/periodic_workflow_parity.json)
+identifies the artifacts, input hashes, process exits and control meshes.
+The Windows serial installation completed 7/7 templates and 22/26 full
+standard projects. The installed Mac PETSc control matched seven templates
+and 21 projects directly. One additional project required the two shared
+meshes described [above](#repeat-the-comparison). Together these checks
+cover 104 frames, 498 field arrays and 40 integration-point arrays across
+1,551 comparisons.
+
+Independent Gmsh runs produced 3,466 triangles on Mac and 3,484 on Windows
+for the finite honeycomb. The periodic cell also had different effective
+properties. The maximum absolute stiffness difference was 7.61e-4 with
+independent meshing and 5.93e-12 with the Windows meshes on both hosts.
+On shared meshes, the maximum absolute differences in displacement and
+stress were 1.13e-13 and 1.22e-11 in example units (rounded up).
+The Windows periodic cell gave nu_xy = -1.432507 and a maximum Hill–Mandel
+relative error of 3.81e-12. The finite 3 × 3 specimen gave an apparent
+ratio of -1.302599. These are different measurements. This test establishes
+agreement for a fixed discretization, without asserting mesh convergence.
+
+Every completed run had a verified seal and observed exit. The Mac direct
+and supervised runs agreed exactly on all 1,551 comparisons. Separate Mac
+MPI tests covered a two-rank cylinder and one- and two-phase periodic
+restart in both rank directions (1 to 2 and 2 to 1).
+
+Both PowerShell routes installed 221 locked packages, repaired offline and
+preserved the previous launcher. With a two-second limit, a 90-second test
+task exited in 2.27 s on PowerShell 5.1 and 2.33 s on PowerShell 7.
+On the connected staging host, a terminated curl process now gets one
+fresh transfer for the affected file. Only a verified download enters the
+cache. The offline target remains disconnected. The clean test covers
+Server Core 2025. Clean Windows 11 desktop acceptance is still open.
+
+Three projects explicitly request MUMPS (creep cylinder, draw-bend and
+spatial press). The serial backend rejected those requests. The 15 mm
+square-cup probe reached its 150 s budget. No shortened forming run counts
+toward full coverage.
