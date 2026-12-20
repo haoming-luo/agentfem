@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agentfem.mechanics._incremental_runtime import (
+from agentfem.kernel._incremental_runtime import (
     NewtonCorrection,
     NewtonEvaluation,
     NewtonEvaluationRejection,

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from math import isfinite
 from numbers import Real
 import time
+from typing import TYPE_CHECKING
 
 import numpy as np
 from mpi4py import MPI
@@ -18,6 +19,9 @@ from dolfinx import fem
 from . import steps as step_controls
 from ._affine_equilibrium import solve_serial_affine_equilibrium
 from .events import SolveEvent
+
+if TYPE_CHECKING:
+    from .backends._newton import SerialNewtonInfo
 
 
 def __getattr__(name):
@@ -1332,9 +1336,13 @@ def solve_nonlinear_problem(
     jacobian_form=None,
     options: NonlinearSolverOptions | NewtonSolverOptions | None = None,
     petsc_options_prefix: str = "agentfem_nonlinear_",
-) -> tuple[object, NonlinearSolveInfo]:
-    """Solve ``R(u; v) = 0`` with the current DOLFINx PETSc/SNES interface."""
+) -> tuple[object, NonlinearSolveInfo | SerialNewtonInfo]:
+    """Solve ``R(u; v) = 0`` with SNES or installed single-rank Newton forms."""
 
+    from dolfinx import has_petsc
+    if not has_petsc:
+        from .backends._newton import solve_serial
+        return solve_serial(residual_form, solution, bcs, jacobian_form, options)
     from dolfinx.fem.petsc import NonlinearProblem
 
     selected = options or NonlinearSolverOptions()

@@ -16,7 +16,7 @@ import ufl
 
 from agentfem import forms, studies
 from agentfem.constitutive import elasticity
-from agentfem.backends._compiled_forms import CATALOG, PLANE, identity, signature
+from agentfem.backends._compiled_forms import CATALOG, PLANE, identity, signature, expression_key
 from agentfem.operators.elasticity import stiffness_operator
 from agentfem.results.projection import _projection_forms, _small_strain_expressions
 
@@ -59,6 +59,39 @@ def elastic_forms(domain, degree):
             yield rhs
 
 
+def material_forms(domain, degree):
+    from agentfem.constitutive.quadrature import J2QuadratureState
+    space = fem.functionspace(domain, ("Lagrange", degree, (3,)))
+    u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+    # Match the Step's coefficient ordering: user displacement before state.
+    strain = elasticity.strain(fem.Function(space))
+    state = J2QuadratureState.create(domain, degree=2)
+    stress = state.stress.function
+    yield from forms._material_equilibrium(
+        stress, state.tangent.function, elasticity.strain(v), elasticity.strain(u), state.measure)
+    yield .5 * ufl.inner(stress, strain - state.plastic_strain.function) * state.measure
+    yield state.equivalent_plastic_strain.function * state.measure
+    for expr in (strain, ufl.SpatialCoordinate(domain), ufl.JacobianDeterminant(domain)):
+        yield expr, state.stress.points
+    load = fem.Constant(domain, np.ones(3))
+    factor = fem.Constant(domain, 1.)
+    yield -(factor * forms.boundary_load_form(load, v, ufl.ds(1)))
+    yield -(factor * forms.body_load_form(load, v))
+
+
+def reaction_forms(domain, degree):
+    from agentfem.backends._newton import automatic_tangent
+
+    space = fem.functionspace(domain, ("Lagrange", degree))
+    u, v = fem.Function(space), ufl.TestFunction(space)
+    k, a, q = (fem.Constant(domain, 1.) for _ in range(3))
+    residual = (forms.diffusion_form(k, u, v) + a * u**3 * v * ufl.dx
+                - forms.body_load_form(q, v))
+    for form in (residual, automatic_tangent(residual, u)):
+        for integral in form.integrals():
+            yield ufl.Form([integral])
+
+
 def kernels(physics, cells, degree):
     for cell in cells:
         factory = mesh.create_unit_square if cell in PLANE else mesh.create_unit_cube
@@ -66,6 +99,10 @@ def kernels(physics, cells, degree):
         domain = factory(MPI.COMM_SELF, *shape, cell_type=mesh.CellType[cell])
         if physics == "elasticity":
             yield from elastic_forms(domain, degree)
+        elif physics == "small_strain_j2":
+            yield from material_forms(domain, degree)
+        elif physics == "reaction_diffusion":
+            yield from reaction_forms(domain, degree)
         else:
             yield from heat_forms(domain, transient=physics == "transient_heat")
 
@@ -77,14 +114,18 @@ def build(destination, cache):
     for scope, spec in CATALOG.items():
         keys = set()
         for expr in kernels(*spec):
-            normalized, _ = signature(expr)
-            key = normalized.signature()
+            if isinstance(expr, tuple):
+                normalized, key = expr, expression_key(*expr)
+            else:
+                normalized, _ = signature(expr)
+                key = normalized.signature()
             keys.add(key)
             if key in entries:
                 continue
-            compiled = fem.compile_form(MPI.COMM_SELF, normalized, jit_options={"cache_dir": cache})
-            module = compiled.module
-            symbol, = [s for s in dir(module.lib) if s.startswith("form_")]
+            _, module, _ = dolfinx.jit.ffcx_jit(
+                MPI.COMM_SELF, normalized, form_compiler_options={"scalar_type": np.float64},
+                jit_options={"cache_dir": cache})
+            symbol, = [s for s in dir(module.lib) if s.startswith(("form_", "expression_"))]
             binary = Path(shutil.copy(module.__file__, destination))
             entries[key] = {
                 "module": module.__name__, "symbol": symbol,

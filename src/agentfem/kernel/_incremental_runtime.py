@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Dependency-light Newton lifecycle shared by incremental mechanics steps.
+"""Dependency-light Newton lifecycle shared by solvers and incremental steps.
 
 This module owns iteration policy and resource lifetime, not constitutive
 equations, assembly, line search policy, or state commit/rollback.  Those stay

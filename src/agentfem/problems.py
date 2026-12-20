@@ -368,7 +368,7 @@ class LinearSystemProblem:
 
 @dataclass
 class NonlinearVariationalProblem:
-    """Nonlinear residual problem ``R(u; v) = 0`` solved by PETSc SNES."""
+    """Nonlinear residual problem solved by SNES or serial Newton."""
 
     residual_form: object
     solution: object
@@ -395,7 +395,7 @@ class NonlinearVariationalProblem:
         return solution
 
     def solve_result(self):
-        """Solve and return a result with SNES convergence evidence."""
+        """Solve and return a result with nonlinear convergence evidence."""
 
         from .results._problem import from_nonlinear_variational_problem
         from .results.performance import attach_performance
@@ -420,16 +420,18 @@ class NonlinearVariationalProblem:
         )
 
     def summary(self) -> dict[str, object]:
+        from dolfinx import has_petsc
+        from .solvers import newton
+
+        options = self.solver_options
+        if options is None:
+            options = NonlinearSolverOptions() if has_petsc else newton()
         return {
             "kind": "nonlinear_variational_problem",
             "name": self.name,
             "solution": getattr(self.solution, "name", type(self.solution).__name__),
             "num_bcs": len(self.bcs),
-            "solver": (
-                self.solver_options.summary()
-                if self.solver_options is not None
-                else NonlinearSolverOptions().summary()
-            ),
+            "solver": options.summary(),
             "last_solve": (
                 None if self.last_solve_info is None else self.last_solve_info.as_dict()
             ),

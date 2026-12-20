@@ -18,6 +18,31 @@ class SingularSystem(ValueError):
     agentfem_code = "AFM-SERIAL-SINGULAR"
 
 
+def _factor(matrix, free):
+    try:
+        factor = splu(matrix[free][:, free].tocsc())
+    except RuntimeError as exc:
+        raise SingularSystem("Factorization failed; check supports.") from exc
+    pivots = np.abs(factor.U.diagonal())
+    if (not np.isfinite(pivots).all()
+            or pivots.min() <= np.finfo(float).eps * pivots.size * pivots.max()):
+        raise SingularSystem("Near singular matrix; check supports.")
+    return factor
+
+
+def _set_constraints(bcs, x):
+    seen = np.zeros(x.size, dtype=bool)
+    for bc in bcs:
+        indices = bc.dof_indices()[0]
+        common = indices[seen[indices]]
+        old = x[common]
+        bc.set(x)
+        if not np.array_equal(old, x[common]):
+            raise ValueError("AFM-SERIAL-LINEAR: conflicting Dirichlet values.")
+        seen[indices] = True
+    return seen
+
+
 def _terms(expression, space):
     # Compose installed kernels, not whole problems. A new sum (C/dt + K,
     # convection, multiple loads) needs no extra compiled binary.
@@ -104,13 +129,7 @@ class PreparedSerialLinear:
         # Positive capacity or convection can anchor a scalar problem by itself.
         if (solution.ufl_shape and not projection and not self.fixed.any()) or not free.any():
             raise SingularSystem("Check the constrained and free degrees of freedom.")
-        try:
-            self.factor = splu(self.matrix[free][:, free].tocsc())
-        except RuntimeError as exc:
-            raise SingularSystem("Factorization failed; check supports.") from exc
-        pivots = np.abs(self.factor.U.diagonal())
-        if pivots.min() <= np.finfo(float).eps * pivots.size * pivots.max():
-            raise SingularSystem("Near singular matrix; check supports.")
+        self.factor = _factor(self.matrix, free)
         self.solve_count = 0
         self.closed = False
         self.last_solve_info = None
@@ -123,15 +142,7 @@ class PreparedSerialLinear:
             raise ValueError("AFM-SERIAL-LINEAR: matrix constants changed; prepare again.")
         b = _assemble(self.rhs)
         x = np.zeros_like(b)
-        seen = np.zeros_like(self.fixed)
-        for bc in self.bcs:
-            indices = bc.dof_indices()[0]
-            common = indices[seen[indices]]
-            old = x[common]
-            bc.set(x)
-            if not np.array_equal(old, x[common]):
-                raise ValueError("AFM-SERIAL-LINEAR: conflicting Dirichlet values.")
-            seen[indices] = True
+        _set_constraints(self.bcs, x)
         free = ~self.fixed
         lifted = (b - self.matrix @ x)[free]
         x[free] = self.factor.solve(lifted)

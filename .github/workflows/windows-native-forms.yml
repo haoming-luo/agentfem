@@ -51,6 +51,9 @@ jobs:
           Copy-Item validation/portability/verify_installed.py dist/
           Copy-Item validation/portability/solid_verification.py dist/
           Copy-Item validation/portability/heat_verification.py dist/
+          Copy-Item validation/portability/nonlinear_verification.py dist/
+          Copy-Item validation/portability/reaction.py dist/
+          Copy-Item validation/portability/j2.py dist/
           Copy-Item validation/portability/tension.py dist/
           Copy-Item validation/portability/transient.py dist/
           Copy-Item validation/portability/Test-AgentFEM.cmd dist/
@@ -80,6 +83,7 @@ jobs:
           name: windows-q1-results
           path: |
             dist/evidence/*.json
+            dist/evidence/*.npz
             dist/evidence/*/case.py
             dist/evidence/*/outputs/*/result.json
             dist/evidence/*/outputs/*/logs/

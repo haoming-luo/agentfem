@@ -97,6 +97,8 @@ CATALOG = {
     "serial_p1_q1_solid_elasticity_float64": ("elasticity", SOLID, 1),
     "serial_p2_q2_solid_elasticity_float64": ("elasticity", SOLID, 2),
     "serial_p1_q1_transient_heat_float64": ("transient_heat", PLANE + SOLID, 1),
+    "serial_p1_q1_j2_float64": ("small_strain_j2", SOLID, 1),
+    "serial_p1_q1_reaction_diffusion_float64": ("reaction_diffusion", PLANE + SOLID, 1),
 }
 SCOPES = tuple(CATALOG)
 
@@ -109,7 +111,8 @@ def _load(key):
     if entry is None:
         raise UnsupportedForm("No installed kernel matches this element and weak form.")
     name = entry["module"]
-    if not re.fullmatch(r"libffcx_forms_[0-9a-f]+", name):
+    kind = "expression" if key.startswith("expression:") else "form"
+    if not re.fullmatch(rf"libffcx_{kind}s_[0-9a-f]+", name):
         raise RuntimeError("AFM-FORM-PACK: invalid extension name.")
     binary = (root / (name + record["runtime"]["extension"])).resolve()
     if binary.parent != root or not binary.is_file() or (
@@ -119,10 +122,51 @@ def _load(key):
     spec = importlib.util.spec_from_file_location(name, binary)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    symbols = [s for s in dir(module.lib) if s.startswith("form_")]
+    symbols = [s for s in dir(module.lib) if s.startswith(kind + "_")]
     if symbols != [entry["symbol"]]:
         raise RuntimeError("AFM-FORM-PACK: unexpected form symbol.")
     return module, getattr(module.lib, entry["symbol"])
+
+
+def expression_key(expr, points):
+    """Use FFCx renumbering and exact point bytes, independent of NumPy print options."""
+    from ffcx.naming import compute_signature
+    x = np.ascontiguousarray(points, dtype=np.float64)
+    if x.ndim != 2 or not np.isfinite(x).all():
+        raise UnsupportedForm("Expected finite reference cell points.")
+    tag = f"{x.shape}:{hashlib.sha256(x.tobytes()).hexdigest()}"
+    return "expression:" + compute_signature([(expr, np.empty((0, 0)))], tag)
+
+
+class InstalledExpression(fem.Expression):
+    """DOLFINx 0.11 expression with an installed UFCx kernel, not a JIT call."""
+
+    def __init__(self, expr, points):
+        from dolfinx.cpp.fem import create_expression_float64
+
+        domain, = ufl.domain.extract_domains(expr)
+        mesh = domain.ufl_cargo()
+        if (mesh.comm.size != 1 or mesh.geometry.x.dtype != np.float64
+                or ufl.algorithms.extract_arguments(expr)):
+            raise UnsupportedForm("Expected a serial float64 cell expression without arguments.")
+        mod, kernel = _load(expression_key(expr, points))
+        fields = ufl.algorithms.extract_coefficients(expr)
+        constants = ufl.algorithms.analysis.extract_constants(expr)
+        if (any(not isinstance(f, fem.Function) or f.function_space.mesh.ufl_domain() != domain
+                or f.x.array.dtype != np.float64 for f in fields)
+                or any(c.value.dtype != np.float64 for c in constants)):
+            raise UnsupportedForm("Expected float64 data on the integration mesh.")
+        self._ufl_expression, self._ufcx_expression = expr, kernel
+        self._argument_space, self._code = None, ""
+        self._module = mod
+        positions = kernel.original_coefficient_positions
+        self._cpp_object = create_expression_float64(
+            mod.ffi.cast("uintptr_t", mod.ffi.addressof(kernel)),
+            [fields[positions[i]]._cpp_object for i in range(kernel.num_coefficients)],
+            [c._cpp_object for c in constants], [], None,
+        )
+        if not np.array_equal(self.X(), points):
+            raise RuntimeError("AFM-FORM-PACK: unexpected integration points.")
 
 
 def bind(expr, space):

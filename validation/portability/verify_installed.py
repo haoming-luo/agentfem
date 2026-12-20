@@ -12,7 +12,7 @@ from time import perf_counter
 import xml.etree.ElementTree as ET
 
 
-def guarded_cli(mode, args):
+def guard(mode):
     """Do not mask missing packages on Windows; forbid compiler and JIT use."""
     def reject_build(event, data):
         if event == "subprocess.Popen" and Path(str(data[0])).stem.lower() in {
@@ -36,6 +36,10 @@ def guarded_cli(mode, args):
         raise AssertionError("Unexpected FFCx JIT")
 
     dolfinx.jit.ffcx_jit = reject_jit
+
+
+def guarded_cli(mode, args):
+    guard(mode)
     # Guard the actual doctor worker, not its process supervisor.
     from agentfem.cli import main
     return main(args)
@@ -79,6 +83,7 @@ def measure(project, nx, k, mode):
 def verify(output, mode):
     import agentfem
     import heat_verification
+    import nonlinear_verification as nonlinear
     from solid_verification import CELLS, PROJECTS, check, specimen
     assert Path(agentfem.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     output.mkdir(parents=True, exist_ok=False)
@@ -119,6 +124,18 @@ def verify(output, mode):
         assert hashlib.sha256(case.read_bytes()).hexdigest() == digest
         return digest
 
+    for name in (*nonlinear.PROJECTS, "reaction"):
+        project = output / name
+        template = "steady-heat" if name == "reaction" else "static-solid"
+        command(output, "init", name, "--template", template, "--name", name)
+        digest = exercise(project, nonlinear.source(name))
+        if name in nonlinear.PROJECTS:
+            subprocess.run([sys.executable, str(Path(__file__).resolve()), "--challenge", mode],
+                           cwd=project, timeout=120, check=True)
+        metrics = nonlinear.check(project, mode)
+        metrics["case_sha256"] = digest
+        evidence["cases"].append(metrics)
+        print(json.dumps(metrics), flush=True)
     for stem in ("tension", "transient"):
         template = "static-solid" if stem == "tension" else "steady-heat"
         text = Path(__file__).with_name(stem + ".py").read_text(encoding="utf-8")
@@ -184,6 +201,14 @@ def verify(output, mode):
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Validation requires Python assertions.")
+    if sys.argv[1:2] == ["--challenge"]:
+        if sys.argv[2] != "petsc":
+            guard(sys.argv[2])
+        from nonlinear_verification import challenge
+        print(challenge(Path.cwd()), flush=True)
+        sys.exit(0)
     if sys.argv[1:2] == ["--guard"]:
         sys.exit(guarded_cli(sys.argv[2], sys.argv[3:]))
     parser = argparse.ArgumentParser(description=__doc__)

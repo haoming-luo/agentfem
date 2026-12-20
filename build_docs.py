@@ -352,6 +352,7 @@ def module_api(module: str) -> tuple[ApiObject, ...]:
             raise RuntimeError(
                 f"_DOCUMENTED_REEXPORTS in {path} must be a literal mapping."
             ) from exc
+        sources = {}
         for public_name, relative_module in documented_reexports.items():
             imported_path = path.parent.joinpath(
                 *str(relative_module).split(".")
@@ -361,21 +362,12 @@ def module_api(module: str) -> tuple[ApiObject, ...]:
                     f"Documented API source {relative_module!r} does not exist "
                     f"beside {path}."
                 )
-            imported_tree = ast.parse(
-                imported_path.read_text(), filename=str(imported_path)
-            )
-            selected = next(
-                (
-                    node
-                    for node in imported_tree.body
-                    if isinstance(
-                        node,
-                        (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
-                    )
-                    and node.name == public_name
-                ),
-                None,
-            )
+            if imported_path not in sources:
+                imported_tree = ast.parse(
+                    imported_path.read_text(), filename=str(imported_path)
+                )
+                sources[imported_path] = _public_definitions(imported_tree)
+            selected = sources[imported_path].get(public_name)
             if selected is None:
                 raise RuntimeError(
                     f"Documented API object {public_name!r} was not found in "

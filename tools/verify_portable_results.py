@@ -19,6 +19,7 @@ from agentfem.results import read_visualization_frame
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "validation" / "portability"))
 import heat_verification as heat
+import nonlinear_verification as nonlinear
 import solid_verification as solid
 from verify_installed import measure
 
@@ -33,10 +34,17 @@ def check_result(project, mode):
         frames = 1
     if project.name in solid.PROJECTS + solid.TENSION:
         solid.check(project, mode)
+    if project.name in nonlinear.PROJECTS or project.name == "reaction":
+        nonlinear.check(project, mode)
     for i in range(frames):
         grid = read_visualization_frame(path, frame=i)
         assert grid.n_points and grid.n_cells
-        if path.name == "fields.xdmf":
+        if project.name in nonlinear.PROJECTS:
+            for key in ("S_CELL", "PE_CELL", "PEEQ_CELL", "MISES_CELL"):
+                assert np.isfinite(grid.cell_data[key]).all()
+            for key in ("U", "RF"):
+                assert np.isfinite(grid.point_data[key]).all()
+        elif path.name == "fields.xdmf":
             for key in ("S", "E", "MISES"):
                 assert np.isfinite(grid.cell_data[key]).all()
             assert np.isfinite(grid.point_data["U"]).all()
@@ -63,7 +71,7 @@ def verify(reference, candidate):
     if not __debug__:
         raise RuntimeError("Run verification with Python assertions enabled.")
     walls = {f"热传导 wall {nx}": (nx, k) for nx, k in ((30, 45), (17, 15))}
-    names = (*solid.PROJECTS, *solid.TENSION, *walls,
+    names = (*solid.PROJECTS, *solid.TENSION, *walls, *nonlinear.PROJECTS, "reaction",
              *(f"transient-{cell}-1" for cell in solid.CELLS))
     for root, mode in ((reference, "petsc"), (candidate, "portable")):
         report = json.loads((root / "measurements.json").read_text(encoding="utf-8"))
@@ -94,6 +102,7 @@ def verify(reference, candidate):
                           "max_absolute_errors": {"Temperature": heat.close(temps, values)}}))
     solid.compare(reference, candidate)
     heat.compare(reference, candidate)
+    nonlinear.compare(reference, candidate)
     assert not any(m in sys.modules for m in ("dolfinx", "petsc4py", "mpi4py.MPI"))
     print(json.dumps({"verified": True, "candidate": report["mode"], "projects_per_host": len(names),
                       "frames_per_host": total, "solver_imports": False}))

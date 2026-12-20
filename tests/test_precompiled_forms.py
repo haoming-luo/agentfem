@@ -117,3 +117,78 @@ def test_composed_forms_match_catalog_without_jit(monkeypatch):
     history = serial._terms(rate * ufl.action(mass, fem.Function(V)), V)
     assert len(matrix) == 2 and len(history) == 1
     assert {key for _, key in matrix + history} <= keys
+
+
+def test_newton_tangent_binds_only_unknown_dependent_terms():
+    from agentfem.backends._newton import automatic_tangent
+
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    space = fem.functionspace(domain, ("Lagrange", 1))
+    u, other = fem.Function(space), fem.Function(space)
+    v = ufl.TestFunction(space)
+    lhs, load = u**3 * v * ufl.dx, other**3 * v * ufl.dx
+    assert automatic_tangent(lhs + load, u).signature() == ufl.derivative(lhs, u).signature()
+    with pytest.raises(forms.UnsupportedForm, match="does not depend"):
+        automatic_tangent(load, u)
+
+
+def test_serial_newton_rejects_petsc_options_before_mutating(monkeypatch):
+    from agentfem.backends import _newton
+    from agentfem import solvers
+
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    u = fem.Function(fem.functionspace(domain, ("Lagrange", 1)))
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
+    for options in (solvers.NonlinearSolverOptions(),
+                    solvers.newton(linear_solver=solvers.direct_solver(package="mumps"))):
+        with pytest.raises(forms.UnsupportedForm, match="default direct"):
+            _newton.attempt(u, None, None, (), options)
+    np.testing.assert_array_equal(u.x.array, 0.)
+
+
+def test_serial_newton_exception_restores_solution(monkeypatch):
+    from agentfem.backends import _newton
+
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    u = fem.Function(fem.functionspace(domain, ("Lagrange", 1)))
+    u.x.array[:] = np.arange(len(u.x.array))
+    before = u.x.array.copy()
+
+    def broken(solution, *args):
+        solution.x.array[:] = 42.
+        raise RuntimeError("trial failure")
+
+    monkeypatch.setattr(_newton, "prepare", lambda *args: (None, None))
+    monkeypatch.setattr(_newton, "attempt", broken)
+    with pytest.raises(RuntimeError, match="trial failure"):
+        _newton.solve_serial(None, u, (), object(), None)
+    np.testing.assert_array_equal(u.x.array, before)
+
+
+def test_cell_expression_key_distinguishes_point_order():
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    points = np.array([[.25, .25], [.5, .25]])
+    x = ufl.SpatialCoordinate(domain)
+    key = forms.expression_key(x, points)
+    assert key != forms.expression_key(x, points[::-1])
+    with np.printoptions(precision=0, threshold=1):
+        assert key == forms.expression_key(x, points.copy())
+
+
+def test_incomplete_j2_does_not_publish_or_change_loading_tangent(tmp_path):
+    from dataclasses import replace
+    from validation.portability.j2 import specimen
+
+    step = specimen()
+    step.solve(until=.375)
+    assert step.accepted_increments[-1].plastic_points > 0
+    tangent = step.state.tangent.values.copy()
+    step.solver_options = replace(step.solver_options, error_if_not_converged=False,
+                                  maximum_iterations=1, absolute_tolerance=1.e-30,
+                                  relative_tolerance=1.e-30)
+    path = tmp_path / "failed.xdmf"
+    with pytest.raises(RuntimeError, match="incomplete J2"):
+        step.solve_result(output=path, strict_output=True)
+    assert not path.exists() and not path.with_suffix(".h5").exists()
+    assert step.accepted_load_factor == .375
+    np.testing.assert_array_equal(step.state.tangent.values, tangent)

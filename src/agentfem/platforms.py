@@ -137,7 +137,8 @@ class RuntimeReport:
         )
         if "precompiled_forms" in self.required:
             lines.append("  Experimental: serial P1/Q1 heat (steady, transient) and "
-                         "P1/P2/Q1/Q2 elasticity (2D, 3D); SciPy.")
+                         "P1/P2/Q1/Q2 elasticity (2D, 3D), P1/Q1 Newton "
+                         "(reaction-diffusion and 3D small-strain J2); SciPy.")
         elif not self.toolchain["jit_ready"] and self.packages.get("fenics-dolfinx"):
             lines.append(
                 "  error: a C compiler is required to JIT-compile new UFL forms"
@@ -251,7 +252,7 @@ def support_for(
             level="experimental",
             evidence=("FEniCSx 0.11 has conda-forge win-64 builds",),
             limitations=(
-                "native Windows testing covers serial heat and linear elasticity on installed forms",
+                "native Windows testing covers serial heat, elasticity and selected Newton forms",
                 "the current PETSc-based solver path is not available as a standard conda-forge win-64 stack",
                 "dolfinx_mpc 0.11 is unavailable on conda-forge win-64, so the distributed Abaqus equation workflow is excluded",
             ),
