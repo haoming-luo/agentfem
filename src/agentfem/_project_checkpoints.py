@@ -100,11 +100,19 @@ class StationCheckpoints:
         state.load(path / self.filename if path.is_dir() else path, path_identity=self.identity)
 
     def save(self, state, value):
+        """Propagate a provider's typed checkpoint at the requested station."""
+        from dataclasses import replace
         import math
+        from .results import CheckpointRecord
 
         value = float(value)
         if not math.isfinite(value):
             raise ValueError("Station coordinate must be finite.")
         label = str(int(value)) if value.is_integer() else repr(value)
         path = self.run.artifact(self.directory / f"{self.coordinate}-{label}" / self.filename)
-        state.save(path, path_identity=self.identity)
+        record = state.save(path, path_identity=self.identity)
+        if isinstance(record, CheckpointRecord):
+            if record.path.resolve() != path.resolve():
+                raise ValueError("Checkpoint provider wrote a different station path.")
+            return replace(record, name=f"{self.coordinate}-{label}",
+                           coordinate_name=self.coordinate, coordinate_value=value)
