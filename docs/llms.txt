@@ -20,9 +20,9 @@ Installation is agent-assisted: inspect the OS, retain the user's mirror
 choice, reuse existing environments, and check installation readiness.
 Stop after reporting version, environment and readiness. Offer a first
 example; create or run it only when requested. No automatic follow-on tasks.
-No repository clone is required. For an explicit native Windows request,
+No repository clone is required. For a fresh install on Windows x64,
 read installation.windows_native_candidate first. If the native Conda package is
-missing, preserve the working version. Never silently switch to WSL. For WSL2
+missing, keep any working version. Never silently switch to WSL. For WSL2
 follow Windows short onboarding and show one next action after a failure.
 Read installation.onboarding in agentfem.json for the shared contract.
 

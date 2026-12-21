@@ -1,39 +1,35 @@
 # Install AgentFEM
 
-**Windows x64 native · 0.5.6 in qualification.** Go to
-[Native Windows Conda](#native-windows-conda). Skip the Unix commands below.
-Do not start WSL when a user requests a native install.
+| Where you run | Installation |
+| --- | --- |
+| Windows x64 | [Native Conda](#native-windows-conda) · one package, serial solver and viewer |
+| Linux or macOS | [Conda with PETSc and MPI](#recommended-environment) |
+| WSL2 | [Ubuntu](#windows) · use this route for a Linux runtime on Windows |
 
-AgentFEM supports Linux, macOS, and Windows through WSL2. It depends on the
-compiled FEniCSx/DOLFINx stack, so use conda-forge unless you already maintain
-a compatible MPI/PETSc/DOLFINx build.
+Already have a compatible environment? Run `agentfem doctor --json` there.
+Report the version, environment and readiness. Run an [example](#smoke-test)
+only on request. Keep the selected channel for the entire installation.
+If a download fails, check the failing package and source before retrying.
 
-Windows users: start with the [three-step Windows route](#windows), without
-cloning this repository. For an already downloaded compatible runtime bundle,
-see the optional offline route below.
+## Native Windows Conda
 
-Already have a working environment? Reuse it. If you want to try a model,
-use the [optional example](#smoke-test) or run your existing project.
-Offline runtime bundles are an alternative when a release lists a matching
-artifact; see [Offline Runtime Installers](docs/runtime_installers.md).
+**Windows x64, starting with 0.5.6.** [Open the PowerShell instructions](docs/windows_agent_installation.md#native-windows-conda)
+for a new PC or an existing manager. Choose conda-forge or its TUNA mirror.
+Conda selects Python 3.13, the solver and the viewer. No separate AgentFEM
+installer, compiler, WSL or GitHub checkout is needed.
 
-**First install:** check for a working FEniCSx environment before downloading
-AgentFEM. Reuse it if available; otherwise install AgentFEM and FEniCSx
-together from one conda channel. The mirror changes the source, not the steps.
-If the user says “no mirror” and conda-forge is unreachable, ask before switching.
+> 请在 Windows 上原生安装 AgentFEM，走清华镜像。完成健康检查后停止。
 
-Reuse an existing Mamba or Micromamba;
-Conda with the libmamba solver is also suitable. If none exists, use the verified
-Miniforge installer linked below. Do permitted setup directly; diagnose a failed
-stage and correct its cause before retrying. Hand over only an actual permission,
-restart or private-account step. A changed, justified plan is allowed; repeated
-unchanged commands and guessed download URLs are not a recovery strategy.
+Use `agentfem.cmd` from the installed environment. Keep any existing
+installation if the selected channel has not yet synced the Windows build.
+The remaining environment commands are for Linux, macOS and WSL2.
 
-If GitHub or raw.githubusercontent.com is unavailable, use the official
-[getting-started page](https://haoming-luo.github.io/agentfem/get_started/) and
-[machine manifest](https://haoming-luo.github.io/agentfem/agentfem.json).
-These are alternative documentation entrypoints, not alternative package sources;
-do not guess an `/install/` URL or infer the runtime route from PyPI availability.
+## Linux, macOS and WSL2
+
+Reuse a working FEniCSx environment or install the complete stack from
+one source. See [getting started](https://haoming-luo.github.io/agentfem/get_started/)
+and the [agent manifest](https://haoming-luo.github.io/agentfem/agentfem.json).
+Optional [offline bundles](docs/runtime_installers.md) require a matching release.
 
 ### Cloud workspaces and environment storage
 
@@ -114,7 +110,7 @@ conda create -n agentfem-env --override-channels \
   scipy matplotlib-base gmsh python-gmsh agentfem
 ```
 
-On Windows, run either command inside Ubuntu on WSL2.
+For WSL2, run the Unix commands inside Ubuntu.
 
 With an existing `micromamba`, use the same package/channel arguments, preferably
 with an explicit environment path. Its root prefix is separate from the target
@@ -227,14 +223,10 @@ dependencies remain platform-specific compiled packages. Conda resolves these
 together; users should not mix a system MPI launcher with the environment's
 MPI libraries.
 
-## Native Windows Conda
-
-Windows x64 release target (0.5.6). Use the [fresh profile instructions](docs/windows_agent_installation.md#native-windows-conda)
-to bootstrap the manager and check for previous installs. The agent needs
-one package name, `agentfem`. Use only conda-forge, or only its TUNA mirror.
-No separate installer, checkout, pip or SDK. Do not run an example on install.
-
 ## Windows
+
+The steps below apply **only to WSL2**. For native Windows use
+[Native Windows Conda](#native-windows-conda).
 
 **WSL → Ubuntu → AgentFEM. No GitHub clone or AgentFEM installer is required.**
 Already have working Ubuntu/WSL2? Skip straight to the
@@ -295,9 +287,7 @@ change; query the selected channel rather than assuming an old report's
 version is current. A successful basic solve on an older version does not
 establish compatibility with a project requiring newer APIs.
 
-Native Windows remains experimental. The supported Windows numerical runtime
-is Linux through WSL2; Windows PowerShell installer tests do not certify a
-native Windows FEniCSx/PETSc solver stack.
+Use WSL2 for explicit PETSc requests or distributed MPI. Native Windows runs serially.
 
 ## Smoke Test
 
@@ -367,8 +357,12 @@ Homebrew Open MPI can appear before a conda MPICH launcher on `PATH`; check
 
 ## Upgrading an existing environment
 
-Retain the selected channel and review the package plan before changing an
-environment. SciPy is required by the solver; Matplotlib and Gmsh are standard
+On native Windows, reuse the recorded manager and channel. Check the
+proposed changes with `micromamba update -n agentfem-env --no-rc --override-channels -c conda-forge agentfem --dry-run`.
+For TUNA, substitute the original mirror URL. Apply the plan only for a
+requested upgrade, then check `agentfem.cmd doctor --json` from the same prefix.
+
+On Linux, macOS or WSL2, retain the selected channel and review the plan. SciPy is required by the solver; Matplotlib and Gmsh are standard
 installation defaults, not prerequisites for every individual solve. If an
 older installation lacks them, add `scipy matplotlib-base gmsh python-gmsh`
 with that environment's conda/mamba/micromamba manager and recorded channel.

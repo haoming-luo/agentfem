@@ -219,7 +219,7 @@ def support_for(
             level="unsupported",
             evidence=("Microsoft compatibility layer detected without a WSL2 kernel",),
             limitations=(
-                "AgentFEM's Windows route requires the real Linux kernel supplied by WSL2",
+                "AgentFEM's Linux environment on Windows requires WSL2",
             ),
         )
     if selected == "linux" and wsl:
@@ -255,7 +255,7 @@ def support_for(
             system="Windows",
             route="native Windows",
             level="experimental",
-            evidence=("The x64 Conda candidate uses serial precompiled forms. "
+            evidence=("The x64 Conda package uses serial precompiled forms. "
                       "See required.precompiled_forms.scopes and spaces for installed coverage.",),
             limitations=(
                 "Unsupported forms require a JIT-enabled runtime. Native Windows uses one rank.",

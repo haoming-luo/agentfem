@@ -8,9 +8,9 @@
 [![Test](https://github.com/haoming-luo/agentfem/actions/workflows/test.yml/badge.svg)](https://github.com/haoming-luo/agentfem/actions/workflows/test.yml)
 [![PyPI](https://img.shields.io/pypi/v/agentfem.svg)](https://pypi.org/project/agentfem/)
 [![conda-forge](https://img.shields.io/conda/vn/conda-forge/agentfem.svg)](https://anaconda.org/conda-forge/agentfem)
-[![Python](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.13-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%28WSL2%29-informational.svg)](INSTALL.md)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20x64%20%7C%20WSL2-informational.svg)](INSTALL.md)
 
 [![AgentFEM Technical Report (PDF)](https://img.shields.io/badge/PDF-AgentFEM_Technical_Report-245B8F?style=flat-square&logo=adobeacrobatreader&logoColor=white)](https://haoming-luo.github.io/agentfem/assets/papers/agentfem_platform.pdf)
 
@@ -33,11 +33,9 @@ computation, data, and AI.
 The exercises include prompts, reference results, and downloadable handouts;
 running your own FEM cases requires the AgentFEM runtime below.
 
-**[New in 0.5.5](https://haoming-luo.github.io/agentfem/release_055/)** · Follow a
-steel sheet through contact and springback, transfer temperature into a
-multi-material model, or inspect a saved load selection before solving.
-The [square-cup comparison](evidence/contact/cup-stations-055.md) shows how
-two material assumptions change the answer on the same three meshes.
+**[New in 0.5.6](https://haoming-luo.github.io/agentfem/release_056/)** ·
+Run AgentFEM directly on Windows x64. Take the same `case.py` to a Linux
+workstation or a Mac. Open the saved run on either machine.
 
 ## All You Need Is an Agent
 
@@ -46,8 +44,8 @@ two material assumptions change the answer on the same three meshes.
 
 ```text
 Install AgentFEM using https://haoming-luo.github.io/agentfem/agentfem.json.
-Reuse a working FEniCSx environment, or install AgentFEM and FEniCSx together.
-Stop when the environment is ready. Ask before running an example.
+Use native Conda on Windows x64. Reuse a compatible environment.
+Report the version, environment path and doctor result. Stop there.
 ```
 
 For the mirror, add **“走镜像通道 / use the mirror channel”**.
@@ -86,15 +84,30 @@ Prefer manual setup? Continue to [Install](#install).
 
 ## Install
 
-**Windows x64 · upcoming 0.5.6.** [Native Conda setup](INSTALL.md#native-windows-conda)
-uses one package, `agentfem`, from conda-forge or its TUNA mirror.
-It includes the precompiled forms, solver and viewer dependencies.
-Public 0.5.5 users on Windows should keep their WSL2 environment.
+### Windows x64
 
-AgentFEM supports **Linux**, **macOS**, and **Windows through WSL2**.
-Already installed? Go straight to [your first model](#run-your-first-model).
+> 帮我原生安装 AgentFEM，走清华镜像。装好后只报告版本、环境路径和健康检查结果。
 
-### Recommended: conda-forge
+[Start with PowerShell](docs/windows_agent_installation.md#native-windows-conda).
+One Conda package brings in the serial solver, precompiled forms and viewer.
+No WSL, separate AgentFEM installer or compiler is needed. With Micromamba
+and an unused environment name, run in a fresh PowerShell window
+
+```powershell
+micromamba create -n agentfem-env --no-rc --override-channels -c conda-forge agentfem
+if ($LASTEXITCODE -ne 0) { throw "Install failed" }
+$envs = (micromamba --no-rc env list --json | ConvertFrom-Json).envs
+$prefix = @($envs | Where-Object { (Split-Path $_ -Leaf) -eq 'agentfem-env' })
+if ($prefix.Count -ne 1) { throw "Check the environment path" }
+& (Join-Path $prefix[0] 'agentfem.cmd') doctor --json
+```
+
+For the mirror, replace `conda-forge` with
+`https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge`.
+If the channel is still syncing, keep your existing environment.
+Use [WSL2](INSTALL.md#windows) for PETSc or distributed MPI on Windows.
+
+### Linux, macOS and WSL2
 
 In a [Miniforge](https://github.com/conda-forge/miniforge#download) terminal,
 install AgentFEM and its numerical tools together:
@@ -113,15 +126,14 @@ retain its selected channel and follow the [upgrade notes](INSTALL.md#upgrading-
 Installation ends after the environment is ready. Try the example below when
 you choose; your agent should ask before creating or running it.
 
-On Windows, run these commands inside an Ubuntu WSL2 terminal, then protect
-projects and results from distribution removal:
+On WSL2 only, protect your projects and results once:
 
 ```bash
 agentfem workspace --protect
 ```
 
 <details>
-<summary><strong>镜像通道</strong></summary>
+<summary><strong>镜像通道 · Linux / macOS / WSL2</strong></summary>
 
 If you request a mirror, or the default source is unreachable and you have
 not ruled out mirrors, use the TUNA conda-forge mirror without changing your
@@ -347,8 +359,8 @@ Please cite the AgentFEM version used. GitHub's **Cite this repository** uses
   author  = {Luo, Haoming},
   title   = {AgentFEM},
   year    = {2026},
-  version = {0.5.5},
-  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.5.5}
+  version = {0.5.6},
+  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.5.6}
 }
 ```
 

@@ -1,6 +1,6 @@
 ---
 title: "Install AgentFEM on Windows with an AI assistant"
-description: "Check the native Windows Conda route in development or install the released WSL2 version."
+description: "Install the native Windows x64 solver and viewer from conda-forge or TUNA. Use WSL2 for distributed MPI."
 ---
 
 # Install AgentFEM on Windows
@@ -8,18 +8,15 @@ description: "Check the native Windows Conda route in development or install the
 Windows 原生版使用 `agentfem` 一个包名，求解器、预编译模块和查看器依赖一起安装。
 指定清华镜像后全程使用同一镜像。已有可用版本先继续使用。
 
-**0.5.5** uses [WSL2](#wsl2-installation). For a native request, stay on the
-native path even if the package has not reached the chosen channel yet.
-
 ## Native Windows Conda
 
-**0.5.6 release target, Windows x64.** Public 0.5.5 uses WSL2. Verify that
-the selected channel offers a native build before claiming availability.
-A native install uses the single package `agentfem`. Conda selects Python,
-the numerical libraries, viewer and precompiled forms. No GitHub download,
-separate AgentFEM installer, WSL, SDK, administrator rights or pip step.
-
 > 帮我原生安装 AgentFEM，走清华镜像。装好后只报告版本、环境位置和健康检查结果。
+
+**Windows x64 · 0.5.6 onwards.** Choose one source throughout. The `agentfem`
+package installs Python 3.13, precompiled forms, a serial solver and viewer.
+No GitHub clone, WSL, SDK, administrator rights or pip step is required.
+If the selected source has no native build yet, keep any working version.
+Use [WSL2](#wsl2-installation) for Linux, PETSc or distributed MPI.
 
 If Micromamba or Mamba 2.x already works, skip the bootstrap. The short
 install command in a clean shell with an unused name is
@@ -96,7 +93,7 @@ $prefix = $matchesFound[0]
 if ($LASTEXITCODE) { throw 'Readiness check failed.' }
 ```
 
-Require `solver_ready=true`, `platform.route="native Windows"` and
+Require exit code zero, `process_exit_observed=true`, `solver_ready=true`, `platform.route="native Windows"` and
 `required.precompiled_forms.available=true`. Report the installed version,
 environment path and readiness. Stop here. If a package is missing, identify
 the source and package. Do not silently switch to another source or WSL.
@@ -114,7 +111,7 @@ the next action that needs their approval. **No GitHub clone, Windows Python,
 Docker or AgentFEM installer scripts are required.** Already have working
 Ubuntu/WSL2? Skip platform installation and reuse it.
 
-国内用户：先准备 WSL，再从清华镜像导入 Ubuntu，最后镜像安装 AgentFEM。
+仅限选择 WSL2 的用户：先准备 WSL，再从清华镜像导入 Ubuntu，最后镜像安装 AgentFEM。
 不用先克隆 GitHub，不用默认打开“Windows 功能”逐项勾选；让智能体完成允许的操作。
 
 ## One prompt, one visible next step

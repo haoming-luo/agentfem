@@ -1,7 +1,7 @@
 # AgentFEM product roadmap
 
 Updated 2026-12-21. This page sets development order. For what works today,
-see [supported platforms](platform_support.md) and [0.5.5 evidence](release_055.md).
+see [supported platforms](platform_support.md) and [0.5.6 evidence](release_056.md).
 
 ## Next: one project from Windows to a workstation
 
@@ -21,8 +21,7 @@ These are ordered acceptance milestones, **not required release numbers**.
 Start cross-platform file and path tests in 0.5.6. Do not wait until 0.5.9
 to discover an incompatible format. The [execution plan and evidence](portable_projects.md)
 define the scope, ownership, numerical checks and stop conditions.
-The [current Windows guide](windows_agent_installation.md) remains the install route
-until the native gate passes.
+The [Windows guide](windows_agent_installation.md) covers native installation and WSL2.
 
 New general multi-body contact and progressive fracture follow the portability
 gates. Keep regression fixes for existing physics in scope throughout.

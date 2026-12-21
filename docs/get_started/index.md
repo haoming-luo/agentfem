@@ -14,20 +14,15 @@ Give your agent this prompt; add “use the mirror channel / 走镜像通道” 
 
 ```text
 Install AgentFEM using https://haoming-luo.github.io/agentfem/agentfem.json.
-Reuse a working FEniCSx environment, or install AgentFEM and FEniCSx together.
-Stop when the environment is ready. Ask before running an example.
+Use native Conda on Windows x64. Reuse a compatible environment.
+Report the version, environment path and doctor result. Stop there.
 ```
 
-For native Windows x64, check [the single-channel Conda route](../windows_agent_installation.md#native-windows-conda)
-in development. For public 0.5.5, keep using WSL2.
+[Windows x64](../windows_agent_installation.md#native-windows-conda) uses one
+Conda package. On [Linux, macOS and WSL2](../getting_started.md), install the
+PETSc environment. Inside WSL, run `agentfem workspace --protect` once.
 
-Prefer manual setup? Use [installation](../getting_started.md), or the
-[Windows WSL/Ubuntu route](../windows_agent_installation.md). After installation,
-check the environment once with `agentfem doctor`. On WSL, prepare
-`agentfem workspace --protect` once and keep projects in `~/AgentFEMProjects`.
-
-Installation is complete when the environment is ready. You can stop here.
-Your agent may offer a first example; it should wait for your choice.
+Stop when `doctor` reports readiness. The first project is optional.
 
 ## First project
 

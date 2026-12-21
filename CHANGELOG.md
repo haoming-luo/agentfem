@@ -6,14 +6,16 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
-- Prepare a native Windows x64 Conda package with precompiled forms, serial
+## [0.5.6]
+
+- Install one native Windows x64 Conda package with precompiled forms, serial
   solvers and viewer support. Run `agentfem.cmd doctor --json` directly
   from the environment directory. Installation ends at readiness.
 - Use the same project and result files on Windows, Linux, macOS and WSL2.
   Check installed form coverage before solving. Explicit PETSc and
   distributed jobs still require a compatible runtime.
-- Test conda-forge and the TUNA mirror independently. Verify public package
-  availability on each channel separately after publication.
+- Use conda-forge or the TUNA mirror for the complete environment. Keep
+  an existing installation when the chosen channel is still syncing.
 
 ## [0.5.5]
 

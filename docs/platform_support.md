@@ -1,11 +1,11 @@
 ---
 title: "AgentFEM platform and dependency support"
-description: "Check Linux, macOS and Windows support, the recommended WSL route and optional dependency boundaries before choosing an installation."
+description: "Check Linux, macOS and Windows support, native Conda and WSL2 and optional dependency boundaries before choosing an installation."
 ---
 
 # Platform and Optional-Dependency Support
 
-## First-release support policy
+## Choose a runtime
 
 AgentFEM reports platforms by executable evidence, not by whether Python can
 theoretically import one package.
@@ -14,8 +14,8 @@ theoretically import one package.
 | --- | --- | --- |
 | Native Linux | CI verified | Full tests, two-rank MPI, wheel and release Demo gates run on Ubuntu. |
 | Native macOS | Developer verified | Maintainer development and release verification run on Apple Silicon; AgentFEM verifies the MPI launcher against `mpi4py`. |
-| Windows through WSL2 | Recommended Windows route | Uses the Linux FEniCSx/PETSc/MPI stack exercised by CI. Host GUI and filesystem integration remain local setup concerns. |
-| Native Windows | Experimental | [Branch qualification](reference/portable_workflow_056.md) covers seven installed templates and 26 projects on x64, including serial MUMPS and shell forming. The clean Windows 11 desktop gate is open. Use a compatible target for explicit PETSc or distributed solves. |
+| Windows through WSL2 | PETSc and distributed MPI | Uses the Linux FEniCSx/PETSc/MPI stack exercised by CI. Host GUI and filesystem integration remain local setup concerns. |
+| Native Windows x64 | Serial Conda installation (experimental) | [Numerical checks](reference/portable_workflow_056.md) covers seven installed templates and 26 projects on x64, including serial MUMPS and shell forming. The clean Windows 11 desktop gate is open. Use a compatible target for explicit PETSc or distributed solves. |
 
 The current machine can produce a compact issue-report record:
 
@@ -123,8 +123,8 @@ python promotion_gate.py \
 
 ## Windows recommendation
 
-For the 0.5.6 native Conda candidate see [installation](windows_agent_installation.md#native-windows-conda).
-The following instructions cover 0.5.5 on Windows.
+Start with [native Conda](windows_agent_installation.md#native-windows-conda).
+The instructions below apply only to the WSL2 route.
 
 Install WSL2 with Ubuntu, install Miniforge inside WSL, and follow
 `INSTALL.md`. Then establish the same durable workspace used by the Complete

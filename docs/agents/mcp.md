@@ -39,8 +39,8 @@ On macOS or Linux, a supporting desktop client can open the tiny
 [AgentFEM 0.1.0 MCPB bundle](https://github.com/haoming-luo/agentfem-mcp/releases/download/v0.1.0/AgentFEM-0.1.0.mcpb)
 and ask for the single project folder AgentFEM may use. The bundle installs
 only the official connection from PyPI; it does not duplicate or replace the
-AgentFEM scientific runtime. Windows currently uses the explicit WSL2 setup
-rather than an unverified native bridge.
+AgentFEM scientific runtime. The Windows MCP setup still uses WSL2.
+For the standalone CLI, see [native Windows setup](../windows_agent_installation.md#native-windows-conda).
 
 The companion
 [SHA-256 file](https://github.com/haoming-luo/agentfem-mcp/releases/download/v0.1.0/AgentFEM-0.1.0.mcpb.sha256)
