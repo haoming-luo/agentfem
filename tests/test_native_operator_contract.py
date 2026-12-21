@@ -2,13 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """Audit the build without compiling a second pack on the PETSc runner."""
 from unittest.mock import Mock
+import json
 
 import dolfinx
+import numpy as np
 import pytest
 
 from agentfem import forms
 from agentfem.backends import _compiled_forms as runtime
-from validation.portability import build_forms as builder, verify_stiffness
+from validation.portability import build_forms as builder, verify_catalog, verify_stiffness
 from validation.portability.audit_dependencies import new_codegen
 
 
@@ -34,6 +36,26 @@ def test_jit_exemptions_only_cover_the_documented_site():
     assert list(new_codegen(call, call.replace("form(x)", "form(2*x)"))) == expected
     assert list(new_codegen("", call + "  # jit-only: ")) == expected
     assert list(new_codegen("", call + "; note = '# jit-only: false'")) == expected
+
+
+def test_detect_expression_compilers_and_preserve_function_local_aliases():
+    code = """def sample(e):
+    from ffcx.codegeneration.jit import compile_expressions as build
+    return build(e)
+def diagnostic(v):
+    if enabled:
+        from dolfinx.fem.function import Expression as build
+        return build(v, points)
+def unrelated():
+    from project import build
+    return build()
+"""
+    assert list(new_codegen("", code)) == [
+        (3, "ffcx.codegeneration.jit.compile_expressions"),
+        (7, "dolfinx.fem.function.Expression"),
+    ]
+    assert list(new_codegen("", "from dolfinx.fem import forms as f\nf.compile_form(a)")) == [
+        (2, "dolfinx.fem.forms.compile_form")]
 
 
 def test_unknown_family_and_unsupported_space_never_become_heat():
@@ -114,3 +136,32 @@ def test_batch_plan_keeps_distinct_physics_and_shared_references(monkeypatch):
         assert all(0 < len(batch) <= size for batch in batches)
         assert {"expression:p": samples} in batches
         assert [key for batch in batches for key in batch if not key.startswith("expression:")] == ["a", "b", "c"]
+
+
+def test_catalog_probe_rejects_changed_or_inactive_responses(tmp_path, monkeypatch):
+    """A successful import is insufficient evidence for an individual export."""
+    monkeypatch.setattr(runtime, "directory", lambda: tmp_path)
+    monkeypatch.setattr(runtime, "SCOPES", ("group",))
+    monkeypatch.setattr(verify_catalog, "plan", lambda: iter([("group", "key", ("expr", "points"))]))
+    manifest = {"forms": {"key": {}}, "groups": {"group": ["key"]}}
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest))
+    reference = np.array([1., 2.])
+    values = reference.copy()
+    monkeypatch.setattr(verify_catalog, "_evaluate",
+                        lambda obj, options, installed: values if installed else reference)
+    assert verify_catalog.verify(tmp_path)["scalars"] == 2
+    values[1] = 1.
+    with pytest.raises(AssertionError, match="group key"):
+        verify_catalog.verify(tmp_path)
+    values[:] = reference[:] = 0.
+    with pytest.raises(ValueError, match="inactive"):
+        verify_catalog.verify(tmp_path)
+    values[:] = reference[:] = np.nan
+    with pytest.raises(ValueError, match="Nonfinite"):
+        verify_catalog.verify(tmp_path)
+    values[:] = reference[:] = 1.
+    manifest["groups"]["group"] = []
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="inventory"):
+        verify_catalog.verify(tmp_path)

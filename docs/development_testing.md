@@ -48,6 +48,16 @@ compiler or ABI changes. The build reports unique kernels, per-scope
 references, elapsed seconds and total pack bytes. Keep hosted release
 builds isolated from developer caches.
 
+On a compiler host, install the candidate wheel and its matching local pack
+in a disposable environment. Run
+`python -E -s validation/portability/verify_catalog.py --cache JIT_CONTROL_CACHE`
+after changing grouping or kernel bindings. The check assembles every unique
+operator twice with distinct, deterministic coefficients. It blocks JIT on
+the installed path and compares with individual DOLFINx compilations of the
+same serial definitions. Two zero responses require a symbolically empty
+integral after differentiation. Keep the analytic patches and full project
+comparisons as independent physics checks. End users need no compiler.
+
 Measure an installed pack with
 `python -I tools/benchmark_form_pack.py doctor`. Use `inventory` for hash-only
 inspection and `bind` for an exhaustive lookup sweep. Each invocation runs

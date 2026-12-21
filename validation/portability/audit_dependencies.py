@@ -17,30 +17,39 @@ from pathlib import Path
 PACKAGES = ("petsc4py", "slepc4py", "dolfinx_mpc", "dolfinx.fem.petsc",
             "dolfinx.la.petsc", "dolfinx.nls.petsc")
 COMPILES = {"dolfinx.fem.form", "dolfinx.fem.Expression", "dolfinx.fem.compile_form",
-            "dolfinx.jit.ffcx_jit", "ffcx.codegeneration.jit.compile_forms"}
+            "dolfinx.fem.forms.form", "dolfinx.fem.forms.compile_form",
+            "dolfinx.fem.function.Expression", "dolfinx.jit.ffcx_jit",
+            "ffcx.codegeneration.jit.compile_forms", "ffcx.codegeneration.jit.compile_expressions"}
+
+
+def _imports(node):
+    """Collect module bindings without leaking aliases between sibling functions."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.Import, ast.ImportFrom)):
+            prefix = (child.module or "") + "." if isinstance(child, ast.ImportFrom) else ""
+            for item in child.names:
+                if item.asname or prefix:
+                    yield item.asname or item.name, prefix + item.name
+                else:
+                    root = item.name.split(".")[0]
+                    yield root, root
+        elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        elif isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case)):
+            yield from _imports(child)
 
 
 def dependencies(tree, *, fingerprint=False):
     """Record site, scope and evidence. A guarded import is still a review site."""
-    aliases = {}
     sites = []
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            for item in node.names:
-                prefix = (node.module or "") + "." if isinstance(node, ast.ImportFrom) else ""
-                name = prefix + item.name
-                if name.startswith(("dolfinx", "ffcx")):
-                    if item.asname or prefix:
-                        aliases[item.asname or item.name] = name
-                    else:
-                        aliases[item.name.split(".")[0]] = item.name.split(".")[0]
 
-    def visit(node, scope):
+    def visit(node, scope, aliases):
         def mark(kind, reason):
             sites.append({"line": node.lineno, "scope": scope, "kind": kind, "reason": reason})
 
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             scope = f"{scope}.{node.name}" if scope else node.name
+            aliases = {**aliases, **dict(_imports(node))}
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             for item in node.names:
                 prefix = (node.module or "") + "." if isinstance(node, ast.ImportFrom) else ""
@@ -58,9 +67,9 @@ def dependencies(tree, *, fingerprint=False):
                     # Resolve the callee through aliases, retain arguments without line numbers.
                     sites[-1]["arguments"] = tuple(ast.dump(arg) for arg in (*node.args, *node.keywords))
         for child in ast.iter_child_nodes(node):
-            visit(child, scope)
+            visit(child, scope, aliases)
 
-    visit(tree, "")
+    visit(tree, "", dict(_imports(tree)))
     return sites
 
 
