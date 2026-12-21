@@ -280,22 +280,30 @@ def submit_batch(source, target, requests, *, assets=(), max_new_runs, expected_
     return {key: ready[key] for key in requests}
 
 
+def _transfer_cache(root, records):
+    digest = records["result.json"]
+    if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+        raise ValueError("AFM-HANDOFF-RECORD: invalid transfer identity")
+    cache = root / (".transfer-" + digest)
+    if cache.is_symlink():
+        raise ValueError("AFM-HANDOFF-LINK: transfer cache")
+    return cache
+
+
+def _slot(cache, name):
+    return cache / sha256(name.encode("utf-8")).hexdigest()
+
+
 def _payload(staging, names, size, records, matches, copy):
     """Recover whole artifacts by rename, never reuse an unchecked file prefix."""
     missing = set(names)
     # Never retain a visible result.json or trust a cached filename as identity.
-    cache = staging.parent / (".transfer-" + records["result.json"])
-    if cache.is_symlink():
-        raise ValueError("AFM-HANDOFF-LINK: transfer cache")
+    cache = _transfer_cache(staging.parent, records)
     artifacts = names.difference(records)
-
-    def slot(name):
-        return cache / sha256(name.encode("utf-8")).hexdigest()
-
     try:
         if cache.is_dir():
             for name in artifacts:
-                saved = slot(name)
+                saved = _slot(cache, name)
                 path = staging / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 if saved.is_symlink() or not saved.is_file():
@@ -318,7 +326,7 @@ def _payload(staging, names, size, records, matches, copy):
             part = staging / name
             if part.is_file() and not part.is_symlink():
                 cache.mkdir(exist_ok=True)
-                part.replace(slot(name))
+                part.replace(_slot(cache, name))
         raise
     finally:
         if cache.is_dir():

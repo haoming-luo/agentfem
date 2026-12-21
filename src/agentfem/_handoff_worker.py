@@ -172,9 +172,13 @@ def _retrieve(job, data):
         names = subset | state["records"].keys()
         size = sum((run / name).stat().st_size for name in subset)
     return {**state, "directory": run.relative_to(job.parent).as_posix(), "bytes": size,
-            "files": {name: {"size": (run / name).stat().st_size,
-                             "sha256": hashes.get(name) or _file_digest(run / name)}
-                      for name in sorted(names)}}
+            "files": _inventory(run, names, hashes)}
+
+
+def _inventory(run, names, hashes):
+    return {name: {"size": (run / name).stat().st_size,
+                   "sha256": hashes.get(name) or _file_digest(run / name)}
+            for name in sorted(names)}
 
 
 def _prepare(job, data):
@@ -256,7 +260,13 @@ def _existing(job, data, *, verify):
         raise ValueError("AFM-HANDOFF-RUNTIME: request has a different target lock")
     state = _state(job, bound)
     if state["status"] == "completed" and verify:
-        _, _, state["verified_result_bytes"] = jobs._verified(job, bound, state["records"])
+        records = state["records"]
+        recovering = data.get("recovering", False)
+        hashes = dict(records) if recovering else None
+        run, names, size = jobs._verified(job, bound, records, digests=hashes)
+        state["verified_result_bytes"] = size
+        if recovering:
+            state["files"] = _inventory(run, names, hashes)
     return state
 
 

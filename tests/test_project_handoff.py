@@ -568,6 +568,44 @@ def test_download_budget_recovers_before_starting_jobs(source, target, remote, m
     assert not (target / "next").exists()
 
 
+@pytest.mark.parametrize("intact", [True, False])
+def test_preview_counts_only_verified_transfer_savings(source, remote, monkeypatch, intact):
+    receipt = remote.submit(source, "one")
+    destination = source / "结果"
+    transfer = Target._transfer
+
+    def interrupt(self, direction, folder, remote, names):
+        transfer(self, direction, folder, remote, ["field.h5"])
+        raise ConnectionError("interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Target, "_transfer", interrupt)
+        with pytest.raises(ConnectionError):
+            remote.fetch(receipt, destination)
+    saved, = destination.glob(".transfer-*/*")
+    count = saved.stat().st_size
+    if not intact:
+        saved.write_bytes(b"!" * count)
+    unchanged = saved.read_bytes()
+    target = replace(remote, max_download_bytes=0)
+    plan = target.preview(source, {"one": []})
+    assert saved.read_bytes() == unchanged
+    assert plan["recoverable_bytes"] == {"one": count if intact else 0}
+    needed = plan["unreturned_bytes"]["one"] - (count if intact else 0)
+    assert plan["download_bytes"] == {"one": needed}
+    assert plan["over_download_limit"] == ["one"]
+    actual = []
+
+    def track(self, direction, folder, remote, names):
+        transfer(self, direction, folder, remote, names)
+        actual.extend((folder / n).stat().st_size for n in names)
+
+    monkeypatch.setattr(Target, "_transfer", track)
+    replace(target, max_download_bytes=needed).fetch(receipt, destination)
+    assert sum(actual) == needed
+    assert target.preview(source, {"one": []})["download_bytes"] == {}
+
+
 def test_target_requirements_reuse_project_contract(source, target, remote, monkeypatch):
     report = SimpleNamespace(solver_ready=True, check_requirements=lambda names: [
         {"name": name, "status": "available" if name == "petsc" else "unknown"} for name in names])

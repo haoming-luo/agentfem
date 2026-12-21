@@ -48,8 +48,13 @@ def cut_return(target, receipt, out):
             require(any(out.glob(".transfer-*/*")), "No completed payload recovered")
         else:
             raise ValueError("Failed transfer marked complete")
-        info = target._call("fetch", receipt["request"], receipt=receipt)
-        remaining = info["bytes"] - info["files"][copied[0]]["size"]
+        key = receipt["request"]
+        plan = target.preview(out.parent, {key: []})
+        retained, = out.glob(".transfer-*/*")
+        remaining = plan["download_bytes"][key]
+        require(plan["new_runs"] == 0 and plan["recoverable_bytes"][key] == retained.stat().st_size
+                and remaining == plan["unreturned_bytes"][key] - retained.stat().st_size,
+                "Wrong remaining download plan")
         try:
             replace(target, max_download_bytes=remaining - 1).fetch(receipt, out, wait=30)
         except ValueError as error:

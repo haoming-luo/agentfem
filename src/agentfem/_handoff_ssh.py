@@ -31,6 +31,44 @@ def _quote(name):
     return '"' + name + '"'
 
 
+def _matches(item, path):
+    return path.stat().st_size == item["size"] and _file_digest(path) == item["sha256"]
+
+
+def _inventory(reply, *, checkpoint=False):
+    files, records = reply["files"], reply["records"]
+    names = set(portable_names(files))
+    if (set(records) != {"execution.json", "result.json"}
+            or any(type(item.get("size")) is not int or item["size"] < 0
+                   or not isinstance(item.get("sha256"), str)
+                   or not re.fullmatch("[0-9a-f]{64}", item["sha256"]) for item in files.values())
+            or any(k not in files or files[k]["sha256"] != h for k, h in records.items())):
+        raise ValueError("AFM-HANDOFF-RECORD: inconsistent publication")
+    if checkpoint:
+        names.difference_update(records)
+    size = sum(files[name]["size"] for name in names)
+    if size != reply.get("bytes", reply.get("verified_result_bytes")):
+        raise ValueError("AFM-HANDOFF-RECORD: inconsistent transfer size")
+    return names
+
+
+def _recoverable(destination, row):
+    """Report validated whole files only. The transfer checks again after claiming each."""
+    records = row["records"]
+    cache = jobs._transfer_cache(destination, records)
+    if not cache.is_dir() or "files" not in row:
+        return 0
+    size = 0
+    for name in _inventory(row).difference(records):
+        saved = jobs._slot(cache, name)
+        try:
+            if not saved.is_symlink() and saved.is_file() and _matches(row["files"][name], saved):
+                size += row["files"][name]["size"]
+        except FileNotFoundError:  # claimed by a concurrent fetch
+            continue
+    return size
+
+
 @dataclass(frozen=True)
 class Target:
     host: str
@@ -122,7 +160,12 @@ class Target:
         base = inputs(source, assets, check_runtime=False)
         plans = {jobs._request_id(k): with_arguments(base, args) for k, args in requests.items()}
         args = {k: p["arguments"] for k, p in plans.items()}
-        reply = self._call("batch", "batch", base=base, requests=args, lock=lock, threads=self.threads)
+        destination = ProjectConfig.load(source).output_directory.resolve()
+        # No local filenames or digests leave the machine. A normal preview
+        # needs only totals, not one descriptor per field per frame.
+        recovering = any(destination.glob(".transfer-*"))
+        reply = self._call("batch", "batch", base=base, requests=args, lock=lock,
+                           threads=self.threads, recovering=recovering)
         rows = reply["rows"]
         if set(rows) != set(plans):
             raise ValueError("AFM-HANDOFF-CONFLICT: incomplete target inventory")
@@ -135,7 +178,6 @@ class Target:
 
         pending, ready = selected("new"), selected("completed")
         # Never launch a new job before checking for known local conflicts.
-        destination = ProjectConfig.load(source).output_directory.resolve()
         cached = set()
         for key in ready:
             row = rows[key]
@@ -146,8 +188,13 @@ class Target:
                 jobs.result_files(existing, receipt)
                 cached.add(key)
         unreturned = {k: rows[k]["verified_result_bytes"] for k in ready if k not in cached}
+        reusable = {k: _recoverable(destination, rows[k]) for k in unreturned}
+        remaining = {k: size - reusable[k] for k, size in unreturned.items()}
         report = {"new_runs": len(pending), "pending": pending, "verified": ready,
                   "verified_local": [k for k in ready if k in cached], "unreturned_bytes": unreturned,
+                  "recoverable_bytes": reusable, "download_bytes": remaining,
+                  "over_download_limit": [k for k, n in remaining.items()
+                                          if self.max_download_bytes is not None and n > self.max_download_bytes],
                   "local_free_bytes": jobs.free_space(destination),
                   "unconfirmed": selected("unconfirmed"), "running": selected("running"),
                   "failed": selected("failed"), "cancelled": selected("cancelled"),
@@ -285,19 +332,14 @@ class Target:
             jobs.result_files(existing, receipt, allow_partial=partial)
             return existing
         files = reply["files"]
-        names = set(portable_names(files))
-        if (set(records) != {"execution.json", "result.json"}
-                or any(k not in files or not re.fullmatch("[0-9a-f]{64}", h) or files[k]["sha256"] != h
-                       for k, h in records.items())):
-            raise ValueError("AFM-HANDOFF-RECORD: inconsistent publication")
+        names = _inventory(reply, checkpoint=checkpoint is not None)
         directory = reply["directory"]
         relative(directory)
         if not directory.startswith(receipt["request"] + "/project/" + receipt["project"] + "/"):
             raise ValueError("AFM-SSH-PATH: output outside the selected project")
 
         def matches(name, path):
-            return (path.stat().st_size == files[name]["size"]
-                    and _file_digest(path) == files[name]["sha256"])
+            return _matches(files[name], path)
 
         def copy(stage, missing):
             # Count only members still needed after recovering whole files.
@@ -311,7 +353,6 @@ class Target:
         if check_source:
             check_source()
         if checkpoint is not None:
-            names.difference_update(records)
             primary = reply.get("primary")
             if reply.get("checkpoint") != checkpoint or primary not in names:
                 raise ValueError("AFM-HANDOFF-CHECKPOINT: target did not confirm this checkpoint")
