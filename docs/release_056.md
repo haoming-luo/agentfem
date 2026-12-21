@@ -12,7 +12,7 @@ workstation. Read a saved result without repeating the solve.
 - [Linux, macOS and WSL2](getting_started.md) · Keep the PETSc and MPI
   workflow for distributed runs and custom forms.
 
-> 帮我在 Windows 上原生安装 AgentFEM，走清华镜像。完成后告诉我版本、环境路径和健康检查结果。
+[Install with an AI agent](get_started/index.md#let-your-agent-install-it) · [中文快速入门](get_started/zh.md)
 
 ## What was checked
 

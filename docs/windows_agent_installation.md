@@ -5,24 +5,21 @@ description: "Install the native Windows x64 solver and viewer from conda-forge 
 
 # Install AgentFEM on Windows
 
-Windows 原生版使用 `agentfem` 一个包名，求解器、预编译模块和查看器依赖一起安装。
-指定清华镜像后全程使用同一镜像。已有可用版本先继续使用。
+**Windows x64 runs AgentFEM natively from version 0.5.6.** One Conda package
+installs Python 3.13, the serial solver, precompiled forms and the viewer.
+No GitHub clone, WSL, compiler or administrator privileges are required.
+
+[Install with an AI agent](get_started/index.md#let-your-agent-install-it) ·
+[中文快速入门](get_started/zh.md) · [First project](get_started/index.md#windows-powershell)
 
 ## Native Windows Conda
 
-> 帮我原生安装 AgentFEM，走清华镜像。装好后只报告版本、环境位置和健康检查结果。
+Use this route for local serial analysis. Choose [WSL2](#wsl2-installation)
+if you need PETSc or distributed MPI. Keep a working installation if your
+selected channel has not yet synced the native build.
 
-**Windows x64 · 0.5.6 onwards.** Choose one source throughout. The `agentfem`
-package installs Python 3.13, precompiled forms, a serial solver and viewer.
-No GitHub clone, WSL, SDK, administrator rights or pip step is required.
-If the selected source has no native build yet, keep any working version.
-Use [WSL2](#wsl2-installation) for Linux, PETSc or distributed MPI.
-
-If Micromamba or Mamba 2.x already works, skip the bootstrap. The short
-install command in a clean shell with an unused name is
-`micromamba create -n agentfem-env --no-rc --override-channels -c conda-forge agentfem`.
-Replace `conda-forge` with the full mirror URL for TUNA. Run the readiness
-check below before reporting success.
+The PowerShell steps below share variables. Run them in order in the same
+window. If Micromamba or Mamba 2.x is available, the setup skips the download.
 
 Reuse an existing healthy native environment. For a new one, use a fresh
 PowerShell process. Select exactly one source for the entire installation.
@@ -95,7 +92,8 @@ if ($LASTEXITCODE) { throw 'Readiness check failed.' }
 
 Require exit code zero, `process_exit_observed=true`, `solver_ready=true`, `platform.route="native Windows"` and
 `required.precompiled_forms.available=true`. Report the installed version,
-environment path and readiness. Stop here. If a package is missing, identify
+environment path and readiness. Stop here unless the user requested a [first project](get_started/index.md#windows-powershell).
+If a package is missing, identify
 the source and package. Do not silently switch to another source or WSL.
 Keep the two paths for future sessions. Both launchers work from any
 project directory without activating the environment. They scope runtime
@@ -111,8 +109,8 @@ the next action that needs their approval. **No GitHub clone, Windows Python,
 Docker or AgentFEM installer scripts are required.** Already have working
 Ubuntu/WSL2? Skip platform installation and reuse it.
 
-仅限选择 WSL2 的用户：先准备 WSL，再从清华镜像导入 Ubuntu，最后镜像安装 AgentFEM。
-不用先克隆 GitHub，不用默认打开“Windows 功能”逐项勾选；让智能体完成允许的操作。
+The following instructions apply only to WSL2. The native Windows
+installation is complete after the health check.
 
 ## One prompt, one visible next step
 
@@ -125,9 +123,8 @@ For example: “WSL is ready (1/3). Next I will prepare Ubuntu and your working
 account. No action needed.” At completion: “AgentFEM is ready (3/3). Would you
 like to try a small example?” Installation is complete without that example.
 
-中文交接示例：“第 1/3 步：WSL 已准备好。接下来我会安装 Ubuntu 并配置工作账户，
-你暂时不用操作。”只有需要提权、重启或本地密码输入时，才交给用户。
-不要把智能体能执行的下载、校验、账户配置和检查，变成用户的复制粘贴任务。
+Ask the user to intervene only for an approval, a restart or a local password.
+Handle permitted downloads, verification and setup in the agent session.
 
 The [web prompt](get_started/index.md#let-your-agent-install-it) and
 `installation.onboarding` in [agentfem.json](agentfem.json) share this flow.
@@ -315,7 +312,7 @@ Run as one Bash block; no root, shell-profile edits or existing-prefix overwrite
 )
 ```
 
-Then use [INSTALL.md's mirror command](https://github.com/haoming-luo/agentfem/blob/main/INSTALL.md#mirror-channel--镜像通道).
+Then use [INSTALL.md's mirror command](https://github.com/haoming-luo/agentfem/blob/main/INSTALL.md#mirror-channel).
 Use `~/miniforge3/bin/mamba` if it is not on PATH. In agent tools use
 `mamba run -n agentfem-env ...` for each command; activation does not persist
 across tool calls. Query the selected mirror for a required version: an older

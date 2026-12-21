@@ -18,7 +18,7 @@ for a new PC or an existing manager. Choose conda-forge or its TUNA mirror.
 Conda selects Python 3.13, the solver and the viewer. No separate AgentFEM
 installer, compiler, WSL or GitHub checkout is needed.
 
-> 请在 Windows 上原生安装 AgentFEM，走清华镜像。完成健康检查后停止。
+[Agent installation prompt](docs/get_started/index.md#let-your-agent-install-it) · [中文快速入门](docs/get_started/zh.md)
 
 Use `agentfem.cmd` from the installed environment. Keep any existing
 installation if the selected channel has not yet synced the Windows build.
@@ -79,7 +79,9 @@ The explicit Python and DOLFINx versions are the current release-tested
 runtime contract. They also prevent an older solver stack from being selected
 from a stale package index.
 
-## Mirror Channel / 镜像通道
+<a id="mirror-channel--镜像通道"></a>
+
+## Mirror Channel
 
 When the user asks to "use the mirror channel", or the default source is
 unreachable and mirrors have not been ruled out, use one mirror for the compiled
@@ -230,7 +232,7 @@ The steps below apply **only to WSL2**. For native Windows use
 
 **WSL → Ubuntu → AgentFEM. No GitHub clone or AgentFEM installer is required.**
 Already have working Ubuntu/WSL2? Skip straight to the
-[mirror environment command](#mirror-channel--镜像通道) and readiness check.
+[mirror environment command](#mirror-channel) and readiness check.
 
 For a new machine using the domestic mirror route:
 
@@ -250,10 +252,8 @@ For a new machine using the domestic mirror route:
 wsl --install --no-distribution --web-download
 ```
 
-国内用户：不用先下载源码，不用默认进入“Windows 功能”勾选。
-让智能体完成允许的操作；权限不足时，在管理员终端执行上面一条命令，
-按系统提示重启，然后继续镜像安装。详细命令由
-[Windows 简明指引](docs/windows_agent_installation.md)统一维护。
+For the Ubuntu import and mirror setup, follow the
+[WSL2 guide](docs/windows_agent_installation.md#wsl2-installation).
 
 `--web-download` is a non-Store option, not a domestic mirror or a speed
 guarantee. If its download fails, the Store platform route is
