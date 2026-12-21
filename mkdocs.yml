@@ -12,6 +12,7 @@ copyright: Copyright &copy; 2026 Haoming Luo. AgentFEM is Apache-2.0 licensed.
 # primary reader journey. Keeping them out of the sidebar prevents release and
 # internal design history from competing with the user manual.
 not_in_nav: |
+  get_started/zh.md
   release_0.2.0.md
   release_0.2.0a1.md
   release_0.2.0a2.md
