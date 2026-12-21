@@ -26,6 +26,14 @@ on:
         required: true
   workflow_dispatch:
     inputs:
+      full_inventory:
+        description: Run all reviewed projects on the installed candidate
+        type: boolean
+        default: false
+      reference_artifact:
+        description: Optional trusted native-conda-channel artifact ID and SHA256 (ID:hex)
+        type: string
+        required: false
       public_version:
         description: Check an already published version without any local package
         type: string
@@ -33,6 +41,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: native-conda-${{ github.event.pull_request.number || github.run_id }}
@@ -107,7 +116,7 @@ jobs:
     runs-on: windows-2025
     needs: package
     if: ${{ !cancelled() && (needs.package.result == 'success' || inputs.public_version) }}
-    timeout-minutes: 35
+    timeout-minutes: ${{ inputs.full_inventory && 100 || 35 }}
     strategy:
       fail-fast: false
       matrix:
@@ -138,6 +147,58 @@ jobs:
           }
           & '${{ matrix.shell }}.exe' -NoProfile -NonInteractive -File ./tests/windows/conda.ps1 -Channel ${{ matrix.channel }} @sourceArgs
           if ($LASTEXITCODE) { throw 'Native Windows acceptance failed.' }
+      - name: Fetch explicitly pinned reference from this repository
+        if: inputs.reference_artifact && !inputs.public_version && matrix.channel == 'conda-forge'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REFERENCE: ${{ inputs.reference_artifact }}
+        run: |
+          if ($env:REFERENCE -notmatch '^([0-9]+):([0-9a-f]{64})$') { throw 'Expected artifact ID:SHA256' }
+          $artifact, $digest = $Matches[1], $Matches[2]
+          gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > D:\reference.zip
+          if ($LASTEXITCODE -or (Get-FileHash D:\reference.zip).Hash -ne $digest) { throw 'Reference mismatch' }
+          Expand-Archive D:\reference.zip D:\reference
+      - name: Compare installed operator packs in fresh processes
+        if: inputs.reference_artifact && !inputs.public_version && matrix.channel == 'conda-forge'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ref = @(Get-Item D:\reference\win-64\agentfem-*.conda)
+          if ($ref.Count -ne 1) { throw 'Expected one native package' }
+          & D:\audit\Library\bin\micromamba.exe package extract $ref[0].FullName D:\baseline
+          $prefix = 'D:\audit\m\envs\agentfem-env'
+          $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$env:PATH"
+          & "$prefix\python.exe" -I tools/benchmark_form_pack.py doctor --compare D:\baseline\share\agentfem\forms-v1 > D:\audit\benchmark.json
+          Get-Content D:\audit\benchmark.json
+      - name: Run reviewed projects and verify checkpoints
+        if: inputs.full_inventory && !inputs.public_version && matrix.channel == 'conda-forge'
+        shell: pwsh
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: ./tests/windows/structural_acceptance.ps1 -Root D:\audit -CondaPrefix D:\audit\m\envs\agentfem-env
+      - uses: actions/upload-artifact@v7
+        if: always() && inputs.full_inventory && !inputs.public_version && matrix.channel == 'conda-forge'
+        with:
+          name: installed-inventory
+          path: |
+            D:/audit/inventory.json
+            D:/audit/projects.json
+            D:/audit/mesh-controls/**/*.msh
+            D:/audit/mesh-controls/**/meshes.json
+            D:/audit/templates/*/case.py
+            D:/audit/templates/*/outputs/**/result.json
+            D:/audit/templates/*/outputs/**/*.xdmf
+            D:/audit/templates/*/outputs/**/*.h5
+            D:/audit/templates/*/outputs/**/dataset/arrays.npz
+            D:/audit/projects/**/*.py
+            D:/audit/projects/**/*.csv
+            D:/audit/projects/**/agentfem.toml
+            D:/audit/projects/**/outputs/**
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         if: always()
         with:

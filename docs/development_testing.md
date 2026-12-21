@@ -58,6 +58,21 @@ Keep first use of a fresh installation separate. Alternate baseline and
 candidate on the same host for at least five pairs, then compare medians.
 Use the existing installed CLI timings for the end-to-end check.
 
+The compiler groups up to eight distinct integrals or eight expressions
+per module. Use `--batch-size 1` on the builder for a single-export control.
+Both layouts use the existing installation directory. The current runtime
+reads either layout. Ship the wheel and pack together. An older runtime
+cannot read multi-export modules. A manifest checksum detects accidental
+changes to export assignments. Package provenance still comes from the
+trusted distribution channel.
+
+Use `doctor --compare PATH_TO_TRUSTED_FORMS_V1` on the benchmark tool to
+alternate five fresh-process pairs using one installed reader. This executes
+the supplied native code. The manual Windows Conda workflow also accepts
+a trusted same-repository native channel artifact pinned by ID and SHA256.
+The optional full inventory runs once on the conda-forge candidate. Neither
+option changes ordinary installation or PR runtime.
+
 For grouped builds, keep the physical key independent of its library. The
 [DOLFINx 0.11 adapter](https://docs.fenicsproject.org/dolfinx/v0.11.0/python/_modules/dolfinx/jit.html)
 passes one form at a time to [FFCx 0.11](https://github.com/FEniCS/ffcx/blob/v0.11.0/ffcx/codegeneration/jit.py),

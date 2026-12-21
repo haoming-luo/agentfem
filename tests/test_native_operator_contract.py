@@ -88,7 +88,7 @@ def test_missing_kernel_reports_cell_and_key(monkeypatch):
     from dolfinx import mesh
     from mpi4py import MPI
 
-    monkeypatch.setattr(runtime, "_manifest", lambda root: {"forms": {}})
+    monkeypatch.setattr(runtime, "_manifest", lambda root: ({}, {}))
     domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
     with pytest.raises(runtime.UnsupportedForm, match=r"rank-2 integral on triangle .*key=absent"):
         runtime._resolve("absent", domain, "rank-2 integral")
@@ -97,3 +97,20 @@ def test_missing_kernel_reports_cell_and_key(monkeypatch):
 def test_petsc_reference_patches():
     measurements = verify_stiffness.verify("petsc")
     assert {"tet15-force", "tet15-stiffness", "triangle-1-mass_form", "PK1-0.01"} <= measurements.keys()
+
+
+def test_batch_plan_keeps_distinct_physics_and_shared_references(monkeypatch):
+    """Chunking may change file count, never key ownership, type or order."""
+    law, other, third = object(), object(), object()
+    samples = (object(), object())
+    rows = [("A", "a", law), ("A", "expression:p", samples), ("B", "a", law),
+            ("B", "b", other), ("A", "c", third)]
+    monkeypatch.setattr(builder, "plan", lambda: iter(rows))
+    for size in (1, 2, 8):
+        groups = {"A": set(), "B": set()}
+        batches = list(builder._batches(groups, size))
+        assert groups == {"A": {"a", "expression:p", "c"}, "B": {"a", "b"}}
+        assert sum(map(len, batches)) == 4
+        assert all(0 < len(batch) <= size for batch in batches)
+        assert {"expression:p": samples} in batches
+        assert [key for batch in batches for key in batch if not key.startswith("expression:")] == ["a", "b", "c"]

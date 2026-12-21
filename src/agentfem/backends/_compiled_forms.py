@@ -61,37 +61,69 @@ def signature(expr):
     return normalized, side
 
 
-def _manifest(root):
-    try:
-        record = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise RuntimeError("AFM-FORM-PACK: install the matching precompiled forms.") from exc
+def binding_digest(entries):
+    """Detect accidental key/export swaps, including expressions without UFCx signatures."""
+    return hashlib.sha256(json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+@lru_cache(maxsize=1)
+def _inventory(payload):
+    """Index the exact manifest bytes. No filesystem or readiness result is cached here."""
+    record = json.loads(payload)
     if not isinstance(record, dict):
         raise RuntimeError("AFM-FORM-PACK: invalid installed forms.")
     if record.get("runtime") != identity():
         raise RuntimeError("AFM-FORM-ABI: install forms matching this Python and DOLFINx build.")
-    if not isinstance(record.get("forms"), dict):
-        raise RuntimeError("AFM-FORM-PACK: invalid installed forms.")
-    return record
-
-
-def probe(*, load=True):
-    """Validate all bytes. Doctor also loads and checks every exported symbol."""
-    root = directory().resolve()
-    record = _manifest(root)
-    forms = record["forms"]
-    groups = record.get("groups", {})
-    if (not isinstance(groups, dict) or groups.keys() != set(SCOPES)
+    forms = record.get("forms")
+    groups = record.get("groups")
+    if (not isinstance(forms, dict) or not isinstance(groups, dict) or groups.keys() != set(SCOPES)
             or not all(isinstance(keys, list) and keys and all(isinstance(k, str) for k in keys)
                        and len(keys) == len(set(keys)) for keys in groups.values())
             or set().union(*groups.values()) != forms.keys()):
         raise RuntimeError("AFM-FORM-PACK: incomplete installed forms.")
-    for key in forms:
-        # Read one consistent inventory per inspection. Even a loaded kernel
-        # must pass the on-disk check again when the user asks for diagnostics.
-        checked = _checked_binary(root, record, key)
+
+    exports = {}
+    hashes = {}
+    for key, entry in forms.items():
+        kind = "expression" if key.startswith("expression:") else "form"
+        name = entry.get("module") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or not re.fullmatch(rf"libffcx_{kind}s_[0-9a-f]+", name):
+            raise RuntimeError("AFM-FORM-PACK: invalid extension name.")
+        symbol = entry.get("symbol")
+        if not isinstance(symbol, str) or not symbol.startswith(kind + "_"):
+            raise RuntimeError("AFM-FORM-PACK: invalid kernel symbol.")
+        digest = entry.get("sha256")
+        if not isinstance(digest, str) or hashes.setdefault(name, digest) != digest:
+            raise RuntimeError("AFM-FORM-INTEGRITY: inconsistent binary digest.")
+        table = exports.setdefault(name, {})
+        if symbol in table:
+            raise RuntimeError("AFM-FORM-PACK: duplicate kernel symbol.")
+        table[symbol] = key
+    # Original packs have one symbol per binary and no binding digest.
+    if ("bindings_sha256" in record or len(exports) != len(forms)) and (
+        record.get("bindings_sha256") != binding_digest(forms)
+    ):
+        raise RuntimeError("AFM-FORM-INTEGRITY: kernel bindings changed.")
+    modules = {name: (hashes[name], tuple(sorted(table.items()))) for name, table in exports.items()}
+    return forms, modules
+
+
+def _manifest(root):
+    try:
+        return _inventory((root / "manifest.json").read_bytes())
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("AFM-FORM-PACK: install the matching precompiled forms.") from exc
+
+
+def probe(*, load=True):
+    """Recheck every binary once per inspection, including previously imported files."""
+    root = directory().resolve()
+    forms, modules = _manifest(root)
+    for name, (digest, exports) in modules.items():
+        path = _checked_binary(root, name, digest)
         if load:
-            _import_kernel(*checked)
+            _import_module(path, name, digest, exports)
+    return {"kernels": len(forms), "modules": len(modules)}
 
 
 # The builder and both capability readers consume this same catalogue.
@@ -153,43 +185,47 @@ def space_records():
                        geometry_degree=2 if physics == "curved_solid" else 1)
 
 
-def _checked_binary(root, record, key):
-    entry = record["forms"].get(key)
-    if entry is None:
-        raise UnsupportedForm(f"No installed kernel matches this element and weak form. Key: {key}")
-    if not isinstance(entry, dict) or not isinstance(entry.get("module"), str):
-        raise RuntimeError("AFM-FORM-PACK: invalid extension entry.")
-    name = entry["module"]
-    kind = "expression" if key.startswith("expression:") else "form"
-    if not re.fullmatch(rf"libffcx_{kind}s_[0-9a-f]+", name):
-        raise RuntimeError("AFM-FORM-PACK: invalid extension name.")
-    binary = (root / (name + record["runtime"]["extension"])).resolve()
+def _checked_binary(root, name, digest):
+    binary = (root / (name + sysconfig.get_config_var("EXT_SUFFIX"))).resolve()
     if binary.parent != root or not binary.is_file() or (
-        hashlib.sha256(binary.read_bytes()).hexdigest() != entry.get("sha256")
+        hashlib.sha256(binary.read_bytes()).hexdigest() != digest
     ):
         raise RuntimeError("AFM-FORM-INTEGRITY: reinstall the precompiled forms.")
-    if not isinstance(entry.get("symbol"), str) or not entry["symbol"].startswith(kind + "_"):
-        raise RuntimeError("AFM-FORM-PACK: invalid kernel symbol.")
-    return binary, name, kind, entry["symbol"], entry["sha256"]
+    return binary
 
 
 @lru_cache(maxsize=None)
 def _load(key):
-    # Hot assembly reuses the binding. A first use checks only the requested file.
+    # Recheck the requested file on first use. Hot assembly reuses the binding.
     root = directory().resolve()
-    return _import_kernel(*_checked_binary(root, _manifest(root), key))
+    forms, modules = _manifest(root)
+    if key not in forms:
+        raise UnsupportedForm(f"No installed kernel matches this element and weak form. Key: {key}")
+    entry = forms[key]
+    name = entry["module"]
+    digest, exports = modules[name]
+    binary = _checked_binary(root, name, digest)
+    module = _import_module(binary, name, digest, exports)
+    return module, getattr(module.lib, entry["symbol"])
 
 
 @lru_cache(maxsize=None)
-def _import_kernel(binary, name, kind, symbol, digest):
-    """Share native handles by verified path, export and content across probes and binds."""
+def _import_module(binary, name, digest, exports):
+    """Reuse one handle per verified binary and exact export mapping."""
     spec = importlib.util.spec_from_file_location(name, binary)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    symbols = [s for s in dir(module.lib) if s.startswith(kind + "_")]
-    if symbols != [symbol]:
+    symbols = {s for s in dir(module.lib) if s.startswith(("form_", "expression_"))}
+    if symbols != {symbol for symbol, key in exports}:
         raise RuntimeError("AFM-FORM-PACK: unexpected form symbol.")
-    return module, getattr(module.lib, symbol)
+    for symbol, key in exports:
+        # Standard form keys are UFL signatures. Enriched Tet15 uses a stable
+        # basis-specific key; expressions instead verify their points at binding.
+        if re.fullmatch(r"[0-9a-f]{128}", key):
+            kernel = getattr(module.lib, symbol)
+            if module.ffi.string(kernel.signature).decode() != key:
+                raise RuntimeError("AFM-FORM-PACK: mismatched form signature.")
+    return module
 
 
 def expression_key(expr, points):

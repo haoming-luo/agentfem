@@ -279,3 +279,12 @@ def test_operator_contract_reaches_installed_evidence_before_promotion():
     assert "conda-evidence-conda-forge" in release["foundation-audit"]
     assert "agentfem-native-windows/stiffness.json" in release["foundation-audit"]
     assert "verify_stiffness.py" in (ROOT / "tests/windows/conda.ps1").read_text()
+
+
+def test_native_pack_benchmarks_and_full_inventory_are_opt_in():
+    install = jobs("windows-conda.yml")["install"]
+    assert "inputs.full_inventory && !inputs.public_version && matrix.channel == 'conda-forge'" in install
+    assert "inputs.reference_artifact && !inputs.public_version && matrix.channel == 'conda-forge'" in install
+    assert install.index(r"Get-FileHash D:\reference.zip") < install.index("benchmark_form_pack.py doctor")
+    assert "structural_acceptance.ps1" in install
+    assert "D:/audit/projects/**/outputs/**" in install
