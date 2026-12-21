@@ -28,9 +28,12 @@ gates. Keep regression fixes for existing physics in scope throughout.
 
 ### Release plan · two public deliveries
 
-Ship **0.5.6** for native Windows installation. Reuse the existing numerical
-work. Target **0.6.0** for project handoff and independent first use. Only
-introduce an intermediate release for a concrete user need.
+After 0.5.6 (native Windows), **ship one combined release: 0.6.0**.
+Treat 0.5.7–0.5.9 as internal checkpoints only.
+Validate shared operators and startup, resource
+checks and result reuse, then project transfer and return in batches.
+Qualify them together on one frozen candidate. No intermediate public
+tags, package uploads or user upgrades. Keep the acceptance criteria below.
 
 - Qualify one Windows package built from the release source distribution.
   Test it with each source independently on a clean account. Keep package

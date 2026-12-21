@@ -3,7 +3,8 @@
 **Planning decision · 2026-12-20 · baseline 0.5.5 (`b082215c`).**
 Follow the [product roadmap](product_roadmap.md) for order and the
 [platform guide](platform_support.md) for today's installation choices.
-The Windows work below is not a support claim.
+The Windows work below is not a support claim. After 0.5.6, the numbered
+0.5.7–0.5.9 stages are internal checks for a single 0.6.0 release.
 
 A researcher opens a project on a Windows laptop, changes a support, checks a
 small solve and sends the **same files** to a workstation. Back at the laptop,
