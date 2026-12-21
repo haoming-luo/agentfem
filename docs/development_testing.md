@@ -424,10 +424,30 @@ into `dist/` at the same revision. Run `python -m tools.ci_serial audit DIR`.
   build. One macOS ARM job verifies GMP/Q1, installed workflows and MPI.
   The platform-specific builds never enter the PyPI upload. Recovery uses
   the original build's tagged revision and distribution checksums.
-- Keep the two groups sequential in the final publication job while collecting
-  three comparable Test runs. Record elapsed time, queue delays, setup time,
-  total runner minutes and retries separately. An overlap saves wall time
-  but extra environment setup can increase compute time.
+
+### Release validation after 0.5.6
+
+The [0.5.6 publication](https://github.com/haoming-luo/agentfem/actions/runs/50720520616)
+took 65m36s. Sequential pytest took 48m08s and the additional Test 5H
+refinement took 9m38s. The [main run](https://github.com/haoming-luo/agentfem/actions/runs/50717043882)
+already verified three concurrent groups. Publication now shares that scheduler.
+
+- The build job records the schedule once. The two general workers and the
+  solver/MPI worker run disjoint file sets. The first worker independently
+  collects the default suite. Test 5H also runs its opt-in three-level sweep
+  on a separate worker. A skip in the default suite cannot replace this run.
+- The publication audit checks the three manifests against discovery before
+  recording complete serial coverage. A failed worker or missing evidence
+  blocks the audit, attestation and upload. Retry failed jobs against the
+  same candidate. Never mix manifests from separate runs.
+- The Windows workflow downloads the release source archive and checks its
+  digest before building one native package. Four independent installations
+  share the package across both sources and ordinary and clean hosts.
+  The release gate checks this candidate. Public index propagation and
+  interactive Windows 11 desktop testing are separate checks.
+- Measure elapsed time and total runner minutes separately. Include queue
+  delays, environment setup and retries. The 35-minute target applies to
+  elapsed time. A rehearsal excludes signing and publishing.
 
 ### Recovery rules
 
