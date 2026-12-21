@@ -90,13 +90,15 @@ def test_direct_probe_rejects_inconsistent_saved_data(tmp_path, corrupt):
         results.probe_visualization(path, field="History", cell=0)
 
 
-@pytest.mark.parametrize('width', [4, 6, 9, 12, 24])
+@pytest.mark.parametrize('width,kind', [(k, 'Matrix') for k in (4, 6, 9, 12, 24)] + [(4, 'Tensor')])
 @pytest.mark.parametrize('center', ['Cell', 'Node'])
-def test_legacy_matrix_is_read_without_editing_source(tmp_path, width, center):
+def test_legacy_matrix_is_read_without_editing_source(tmp_path, width, kind, center, monkeypatch):
+    from agentfem.results import inspection
     path = write_case(tmp_path, (width,), center)
     tree = ET.parse(path)
     files = {path}
     for attribute in tree.findall('.//Attribute[@Name="History"]'):
+        attribute.set('AttributeType', kind)
         item = attribute.find('DataItem')
         filename, key = item.text.strip().rsplit(':', 1)
         hdf = path.parent/filename
@@ -117,6 +119,11 @@ def test_legacy_matrix_is_read_without_editing_source(tmp_path, width, center):
         filename, key = item.text.strip().rsplit(':', 1)
         with h5py.File(path.parent/filename) as handle:
             np.testing.assert_array_equal(data['History'], handle[key][:])
+        with monkeypatch.context() as check:
+            check.setattr(inspection, "_read", lambda *a: pytest.fail("Unexpected VTK fallback"))
+            pick = results.probe_visualization(path, frame=frame, field="History",
+                                               **{"cell" if center == "Cell" else "node": 0})
+            np.testing.assert_array_equal(pick["value"], data["History"][0])
         assert grid.extract_surface(algorithm='dataset_surface').n_cells == 4
     assert before == {p: sha256(p.read_bytes()).hexdigest() for p in files}
 

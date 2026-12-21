@@ -38,11 +38,9 @@ def _read(path, frame):
             with tempfile.TemporaryDirectory(prefix="agentfem-view-index-") as folder:
                 normalized = consolidate_xdmf_fields(path, Path(folder) / "fields.xdmf")
                 return _read(normalized, frame)
-        if any(a.get('AttributeType', '').lower() == 'matrix'
-               and len(a.find('DataItem').get('Dimensions', '').split()) == 2
-               for a in root.iter('Attribute') if a.find('DataItem') is not None):
+        from ._xdmf_arrays import legacy_matrix, normalize_legacy_matrices
+        if any(legacy_matrix(a) for a in root.iter('Attribute')):
             import tempfile
-            from ._xdmf_arrays import normalize_legacy_matrices
             with tempfile.TemporaryDirectory(prefix='agentfem-view-matrix-') as folder:
                 normalized = normalize_legacy_matrices(path, Path(folder) / 'fields.xdmf')
                 return _read_dataset(normalized, frame)

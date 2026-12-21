@@ -92,8 +92,10 @@ def unified_tuple(source, frame, center, field, index):
             kind = attr.get("AttributeType")
             if not ((kind == "Scalar" and values.ndim == 1)
                     or (kind == "Vector" and values.shape[1:] == (3,))
-                    or (kind == "Tensor" and values.shape[1:] == (9,))
-                    or (kind == "Matrix" and values.ndim == 3)):
+                    # Older unified files store 2D tensors and arbitrary
+                    # state matrices as flat tuples. Keep the on-disk order.
+                    or (kind == "Tensor" and values.shape[1:] in {(4,), (9,)})
+                    or (kind == "Matrix" and values.ndim in {2, 3})):
                 return None
             fields[at, name] = values
         if (center, field) not in fields or index >= len(fields[center, field]):
@@ -119,6 +121,16 @@ def visualization_values(values, value_shape):
     return array.reshape((array.shape[0], *matrix_shape))
 
 
+def legacy_matrix(attribute):
+    """VTK expects nine Tensor components, even when the problem is planar."""
+    item = attribute.find('DataItem')
+    if item is None:
+        return False
+    dims = item.get('Dimensions', '').split()
+    kind = attribute.get('AttributeType', '').lower()
+    return len(dims) == 2 and (kind == 'matrix' or (kind == 'tensor' and dims[1] == '4'))
+
+
 def normalize_legacy_matrices(source, destination):
     """Return a read-only temporary index for legacy (tuple, component) matrices."""
     import h5py
@@ -127,21 +139,21 @@ def normalize_legacy_matrices(source, destination):
     tree = ET.parse(source)
     changed = False
     for attribute in tree.findall('.//Attribute'):
-        if attribute.get('AttributeType', '').lower() != 'matrix':
+        if not legacy_matrix(attribute):
             continue
         item = attribute.find('DataItem')
-        if item is None:
-            continue
         dimensions = tuple(int(x) for x in item.get('Dimensions', '').split())
-        if len(dimensions) != 2:
-            continue
         if min(dimensions) <= 0 or item.get('Format', '').upper() != 'HDF' or len(item):
             raise ValueError('Legacy Matrix fields require a direct HDF array with positive dimensions.')
         filename, key = (item.text or '').strip().rsplit(':', 1)
         with h5py.File(source.parent / filename, 'r') as handle:
             if handle[key].shape != dimensions:
                 raise ValueError('Legacy Matrix dimensions disagree with the saved HDF array.')
-        item.set('Dimensions', f'{dimensions[0]} 1 {dimensions[1]}')
+        if attribute.get('AttributeType', '').lower() == 'tensor':
+            attribute.set('AttributeType', 'Matrix')
+            item.set('Dimensions', f'{dimensions[0]} 2 2')
+        else:
+            item.set('Dimensions', f'{dimensions[0]} 1 {dimensions[1]}')
         changed = True
     if not changed:
         return source
