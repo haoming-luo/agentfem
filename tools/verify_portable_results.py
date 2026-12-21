@@ -14,6 +14,7 @@ import sys
 
 import numpy as np
 
+from agentfem.backends._form_pack import checked_binary, index_bindings
 from agentfem.provenance import verify_manifest
 from agentfem.results import read_visualization_frame
 
@@ -84,18 +85,16 @@ def compare_catalogs(reference, candidate):
         for key in ("platform", "machine"):
             runtime.pop(key)
         suffix = runtime.pop("extension")
-        forms, groups = manifest["forms"], manifest["groups"]
-        assert forms and groups and suffix.endswith((".so", ".pyd"))
-        assert all(keys and keys == sorted(set(keys)) for keys in groups.values())
-        assert set().union(*groups.values()) == forms.keys()
-        sizes = {}
-        for key, entry in forms.items():
-            binary = (root / (entry["module"] + suffix)).resolve()
-            assert binary.parent == root.resolve() and binary.is_file(), key
-            raw = binary.read_bytes()
-            assert hashlib.sha256(raw).hexdigest() == entry["sha256"], key
-            sizes[binary] = len(raw)
-        return runtime, groups, sum(sizes.values())
+        if not suffix.endswith((".so", ".pyd")):
+            raise AssertionError(f"Unexpected native extension {suffix}")
+        try:
+            _, modules = index_bindings(manifest)
+            root = root.resolve()
+            size = sum(checked_binary(root, name, suffix, digest).stat().st_size
+                       for name, (digest, _) in modules.items())
+        except RuntimeError as exc:
+            raise AssertionError(f"{root}: {exc}") from exc
+        return runtime, manifest["groups"], size
 
     baseline, a, ref_bytes = read(reference)
     runtime, b, run_bytes = read(candidate)

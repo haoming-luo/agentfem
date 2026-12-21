@@ -12,6 +12,7 @@ from dolfinx import fem, mesh
 from mpi4py import MPI
 
 from agentfem import platforms
+from agentfem.backends._form_pack import binding_digest
 from agentfem.backends import _compiled_forms as forms
 from agentfem.backends.fenicsx import FEniCSxBackend
 
@@ -400,8 +401,9 @@ def test_grouped_bindings_check_digest_and_ufcx_identity(tmp_path, monkeypatch):
     (tmp_path / (name + forms.identity()["extension"])).write_bytes(data)
     entries = {k: {"module": name, "symbol": "form_" + k[0], "sha256": sha256(data).hexdigest()}
                for k in (a, b)}
-    record = {"runtime": forms.identity(), "groups": {s: [a, b] for s in forms.SCOPES},
-              "forms": entries, "bindings_sha256": forms.binding_digest(entries)}
+    groups = {s: [a, b] for s in forms.SCOPES}
+    record = {"runtime": forms.identity(), "groups": groups,
+              "forms": entries, "bindings_sha256": binding_digest(entries, groups)}
     manifest = tmp_path / "manifest.json"
     manifest.write_text(json.dumps(record))
     monkeypatch.setattr(forms, "directory", lambda: tmp_path)
@@ -418,6 +420,16 @@ def test_grouped_bindings_check_digest_and_ufcx_identity(tmp_path, monkeypatch):
         forms.probe()
         util.module_from_spec.assert_called_once()
 
+        # All symbols still exist in the union, but one capability lost its kernel.
+        group = record["groups"][forms.SCOPES[0]]
+        group.remove(b)
+        manifest.write_text(json.dumps(record))
+        with pytest.raises(RuntimeError, match="bindings changed"):
+            forms.probe(load=False)
+        with pytest.raises(RuntimeError, match="bindings changed"):
+            forms._load(b)
+        group.append(b)
+
         entries[a]["symbol"] = "form_b"
         manifest.write_text(json.dumps(record))
         with pytest.raises(RuntimeError, match="duplicate kernel"):
@@ -426,7 +438,7 @@ def test_grouped_bindings_check_digest_and_ufcx_identity(tmp_path, monkeypatch):
         manifest.write_text(json.dumps(record))
         with pytest.raises(RuntimeError, match="bindings changed"):
             forms.probe(load=False)
-        record["bindings_sha256"] = forms.binding_digest(entries)
+        record["bindings_sha256"] = binding_digest(entries, groups)
         manifest.write_text(json.dumps(record))
         with pytest.raises(RuntimeError, match="mismatched form signature"):
             forms.probe()

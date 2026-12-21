@@ -58,6 +58,20 @@ def unrelated():
         (2, "dolfinx.fem.forms.compile_form")]
 
 
+def test_direct_compiler_aliases_and_shadowed_parameters():
+    code = """from dolfinx import fem
+make = fem.form
+def local(make, fem):
+    return make(x), fem.form(y)
+def solve():
+    ops = fem
+    sample: Callable = ops.Expression
+    return make(x), sample(y, points)
+"""
+    assert list(new_codegen("", code)) == [
+        (8, "dolfinx.fem.form"), (8, "dolfinx.fem.Expression")]
+
+
 def test_unknown_family_and_unsupported_space_never_become_heat():
     for name, cell, degree in (("typo", "quadrilateral", 1),
                                ("heat", "triangle", 2), ("elasticity", "interval", 1)):

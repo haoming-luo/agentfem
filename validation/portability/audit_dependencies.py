@@ -39,6 +39,17 @@ def _imports(node):
             yield from _imports(child)
 
 
+def _qualified(node, aliases):
+    """Resolve simple names and attributes without evaluating Python expressions."""
+    if isinstance(node, ast.Name):
+        return aliases.get(node.id, node.id)
+    if isinstance(node, ast.Attribute):
+        base = _qualified(node.value, aliases)
+        if base:
+            return f"{base}.{node.attr}"
+    return None
+
+
 def dependencies(tree, *, fingerprint=False):
     """Record site, scope and evidence. A guarded import is still a review site."""
     sites = []
@@ -49,7 +60,21 @@ def dependencies(tree, *, fingerprint=False):
 
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             scope = f"{scope}.{node.name}" if scope else node.name
-            aliases = {**aliases, **dict(_imports(node))}
+            aliases = aliases.copy()
+            if not isinstance(node, ast.ClassDef):
+                for arg in ast.iter_child_nodes(node.args):
+                    if isinstance(arg, ast.arg):
+                        aliases.pop(arg.arg, None)
+            aliases.update(_imports(node))
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            # A reference such as assemble = fem.form still performs a direct
+            # compilation when called. Track this within its lexical scope.
+            source = _qualified(node.value, aliases)
+            if source and source.startswith(("dolfinx.", "ffcx.")):
+                targets = node.targets if isinstance(node, ast.Assign) else (node.target,)
+                for target in targets:
+                    if isinstance(target, ast.Name):
+                        aliases[target.id] = source
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             for item in node.names:
                 prefix = (node.module or "") + "." if isinstance(node, ast.ImportFrom) else ""
@@ -59,8 +84,7 @@ def dependencies(tree, *, fingerprint=False):
         if isinstance(node, ast.Attribute) and node.attr == "petsc_vec":
             mark("petsc_vector", node.attr)
         if isinstance(node, ast.Call) and isinstance(node.func, (ast.Name, ast.Attribute)):
-            root, _, rest = ast.unparse(node.func).partition(".")
-            name = aliases.get(root, root) + ("." + rest if rest else "")
+            name = _qualified(node.func, aliases)
             if name in COMPILES:
                 mark("codegen", name)
                 if fingerprint:

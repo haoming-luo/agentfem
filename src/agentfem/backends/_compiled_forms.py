@@ -22,6 +22,8 @@ import ffcx
 import numpy as np
 import ufl
 
+from ._form_pack import checked_binary, index_bindings
+
 
 class UnsupportedForm(ValueError):
     """Preserve a machine-readable refusal without falling back to compilation."""
@@ -61,11 +63,6 @@ def signature(expr):
     return normalized, side
 
 
-def binding_digest(entries):
-    """Detect accidental key/export swaps, including expressions without UFCx signatures."""
-    return hashlib.sha256(json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-
-
 @lru_cache(maxsize=1)
 def _inventory(payload):
     """Index the exact manifest bytes. No filesystem or readiness result is cached here."""
@@ -74,38 +71,7 @@ def _inventory(payload):
         raise RuntimeError("AFM-FORM-PACK: invalid installed forms.")
     if record.get("runtime") != identity():
         raise RuntimeError("AFM-FORM-ABI: install forms matching this Python and DOLFINx build.")
-    forms = record.get("forms")
-    groups = record.get("groups")
-    if (not isinstance(forms, dict) or not isinstance(groups, dict) or groups.keys() != set(SCOPES)
-            or not all(isinstance(keys, list) and keys and all(isinstance(k, str) for k in keys)
-                       and len(keys) == len(set(keys)) for keys in groups.values())
-            or set().union(*groups.values()) != forms.keys()):
-        raise RuntimeError("AFM-FORM-PACK: incomplete installed forms.")
-
-    exports = {}
-    hashes = {}
-    for key, entry in forms.items():
-        kind = "expression" if key.startswith("expression:") else "form"
-        name = entry.get("module") if isinstance(entry, dict) else None
-        if not isinstance(name, str) or not re.fullmatch(rf"libffcx_{kind}s_[0-9a-f]+", name):
-            raise RuntimeError("AFM-FORM-PACK: invalid extension name.")
-        symbol = entry.get("symbol")
-        if not isinstance(symbol, str) or not symbol.startswith(kind + "_"):
-            raise RuntimeError("AFM-FORM-PACK: invalid kernel symbol.")
-        digest = entry.get("sha256")
-        if not isinstance(digest, str) or hashes.setdefault(name, digest) != digest:
-            raise RuntimeError("AFM-FORM-INTEGRITY: inconsistent binary digest.")
-        table = exports.setdefault(name, {})
-        if symbol in table:
-            raise RuntimeError("AFM-FORM-PACK: duplicate kernel symbol.")
-        table[symbol] = key
-    # Original packs have one symbol per binary and no binding digest.
-    if ("bindings_sha256" in record or len(exports) != len(forms)) and (
-        record.get("bindings_sha256") != binding_digest(forms)
-    ):
-        raise RuntimeError("AFM-FORM-INTEGRITY: kernel bindings changed.")
-    modules = {name: (hashes[name], tuple(sorted(table.items()))) for name, table in exports.items()}
-    return forms, modules
+    return index_bindings(record, scopes=SCOPES)
 
 
 def _manifest(root):
@@ -117,10 +83,13 @@ def _manifest(root):
 
 def probe(*, load=True):
     """Recheck every binary once per inspection, including previously imported files."""
+    # A fresh inspection ends the previous lookup session. Failed checks must
+    # not leave warm keys usable. Verified native handles remain reusable.
+    _load.cache_clear()
     root = directory().resolve()
     forms, modules = _manifest(root)
     for name, (digest, exports) in modules.items():
-        path = _checked_binary(root, name, digest)
+        path = checked_binary(root, name, sysconfig.get_config_var("EXT_SUFFIX"), digest)
         if load:
             _import_module(path, name, digest, exports)
     return {"kernels": len(forms), "modules": len(modules)}
@@ -185,15 +154,6 @@ def space_records():
                        geometry_degree=2 if physics == "curved_solid" else 1)
 
 
-def _checked_binary(root, name, digest):
-    binary = (root / (name + sysconfig.get_config_var("EXT_SUFFIX"))).resolve()
-    if binary.parent != root or not binary.is_file() or (
-        hashlib.sha256(binary.read_bytes()).hexdigest() != digest
-    ):
-        raise RuntimeError("AFM-FORM-INTEGRITY: reinstall the precompiled forms.")
-    return binary
-
-
 @lru_cache(maxsize=None)
 def _load(key):
     # Recheck the requested file on first use. Hot assembly reuses the binding.
@@ -204,7 +164,7 @@ def _load(key):
     entry = forms[key]
     name = entry["module"]
     digest, exports = modules[name]
-    binary = _checked_binary(root, name, digest)
+    binary = checked_binary(root, name, sysconfig.get_config_var("EXT_SUFFIX"), digest)
     module = _import_module(binary, name, digest, exports)
     return module, getattr(module.lib, entry["symbol"])
 

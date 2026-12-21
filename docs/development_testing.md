@@ -36,10 +36,11 @@ coefficient order, integration measure, basis, quadrature and sampling points.
    Add a physical reference for new observables. A check can only observe
    paths exercised by its controls.
 4. The change classifier flags new direct DOLFINx/FFCx calls, changed
-   arguments and removed JIT exemptions. Route portable operations through
-   the shared binding. A deliberately guarded JIT path requires an inline `# jit-only: reason` and a test of the
-   alternative or explicit refusal. The annotation documents intent and does
-   not implement the runtime guard.
+   arguments and removed JIT exemptions. It follows imports and simple
+   aliases such as `assemble = fem.form`. Exercise dynamic dispatch in the
+   installed tests with JIT disabled. Route portable operations through
+   the shared binding. A deliberately guarded JIT path requires an inline
+   `# jit-only: reason` and a test of the alternative or explicit refusal.
 
 Run `python validation/portability/build_forms.py DEST --cache CACHE`
 against the matching installed package. Use a fresh destination and a
@@ -72,9 +73,11 @@ The compiler groups up to eight distinct integrals or eight expressions
 per module. Use `--batch-size 1` on the builder for a single-export control.
 Both layouts use the existing installation directory. The current runtime
 reads either layout. Ship the wheel and pack together. An older runtime
-cannot read multi-export modules. A manifest checksum detects accidental
-changes to export assignments. Package provenance still comes from the
-trusted distribution channel.
+cannot read multi-export modules. The builder, installed reader and offline
+comparison share the checks in `backends/_form_pack.py`. A checksum covers
+both export assignments and physical group membership. Single-export
+0.5.6 packs remain readable. Rebuild experimental grouped packs made before
+this checksum change. Package provenance comes from the trusted channel.
 
 Use `doctor --compare PATH_TO_TRUSTED_FORMS_V1` on the benchmark tool to
 alternate five fresh-process pairs using one installed reader. This executes

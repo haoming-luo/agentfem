@@ -101,6 +101,26 @@ def test_matching_rejects_false_neighbors_and_reused_nodes():
         match(np.array([[0.], [1. + 1.e-6]]), np.array([[0.], [1.]]))
 
 
+def test_mesh_matching_is_independent_of_a_large_coordinate_offset():
+    match = comparison["location_order"]
+    points = np.array([[0., 0.], [0., 1.], [1., 1.]]) + 1.e9
+    shuffled = points[::-1].copy()
+    shuffled[1, 0] = np.nextafter(shuffled[1, 0], np.inf)
+    np.testing.assert_array_equal(match(shuffled, points), [2, 1, 0])
+    # A large global offset must not turn a physical shift into roundoff.
+    with pytest.raises(ValueError, match="Different mesh"):
+        match(points + .01, points)
+
+
+@pytest.mark.parametrize("key", ["quantity/equilibrium_residuals/1",
+                                 "quantity/euler_relative_error/1",
+                                 "history/heat_balance_relative/1"])
+def test_equal_integer_values_still_require_independent_physics_checks(key):
+    assert difference({key: [0]}, {key: [0]}, key) == 0.
+    with pytest.raises(ValueError, match="independent|Euler"):
+        difference({key: [1]}, {key: [1]}, key)
+
+
 def test_full_runs_require_identical_input_and_units(tmp_path):
     a, b = tmp_path / "a", tmp_path / "b"
     write_result(a)

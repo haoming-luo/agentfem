@@ -36,7 +36,11 @@ def location_order(xyz, reference=None):
     # Independent decimal rounding can put equal coordinates on opposite
     # sides of a bin and reorder entire columns of a curved mesh.
     from scipy.spatial import cKDTree
-    tol = _comparison_limit(norm(reference))
+    # Translation can dwarf the mesh itself. Bound spatial error by the
+    # mesh extent plus coordinate roundoff, capped at the original limit.
+    offset = norm(reference)
+    extent = norm(np.ptp(reference, axis=0))
+    tol = min(_comparison_limit(offset), _comparison_limit(extent) + 8 * np.finfo(float).eps * offset)
     distance, ids = cKDTree(xyz).query(reference, k=2, p=np.inf)
     if np.any(distance[:, 0] > tol):
         raise ValueError("Different mesh locations. Compare with identical input meshes.")
@@ -236,7 +240,10 @@ _RELATIVE_BALANCES = {
 
 
 def norm(values):
-    return float(np.max(np.abs(values)))
+    data = np.asarray(values)
+    if data.dtype.kind in "iu":
+        data = data.astype(float)
+    return float(np.max(np.abs(data)))
 
 
 def difference(left, right, key):
@@ -246,8 +253,10 @@ def difference(left, right, key):
     if x.dtype.kind in "iu" and y.dtype.kind in "iu":
         if not np.array_equal(x, y):
             raise ValueError(f"{key}: different integer data or connectivity")
-        return 0.
-    error = norm(x - y)
+        # Identical integer residuals still need the independent physical gates.
+        error = 0.
+    else:
+        error = norm(x - y)
     limit = _comparison_limit(norm(x))
     group, _, entry = key.partition("/")
     name, _, unit = entry.partition("/")

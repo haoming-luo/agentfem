@@ -19,8 +19,9 @@ import ufl
 from agentfem import elements, forms, operators, studies
 from agentfem.constitutive import elasticity
 from agentfem.backends._compiled_forms import (
-    CATALOG, PLANE, binding_digest, expression_key, identity, signature,
+    CATALOG, PLANE, expression_key, identity, signature,
 )
+from agentfem.backends._form_pack import binding_digest, index_bindings
 from agentfem.operators.elasticity import stiffness_operator
 from agentfem.results.projection import _projection_forms, _small_strain_expressions
 
@@ -339,7 +340,8 @@ def build(destination, cache, *, batch_size=8):
             entries[key] = {"module": module.__name__, "symbol": symbol, "sha256": digest}
     groups = {scope: sorted(keys) for scope, keys in groups.items()}
     record = {"runtime": identity(), "forms": entries, "groups": groups,
-              "bindings_sha256": binding_digest(entries)}
+              "bindings_sha256": binding_digest(entries, groups)}
+    index_bindings(record, scopes=CATALOG)
     (destination / "manifest.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
 
     print(json.dumps({"scopes": len(groups), "references": sum(map(len, groups.values())),
