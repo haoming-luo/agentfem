@@ -1,21 +1,21 @@
 ---
 title: "AgentFEM platform and dependency support"
-description: "Check Linux, macOS and Windows support, the recommended WSL route and optional dependency boundaries before choosing an installation."
+description: "Check Linux, macOS and Windows support, native Conda and WSL2 and optional dependency boundaries before choosing an installation."
 ---
 
 # Platform and Optional-Dependency Support
 
-## First-release support policy
+## Choose a runtime
 
 AgentFEM reports platforms by executable evidence, not by whether Python can
 theoretically import one package.
 
-| Route | 26 August 2026 level | Evidence and boundary |
+| Route | Support level | Evidence and boundary |
 | --- | --- | --- |
 | Native Linux | CI verified | Full tests, two-rank MPI, wheel and release Demo gates run on Ubuntu. |
 | Native macOS | Developer verified | Maintainer development and release verification run on Apple Silicon; AgentFEM verifies the MPI launcher against `mpi4py`. |
-| Windows through WSL2 | Recommended Windows route | Uses the Linux FEniCSx/PETSc/MPI stack exercised by CI. Host GUI and filesystem integration remain local setup concerns. |
-| Native Windows | Experimental | FEniCSx 0.11 has `win-64` builds, but AgentFEM's PETSc route and `dolfinx_mpc` 0.11 do not form a complete conda-forge native-Windows stack, and AgentFEM has no native-Windows CI gate. |
+| Windows through WSL2 | PETSc and distributed MPI | Uses the Linux FEniCSx/PETSc/MPI stack exercised by CI. Host GUI and filesystem integration remain local setup concerns. |
+| Native Windows x64 | Serial Conda installation (experimental) | [Numerical checks](reference/portable_workflow_056.md) covers seven installed templates and 26 projects on x64, including serial MUMPS and shell forming. The clean Windows 11 desktop gate is open. Use a compatible target for explicit PETSc or distributed solves. |
 
 The current machine can produce a compact issue-report record:
 
@@ -123,6 +123,9 @@ python promotion_gate.py \
 
 ## Windows recommendation
 
+Start with [native Conda](windows_agent_installation.md#native-windows-conda).
+The instructions below apply only to the WSL2 route.
+
 Install WSL2 with Ubuntu, install Miniforge inside WSL, and follow
 `INSTALL.md`. Then establish the same durable workspace used by the Complete
 Runtime:
@@ -139,14 +142,11 @@ recomputable scratch data in the Linux filesystem, but should publish accepted
 results back to the protected workspace before upgrading or unregistering the
 distribution.
 
-Native Windows should become supported only after all of the following exist:
-
-1. a supported linear/nonlinear algebra provider for AgentFEM's public steps;
-2. serial solve, XDMF/HDF5, JIT-form, and result tests on `windows-latest`;
-3. a documented MPI story;
-4. an explicit limitation or replacement for workflows requiring
-   `dolfinx_mpc`;
-5. an installed-wheel Demo gate.
+The native Windows x64 gate uses serial algebra and precompiled forms.
+Check solver and viewer readiness with each channel on a fresh profile
+without a compiler. Exercise installed projects separately. For explicit
+PETSc or distributed MPI requirements, keep a compatible Linux, WSL2
+or macOS environment. Never change a requested solver during installation.
 
 ## Gmsh is an optional adapter
 

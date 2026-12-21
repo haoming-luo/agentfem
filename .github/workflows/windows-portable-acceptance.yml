@@ -1,0 +1,254 @@
+name: Windows portable workflow acceptance
+
+# Consume the runtime owner's existing artifact. No compiler, solver build or release.
+# Historical kit replay only. windows-conda.yml owns native installation.
+on:
+  workflow_dispatch:
+    inputs:
+      artifact:
+        description: Trusted windows-q1-inputs artifact ID from this repository
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check native-forms origin and digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ inputs.artifact }}
+        run: |
+          [[ "$ARTIFACT" =~ ^[0-9]+$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT"
+          gh api "$endpoint" > source.json
+          jq -e '.name == "windows-q1-inputs" and (.expired == false)' source.json
+          run=$(jq -r .workflow_run.id source.json)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > run.json
+          jq -e '.path == ".github/workflows/windows-native-forms.yml" and .conclusion == "success" and .event != "pull_request" and .head_repository.full_name == env.GITHUB_REPOSITORY' run.json
+          jq -e --slurpfile artifact source.json '.head_branch == "feat/056-native-forms" and .head_sha == $artifact[0].workflow_run.head_sha' run.json
+          jq '{id, head_sha, path}' run.json
+          gh api "$endpoint/zip" > inputs.zip
+      - name: Supply pinned archives missing from the mirror at freeze time
+        run: |
+          mkdir seed
+          unzip -p inputs.zip win-64.txt > lock.txt
+          while read -r digest filename; do
+            url="https://conda.anaconda.org/conda-forge/win-64/$filename"
+            if grep -Fq "$url#" lock.txt; then
+              curl -fsSL --retry 3 "$url" -o "seed/$filename"
+              echo "$digest  seed/$filename" | sha256sum -c -
+            fi
+          done <<'ARCHIVES'
+          8291fefd950b3cab8770327ce3db243bb9c6cbe9a4fb9e635dd260bb2bb514d7 vc14_runtime-14.52.37029-h0e191be_46.conda
+          00399944a1e886ded7edaec71c7e46e04bfd70b2579048b630ea519d4852f674 krb5-1.22.5-h88049bf_0.conda
+          9cc01c78d6aa053098b77700645da3d0630036677dc842374c0b37c4b9a721a1 libjpeg-turbo-3.2.2-h7a3f0e1_2.conda
+          ARCHIVES
+          # Seed from the authenticated explicit lock. prepare.py checks package digests.
+          sed -n 's/#.*//p' lock.txt | grep -E '/(python-mumps|mumps-seq)-' | while read -r url; do
+            curl -fsSL --retry 3 "$url" -o "seed/${url##*/}"
+          done
+          test "$(find seed -name '*mumps*.conda' | wc -l)" -eq 2
+          # 2.6+ stores the full channel URL in each cache path. Keep the
+          # bootstrap independent of the shared numerical wheel and lock.
+          curl -fsSL --retry 3 https://conda.anaconda.org/conda-forge/win-64/micromamba-2.5.0-1.tar.bz2 -o flat.tar.bz2
+          python -m pip install "wheel>=0.45,<1"
+          AGENTFEM_BUILD_NATIVE=0 python -m pip wheel --no-deps -w candidate .
+          python packaging/runtime/windows_native/prepare.py inputs.zip "$(jq -r .digest source.json)" kit --seed seed --bootstrap flat.tar.bz2 --accelerated --wheel candidate/agentfem-*.whl
+          test -s kit/bootstrap/msvcp140.dll
+      - uses: actions/upload-artifact@v7
+        with:
+          name: solver-inputs
+          path: kit/
+          retention-days: 1
+          if-no-files-found: error
+  desktop:
+    needs: prepare
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: solver-inputs
+          path: kit/
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install "pyinstaller>=6.16,<7" "wheel>=0.45,<1"
+      - run: python -I packaging/runtime/windows_native/desktop.py kit
+      - name: Package a separate opt-in clean desktop review
+        run: python -m PyInstaller --clean --onefile --noupx --name Review-Windows11 --distpath review tests/windows/desktop_review.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: separate-desktop-review
+          path: review/Review-Windows11.exe
+          retention-days: 5
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-install-candidate
+          path: kit/
+          retention-days: 5
+          if-no-files-found: error
+  acceptance:
+    needs: desktop
+    runs-on: windows-2025
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shell: powershell
+            channel: conda-forge
+          - shell: pwsh
+            channel: tuna
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-install-candidate
+          path: 'D:\kit test'
+      - name: Verify unchanged example inputs before solving
+        if: matrix.channel == 'conda-forge'
+        shell: pwsh
+        run: |
+          $files = git ls-files --eol -- 'examples/**/*.py' 'examples/**/*.csv' 'examples/**/agentfem.toml'
+          if ($LASTEXITCODE -or !$files) { throw 'Missing example inventory.' }
+          foreach ($line in $files) {
+            if ($line -notmatch '^i/lf\s+w/lf\s') { throw "Unexpected checkout EOL $line" }
+          }
+      - name: Install, reopen, recover and rerun
+        shell: pwsh
+        run: |
+          & '${{ matrix.shell }}.exe' -NoProfile -NonInteractive -File ./tests/windows/native_workflow.ps1 -Kit 'D:\kit test' -Destination D:\check -Channel ${{ matrix.channel }}
+      - name: Open earlier results with the installed viewer and verify browser shutdown
+        shell: pwsh
+        run: |
+          python -m pip install playwright
+          if ($LASTEXITCODE) { throw 'Cannot prepare isolated browser control.' }
+          python -I tests/windows/desktop_review.py --server-control D:\check
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: returned-runs-${{ matrix.shell }}
+          path: |
+            D:/check/checks.json
+            D:/check/*.png
+            D:/check/*.log
+            D:/check/new user/*/case.py
+            D:/check/new user/*/outputs/*/result.json
+            D:/check/new user/*/outputs/*/temperature.*
+            D:/check/new user/*/outputs/*/fields.*
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Check installed templates, independent structural balances and reviewed projects
+        if: matrix.channel == 'conda-forge'
+        shell: pwsh
+        run: ./tests/windows/structural_acceptance.ps1 -Root D:\check
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.channel == 'conda-forge'
+        with:
+          name: installed-inventory
+          path: |
+            D:/check/inventory.json
+            D:/check/projects.json
+            D:/check/mesh-controls/**/*.msh
+            D:/check/mesh-controls/**/meshes.json
+            D:/check/templates/*/case.py
+            D:/check/templates/*/outputs/**/result.json
+            D:/check/templates/*/outputs/**/*.xdmf
+            D:/check/templates/*/outputs/**/*.h5
+            D:/check/templates/*/outputs/**/dataset/arrays.npz
+            D:/check/projects/**/*.py
+            D:/check/projects/**/*.csv
+            D:/check/projects/**/agentfem.toml
+            D:/check/projects/**/outputs/**
+          if-no-files-found: error
+          retention-days: 14
+  clean:
+    needs: desktop
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      IMAGE: mcr.microsoft.com/windows/servercore:ltsc2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare host container service and clean Windows image
+        shell: pwsh
+        run: |
+          $service = Get-Service docker
+          if ($service.Status -ne 'Running') { Start-Service docker }
+          $service.WaitForStatus('Running', '00:01:00')
+          for ($i = 0; $i -lt 12; $i++) {
+            if ((docker info --format '{{.OSType}}' 2>$null) -eq 'windows') { break }
+            Start-Sleep -Seconds 5
+          }
+          if ($i -eq 12) { throw 'Windows container service unavailable on the CI host.' }
+          docker pull $env:IMAGE
+          if ($LASTEXITCODE) { throw 'Failed to acquire the clean OS image.' }
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-install-candidate
+          path: D:/offline/kit
+      - name: Assemble a complete offline kit on the connected host
+        shell: pwsh
+        run: |
+          Copy-Item tests/windows/*.ps1 D:\offline
+          python -I packaging/runtime/windows_native/offline.py D:\offline\kit D:\archives --fetch-missing
+          if ($LASTEXITCODE) { throw 'Incomplete offline kit.' }
+          Write-Host "Offline payload SHA256 $((Get-FileHash D:\offline\kit\payload.json).Hash)"
+      - name: Fresh standard user without compiler, SDK or network
+        shell: pwsh
+        run: |
+          docker run --rm --network none --user ContainerUser -v 'D:\offline:C:\inputs:ro' $env:IMAGE powershell.exe -NoProfile -NonInteractive -File C:\inputs\clean_offline.ps1
+          if ($LASTEXITCODE) { throw 'Offline Windows acceptance failed.' }
+  readback:
+    needs: acceptance
+    if: always() && !cancelled() && needs.acceptance.result != 'skipped'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      AGENTFEM_BUILD_NATIVE: '0'
+      AGENTFEM_TELEMETRY: 'off'
+      PYVISTA_OFF_SCREEN: 'true'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install the receiving viewer without a solver
+        run: python -m pip install ".[viewer]" pytest "wheel>=0.45,<1"
+      - name: Nested file and installation contracts
+        run: python -m pytest -q tests/test_xdmf_segments.py::test_nested_view_can_move_with_its_heavy_data tests/test_native_install_kit.py tests/test_installed_audit.py tests/test_portable_comparison.py tests/test_viewer_files.py
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: returned-runs-*
+          path: ${{ runner.temp }}/returned
+      - name: Read Windows PowerShell results and reject corrupt data
+        working-directory: ${{ runner.temp }}
+        run: python -I -X utf8 "${{ github.workspace }}/validation/portability/check_returned_run.py" returned/returned-runs-powershell
+      - name: Read PowerShell 7 results and reject corrupt data
+        working-directory: ${{ runner.temp }}
+        run: python -I -X utf8 "${{ github.workspace }}/validation/portability/check_returned_run.py" returned/returned-runs-pwsh

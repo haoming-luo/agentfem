@@ -192,6 +192,29 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
         // 2D Hencky stress. atanh(sqrt(v))/sqrt(v) is regular at
         // repeated stretches. M33=0 determines log(elastic thickness).
         Dual m = .5 * (C.a + C.d), d = .5 * (C.a - C.d), s = .5 * (C.b + C.c);
+        Dual area;
+        if (!Barlat && iter >= 8) {
+            // Small elastic stretches: Newton can cycle at roundoff when two
+            // O(1) entries of C are subtracted. Evaluate C-I directly, using
+            // Fp = exp(D) base and exp(2D)-I. Same residual, AD and tolerance.
+            const Dual a = chain(2 * mean, std::expm1(2 * mean.v), std::exp(2 * mean.v));
+            const Dual b = a + 2 * (1 + a) * u * sc * sc;
+            const Dual w = 2 * (1 + a) * ch * sc;
+            const Mat shift{b + w*h, w*strain[2], w*strain[2], b - w*h};
+            const Mat old = base.transpose() * base;
+            const Mat delta = base.transpose() * shift * base;
+            const Mat diff{G.a - old.a - delta.a, G.b - old.b - delta.b,
+                           G.c - old.c - delta.c, G.d - old.d - delta.d};
+            const Mat L = inv.transpose() * diff * inv;
+            m = 1 + .5 * (L.a + L.d);
+            d = .5 * (L.a - L.d);
+            s = .5 * (L.b + L.c);
+            const Dual det_shift = L.a + L.d + L.det();
+            area = .5 * chain(det_shift, std::log1p(det_shift.v), 1 / (1 + det_shift.v));
+            C = {1 + L.a, L.b, L.c, 1 + L.d};
+        } else {
+            area = .5 * logd(C.det());
+        }
         Dual v = (d * d + s * s) / (m * m);
         if (!(v.v < .999999 && m.v > 0))
             return false;
@@ -202,7 +225,6 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
             double r = std::sqrt(v.v), a = std::atanh(r) / r;
             k = chain(v, a, .5 * (1 / (1 - v.v) - a) / v.v);
         }
-        Dual area = .5 * logd(C.det());
         Dual pressure = (.5 * l.E / (1 - l.nu)) * area;
         Dual shear = (.5 * l.E / (1 + l.nu)) * k / m;
         Mat M{pressure + shear * d, shear * s, shear * s, pressure - shear * d};

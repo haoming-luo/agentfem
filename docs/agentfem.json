@@ -2,7 +2,7 @@
   "schema": "agentfem.documentation-entry",
   "schema_version": "1.0",
   "project": "AgentFEM",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "maturity": "early-release",
   "description": "AI-native finite-element computing for humans and agents.",
   "documentation": "https://haoming-luo.github.io/agentfem/",
@@ -12,8 +12,71 @@
     "platforms": [
       "linux",
       "macos",
+      "windows-native",
       "windows-wsl2"
     ],
+    "windows_native_candidate": {
+      "status": "check-channel",
+      "since": "0.5.6",
+      "python": "3.13",
+      "ranks": 1,
+      "scope": "Native x64 serial solves. Verify win-64 availability on the selected source. Never use Unix compiler or PETSc package specs here.",
+      "process_only_unset": [
+        "CONDARC",
+        "MAMBARC",
+        "MAMBA_JSON",
+        "PYTHONHOME",
+        "PYTHONPATH"
+      ],
+      "platform": "win-64",
+      "guide": "windows_agent_installation/#native-windows-conda",
+      "package": "agentfem",
+      "sources": {
+        "default": "https://conda.anaconda.org/conda-forge",
+        "mirror": "https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge"
+      },
+      "reuse": "Check the existing native environment first. Never run create -y on an existing prefix.",
+      "manager": "Use an installed Micromamba or Mamba 2.x. Bootstrap only if needed.",
+      "bootstrap": {
+        "url": "{source}/win-64/{archive}",
+        "root": "%LOCALAPPDATA%\\AgentFEM",
+        "extract": "Verify both archives by SHA256. Extract Library/bin into one fresh tools directory.",
+        "executable": "tools\\Library\\bin\\micromamba.exe",
+        "MAMBA_ROOT_PREFIX": "m",
+        "scope": "Set the private root for this process only. Remember both full paths for later sessions."
+      },
+      "bootstrap_sha256": {
+        "micromamba-2.3.0-1.tar.bz2": "dacc5c8b505d73afbff788fd4677789a6c920b578398c9ae6ef31db721581943",
+        "vs2015_runtime-14.32.31332-h1d6e394_9.tar.bz2": "6b6feb349d3414655c2f9c549092689e5f99b487ff7ed9c1f1fda69a5dd4a624"
+      },
+      "setup": [
+        "create",
+        "-y",
+        "--no-rc",
+        "--override-channels",
+        "-c",
+        "{source}",
+        "-n",
+        "agentfem-env",
+        "agentfem"
+      ],
+      "locate": "Use env list --json to resolve exactly one agentfem-env. Do not activate it.",
+      "check": [
+        "{prefix}\\agentfem.cmd",
+        "doctor",
+        "--json"
+      ],
+      "viewer": "{prefix}\\agentfem-view.cmd",
+      "success": {
+        "exit_code": 0,
+        "solver_ready": true,
+        "process_exit_observed": true,
+        "platform.route": "native Windows",
+        "required.precompiled_forms.available": true
+      },
+      "stop_after_readiness": true,
+      "fallback": "Reuse a healthy compatible native installation. No WSL, pip or channel switch without consent."
+    },
     "tested_python": "3.11",
     "tested_dolfinx": "0.11",
     "recommended": "mamba create -n agentfem-env --override-channels -c conda-forge python=3.11 fenics-dolfinx=0.11 c-compiler cxx-compiler scipy matplotlib-base gmsh python-gmsh agentfem",
@@ -45,14 +108,26 @@
       "mode": "agent-assisted",
       "requires_repository_checkout": false,
       "detect": {
-        "platform": "Inspect host OS and current shell; Windows uses WSL2. Reuse working Linux/WSL environments.",
+        "platform": "On Windows x64 start with installation.windows_native_candidate. Use WSL2 for a requested Linux environment or distributed PETSc work. Reuse a compatible existing environment.",
         "environment": "Before downloading AgentFEM, reuse a compatible FEniCSx environment if available; otherwise install AgentFEM and FEniCSx together using the selected conda channel.",
         "channel": "Use the user's requested or recorded mirror choice; no mirror means ask before switching if conda-forge fails. Do not infer location from IP, language or VPN.",
         "unknown": "Ask only for the missing choice; do not guess installed platform state from a blocked probe."
       },
       "routes": {
+        "windows-native": {
+          "guide": "windows_agent_installation/#native-windows-conda",
+          "progress": "windows_milestones",
+          "contract": "installation.windows_native_candidate",
+          "sequence": [
+            "inspect",
+            "manager",
+            "environment",
+            "readiness"
+          ]
+        },
         "windows-wsl2": {
-          "guide": "windows_agent_installation/",
+          "guide": "windows_agent_installation/#wsl2-installation",
+          "progress": "wsl_milestones",
           "sequence": [
             "inspect",
             "wsl_platform",
@@ -103,6 +178,11 @@
         "format": "stage: status \u2014 next action",
         "max_user_actions_at_once": 1,
         "windows_milestones": [
+          "1/3 Package manager",
+          "2/3 AgentFEM",
+          "3/3 Readiness"
+        ],
+        "wsl_milestones": [
           "1/3 WSL",
           "2/3 Ubuntu and account",
           "3/3 AgentFEM"
@@ -128,7 +208,7 @@
           "doctor",
           "workspace_protection_on_wsl"
         ],
-        "identity": "The doctor process must report the selected interpreter and imported package/distribution, matching runtime version and compatible MPI launcher; solver_ready alone is insufficient.",
+        "identity": "The doctor process must report the selected interpreter and imported package/distribution, matching runtime version and process exit. Verify precompiled forms on native Windows and the MPI launcher on PETSc routes.",
         "summary": [
           "installed_version",
           "environment",

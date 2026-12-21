@@ -270,12 +270,13 @@ def linear_solid_stability(stiffness, mass, *, safety_factor=0.8):
     from .. import operators
 
     matrix = operators.assemble_matrix(stiffness)
+    from dolfinx import has_petsc
     try:
         from ..provenance import collective_call
 
         def local_bound():
             diagonal = np.asarray(mass.mass)
-            lo, hi = matrix.getOwnershipRange()
+            lo, hi = matrix.getOwnershipRange() if has_petsc else (0, matrix.shape[0])
             if (
                 len(diagonal) < hi - lo
                 or np.any(~np.isfinite(diagonal[: hi - lo]))
@@ -284,18 +285,24 @@ def linear_solid_stability(stiffness, mass, *, safety_factor=0.8):
                 raise ValueError(
                     "AFM-EXPLICIT-STABILITY: positive finite owned diagonal required."
                 )
+            if not has_petsc:
+                row_sums = np.asarray(abs(matrix).sum(axis=1)).ravel()
+                return float(np.max(row_sums / diagonal[:hi]))
             bound = 0.0
             for row in range(lo, hi):
                 _, values = matrix.getRow(row)
                 bound = max(bound, float(np.abs(values).sum() / diagonal[row - lo]))
             return bound
 
-        bound = collective_call(
-            local_bound, comm=matrix.comm.tompi4py(), label="Explicit stability"
-        )
-        bound = matrix.comm.tompi4py().allreduce(bound, op=MPI.MAX)
+        if has_petsc:
+            comm = matrix.comm.tompi4py()
+            bound = collective_call(local_bound, comm=comm, label="Explicit stability")
+            bound = comm.allreduce(bound, op=MPI.MAX)
+        else:
+            bound = local_bound()
     finally:
-        matrix.destroy()
+        if has_petsc:
+            matrix.destroy()
     return combine_explicit_stability(
         (
             ExplicitStabilityContribution.from_spectral_bound(

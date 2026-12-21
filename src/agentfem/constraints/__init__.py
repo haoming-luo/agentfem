@@ -1722,9 +1722,10 @@ def constraint_capabilities(constraint) -> ConstraintCapabilities | None:
         return ConstraintCapabilities(
             kind="periodic_constraint",
             enforcement="exact_multi_point_constraint",
-            analyses=("linear_static", "first_order_transient"),
+            analyses=(("linear_static", "first_order_transient")
+                      if constraint.supports_parallel else ("linear_static",)),
             strict=True,
-            supports_parallel=True,
+            supports_parallel=constraint.supports_parallel,
             reaction_evidence="provider_dual_required",
             work_evidence="homogeneous_constraint_zero_work",
         )

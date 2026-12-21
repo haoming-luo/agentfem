@@ -4,7 +4,6 @@
 
 from dataclasses import dataclass
 import numpy as np
-from petsc4py import PETSc
 
 
 @dataclass(frozen=True)
@@ -20,6 +19,7 @@ class DiscreteVectorSum:
             )
 
     def assemble_vector(self):
+        from ..backends import _dual
         from .core import assemble_vector
 
         result = None
@@ -29,18 +29,24 @@ class DiscreteVectorSum:
                 try:
                     if result is None:
                         result = vector.copy()
-                        result.scale(factor)
+                        if isinstance(result, np.ndarray):
+                            result *= factor
+                        else:
+                            result.scale(factor)
                     else:
-                        result.axpy(factor, vector)
+                        _dual.accumulate(result, factor, vector)
                 finally:
-                    vector.destroy()
+                    _dual.release(vector)
+            if isinstance(result, np.ndarray):
+                return result
+            from petsc4py import PETSc
             result.ghostUpdate(
                 addv=PETSc.InsertMode.INSERT_VALUES, mode=PETSc.ScatterMode.FORWARD
             )
             return result
         except BaseException:
             if result is not None:
-                result.destroy()
+                _dual.release(result)
             raise
 
     def summary(self):

@@ -38,6 +38,26 @@ def test_documentation_machine_entrypoints_are_current():
     assert manifest["commands"] == MACHINE_COMMANDS
     assert tuple(manifest["workflow"]) == WORKFLOW_STAGES
     installation = manifest["installation"]
+    preview = installation["windows_native_candidate"]
+    assert preview["status"] == "check-channel"
+    assert preview["since"] == "0.5.6"
+    assert preview["python"] == "3.13" and preview["ranks"] == 1
+    assert preview["success"]["process_exit_observed"]
+    native = installation["onboarding"]["routes"]["windows-native"]
+    assert native["contract"] == "installation.windows_native_candidate"
+    assert native["guide"] == preview["guide"]
+    assert native["sequence"] == ["inspect", "manager", "environment", "readiness"]
+    assert "WSL" not in str(installation["onboarding"]["progress"]["windows_milestones"])
+    assert "CONDARC" in preview["process_only_unset"]
+    assert "windows_native_candidate" in installation["onboarding"]["detect"]["platform"]
+    assert preview["platform"] == "win-64"
+    assert preview["setup"][-1] == "agentfem"
+    assert "--override-channels" in preview["setup"] and "--no-rc" in preview["setup"]
+    assert preview["check"][-2:] == ["doctor", "--json"]
+    assert preview["success"]["required.precompiled_forms.available"]
+    assert preview["stop_after_readiness"]
+    assert "petsc4py" not in preview["setup"]
+    assert "installation.windows_native_candidate" in build_docs.render_llms_entry()
     assert installation["tested_python"] == "3.11"
     assert installation["tested_dolfinx"] == "0.11"
     assert "fenics-dolfinx=0.11" in installation["recommended"]

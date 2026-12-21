@@ -20,8 +20,7 @@
 [Installation](getting_started.md) ·
 [Examples](examples/index.md) ·
 [Python API](reference/api.md) ·
-[0.5.4 · Steel springback and composite repair](release_054.md) ·
-[0.5.5 · Sheet forming, thermal transfer and verification](release_055.md) ·
+[0.5.6 · Native Windows installation](release_056.md) ·
 [Release notes](https://github.com/haoming-luo/agentfem/releases) ·
 [Apache-2.0 license](licensing.md)
 
@@ -47,15 +46,11 @@ Study → Model → Mesh/Regions → Fields → Materials → Loads/Constraints
 
 ## Quick installation
 
-**Windows?** Ask your agent to follow the
-[short Windows route](windows_agent_installation.md), optionally adding
-“走镜像通道 / use the mirror channel”. It reuses existing WSL, does permitted
-work, and gives one manual action if blocked. No repository clone is needed.
-The same [copyable agent prompt](get_started/index.md#let-your-agent-install-it)
-also works for Linux/macOS; it selects the appropriate platform path.
+**Windows x64** · [Install natively](windows_agent_installation.md#native-windows-conda)
+with one Conda package. Ask your agent to use **走镜像通道** for TUNA.
+[Copy the installation prompt](get_started/index.md#let-your-agent-install-it).
 
-The recommended conda-forge installation provides AgentFEM and its compatible
-FEniCSx/PETSc/MPI foundation together:
+**Linux, macOS and WSL2** · Install the PETSc/MPI stack together.
 
 ```bash
 mamba create -n agentfem-env --override-channels -c conda-forge \

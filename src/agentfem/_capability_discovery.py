@@ -84,7 +84,7 @@ def build_capability_record(topic=None, *, templates):
     if "runtime" in sections:
         from . import platforms
 
-        record["runtime"] = platforms.runtime_report().summary()
+        record["runtime"] = platforms.runtime_report(load_kernels=False).summary()
     if "constitutive" in sections:
         _numerical_sections(record, ("constitutive", "constitutive_evidence"), _materials)
     if "mesh_cells" in sections:

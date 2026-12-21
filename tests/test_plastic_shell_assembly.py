@@ -31,7 +31,7 @@ def test_shell_frame_reads_only_accepted_kinematics_and_named_layers():
 
 
 def test_sub_ulp_translation_increment_is_not_lost_at_checkpoint(tmp_path):
-    from agentfem.operators._shell_local_gradient import compensated_add
+    from agentfem.kernel._local_gradient import compensated_add
     mesh,W,_,_=roof(2,flat=True,comm=MPI.COMM_SELF)
     def build():
         law=FiniteStrainJ2Logarithmic(young=2000.,poisson=.3,yield_stress=10.,hardening_modulus=100.)
@@ -793,3 +793,64 @@ def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5,local_gra
     np.testing.assert_allclose(fresh.state.x.array, expected, rtol=1e-9, atol=1e-10)
     for name, value in fresh.section.snapshot().items():
         np.testing.assert_allclose(value, history[name], rtol=1e-9, atol=1e-10)
+
+
+def test_joint_tangent_reuses_graph_only_for_cell_terms(monkeypatch):
+    from dolfinx import mesh
+    from agentfem.backends import _serial_linear
+    from agentfem.operators._coupled_shell_tool import _tangent_assembler
+
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 2, 2)
+    space = fem.functionspace(domain, ("Lagrange", 1))
+    u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+    scale = fem.Constant(domain, 1.)
+    bulk = fem.form(u * v * ufl.dx)
+    drift = fem.form(scale * u.dx(0) * v * ufl.dx)
+    edge = fem.form(u * v * ufl.ds)
+    terms = ((bulk, "mass"), (drift, "drift"))
+    assemble = _tangent_assembler(terms)
+    for value in (1., 0., -2., 1.):
+        scale.value = value
+        expected = _serial_linear._matrix(terms).toarray()
+        actual = assemble().toarray()
+        np.testing.assert_allclose(actual, expected, atol=1.e-15, rtol=1.e-13)
+        if value:
+            assert not np.allclose(actual, actual.T)
+
+    mixed = (*terms, (edge, "boundary"))
+    expected = _serial_linear._matrix(mixed).toarray()
+    original = _serial_linear._matrix
+    calls = []
+
+    def fallback(forms):
+        calls.append(forms)
+        return original(forms)
+
+    monkeypatch.setattr(_serial_linear, "_matrix", fallback)
+    np.testing.assert_allclose(_tangent_assembler(mixed)().toarray(), expected)
+    assert calls == [mixed]
+
+
+def test_tool_ordering_never_overrides_requested_factor(monkeypatch):
+    import dolfinx
+    from scipy.sparse import csc_matrix, linalg
+    from agentfem.backends._local_lu import solve_columns
+    from agentfem.backends._compiled_forms import UnsupportedForm
+
+    matrix = csc_matrix([[3., 1.], [-1., 2.]])
+    rhs = np.eye(2)
+    calls = []
+    original = linalg.splu
+
+    def record(*args, **kwargs):
+        calls.append(kwargs["permc_spec"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(linalg, "splu", record)
+    for spatial in (False, True):
+        x = solve_columns(matrix, rhs, None, spatial=spatial)
+        np.testing.assert_allclose(matrix @ x, rhs, atol=1.e-14)
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
+    with pytest.raises(UnsupportedForm):
+        solve_columns(matrix, rhs, "unavailable", spatial=True)
+    assert calls == ["COLAMD", "MMD_AT_PLUS_A"]

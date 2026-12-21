@@ -169,7 +169,7 @@ def isotropic_stress(
         _require_elastic_study_supported(study)
         if _axisymmetric.is_axisymmetric(study):
             eps = strain(displacement, study=study)
-            young, poisson = _elastic_coefficients(properties, temperature)
+            young, poisson = _elastic_coefficients(properties, temperature, eps)
             lambda_ = young * poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson))
             mu = young / (2.0 * (1.0 + poisson))
             return lambda_ * ufl.tr(eps) * ufl.Identity(3) + 2.0 * mu * eps
@@ -183,7 +183,7 @@ def isotropic_stress(
             )
 
     eps = strain(displacement)
-    young, poisson = _elastic_coefficients(properties, temperature)
+    young, poisson = _elastic_coefficients(properties, temperature, eps)
     lambda_ = young * poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson))
     mu = young / (2.0 * (1.0 + poisson))
     return lambda_ * ufl.tr(eps) * ufl.Identity(len(displacement)) + 2.0 * mu * eps
@@ -193,9 +193,16 @@ def thermal_strain(temperature, properties, *, dimension: int):
     """Return isotropic free thermal strain ``alpha (T-T_ref) I``."""
 
     selected = field_api.unwrap(temperature)
-    increment = selected - properties.reference_temperature
+    return _thermal_dilatation(selected, properties) * ufl.Identity(int(dimension))
+
+
+def _thermal_dilatation(selected, properties):
+    from ..backends._coefficients import live_scalars
     alpha = _coefficient(properties, "thermal_expansion", selected)
-    return alpha * increment * ufl.Identity(int(dimension))
+    reference = properties.reference_temperature
+    if isinstance(alpha, (int, float, np.number)) and hasattr(selected, "ufl_shape"):
+        alpha, reference = live_scalars(selected, alpha, reference)
+    return alpha * (selected - reference)
 
 
 def thermoelastic_stress(displacement, temperature, properties, *, study=None):
@@ -244,7 +251,7 @@ def stress_from_strain(strain_tensor, properties, *, study=None, temperature=Non
     if isinstance(properties, ElasticIsotropicProperties) or (
         hasattr(properties, "young") and hasattr(properties, "poisson")
     ):
-        young, poisson = _elastic_coefficients(properties, temperature)
+        young, poisson = _elastic_coefficients(properties, temperature, eps)
         mu = young / (2.0 * (1.0 + poisson))
         if dimension == 2 and getattr(study, "assumption", None) == "plane_stress":
             lambda_ = young * poisson / (1.0 - poisson**2)
@@ -276,12 +283,10 @@ def thermal_expansion_stress(temperature, properties, *, study=None, dimension=N
     selected_dimension = int(
         dimension if dimension is not None else getattr(study, "dimension", 3)
     )
-    young, poisson = _elastic_coefficients(properties, selected)
+    young, poisson = _elastic_coefficients(properties, selected, selected)
     lambda_ = young * poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson))
     mu = young / (2.0 * (1.0 + poisson))
-    alpha_delta = _coefficient(properties, "thermal_expansion", selected) * (
-        selected - properties.reference_temperature
-    )
+    alpha_delta = _thermal_dilatation(selected, properties)
     if _axisymmetric.is_axisymmetric(study):
         return (2.0 * mu + 3.0 * lambda_) * alpha_delta * ufl.Identity(3)
     if selected_dimension == 2 and getattr(study, "assumption", None) == "plane_stress":
@@ -303,7 +308,7 @@ def isotropic_plane_strain_2d(
 
     displacement = field_api.unwrap(displacement)
     eps = strain(displacement)
-    young, poisson = _elastic_coefficients(properties, temperature)
+    young, poisson = _elastic_coefficients(properties, temperature, eps)
     lambda_ = young * poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson))
     mu = young / (2.0 * (1.0 + poisson))
     return lambda_ * ufl.tr(eps) * ufl.Identity(2) + 2.0 * mu * eps
@@ -316,7 +321,7 @@ def isotropic_plane_stress_2d(
 
     displacement = field_api.unwrap(displacement)
     eps = strain(displacement)
-    young, poisson = _elastic_coefficients(properties, temperature)
+    young, poisson = _elastic_coefficients(properties, temperature, eps)
     mu = young / (2.0 * (1.0 + poisson))
     plane_stress_lambda = young * poisson / (1.0 - poisson**2)
     return plane_stress_lambda * ufl.tr(eps) * ufl.Identity(2) + 2.0 * mu * eps
@@ -437,11 +442,15 @@ def _coefficient(properties, name: str, temperature=None):
     return getattr(properties, name)
 
 
-def _elastic_coefficients(properties, temperature=None):
-    return (
+def _elastic_coefficients(properties, temperature=None, strain_tensor=None):
+    values = (
         _coefficient(properties, "young", temperature),
         _coefficient(properties, "poisson", temperature),
     )
+    if strain_tensor is not None and all(isinstance(x, (int, float, np.number)) for x in values):
+        from ..backends._coefficients import live_scalars
+        return live_scalars(strain_tensor, *values)
+    return values
 
 
 def _require_elastic_study_supported(study) -> None:

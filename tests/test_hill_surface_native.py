@@ -49,6 +49,38 @@ def test_load_reverse_and_rotate_against_3d_return():
         req = replace(req, deformation_gradient_old=F, state_old=z, time=req.time+.1)
 
 
+def test_small_elastic_stretches_do_not_stall_the_condensed_return(monkeypatch):
+    """Avoid subtracting two nearly equal O(1) metrics late in the return."""
+    from agentfem.constitutive import _surface_material
+
+    law, req = sample()
+    strains = np.array([.01134, .01753, .01823])
+    f = np.repeat(np.eye(3)[None], len(strains), axis=0)
+    f[:, 0, 0] += strains
+    f[:, 1, 1] -= .2 * strains
+    req = replace(req, deformation_gradient_new=f,
+                  deformation_gradient_old=np.repeat(req.deformation_gradient_old, len(f), 0),
+                  state_old=np.repeat(req.state_old, len(f), 0))
+    ref = _reference_surface_batch(law, req, 1.e-13)
+    monkeypatch.setattr(_surface_material, "_reference_surface_batch",
+                        lambda *_: pytest.fail("Unexpected 3-D fallback"))
+    F, P, A, state = law._plane_stress_batch(req, 1.e-13)
+    np.testing.assert_allclose(F, ref[0], atol=1.e-11, rtol=0.)
+    np.testing.assert_allclose(P, ref[1].reshape(-1, 6), atol=1.e-7, rtol=1.e-9)
+    np.testing.assert_allclose(state, ref[3], atol=1.e-11, rtol=0.)
+
+    # Fixed old history; differentiate all six prescribed components.
+    def derivative(h):
+        def stress(delta):
+            trial = f.copy()
+            trial[:, :, :2] += delta.reshape(3, 2)
+            return law._plane_stress_batch(replace(req, deformation_gradient_new=trial),
+                                           1.e-13)[1]
+        return np.stack([(stress(h*d)-stress(-h*d))/(2*h) for d in np.eye(6)], axis=2)
+    fd = (4*derivative(5.e-6) - derivative(1.e-5))/3
+    assert np.max(np.abs(A-fd)) <= 1.e-8 * np.max(np.abs(fd))
+
+
 def test_transverse_history_or_custom_update_keeps_reference_route(monkeypatch):
     law, req = sample()
     history = req.state_old.copy()

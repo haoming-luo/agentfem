@@ -66,7 +66,7 @@ def join_xdmf_segments(sources, destination, *, expected_times=None, overlap="bo
                 for start in range(0, shape[0], rows):
                     checksum.update(np.ascontiguousarray(array[start:start + rows]).tobytes())
                 signatures[key] = (*identity, checksum.hexdigest())
-        item.text = os.path.relpath(heavy, destination.parent) + ":" + name
+        item.text = Path(os.path.relpath(heavy, destination.parent)).as_posix() + ":" + name
         return signatures[key] if digest else identity
 
     def time_value(value):
@@ -96,7 +96,7 @@ def join_xdmf_segments(sources, destination, *, expected_times=None, overlap="bo
                 or not collections[0].findall("Grid")):
             raise ValueError("Expected one nonempty temporal collection.")
         ET.SubElement(domain, "Information", Name="source_segment",
-                      Value=os.path.relpath(source, destination.parent))
+                      Value=Path(os.path.relpath(source, destination.parent)).as_posix())
         if any(item.get("Value") == "incomplete" for item in source_domain.findall("Information")):
             ET.SubElement(domain, "Information", Name="source_status", Value="incomplete")
         local_previous = None

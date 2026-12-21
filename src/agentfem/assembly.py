@@ -8,9 +8,7 @@ from __future__ import annotations
 import numpy as np
 import ufl
 from dolfinx import fem
-from petsc4py import PETSc
 
-import dolfinx.fem.petsc as fem_petsc
 
 
 def _assemble_newton_rhs(residual_form, tangent_form, bcs, solution, *, add_local=None):
@@ -19,6 +17,8 @@ def _assemble_newton_rhs(residual_form, tangent_form, bcs, solution, *, add_loca
     Native contact contributions must enter before lifting and reverse scatter.
     If any operation fails, no partially assembled vector escapes.
     """
+    from petsc4py import PETSc
+    import dolfinx.fem.petsc as fem_petsc
     residual = fem_petsc.assemble_vector(residual_form)
     try:
         if add_local is not None:
@@ -37,12 +37,45 @@ def _assemble_newton_rhs(residual_form, tangent_form, bcs, solution, *, add_loca
 def make_form(ufl_form):
     """Compile a UFL form for assembly."""
 
+    if isinstance(ufl_form, ufl.Form):
+        ufl_form = _shared_exterior_domains(ufl_form)
     return fem.form(ufl_form)
+
+
+def _shared_exterior_domains(form):
+    """Give DOLFINx one exterior domain table without merging overlapping loads."""
+    from dolfinx.fem.forms import get_integration_domains
+
+    sides = [i for i in form.integrals() if i.integral_type() == "exterior_facet"]
+    if len({id(i.subdomain_data()) for i in sides}) <= 1:
+        return form
+    domain, = form.ufl_domains()
+    table = []
+    replacements = {}
+    for side in sides:
+        tags, marker = side.subdomain_data(), side.subdomain_id()
+        if marker == "everywhere":
+            replacements[id(side)] = marker
+            continue
+        if (not isinstance(marker, int) or tags is None
+                or getattr(tags, "topology", None) != domain.ufl_cargo().topology):
+            raise ValueError("Expected individual exterior facet tags on the solution mesh.")
+        # Local marker numbers can coincide across independent mesh.boundary calls.
+        (_, entities), = get_integration_domains(fem.IntegralType.exterior_facet, tags, [marker])
+        local_id = len(table) + 1
+        table.append((local_id, entities))
+        replacements[id(side)] = local_id
+    return ufl.Form([
+        i.reconstruct(subdomain_id=replacements[id(i)], subdomain_data=table)
+        if id(i) in replacements else i for i in form.integrals()
+    ])
 
 
 def assemble_vector(form):
     """Assemble a vector and accumulate ghost contributions to owned entries."""
 
+    from petsc4py import PETSc
+    import dolfinx.fem.petsc as fem_petsc
     vector = fem_petsc.assemble_vector(form)
     vector.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
     return vector
@@ -60,6 +93,7 @@ def assemble_cell_residual(space, cell_contributions):
     spaces: their one block dof per cell makes the cell identity explicit.
     """
 
+    from petsc4py import PETSc
     element = space.element
     basix_element = element.basix_element
     if int(basix_element.degree) != 0 or not bool(basix_element.discontinuous):
@@ -105,6 +139,7 @@ def assemble_cell_residual(space, cell_contributions):
 def assemble_matrix(form, bcs=None):
     """Assemble a matrix and apply optional strong Dirichlet BC structure."""
 
+    import dolfinx.fem.petsc as fem_petsc
     matrix = fem_petsc.assemble_matrix(form, bcs=[] if bcs is None else bcs)
     matrix.assemble()
     return matrix

@@ -15,8 +15,9 @@ from math import isfinite
 
 import numpy as np
 import ufl
-from dolfinx import fem
-from dolfinx.fem import petsc as fem_petsc
+from dolfinx import fem, has_petsc
+
+from ..backends._compiled_forms import compile_integral
 
 from .. import operators, solvers
 from ..constitutive.creep import IsotropicCreepMaterial, PowerLawCreep
@@ -45,6 +46,25 @@ def heat_scope_rejection(material, domain, units, temperature, coupling_options=
     if temperature.space.element.basix_element.discontinuous:
         return "Creep heat requires a continuous temperature space."
     return None
+
+
+def _heat_forms(target, old, power, dt, capacity, conductivity, measure):
+    """Backward Euler on temperature increments, using the material-point measure."""
+    domain = target.space.mesh
+    c = fem.Constant(domain, float(capacity))
+    k = fem.Constant(domain, float(conductivity))
+    C = operators.heat_capacity_operator(target, c, measure=measure)
+    K = operators.heat_conduction_operator(target, k, measure=measure)
+    source = operators.heat_source_vector(power, target, measure=measure)
+    t, v = target.value, target.test
+    return {
+        "matrix": (C / dt + K).expression,
+        "rhs": source.expression - k * ufl.inner(ufl.grad(old), ufl.grad(v)) * measure,
+        "residual": (c * (t-old) / dt * v + k * ufl.inner(ufl.grad(t), ufl.grad(v))
+                     - power * v) * measure,
+        "storage": c * (t-old) * measure,
+        "content": c * t * measure,
+    }
 
 
 class CreepHeatCoupling:
@@ -125,27 +145,21 @@ class CreepHeatCoupling:
         # Quadrature source uses exactly the constitutive measure, not a
         # recovered/smoothed cell field. Other heat terms share that measure.
         measure = step.state.measure
-        C = operators.heat_capacity_operator(self.target, self.capacity, measure=measure)
-        K = operators.heat_conduction_operator(self.target, material.elastic.conductivity, measure=measure)
         total_power = self.source.function
         if self.reversible_source is not None:
             total_power = total_power + self.reversible_source.function
-        source = operators.heat_source_vector(total_power, self.target, measure=measure)
-        self.matrix_form = fem.form((C/self.dt + K).expression)
-        # Solve for the increment, not two nearly equal O(400 K) fields.
-        # This is the same backward-Euler equation, with no changed tolerance.
-        self.rhs_form = fem.form(source.expression - material.elastic.conductivity
-            * ufl.inner(ufl.grad(self.old), ufl.grad(self.target.test))*measure)
-        self.increment_bcs = tuple(fem.dirichletbc(0., bc.dof_indices()[0], self.target.space) for bc in self.bcs)
-        residual = (self.capacity*(self.temperature-self.old)/self.dt*self.target.test
-                    + material.elastic.conductivity*ufl.inner(ufl.grad(self.temperature), ufl.grad(self.target.test))
-                    - total_power*self.target.test) * measure
-        self.residual_form = fem.form(residual)
-        self.storage_form = fem.form(self.capacity*(self.temperature-self.old)*measure)
-        self.absolute_heat_content_form = fem.form(self.capacity*self.temperature*measure)
-        self.power_form = fem.form(self.source.function*measure)
+        forms = _heat_forms(self.target, self.old, total_power, self.dt, self.capacity,
+                            material.elastic.conductivity, measure)
+        self.matrix_form = fem.form(forms["matrix"]) if has_petsc else forms["matrix"]
+        self.rhs_form = fem.form(forms["rhs"]) if has_petsc else forms["rhs"]
+        space = self.target.space
+        self.increment_bcs = tuple(fem.dirichletbc(0., bc.dof_indices()[0], space) for bc in self.bcs)
+        self.residual_form = compile_integral(forms["residual"], space)
+        self.storage_form = compile_integral(forms["storage"], space)
+        self.absolute_heat_content_form = compile_integral(forms["content"], space)
+        self.power_form = compile_integral(self.source.function*measure, space)
         self.reversible_power_form = (None if self.reversible_source is None else
-            fem.form(self.reversible_source.function*measure))
+            compile_integral(self.reversible_source.function*measure, space))
         self._iteration = StaggeredFieldIteration({"displacement": step.solution, "temperature": self.temperature})
         self._solver = None
         self._prepared_dt = None
@@ -207,8 +221,16 @@ class CreepHeatCoupling:
                 or self._prepared_options != step.solver_options.linear_solver):
             self.close()
             self.dt.value = dt
-            self._solver = solvers.prepare_linear_problem(self.matrix_form, self.rhs_form,
-                self.increment, bcs=self.increment_bcs, options=step.solver_options.linear_solver)
+            if has_petsc:
+                self._solver = solvers.prepare_linear_problem(self.matrix_form, self.rhs_form,
+                    self.increment, bcs=self.increment_bcs, options=step.solver_options.linear_solver)
+            else:
+                from ..backends._newton import _check_options
+                from ..backends._serial_linear import PreparedSerialLinear
+                _check_options(step.solver_options)
+                self._solver = PreparedSerialLinear(self.matrix_form, self.rhs_form,
+                                                    self.increment, self.increment_bcs,
+                                                    package=step.solver_options.linear_solver.factor_solver_type)
             self._prepared_dt = dt
             self._prepared_options = step.solver_options.linear_solver
         latest = None
@@ -273,11 +295,8 @@ class CreepHeatCoupling:
         self.temperature.x.scatter_forward()
 
     def _heat_balance(self, dt):
-        residual = fem_petsc.assemble_vector(self.residual_form)
-        try:
-            raw = residual.array_r.copy()
-        finally:
-            residual.destroy()
+        # The coupling is explicitly serial, so no ghost reduction is needed.
+        raw = fem.assemble_vector(self.residual_form).array.copy()
         constrained = np.unique(np.concatenate([bc.dof_indices()[0] for bc in self.bcs])) if self.bcs else np.empty(0, dtype=int)
         free = raw.copy()
         free[constrained] = 0.

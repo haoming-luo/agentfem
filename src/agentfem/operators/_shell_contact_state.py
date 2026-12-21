@@ -17,9 +17,17 @@ class ShellContactHistory:
     def __init__(self, domain):
         self.domain = domain
         self.rows = {}
+        self._previous = None
         # Lowering a future step can allocate forms before the tool is active.
         # Only accepted, currently active histories belong in a checkpoint.
         self.active = set()
+
+    def previous_state(self, state):
+        # Bind before the shear fields, also after restart. A new copy per
+        # stage reverses the UFL coefficient order of retained contacts.
+        if self._previous is None:
+            self._previous = state.copy()
+        return self._previous
 
     def bind(self,name,identity):
         if name not in self.rows:
@@ -134,41 +142,56 @@ class ShellFaceEquilibrium:
                 travel = fem.Constant(domain,float(control.initial_travel))
                 motion = tuple(d*travel for d in control.direction)
             face = shell.face_position(signed_offset=boundary.signed_offset)
-            frame = boundary.frame(face,translation=motion)
-            pressure = boundary.law.pressure(frame.gap)
+            from dolfinx import has_petsc
             measure = ufl.Measure("dx",domain=domain,metadata={"quadrature_degree":4})
             variation = ufl.derivative(face,shell.state,test)
-            traction = pressure*frame.normal
+            source = factor if schedule is not None else travel if control is not None else None
+            direction = control.direction if control is not None else (
+                schedule.motion.translation if schedule is not None else (0., 0.))
+            if has_petsc:
+                frame = boundary.frame(face,translation=motion)
+                pressure = boundary.law.pressure(frame.gap)
+                traction = pressure*frame.normal
+            elif boundary.friction is None:
+                from ..backends._compiled_forms import UnsupportedForm
+                raise UnsupportedForm("Installed profile tools require a Coulomb law.")
             if boundary.friction is not None:
                 if domain.comm.size != 1:
                     raise ValueError("Shell profile friction requires one MPI rank.")
                 if self._previous is None:
-                    self._previous = shell._accepted_state.copy()
+                    self._previous = shell._contact_history.previous_state(shell._accepted_state)
                 old_face = ufl.replace(face,{shell.state:self._previous})
-                i,j = boundary.axes
-                # Signed tangent follows the tool; the trial uses relative
-                # motion since the last accepted state, including face rotation.
+                if not has_petsc and source is None:
+                    source = fem.Constant(domain, 0.)
                 old_motion = fem.Constant(domain,np.zeros(2))
-                delta = [0.,0.,0.]
-                delta[i],delta[j] = motion[0]-old_motion[0],motion[1]-old_motion[1]
                 key = self._identities[boundary.name]
                 history = shell._contact_history.bind(boundary.name,key)
-                traction,_,eval_shear = history.bind(boundary.friction,frame,pressure,
-                    face-old_face-ufl.as_vector(delta))
+                if has_petsc:
+                    i,j = boundary.axes
+                    delta = [0.,0.,0.]
+                    delta[i],delta[j] = motion[0]-old_motion[0],motion[1]-old_motion[1]
+                    traction,_,eval_shear = history.bind(boundary.friction,frame,pressure,
+                        face-old_face-ufl.as_vector(delta))
+                else:
+                    from ._profile_forms import profile_fields
+                    from ..constitutive.quadrature import _QuadratureExpressionEvaluator
+                    field = history.state.committed["shear"]
+                    frame, pressure, traction, shear, direction = profile_fields(
+                        boundary, face, source, direction, old_face, old_motion, field.function)
+                    eval_shear = _QuadratureExpressionEvaluator.create(shear, field, value_shape=())
                 self._friction[boundary.name] = (history,eval_shear,old_motion,schedule,control)
             accepted_traction = pressure*frame.normal
             if boundary.friction is not None:
                 accepted_traction -= history.state.committed["shear"].function*frame.tangent
             self._face_tractions[boundary.name] = (face,accepted_traction,boundary.signed_offset,measure)
             if boundary.track_work:
-                source = factor if schedule is not None else travel if control is not None else None
                 probe = _ToolWorkProbe(shell,boundary,measure,traction,accepted_traction,source)
                 self._work_probes[boundary.name] = probe
             contributions.append(ufl.dot(traction,variation)*measure)
             self.contacts[boundary.name] = (frame,pressure,measure)
             if control is not None:
                 i,j = boundary.axes
-                axis_force = control.direction[0]*traction[i]+control.direction[1]*traction[j]
+                axis_force = direction[0]*traction[i]+direction[1]*traction[j]
                 key = self._axis_key(boundary,control.direction)
                 self._legacy_axis_key = json.dumps((boundary.body.scientific_identity,boundary.axes,
                                                     control.direction,boundary.signed_offset))
@@ -317,7 +340,7 @@ class _ToolWorkProbe:
     def __init__(self,shell,boundary,measure,traction,accepted,source):
         self.domain = shell.section.domain
         self.schedule = boundary.body.motion_schedule
-        self.source = source
+        self.source = source if self.schedule or boundary.force_control else None
         self.axis = np.asarray(self.schedule.motion.translation if self.schedule else
             boundary.force_control.direction if boundary.force_control else (0.,0.))
         self.start = fem.Constant(self.domain,0.)
@@ -325,8 +348,10 @@ class _ToolWorkProbe:
         if source is not None:
             replacement[source] = self.start
         initial_force = ufl.replace(accepted,replacement)
-        self.forms = tuple(fem.form(traction[i]*measure) for i in boundary.axes)
-        self.initial_forms = tuple(fem.form(initial_force[i]*measure) for i in boundary.axes)
+        from ..backends._compiled_forms import compile_integral
+        space = shell.state.function_space
+        self.forms = tuple(compile_integral(traction[i]*measure, space) for i in boundary.axes)
+        self.initial_forms = tuple(compile_integral(initial_force[i]*measure, space) for i in boundary.axes)
 
     def _force(self,forms):
         from mpi4py import MPI

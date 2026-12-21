@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import numpy as np
 from mpi4py import MPI
-from petsc4py import PETSc
 
 
 def orient_mode_deterministically(mode, free_local, free_global) -> int:
@@ -85,6 +84,7 @@ def require_symmetric_operator(
 ) -> float:
     """Verify one real symmetric operator and return its absolute tolerance."""
 
+    from petsc4py import PETSc
     scale = float(matrix.norm(PETSc.NormType.INFINITY))
     if not np.isfinite(scale):
         raise ValueError(f"Modal {name} operator contains nonfinite values.")

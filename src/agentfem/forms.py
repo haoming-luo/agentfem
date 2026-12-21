@@ -10,16 +10,94 @@ import ufl
 from . import fields as field_api
 
 
+def _tet15_templates(space):
+    """Only these exact two operators use the certified Tet15 basis."""
+    from dolfinx import fem
+    from . import studies
+    from .constitutive.elasticity import isotropic_elastic
+    from .operators.elasticity import internal_force_vector, stiffness_operator
+
+    test = ufl.TestFunction(space)
+    study = studies.static_solid(dimension=3)
+    material = isotropic_elastic(young=1., poisson=.25, density=1.)
+    return {
+        "stiffness": stiffness_operator(ufl.TrialFunction(space), test, material, study=study).expression,
+        "internal_force": internal_force_vector(fem.Function(space), test, material, study=study).expression,
+    }
+
+
+def _operator_signature(form):
+    """Resolve only certified custom bases; never guess by shape or rank.
+
+    Basix's custom element signature includes computed floating-point
+    coefficients. Compare the complete UFL expression to the exact local
+    template; the basis itself is verified against independent polynomials.
+    Keep the original expression for both FFCx and create_form.
+    """
+    from dolfinx import fem
+
+    key = form.signature()
+    args = form.arguments()
+    if not args:
+        return key
+    space = args[0].ufl_function_space()
+    if (not isinstance(space, fem.FunctionSpace)
+            or space.mesh.topology.cell_name() != "tetrahedron"
+            or space.mesh.geometry.dim != 3 or space.ufl_element().reference_value_shape != (3,)):
+        return key
+    from .elements.tet15_mass import is_tet15_space
+    if not is_tet15_space(space):
+        return key
+    import basix.ufl
+    coordinate = basix.ufl.element("Lagrange", "tetrahedron", 1, shape=(3,),
+                                    lagrange_variant=basix.LagrangeVariant.gll_warped)
+    if space.mesh.ufl_domain().ufl_coordinate_element() != coordinate:
+        return key
+    for name, template in _tet15_templates(space).items():
+        if key == template.signature():
+            return "tet15-p2-enriched-v1:" + name
+    return key
+
+
 def stiffness_form(stress, strain_test, measure=ufl.dx):
     """Internal stiffness/virtual-work form, ``sigma : epsilon(test)``."""
 
     return ufl.inner(stress, strain_test) * measure
 
 
+def _material_gradient(field):
+    """Embed in-plane reference gradients in a 3D material point."""
+    g = ufl.grad(field)
+    if g.ufl_shape == (2, 2):
+        return ufl.as_matrix(((g[0, 0], g[0, 1], 0), (g[1, 0], g[1, 1], 0), (0, 0, 0)))
+    return g
+
+
+def _material_equilibrium(stress, tangent, test_strain, trial_strain, measure, weight=1.):
+    """Virtual work and its linearization for a live integration-point response."""
+    i, j, k, l = ufl.indices(4)
+    action = ufl.as_tensor(tangent[i, j, k, l] * trial_strain[k, l], (i, j))
+    return (weight * ufl.inner(stress, test_strain) * measure,
+            weight * ufl.inner(action, test_strain) * measure)
+
+
+def _inertia_coefficient(value, trial):
+    # Keep density and viscous coefficients live, like elastic moduli. One
+    # installed kernel serves all material values and both inertia operators.
+    if isinstance(value, (int, float)):
+        from dolfinx import fem, has_petsc
+        if not has_petsc:
+            domain = ufl.domain.extract_unique_domain(trial)
+            if domain is not None and domain.ufl_cargo() is not None:
+                return fem.Constant(domain, float(value))
+    return value
+
+
 def mass_form(density, trial_function, test_function, measure=ufl.dx):
     """Consistent mass form, ``rho * trial . test``."""
 
     trial_function = field_api.unwrap(trial_function)
+    density = _inertia_coefficient(density, trial_function)
     return ufl.inner(density * trial_function, test_function) * measure
 
 
@@ -27,6 +105,7 @@ def damping_form(coefficient, trial_function, test_function, measure=ufl.dx):
     """Viscous damping form, ``c * trial . test``."""
 
     trial_function = field_api.unwrap(trial_function)
+    coefficient = _inertia_coefficient(coefficient, trial_function)
     return ufl.inner(coefficient * trial_function, test_function) * measure
 
 

@@ -10,7 +10,7 @@ from typing import Protocol, runtime_checkable
 
 import numpy as np
 import ufl
-from petsc4py import PETSc
+from dolfinx import default_scalar_type
 
 from agentfem import assembly
 from agentfem import fields
@@ -467,8 +467,8 @@ def assemble_vector(operator, *, backend=None):
 def action(operator, field):
     """Return the algebraic action of a matrix-like operator on a field.
 
-    For a PETSc matrix or matrix-valued ``OperatorForm``, the result is a PETSc
-    vector in the dual space. For a lumped diagonal vector, the result is an
+    The dual vector is a PETSc Vec or, with serial SciPy, a NumPy array.
+    For a lumped diagonal vector, the result is an
     AgentFEM field with pointwise scaled dof values.
     """
 
@@ -485,6 +485,8 @@ def action(operator, field):
         values[:] = diagonal * source
         result.x.scatter_forward()
         return result
+    if _serial_sparse(matrix_or_diagonal):
+        return matrix_or_diagonal @ field_function.x.array
     result = matrix_or_diagonal.createVecLeft()
     matrix_or_diagonal.mult(field_function.x.petsc_vec, result)
     return result
@@ -504,6 +506,8 @@ def bilinear_form(operator, left, right) -> float:
 
     left_function = fields.unwrap(left)
     right_function = fields.unwrap(right)
+    if _serial_sparse(matrix_or_diagonal):
+        return float(left_function.x.array @ (matrix_or_diagonal @ right_function.x.array))
     result = matrix_or_diagonal.createVecLeft()
     matrix_or_diagonal.mult(right_function.x.petsc_vec, result)
     value = left_function.x.petsc_vec.dot(result)
@@ -520,8 +524,10 @@ def quadratic_form(operator, field) -> float:
 def dual_product(vector_operator, field) -> float:
     """Return the global discrete pairing ``field^T vector_operator``."""
 
-    vector = assemble_vector(vector_operator)
     function = fields.unwrap(field)
+    vector = assemble_vector(vector_operator)
+    if isinstance(vector, np.ndarray):
+        return float(function.x.array @ vector)
     try:
         return float(np.real(function.x.petsc_vec.dot(vector)))
     finally:
@@ -615,6 +621,10 @@ def diffusion_operator(
 def heat_conduction_operator(temperature, conductivity, *, measure=ufl.dx) -> OperatorForm:
     """Create a heat-conduction operator ``K`` for ``-div(k grad(T))``."""
 
+    # Numeric parameters must not specialize the compiled element kernel.
+    if isinstance(conductivity, (float, int, np.floating)) and hasattr(temperature, "trial"):
+        from ..kernel.constants import scalar_constant
+        conductivity = scalar_constant(temperature, conductivity)
     return diffusion_operator(temperature, conductivity, measure=measure).renamed(
         "K",
         kind="heat_conduction_operator",
@@ -631,6 +641,9 @@ def conduction_operator(temperature, conductivity, *, measure=ufl.dx) -> Operato
 def heat_capacity_operator(temperature, capacity, *, measure=ufl.dx) -> OperatorForm:
     """Create a heat-capacity operator ``C`` for transient heat problems."""
 
+    if isinstance(capacity, (int, float, np.floating)) and hasattr(temperature, "trial"):
+        from ..kernel.constants import scalar_constant
+        capacity = scalar_constant(temperature, capacity)
     operator = mass_operator(temperature, capacity, measure=measure)
     return OperatorForm(
         name="C",
@@ -686,7 +699,7 @@ def body_force_vector(force, test_function, *, measure=ufl.dx) -> OperatorForm:
         if numeric.shape == tuple(test.ufl_shape) and np.all(numeric == 0):
             from dolfinx import fem
             domain = ufl.domain.extract_unique_domain(test)
-            force = fem.Constant(domain, np.asarray(force, dtype=PETSc.ScalarType))
+            force = fem.Constant(domain, np.asarray(force, dtype=default_scalar_type))
     return OperatorForm(
         name="F_body",
         kind="body_force_vector",
@@ -974,6 +987,14 @@ def _space(V):
     return V.space if hasattr(V, "space") else V
 
 
+def _serial_sparse(operator):
+    from dolfinx import has_petsc
+    if has_petsc:
+        return False
+    from scipy.sparse import issparse
+    return issparse(operator)
+
+
 def _matrix_or_diagonal(operator):
     if isinstance(operator, OperatorForm):
         if operator.role != "matrix":
@@ -983,10 +1004,13 @@ def _matrix_or_diagonal(operator):
         return operator.assemble_matrix()
     if hasattr(operator, "mass") and isinstance(operator.mass, np.ndarray):
         return operator.mass
-    if isinstance(operator, np.ndarray):
+    if isinstance(operator, np.ndarray) or _serial_sparse(operator):
         return operator
-    if isinstance(operator, PETSc.Mat):
-        return operator
+    from dolfinx import has_petsc
+    if has_petsc:
+        from petsc4py import PETSc
+        if isinstance(operator, PETSc.Mat):
+            return operator
     raise TypeError(
         "Expected an OperatorForm, PETSc.Mat, lumped diagonal ndarray, "
         "or object with a mass ndarray."

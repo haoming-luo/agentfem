@@ -9,8 +9,6 @@ scientific semantics instead of being anticipated through generic wrappers.
 """
 
 from .base import BACKEND_API_VERSION, BackendAdapter, BackendDescriptor
-from ._additive import AdditiveTangentMatrix, create_additive_tangent_matrix
-from ._fenicsx_nonlinear import FEniCSxTangentAction, fenicsx_tangent_action
 from .fenicsx import FEniCSxBackend
 from .registry import (
     available_backends,
@@ -23,6 +21,16 @@ from .registry import (
 
 
 register_backend("fenicsx", FEniCSxBackend)
+
+
+def __getattr__(name):
+    if name in ("AdditiveTangentMatrix", "create_additive_tangent_matrix"):
+        from . import _additive
+        return getattr(_additive, name)
+    if name in ("FEniCSxTangentAction", "fenicsx_tangent_action"):
+        from . import _fenicsx_nonlinear
+        return getattr(_fenicsx_nonlinear, name)
+    raise AttributeError(name)
 
 
 __all__ = [

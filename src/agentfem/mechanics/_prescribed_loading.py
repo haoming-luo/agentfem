@@ -3,7 +3,7 @@
 """Absolute prescribed-displacement updates shared by incremental solvers."""
 
 import numpy as np
-from petsc4py import PETSc
+from dolfinx import default_scalar_type
 
 
 def scale_prescribed_values(prescribed_values, factor: float) -> None:
@@ -11,10 +11,12 @@ def scale_prescribed_values(prescribed_values, factor: float) -> None:
 
     for constant, target, _boundary_condition in prescribed_values:
         prescribed = factor * target
+        # Respect the native scalar type even before the first assigned value.
+        dtype = np.asarray(getattr(constant, "value", default_scalar_type(0))).dtype
         constant.value = (
-            PETSc.ScalarType(prescribed.item())
+            dtype.type(prescribed.item())
             if prescribed.ndim == 0 or prescribed.size == 1
-            else np.asarray(prescribed, dtype=PETSc.ScalarType)
+            else np.asarray(prescribed, dtype=dtype)
         )
 
 

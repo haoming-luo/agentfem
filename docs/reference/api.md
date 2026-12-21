@@ -1147,7 +1147,6 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `MassProportionalDampingResidual(base, *, mass, velocity, coefficient: float, dt: float)` | Add ``alpha M v_mid`` with transactional dissipation accounting. |
 | class | `DampingEnergyMonitor` | Add accepted viscous dissipation to an existing mechanical monitor. |
 | class | `FiniteStrainCohesiveEnergyMonitor` | Typed accepted-frame energy for bulk plus cohesive dynamics. |
-| class | `DynamicEnergyLedger` | Accepted-frame external work and mechanical-energy closure. |
 | class | `IsotropicWaveSpeeds` | Reference small-on-zero wave speeds for one isotropic material. |
 | class | `IncrementalWaveSpeeds` | Small-on-large bulk-wave modes about one homogeneous deformation. |
 | class | `PrincipalSurfaceWaveSpeed` | Reference-coordinate principal surface-wave secular solution. |
@@ -1176,6 +1175,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `separation_regime(*, crack_speed: float, rayleigh_wave_speed: float, shear_wave_speed: float, failed_fraction: float, simultaneous_failed_fraction: float, spall_fraction: float = 0.8, rapid_failed_fraction: float \| None = None, ligament_traction_ratio: float \| None = None, pressure_wave_speed: float \| None = None) -> str` | Classify one frame with explicit crack-speed and spall evidence. |
 | function | `estimate_stable_time_increment(*, characteristic_length, dilatational_speed: float, safety_factor: float = 0.8, interface_stiffness: float \| None = None, interface_area: float \| None = None, negative_mass: float \| None = None, positive_mass: float \| None = None) -> StableTimeIncrement` | Estimate explicit stability from body transit and interface oscillator. |
 | function | `minimum_cell_nodal_spacing(domain) -> float` | Return an MPI-global conservative spacing from cell geometry nodes. |
+| class | `DynamicEnergyLedger` | Accepted-frame external work and mechanical-energy closure. |
 | class | `CohesiveInterfaceTrace` | Portable accepted-frame record on one fixed cohesive interface. |
 | class | `DynamicFractureEvidenceBundle` | Trace, fields, energies, comparisons, and provenance for one condition. |
 | class | `ScientificComparison` | Common scalar evidence for a simulation-to-observation comparison. |
@@ -1277,44 +1277,53 @@ and evidence remain in the linked guides and scientific function reference.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
+| function | `displacement_controlled_response(model, step, *, on, component = 0, monitor = None, monitor_component = 1)` | Return accepted factor, mean boundary displacement and reaction arrays. |
+| function | `load_controlled_response(model, step, *, support, monitor, component = 0, monitor_component = 1)` | Measure a conservative traction-driven accepted path. |
 | function | `periodic_elasticity(model, target, *, anchor, amplitude = 0.001, periodic_tolerance = 1e-09, name = 'periodic_elasticity')` | Solve all 3/6 macrostrain cases on a rectangular matching periodic cell. |
-| function | `elastic_engineering_properties(stiffness)` | Directional E_i and nu_ij=-S_ji/S_ii; no isotropy assumption. |
 | function | `apparent_poisson_ratio(target, *, axial_axis, transverse_axis, axial_faces, transverse_faces, axial_length, transverse_length, strain_tolerance = 1e-12)` | Measure finite-specimen strains from area-averaged gauge displacements. |
+| function | `elastic_engineering_properties(stiffness)` | Directional E_i and nu_ij=-S_ji/S_ii; no isotropy assumption. |
 | class | `CreepEnergyFrame` | Accepted work and energy evidence for one physical-time increment. |
 | class | `CreepIncrementInfo` | Public AgentFEM object. |
 | class | `CreepPathInfo` | Public AgentFEM object. |
-| class | `ImplicitCreepStep` | Adaptive backward-Euler creep step with global Newton equilibrium. |
-| function | `implicit_creep_step(*, displacement, material, duration: float, external_force, constraints = (), study = None, incrementation = None, solver_options = None, quadrature_degree: int \| None = None, creep_strain_error_tolerance: float \| None = None, time_unit: str \| None = None, material_points = (), unit_system = None, progress = True, status_file = None, amplitude = None, temperature = None, heat_fraction = None, thermal_constraints = (), coupling_options = None, name: str = 'implicit_creep', _experimental_distributed: bool = False) -> ImplicitCreepStep` | Build global 3D or axisymmetric implicit power-law creep. |
-| class | `ExperimentalFiniteStrainPlasticityStep` | Stateful Total-Lagrangian J2 equilibrium with ordinary strong BCs. |
-| class | `FiniteStrainJ2AffineTransaction` | Constraint-neutral trial/commit state for finite-strain J2 Newton. |
-| class | `FiniteStrainJ2StateTransaction` | Constraint-neutral trial/commit state for finite-strain J2 Newton. |
-| class | `FiniteStrainJ2StandardProblem` | Stateful Total-Lagrangian J2 equilibrium with ordinary strong BCs. |
-| class | `FiniteStrainPlasticityIncrementInfo` | Public AgentFEM object. |
-| class | `FiniteStrainPlasticityPathInfo` | Accepted and attempted increments for a standard finite-strain J2 path. |
-| function | `experimental_finite_strain_j2_step(*, displacement, material: FiniteStrainJ2Logarithmic, external_force = None, constraints = (), incrementation = None, solver_options = None, quadrature_degree: int = 2, amplitude = None, name: str = 'finite_strain_j2_experimental') -> ExperimentalFiniteStrainPlasticityStep` | Compatibility alias for :func:`finite_strain_j2_standard_problem`. |
-| function | `finite_strain_j2_affine_problem(*, displacement, material: FiniteStrainJ2Logarithmic \| QuadratureMaterialMap, constraint, contact = None, contact_quadrature_degree: int \| None = None, contact_integration: str \| Mapping[str, str] = 'gauss', normal_augmentation = None, external_force = None, incrementation = None, solver_options = None, quadrature_degree: int = 2, output_every: int \| None = 1, output_factors = (), progress = True, status_file = None, checkpoint_policy = None, name: str = 'finite_strain_j2')` | Build stateful finite-strain J2 under exact affine/MPC kinematics. |
-| function | `finite_strain_j2_mixed_affine_problem(*, target, material: FiniteStrainJ2Logarithmic \| QuadratureMaterialMap, constraint, incrementation = None, solver_options = None, quadrature_degree: int = 2, output_every: int \| None = 1, output_factors = (), progress = True, status_file = None, checkpoint_policy = None, name: str = 'finite_strain_j2_mixed')` | Build mixed logarithmic-J2 equilibrium under affine kinematics. |
-| function | `finite_strain_j2_standard_problem(*, displacement, material: FiniteStrainJ2Logarithmic \| QuadratureMaterialMap, external_force = None, follower_loads: bool = False, load_identity = None, constraints = (), contact = None, incrementation = None, solver_options = None, quadrature_degree: int = 2, contact_quadrature_degree: int \| None = None, contact_integration: str \| Mapping[str, str] = 'gauss', normal_augmentation = None, amplitude = None, output_every: int \| None = 1, output_factors = (), progress = True, status_file = None, checkpoint_policy = None, name: str = 'finite_strain_j2') -> FiniteStrainJ2StandardProblem` | Build stateful finite-strain J2 under ordinary strong boundaries. |
 | class | `DirectHarmonicStep` | One direct steady-state harmonic solve with separated ownership. |
 | class | `DirectHarmonicSweepStep` | A bounded-memory ordered frequency sweep over one prepared Step. |
-| function | `direct_harmonic_step(*, displacement, system: DirectHarmonicSystem, frequency: float \| None = None, angular_frequency: float \| None = None, constraints = (), load_phase: float = 0.0, study = None, solver_options = None, name: str = 'direct_harmonic') -> DirectHarmonicStep` | Build one direct harmonic Step from explicit operator contributions. |
-| function | `harmonic_frequency_sweep_step(point_step: DirectHarmonicStep, *, frequencies, responses = (), execution_order: str = 'forward', scientific_assets: dict[str, object] \| None = None, status_file = None, name: str \| None = None) -> DirectHarmonicSweepStep` | Create a reusable ordered sweep around one direct harmonic Step. |
-| class | `ModalAnalysisStep` | Constrained linear modes from ``K phi = lambda M phi``. |
-| class | `J2IncrementInfo` | Public AgentFEM object. |
-| class | `J2LoadPathInfo` | Public AgentFEM object. |
-| class | `J2PlasticityStep` | Incremental global equilibrium for 3D small-strain J2 plasticity. |
-| function | `j2_plasticity_step(*, displacement, material, external_force, constraints = (), study = None, unit_system = None, incrementation = None, solver_options = None, quadrature_degree: int = 2, progress = True, status_file = None, amplitude = None, name: str = 'j2_plasticity', _experimental_distributed: bool = False) -> J2PlasticityStep` | Build a global 3D or axisymmetric J2 step. |
-| class | `SmallStrainMaterialIncrementInfo` | Evidence for one attempted equilibrium increment. |
-| class | `SmallStrainMaterialPathInfo` | Public AgentFEM object. |
-| class | `SmallStrainMaterialStep` | Implicit Newton Step driven by an ordinary small-strain material. |
-| function | `small_strain_material_step(*, displacement, material, external_force, constraints = (), study = None, incrementation = None, solver_options = None, quadrature_degree = 2, progress = True, status_file = None, amplitude = None, duration = None, time_unit = 's', temperature = None, material_points = (), unit_system = None, name = 'small_strain_material') -> SmallStrainMaterialStep` | Build implicit small-strain equilibrium, optionally on a physical-time path. |
-| class | `FiniteStrainMaterialStep(*, displacement, material, duration, external_force = None, constraints = (), study = None, incrementation = None, solver_options = None, quadrature_degree = 2, amplitude = None, properties = (), name = 'finite_strain_material', progress = True, time_unit = None, plane_stress = None, checkpoint = None, output_every = 1, temperature = None, material_points = (), unit_system = None, reference_thickness = None, field_variables = None)` | Experimental serial 3D/planar, strong-BC history-material Step. |
 | class | `DirectorShellKinematics` | Finite-rotation surface measures at one material point. |
 | class | `FiberCurveKinematics` | Objective bending measures for one material fibre curve. |
 | class | `ReconstructedFiberCurvature` | Owned-cell fibre curvatures plus neighbour reconstruction evidence. |
 | class | `RotationFreeEdgeBoundarySemantics` | Declare the two work-conjugate boundary pairs of a thin shell. |
 | class | `FibrousShellCompatibilityExpressions` | Minimal mixed-field compatibility residuals for a no-slip layer. |
 | class | `FibrousShellKinematicsExpressions` | Symbolic operator-owned measures consumed by a fibrous-shell law. |
+| class | `ImplicitCreepStep` | Adaptive backward-Euler creep step with global Newton equilibrium. |
+| class | `ExperimentalFiniteStrainPlasticityStep` | Stateful Total-Lagrangian J2 equilibrium with ordinary strong BCs. |
+| class | `FiniteStrainJ2AffineTransaction` | Constraint-neutral trial/commit state for finite-strain J2 Newton. |
+| class | `FiniteStrainJ2StateTransaction` | Constraint-neutral trial/commit state for finite-strain J2 Newton. |
+| class | `FiniteStrainJ2StandardProblem` | Stateful Total-Lagrangian J2 equilibrium with ordinary strong BCs. |
+| class | `FiniteStrainPlasticityIncrementInfo` | Public AgentFEM object. |
+| class | `FiniteStrainPlasticityPathInfo` | Accepted and attempted increments for a standard finite-strain J2 path. |
+| class | `J2IncrementInfo` | Public AgentFEM object. |
+| class | `J2LoadPathInfo` | Public AgentFEM object. |
+| class | `J2PlasticityStep` | Incremental global equilibrium for 3D small-strain J2 plasticity. |
+| class | `SmallStrainMaterialIncrementInfo` | Evidence for one attempted equilibrium increment. |
+| class | `SmallStrainMaterialPathInfo` | Public AgentFEM object. |
+| class | `SmallStrainMaterialStep` | Implicit Newton Step driven by an ordinary small-strain material. |
+| class | `FiniteStrainMaterialStep(*, displacement, material, duration, external_force = None, constraints = (), study = None, incrementation = None, solver_options = None, quadrature_degree = 2, amplitude = None, properties = (), name = 'finite_strain_material', progress = True, time_unit = None, plane_stress = None, checkpoint = None, output_every = 1, temperature = None, material_points = (), unit_system = None, reference_thickness = None, field_variables = None)` | Experimental serial 3D/planar, strong-BC history-material Step. |
+| class | `HarmonicViscoelasticStep` | Direct harmonic generalized-Maxwell equilibrium in a real PETSc build. |
+| class | `ModalAnalysisStep` | Constrained linear modes from ``K phi = lambda M phi``. |
+| class | `QuasistaticViscoelasticStep` | Incremental equilibrium for a small-strain generalized-Maxwell solid. |
+| class | `ViscoelasticEnergyFrame` | Exact constitutive work--storage--dissipation ledger. |
+| class | `ViscoelasticIncrementInfo` | Accepted equilibrium evidence for one physical-time increment. |
+| class | `ViscoelasticPathInfo` | Resolved fixed physical-time path. |
+| class | `ViscoelasticQuadratureState` | Typed committed/trial Maxwell state and current response fields. |
+| function | `implicit_creep_step(*, displacement, material, duration: float, external_force, constraints = (), study = None, incrementation = None, solver_options = None, quadrature_degree: int \| None = None, creep_strain_error_tolerance: float \| None = None, time_unit: str \| None = None, material_points = (), unit_system = None, progress = True, status_file = None, amplitude = None, temperature = None, heat_fraction = None, thermal_constraints = (), coupling_options = None, name: str = 'implicit_creep', _experimental_distributed: bool = False) -> ImplicitCreepStep` | Build global 3D or axisymmetric implicit power-law creep. |
+| function | `experimental_finite_strain_j2_step(*, displacement, material: FiniteStrainJ2Logarithmic, external_force = None, constraints = (), incrementation = None, solver_options = None, quadrature_degree: int = 2, amplitude = None, name: str = 'finite_strain_j2_experimental') -> ExperimentalFiniteStrainPlasticityStep` | Compatibility alias for :func:`finite_strain_j2_standard_problem`. |
+| function | `finite_strain_j2_affine_problem(*, displacement, material: FiniteStrainJ2Logarithmic \| QuadratureMaterialMap, constraint, contact = None, contact_quadrature_degree: int \| None = None, contact_integration: str \| Mapping[str, str] = 'gauss', normal_augmentation = None, external_force = None, incrementation = None, solver_options = None, quadrature_degree: int = 2, output_every: int \| None = 1, output_factors = (), progress = True, status_file = None, checkpoint_policy = None, name: str = 'finite_strain_j2')` | Build stateful finite-strain J2 under exact affine/MPC kinematics. |
+| function | `finite_strain_j2_mixed_affine_problem(*, target, material: FiniteStrainJ2Logarithmic \| QuadratureMaterialMap, constraint, incrementation = None, solver_options = None, quadrature_degree: int = 2, output_every: int \| None = 1, output_factors = (), progress = True, status_file = None, checkpoint_policy = None, name: str = 'finite_strain_j2_mixed')` | Build mixed logarithmic-J2 equilibrium under affine kinematics. |
+| function | `finite_strain_j2_standard_problem(*, displacement, material: FiniteStrainJ2Logarithmic \| QuadratureMaterialMap, external_force = None, follower_loads: bool = False, load_identity = None, constraints = (), contact = None, incrementation = None, solver_options = None, quadrature_degree: int = 2, contact_quadrature_degree: int \| None = None, contact_integration: str \| Mapping[str, str] = 'gauss', normal_augmentation = None, amplitude = None, output_every: int \| None = 1, output_factors = (), progress = True, status_file = None, checkpoint_policy = None, name: str = 'finite_strain_j2') -> FiniteStrainJ2StandardProblem` | Build stateful finite-strain J2 under ordinary strong boundaries. |
+| function | `direct_harmonic_step(*, displacement, system: DirectHarmonicSystem, frequency: float \| None = None, angular_frequency: float \| None = None, constraints = (), load_phase: float = 0.0, study = None, solver_options = None, name: str = 'direct_harmonic') -> DirectHarmonicStep` | Build one direct harmonic Step from explicit operator contributions. |
+| function | `harmonic_frequency_sweep_step(point_step: DirectHarmonicStep, *, frequencies, responses = (), execution_order: str = 'forward', scientific_assets: dict[str, object] \| None = None, status_file = None, name: str \| None = None) -> DirectHarmonicSweepStep` | Create a reusable ordered sweep around one direct harmonic Step. |
+| function | `harmonic_viscoelastic_step(*, displacement, material, frequency: float \| None = None, angular_frequency: float \| None = None, external_force = None, constraints = (), density: float \| None = None, load_phase: float = 0.0, temperature: float \| None = None, study = None, solver_options = None, name: str = 'harmonic_viscoelastic') -> HarmonicViscoelasticStep` | Build one direct 3D harmonic generalized-Maxwell equilibrium Step. |
+| function | `j2_plasticity_step(*, displacement, material, external_force, constraints = (), study = None, unit_system = None, incrementation = None, solver_options = None, quadrature_degree: int = 2, progress = True, status_file = None, amplitude = None, name: str = 'j2_plasticity', _experimental_distributed: bool = False) -> J2PlasticityStep` | Build a global 3D or axisymmetric J2 step. |
+| function | `small_strain_material_step(*, displacement, material, external_force, constraints = (), study = None, incrementation = None, solver_options = None, quadrature_degree = 2, progress = True, status_file = None, amplitude = None, duration = None, time_unit = 's', temperature = None, material_points = (), unit_system = None, name = 'small_strain_material') -> SmallStrainMaterialStep` | Build implicit small-strain equilibrium, optionally on a physical-time path. |
 | function | `director_shell_kinematics(reference_tangents, current_tangents, director, *, director_gradient = None, reference_director = None, reference_director_gradient = None) -> DirectorShellKinematics` | Evaluate objective membrane, shear, and curvature measures. |
 | function | `fiber_curve_kinematics(reference_tangents, current_tangents, reference_direction, current_direction, *, current_direction_gradient, reference_direction_gradient = None) -> FiberCurveKinematics` | Evaluate in-plane and normal curvature changes of one fibre family. |
 | function | `reconstruct_fiber_curvature(domain, current_directions, current_tangents, *, rings: int = 2, weight_power: float = 1.0, condition_limit: float = 10000000000.0) -> ReconstructedFiberCurvature` | Reconstruct in-plane and normal fibre curvature on owned cells. |
@@ -1322,16 +1331,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `fibrous_shell_compatibility_ufl(reference_tangents, current_tangents, director, *, reference_fibers, current_fibers) -> FibrousShellCompatibilityExpressions` | Return the minimal exact-constraint residual for mixed shell fields. |
 | function | `fibrous_shell_kinematics_ufl(reference_tangents, current_tangents, director, *, reference_fibers, current_fibers, current_fiber_gradients, reference_director = None, reference_fiber_gradients = None) -> FibrousShellKinematicsExpressions` | Build the nine objective fibrous-shell measures as UFL expressions. |
 | function | `surface_deformation_gradient(reference_tangents, current_tangents) -> np.ndarray` | Return the three-dimensional tangential deformation lift. |
-| class | `HarmonicViscoelasticStep` | Direct harmonic generalized-Maxwell equilibrium in a real PETSc build. |
-| class | `QuasistaticViscoelasticStep` | Incremental equilibrium for a small-strain generalized-Maxwell solid. |
-| class | `ViscoelasticEnergyFrame` | Exact constitutive work--storage--dissipation ledger. |
-| class | `ViscoelasticIncrementInfo` | Accepted equilibrium evidence for one physical-time increment. |
-| class | `ViscoelasticPathInfo` | Resolved fixed physical-time path. |
-| class | `ViscoelasticQuadratureState` | Typed committed/trial Maxwell state and current response fields. |
-| function | `harmonic_viscoelastic_step(*, displacement, material, frequency: float \| None = None, angular_frequency: float \| None = None, external_force = None, constraints = (), density: float \| None = None, load_phase: float = 0.0, temperature: float \| None = None, study = None, solver_options = None, name: str = 'harmonic_viscoelastic') -> HarmonicViscoelasticStep` | Build one direct 3D harmonic generalized-Maxwell equilibrium Step. |
 | function | `quasistatic_viscoelastic_step(*, displacement, material, duration: float, steps: int \| None = None, time_points = None, incrementation = None, time_error_tolerance: float \| None = None, external_force = None, constraints = (), study = None, solver_options = None, quadrature_degree: int = 2, amplitude = None, temperature = None, time_unit: str \| None = None, progress = True, status_file = None, checkpoint_policy = None, name: str = 'viscoelastic') -> QuasistaticViscoelasticStep` | Build a 3D quasi-static generalized-Maxwell Step. |
-| function | `displacement_controlled_response(model, step, *, on, component = 0, monitor = None, monitor_component = 1)` | Return accepted factor, mean boundary displacement and reaction arrays. |
-| function | `load_controlled_response(model, step, *, support, monitor, component = 0, monitor_component = 1)` | Measure a conservative traction-driven accepted path. |
 
 ## `agentfem.operators`
 
@@ -1485,7 +1485,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `solve_mpc_linear_problem(bilinear_form, linear_form, solution, constraint, *, bcs = None, options: LinearSolverOptions \| None = None, petsc_options_prefix: str = 'agentfem_mpc_linear_', return_info: bool = False)` | Solve one linear variational problem with an exact MPC backend. |
 | function | `solve_matrix_system(A, b, x, options: LinearSolverOptions \| None = None, *, ksp = None, raise_on_failure: bool \| None = None) -> LinearSolveInfo` | Solve ``A x = b`` and return explicit PETSc convergence evidence. |
 | function | `solve_linear_problem(bilinear_form, linear_form, solution, *, bcs = None, bc_assembly: str = 'lifting', options: LinearSolverOptions \| None = None, return_info: bool = False)` | Assemble and solve a standard linear variational problem. |
-| function | `solve_nonlinear_problem(residual_form, solution, *, bcs = None, jacobian_form = None, options: NonlinearSolverOptions \| NewtonSolverOptions \| None = None, petsc_options_prefix: str = 'agentfem_nonlinear_') -> tuple[object, NonlinearSolveInfo]` | Solve ``R(u; v) = 0`` with the current DOLFINx PETSc/SNES interface. |
+| function | `solve_nonlinear_problem(residual_form, solution, *, bcs = None, jacobian_form = None, options: NonlinearSolverOptions \| NewtonSolverOptions \| None = None, petsc_options_prefix: str = 'agentfem_nonlinear_') -> tuple[object, NonlinearSolveInfo \| SerialNewtonInfo]` | Solve R(u; v) = 0. Only a converged solve may change the live field. |
 | function | `solve_affine_nonlinear_path(residual_form, jacobian_form, solution, constraint, *, load_factors = None, incrementation = None, output_factors = (), options: AffineNewtonOptions \| NewtonSolverOptions \| None = None, on_increment = None, on_accepted_boundary = None, on_acceptance_failure = None, on_trial_start = None, equilibrium_procedure = None, acceptance_check = None, inelastic_increment_measure: str \| None = None, state_transaction = None, full_space_operators = (), stop_factor: float = 1.0, accepted_history = (), attempted_history = (), next_increment_size: float \| None = None, reporter = None, step_name: str = 'affine_nonlinear', step_number: int = 1) -> tuple[object, AffineLoadPathInfo]` | Solve a nonlinear path under ``u = T q + u_bar`` constraints. |
 | function | `attach_nullspace(matrix, modes, *, rhs = None)` | Attach explicit orthonormalized null modes (e.g. constant pressure). |
 
@@ -1552,10 +1552,6 @@ and evidence remain in the linked guides and scientific function reference.
 | --- | --- | --- |
 | class | `BackendAdapter` | Minimal interface used by operator compilation and assembly. |
 | class | `BackendDescriptor` | Inspectable backend identity and capability statement. |
-| class | `AdditiveTangentMatrix` | Owned shell operator paired with its assembled preconditioner matrix. |
-| function | `create_additive_tangent_matrix(local_matrix: PETSc.Mat, actions: Iterable[TangentAction] = (), *, preconditioner_matrix: PETSc.Mat \| None = None, constrained_local_dofs: Iterable[int] = ()) -> AdditiveTangentMatrix` | Create ``A = A_local + sum(A_nonlocal)`` with an assembled ``P``. |
-| class | `FEniCSxTangentAction` | Bind a nonlinear contribution and state to a PETSc tangent callback. |
-| function | `fenicsx_tangent_action(contribution, state) -> FEniCSxTangentAction` | Create a reusable PETSc callback for one FEniCSx primary field. |
 | class | `FEniCSxBackend` | Current production backend for AgentFEM operator forms. |
 | function | `available_backends() -> tuple[str, ...]` | Return registered backend names without importing their dependencies. |
 | function | `backend_descriptors() -> tuple[BackendDescriptor, ...]` | Return descriptors for all registered backends. |
@@ -1834,7 +1830,7 @@ This package exposes its public objects through focused submodules.
 | class | `RuntimeReport` | Compact runtime inventory for bug reports and agent inspection. |
 | function | `support_for(system: str, *, wsl: bool = False, wsl_version: int \| None = None) -> PlatformSupport` | Return the first-release support tier for an operating-system route. |
 | function | `current_support() -> PlatformSupport` | Detect the current OS, including Windows Subsystem for Linux. |
-| function | `runtime_report(*, initialize_numerics: bool = True) -> RuntimeReport` | Return versions and optional integrations useful in issue reports. |
+| function | `runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = True) -> RuntimeReport` | Return versions and optional integrations useful in issue reports. |
 
 ## `agentfem.problems`
 
@@ -1843,7 +1839,7 @@ This package exposes its public objects through focused submodules.
 | class | `FEMProblem` | Lightweight finite-element problem description. |
 | class | `LinearVariationalProblem` | A standard linear variational problem, ``a(u, v) = L(v)``. |
 | class | `LinearSystemProblem` | Engineering-level linear system problem, usually ``K x = F``. |
-| class | `NonlinearVariationalProblem` | Nonlinear residual problem ``R(u; v) = 0`` solved by PETSc SNES. |
+| class | `NonlinearVariationalProblem` | Nonlinear residual problem solved by SNES or serial Newton. |
 | class | `AnalysisStep` | Inspectable analysis step that owns one algebraic solve. |
 | function | `linear_system(K, F, *, unknown = None, solution = None, constraints = None, bcs = None, solver_options: LinearSolverOptions \| None = None, name: str = 'Kx_eq_F') -> LinearSystemProblem` | Create a ``K x = F`` problem without exposing variational boilerplate. |
 | function | `linear_static(K, F, *, study = None, unknown = None, solution = None, constraints = None, bcs = None, solver_options: LinearSolverOptions \| None = None, result_field_factory = None, result_units = None, name: str = 'linear_static') -> AnalysisStep` | Create a linear static analysis step in ``K x = F`` notation. |

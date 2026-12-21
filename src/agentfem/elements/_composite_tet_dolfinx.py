@@ -89,7 +89,7 @@ class _ProjectedCell:
 class CompositeTetResidual:
     def __init__(self, displacement, matrices, density, policy):
         from ..fields import unwrap
-        from petsc4py import PETSc
+        from ..backends import _dual
         from .. import assembly
 
         self.displacement = unwrap(displacement)
@@ -139,21 +139,15 @@ class CompositeTetResidual:
                 )
 
         collective_call(prepare, comm=self.comm, label="Composite Tet10 preparation")
-        vector = self.displacement.x.petsc_vec.duplicate()
+
+        def add_mass(values):
+            np.add.at(values.reshape(-1, 3), self.cell_nodes.ravel(), self.cell_mass.reshape(-1, 3))
+
+        vector = _dual.assemble(self.displacement, add_mass, label="Composite Tet10 mass")
         try:
-            with vector.localForm() as local:
-                local.set(0)
-                np.add.at(
-                    local.array.reshape(-1, 3),
-                    self.cell_nodes.ravel(),
-                    self.cell_mass.reshape(-1, 3),
-                )
-            vector.ghostUpdate(
-                addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE
-            )
-            self.mass_diagonal = vector.array.copy()
+            self.mass_diagonal = _dual.owned(vector).copy()
         finally:
-            vector.destroy()
+            _dual.release(vector)
         self.inv_mass = assembly.inverse_diagonal(self.mass_diagonal, comm=self.comm)
         self.identity_arrays = (
             self.cell_nodes,
@@ -167,45 +161,28 @@ class CompositeTetResidual:
         V._agentfem_element_policy = policy
 
     def assemble_vector(self):
-        from petsc4py import PETSc
+        from ..backends import _dual
 
         self.displacement.x.scatter_forward()
-        vector = self.displacement.x.petsc_vec.duplicate()
-        try:
 
-            def local_assembly():
-                u = self.displacement.x.array.reshape(-1, 3)[self.cell_nodes].reshape(
-                    -1, self.dofs_per_cell
-                )
-                # Translation is an exact null mode; remove it before arithmetic
-                # to avoid cancellation when rigid motion dwarfs deformation.
-                u = (
-                    u.reshape(-1, self.nodes_per_cell, 3)
-                    - u.reshape(-1, self.nodes_per_cell, 3).mean(axis=1)[:, None, :]
-                ).reshape(-1, self.dofs_per_cell)
-                force = (
-                    np.einsum("cij,cj->ci", self.stiffness, u)
-                    if self.material_batch is None
-                    else self.material_batch.evaluate(u, self.trial_time)
-                )
-                with vector.localForm() as local:
-                    local.set(0)
-                    np.add.at(
-                        local.array.reshape(-1, 3),
-                        self.cell_nodes.ravel(),
-                        force.reshape(-1, 3),
-                    )
+        def local_assembly(values):
+            u = self.displacement.x.array.reshape(-1, 3)[self.cell_nodes].reshape(
+                -1, self.dofs_per_cell
+            )
+            # Translation is an exact null mode; remove it before arithmetic
+            # to avoid cancellation when rigid motion dwarfs deformation.
+            u = (
+                u.reshape(-1, self.nodes_per_cell, 3)
+                - u.reshape(-1, self.nodes_per_cell, 3).mean(axis=1)[:, None, :]
+            ).reshape(-1, self.dofs_per_cell)
+            force = (
+                np.einsum("cij,cj->ci", self.stiffness, u)
+                if self.material_batch is None
+                else self.material_batch.evaluate(u, self.trial_time)
+            )
+            np.add.at(values.reshape(-1, 3), self.cell_nodes.ravel(), force.reshape(-1, 3))
 
-            collective_call(
-                local_assembly, comm=self.comm, label="Composite Tet10 force"
-            )
-            vector.ghostUpdate(
-                addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE
-            )
-            return vector
-        except Exception:
-            vector.destroy()
-            raise
+        return _dual.assemble(self.displacement, local_assembly, label="Composite Tet10 force")
 
     def enable_material(self, material):
         from ._composite_material import CompositeMaterialBatch

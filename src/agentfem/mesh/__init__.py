@@ -313,6 +313,34 @@ class NodeRegion:
         }
 
 
+def _installed_domain(domain):
+    """Reuse the structured-mesh kernels for Gmsh's identical vertex basis."""
+    from dolfinx import has_petsc
+    if has_petsc or domain.geometry.x.dtype != np.float64:
+        return domain
+    import basix
+    import basix.ufl
+    dim = domain.geometry.dim
+    cell = domain.topology.cell_name()
+    if dim != domain.topology.dim or cell not in {"triangle", "quadrilateral", "tetrahedron", "hexahedron"}:
+        return domain
+    coordinate = domain.ufl_domain().ufl_coordinate_element()
+    equi = basix.ufl.element("Lagrange", cell, 1, shape=(dim,),
+                             lagrange_variant=basix.LagrangeVariant.equispaced)
+    if coordinate != equi:
+        return domain
+    gll = basix.ufl.element("Lagrange", cell, 1, shape=(dim,),
+                            lagrange_variant=basix.LagrangeVariant.gll_warped)
+    # Keep the original topology (so tags still apply), geometry dof map
+    # and input node IDs. DOLFINx checks both the C++ and UFL basis.
+    geom = domain.geometry
+    element = fem.coordinate_element(gll.basix_element)
+    mapped = mesh.create_geometry(geom.index_map(), geom.dofmaps[0], element,
+                                  np.ascontiguousarray(geom.x[:, :dim]), geom.input_global_indices)
+    cpp_mesh = type(domain._cpp_object)(domain.comm, domain.topology._cpp_object, mapped._cpp_object)
+    return mesh.Mesh(cpp_mesh, ufl.Mesh(gll))
+
+
 def import_gmsh_model(
     model,
     comm: MPI.Comm = MPI.COMM_WORLD,
@@ -331,7 +359,7 @@ def import_gmsh_model(
     from dolfinx.io import gmsh as gmshio
 
     mesh_data = gmshio.model_to_mesh(model, comm, model_rank, gdim=gdim)
-    return FEMMesh(mesh_data.mesh, mesh_data.cell_tags, mesh_data.facet_tags)
+    return FEMMesh(_installed_domain(mesh_data.mesh), mesh_data.cell_tags, mesh_data.facet_tags)
 
 
 def rectangle(
@@ -1291,9 +1319,17 @@ def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
                 raise ValueError("Specify a supported cell_type or an explicit coordinate_element.")
             if isinstance(geometry_degree, bool) or geometry_degree not in (1, 2):
                 raise ValueError("geometry_degree must be 1 or 2 for the cell_type shortcut.")
+            # DOLFINx rectangle/box use GLL-warped geometry. For linear
+            # bulk cells both variants are exactly the same vertex basis.
+            # Reuse those installed kernels without aliasing arbitrary UFL
+            # signatures or changing user-supplied/high-order coordinate maps.
+            from dolfinx import has_petsc
+            variant = basix.LagrangeVariant.equispaced
+            if (not has_petsc and geometry_degree == 1 and points.shape[1] in (2, 3)
+                    and len(basix.topology(basix.CellType[cell_type])) - 1 == points.shape[1]):
+                variant = basix.LagrangeVariant.gll_warped
             element = basix.ufl.element("Lagrange", cell_type, int(geometry_degree),
-                                       shape=(points.shape[1],),
-                                       lagrange_variant=basix.LagrangeVariant.equispaced)
+                                       shape=(points.shape[1],), lagrange_variant=variant)
             expected = element.dim // points.shape[1]
             if topology.shape[1] != expected:
                 raise ValueError("Cell connectivity width does not match the coordinate element.")

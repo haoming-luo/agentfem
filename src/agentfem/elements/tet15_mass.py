@@ -11,6 +11,34 @@ from functools import lru_cache
 import numpy as np
 
 
+def _check_polynomial_basis(element):
+    """Certify a vertex/edge/face/interior basis on a unisolvent P4 grid."""
+    import basix
+
+    cell = basix.CellType.tetrahedron
+    q = basix.create_lattice(cell, 4, basix.LatticeType.equispaced, True)
+    bary = np.column_stack((1. - q.sum(axis=1), q))
+    topology = basix.topology(cell)
+    # Face bubbles vanish at the volume node; remove face and volume
+    # values from the P2 functions to obtain all 15 cardinal functions.
+    volume = 256. * np.prod(bary, axis=1)
+    faces = [27. * np.prod(bary[:, face], axis=1) - (27./64.) * volume
+             for face in topology[2]]
+
+    def attached(nodes):
+        return sum(f for f, face in zip(faces, topology[2]) if set(nodes) <= set(face))
+
+    vertex = [bary[:, i]*(2.*bary[:, i] - 1.) + attached([i])/9. + volume/8.
+              for i in range(4)]
+    edge = [4.*bary[:, i]*bary[:, j] - 4.*attached((i, j))/9. - volume/4.
+            for i, j in topology[1]]
+    values = np.column_stack((*vertex, *edge, *faces, volume))
+    tabulation = element.tabulate(0, q)[0, :, :, 0]
+    if (not element.dof_transformations_are_identity or tabulation.shape != (35, 15)
+            or not np.allclose(tabulation, values, rtol=0., atol=1.e-13)):
+        raise ValueError("AFM-TET15-BASIS: expected the published nodal basis and ordering.")
+
+
 @lru_cache(maxsize=1)
 def scalar_element():
     """Construct the published polynomial space using Basix, not hand assembly."""
@@ -47,7 +75,7 @@ def scalar_element():
         basix.PolynomialType.legendre, cell, 4, q
     )
     coefficients = (generators * w) @ polynomials.T
-    return basix.create_custom_element(
+    element = basix.create_custom_element(
         cell,
         [],
         coefficients,
@@ -61,6 +89,8 @@ def scalar_element():
         4,
         basix.PolysetType.standard,
     )
+    _check_polynomial_basis(element)
+    return element
 
 
 def tet15_mass_lumped(*, shape=(3,)):
@@ -78,7 +108,7 @@ def nodal_weights():
 
 def assemble_tet15_mass(V, density):
     from dolfinx import fem
-    from petsc4py import PETSc
+    from dolfinx import la
     from ..provenance import collective_call
     import basix
 
@@ -120,9 +150,7 @@ def assemble_tet15_mass(V, density):
     bs = V.dofmap.index_map_bs
     for ds, m in entries:
         np.add.at(f.x.array.reshape(-1, bs), ds, m[:, None])
-    f.x.petsc_vec.ghostUpdate(
-        addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE
-    )
+    f.x.scatter_reverse(la.InsertMode.add)
     f.x.scatter_forward()
     return f.x.array.copy()
 

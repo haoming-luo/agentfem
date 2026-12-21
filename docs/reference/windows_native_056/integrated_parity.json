@@ -1,0 +1,171 @@
+{
+  "source": "9ae725fbca301ed70d67ca500a95de935c5cfbab",
+  "windows_ci": 50592945656,
+  "installed_inventory_zip_sha256": "90874e0ad98534a6201f44e8e9a83165d0317e7a71772950c38217250eba881c",
+  "native_forms_commit": "917db541",
+  "native_forms_ci": 50588958358,
+  "native_forms_artifact": 17350737709,
+  "native_forms_zip_sha256": "63689b3b60b571f8fb28f2e9b87392f4e0ccf7b2ada1da60811795e70d5332e9",
+  "mac_control_wheel_sha256": "0c10b2185cef909b67cbde8248bf1b202fc402688a1c70f8a312b5c8eb8c9449",
+  "comparison": "Windows x64 serial float64, installed vs Mac arm64 PETSc, installed",
+  "readback_mac": {
+    "pwsh": {
+      "verified": 4,
+      "tamper_rejected": 4
+    },
+    "powershell": {
+      "verified": 4,
+      "tamper_rejected": 4
+    }
+  },
+  "templates": {
+    "surveyed": 7,
+    "passed_full": 7,
+    "totals": {
+      "frames": 13,
+      "field_arrays": 44,
+      "integration_point_arrays": 0,
+      "compared_entries": 160
+    }
+  },
+  "projects": {
+    "surveyed": 26,
+    "passed_full": 20,
+    "blocked": [
+      {
+        "name": "history_material",
+        "scope": "full",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      },
+      {
+        "name": "nafems_creep_cylinder",
+        "scope": "full",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      },
+      {
+        "name": "numisheet93_draw_bend",
+        "scope": "partial",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      },
+      {
+        "name": "numisheet93_square_cup",
+        "scope": "partial",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      },
+      {
+        "name": "reentrant_honeycomb",
+        "scope": "full",
+        "stage": "run",
+        "first_code": null
+      },
+      {
+        "name": "spatial_shell_press",
+        "scope": "full",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      }
+    ],
+    "totals": {
+      "frames": 74,
+      "field_arrays": 353,
+      "integration_point_arrays": 40,
+      "compared_entries": 1212
+    }
+  },
+  "max_absolute_delta": {
+    "template_temperature_K": 3.097966327914037e-11,
+    "dynamic_tip_m": 8.470329472543003e-22,
+    "neo_hookean_reaction_N": 1.4370016288012266e-09,
+    "neo_hookean_displacement_m": 9.792514021889076e-16,
+    "neo_hookean_cauchy_stress_Pa": 1.7967972209430594e-09,
+    "standard_project_temperature_K": 4.7123194235609844e-11,
+    "tabulated_j2_point_stress_Pa": 3.725290298461914e-07,
+    "critical_factors": 4.2290260182653583e-10,
+    "imperfection_lateral_response": 8.86101525487959e-09,
+    "shallow_arch_factor_vs_deflection": 1.1379786002407855e-15,
+    "pulse_sensor_mm": 9.159339953157541e-16,
+    "composite_tet_displacement_m": 8.673617379884035e-18,
+    "thermal_cylinder_stress_Pa": 0.0007722377777099609
+  },
+  "windows_controls": {
+    "first_factor": 0.5131443531364188,
+    "euler_relative_error": 0.0017460498080567044,
+    "largest_eigenpair_relative_residual": 4.347665076283104e-10,
+    "arch_steps": 80,
+    "arch_peak_equilibrium_residual": 8.529599846281845e-09,
+    "pulse_steps": 1222,
+    "pulse_max_absolute_energy_defect_over_peak_work": 3.2408547307976294e-06
+  },
+  "windows_catalogue_counts": {
+    "step_providers": 31,
+    "constitutive": 21,
+    "mesh_cells": 15
+  },
+  "coverage": {
+    "full_verified": [
+      "composite_tet_dynamics",
+      "creep_heat_feedback",
+      "elliptic_plate",
+      "explicit_nodal_pulse",
+      "extensions/reference_material/project",
+      "geometric_elastic_cantilever",
+      "geometric_elastic_column",
+      "imperfect_column",
+      "linear_buckling_column",
+      "norton_constant_load",
+      "norton_relaxation",
+      "reversible_creep_heat",
+      "shallow_arch_arc_length",
+      "shell_edge_bending",
+      "small_strain_relaxation",
+      "tabulated_j2",
+      "thermal_creep_hold",
+      "thermal_creep_life",
+      "thermal_cyclic_creep",
+      "thermal_cylinder"
+    ],
+    "partial_verified": [],
+    "unverified": [
+      "history_material",
+      "nafems_creep_cylinder",
+      "numisheet93_draw_bend",
+      "numisheet93_square_cup",
+      "reentrant_honeycomb",
+      "spatial_shell_press"
+    ]
+  },
+  "inventory_ref": "structural_parity.json",
+  "candidate": {
+    "artifact": 17352002792,
+    "sha256": "0c4a582f0ac2902a2f41c63cb9e98e49c7e16b40346a8d671a0297f2a1436ad5",
+    "installed_inventory_artifact": 17351993362
+  },
+  "installations": [
+    {
+      "shell": "7.6.11",
+      "channel": "tuna",
+      "packages": 221,
+      "repair": "offline",
+      "install_seconds": 62.5075662,
+      "accelerators": [
+        "hex_arithmetic",
+        "hill_surface"
+      ]
+    },
+    {
+      "shell": "5.1.26100.34029",
+      "channel": "conda-forge",
+      "packages": 221,
+      "repair": "offline",
+      "install_seconds": 35.6167361,
+      "accelerators": [
+        "hex_arithmetic",
+        "hill_surface"
+      ]
+    }
+  ]
+}

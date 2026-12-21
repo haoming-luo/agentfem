@@ -274,6 +274,33 @@ def test_partial_index_removed_only_after_successful_publication(tmp_path):
         writer.attach_to(result)
 
 
+def test_live_frame_flush_requires_write_access_and_precedes_publish(tmp_path, monkeypatch):
+    from agentfem.results import _live_xdmf as live
+
+    tmp, published = tmp_path / ".frame.tmp", tmp_path / "frame.h5"
+    tmp.write_bytes(b"new frame")
+    published.write_bytes(b"old frame")
+    publish = live.LiveXDMFTimeSeries._publish_closed_file
+    flush = live.os.fsync
+
+    def fail(fd):
+        # A zero-length write checks the descriptor without changing contents.
+        live.os.write(fd, b"")
+        raise OSError("flush failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(live.os, "fsync", fail)
+        with pytest.raises(OSError, match="flush failed"):
+            publish(tmp, published)
+    assert published.read_bytes() == b"old frame"
+    assert tmp.read_bytes() == b"new frame"
+    assert live.os.fsync is flush
+    publish(tmp, published)
+    assert published.read_bytes() == b"new frame"
+    with pytest.raises(FileNotFoundError):
+        publish(tmp, published)
+
+
 def test_closed_live_series_registers_only_real_published_files(tmp_path):
     from agentfem.results import SimulationResult
     from agentfem.results._live_xdmf import LiveXDMFTimeSeries

@@ -18,7 +18,6 @@ from time import perf_counter
 import numpy as np
 from dolfinx import fem
 from mpi4py import MPI
-from petsc4py import PETSc
 
 from ._model_support import describe_record as _describe_asset
 from . import assembly

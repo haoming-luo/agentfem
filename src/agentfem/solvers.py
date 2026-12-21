@@ -9,17 +9,30 @@ from dataclasses import dataclass, field
 from math import isfinite
 from numbers import Real
 import time
+from typing import TYPE_CHECKING
 
 import numpy as np
 from mpi4py import MPI
-from petsc4py import PETSc
 
 from dolfinx import fem
-import dolfinx.fem.petsc as fem_petsc
 
 from . import steps as step_controls
 from ._affine_equilibrium import solve_serial_affine_equilibrium
 from .events import SolveEvent
+
+if TYPE_CHECKING:
+    from .backends._newton import SerialNewtonInfo
+
+
+def __getattr__(name):
+    # Compatibility for callers inspecting the underlying PETSc bindings.
+    if name == "PETSc":
+        from petsc4py import PETSc
+        return PETSc
+    if name == "fem_petsc":
+        import dolfinx.fem.petsc as fem_petsc
+        return fem_petsc
+    raise AttributeError(name)
 
 
 def _positive_finite(value):
@@ -546,6 +559,7 @@ class AffineLoadPathInfo:
 def create_ksp(comm, options: LinearSolverOptions | None = None):
     """Create and configure a PETSc KSP object."""
 
+    from petsc4py import PETSc
     options = options or LinearSolverOptions()
     options._require_unmanaged_preconditioner()
     ksp = PETSc.KSP().create(comm)
@@ -580,6 +594,7 @@ def _attach_elasticity_rigid_near_nullspace(matrix, displacement_space):
     owning nonlinear Step for the matrix's lifetime.
     """
 
+    from petsc4py import PETSc
     dofmap = displacement_space.dofmap
     if (
         displacement_space.mesh.geometry.dim != 3
@@ -651,6 +666,8 @@ class PreparedLinearProblem:
         bc_assembly: str = "lifting",
         options: LinearSolverOptions | None = None,
     ):
+        from petsc4py import PETSc
+        import dolfinx.fem.petsc as fem_petsc
         if bc_assembly not in {"lifting", "matrix_elimination"}:
             raise ValueError("bc_assembly must be lifting or matrix_elimination")
         self.bc_assembly = bc_assembly
@@ -724,6 +741,8 @@ class PreparedLinearProblem:
     def solve(self):
         """Assemble the current right-hand side and reuse the prepared solve."""
 
+        from petsc4py import PETSc
+        import dolfinx.fem.petsc as fem_petsc
         self._require_open()
         self.last_solve_info = None
         vector = fem_petsc.assemble_vector(self.linear_form)
@@ -773,6 +792,8 @@ class PreparedLinearProblem:
         A failed reassembly closes this owner: a partially modified operator
         must not be used by a later solve.
         """
+        from petsc4py import PETSc
+        import dolfinx.fem.petsc as fem_petsc
         self._require_open()
         self.last_solve_info = None
         try:
@@ -1241,6 +1262,8 @@ def solve_linear_problem(
         PETSc KSP configuration.
     """
 
+    from petsc4py import PETSc
+    import dolfinx.fem.petsc as fem_petsc
     if bc_assembly not in {"lifting", "matrix_elimination"}:
         raise ValueError("bc_assembly must be lifting or matrix_elimination")
     bcs = [] if bcs is None else list(bcs)
@@ -1313,9 +1336,28 @@ def solve_nonlinear_problem(
     jacobian_form=None,
     options: NonlinearSolverOptions | NewtonSolverOptions | None = None,
     petsc_options_prefix: str = "agentfem_nonlinear_",
-) -> tuple[object, NonlinearSolveInfo]:
-    """Solve ``R(u; v) = 0`` with the current DOLFINx PETSc/SNES interface."""
+) -> tuple[object, NonlinearSolveInfo | SerialNewtonInfo]:
+    """Solve R(u; v) = 0. Only a converged solve may change the live field."""
 
+    from dolfinx import has_petsc
+    original = solution.x.array.copy()
+    accepted = False
+    try:
+        if has_petsc:
+            solved, info = _solve_snes(
+                residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix)
+        else:
+            from .backends._newton import solve_serial
+            solved, info = solve_serial(residual_form, solution, bcs, jacobian_form, options)
+        accepted = info.converged
+        return solved, info
+    finally:
+        if not accepted:
+            solution.x.array[:] = original
+            solution.x.scatter_forward()
+
+
+def _solve_snes(residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix):
     from dolfinx.fem.petsc import NonlinearProblem
 
     selected = options or NonlinearSolverOptions()
@@ -2577,6 +2619,8 @@ def _distributed_reduced_residual_norm(
     reduction,
     dolfinx_mpc,
 ) -> float:
+    from petsc4py import PETSc
+    import dolfinx.fem.petsc as fem_petsc
     if reduction.transformation is not None:
         full_vector = fem_petsc.assemble_vector(residual)
         full_vector.ghostUpdate(
@@ -2609,6 +2653,8 @@ def _distributed_newton_direction(
     dolfinx_mpc,
     options,
 ) -> tuple[np.ndarray | None, LinearSolveInfo]:
+    from petsc4py import PETSc
+    import dolfinx.fem.petsc as fem_petsc
     if reduction.transformation is not None:
         full_residual = fem_petsc.assemble_vector(residual)
         full_residual.ghostUpdate(
@@ -2699,6 +2745,7 @@ def _distributed_newton_direction(
 def _homogenize_mpc_vector(vector, mpc) -> None:
     """Zero slave rows in an augmented PETSc vector."""
 
+    from petsc4py import PETSc
     with vector.localForm() as local:
         local.array_w[np.asarray(mpc.slaves, dtype=np.int32)] = 0.0
     vector.ghostUpdate(
@@ -2838,6 +2885,8 @@ def _assemble_affine_full_residual(residual_form, operators=(), *, require_tange
     keep their existing evaluation. No tangent is returned in that mode.
     """
 
+    from petsc4py import PETSc
+    import dolfinx.fem.petsc as fem_petsc
     full = fem_petsc.assemble_vector(residual_form)
     contributions = []
     try:
@@ -2885,6 +2934,7 @@ def attach_nullspace(matrix, modes, *, rhs=None):
     An optional RHS is checked for compatibility, not silently projected.
     The caller owns/destroys the returned PETSc NullSpace.
     """
+    from petsc4py import PETSc
     basis = []
     space = None
     try:

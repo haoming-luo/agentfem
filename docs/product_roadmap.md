@@ -1,9 +1,83 @@
 # AgentFEM product roadmap
-> **0.5.5 · Release scope frozen 2026-12-19.** [Scope and joint checks](release_055.md)
-> take precedence over planning estimates. Only regression fixes, evidence
-> and handoff remain. Experimental work stays separate from release claims.
 
-Updated 2026-12-19. This page owns current priorities, not historical run logs.
+Updated 2026-12-21. This page sets development order. For what works today,
+see [supported platforms](platform_support.md) and [0.5.6 evidence](release_056.md).
+
+## Next: one project from Windows to a workstation
+
+**Write the problem once. Choose where to run it. Open the result on either
+machine.** The first user should be able to install on Windows without WSL,
+solve a small problem locally, run the unchanged project on Linux, macOS or
+WSL2 and bring back the exact result. Keep one AgentFEM, one public workflow
+and one result format. No second case language or user-facing edition.
+
+| Milestone | First deliverable | Decision to advance |
+| --- | --- | --- |
+| 0.5.6 | One native Windows Conda install, including the solver and viewer. Absorbs the computing and installation work planned for 0.5.7–0.5.8. | Both conda-forge and TUNA must work independently for a fresh standard user. Preserve installed template and project parity. No WSL, SDK, separate AgentFEM installer or mixed channels. |
+| 0.5.9 | Hand the same project to a configured target and return the result. | No case edits. Verify run identity, transferred artifacts, failure recovery and offline viewing. |
+| 0.6.0 | Qualify one end-to-end workflow on frozen artifacts. | Independent human and agent first use, platform parity and existing full-route regressions pass. |
+
+These are ordered acceptance milestones, **not required release numbers**.
+Start cross-platform file and path tests in 0.5.6. Do not wait until 0.5.9
+to discover an incompatible format. The [execution plan and evidence](portable_projects.md)
+define the scope, ownership, numerical checks and stop conditions.
+The [Windows guide](windows_agent_installation.md) covers native installation and WSL2.
+
+New general multi-body contact and progressive fracture follow the portability
+gates. Keep regression fixes for existing physics in scope throughout.
+
+### Release plan · two public deliveries
+
+Ship **0.5.6** for native Windows installation. Reuse the existing numerical
+work. Target **0.6.0** for project handoff and independent first use. Only
+introduce an intermediate release for a concrete user need.
+
+- Qualify one Windows package built from the release source distribution.
+  Test it with each source independently on a clean account. Keep package
+  readiness separate from optional simulations. Check a new Windows 11 x64
+  profile without WSL or an SDK, including offline reuse and the viewer.
+- Preserve the [numerical controls](reference/portable_workflow_056.md)
+  for 7 templates and 26 standard projects, including the shared mesh and
+  two adaptive controls. Run existing Unix, MPI and packaging checks. Keep
+  the square-cup experimental discrepancy visible.
+- Record upstream publication and mirror availability independently.
+  Repeat the install with no local candidate or cache before advertising
+  each channel. If synchronization is pending, keep working installations.
+
+**0.6.0.** Move declared inputs through an existing trusted execution target,
+return one exact run and verify it offline. Test failure recovery, interrupted
+transfers and old projects before advertising end-to-end portability.
+
+**Maintenance rule for both milestones.** Define each physical law once.
+Extend the existing form factories and derive pack inventory from the build.
+The two algebra paths share constitutive updates, convergence decisions and
+result semantics. Compare them locally before spending Windows runner time
+on binaries or setup. Require a size and startup delta for new form families.
+Reject unsupported requests before execution where the required capability
+is known. Never rewrite a case or change its solver to improve coverage.
+
+### Ownership and acceptance
+
+[Track A](https://github.com/haoming-luo/agentfem/issues?q=is%3Aissue+label%3Atrack-a)
+maintains packaging, project portability and independent installed checks.
+[Track B](https://github.com/haoming-luo/agentfem/issues?q=is%3Aissue+label%3Atrack-b)
+maintains numerical kernels, native builds and independent mathematical controls.
+Use the [milestones](https://github.com/haoming-luo/agentfem/milestones) for
+dependencies and attach one commit, run, artifact digest and comparison per batch.
+
+The heat and cantilever tests remain first-use checks. The expanded
+[0.5.7 inventory](https://github.com/haoming-luo/agentfem/issues/231) targets
+seven templates and 26 complete projects. Checkpoint probes, section checks
+and overlapping validation suites do not increase that count. Review the
+capability matrix beyond this inventory at the
+[0.6.0 decision](https://github.com/haoming-luo/agentfem/issues/242).
+Retain the physics, requested solver, numerical stopping criteria and original case.
+
+## Earlier plans and evidence
+
+The versioned sections below preserve past decisions, scope limits and test
+records. Follow the sequence above for new work; use the original review
+gates below when changing an existing subsystem.
 
 ## 0.5.5: model a new problem and judge the result
 
@@ -279,7 +353,7 @@ thermomechanical energy ledger remain separate gates.
 - [P92 evidence](p92_validation.md): experimental comparisons.
 - [Testing policy](development_testing.md): proportional checks and CI.
 
-## Next development priorities
+## Earlier contact and thin-structure priorities
 
 ### 0.5.x contact and thin-structure sequence (2026-12-02)
 

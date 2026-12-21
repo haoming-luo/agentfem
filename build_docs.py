@@ -53,14 +53,21 @@ def onboarding_contract() -> dict[str, object]:
         "mode": "agent-assisted",
         "requires_repository_checkout": False,
         "detect": {
-            "platform": "Inspect host OS and current shell; Windows uses WSL2. Reuse working Linux/WSL environments.",
+            "platform": "On Windows x64 start with installation.windows_native_candidate. Use WSL2 for a requested Linux environment or distributed PETSc work. Reuse a compatible existing environment.",
             "environment": "Before downloading AgentFEM, reuse a compatible FEniCSx environment if available; otherwise install AgentFEM and FEniCSx together using the selected conda channel.",
             "channel": "Use the user's requested or recorded mirror choice; no mirror means ask before switching if conda-forge fails. Do not infer location from IP, language or VPN.",
             "unknown": "Ask only for the missing choice; do not guess installed platform state from a blocked probe.",
         },
         "routes": {
+            "windows-native": {
+                "guide": "windows_agent_installation/#native-windows-conda",
+                "progress": "windows_milestones",
+                "contract": "installation.windows_native_candidate",
+                "sequence": ["inspect", "manager", "environment", "readiness"],
+            },
             "windows-wsl2": {
-                "guide": "windows_agent_installation/",
+                "guide": "windows_agent_installation/#wsl2-installation",
+                "progress": "wsl_milestones",
                 "sequence": ["inspect", "wsl_platform", "ubuntu", "ordinary_user", "environment", "readiness"],
                 "platform_only_command": "wsl --install --no-distribution --web-download",
                 "platform_command_requires": "Missing platform, approved elevation, supported WSL options; not for healthy existing WSL.",
@@ -89,7 +96,8 @@ def onboarding_contract() -> dict[str, object]:
         "progress": {
             "format": "stage: status — next action",
             "max_user_actions_at_once": 1,
-            "windows_milestones": ["1/3 WSL", "2/3 Ubuntu and account", "3/3 AgentFEM"],
+            "windows_milestones": ["1/3 Package manager", "2/3 AgentFEM", "3/3 Readiness"],
+            "wsl_milestones": ["1/3 WSL", "2/3 Ubuntu and account", "3/3 AgentFEM"],
             "manual_commands": "Only the current short block in the correct shell; separate download, verification and import. Keep integrity checks; check success before continuing.",
             "agent_execution": "Perform permitted commands directly; report completed stage, next stage and whether user action is needed. No invented percentages or duration promises.",
         },
@@ -97,7 +105,7 @@ def onboarding_contract() -> dict[str, object]:
         "never_record": ["passwords", "tokens"],
         "completion": {
             "checks": ["installed_identity", "doctor", "workspace_protection_on_wsl"],
-            "identity": "The doctor process must report the selected interpreter and imported package/distribution, matching runtime version and compatible MPI launcher; solver_ready alone is insufficient.",
+            "identity": "The doctor process must report the selected interpreter and imported package/distribution, matching runtime version and process exit. Verify precompiled forms on native Windows and the MPI launcher on PETSc routes.",
             "summary": ["installed_version", "environment", "readiness"],
             "not_sufficient": ["download_finished", "platform_ready", "import_success"],
             "stop_after_readiness": True,
@@ -352,6 +360,7 @@ def module_api(module: str) -> tuple[ApiObject, ...]:
             raise RuntimeError(
                 f"_DOCUMENTED_REEXPORTS in {path} must be a literal mapping."
             ) from exc
+        sources = {}
         for public_name, relative_module in documented_reexports.items():
             imported_path = path.parent.joinpath(
                 *str(relative_module).split(".")
@@ -361,21 +370,12 @@ def module_api(module: str) -> tuple[ApiObject, ...]:
                     f"Documented API source {relative_module!r} does not exist "
                     f"beside {path}."
                 )
-            imported_tree = ast.parse(
-                imported_path.read_text(), filename=str(imported_path)
-            )
-            selected = next(
-                (
-                    node
-                    for node in imported_tree.body
-                    if isinstance(
-                        node,
-                        (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
-                    )
-                    and node.name == public_name
-                ),
-                None,
-            )
+            if imported_path not in sources:
+                imported_tree = ast.parse(
+                    imported_path.read_text(), filename=str(imported_path)
+                )
+                sources[imported_path] = _public_definitions(imported_tree)
+            selected = sources[imported_path].get(public_name)
             if selected is None:
                 raise RuntimeError(
                     f"Documented API object {public_name!r} was not found in "
@@ -512,7 +512,46 @@ def render_agent_manifest() -> str:
         "repository": "https://github.com/haoming-luo/agentfem",
         "package": "https://pypi.org/project/agentfem/",
         "installation": {
-            "platforms": ["linux", "macos", "windows-wsl2"],
+            "platforms": ["linux", "macos", "windows-native", "windows-wsl2"],
+            "windows_native_candidate": {
+                "status": "check-channel",
+                "since": "0.5.6",
+                "python": "3.13",
+                "ranks": 1,
+                "scope": "Native x64 serial solves. Verify win-64 availability on the selected source. Never use Unix compiler or PETSc package specs here.",
+                "process_only_unset": ["CONDARC", "MAMBARC", "MAMBA_JSON", "PYTHONHOME", "PYTHONPATH"],
+                "platform": "win-64",
+                "guide": "windows_agent_installation/#native-windows-conda",
+                "package": "agentfem",
+                "sources": {
+                    "default": "https://conda.anaconda.org/conda-forge",
+                    "mirror": "https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge",
+                },
+                "reuse": "Check the existing native environment first. Never run create -y on an existing prefix.",
+                "manager": "Use an installed Micromamba or Mamba 2.x. Bootstrap only if needed.",
+                "bootstrap": {
+                    "url": "{source}/win-64/{archive}",
+                    "root": r"%LOCALAPPDATA%\AgentFEM",
+                    "extract": "Verify both archives by SHA256. Extract Library/bin into one fresh tools directory.",
+                    "executable": r"tools\Library\bin\micromamba.exe",
+                    "MAMBA_ROOT_PREFIX": "m",
+                    "scope": "Set the private root for this process only. Remember both full paths for later sessions.",
+                },
+                "bootstrap_sha256": {
+                    "micromamba-2.3.0-1.tar.bz2": "dacc5c8b505d73afbff788fd4677789a6c920b578398c9ae6ef31db721581943",
+                    "vs2015_runtime-14.32.31332-h1d6e394_9.tar.bz2": "6b6feb349d3414655c2f9c549092689e5f99b487ff7ed9c1f1fda69a5dd4a624",
+                },
+                "setup": ["create", "-y", "--no-rc", "--override-channels", "-c", "{source}",
+                          "-n", "agentfem-env", "agentfem"],
+                "locate": "Use env list --json to resolve exactly one agentfem-env. Do not activate it.",
+                "check": [r"{prefix}\agentfem.cmd", "doctor", "--json"],
+                "viewer": r"{prefix}\agentfem-view.cmd",
+                "success": {"exit_code": 0, "solver_ready": True, "process_exit_observed": True,
+                            "platform.route": "native Windows",
+                            "required.precompiled_forms.available": True},
+                "stop_after_readiness": True,
+                "fallback": "Reuse a healthy compatible native installation. No WSL, pip or channel switch without consent.",
+            },
             "tested_python": TESTED_PYTHON,
             "tested_dolfinx": TESTED_DOLFINX,
             "recommended": CONDAFORGE_INSTALL,
@@ -617,8 +656,10 @@ def render_llms_entry() -> str:
         "choice, reuse existing environments, and check installation readiness.",
         "Stop after reporting version, environment and readiness. Offer a first",
         "example; create or run it only when requested. No automatic follow-on tasks.",
-        "No repository clone is required. On Windows follow the short onboarding",
-        "route; after one failed stage show one manual action, not a retry loop.",
+        "No repository clone is required. For a fresh install on Windows x64,",
+        "read installation.windows_native_candidate first. If the native Conda package is",
+        "missing, keep any working version. Never silently switch to WSL. For WSL2",
+        "follow Windows short onboarding and show one next action after a failure.",
         "Read installation.onboarding in agentfem.json for the shared contract.",
         "",
         "## Everyday use",

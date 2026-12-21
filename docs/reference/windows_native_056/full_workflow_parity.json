@@ -1,0 +1,349 @@
+{
+  "candidate": "76172a8a5aeee1f810bd6e4dd93dda74e775d24f",
+  "windows_ci": "https://github.com/haoming-luo/agentfem/actions/runs/50613912825",
+  "inventory": {
+    "id": 17361959197,
+    "size_in_bytes": 111959556,
+    "digest": "sha256:d152f014527a9b75c68a5bf37764fecb83615aa3a234bfaccc9e0ae6f2e0960f"
+  },
+  "mac_wheel_sha256": "939ce7561483e8a261142c2f98c090782cddcd36f816c13fda11df94bfc1eb64",
+  "counts": {
+    "windows_full_projects": 26,
+    "mac_full_projects": 26,
+    "verified_after_transfer": 26,
+    "mac_petsc_direct": 23,
+    "mac_petsc_replayed_mesh": 1,
+    "mac_precompiled_serial_matching_adaptive_grid": 2,
+    "spatial_and_profile_checkpoints": 72,
+    "indirect_payloads": 360
+  },
+  "template_comparison_counts": {
+    "dynamic-results": 37,
+    "heat-campaign": 3,
+    "nonlinear-results": 38,
+    "static-results": 20,
+    "static-solid": 24,
+    "steady-heat": 8,
+    "structural-dynamics": 30
+  },
+  "comparison_notes": [
+    "Counts refer to matched result keys, not independent validation experiments.",
+    "Adaptive press and draw-bend use the Mac wheel with PETSc and JIT disabled for strict same-grid comparison. Mac PETSc results at shared stations and final paths are separate.",
+    "The honeycomb replay uses the Windows mesh on Mac. Mesh generation is platform dependent.",
+    "Times include supervised project execution on each host. Hardware differs. No cross-host speedup claim."
+  ],
+  "projects": {
+    "composite_tet_dynamics": {
+      "case_sha256": "440d296fddc3a6bb137a0d58c74bebd7e4c660f86ee345feb48a9eddaf6e20ab",
+      "windows_seconds": 1.708,
+      "comparisons": 120,
+      "control": "petsc_mac"
+    },
+    "creep_heat_feedback": {
+      "case_sha256": "323d8d3e5b0a3c7307b5ae525bc7f2e1c927d75c4510f6f9cdb6f71d95ca1880",
+      "windows_seconds": 4.236,
+      "comparisons": 81,
+      "control": "petsc_mac"
+    },
+    "elliptic_plate": {
+      "case_sha256": "38119ea201c36cbc2e0acf1ff448e86d803cbe28f4393fb39a02b24d7bec072c",
+      "windows_seconds": 3.101,
+      "comparisons": 22,
+      "control": "petsc_mac"
+    },
+    "explicit_nodal_pulse": {
+      "case_sha256": "4c137a8df3a40cfb2b7ce4b1bca2ce2de24f2560621783474db49fcf5d017577",
+      "windows_seconds": 12.617,
+      "comparisons": 404,
+      "control": "petsc_mac"
+    },
+    "extensions/reference_material/project": {
+      "case_sha256": "1999650f35fdc88642711b0f61475202903a35d5a3ec0edda5a1dc21299d3e7b",
+      "windows_seconds": 1.793,
+      "comparisons": 21,
+      "control": "petsc_mac"
+    },
+    "geometric_elastic_cantilever": {
+      "case_sha256": "fd32bd08543f0962f3278c3cf0f0458a0a4708ed61507d8776133b21bba67af3",
+      "windows_seconds": 3.573,
+      "comparisons": 7,
+      "control": "petsc_mac"
+    },
+    "geometric_elastic_column": {
+      "case_sha256": "00b4978046488f0b6c3ee194fc1ed478d2cb3b8d23ea5ca87f17cd40d51bf772",
+      "windows_seconds": 5.298,
+      "comparisons": 14,
+      "control": "petsc_mac"
+    },
+    "history_material": {
+      "case_sha256": "0a6604d223c3d8f6d35129849e5a04a3705d313c38d2ec762a6cb4ee142905aa",
+      "windows_seconds": 8.838,
+      "comparisons": 150,
+      "control": "petsc_mac"
+    },
+    "imperfect_column": {
+      "case_sha256": "eadf3e899b812dfa3f5ddfaf7f762c5459a864ccd52cb195d8db8cbd32f93530",
+      "windows_seconds": 3.257,
+      "comparisons": 14,
+      "control": "petsc_mac"
+    },
+    "linear_buckling_column": {
+      "case_sha256": "84003cf4f30588b2f6bca5b8201eeffec6c4dabff4b1f45c7db03668f8d2f27c",
+      "windows_seconds": 1.766,
+      "comparisons": 11,
+      "control": "petsc_mac"
+    },
+    "nafems_creep_cylinder": {
+      "case_sha256": "d2901712658dda8337e0ceaec384a0d17b60eca7dd1c106f22944065f097865c",
+      "windows_seconds": 31.246,
+      "comparisons": 46,
+      "control": "petsc_mac"
+    },
+    "norton_constant_load": {
+      "case_sha256": "64b3e762edf5600edcb3fef3e312213fe636576b12c703df1c5762852b837515",
+      "windows_seconds": 1.774,
+      "comparisons": 46,
+      "control": "petsc_mac"
+    },
+    "norton_relaxation": {
+      "case_sha256": "14b9c4fcc052520530f9588e5a51debef191f5bd4a54148db97e413c44e4d9e5",
+      "windows_seconds": 2.26,
+      "comparisons": 52,
+      "control": "petsc_mac"
+    },
+    "numisheet93_draw_bend": {
+      "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+      "windows_seconds": 806.485,
+      "comparisons": 1229,
+      "control": "serial_mac"
+    },
+    "numisheet93_square_cup": {
+      "case_sha256": "9f00a9261dd5f47b7e61044a90f37ef43d99f35c3d3bd89bd0ae8224788dd534",
+      "windows_seconds": 1219.508,
+      "comparisons": 2644,
+      "control": "petsc_mac"
+    },
+    "reentrant_honeycomb": {
+      "case_sha256": "d476411f3f64555ed4a7a2b994afdbbebafb2db406769db5edf66a4fd383f4de",
+      "windows_seconds": 3.416,
+      "comparisons": 29,
+      "control": "petsc_mac_shared_mesh"
+    },
+    "reversible_creep_heat": {
+      "case_sha256": "13f4585ddbcafda90a46156cf583769f3c46c74158bd81510e44ef90ebc63c02",
+      "windows_seconds": 9.231,
+      "comparisons": 87,
+      "control": "petsc_mac"
+    },
+    "shallow_arch_arc_length": {
+      "case_sha256": "935f60cf5cbddc71f3ddea12441dae5513c225ae2cefc2d81e85860dfcbd1ded",
+      "windows_seconds": 5.083,
+      "comparisons": 12,
+      "control": "petsc_mac"
+    },
+    "shell_edge_bending": {
+      "case_sha256": "34c77fa3d85765ba579f3ba094ef5835cf98749dc09465fcbd1449698f7adc54",
+      "windows_seconds": 1.828,
+      "comparisons": 17,
+      "control": "petsc_mac"
+    },
+    "small_strain_relaxation": {
+      "case_sha256": "dc8dafb304339dfc6b663db2143de8001db7a5768a26591eedc73aac4865ca6b",
+      "windows_seconds": 3.247,
+      "comparisons": 18,
+      "control": "petsc_mac"
+    },
+    "spatial_shell_press": {
+      "case_sha256": "f0833e2f5f29637b463ca8c7344962e65a065731bd4f4dba59376b4085bea233",
+      "windows_seconds": 45.976,
+      "comparisons": 1059,
+      "control": "serial_mac"
+    },
+    "tabulated_j2": {
+      "case_sha256": "dbe179ac5f5d67cb66fb2bb38fe6ac47ad83a02b55a9f32eaa8335f46169d055",
+      "windows_seconds": 1.812,
+      "comparisons": 45,
+      "control": "petsc_mac"
+    },
+    "thermal_creep_hold": {
+      "case_sha256": "377216e49832f5b6889572135dfc3c845ed828fb09c65c24c668b09c25f8890b",
+      "windows_seconds": 1.925,
+      "comparisons": 53,
+      "control": "petsc_mac"
+    },
+    "thermal_creep_life": {
+      "case_sha256": "d2e7ccba3731b79cf7c9f76291b791ef16807743f55e1172f429de4f848af0ac",
+      "windows_seconds": 3.562,
+      "comparisons": 79,
+      "control": "petsc_mac"
+    },
+    "thermal_cyclic_creep": {
+      "case_sha256": "6d06312bee63d333aba4c88ba8db295cf91b2ed3009468f9575dabc8a0f990d8",
+      "windows_seconds": 6.435,
+      "comparisons": 86,
+      "control": "petsc_mac"
+    },
+    "thermal_cylinder": {
+      "case_sha256": "3e14811a39fc86e7936eb80719d3e24b24116368fbd4e50ba58d62fff59aa46b",
+      "windows_seconds": 17.432,
+      "comparisons": 23,
+      "control": "petsc_mac"
+    }
+  },
+  "Mac_PETSc_reference_vs_Windows": {
+    "nafems_creep_cylinder": {
+      "reference": {
+        "analysis_time": 1000.0,
+        "maximum_equivalent_creep_strain": 59.54686399712157,
+        "creeping_integration_points": 392.0,
+        "process_seconds": 16.263
+      },
+      "candidate": {
+        "analysis_time": 1000.0,
+        "maximum_equivalent_creep_strain": 59.546863997125044,
+        "creeping_integration_points": 392.0,
+        "process_seconds": 31.246
+      },
+      "benchmark": {
+        "accepted_increment_count": 207.0,
+        "attempt_count": 210.0,
+        "axial_stress_relative_l2": 0.00017930997401735608,
+        "displacement_degree": 6.0,
+        "final_relative_residual": 1.172481346189682e-09,
+        "final_residual_norm": 0.0005492774064450753,
+        "formulation_axisymmetric": 1.0,
+        "hoop_stress_relative_l2": 6.827331979460366e-05,
+        "maximum_creep_strain_error_estimate": 0.0004155377170495259,
+        "maximum_equivalent_creep_strain": 59.546863997125044,
+        "minimum_increment_hours": 0.0005,
+        "quadrature_degree": 12.0,
+        "radial_stress_relative_l2": 0.00015659717197674322
+      }
+    },
+    "numisheet93_draw_bend": {
+      "reference": {
+        "die_work": 0.0,
+        "punch_work": 9453.2711359782,
+        "holder_work": 16.85998108666697,
+        "punch_stroke": 70.0,
+        "edge_0_flange_angle": -16.585344875805163,
+        "edge_0_wall_angle": 98.94123283269585,
+        "edge_5_flange_angle": -16.58534487580517,
+        "edge_5_wall_angle": 98.94116059442123,
+        "process_seconds": 197.36
+      },
+      "candidate": {
+        "die_work": 0.0,
+        "punch_work": 9453.271135990264,
+        "holder_work": 16.859981086660152,
+        "punch_stroke": 70.0,
+        "edge_0_flange_angle": -16.585344875763663,
+        "edge_0_wall_angle": 98.94123283265594,
+        "edge_5_flange_angle": -16.58534487576367,
+        "edge_5_wall_angle": 98.9411605943813,
+        "process_seconds": 806.485
+      },
+      "frames": [
+        141,
+        111
+      ],
+      "shared": 85,
+      "identical_grid": false,
+      "max_absolute_difference": {
+        "Node/U": 4.3388322268356205e-08,
+        "Node/UMAG": 9.568324799147376e-09,
+        "Cell/UR_CELL": 6.245615413735806e-10,
+        "Cell/equivalent_plastic_strain_SP1": 1.2517681335921793e-11,
+        "Cell/equivalent_plastic_strain_SP2": 7.256285849965849e-12,
+        "Cell/equivalent_plastic_strain_SP3": 1.1761813912893894e-13,
+        "Cell/equivalent_plastic_strain_SP4": 6.591178991488533e-12,
+        "Cell/equivalent_plastic_strain_SP5": 1.1080025785759062e-11
+      },
+      "checkpoints": 70,
+      "shared_through_forming": 71,
+      "released": {
+        "points": 702,
+        "max_abs_mm": 7.046097039165033e-11
+      },
+      "force_difference": 1.9875301404681522e-10,
+      "moment_difference": 1.0191797628067434e-08,
+      "resume_Windows_69_mm_to_Mac_release_max_abs_mm": 4.5275783122633584e-11
+    },
+    "numisheet93_square_cup": {
+      "reference": {
+        "stroke": 40.0,
+        "Dx": 29.136771001397168,
+        "Dy": 29.215978321012027,
+        "Dd": 17.587820547321886,
+        "process_seconds": 267.102
+      },
+      "candidate": {
+        "stroke": 40.0,
+        "Dx": 29.136771001397317,
+        "Dy": 29.21597832101217,
+        "Dd": 17.587820547322096,
+        "process_seconds": 1219.508
+      },
+      "frames": [
+        240,
+        240
+      ],
+      "shared": 240,
+      "identical_grid": true,
+      "max_absolute_difference": {
+        "Node/U": 5.067612995901527e-13,
+        "Node/UMAG": 2.948752353404416e-13,
+        "Cell/UR_CELL": 1.371151456264208e-13,
+        "Cell/equivalent_plastic_strain_SP1": 4.007905118896815e-14,
+        "Cell/equivalent_plastic_strain_SP2": 3.0031532816110484e-14,
+        "Cell/equivalent_plastic_strain_SP3": 1.9872992140790302e-14,
+        "Cell/equivalent_plastic_strain_SP4": 3.8746783559417963e-14,
+        "Cell/equivalent_plastic_strain_SP5": 5.639932965095795e-14
+      },
+      "holder_max_force_error_N": 5.821939339512028e-07,
+      "force_difference": 2.659362507984042e-09,
+      "moment_difference": 1.1626980267465115e-07,
+      "work_difference": 2.444721758365631e-09,
+      "resume_Windows_15_mm_to_Mac_40_mm_abs_mm": {
+        "Dx": 1.0658141036401503e-14,
+        "Dy": 3.481659405224491e-13,
+        "Dd": 6.039613253960852e-14
+      }
+    },
+    "spatial_shell_press": {
+      "reference": {
+        "punch_work": 4099.132571729841,
+        "left_work": 0.0,
+        "right_work": 0.0,
+        "process_seconds": 31.801
+      },
+      "candidate": {
+        "punch_work": 4099.22256885275,
+        "left_work": 0.0,
+        "right_work": 0.0,
+        "process_seconds": 45.976
+      },
+      "frames": [
+        84,
+        96
+      ],
+      "shared": 41,
+      "identical_grid": false,
+      "max_absolute_difference": {
+        "Node/U": 3.014524504640903e-05,
+        "Node/UMAG": 3.0165244980562278e-05,
+        "Cell/UR_CELL": 2.779905433510782e-06,
+        "Cell/equivalent_plastic_strain_SP1": 3.566064730974039e-07,
+        "Cell/equivalent_plastic_strain_SP2": 3.8335173649446295e-07,
+        "Cell/equivalent_plastic_strain_SP3": 2.046846875672359e-07,
+        "Cell/equivalent_plastic_strain_SP4": 3.185174369596186e-07,
+        "Cell/equivalent_plastic_strain_SP5": 3.970837505265501e-07
+      },
+      "released": {
+        "points": 183,
+        "max_abs_mm": 2.3268726254244143e-05
+      },
+      "peak_work_relative_delta": 2.1955162789542316e-05
+    }
+  }
+}

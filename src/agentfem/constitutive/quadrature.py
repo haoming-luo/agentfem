@@ -28,6 +28,14 @@ from .creep import ImplicitCreepState, IsotropicCreepMaterial, IsotropicPowerLaw
 from ..materials.properties import TemperatureDependentThermoElasticProperties
 
 
+def _cell_expression(expr, points):
+    from dolfinx import has_petsc
+    if has_petsc:
+        return fem.Expression(expr, points)
+    from ..backends._compiled_forms import InstalledExpression
+    return InstalledExpression(expr, points)
+
+
 @dataclass(frozen=True)
 class _QuadratureExpressionEvaluator:
     """Compile one UFL expression once and reevaluate only its live coefficients."""
@@ -49,7 +57,7 @@ class _QuadratureExpressionEvaluator:
             dtype=np.int32,
         )
         return cls(
-            expression=fem.Expression(expression, quadrature_field.points),
+            expression=_cell_expression(expression, quadrature_field.points),
             domain=domain,
             cells=cells,
             value_shape=tuple(value_shape),
@@ -785,12 +793,20 @@ class QuadratureField:
         owned = int(cell_map.size_local)
         cells = np.arange(owned, dtype=np.int32)
         coordinates = np.asarray(
-            fem.Expression(ufl.SpatialCoordinate(domain), self.points).eval(
+            _cell_expression(ufl.SpatialCoordinate(domain), self.points).eval(
                 domain, cells
             ),
             dtype=float,
         )
         return coordinates.reshape((owned, len(self.points), -1))
+
+    def evaluate_owned(self, expression) -> np.ndarray:
+        """Evaluate a UFL field on the same owned sites as physical weights."""
+        domain = self.function.function_space.mesh
+        cells = np.arange(domain.topology.index_map(domain.topology.dim).size_local,
+                          dtype=np.int32)
+        values = _cell_expression(expression, self.points).eval(domain, cells)
+        return np.asarray(values).reshape(len(cells), len(self.points), *expression.ufl_shape)
 
     def owned_physical_weights(self, *, multipliers=None) -> np.ndarray:
         """Return physical weights for owned integration points.
@@ -817,7 +833,7 @@ class QuadratureField:
         ):
             expression = cached[2]
         else:
-            expression = fem.Expression(ufl.JacobianDeterminant(domain), self.points)
+            expression = _cell_expression(ufl.JacobianDeterminant(domain), self.points)
             if domain.comm.size == 1:
                 self._measure_expression_cache = (
                     domain, np.asarray(self.points).copy(), expression

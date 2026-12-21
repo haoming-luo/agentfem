@@ -39,20 +39,20 @@ class RectangularPeriodicMPC:
 
     @property
     def supports_parallel(self) -> bool:
-        return True
+        return not getattr(self.backend, "serial_only", False)
 
     def summary(self) -> dict[str, object]:
         summary = {
             "name": self.name,
             "kind": "periodic_constraint",
-            "method": "dolfinx_mpc",
+            "method": "dolfinx_mpc" if self.supports_parallel else "serial_algebraic",
             "enforcement": "exact_multi_point_constraint",
             "lower": self.lower,
             "upper": self.upper,
             "axes": self.axes,
             "tolerance": self.tolerance,
             "strict": True,
-            "supports_parallel": True,
+            "supports_parallel": self.supports_parallel,
         }
         if self.construction_diagnostics is not None:
             summary["diagnostics"] = dict(self.construction_diagnostics)
@@ -98,7 +98,6 @@ class RectangularPeriodicMPC:
             )
 
         from dolfinx import fem
-        from petsc4py import PETSc
 
         solution = solution_getter()
         if getattr(problem, "last_solve_info", None) is None:
@@ -115,7 +114,6 @@ class RectangularPeriodicMPC:
             name=f"{self.name}_reaction",
         )
         distribution.x.array[:] = 0.0
-        vector = distribution.x.petsc_vec
         extended_map = backend.function_space.dofmap
         coefficients, offsets = backend.coefficients()
         coefficients = np.asarray(coefficients, dtype=float)
@@ -132,14 +130,19 @@ class RectangularPeriodicMPC:
             for master, coefficient in zip(masters, selected):
                 global_indices.append(_global_scalar_dof(extended_map, int(master)))
                 contributions.append(-float(coefficient) * float(multiplier))
-        if global_indices:
-            vector.setValues(
-                np.asarray(global_indices, dtype=PETSc.IntType),
-                np.asarray(contributions, dtype=float),
-                addv=PETSc.InsertMode.ADD_VALUES,
-            )
-        vector.assemblyBegin()
-        vector.assemblyEnd()
+        if not self.supports_parallel:
+            np.add.at(distribution.x.array, global_indices, contributions)
+        else:
+            from petsc4py import PETSc
+            vector = distribution.x.petsc_vec
+            if global_indices:
+                vector.setValues(
+                    np.asarray(global_indices, dtype=PETSc.IntType),
+                    np.asarray(contributions, dtype=float),
+                    addv=PETSc.InsertMode.ADD_VALUES,
+                )
+            vector.assemblyBegin()
+            vector.assemblyEnd()
         distribution.x.scatter_forward()
 
         original_map = solution.function_space.dofmap
@@ -248,14 +251,7 @@ def rectangular_periodic_mpc(
     imported only when this backend is requested.
     """
 
-    try:
-        import dolfinx_mpc
-    except ImportError as exc:
-        raise ImportError(
-            "Exact rectangular periodic constraints require optional "
-            "`dolfinx_mpc`. Install a matching build or use the serial "
-            "central-difference projection backend."
-        ) from exc
+    from dolfinx import has_petsc
 
     space = _space(target)
     domain = space.mesh
@@ -301,15 +297,26 @@ def rectangular_periodic_mpc(
             mapped[axis, on_maximum] -= span[axis]
         return mapped
 
-    backend = dolfinx_mpc.MultiPointConstraint(space)
-    backend.create_periodic_constraint_geometrical(
-        space,
-        slave_boundary,
-        matching_point,
-        bcs=[getattr(item, "bc", item) for item in bcs],
-        tol=selected_tolerance,
-    )
-    backend.finalize()
+    if has_petsc:
+        try:
+            import dolfinx_mpc
+        except ImportError as exc:
+            raise ImportError("Exact rectangular periodic constraints on PETSc require "
+                              "optional `dolfinx_mpc`. Install a matching build.") from exc
+        backend = dolfinx_mpc.MultiPointConstraint(space)
+        backend.create_periodic_constraint_geometrical(
+            space,
+            slave_boundary,
+            matching_point,
+            bcs=[getattr(item, "bc", item) for item in bcs],
+            tol=selected_tolerance,
+        )
+        backend.finalize()
+    else:
+        from ..backends._serial_periodic import SerialPeriodic
+        from ..solvers import _validate_mpc_bc_overlap
+        backend = SerialPeriodic(space, lower, upper, selected_axes, selected_tolerance)
+        _validate_mpc_bc_overlap(backend, [getattr(item, "bc", item) for item in bcs])
     diagnostics = _construction_diagnostics(
         backend,
         domain=domain,

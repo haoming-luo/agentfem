@@ -11,23 +11,21 @@ import json
 from pathlib import Path
 
 import numpy as np
-import ufl
-from dolfinx import fem
-import dolfinx.fem.petsc as fem_petsc
-from petsc4py import PETSc
+from dolfinx import default_scalar_type, fem, has_petsc
 
 from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
 from .. import amplitudes, checkpointing, procedures
 from .. import steps as step_controls
 from .._problem_fields import compiled_reaction_field
-from ..assembly import _assemble_newton_rhs
+from ..backends import _newton
+from ..forms import _material_equilibrium
 from ..constitutive import elasticity
 from ..constitutive.material_driver import SmallStrainMaterialQuadratureResponse
 from ..constitutive.small_strain_user_material import SmallStrainUserMaterial
 from ..diagnostics import _step_reporter
 from ..events import SolveEvent
-from ..solvers import NewtonSolverOptions, newton, solve_matrix_system
-from ._incremental_runtime import (
+from ..solvers import NewtonSolverOptions, newton
+from ..kernel._incremental_runtime import (
     NewtonCorrection,
     NewtonEvaluation,
     run_newton_attempt,
@@ -171,6 +169,7 @@ class SmallStrainMaterialStep:
         default=None, init=False
     )
     next_increment_size: float | None = field(default=None, init=False)
+    _free: object = field(default=None, init=False, repr=False)
     _strain_evaluator: object = field(init=False, repr=False)
     _accepted_strain: np.ndarray = field(init=False, repr=False)
     _trial_result: object | None = field(default=None, init=False, repr=False)
@@ -674,6 +673,10 @@ class SmallStrainMaterialStep:
     def _solve_increment(
         self, *, increment, attempt, start_factor, target_factor, reporter
     ):
+        # Preserve PETSc lifting. The serial path restricts corrections to free rows.
+        if not has_petsc:
+            self._free = _newton.constrain(self.solution, self.bcs, self.solver_options)
+
         def evaluate():
             result = self._update_material(
                 time=target_factor,
@@ -683,26 +686,11 @@ class SmallStrainMaterialStep:
             return NewtonEvaluation(result, rhs, norm)
 
         def correct(evaluation, _iteration):
-            tangent = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
-            correction = None
-            try:
-                tangent.assemble()
-                correction = evaluation.residual.duplicate()
-                correction.set(0.0)
-                linear = solve_matrix_system(
-                    tangent, evaluation.residual, correction,
-                    self.solver_options.linear_solver, raise_on_failure=False,
-                )
-                direction = correction.array_r.copy() if linear.converged else None
-            finally:
-                if correction is not None:
-                    correction.destroy()
-                tangent.destroy()
-            if not linear.converged:
-                return NewtonCorrection(
-                    False,
-                    rejection_reason="linear correction solve did not converge",
-                )
+            direction, reason = _newton.correction_direction(
+                self.tangent_form, self.bcs, evaluation.residual, self.solver_options, self._free
+            )
+            if reason:
+                return NewtonCorrection(False, rejection_reason=reason)
             base = self.solution.x.array.copy()
             alpha, accepted_trial = self._line_search(
                 base,
@@ -744,7 +732,7 @@ class SmallStrainMaterialStep:
             self.solver_options,
             evaluate=evaluate,
             correct=correct,
-            release=lambda residual: residual.destroy(),
+            release=_newton.release,
             on_iteration=report_iteration,
         )
         summary = outcome.payload.summary() if outcome.payload is not None else {}
@@ -775,7 +763,7 @@ class SmallStrainMaterialStep:
             rhs, norm = self._correction_rhs()
             if np.isfinite(norm) and norm < base_norm:
                 return alpha, (result, rhs, norm)
-            rhs.destroy()
+            _newton.release(rhs)
             alpha *= self.solver_options.line_search_reduction
         self.solution.x.array[:] = base
         self.solution.x.scatter_forward()
@@ -788,7 +776,7 @@ class SmallStrainMaterialStep:
         self.solution.x.scatter_forward()
 
     def _correction_rhs(self):
-        return _assemble_newton_rhs(self.residual_form, self.tangent_form, self.bcs, self.solution)
+        return _newton.correction_rhs(self.residual_form, self.tangent_form, self.bcs, self.solution, self._free)
 
     def _reporter(self):
         return _step_reporter(self.execution_events, self.progress, self.solution, status_file=self.status_file)
@@ -798,7 +786,7 @@ class SmallStrainMaterialStep:
 
     def _apply_loading(self, coordinate):
         value = self.amplitude(coordinate)
-        self.load_factor.value = PETSc.ScalarType(value)
+        self.load_factor.value = default_scalar_type(value)
         self._set_prescribed_factor(value)
 
     def _emit(self, reporter, event):
@@ -1527,19 +1515,15 @@ def small_strain_material_step(
     )
     if not np.isclose(selected_amplitude(0.0), 0.0):
         raise ValueError("A material Step load amplitude must start at zero.")
-    load_factor = fem.Constant(domain, PETSc.ScalarType(0.0))
+    load_factor = fem.Constant(domain, default_scalar_type(0.0))
     strain_test = elasticity.strain(displacement.test, study=study)
     strain_trial = elasticity.strain(displacement.trial, study=study)
-    i, j, k, l = ufl.indices(4)
-    tangent_action = ufl.as_tensor(
-        response.tangent.function[i, j, k, l] * strain_trial[k, l], (i, j)
-    )
-    residual = (
-        ufl.inner(response.cauchy_stress.function, strain_test) * response.measure
+    residual, jacobian = _material_equilibrium(
+        response.cauchy_stress.function, response.tangent.function,
+        strain_test, strain_trial, response.measure,
     )
     if external_force is not None:
         residual -= load_factor * external_force.expression
-    jacobian = ufl.inner(tangent_action, strain_test) * response.measure
     bcs, prescribed = [], []
     for item in constraints or ():
         if hasattr(item, "bcs"):
@@ -1561,19 +1545,21 @@ def small_strain_material_step(
         raise NotImplementedError(
             "Physical-time materials require inspectable strong displacement constraints."
         )
+    options = newton() if solver_options is None else solver_options
+    r, j = _newton.prepare(residual, jacobian, displacement.value, bcs, options)
     return SmallStrainMaterialStep(
         name=name,
         solution=displacement.value,
         material=material,
         response=response,
-        residual_form=fem.form(residual),
-        tangent_form=fem.form(jacobian),
+        residual_form=r,
+        tangent_form=j,
         load_factor=load_factor,
         amplitude=selected_amplitude,
         bcs=tuple(bcs),
         prescribed_values=tuple(prescribed),
         incrementation=step_controls.normalize(incrementation),
-        solver_options=newton() if solver_options is None else solver_options,
+        solver_options=options,
         duration=duration,
         time_unit=time_unit,
         temperature=temperature,

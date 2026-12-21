@@ -5,10 +5,9 @@
 
 import numpy as np
 import ufl
-from scipy import sparse
 from dolfinx import fem
-import dolfinx.fem.petsc as fem_petsc
-from petsc4py import PETSc
+from ..backends import _dual
+from ..backends._compiled_forms import compile_integral
 from .. import solvers, loads
 from ..constitutive import hyperelasticity
 from ..backends._modal import _free_dof_layout
@@ -87,8 +86,10 @@ class HyperelasticArcLengthStep:
             material,
             measure=ufl.dx if region is None else region.measure,
         )
-        self.residual_form = fem.form(internal)
-        self.tangent_form = fem.form(ufl.derivative(internal, u, target.trial))
+        self.residual_form = compile_integral(internal, u.function_space)
+        self.tangent_form = compile_integral(
+            ufl.derivative(internal, u, target.trial), u.function_space
+        )
         external = model.external_force(target)
         if u in ufl.algorithms.extract_coefficients(external.expression):
             raise ValueError(
@@ -96,10 +97,9 @@ class HyperelasticArcLengthStep:
             )
         force = external.assemble_vector()
         try:
-            force.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-            self.reference = force.array_r[free].copy()
+            self.reference = _dual.owned(force)[free].copy()
         finally:
-            force.destroy()
+            _dual.release(force)
         self.path = None
 
     def _evaluate(self, values):
@@ -129,25 +129,12 @@ class HyperelasticArcLengthStep:
                 raise FloatingPointError(
                     "Arc-length trial has no positive plane-stress thickness."
                 )
-        residual = fem_petsc.assemble_vector(self.residual_form)
-        matrix = None
-        try:
-            residual.ghostUpdate(
-                addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE
-            )
-            matrix = fem_petsc.assemble_matrix(self.tangent_form)
-            matrix.assemble()
-            indptr, indices, data = matrix.getValuesCSR()
-            tangent = sparse.csr_matrix(
-                (data.copy(), indices.copy(), indptr.copy()), shape=matrix.getSize()
-            )
-            return residual.array_r[self.free].copy(), tangent[self.free, :][
-                :, self.free
-            ]
-        finally:
-            residual.destroy()
-            if matrix is not None:
-                matrix.destroy()
+        # Continuation is single-rank. DOLFINx owns the local buffers on both
+        # runtimes, so no PETSc ghost exchange or matrix conversion is needed.
+        residual = fem.assemble_vector(self.residual_form)
+        matrix = fem.assemble_matrix(self.tangent_form)
+        tangent = matrix.to_scipy().tocsr()
+        return residual.array[self.free].copy(), tangent[self.free, :][:, self.free]
 
     def solve(self):
         u = self.target.value

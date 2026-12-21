@@ -15,6 +15,7 @@ from .. import constraints as constraint_api
 from .. import fields
 from .. import operators
 from ..kernel import dofs
+from ..backends import _dual
 
 
 @dataclass(frozen=True)
@@ -112,13 +113,13 @@ class ExplicitDynamicsIntegrator:
 
         owned = dofs.owned_size(self.state.a_next)
         inverse = np.asarray(self.inv_mass)
-        if inverse.ndim != 1 or inverse.size < owned or residual.array.size != owned:
+        if inverse.ndim != 1 or inverse.size < owned or _dual.owned(residual).size != owned:
             raise ValueError("Explicit acceleration requires matching owned residual and inertia entries.")
         # PETSc Vec.array contains owned entries; the diagonal may also include
         # ghosts. Never multiply or assemble ghost contributions a second time.
         from . import _assign_acceleration
 
-        _assign_acceleration(self.state.a_next, residual.array, inverse[:owned])
+        _assign_acceleration(self.state.a_next, _dual.owned(residual), inverse[:owned])
 
     def update_velocity(self, dt: float) -> None:
         """Update whole-step velocity ``v_next = v_mid + dt/2 a_next``."""
@@ -233,10 +234,10 @@ class ExplicitDynamicsIntegrator:
             corrected = predicted and _coupled_fields(self, dispatch, dt, residual)
             if not corrected:
                 owned = dofs.owned_size(self.state.a_next)
-                self.last_residual_owned = np.asarray(residual.array[:owned], dtype=float).copy()
+                self.last_residual_owned = np.asarray(_dual.owned(residual)[:owned], dtype=float).copy()
                 self.solve_acceleration(residual)
         finally:
-            residual.destroy()
+            _dual.release(residual)
         _assign_prescribed_component(
             self.state.a_next,
             prescribed_kinematics,
@@ -299,7 +300,7 @@ def _coupled_fields(integrator, dispatch, dt, residual=None):
     dst, other = first.array, second.array
     active = tuple(fields.unwrap(f).x.array for f in current)
     inputs = active if residual is None else (
-        residual.array, integrator.inv_mass, fields.unwrap(state.v_mid).x.array,
+        _dual.owned(residual), integrator.inv_mass, fields.unwrap(state.v_mid).x.array,
     )
     sources = active if residual is None else (*active, *inputs)
     if (dst.ndim != 1 or not _direct_update(dst, dt, other, *sources)

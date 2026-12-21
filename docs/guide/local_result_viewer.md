@@ -6,7 +6,14 @@ full post-processing. The solver and its output formats are unchanged.
 
 ## Open a result
 
-In your viewing environment, install the optional dependencies once:
+The [Windows x64 Conda package](../windows_agent_installation.md#native-windows-conda)
+includes the viewer. Use the environment path returned during installation.
+
+```powershell
+& "$prefix\agentfem-view.cmd" .\outputs
+```
+
+For a separate Python viewing environment, install the optional dependencies once:
 
 ```sh
 python -m pip install 'agentfem[viewer]'

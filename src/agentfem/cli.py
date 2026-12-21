@@ -126,7 +126,8 @@ def _copy_template(template: str, target: Path, name: str, *, force: bool) -> No
             .replace("{{PROJECT_NAME}}", name)
             .replace("{{AGENTFEM_VERSION}}", __version__)
         )
-        destination.write_text(text, encoding="utf-8")
+        # The same generated model should have the same bytes on every host.
+        destination.write_text(text, encoding="utf-8", newline="\n")
     (target / "outputs").mkdir(exist_ok=True)
     gitignore = target / ".gitignore"
     if not gitignore.exists():
@@ -137,7 +138,8 @@ def _project(value: str | None) -> ProjectConfig:
     return discover(value)
 
 
-def _check_project(project: ProjectConfig, *, runtime: bool = False, writable: bool = False) -> dict[str, object]:
+def _check_project(project: ProjectConfig, *, runtime: bool = False, writable: bool = False,
+                   requirements=()) -> dict[str, object]:
     from ._execution_environment import execution_environment
 
     errors = list(project.check())
@@ -166,11 +168,17 @@ def _check_project(project: ProjectConfig, *, runtime: bool = False, writable: b
         errors.extend(f"AFM-PREFLIGHT-WRITE: {item['path']}: {item['error']}"
                       for item in access if not item['writable'])
     runtime_record = None
+    assessments = []
+    runtime = runtime or bool(requirements)
     if runtime:
         runtime_report = platforms.runtime_report()
         runtime_record = runtime_report.summary()
         if not runtime_report.solver_ready:
             errors.append("AFM-PREFLIGHT-RUNTIME: Numerical runtime is not ready. Run agentfem doctor.")
+        if requirements:
+            assessments = runtime_report.check_requirements(requirements)
+            errors.extend(f"{item['code']}: {item['name']}: {item['reason']} {item['next_action']}"
+                          for item in assessments if item["status"] != "available")
     return {
         "schema": "agentfem.project-check",
         "schema_version": "0.1.0",
@@ -180,6 +188,8 @@ def _check_project(project: ProjectConfig, *, runtime: bool = False, writable: b
         "errors": errors,
         "warnings": warnings,
         "runtime": runtime_record,
+        "runtime_requirements": assessments,
+        "model_compatibility": "not_checked",
         "write_access": access,
         "execution_environment": execution,
         "scope": "structure_syntax_and_runtime" if runtime else "structure_and_syntax_only",
@@ -199,6 +209,8 @@ def _format_check(record: dict[str, object]) -> str:
         "; numerical runtime checked." if record.get("runtime") is not None
         else "; runtime not checked (use --runtime).")
     text += "\nNo model executed; mesh, material and solver compatibility require model validation."
+    if record.get("runtime_requirements"):
+        text += "\nAvailable prerequisites: " + ", ".join(item["name"] for item in record["runtime_requirements"])
     if record.get("saved_review"):
         text += "\nSupplied model snapshot checked separately. Match to current case not checked."
     if record["upgrade_status"] != "current":
@@ -315,6 +327,10 @@ def _rank_error(exc: BaseException | None, *, rank: int) -> dict[str, object] | 
         record.update(code="AFM-RUN-INTERRUPTED", message="Run interrupted before completion.")
         return record
     from .step_providers import StepCapabilityError, StepOptionError
+
+    code = getattr(exc, "agentfem_code", None)
+    if isinstance(code, str) and code.startswith("AFM-"):
+        record["code"] = code
 
     if isinstance(exc, StepCapabilityError):
         record["stage"] = "step_capability"
@@ -1053,6 +1069,8 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     check.add_argument("--project")
     check.add_argument("--json", action="store_true")
     check.add_argument("--review", metavar="FILE", help="Check a saved model.review(check_quality=True) snapshot separately. Never executes the case.")
+    check.add_argument("--require-runtime", action="append", default=[], metavar="FEATURE",
+                       help="Require petsc, mumps, jit, dolfinx_mpc or forms:GROUP. Repeatable. Implies --runtime.")
     check.add_argument("--runtime", action="store_true", help="Also check the numerical runtime; never execute case.py.")
 
     check.add_argument("--writable", action="store_true",
@@ -1346,7 +1364,8 @@ def _dispatch(argv: list[str] | None = None, *, parsed=None) -> int:
             _emit(record, as_json=args.json, human=f"Created AgentFEM project: {target}\nNext: cd {target} && agentfem check && agentfem run")
             return 0
         if args.command == "check":
-            record = _check_project(_project(args.project), runtime=args.runtime, writable=args.writable)
+            record = _check_project(_project(args.project), runtime=args.runtime, writable=args.writable,
+                                    requirements=args.require_runtime)
             if args.review:
                 from ._review_evidence import check_saved_review
                 review = check_saved_review(args.review)
@@ -1518,6 +1537,9 @@ def _execute_cli(parsed, reliability):
         # would miss MPI finalization and non-daemon thread joins.
         faulthandler.dump_traceback_later(parsed.trace_after, repeat=True)
         atexit.register(faulthandler.cancel_dump_traceback_later)
+    # Explicit prerequisite checks must stay local, even after telemetry opt-in.
+    if parsed.command == "check" and parsed.require_runtime:
+        return _dispatch(parsed=parsed)
     if parsed.command not in {
         "telemetry",
         "diagnose",

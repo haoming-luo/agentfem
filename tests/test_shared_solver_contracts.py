@@ -77,6 +77,14 @@ def test_cutback_uses_original_target_and_preserves_scalar_type(target):
         np.testing.assert_array_equal(target, original)
 
 
+def test_cutback_preserves_existing_float32_constant():
+    constant = SimpleNamespace(value=np.float32(0))
+    target = np.array([8.0])
+    scale_prescribed_values([(constant, target, object())], .375)
+    assert isinstance(constant.value, np.float32)
+    assert constant.value == 3.0
+
+
 @pytest.mark.parametrize(
     "state_type,kwargs",
     [

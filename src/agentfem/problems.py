@@ -9,12 +9,12 @@ from dataclasses import dataclass, field, replace
 import json
 from pathlib import Path
 from time import perf_counter
+from typing import TYPE_CHECKING
 
 import numpy as np
 import ufl
-from dolfinx import fem
+from dolfinx import default_scalar_type, fem
 from mpi4py import MPI
-from petsc4py import PETSc
 
 from ._model_support import describe_record as _describe_asset
 from . import assembly
@@ -26,7 +26,6 @@ from .diagnostics import PerformanceLedger
 from .events import SolveEvent
 from .constraints.affine import AffineConstraintDualHistory
 from .kernel import dofs
-from .mechanics.modal import ModalAnalysisStep
 from .operators.core import LumpedMassOperator
 from ._problem_fields import reaction_field as _reaction_field
 from .solvers import (
@@ -48,6 +47,10 @@ from .state import (
 )
 
 
+if TYPE_CHECKING:
+    from .mechanics.modal import ModalAnalysisStep
+
+
 # Public compatibility types implemented by their current ownership modules.
 # The documentation generator follows this explicit map; ordinary private
 # imports remain private and are not inferred as API merely because imported.
@@ -62,6 +65,17 @@ _DOCUMENTED_REEXPORTS = {
     "FirstOrderTransientStep": "_transient_problems",
     "ImplicitDynamicsStep": "_transient_problems",
 }
+
+
+if TYPE_CHECKING:
+    from .mechanics.modal import ModalAnalysisStep
+
+
+def __getattr__(name):
+    if name == "ModalAnalysisStep":
+        from .mechanics.modal import ModalAnalysisStep
+        return ModalAnalysisStep
+    raise AttributeError(name)
 
 
 @dataclass
@@ -170,6 +184,20 @@ class LinearVariationalProblem:
         )
 
 
+class _SerialEffectiveProblem(LinearVariationalProblem):
+    """Prepare the weighted operator terms of an implicit dynamic step."""
+
+    def prepare(self) -> PreparedSolve:
+        from .backends._compiled_forms import UnsupportedForm
+        from .backends._serial_dynamics import PreparedEffectiveSystem
+
+        if self.solver_options is not None:
+            raise UnsupportedForm("Explicit solver options require PETSc.")
+        return PreparedEffectiveSystem(
+            self.bilinear_form, self.linear_form, self.solution, self.bcs
+        )
+
+
 @dataclass
 class LinearSystemProblem:
     """Engineering-level linear system problem, usually ``K x = F``."""
@@ -228,10 +256,16 @@ class LinearSystemProblem:
         """Prepare the constant linear operator for one or more solves."""
 
         solution = self._solution()
+        from dolfinx import has_petsc
+        if not has_petsc:
+            from .backends._serial_linear import PreparedSerialLinear
+            return PreparedSerialLinear.from_system(
+                self.system, solution, self.bcs, self.solver_options, self.mpc_constraint
+            )
         if self.mpc_constraint is None:
             return prepare_linear_problem(
                 fem.form(self.system.lhs_form()),
-                fem.form(self.system.rhs_form()),
+                assembly.make_form(self.system.rhs_form()),
                 solution,
                 bcs=self.bcs,
                 options=self.solver_options,
@@ -296,9 +330,9 @@ class LinearSystemProblem:
                 else _describe_asset(self.mpc_constraint)
             ),
             "solver": (
-                self.solver_options.summary()
-                if self.solver_options is not None
-                else LinearSolverOptions().summary()
+                self.last_lifecycle_summary["solver"]
+                if self.last_lifecycle_summary and "solver" in self.last_lifecycle_summary
+                else (self.solver_options or LinearSolverOptions()).summary()
             ),
             "last_solve": (
                 None if self.last_solve_info is None else self.last_solve_info.as_dict()
@@ -314,12 +348,20 @@ class LinearSystemProblem:
         and contact reactions require their own verified definitions.
         """
 
+        from dolfinx import has_petsc
+        solution = self._solution()
+        if not has_petsc:
+            from .backends._serial_linear import actions
+            internal, applied = actions(self.system, solution)
+            reaction = fem.Function(solution.function_space, name=name)
+            reaction.x.array[:] = internal - applied
+            return reaction
+
         import dolfinx.fem.petsc as fem_petsc
         from petsc4py import PETSc
 
-        solution = self._solution()
         lhs = fem.form(self.system.lhs_form())
-        rhs = fem.form(self.system.rhs_form())
+        rhs = assembly.make_form(self.system.rhs_form())
         matrix = fem_petsc.assemble_matrix(lhs)
         matrix.assemble()
         external = fem_petsc.assemble_vector(rhs)
@@ -349,7 +391,7 @@ class LinearSystemProblem:
 
 @dataclass
 class NonlinearVariationalProblem:
-    """Nonlinear residual problem ``R(u; v) = 0`` solved by PETSc SNES."""
+    """Nonlinear residual problem solved by SNES or serial Newton."""
 
     residual_form: object
     solution: object
@@ -376,13 +418,15 @@ class NonlinearVariationalProblem:
         return solution
 
     def solve_result(self):
-        """Solve and return a result with SNES convergence evidence."""
+        """Solve and return a result with nonlinear convergence evidence."""
 
         from .results._problem import from_nonlinear_variational_problem
         from .results.performance import attach_performance
 
         started = perf_counter()
         solution = self.solve()
+        if not self.last_solve_info.converged:
+            raise RuntimeError("AFM-NEWTON-FAILED: cannot publish an unconverged solution.")
         solve_seconds = perf_counter() - started
         result_started = perf_counter()
         result = from_nonlinear_variational_problem(
@@ -401,16 +445,18 @@ class NonlinearVariationalProblem:
         )
 
     def summary(self) -> dict[str, object]:
+        from dolfinx import has_petsc
+        from .solvers import newton
+
+        options = self.solver_options
+        if options is None:
+            options = NonlinearSolverOptions() if has_petsc else newton()
         return {
             "kind": "nonlinear_variational_problem",
             "name": self.name,
             "solution": getattr(self.solution, "name", type(self.solution).__name__),
             "num_bcs": len(self.bcs),
-            "solver": (
-                self.solver_options.summary()
-                if self.solver_options is not None
-                else NonlinearSolverOptions().summary()
-            ),
+            "solver": options.summary(),
             "last_solve": (
                 None if self.last_solve_info is None else self.last_solve_info.as_dict()
             ),
@@ -810,7 +856,7 @@ def first_order_transient(
         target_function = fields.unwrap(target)
         inverse_dt = fem.Constant(
             target_function.function_space.mesh,
-            PETSc.ScalarType(1.0 / dt),
+            default_scalar_type(1.0 / dt),
         )
     except (AttributeError, TypeError):
         # Preserve compatibility for symbolic construction without a concrete
@@ -1080,6 +1126,8 @@ def modal_analysis(
 
     from . import procedures
 
+    from .mechanics.modal import ModalAnalysisStep
+
     _require_study_analysis(study, "modal")
     return ModalAnalysisStep(
         name=name,
@@ -1141,32 +1189,33 @@ def implicit_dynamics(
     af = selected.alpha_f
     beta = selected.beta
     gamma = selected.gamma
-    effective_expression = (
-        (1.0 - am) * mass.expression
-        + (1.0 - af) * gamma * dt * (0 if damping is None else damping.expression)
-        + (1.0 - af) * beta * dt**2 * stiffness.expression
-    )
     V = state.a.value.function_space
     u_predictor = fem.Function(V, name="DisplacementPredictor")
     v_predictor = fem.Function(V, name="VelocityPredictor")
     u_alpha_predictor = fem.Function(V, name="DisplacementAlphaPredictor")
     v_alpha_predictor = fem.Function(V, name="VelocityAlphaPredictor")
-    rhs = force.expression - am * ufl.action(
-        mass.expression,
-        state.a.value,
-    )
+    # Each term contributes to the effective matrix and the predictor force.
+    # Share the time-discretization coefficients between both assembly paths.
+    terms = [(mass.expression, 1.0 - am, am, state.a.value)]
     if damping is not None:
-        rhs -= ufl.action(damping.expression, v_alpha_predictor)
-    rhs -= ufl.action(stiffness.expression, u_alpha_predictor)
+        terms.append((damping.expression, (1.0 - af) * gamma * dt, 1., v_alpha_predictor))
+    terms.append((stiffness.expression, (1.0 - af) * beta * dt**2, 1., u_alpha_predictor))
     source_bcs = _collect_bcs(constraints=constraints, bcs=bcs)
     acceleration_bcs = _zero_kinematic_bcs(source_bcs)
-    problem = LinearVariationalProblem(
-        bilinear_form=fem.form(effective_expression),
-        linear_form=fem.form(rhs),
-        solution=state.a_next.value,
-        bcs=acceleration_bcs,
-        solver_options=solver_options,
-    )
+    from dolfinx import has_petsc
+    if has_petsc:
+        lhs = sum(weight * form for form, weight, _, _ in terms)
+        rhs = force.expression
+        for form, _, weight, predictor in terms:
+            if weight:
+                rhs -= weight * ufl.action(form, predictor)
+        problem = LinearVariationalProblem(
+            fem.form(lhs), fem.form(rhs), state.a_next.value, acceleration_bcs, solver_options
+        )
+    else:
+        problem = _SerialEffectiveProblem(
+            terms, force.expression, state.a_next.value, acceleration_bcs, solver_options
+        )
     return ImplicitDynamicsStep(
         name=name,
         state=state,

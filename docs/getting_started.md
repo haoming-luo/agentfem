@@ -1,6 +1,6 @@
 ---
 title: "Install AgentFEM and run your first finite-element project"
-description: "Install the FEniCSx-based runtime, check the environment, create a project and inspect results. Includes Linux, macOS and Windows through WSL2."
+description: "Install the FEniCSx-based runtime, check the environment, create a project and inspect results. Includes native Windows x64, Linux, macOS and WSL2."
 ---
 
 # Installed Project Workflow
@@ -12,10 +12,9 @@ machine-readable run evidence.
 
 ## Prepare the numerical environment
 
-New Windows user? Start with [WSL → Ubuntu → AgentFEM](windows_agent_installation.md).
-No repository clone or manual Windows Features checklist is required. If Ubuntu
-already works, reuse it and continue below. For a mainland mirror installation,
-use the same selected mirror for later optional packages.
+**Windows x64** · [Install the native solver and viewer](windows_agent_installation.md#native-windows-conda).
+Run `agentfem.cmd` from the environment directory. The commands below
+target Linux, macOS and WSL2.
 
 Reuse a compatible FEniCSx environment if you have one. For a fresh install
 on Linux, macOS or WSL2, install AgentFEM and FEniCSx together from conda-forge:

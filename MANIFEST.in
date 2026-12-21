@@ -45,6 +45,8 @@ include validation/geometric_elasticity/run_elastica.py
 include validation/dynamic_parity/composite_accuracy/checks.py
 include validation/spatial_shell/*.py
 include validation/spatial_shell/README.md
+include validation/portability/*forms.py
+include packaging/conda/launch.cmd
 include validation/thermal_accuracy/*.py
 include validation/thermal_accuracy/README.md
 include validation/thermal_accuracy/measurements.json

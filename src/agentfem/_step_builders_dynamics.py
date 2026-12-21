@@ -237,7 +237,8 @@ def explicit_dynamics(
                     constraints=selected_constraints,
                 )
             finally:
-                initial.destroy()
+                from .backends._dual import release
+                release(initial)
     return model.add_step(step)
 
 

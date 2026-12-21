@@ -10,12 +10,17 @@ project runs without AI. Choose the shortest path that satisfies the request.
 
 ## Start with the user's task
 
-- **Install:** read `installation.onboarding` at
-  https://haoming-luo.github.io/agentfem/agentfem.json. Reuse a working environment
-  and the user's chosen channel. Finish with installed identity, doctor readiness
-  and WSL workspace protection. Report version and environment location, then
-  offer an optional example. Create or run one only when requested; an existing
-  request to install and try a model is sufficient.
+- **Install** · Read https://haoming-luo.github.io/agentfem/agentfem.json.
+  Reuse a compatible environment. “走镜像通道” selects TUNA for the whole install.
+  Otherwise use the requested channel or conda-forge.
+  - **Windows x64** · Start with `installation.windows_native_candidate`.
+    Bootstrap only when needed. Run `agentfem.cmd doctor --json` from the
+    environment without activation. Require a clean exit, `solver_ready`,
+    `native Windows` and available precompiled forms. Keep a working install
+    if the source is still syncing. Never silently switch to WSL or pip.
+  - **Linux, macOS or WSL2** · Follow `installation.onboarding` and check
+    PETSc/MPI readiness. Protect the workspace on WSL only.
+  - Report version, path and readiness. Run examples only on request.
 - **Run or edit a project:** read its instructions, `case.py` and
   `agentfem.toml`. Use `check` for review alone. `agentfem run --json` includes
   preflight. Read status and `result_summary`; retain the run directory.

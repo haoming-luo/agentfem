@@ -34,7 +34,9 @@ class LiveXDMFTimeSeries(UnifiedXDMFTimeSeries):
     def _publish_closed_file(temporary, destination):
         # Both paths belong to this new series directory, on the same filesystem.
         # Closing HDF5 precedes fsync and rename; readers never see the .tmp file.
-        with temporary.open("rb") as stream:
+        # Windows requires write access to flush the handle. Do not truncate
+        # or recreate a missing file after the writer has closed it.
+        with temporary.open("r+b") as stream:
             os.fsync(stream.fileno())
         temporary.replace(destination)
 

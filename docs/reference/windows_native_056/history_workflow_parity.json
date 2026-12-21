@@ -1,0 +1,483 @@
+{
+  "source": "c93bb04b067a3c5e7502bca087d924786f3fd615",
+  "artifacts": {
+    "installed-inventory": {
+      "id": 17354711414,
+      "size_in_bytes": 13146068,
+      "digest": "sha256:5fd6ee4641133740002ef2ef6b3c409aee12eda871ee350eb97ef3b04e786e4e"
+    },
+    "returned-runs-pwsh": {
+      "id": 17354580051,
+      "size_in_bytes": 60808,
+      "digest": "sha256:af050693d5828d22e70b50bd0583ba2440a2580f3732dfff50d2fc13f3133d21"
+    },
+    "native-install-candidate": {
+      "id": 17354092639,
+      "size_in_bytes": 16669900,
+      "digest": "sha256:276eb0b89850886669f3283269a34afa44faa8c5e539bbdb8926cb07e8419eef"
+    },
+    "returned-runs-powershell": {
+      "id": 17353759633,
+      "size_in_bytes": 60847,
+      "digest": "sha256:c4ef10dadd46502e098867ef8bf29543ce049c1d84daefaa643febe1175cc9ff"
+    }
+  },
+  "windows_ci": 50596944915,
+  "installed_inventory_zip_sha256": "5fd6ee4641133740002ef2ef6b3c409aee12eda871ee350eb97ef3b04e786e4e",
+  "native_forms_commit": "f230c628dfe2a27fa39c124df496ebb5f41ec702",
+  "native_forms_ci": 50594725370,
+  "native_forms_artifact": 17353128920,
+  "native_forms_zip_sha256": "6d6c04e0475ecad4d07b541a70e4243579483847d557012b114c9ed92002fc8d",
+  "mac_control_wheel_sha256": "3c3ae3304eb54833033df656aaec56653355fc941ffaa2f2ca7a18cfd638afd6",
+  "comparison": "Windows x64 serial float64, installed vs Mac arm64 PETSc, installed",
+  "readback_mac": {
+    "pwsh": {
+      "verified": 4,
+      "tamper_rejected": 4
+    },
+    "powershell": {
+      "verified": 4,
+      "tamper_rejected": 4
+    }
+  },
+  "templates": {
+    "surveyed": 7,
+    "passed_full": 7,
+    "passed": [
+      {
+        "name": "dynamic-results",
+        "case_sha256": "10637725d337cf18ad90e00c1af60956f4d51e89c9d3159a68342a972990d133",
+        "frames": 3,
+        "field_arrays": 12,
+        "integration_point_arrays": 0,
+        "compared_entries": 37
+      },
+      {
+        "name": "heat-campaign",
+        "case_sha256": "0a8709aba9acc6f050de28073fc923a7466fbeff65ed8f1452b81d55d363d7fd",
+        "frames": 0,
+        "field_arrays": 0,
+        "integration_point_arrays": 0,
+        "compared_entries": 3
+      },
+      {
+        "name": "nonlinear-results",
+        "case_sha256": "b8a49941b5c3bea236e245f36cf3519693af7e2f777ee8306057e18b0ef94a86",
+        "frames": 5,
+        "field_arrays": 15,
+        "integration_point_arrays": 0,
+        "compared_entries": 38
+      },
+      {
+        "name": "static-results",
+        "case_sha256": "bc008059d5f8e236ebcb600bed2cc2da0f422cc0ab01e80a6f794b996ced8d5e",
+        "frames": 1,
+        "field_arrays": 3,
+        "integration_point_arrays": 0,
+        "compared_entries": 20
+      },
+      {
+        "name": "static-solid",
+        "case_sha256": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 0,
+        "compared_entries": 24
+      },
+      {
+        "name": "steady-heat",
+        "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+        "frames": 1,
+        "field_arrays": 1,
+        "integration_point_arrays": 0,
+        "compared_entries": 8
+      },
+      {
+        "name": "structural-dynamics",
+        "case_sha256": "75b11cee05fd35fa982a81a654a8e3648d894059a5ea6567e23e3bcf7a3f5935",
+        "frames": 2,
+        "field_arrays": 8,
+        "integration_point_arrays": 0,
+        "compared_entries": 30
+      }
+    ]
+  },
+  "projects": {
+    "surveyed": 26,
+    "passed_full": 21,
+    "passed": [
+      {
+        "name": "composite_tet_dynamics",
+        "case_sha256": "440d296fddc3a6bb137a0d58c74bebd7e4c660f86ee345feb48a9eddaf6e20ab",
+        "frames": 6,
+        "field_arrays": 42,
+        "integration_point_arrays": 0,
+        "compared_entries": 120,
+        "supporting_inputs": {
+          "agentfem.toml": "a887f2cb064705d4e467ecc6715cb4e84eb6bd99a84aa2ad337bab9bb422fbca"
+        }
+      },
+      {
+        "name": "creep_heat_feedback",
+        "case_sha256": "323d8d3e5b0a3c7307b5ae525bc7f2e1c927d75c4510f6f9cdb6f71d95ca1880",
+        "frames": 1,
+        "field_arrays": 9,
+        "integration_point_arrays": 5,
+        "compared_entries": 81,
+        "supporting_inputs": {
+          "agentfem.toml": "b450570e6d859614f0407cec74b94fa9fb818522a51ba4e51f933821844cb1e9"
+        }
+      },
+      {
+        "name": "elliptic_plate",
+        "case_sha256": "38119ea201c36cbc2e0acf1ff448e86d803cbe28f4393fb39a02b24d7bec072c",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 0,
+        "compared_entries": 22,
+        "supporting_inputs": {
+          "agentfem.toml": "d03166372957f20338648d1c53a3f7e032deb90cd0a431ae136ac28a2ab636a2"
+        }
+      },
+      {
+        "name": "explicit_nodal_pulse",
+        "case_sha256": "4c137a8df3a40cfb2b7ce4b1bca2ce2de24f2560621783474db49fcf5d017577",
+        "frames": 50,
+        "field_arrays": 200,
+        "integration_point_arrays": 0,
+        "compared_entries": 404,
+        "supporting_inputs": {
+          "agentfem.toml": "3aab33657649f0de0f2be9536c027cf87ef536fb826974c51e4108d1f4eaeec5"
+        }
+      },
+      {
+        "name": "extensions/reference_material/project",
+        "case_sha256": "1999650f35fdc88642711b0f61475202903a35d5a3ec0edda5a1dc21299d3e7b",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 0,
+        "compared_entries": 21,
+        "supporting_inputs": {
+          "agentfem.toml": "af4be1fa3b9884f874c06adcb71100902e3066696cdfdc6aa1d2874ebfc4e426"
+        }
+      },
+      {
+        "name": "geometric_elastic_cantilever",
+        "case_sha256": "fd32bd08543f0962f3278c3cf0f0458a0a4708ed61507d8776133b21bba67af3",
+        "frames": 1,
+        "field_arrays": 2,
+        "integration_point_arrays": 0,
+        "compared_entries": 7,
+        "supporting_inputs": {
+          "agentfem.toml": "3b0a25d73d57e01cff45391046560192483676acdcb1d3ce7d499d1d0cf11a4f"
+        }
+      },
+      {
+        "name": "geometric_elastic_column",
+        "case_sha256": "00b4978046488f0b6c3ee194fc1ed478d2cb3b8d23ea5ca87f17cd40d51bf772",
+        "frames": 1,
+        "field_arrays": 2,
+        "integration_point_arrays": 0,
+        "compared_entries": 14,
+        "supporting_inputs": {
+          "agentfem.toml": "adda1780321d2097e1be00011535219594642f56a36450f13a2418b82c22d79f"
+        }
+      },
+      {
+        "name": "history_material",
+        "case_sha256": "0a6604d223c3d8f6d35129849e5a04a3705d313c38d2ec762a6cb4ee142905aa",
+        "frames": 16,
+        "field_arrays": 96,
+        "integration_point_arrays": 0,
+        "compared_entries": 150,
+        "supporting_inputs": {
+          "agentfem.toml": "2bc26e7662c68454dff5cbf7bbb4288fd2fbf2f06acb45dd6006457eda010f76",
+          "material.py": "48f6662e3d97e1e95ef9963a351e2e6e34e63952a9395e5a1592c18772a32035"
+        }
+      },
+      {
+        "name": "imperfect_column",
+        "case_sha256": "eadf3e899b812dfa3f5ddfaf7f762c5459a864ccd52cb195d8db8cbd32f93530",
+        "frames": 1,
+        "field_arrays": 2,
+        "integration_point_arrays": 0,
+        "compared_entries": 14,
+        "supporting_inputs": {
+          "agentfem.toml": "2ad8eb8d9d15faec4c8415a093e7c7cb714c6938e31e7c85b3e86a0cd6e30fe1"
+        }
+      },
+      {
+        "name": "linear_buckling_column",
+        "case_sha256": "84003cf4f30588b2f6bca5b8201eeffec6c4dabff4b1f45c7db03668f8d2f27c",
+        "frames": 1,
+        "field_arrays": 4,
+        "integration_point_arrays": 0,
+        "compared_entries": 11,
+        "supporting_inputs": {
+          "agentfem.toml": "7a4b014499caa0654145296f38602ead6f3699dc62163c493e85d45ec3b4ff09"
+        }
+      },
+      {
+        "name": "norton_constant_load",
+        "case_sha256": "64b3e762edf5600edcb3fef3e312213fe636576b12c703df1c5762852b837515",
+        "frames": 1,
+        "field_arrays": 7,
+        "integration_point_arrays": 4,
+        "compared_entries": 46,
+        "supporting_inputs": {
+          "agentfem.toml": "493eb4719d2b64ca7c8e08340aae5a609c05f7c04b654e93d2401501a9e8eb08"
+        }
+      },
+      {
+        "name": "norton_relaxation",
+        "case_sha256": "14b9c4fcc052520530f9588e5a51debef191f5bd4a54148db97e413c44e4d9e5",
+        "frames": 1,
+        "field_arrays": 7,
+        "integration_point_arrays": 4,
+        "compared_entries": 52,
+        "supporting_inputs": {
+          "agentfem.toml": "eeb6c6dbcf3158d1c64d9c2bb5c730d3e53536bbe41226e2319912bd04d73026"
+        }
+      },
+      {
+        "name": "reversible_creep_heat",
+        "case_sha256": "13f4585ddbcafda90a46156cf583769f3c46c74158bd81510e44ef90ebc63c02",
+        "frames": 1,
+        "field_arrays": 10,
+        "integration_point_arrays": 6,
+        "compared_entries": 87,
+        "supporting_inputs": {
+          "agentfem.toml": "3588164936a0152a0937cc87901b17e9013da43aca5dd22b0b82f428e026766b"
+        }
+      },
+      {
+        "name": "shallow_arch_arc_length",
+        "case_sha256": "935f60cf5cbddc71f3ddea12441dae5513c225ae2cefc2d81e85860dfcbd1ded",
+        "frames": 1,
+        "field_arrays": 2,
+        "integration_point_arrays": 0,
+        "compared_entries": 12,
+        "supporting_inputs": {
+          "agentfem.toml": "deb198372db1c3dd042668c4bff62171f19a5c5a0e9cf9f1b5bcbe668ee62572"
+        }
+      },
+      {
+        "name": "shell_edge_bending",
+        "case_sha256": "34c77fa3d85765ba579f3ba094ef5835cf98749dc09465fcbd1449698f7adc54",
+        "frames": 1,
+        "field_arrays": 9,
+        "integration_point_arrays": 0,
+        "compared_entries": 17,
+        "supporting_inputs": {
+          "agentfem.toml": "48830a56f93c99e96e8dd5b1f64c9b1c1d3c10df4119a273d192227b0c9d0c12"
+        }
+      },
+      {
+        "name": "small_strain_relaxation",
+        "case_sha256": "dc8dafb304339dfc6b663db2143de8001db7a5768a26591eedc73aac4865ca6b",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 2,
+        "compared_entries": 18,
+        "supporting_inputs": {
+          "agentfem.toml": "020fc5fa0754d6d6b2058ed3d5265344164dcda6e5ac00c40138e0f14ad868b3",
+          "material.py": "d1f7b1b947dc92d7e503914c92535c58b7ba95f2b3f2311af644ff6b272d8d8f"
+        }
+      },
+      {
+        "name": "tabulated_j2",
+        "case_sha256": "dbe179ac5f5d67cb66fb2bb38fe6ac47ad83a02b55a9f32eaa8335f46169d055",
+        "frames": 1,
+        "field_arrays": 7,
+        "integration_point_arrays": 4,
+        "compared_entries": 45,
+        "supporting_inputs": {
+          "agentfem.toml": "b727f7441622f4dcb8cbad507c2e7a3610f7b323329c82f071fc6eedb372bf31"
+        }
+      },
+      {
+        "name": "thermal_creep_hold",
+        "case_sha256": "377216e49832f5b6889572135dfc3c845ed828fb09c65c24c668b09c25f8890b",
+        "frames": 1,
+        "field_arrays": 8,
+        "integration_point_arrays": 4,
+        "compared_entries": 53,
+        "supporting_inputs": {
+          "agentfem.toml": "4ab0bb94606d457a8c571426c4fcc316d8ec3eee0e8a7e0ecd9e3d5dfd430eb6"
+        }
+      },
+      {
+        "name": "thermal_creep_life",
+        "case_sha256": "d2e7ccba3731b79cf7c9f76291b791ef16807743f55e1172f429de4f848af0ac",
+        "frames": 1,
+        "field_arrays": 8,
+        "integration_point_arrays": 4,
+        "compared_entries": 79,
+        "supporting_inputs": {
+          "agentfem.toml": "92b9a0debc9e20dce564bfc4ab6e2d5657334797ec4507855262683ffa102b55"
+        }
+      },
+      {
+        "name": "thermal_cyclic_creep",
+        "case_sha256": "6d06312bee63d333aba4c88ba8db295cf91b2ed3009468f9575dabc8a0f990d8",
+        "frames": 1,
+        "field_arrays": 10,
+        "integration_point_arrays": 7,
+        "compared_entries": 86,
+        "supporting_inputs": {
+          "agentfem.toml": "981d62fa07cccabe36dbdc3ed685c124afcc4373c7e6ed393d4f8d8a4d1de726"
+        }
+      },
+      {
+        "name": "thermal_cylinder",
+        "case_sha256": "3e14811a39fc86e7936eb80719d3e24b24116368fbd4e50ba58d62fff59aa46b",
+        "frames": 1,
+        "field_arrays": 9,
+        "integration_point_arrays": 0,
+        "compared_entries": 23,
+        "supporting_inputs": {
+          "agentfem.toml": "6a8af4e01c4f59188304dbb9fe1c2ed4a086d0a0262d57a8e2fd51f7ce865060"
+        }
+      }
+    ],
+    "blocked": [
+      {
+        "name": "nafems_creep_cylinder",
+        "scope": "full",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      },
+      {
+        "name": "numisheet93_draw_bend",
+        "scope": "partial",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      },
+      {
+        "name": "numisheet93_square_cup",
+        "scope": "partial",
+        "stage": "run",
+        "first_code": "timeout"
+      },
+      {
+        "name": "reentrant_honeycomb",
+        "scope": "full",
+        "stage": "run",
+        "first_code": null
+      },
+      {
+        "name": "spatial_shell_press",
+        "scope": "full",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      }
+    ]
+  },
+  "max_absolute_delta": {
+    "history_all_frames_displacement": 2.1510571102112408e-16,
+    "history_all_frames_age_s": 4.440892098500626e-16,
+    "history_all_frames_Q": 3.7470027081099033e-16,
+    "history_all_frames_P": 1.5276668818842154e-13,
+    "history_all_frames_S": 1.6697754290362354e-13,
+    "template_temperature_K": 3.097966327914037e-11,
+    "dynamic_tip_m": 8.470329472543003e-22,
+    "neo_hookean_reaction_N": 1.4370016288012266e-09,
+    "neo_hookean_displacement_m": 9.792514021889076e-16,
+    "neo_hookean_cauchy_stress_Pa": 1.7967972209430594e-09,
+    "standard_project_temperature_K": 4.7123194235609844e-11,
+    "tabulated_j2_point_stress_Pa": 3.725290298461914e-07,
+    "critical_factors": 4.2290260182653583e-10,
+    "imperfection_lateral_response": 8.86101525487959e-09,
+    "shallow_arch_factor_vs_deflection": 1.1379786002407855e-15,
+    "pulse_sensor_mm": 9.159339953157541e-16,
+    "composite_tet_displacement_m": 8.673617379884035e-18,
+    "thermal_cylinder_stress_Pa": 0.0007722377777099609
+  },
+  "windows_controls": {
+    "first_factor": 0.5131443531364188,
+    "euler_relative_error": 0.0017460498080567044,
+    "largest_eigenpair_relative_residual": 4.347665076283104e-10,
+    "arch_steps": 80,
+    "arch_peak_equilibrium_residual": 8.529599846281845e-09,
+    "pulse_steps": 1222,
+    "pulse_max_absolute_energy_defect_over_peak_work": 3.2408547307976294e-06
+  },
+  "installed_accelerators": {
+    "pwsh": [
+      "hex_arithmetic",
+      "hill_surface"
+    ],
+    "powershell": [
+      "hex_arithmetic",
+      "hill_surface"
+    ]
+  },
+  "installation": {
+    "pwsh": {
+      "shell": "7.6.11",
+      "channel": "tuna",
+      "packages": 221,
+      "install_seconds": 53.1556745,
+      "prerequisites": [
+        "unsupported",
+        "unsupported",
+        "unknown"
+      ],
+      "concurrent_install_rejected": true,
+      "previous_generation_ready": true,
+      "repair": "offline"
+    },
+    "powershell": {
+      "shell": "5.1.26100.34029",
+      "channel": "conda-forge",
+      "packages": 221,
+      "install_seconds": 34.0319274,
+      "prerequisites": [
+        "unsupported",
+        "unsupported",
+        "unknown"
+      ],
+      "concurrent_install_rejected": true,
+      "previous_generation_ready": true,
+      "repair": "offline"
+    }
+  },
+  "windows_catalogue_counts": {
+    "step_providers": 31,
+    "constitutive": 21,
+    "mesh_cells": 15
+  },
+  "coverage": {
+    "full_verified": [
+      "composite_tet_dynamics",
+      "creep_heat_feedback",
+      "elliptic_plate",
+      "explicit_nodal_pulse",
+      "extensions/reference_material/project",
+      "geometric_elastic_cantilever",
+      "geometric_elastic_column",
+      "history_material",
+      "imperfect_column",
+      "linear_buckling_column",
+      "norton_constant_load",
+      "norton_relaxation",
+      "reversible_creep_heat",
+      "shallow_arch_arc_length",
+      "shell_edge_bending",
+      "small_strain_relaxation",
+      "tabulated_j2",
+      "thermal_creep_hold",
+      "thermal_creep_life",
+      "thermal_cyclic_creep",
+      "thermal_cylinder"
+    ],
+    "partial_verified": [],
+    "unverified": [
+      "nafems_creep_cylinder",
+      "numisheet93_draw_bend",
+      "numisheet93_square_cup",
+      "reentrant_honeycomb",
+      "spatial_shell_press"
+    ]
+  }
+}

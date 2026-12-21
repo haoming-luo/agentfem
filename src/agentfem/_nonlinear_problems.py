@@ -18,7 +18,7 @@ from time import perf_counter
 import numpy as np
 from dolfinx import fem
 from mpi4py import MPI
-from petsc4py import PETSc
+from dolfinx import default_scalar_type
 
 from . import checkpointing
 from ._problem_fields import reaction_field as _reaction_field
@@ -234,6 +234,11 @@ class IncrementalNonlinearVariationalProblem:
     def solve(self, *, until: float = 1.0):
         """Advance to one accepted load factor without discarding prior history."""
 
+        from dolfinx import has_petsc
+        solve_errors = (RuntimeError, ValueError)
+        if has_petsc:
+            from petsc4py import PETSc
+            solve_errors += (PETSc.Error,)
         from . import steps as step_controls
         from .diagnostics import (
             SolveEventRecorder,
@@ -262,7 +267,7 @@ class IncrementalNonlinearVariationalProblem:
         selected_options = self.solver_options or NewtonSolverOptions()
         snes_options = (
             selected_options.for_snes()
-            if isinstance(selected_options, NewtonSolverOptions)
+            if has_petsc and isinstance(selected_options, NewtonSolverOptions)
             else selected_options
         )
         attempt_options = replace(snes_options, error_if_not_converged=False)
@@ -422,7 +427,11 @@ class IncrementalNonlinearVariationalProblem:
                 converged = solve_info.converged and bool(
                     np.all(np.isfinite(self.solution.x.array))
                 )
-            except (RuntimeError, ValueError, PETSc.Error) as exc:
+            except solve_errors as exc:
+                if getattr(exc, "agentfem_code", None) == "AFM-FORM-UNSUPPORTED":
+                    self.solution.x.array[:] = rollback
+                    self._update_factor(accepted_factor)
+                    raise
                 converged = False
                 message = f"{type(exc).__name__}: {exc}"
             checks = {}
@@ -485,7 +494,7 @@ class IncrementalNonlinearVariationalProblem:
                     float("nan") if solve_info is None else solve_info.function_norm
                 ),
                 converged_reason=(
-                    0 if solve_info is None else solve_info.converged_reason
+                    0 if solve_info is None else getattr(solve_info, "converged_reason", 0)
                 ),
                 message=message,
                 checks=checks,
@@ -1047,7 +1056,7 @@ class IncrementalNonlinearVariationalProblem:
         )
 
     def _update_factor(self, factor: float) -> None:
-        self.factor.value = PETSc.ScalarType(factor)
+        self.factor.value = default_scalar_type(factor)
         self.value_path.update(factor)
         if self.update_load is not None:
             self.update_load(float(factor))

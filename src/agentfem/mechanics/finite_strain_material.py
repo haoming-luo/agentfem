@@ -19,24 +19,23 @@ import re
 
 import numpy as np
 import ufl
-from dolfinx import fem
-import dolfinx.fem.petsc as fem_petsc
-from petsc4py import PETSc
+from dolfinx import default_scalar_type, fem
 
 from .. import amplitudes, checkpointing, procedures, steps
 from .._problem_fields import compiled_reaction_field
-from ..assembly import _assemble_newton_rhs
+from ..backends import _newton
+from ..forms import _material_equilibrium, _material_gradient
 from ..constitutive.material_driver import MaterialQuadratureResponse
 from ..constitutive.user_material import (
     UserMaterial, MaterialTangentConvention, _real_material_array, _real_material_scalar,
 )
 from ..constitutive.plane_stress import PlaneStressReduction
 from ..constitutive.quadrature import QuadratureField
-from ..solvers import NewtonSolverOptions, newton, solve_matrix_system
+from ..solvers import NewtonSolverOptions, newton
 from ..diagnostics import StandardRunReporter, SolveEventRecorder, compose_reporters
 from ..events import SolveEvent
 from .._prescribed_fields import PrescribedField, FrozenPrescribedField
-from ._incremental_runtime import NewtonCorrection, NewtonEvaluation, run_newton_attempt
+from ..kernel._incremental_runtime import NewtonCorrection, NewtonEvaluation, run_newton_attempt
 
 
 _RESPONSE_CHANNELS = frozenset({
@@ -348,36 +347,21 @@ class FiniteStrainMaterialStep:
                 )
             self.bcs.append(item.bc)
             self.prescribed.append((item.value, np.asarray(item.value.value).copy()))
-        F = ufl.Identity(dimension) + ufl.grad(self.solution)
-        if dimension == 2:
-            F = ufl.as_matrix(((F[0, 0], F[0, 1], 0), (F[1, 0], F[1, 1], 0), (0, 0, 1)))
+        F = ufl.Identity(3) + _material_gradient(self.solution)
         self._F_evaluator = self.state.compile_expression(F, value_shape=(3, 3))
         self._accepted_F = self._gradient()
         self._trial_F = self._accepted_F.copy()
         if self._effective_gradient_field is not None:
             self._effective_gradient_field.assign(self._accepted_F)
         self._accepted_U = self.solution.x.array.copy()
-        self.load_factor = fem.Constant(domain, PETSc.ScalarType(0))
-        P = self.response.first_piola_stress.function
-        A = self.response.tangent.function
-        grad_v, grad_du = ufl.grad(displacement.test), ufl.grad(displacement.trial)
-        residual = (
-            sum(
-                P[i, j] * grad_v[i, j]
-                for i in range(dimension)
-                for j in range(dimension)
-            )
-            * self.state.measure
-        )
-        tangent = (
-            sum(
-                A[i, j, k, l] * grad_du[k, l] * grad_v[i, j]
-                for i in range(dimension)
-                for j in range(dimension)
-                for k in range(dimension)
-                for l in range(dimension)
-            )
-            * self.state.measure
+        self.load_factor = fem.Constant(domain, default_scalar_type(0))
+        # The same virtual-work contraction as small strain, with the
+        # *unsymmetrized* reference gradients conjugate to first Piola stress.
+        weight = fem.Constant(domain, default_scalar_type(self.reference_thickness))
+        residual, tangent = _material_equilibrium(
+            self.response.first_piola_stress.function, self.response.tangent.function,
+            _material_gradient(displacement.test), _material_gradient(displacement.trial),
+            self.state.measure, weight,
         )
         if external_force is not None:
             if any(
@@ -386,11 +370,11 @@ class FiniteStrainMaterialStep:
                 raise NotImplementedError(
                     "AFM-USER-FINITE-FOLLOWER: displacement-dependent loads need their own verified tangent."
                 )
-            residual -= self.load_factor * external_force.expression
-        # Thickness weights the complete virtual work once, including the
-        # reference-area loads. Stress and constitutive history stay unscaled.
-        self.residual_form = fem.form(self.reference_thickness * residual)
-        self.tangent_form = fem.form(self.reference_thickness * tangent)
+            residual -= (weight * self.load_factor) * external_force.expression
+        self._free = None
+        self.residual_form, self.tangent_form = _newton.prepare(
+            residual, tangent, self.solution, self.bcs, self.solver_options
+        )
         self.accepted_load_factor = 0.0
         self.accepted_increments, self.attempted_increments = [], []
         self.checkpoints = []
@@ -708,7 +692,7 @@ class FiniteStrainMaterialStep:
         factor = float(self.amplitude(coordinate))
         if not np.isfinite(factor):
             raise ValueError("Nonfinite load amplitude.")
-        self.load_factor.value = PETSc.ScalarType(factor)
+        self.load_factor.value = default_scalar_type(factor)
         for constant, target in self.prescribed:
             constant.value = factor * target
 
@@ -776,37 +760,22 @@ class FiniteStrainMaterialStep:
         )
         if self._effective_gradient_field is not None:
             self._effective_gradient_field.assign(self._trial_F)
-        rhs, norm = _assemble_newton_rhs(self.residual_form, self.tangent_form, self.bcs, self.solution)
+        rhs, norm = _newton.correction_rhs(
+            self.residual_form, self.tangent_form, self.bcs, self.solution, self._free
+        )
         try:
             return NewtonEvaluation(result, rhs, norm)
         except BaseException:
-            rhs.destroy()
+            _newton.release(rhs)
             raise
 
     def _attempt(self, start, target):
         def correct(evaluation, iteration):
-            matrix = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
-            correction = None
-            try:
-                correction = evaluation.residual.duplicate()
-                matrix.assemble()
-                correction.set(0)
-                info = solve_matrix_system(
-                    matrix,
-                    evaluation.residual,
-                    correction,
-                    self.solver_options.linear_solver,
-                    raise_on_failure=False,
-                )
-                if not info.converged:
-                    return NewtonCorrection(
-                        False, rejection_reason="Linear solve failed."
-                    )
-                direction = correction.array_r.copy()
-            finally:
-                if correction is not None:
-                    correction.destroy()
-                matrix.destroy()
+            direction, reason = _newton.correction_direction(
+                self.tangent_form, self.bcs, evaluation.residual, self.solver_options, self._free
+            )
+            if reason:
+                return NewtonCorrection(False, rejection_reason=reason)
             base = self.solution.x.array.copy()
             alpha = 1.0
             while alpha >= self.solver_options.minimum_step_length:
@@ -823,7 +792,7 @@ class FiniteStrainMaterialStep:
                         or candidate.residual_norm < evaluation.residual_norm
                     ):
                         return NewtonCorrection(True, alpha, candidate)
-                    candidate.residual.destroy()
+                    _newton.release(candidate.residual)
                 alpha *= self.solver_options.line_search_reduction
             return NewtonCorrection(
                 False, rejection_reason="Line search rejected all candidates."
@@ -833,7 +802,7 @@ class FiniteStrainMaterialStep:
             self.solver_options,
             evaluate=lambda: self._evaluate(target, start),
             correct=correct,
-            release=lambda r: r.destroy(),
+            release=_newton.release,
             on_iteration=lambda i, norm, alpha: self._emit(
                 "iteration",
                 increment=len(self.accepted_increments) + 1,
@@ -906,8 +875,7 @@ class FiniteStrainMaterialStep:
                     # All line-search candidates remain in the prescribed
                     # displacement space. Scale only free-DOF corrections, not
                     # the essential boundary values themselves.
-                    fem_petsc.set_bc(self.solution.x.petsc_vec, self.bcs)
-                    self.solution.x.scatter_forward()
+                    self._free = _newton.constrain(self.solution, self.bcs, self.solver_options)
                     outcome = self._attempt(start, target)
                     scale = (
                         outcome.payload.minimum_suggested_time_scale

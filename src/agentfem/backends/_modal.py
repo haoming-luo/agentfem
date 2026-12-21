@@ -18,7 +18,6 @@ from typing import Callable, TypeVar
 from dolfinx import fem
 from mpi4py import MPI
 import numpy as np
-from petsc4py import PETSc
 
 from .._modal_fem import (
     orient_mode_deterministically,
@@ -74,6 +73,7 @@ def solve_modal_eigenproblem(
     modal coefficients and therefore remain live after backend teardown.
     """
 
+    from petsc4py import PETSc
     SLEPc = require(
         "slepc4py.SLEPc",
         extra="modal",
@@ -378,9 +378,14 @@ def _free_dof_layout(V, bcs):
     local_blocks = free_local // block_size
     components = free_local % block_size
     global_blocks = V.dofmap.index_map.local_to_global(local_blocks)
+    from dolfinx import has_petsc
+    index_type = np.int64
+    if has_petsc:
+        from petsc4py import PETSc
+        index_type = PETSc.IntType
     free_global = (
-        np.asarray(global_blocks, dtype=PETSc.IntType) * block_size
-        + components.astype(PETSc.IntType)
+        np.asarray(global_blocks, dtype=index_type) * block_size
+        + components.astype(index_type)
     )
     if free_global.shape != free_local.shape:
         raise RuntimeError(

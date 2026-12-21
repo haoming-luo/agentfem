@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Private finite-rotation shell assembly on an oriented XY parameter domain."""
 
+from functools import cached_property
+
 import numpy as np
 import ufl
 import json
@@ -10,6 +12,24 @@ from pathlib import Path
 from ..constitutive._surface_quadrature import SurfaceSectionQuadrature
 from ._finite_shell import rotation_matrix, section_internal_forms, shell_face_position
 from ._linear_shell import _check_nonlinear_shell
+
+
+def _flat_kinematics(state):
+    u, theta = ufl.split(state)
+    normal = ufl.as_vector((0., 0., 1.))
+    rotation = rotation_matrix(theta)
+    director = rotation * normal
+    return normal, rotation, director, ufl.Identity(3) + ufl.grad(u), ufl.grad(director)
+
+
+def _section_gradient(mid, slope):
+    return ufl.as_vector([a[i, j] for a in (mid, slope) for i in range(3) for j in range(2)])
+
+
+def _localize(state, translation, expression):
+    _, theta = ufl.split(state)
+    local = ufl.as_vector([translation[i] for i in range(3)] + [theta[i] for i in range(3)])
+    return ufl.replace(expression, {state: local})
 
 
 def plastic_shell(model, *, thickness, layers=5, local_gradients=False):
@@ -73,11 +93,8 @@ class PlasticShellAssembly:
         u, theta = ufl.split(state)
         self.reference_maps = None
         self._chart_signature = None
-        normal = ufl.as_vector((0., 0., 1.))
-        R = rotation_matrix(theta)
-        d = R*normal
-        F = ufl.Identity(3)+ufl.grad(u)
-        mid, slope = F, ufl.grad(d)
+        normal, R, d, F, slope = _flat_kinematics(state)
+        mid = F
         area = 1.
         if reference_surface is not None:
             # The flat mesh is a parameter domain; reference_surface is the
@@ -128,20 +145,17 @@ class PlasticShellAssembly:
         self._reference_position = reference_surface
         self._reference_area_ratio = area
         self._reference_director = normal
-        g = ufl.as_vector([a[i, j] for a in (mid, slope) for i in range(3) for j in range(2)])
+        g = _section_gradient(mid, slope)
         self._local_translation=None
         def stable(expr):
             return expr
         if local_gradients:
-            from ._shell_local_gradient import LocalTranslation
+            from ..kernel._local_gradient import LocalTranslation
             self._local_translation=LocalTranslation(state)
-            localized=ufl.as_vector([self._local_translation.field[i] for i in range(3)]
-                                    +[theta[i] for i in range(3)])
             def stable(expr):
-                # Only internal terms: translations enter solely through
-                # their gradient. Absolute tool positions must be unchanged.
-                return ufl.replace(expr,{state:localized})
-        self.evaluate = self.section.layers[0].compile_expression(stable(g), value_shape=(12,))
+                # Remove rigid translation only inside the gradient terms.
+                return _localize(state, self._local_translation.field, expr)
+        self._gradient_expression = stable(g)
         fields = self.section.transaction.trial
         residual, jacobian = section_internal_forms(state, g, fields["resultants"].function,
             fields["tangent"].function, self.section.measure)
@@ -155,12 +169,21 @@ class PlasticShellAssembly:
             drill = .5*(relative[1,0]-relative[0,1])
         size2 = (ufl.CellDiameter(domain)**2 if reference_surface is None else
                  2*ufl.CellVolume(domain)*area)
-        auxiliary = (.5*(5/6)*material.young/(2*(1+material.poisson))*thickness*ufl.dot(shear, shear)
-            + .5*material.young*thickness**3/size2*drill**2)*area*self.section.measure
+        # Keep section parameters live: changing alloy or sheet gauge
+        # must not create a new element kernel.
+        from dolfinx import fem
+        shear_weight = fem.Constant(domain, float(.5*(5/6)*material.young/(2*(1+material.poisson))*thickness))
+        drill_weight = fem.Constant(domain, float(.5*material.young*thickness**3))
+        auxiliary = (shear_weight*ufl.dot(shear, shear)
+                     + drill_weight/size2*drill**2)*area*self.section.measure
         self.auxiliary_energy = stable(auxiliary)
         extra = ufl.derivative(auxiliary, state, test)
         self.residual = stable(residual+extra)
         self.jacobian = stable(jacobian+ufl.derivative(extra, state, du))
+
+    @cached_property
+    def evaluate(self):
+        return self.section.layers[0].compile_expression(self._gradient_expression, value_shape=(12,))
 
     @property
     def displacement(self):
@@ -314,6 +337,8 @@ class PlasticShellAssembly:
     def _equilibrium_forms(self, external_work):
         # External virtual work need not be a dead load: e.g. a traction
         # acting at a rotating offset has a geometric load tangent.
+        if self.state not in external_work.coefficients():
+            return self.residual-external_work, self.jacobian
         tangent = ufl.derivative(external_work, self.state, ufl.TrialFunction(self.state.function_space))
         return self.residual-external_work, self.jacobian-tangent
 
@@ -336,14 +361,62 @@ class PlasticShellAssembly:
                             reference_maps=self.reference_maps)
 
     def solve_increment(self, external_work, bcs, *, time, dt, options, update_faces=None):
-        """Existing SNES assembly, refreshed at every residual/Jacobian probe."""
-        from dolfinx.fem import petsc as fp
-        from petsc4py import PETSc
-        state = self.state
+        """One transaction for all displacements, rotations and layers."""
+        from dolfinx import has_petsc
         if not np.isfinite([time, dt]).all() or dt <= 0 or not np.isclose(
                 time-self.accepted_time, dt, rtol=1e-12, atol=0.):
             raise ValueError("Increment must start at the accepted physical time.")
         accepted_layers = self.section.snapshot()
+
+        def update():
+            self.refresh(time=time, dt=dt)
+            if update_faces is not None:
+                update_faces()
+
+        try:
+            solve = self._snes_increment if has_petsc else self._serial_increment
+            count = solve(external_work, bcs, options, time, update)
+            self._accept_current(time)
+            return count
+        except Exception:
+            self.state.x.array[:] = self._accepted_state.x.array
+            self.state.x.scatter_forward()
+            local = self._local_translation
+            if local is not None:
+                local.tail.x.array[:] = local.accepted_tail.x.array
+            self.section.restore(accepted_layers)
+            raise
+
+    def _serial_increment(self, work, bcs, options, time, update):
+        from ..backends import _newton
+        from ..diagnostics import ComputationalFailure
+        policy = _newton.direct_policy(options)
+        previous = getattr(self, "_serial_binding", None)
+        if previous is None or previous[0] is not work:
+            bound = _newton.prepare(*self._equilibrium_forms(work), self.state, bcs, policy)
+            self._serial_binding = work, bound
+        residual, tangent = self._serial_binding[1]
+        # Match SNES absolute OR relative convergence, including force
+        # brackets that require the absolute threshold alone.
+        relative = options.get("snes_rtol", policy.relative_tolerance)
+        outcome = _newton.attempt(
+            self.state, residual, tangent, bcs, policy, update=update,
+            translation=self._local_translation,
+            convergence_limit=lambda norm: max(policy.absolute_tolerance, relative*norm))
+        if not outcome.converged:
+            norm = outcome.residual_norm
+            raise ComputationalFailure(dict(code="AF-SHELL-NONLINEAR-DIVERGENCE",
+                stage="nonlinear_solve", time=float(time), iterations=outcome.iterations,
+                residual_norm=float(norm) if np.isfinite(norm) else None,
+                reason=outcome.rejection_reason, backend="serial_newton",
+                suggestions=["Inspect the last accepted state and the requested increment."]),
+                f"Plastic shell increment rejected at time {time:g}: {outcome.rejection_reason}")
+        return outcome.iterations
+
+    def _snes_increment(self, external_work, bcs, options, time, update):
+        from dolfinx.fem import petsc as fp
+        from petsc4py import PETSc
+        state = self.state
         residual_form, jacobian_form = self._equilibrium_forms(external_work)
         problem = fp.NonlinearProblem(residual_form, state, bcs=bcs,
             J=jacobian_form, petsc_options_prefix="afm_private_plastic_shell_",
@@ -359,7 +432,7 @@ class PlasticShellAssembly:
             # correction smaller than an ulp of the total displacement
             # must still affect strain. The boundary and load callbacks
             # continue to receive physical, not incremental, positions.
-            from ._shell_local_gradient import compensated_add
+            from ..kernel._local_gradient import compensated_add
             from dolfinx import fem
             delta=fem.Function(state.function_space)
             base=np.where(local.translation,self._accepted_state.x.array,0.)
@@ -374,9 +447,7 @@ class PlasticShellAssembly:
             serial = self.section.domain.comm.size == 1
             if serial and previous_iterate is not None and np.array_equal(values, previous_iterate):
                 return
-            self.refresh(time=time, dt=dt)
-            if update_faces is not None:
-                update_faces()
+            update()
             if serial:
                 previous_iterate = values.copy()
         def refresh(x):
@@ -414,17 +485,7 @@ class PlasticShellAssembly:
                     f"Plastic shell increment rejected (SNES reason {reason}, time={time:g}, "
                     f"iterations={iterations}, residual={residual_norm:.6g}).")
             refresh_section()
-            self._accept_current(time)
             return int(problem.solver.getIterationNumber())
-        except Exception:
-            # The caller may have supplied a predictor as the starting iterate.
-            # Roll back to the same increment as the committed layer history.
-            state.x.array[:] = self._accepted_state.x.array
-            state.x.scatter_forward()
-            if local is not None:
-                local.tail.x.array[:]=local.accepted_tail.x.array
-            self.section.restore(accepted_layers)
-            raise
         finally:
             # Avoid retaining the Python callbacks and their PETSc problem.
             problem.solver.setFunction(None)
@@ -537,16 +598,18 @@ class PlasticShellAssembly:
             return coupled_tool_increment(self, external_work, bcs, travel=travel,
                 reaction=reaction, target=target, bracket=bracket, predictor=predicted_travel,
                 force_atol=force_atol, sheet_atol=options["snes_atol"], time=time, dt=dt,
-                max_iterations=options.get("snes_max_it", 50), timers=timers)
+                max_iterations=options.get("snes_max_it", 50), timers=timers,
+                package=options.get("pc_factor_mat_solver_type"))
         except ComputationalFailure as exc:
             code = exc.diagnostic["code"]
             if code not in {"AF-TOOL-LINE-SEARCH","AF-TOOL-ITERATION-LIMIT"}:
                 raise
             if timers is not None:
                 timers["fallback_reason"] = code
-        from dolfinx import fem
+        from ..backends._compiled_forms import compile_integral
         self.solve_force_controlled_increment(external_work,bcs,travel=travel,
-            reaction=fem.form(reaction),target=target,bracket=bracket,force_atol=force_atol,
+            reaction=compile_integral(reaction, self.state.function_space),
+            target=target,bracket=bracket,force_atol=force_atol,
             time=time,dt=dt,options={**options,"snes_rtol":0.,"snes_stol":0.},local_search=True)
         return None, None
 
@@ -738,6 +801,8 @@ class PlasticShellAssembly:
             cp.load_portable_state_bundle(path, state=fields,
                 record=record["bundle"]["record"], identities=record["bundle"]["identities"])
             self.section.load(path.parent/record["section"]["path"])
+            if restored_contact.rows:
+                self._contact_history.previous_state(self._accepted_state)
             self._contact_history.restore(restored_contact)
             self._accepted_state.x.array[:] = self.state.x.array
             if local is not None:

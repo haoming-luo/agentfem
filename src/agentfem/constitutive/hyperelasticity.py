@@ -529,6 +529,12 @@ def green_lagrange_strain(displacement):
     return kinematics(displacement).green_lagrange_strain
 
 
+def _lame_coefficients(F, properties):
+    """Keep the same material law across builds, with live constants on no-JIT targets."""
+    from ..backends._coefficients import live_scalars
+    return live_scalars(F, properties.mu, properties.lambda_)
+
+
 def strain_energy_density_from_gradient(
     F,
     properties: NeoHookeanProperties | MooneyRivlinProperties,
@@ -588,10 +594,11 @@ def strain_energy_density_from_gradient(
     dimension = F.ufl_shape[0]
     C = F.T * F
     J = ufl.det(F)
+    mu, lame = _lame_coefficients(F, properties)
     return (
-        0.5 * properties.mu * (ufl.tr(C) - dimension)
-        - properties.mu * ufl.ln(J)
-        + 0.5 * properties.lambda_ * ufl.ln(J) ** 2
+        0.5 * mu * (ufl.tr(C) - dimension)
+        - mu * ufl.ln(J)
+        + 0.5 * lame * ufl.ln(J) ** 2
     )
 
 
@@ -677,9 +684,10 @@ def first_piola_from_gradient(
 
     inverse_transpose = ufl.inv(F).T
     J = ufl.det(F)
+    mu, lame = _lame_coefficients(F, properties)
     return (
-        properties.mu * (F - inverse_transpose)
-        + properties.lambda_ * ufl.ln(J) * inverse_transpose
+        mu * (F - inverse_transpose)
+        + lame * ufl.ln(J) * inverse_transpose
     )
 
 

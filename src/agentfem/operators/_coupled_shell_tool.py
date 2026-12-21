@@ -6,7 +6,7 @@ import numpy as np
 from time import perf_counter
 import ufl
 from dolfinx import fem
-from scipy.sparse.linalg import splu
+from ..backends._local_lu import solve_columns
 from ._bordered_step import bordered_step
 
 
@@ -26,26 +26,74 @@ def check_stretch(previous, trial):
             raise SectionTrialRejected("Spatial tool trial exceeds the layer stretch increment bound.")
 
 
+def _coupling_forms(state, work, travel, reaction):
+    """Only the controlled tool contributes to the travel column."""
+    marker = ufl.variable(travel)
+
+    def dh(form):
+        return ufl.diff(ufl.replace(form, {travel: marker}), marker)
+
+    active = ufl.Form([i for i in work.integrals()
+                       if any(c is travel for c in ufl.Form([i]).constants())])
+    row = ufl.derivative(reaction, state, ufl.TestFunction(state.function_space))
+    return -dh(active), row, dh(reaction), reaction
+
+
 def _tool_forms(shell, work, travel, reaction):
     """Bind once per problem; never cache assembled values or tangents."""
     key = (shell.state, shell.residual, shell.jacobian, work, travel, reaction)
     previous = getattr(shell, "_tool_form_binding", None)
     if previous is not None and all(a is b for a, b in zip(key, previous[0])):
         return previous[1]
-    marker = ufl.variable(travel)
-
-    def dh(form):
-        return ufl.diff(ufl.replace(form, {travel: marker}), marker)
-
+    from dolfinx import has_petsc
     r, k = shell._equilibrium_forms(work)
-    row = ufl.derivative(reaction, shell.state, ufl.TestFunction(shell.state.function_space))
-    forms = tuple(fem.form(f) for f in (r, k, -dh(work), row, dh(reaction), reaction))
-    shell._tool_form_binding = key, forms
+    coupling = _coupling_forms(shell.state, work, travel, reaction)
+    if has_petsc:
+        forms = tuple(fem.form(f) for f in (r, k, *coupling))
+    else:
+        from ..backends._compiled_forms import compile_integral
+        from ..backends._serial_linear import _terms
+        space = shell.state.function_space
+        forms = (_terms(r, space), _terms(k, space), *(compile_integral(f, space) for f in coupling))
+    shell._tool_form_binding = key, forms, _tangent_assembler(forms[1])
     return forms
 
 
+def _tangent_assembler(forms):
+    """Reuse a cell-only graph for a bound joint Newton system, never its values.
+
+    Each term acts on the same complete mixed space. Facet contributions
+    or different cell subsets need their own sparsity graphs.
+    """
+    if not isinstance(forms, tuple):
+        return lambda: fem.assemble_matrix(forms).to_scipy().tocsr()
+    from ..backends._serial_linear import _matrix
+
+    terms = [form for form, _ in forms]
+    if any(set(f.integral_types) != {fem.IntegralType.cell} for f in terms):
+        return lambda: _matrix(forms)
+    space = terms[0].function_spaces[0]
+    if any(any(v != space for v in f.function_spaces) for f in terms):
+        return lambda: _matrix(forms)
+    # The first term may be restricted. Reuse only when the CSR graphs agree.
+    matrices = [fem.create_matrix(f) for f in terms]
+    native = matrices[0]
+    if any(not np.array_equal(m.indptr, native.indptr) or not np.array_equal(m.indices, native.indices)
+           for m in matrices[1:]):
+        return lambda: _matrix(forms)
+
+    def assemble():
+        native.data.fill(0.)
+        for form in terms:
+            fem.assemble_matrix(native, form)
+        return native.to_scipy().tocsr()
+
+    return assemble
+
+
 def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predictor,
-                           force_atol,sheet_atol,time,dt,max_iterations,timers=None,update_faces=None):
+                           force_atol,sheet_atol,time,dt,max_iterations,timers=None,update_faces=None,
+                           package=None):
     """Eliminate one tool unknown by a Schur complement, not a force-only search.
 
     The caller owns the physical load and reaction forms. No symmetry of
@@ -67,6 +115,13 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
         raise ValueError("Joint solve requires a starting tool position inside the travel bounds.")
     stamp = perf_counter()
     rform,kform,col,row,diag,gform = _tool_forms(shell,work,travel,reaction)
+    if isinstance(rform, tuple):
+        from ..backends._serial_linear import _assemble as vector
+    else:
+        def vector(form):
+            return fem.assemble_vector(form).array
+
+    matrix = shell._tool_form_binding[2]
     if timers is not None:
         timers.update(forms=perf_counter()-stamp,section=0.,assembly=0.,linear=0.)
     history = shell.section.snapshot()
@@ -75,7 +130,7 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
         free[bc.dof_indices()[0]] = False
     local=getattr(shell,"_local_translation",None)
     if local is not None:
-        from ._shell_local_gradient import compensated_add
+        from ..kernel._local_gradient import compensated_add
         trans=local.translation[free]
     def evaluate():
         t = perf_counter()
@@ -85,7 +140,7 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
             shell.refresh(time=time,dt=dt,limit_stretch=True)
             update_faces()
         t1 = perf_counter()
-        result = fem.assemble_vector(rform).array[free],float(fem.assemble_scalar(gform))-target
+        result = vector(rform)[free],float(fem.assemble_scalar(gform))-target
         if timers is not None:
             timers["section"] += t1-t
             timers["assembly"] += perf_counter()-t1
@@ -118,14 +173,16 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
             if it == max_iterations:
                 break
             t = perf_counter()
-            Kmat = fem.assemble_matrix(kform).to_scipy().tocsr()[free][:,free].tocsc()
+            Kmat = matrix()[free][:,free].tocsc()
             c = fem.assemble_vector(col).array[free]
             b = fem.assemble_vector(row).array[free]
             a = float(fem.assemble_scalar(diag))
             # One tangent factorization, two linear right-hand sides.
             t1 = perf_counter()
             try:
-                step_u,step_h = bordered_step(splu(Kmat).solve,r,c,b,a,g)
+                step_u,step_h = bordered_step(
+                    lambda rhs, matrix=Kmat: solve_columns(matrix, rhs, package,
+                        spatial=update_faces is not None), r,c,b,a,g)
             except RuntimeError as exc:
                 if update_faces is None:
                     raise

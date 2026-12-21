@@ -12,7 +12,6 @@ import numpy as np
 import ufl
 import basix.ufl
 from dolfinx import fem
-import dolfinx.fem.petsc as fem_petsc
 
 from ..constitutive import hyperelasticity
 from .field_catalog import resolve_field_variables
@@ -815,6 +814,7 @@ def homogenized_algorithmic_tangent(
     reduced-equilibrium sensitivity residual.
     """
 
+    import dolfinx.fem.petsc as fem_petsc
     from .. import solvers
     from ..constraints import AffineMacroGradientLift
 
@@ -1511,7 +1511,8 @@ def finite_strain_dynamic_cell_fields(
         element = ("DG", 0) if not shape else ("DG", 0, shape)
         space = fem.functionspace(domain, element)
         output = fem.Function(space, name=variable.key)
-        evaluator = fem.Expression(expression, space.element.interpolation_points)
+        from ..constitutive.quadrature import _cell_expression
+        evaluator = _cell_expression(expression, space.element.interpolation_points)
         outputs.append(output)
         evaluators.append(evaluator)
     live = LiveFiniteStrainCellFields(tuple(outputs), tuple(evaluators))
@@ -2436,12 +2437,14 @@ def _cell_sample(expression, domain, name: str):
     element = ("DG", 0) if not shape else ("DG", 0, shape)
     space = fem.functionspace(domain, element)
     output = fem.Function(space, name=name)
-    evaluator = fem.Expression(expression, space.element.interpolation_points)
+    from ..constitutive.quadrature import _cell_expression
+    evaluator = _cell_expression(expression, space.element.interpolation_points)
     output.interpolate(evaluator)
     return output
 
 
 def _current_element_volume(J, domain, *, name="EVOL"):
+    import dolfinx.fem.petsc as fem_petsc
     space = fem.functionspace(domain, ("DG", 0))
     output = fem.Function(space, name=name)
     test = ufl.TestFunction(space)

@@ -263,7 +263,8 @@ def quadrature_extrema(
         value = float(expression)
         return value, value
     points, _ = basix.make_quadrature(domain.basix_cell(), int(degree))
-    evaluator = fem.Expression(expression, points, comm=domain.comm)
+    from ..constitutive.quadrature import _cell_expression
+    evaluator = _cell_expression(expression, points)
     cells = np.arange(
         domain.topology.index_map(domain.topology.dim).size_local,
         dtype=np.int32,
@@ -639,39 +640,47 @@ def _external_force_evidence(problem, *, nodal_loads=None):
             "external_force_resultant requires a system rhs_form() or an "
             "explicit external_force_operator."
         )
+    space = solution.function_space
+    values = _owned_loads(expression, space)
+    comm = space.mesh.comm
+    magnitude = float(comm.allreduce(float(np.sum(np.abs(values))), op=MPI.SUM))
+    if not shape:
+        return float(comm.allreduce(float(np.sum(values)), op=MPI.SUM)), magnitude
+    if len(shape) != 1:
+        raise NotImplementedError(
+            "External resultants currently require scalar or vector fields."
+        )
+    components = int(shape[0])
+    if values.size % components:
+        raise ValueError(
+            "External-force storage is incompatible with its value shape."
+        )
+    if nodal_loads is not None:
+        nodal_loads.append(values.copy())
+    local = np.sum(values.reshape((-1, components)), axis=0)
+    global_values = np.empty_like(local)
+    comm.Allreduce(local, global_values, op=MPI.SUM)
+    return global_values.reshape(shape), magnitude
+
+
+def _owned_loads(expression, space):
+    from dolfinx import has_petsc
+    if not has_petsc:
+        from ..backends._serial_linear import assembled_load
+        return assembled_load(expression, space)
+
     import dolfinx.fem.petsc as fem_petsc
     from petsc4py import PETSc
 
-    vector = fem_petsc.assemble_vector(fem.form(expression))
+    from .. import assembly
+    vector = fem_petsc.assemble_vector(assembly.make_form(expression))
     try:
         vector.ghostUpdate(
             addv=PETSc.InsertMode.ADD,
             mode=PETSc.ScatterMode.REVERSE,
         )
-        space = solution.function_space
-        owned = int(space.dofmap.index_map.size_local) * int(
-            space.dofmap.index_map_bs
-        )
-        values = np.asarray(vector.array_r[:owned])
-        comm = space.mesh.comm
-        magnitude = float(comm.allreduce(float(np.sum(np.abs(values))), op=MPI.SUM))
-        if not shape:
-            return float(comm.allreduce(float(np.sum(values)), op=MPI.SUM)), magnitude
-        if len(shape) != 1:
-            raise NotImplementedError(
-                "External resultants currently require scalar or vector fields."
-            )
-        components = int(shape[0])
-        if values.size % components:
-            raise ValueError(
-                "External-force storage is incompatible with its value shape."
-            )
-        if nodal_loads is not None:
-            nodal_loads.append(values.copy())
-        local = np.sum(values.reshape((-1, components)), axis=0)
-        global_values = np.empty_like(local)
-        comm.Allreduce(local, global_values, op=MPI.SUM)
-        return global_values.reshape(shape), magnitude
+        owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
+        return vector.array_r[:owned].copy()
     finally:
         vector.destroy()
 
@@ -828,10 +837,18 @@ def static_work_balance(
         )
 
     solution = problem._solution()
-    strain = 0.5 * operators.quadratic_form(problem.system.K, solution)
-    natural = 0.5 * operators.dual_product(problem.system.F, solution)
-    reaction = problem.reaction_field()
-    reaction_values = np.asarray(reaction.x.array)
+    from dolfinx import has_petsc
+    if has_petsc:
+        strain = 0.5 * operators.quadratic_form(problem.system.K, solution)
+        natural = 0.5 * operators.dual_product(problem.system.F, solution)
+        reaction = problem.reaction_field()
+        reaction_values = np.asarray(reaction.x.array)
+    else:
+        from ..backends._serial_linear import actions
+        internal, applied = actions(problem.system, solution)
+        strain = 0.5 * float(solution.x.array @ internal)
+        natural = 0.5 * float(solution.x.array @ applied)
+        reaction_values = internal - applied
     block_size = int(solution.function_space.dofmap.index_map_bs)
     prescribed: dict[int, float] = {}
     unsupported = []
@@ -1182,7 +1199,21 @@ def sample_rectilinear_grid(
 
 
 def _assemble_component(expression, measure, comm) -> float:
-    local = fem.assemble_scalar(fem.form(expression * measure))
+    from dolfinx import has_petsc
+    expr = expression * measure
+    if has_petsc:
+        form = fem.form(expr)
+    else:
+        from types import SimpleNamespace
+        from ..backends._compiled_forms import bind
+        # A scalar functional has no trial/test space, only an integration mesh.
+        domain = ufl.domain.extract_unique_domain(expr)
+        from dolfinx.mesh import Mesh
+        coeffs = expr.coefficients()
+        space = (coeffs[0].function_space if coeffs else
+                 SimpleNamespace(mesh=Mesh(domain.ufl_cargo(), domain)))
+        form, _ = bind(expr, space)
+    local = fem.assemble_scalar(form)
     return float(comm.allreduce(local, op=MPI.SUM))
 
 

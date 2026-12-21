@@ -1502,7 +1502,7 @@ def write_deformed_vtk_series(
             timestep=f"{float(snapshot.load_factor):.17g}",
             group="",
             part="0",
-            file=str(frame_path.relative_to(pvd.parent)),
+            file=frame_path.relative_to(pvd.parent).as_posix(),
         )
     tree = ET.ElementTree(vtk_file)
     ET.indent(tree, space="  ")
