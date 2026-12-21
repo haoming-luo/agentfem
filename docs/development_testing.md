@@ -449,6 +449,32 @@ already verified three concurrent groups. Publication now shares that scheduler.
   delays, environment setup and retries. The 35-minute target applies to
   elapsed time. A rehearsal excludes signing and publishing.
 
+#### First hosted rehearsal
+
+The [read-only run](https://github.com/haoming-luo/agentfem/actions/runs/50730781223)
+exercised the validation jobs from `246f5dbb` with a branch checkout and
+a development candidate. The rehearsal trigger exists only on the test
+branch. It did not sign, publish, or create a tag.
+
+| Comparable scope | 0.5.6 | Rehearsal |
+| --- | ---: | ---: |
+| First build start through final audit | 64m20s | 29m07s |
+| Serial pytest passes | 9,079 | 9,081 |
+| Skips including collection | 594 | 594 |
+| Summed job time excluding Windows | 74m32s | 100m40s |
+| Windows build and four installation jobs | 30m21s (separate PR) | 31m20s (integrated) |
+
+The [coverage audit](https://github.com/haoming-luo/agentfem/actions/runs/50730781223/job/156554557506)
+matched 9,673 distinct test IDs, including 592 runtime skips. Two additional
+collection skips were checked separately. The new checks cover the release
+dependency graph and the Windows source handoff. The opt-in Test 5H run
+passed all three selected tests.
+
+Wall time fell 54.7% in this comparison. Summed job time increased from
+104m53s including the [separate Windows check](https://github.com/haoming-luo/agentfem/actions/runs/50712056613)
+to 132m00s. These are raw runner times, without billing multipliers. Runner
+speed varies. Keep tracking both values on tagged runs before adding workers.
+
 ### Recovery rules
 
 For tagged releases, inspect a completed run from the maintainer checkout:
