@@ -356,19 +356,7 @@ class Target:
             primary = reply.get("primary")
             if reply.get("checkpoint") != checkpoint or primary not in names:
                 raise ValueError("AFM-HANDOFF-CHECKPOINT: target did not confirm this checkpoint")
-            # Keep independent selections separate even for identical filenames.
-            final = local(root, "restart-" + files[primary]["sha256"])
-
-            def verify(folder):
-                for name in names:
-                    path = local(folder, name)
-                    if not path.is_file() or not matches(name, path):
-                        raise ValueError("AFM-HANDOFF-CHECKPOINT: missing or corrupt restart member")
-                return names, sum((folder / n).stat().st_size for n in names)
-
-            directory_path = jobs._publish(final, records, lambda: (names, reply["bytes"], matches, copy),
-                                           verify)
-            return directory_path / primary
+            return jobs._restart(root, primary, records, {n: files[n] for n in names}, copy)
         return jobs._receive(root, receipt, records, lambda: (names, reply["bytes"], matches, copy),
                              allow_partial=partial)
 

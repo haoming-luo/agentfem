@@ -370,6 +370,56 @@ def _receive(root, receipt, records, inventory, *, allow_partial=False):
     return _publish(final, records, inventory, verify)
 
 
+def _restart(root, primary, records, files, copy):
+    """One checked layout for local staging and selective SFTP retrieval."""
+    final = local(root, "restart-" + files[primary]["sha256"])
+    names = set(files)
+    total = sum(item["size"] for item in files.values())
+
+    def matches(name, path):
+        return path.stat().st_size == files[name]["size"] and _file_digest(path) == files[name]["sha256"]
+
+    def verify(folder):
+        for name in names:
+            path = local(folder, name)
+            if not path.is_file() or not matches(name, path):
+                raise ValueError("AFM-HANDOFF-CHECKPOINT: missing or corrupt restart member")
+        return names, total
+
+    return _publish(final, records, lambda: (names, total, matches, copy), verify) / primary
+
+
+def stage_checkpoint(manifest, destination, *, artifact):
+    """Prepare only the chosen restart as explicit inputs in another project."""
+    from ._handoff_files import checkpoint_files
+
+    path = Path(manifest).resolve(strict=True)
+    root = Path(destination).resolve(strict=True)
+    origin = path.parent
+    if path.name != "result.json" or root.is_relative_to(origin):
+        raise ValueError("AFM-HANDOFF-CHECKPOINT: select a result and a separate destination")
+    project = ProjectConfig.load(root)
+    records = {name: _file_digest(local(origin, name)) for name in ("execution.json", "result.json")}
+    run = _read(path).get("metadata", {}).get("run", {})
+    if run.get("project") != project.name or not run.get("run_id"):
+        raise ValueError("AFM-HANDOFF-IDENTITY: checkpoint belongs to a different project")
+    identity = {"run_id": run["run_id"], "project": project.name}
+    digests = {}
+    inventory, _ = result_files(origin, identity, digests=digests, allow_partial=True)
+    primary, names = checkpoint_files(origin, artifact)
+    _check_records(origin, records)
+    if not names.issubset(inventory) or not names.issubset(digests):
+        raise ValueError("AFM-HANDOFF-CHECKPOINT: unregistered checkpoint member")
+    items = {n: {"size": local(origin, n).stat().st_size, "sha256": digests[n]} for n in names}
+    prefix = "restart-" + digests[primary]
+    if (project.output_directory.is_relative_to(root / prefix)
+            or (root / prefix).is_relative_to(project.output_directory)):
+        raise ValueError("AFM-HANDOFF-CHECKPOINT: restart conflicts with project outputs")
+    state = _restart(root, primary, records, items, lambda stage, files: copy_files(origin, stage, files))
+    return {"path": state.relative_to(root).as_posix(), "assets": [prefix + "/" + n for n in sorted(names)],
+            "bytes": sum(item["size"] for item in items.values())}
+
+
 def _publish(final, records, inventory, verify):
     """A failed return must never expose a half-written result or restart."""
     root = final.parent

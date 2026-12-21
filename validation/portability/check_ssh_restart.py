@@ -9,6 +9,7 @@ import shutil
 
 import numpy as np
 
+from agentfem._handoff import stage_checkpoint
 from agentfem._handoff_ssh import Target
 from agentfem.provenance import verify_manifest
 
@@ -100,14 +101,15 @@ def exercise(target, root, law, assumption):
             "An incomplete run can be reused as a completed solve")
     baseline, full = segment(target, project, law + "-baseline", assets, args)
     # Only a verified, declared checkpoint crosses back. Never copy outputs wholesale.
-    restart = "restart.npz"
+    state = stage_checkpoint(first / "result.json", project, artifact="restart")
     prior = target.submit(project, request, assets=assets, arguments=early, max_new_runs=0)
     selected = target.fetch_checkpoint(prior, root / law / "selected", artifact="restart")
     require(selected.read_bytes() == (first / paused["artifacts"]["restart"]).read_bytes(),
             "Different state in targeted return")
-    shutil.copyfile(selected, project / restart)
-    last, continued = segment(target, project, law + "-restart", [*assets, restart],
-                              ["--restart", restart, *args])
+    require(state["assets"] == [state["path"]] and state["bytes"] == selected.stat().st_size,
+            "Expected a single registered restart")
+    last, continued = segment(target, project, law + "-restart", [*assets, *state["assets"]],
+                              ["--restart", state["path"], *args])
     return compare(baseline, first, last, full, continued)
 
 

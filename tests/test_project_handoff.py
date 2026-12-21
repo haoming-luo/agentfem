@@ -497,8 +497,23 @@ def test_only_bound_checkpoint_payloads_return_and_validate(source, remote, targ
     run = remote.fetch(receipt, source / "results")
     payloads = list((run / "restart").glob("*.npz"))
     assert len(payloads) == 3 and not any("unrelated" in p.name for p in payloads)
+    manifest = run / "result.json"
+    staged = transport.stage_checkpoint(manifest, source, artifact="restart")
+    assert transport.stage_checkpoint(manifest, source, artifact="restart") == staged
+    assert staged["bytes"] == sum(p.stat().st_size for p in [*payloads, run / "restart" / filename])
+    assert len(staged["assets"]) == 4 and staged["path"] in staged["assets"]
+    assert (source / staged["path"]).read_bytes() == (run / "restart" / filename).read_bytes()
+    receipt2 = remote.submit(source, "continue", arguments=["--resume", staged["path"]],
+                             assets=staged["assets"])
+    plan = transport._read(target / receipt2["request"] / "inputs.json")
+    assert set(plan["files"]) == {"agentfem.toml", "case.py", *staged["assets"]}
+    (source / staged["path"]).write_text("{}")
+    with pytest.raises(ValueError, match="corrupt restart"):
+        transport.stage_checkpoint(manifest, source, artifact="restart")
     member = next(p for p in payloads if "surface" in p.name or "auxiliary" in p.name)
     member.write_bytes(b"z" * member.stat().st_size)
+    with pytest.raises(ValueError, match="checksum"):
+        transport.stage_checkpoint(manifest, source, artifact="restart")
     with pytest.raises(ValueError, match="checksum"):
         remote.fetch(receipt, source / "results")
     root = transport._run(target / "test", receipt)
