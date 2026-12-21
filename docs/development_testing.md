@@ -36,10 +36,11 @@ coefficient order, integration measure, basis, quadrature and sampling points.
    Add a physical reference for new observables. A check can only observe
    paths exercised by its controls.
 4. The change classifier flags new direct DOLFINx/FFCx calls, changed
-   arguments and removed JIT exemptions. Route portable operations through
-   the shared binding. A deliberately guarded JIT path requires an inline `# jit-only: reason` and a test of the
-   alternative or explicit refusal. The annotation documents intent and does
-   not implement the runtime guard.
+   arguments and removed JIT exemptions. It follows imports and simple
+   aliases such as `assemble = fem.form`. Exercise dynamic dispatch in the
+   installed tests with JIT disabled. Route portable operations through
+   the shared binding. A deliberately guarded JIT path requires an inline
+   `# jit-only: reason` and a test of the alternative or explicit refusal.
 
 Run `python validation/portability/build_forms.py DEST --cache CACHE`
 against the matching installed package. Use a fresh destination and a
@@ -47,6 +48,51 @@ trusted local FFCx cache for the same toolchain. Start a fresh cache after
 compiler or ABI changes. The build reports unique kernels, per-scope
 references, elapsed seconds and total pack bytes. Keep hosted release
 builds isolated from developer caches.
+
+On a compiler host, install the candidate wheel and its matching local pack
+in a disposable environment. Run
+`python -E -s validation/portability/verify_catalog.py --cache JIT_CONTROL_CACHE`
+after changing grouping or kernel bindings. The check assembles every unique
+operator twice with distinct, deterministic coefficients. It blocks JIT on
+the installed path and compares with individual DOLFINx compilations of the
+same serial definitions. Two zero responses require a symbolically empty
+integral after differentiation. Keep the analytic patches and full project
+comparisons as independent physics checks. End users need no compiler.
+
+Measure an installed pack with
+`python -I tools/benchmark_form_pack.py doctor`. Use `inventory` for hash-only
+inspection and `bind` for an exhaustive lookup sweep. Each invocation runs
+one operation twice in a fresh interpreter and records the runtime and
+manifest digest. The timer excludes interpreter and dependency imports.
+The first pass in a new process may still benefit from OS file caches.
+Keep first use of a fresh installation separate. Alternate baseline and
+candidate on the same host for at least five pairs, then compare medians.
+Use the existing installed CLI timings for the end-to-end check.
+
+The compiler groups up to eight distinct integrals or eight expressions
+per module. Use `--batch-size 1` on the builder for a single-export control.
+Both layouts use the existing installation directory. The current runtime
+reads either layout. Ship the wheel and pack together. An older runtime
+cannot read multi-export modules. The builder, installed reader and offline
+comparison share the checks in `backends/_form_pack.py`. A checksum covers
+both export assignments and physical group membership. Single-export
+0.5.6 packs remain readable. Rebuild experimental grouped packs made before
+this checksum change. Package provenance comes from the trusted channel.
+
+Use `doctor --compare PATH_TO_TRUSTED_FORMS_V1` on the benchmark tool to
+alternate five fresh-process pairs using one installed reader. This executes
+the supplied native code. The manual Windows Conda workflow also accepts
+a trusted same-repository native channel artifact pinned by ID and SHA256.
+The optional full inventory runs once on the conda-forge candidate. Neither
+option changes ordinary installation or PR runtime.
+
+For grouped builds, keep the physical key independent of its library. The
+[DOLFINx 0.11 adapter](https://docs.fenicsproject.org/dolfinx/v0.11.0/python/_modules/dolfinx/jit.html)
+passes one form at a time to [FFCx 0.11](https://github.com/FEniCS/ffcx/blob/v0.11.0/ffcx/codegeneration/jit.py),
+which can compile a list. Compare identical form sets with identical options.
+Verify each key against its generated symbol and reload in a separate process
+before numerical comparison. Reject missing, duplicate and swapped exports.
+Evaluate expressions separately because sampling points affect their keys.
 
 The installed Linux and macOS wheels run the same analytical controls as
 the native Windows candidate. Windows forbids JIT during the sweep. The
@@ -59,6 +105,14 @@ The acceptance limit is `1e-12 + 1e-11 * abs(reference)`. Custom user UFL
 outside the supported catalog still needs a JIT-capable runtime.
 
 ### When two builds disagree
+
+Pair mesh nodes and quadrature sites by physical location. The installed
+comparison requires a one-to-one match within the coordinate tolerance,
+compares the original coordinates and checks connectivity exactly after
+renumbering. It rejects missing or ambiguous sites. Sorting two sets of
+rounded coordinates independently can swap whole columns of a curved mesh
+when one coordinate falls on a rounding boundary. If meshes really differ,
+use the [same-mesh control](reference/portable_workflow_056.md#repeat-the-comparison).
 
 Compare the **same accepted state** first. Match inputs, units, mesh, step
 schedule and extraction points. Check continuous versus resumed runs in one

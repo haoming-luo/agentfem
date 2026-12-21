@@ -102,7 +102,8 @@ def report(left, right, required, *, first_returned=None, check_fields=False):
     source = inputs(left)
     if not source.get("case.py") or inputs(right) != source:
         raise ValueError("Expected identical project inputs.")
-    (first, x), (second, y) = (inventory(p.parent, p.name) for p in (left, right))
+    first, x = inventory(left.parent, left.name)
+    second, y = inventory(right.parent, right.name, reference=x)
     if first != second:
         raise ValueError("Different field or history definitions.")
     return compare_frames(frames(x), frames(y), required, first_returned=first_returned, check_fields=check_fields)

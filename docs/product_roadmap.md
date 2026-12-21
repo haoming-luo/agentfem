@@ -14,6 +14,7 @@ and one result format. No second case language or user-facing edition.
 | Milestone | First deliverable | Decision to advance |
 | --- | --- | --- |
 | 0.5.6 | One native Windows Conda install, including the solver and viewer. Absorbs the computing and installation work planned for 0.5.7–0.5.8. | Both conda-forge and TUNA must work independently for a fresh standard user. Preserve installed template and project parity. No WSL, SDK, separate AgentFEM installer or mixed channels. |
+| 0.5.7 | Keep one operator definition across backends. Reduce installed startup cost. | [Architecture and acceptance](#057-cross-platform-maintenance). Preserve numerical controls and prove failure detection before changing the pack. |
 | 0.5.9 | Hand the same project to a configured target and return the result. | No case edits. Verify run identity, transferred artifacts, failure recovery and offline viewing. |
 | 0.6.0 | Qualify one end-to-end workflow on frozen artifacts. | Independent human and agent first use, platform parity and existing full-route regressions pass. |
 
@@ -25,6 +26,35 @@ The [Windows guide](windows_agent_installation.md) covers native installation an
 
 New general multi-body contact and progressive fracture follow the portability
 gates. Keep regression fixes for existing physics in scope throughout.
+
+### 0.5.7 cross-platform maintenance
+
+This is an engineering milestone. The 0.5.6 project inventory is the regression
+floor. No change to the project language, Step responsibilities or release cadence.
+
+| Order | Deliverable | Evidence required to advance |
+| --- | --- | --- |
+| P0 · operator discovery | Keep physical definitions in the shared factories. Discover new families and flag unguarded compilation in CI. | Missing factory, missing signature, empty cell and unguarded JIT changes fail with an actionable diagnostic. No new per-platform case code. |
+| P0 · installed checks | Read one inventory per inspection. Load only requested kernels during analysis. | Capability inspection imports zero kernels. Full diagnostics check all binaries and exports. A same-size file change after a successful load must be detected. Invalid ABI and unsupported forms keep their distinct errors. |
+| P0 · numerical parity | Compare independent analytic controls using installed packages from one commit. | All 66 checks on Windows x64 without JIT and PETSc controls on Linux and macOS pass the [existing tolerances](development_testing.md#native-operator-coverage). Preserve MPI regressions. Prior artifacts are controls only. |
+| P1 · pack size and startup | Evaluate grouped compilation against one module per key using identical flags and an empty cache. | Target at least 30% fewer binary bytes and 20% lower median first full inspection time on Windows. Preserve every key, expression point, coefficient order, export mapping and diagnostic. Retain the old reader until compatibility is demonstrated. |
+| Release review | Reinstall outside the checkout, then exercise the [portable workflow](reference/portable_workflow_056.md). | 7/7 templates and 26/26 projects with unchanged inputs and tolerances. Include interrupted runs, return to another platform and offline verification. Record separate clean Windows, Unix and MPI evidence. |
+
+Run cheap inventory and negative tests on each affected change. Reuse existing
+hosted build jobs for binary and numerical evidence. Run the complete project
+suite on the frozen candidate. Report artifact size, build and startup times
+separately from solve time. A faster package cannot offset a failed physical check.
+
+**Candidate evidence** · [Windows](https://github.com/haoming-luo/agentfem/actions/runs/50813768634)
+and [Unix/MPI](https://github.com/haoming-luo/agentfem/actions/runs/50813838012)
+tested runtime `b6738484`. The Windows package retained 529 kernels in 67
+libraries. Their combined size fell from 20.57 to 14.36 MB. The median
+first full pack inspection fell from 868 to 196 ms in five alternating
+fresh-process pairs. These timings exclude interpreter startup and solves.
+Both dependency channels passed on Server Core. The candidate passed 66
+operator controls on all three platforms, and 7 templates and 26 full
+projects on Windows and Mac. A clean Windows 11 desktop remains a separate
+acceptance environment.
 
 ### Release plan · two public deliveries
 

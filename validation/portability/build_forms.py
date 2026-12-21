@@ -21,6 +21,7 @@ from agentfem.constitutive import elasticity
 from agentfem.backends._compiled_forms import (
     CATALOG, PLANE, expression_key, identity, signature,
 )
+from agentfem.backends._form_pack import binding_digest, index_bindings
 from agentfem.operators.elasticity import stiffness_operator
 from agentfem.results.projection import _projection_forms, _small_strain_expressions
 
@@ -273,29 +274,78 @@ def plan():
                 yield scope, forms._operator_signature(normalized), normalized
 
 
-def build(destination, cache):
+def _batches(groups, size):
+    """Keep each physical key once. Never mix UFCx forms and expressions."""
+    if size < 1:
+        raise ValueError("Expected a positive batch size.")
+    seen = set()
+    pending = {False: {}, True: {}}
+    for scope, key, expr in plan():
+        groups[scope].add(key)
+        if key in seen:
+            continue
+        seen.add(key)
+        batch = pending[isinstance(expr, tuple)]
+        batch[key] = expr
+        if len(batch) == size:
+            pending[isinstance(expr, tuple)] = {}
+            yield batch
+    for batch in pending.values():
+        if batch:
+            yield batch
+
+
+def _compile(batch, options):
+    """Derive export names from the input order, never from directory order."""
+    import ffcx.codegeneration.jit
+    import ffcx.naming
+
+    objects = list(batch.values())
+    expressions = isinstance(objects[0], tuple)
+    compile_batch = (ffcx.codegeneration.jit.compile_expressions if expressions
+                     else ffcx.codegeneration.jit.compile_forms)
+    _, module, _ = compile_batch(
+        objects, options=ffcx.get_options({"scalar_type": np.float64}), **options)
+    symbols = [
+        ffcx.naming.expression_name(expr, module.__name__) if expressions
+        else ffcx.naming.form_name(expr, index, module.__name__)
+        for index, expr in enumerate(objects)
+    ]
+    exports = {s for s in dir(module.lib) if s.startswith(("form_", "expression_"))}
+    if len(exports) != len(batch) or set(symbols) != exports:
+        raise RuntimeError(f"AFM-FORM-PACK: unexpected exports in {module.__name__}.")
+    for expr, symbol in zip(objects, symbols, strict=True):
+        kernel = getattr(module.lib, symbol)
+        if expressions:
+            points = np.ascontiguousarray(expr[1], dtype=np.float64)
+            shape = (kernel.num_points, kernel.entity_dimension)
+            if shape != points.shape or bytes(module.ffi.buffer(kernel.points, points.nbytes)) != points.tobytes():
+                raise RuntimeError(f"AFM-FORM-PACK: wrong evaluation points for {symbol}.")
+        elif module.ffi.string(kernel.signature).decode() != expr.signature():
+            raise RuntimeError(f"AFM-FORM-PACK: wrong signature for {symbol}.")
+    return module, symbols
+
+
+def build(destination, cache, *, batch_size=8):
     started = perf_counter()
     destination.mkdir(parents=True, exist_ok=False)
     entries = {}
     groups = {scope: set() for scope in CATALOG}
-    for scope, key, normalized in plan():
-        groups[scope].add(key)
-        if key in entries:
-            continue
-        _, module, _ = dolfinx.jit.ffcx_jit(
-            MPI.COMM_SELF, normalized, form_compiler_options={"scalar_type": np.float64},
-            jit_options={"cache_dir": cache})
-        symbol, = [s for s in dir(module.lib) if s.startswith(("form_", "expression_"))]
+    options = dolfinx.jit.get_options({"cache_dir": cache})
+    for batch in _batches(groups, batch_size):
+        module, symbols = _compile(batch, options)
         binary = Path(shutil.copy(module.__file__, destination))
-        entries[key] = {
-            "module": module.__name__, "symbol": symbol,
-            "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
-        }
+        digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+        for key, symbol in zip(batch, symbols, strict=True):
+            entries[key] = {"module": module.__name__, "symbol": symbol, "sha256": digest}
     groups = {scope: sorted(keys) for scope, keys in groups.items()}
-    record = {"runtime": identity(), "forms": entries, "groups": groups}
+    record = {"runtime": identity(), "forms": entries, "groups": groups,
+              "bindings_sha256": binding_digest(entries, groups)}
+    index_bindings(record, scopes=CATALOG)
     (destination / "manifest.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
 
     print(json.dumps({"scopes": len(groups), "references": sum(map(len, groups.values())),
+                      "modules": len({e["module"] for e in entries.values()}),
                       "unique_kernels": len(entries), "seconds": round(perf_counter() - started, 2),
                       "bytes": sum(p.stat().st_size for p in destination.iterdir())}))
 
@@ -304,11 +354,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument("--batch-size", type=int, default=8, choices=(1, 2, 4, 8),
+                        help="Maximum exports per module. Use 1 for the original single-export layout.")
     args = parser.parse_args()
     if dolfinx.has_petsc:
         # Development control on a PETSc host. Windows builds use their real runtime.
         from unittest.mock import patch
         with patch.object(dolfinx, "has_petsc", False):
-            build(args.destination, args.cache)
+            build(args.destination, args.cache, batch_size=args.batch_size)
     else:
-        build(args.destination, args.cache)
+        build(args.destination, args.cache, batch_size=args.batch_size)

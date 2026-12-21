@@ -279,3 +279,21 @@ def test_operator_contract_reaches_installed_evidence_before_promotion():
     assert "conda-evidence-conda-forge" in release["foundation-audit"]
     assert "agentfem-native-windows/stiffness.json" in release["foundation-audit"]
     assert "verify_stiffness.py" in (ROOT / "tests/windows/conda.ps1").read_text()
+
+
+def test_native_pack_benchmarks_and_full_inventory_are_opt_in():
+    install = jobs("windows-conda.yml")["install"]
+    assert "inputs.full_inventory && !inputs.public_version && matrix.channel == 'conda-forge'" in install
+    assert "inputs.reference_artifact && !inputs.public_version && matrix.channel == 'conda-forge'" in install
+    assert install.index(r"Get-FileHash D:\reference.zip") < install.index("benchmark_form_pack.py doctor")
+    assert "structural_acceptance.ps1" in install
+    assert "D:/audit/projects/**/outputs/**" in install
+
+
+def test_windows_archives_keep_all_template_payloads():
+    # New output roles (audit records, model IR, checkpoints) must survive download.
+    for workflow, job, root in (("windows-conda.yml", "install", "audit"),
+                                ("windows-portable-acceptance.yml", "acceptance", "check")):
+        paths = {line.strip() for line in jobs(workflow)[job].splitlines()}
+        assert f"D:/{root}/templates/*/outputs/**" in paths
+        assert f"D:/{root}/inventory.json" in paths

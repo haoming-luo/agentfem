@@ -4,9 +4,11 @@
 """Audit installed reports without loading a candidate solver or extension."""
 from hashlib import sha256
 import json
+from pathlib import Path
 
 import pytest
 
+from agentfem.backends._form_pack import binding_digest
 from tools.verify_portable_results import compare_catalogs, compare_operators
 from validation.portability.verify_stiffness import required_patches
 
@@ -16,25 +18,57 @@ def test_form_pack_comparison_uses_physical_keys_not_platform_names(tmp_path):
     for root, suffix in ((a, ".so"), (b, ".pyd")):
         root.mkdir()
         raw = root.name.encode()
-        (root / ("kernel" + suffix)).write_bytes(raw)
+        (root / ("libffcx_forms_123" + suffix)).write_bytes(raw)
         manifest = {
             "runtime": {"machine": root.name, "platform": root.name, "extension": suffix,
                         "scalar": "float64"},
             "groups": {"first": ["elastic"], "second": ["elastic"]},
-            "forms": {"elastic": {"module": "kernel", "sha256": sha256(raw).hexdigest()}},
+            "forms": {"elastic": {"module": "libffcx_forms_123", "symbol": "form_abc",
+                                  "sha256": sha256(raw).hexdigest()}},
         }
         path = root / "manifest.json"
         path.write_text(json.dumps(manifest))
     counts = compare_catalogs(a, b)
     assert counts["references"] == 2 and counts["unique_keys"] == 1
-    (b / "kernel.pyd").write_bytes(b"corrupted")
+    (b / "libffcx_forms_123.pyd").write_bytes(b"corrupted")
     with pytest.raises(AssertionError):
         compare_catalogs(a, b)
-    (b / "kernel.pyd").write_bytes(raw)
+    (b / "libffcx_forms_123.pyd").write_bytes(raw)
     manifest["groups"]["second"] = ["unknown"]
     path.write_text(json.dumps(manifest))
     with pytest.raises(AssertionError):
         compare_catalogs(a, b)
+
+
+def test_offline_audit_checks_group_membership_and_hashes_each_binary_once(tmp_path, monkeypatch):
+    roots = tmp_path / "mac", tmp_path / "windows"
+    reads = []
+    read = Path.read_bytes
+
+    def counted(path):
+        reads.append(path)
+        return read(path)
+
+    for root, suffix in zip(roots, (".so", ".pyd"), strict=True):
+        root.mkdir()
+        data = root.name.encode()
+        name = "libffcx_forms_cafe"
+        (root / (name + suffix)).write_bytes(data)
+        forms = {key: dict(module=name, symbol="form_" + key, sha256=sha256(data).hexdigest())
+                 for key in ("a", "b")}
+        groups = {"first": ["a"], "second": ["a", "b"]}
+        manifest = dict(forms=forms, groups=groups, bindings_sha256=binding_digest(forms, groups),
+                        runtime=dict(machine=root.name, platform=root.name, extension=suffix))
+        path = root / "manifest.json"
+        path.write_text(json.dumps(manifest))
+    monkeypatch.setattr(Path, "read_bytes", counted)
+    counts = compare_catalogs(*roots)
+    assert len(reads) == 2
+    assert counts["candidate_bytes"] == len(data)
+    groups["first"] = ["b"]
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(AssertionError, match="bindings changed"):
+        compare_catalogs(*roots)
 
 
 def test_replay_requires_unchanged_inputs_and_reproducible_candidate(tmp_path, monkeypatch):

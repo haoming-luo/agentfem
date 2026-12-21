@@ -379,6 +379,7 @@ def _required_runtime(*, initialize: bool = True, load_kernels: bool = True) -> 
         "packaging": ("packaging.version",),
     }
     records = {}
+    pack_counts = {}
     for package, imports in modules.items():
         if package == "petsc4py" and getattr(sys.modules.get("dolfinx"), "has_petsc", None) is False:
             package = "precompiled_forms"
@@ -397,10 +398,7 @@ def _required_runtime(*, initialize: bool = True, load_kernels: bool = True) -> 
             for module in imports:
                 imported = import_module(module)
                 if package == "precompiled_forms":
-                    if load_kernels:
-                        imported.probe()
-                    else:
-                        imported.probe(load=False)
+                    pack_counts = imported.probe(load=load_kernels)
         except Exception as exc:
             records[package] = {
                 "available": False,
@@ -417,7 +415,7 @@ def _required_runtime(*, initialize: bool = True, load_kernels: bool = True) -> 
             # The plural fields describe the complete, verified catalogue.
             spaces = list(space_records())
             records["precompiled_forms"].update(
-                inspection="loaded" if load_kernels else "abi_and_hashes",
+                **pack_counts, inspection="loaded" if load_kernels else "abi_and_hashes",
                 scopes=list(SCOPES), ranks=1, scalar="float64", geometry_degree=1,
                 geometry_degrees=sorted({item["geometry_degree"] for item in spaces}), spaces=spaces,
             )

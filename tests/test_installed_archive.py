@@ -5,6 +5,7 @@
 """The consumer must see the same scientific artifacts as the producing job."""
 from hashlib import sha256
 import json
+import shutil
 
 import pytest
 
@@ -30,6 +31,19 @@ def test_archive_requires_checkpoint_and_exact_run(tmp_path):
     inventory = tmp_path / "projects.json"
     inventory.write_text(json.dumps(report))
     assert audit(tmp_path)["archive_verified"] == 1
+    # A template can have the same name as a project and share its output roles.
+    # Losing only a template payload must fail the audit without changing project counts.
+    template = shutil.copytree(project, tmp_path / "templates/sheet")
+    row = dict(item, template="sheet")
+    del row["project"]
+    (tmp_path / "inventory.json").write_text(json.dumps({"templates": [row]}))
+    assert audit(tmp_path)["archive_templates"] == 1
+    (template / "outputs/one/final.npz").unlink()
+    result = audit(tmp_path)
+    assert result["archive_verified"] == 1 and result["archive_templates"] == 0
+    assert result["incomplete"]["templates/sheet"]["missing"] == ["final.npz"]
+    shutil.copyfile(checkpoint, template / "outputs/one/final.npz")
+    assert not audit(tmp_path)["incomplete"]
     checkpoint.rename(run / "other.npz")
     issue = audit(tmp_path)["incomplete"]["sheet"]
     assert issue == {"missing": ["final.npz"], "issues": ["AFM-SEAL-004"]}
