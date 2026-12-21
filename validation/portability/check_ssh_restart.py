@@ -101,7 +101,11 @@ def exercise(target, root, law, assumption):
     baseline, full = segment(target, project, law + "-baseline", assets, args)
     # Only a verified, declared checkpoint crosses back. Never copy outputs wholesale.
     restart = "restart.npz"
-    shutil.copyfile(first / paused["artifacts"]["restart"], project / restart)
+    prior = target.submit(project, request, assets=assets, arguments=early, max_new_runs=0)
+    selected = target.fetch_checkpoint(prior, root / law / "selected", artifact="restart")
+    require(selected.read_bytes() == (first / paused["artifacts"]["restart"]).read_bytes(),
+            "Different state in targeted return")
+    shutil.copyfile(selected, project / restart)
     last, continued = segment(target, project, law + "-restart", [*assets, restart],
                               ["--restart", restart, *args])
     return compare(baseline, first, last, full, continued)

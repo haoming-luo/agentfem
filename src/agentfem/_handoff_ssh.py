@@ -244,13 +244,19 @@ class Target:
     def fetch(self, receipt, destination, *, wait=0):
         return self._fetch(receipt, destination, wait)
 
-    def _fetch(self, receipt, destination, wait, check_source=None):
+    def fetch_checkpoint(self, receipt, destination, *, artifact, wait=0):
+        """Retrieve one sealed restart, not an incomplete result directory."""
+        if not isinstance(artifact, str) or not artifact:
+            raise ValueError("AFM-HANDOFF-CHECKPOINT: specify a restart artifact key")
+        return self._fetch(receipt, destination, wait, checkpoint=artifact)
+
+    def _fetch(self, receipt, destination, wait, check_source=None, *, checkpoint=None):
         deadline = time.monotonic() + jobs._seconds(wait, allow_zero=True)
         root = Path(destination).resolve()
-        cached = local(root, receipt["run_id"]).is_dir()
+        cached = checkpoint is None and local(root, receipt["run_id"]).is_dir()
         while True:
             reply = self._call("status" if cached else "fetch", receipt["request"], receipt=receipt,
-                               wait=max(0, deadline - time.monotonic()))
+                               wait=max(0, deadline - time.monotonic()), checkpoint=checkpoint)
             if reply["receipt"] != receipt:
                 raise ValueError("AFM-HANDOFF-CONFLICT: mismatched worker reply")
             if reply["status"] == "partial" and check_source:
@@ -304,6 +310,24 @@ class Target:
 
         if check_source:
             check_source()
+        if checkpoint is not None:
+            names.difference_update(records)
+            primary = reply.get("primary")
+            if reply.get("checkpoint") != checkpoint or primary not in names:
+                raise ValueError("AFM-HANDOFF-CHECKPOINT: target did not confirm this checkpoint")
+            # Keep independent selections separate even for identical filenames.
+            final = local(root, "restart-" + files[primary]["sha256"])
+
+            def verify(folder):
+                for name in names:
+                    path = local(folder, name)
+                    if not path.is_file() or not matches(name, path):
+                        raise ValueError("AFM-HANDOFF-CHECKPOINT: missing or corrupt restart member")
+                return names, sum((folder / n).stat().st_size for n in names)
+
+            directory_path = jobs._publish(final, records, lambda: (names, reply["bytes"], matches, copy),
+                                           verify)
+            return directory_path / primary
         return jobs._receive(root, receipt, records, lambda: (names, reply["bytes"], matches, copy),
                              allow_partial=partial)
 

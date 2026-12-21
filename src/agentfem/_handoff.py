@@ -354,14 +354,24 @@ def _fetch(target, receipt, destination, *, allow_partial=False):
 
 def _receive(root, receipt, records, inventory, *, allow_partial=False):
     final = local(root, receipt["run_id"])
+
+    def verify(folder):
+        _check_records(folder, records)
+        return result_files(folder, receipt, allow_partial=allow_partial)
+
+    return _publish(final, records, inventory, verify)
+
+
+def _publish(final, records, inventory, verify):
+    """A failed return must never expose a half-written result or restart."""
+    root = final.parent
     if not final.exists():
         names, size, matches, copy = inventory()
         root.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=root, prefix=".return-") as tmp:
             staging = Path(tmp)
             _payload(staging, names, size, records, matches, copy)
-            _check_records(staging, records)
-            expected, actual_size = result_files(staging, receipt, allow_partial=allow_partial)
+            expected, actual_size = verify(staging)
             if expected != names or actual_size != size:
                 raise ValueError("AFM-HANDOFF-RECORD: received inventory differs from publication")
             try:
@@ -370,8 +380,7 @@ def _receive(root, receipt, records, inventory, *, allow_partial=False):
             except OSError:
                 if not final.exists():
                     raise
-    _check_records(final, records)
-    result_files(final, receipt, allow_partial=allow_partial)
+    verify(final)
     return final
 
 

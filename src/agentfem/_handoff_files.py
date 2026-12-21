@@ -141,6 +141,23 @@ def providers(required):
     return result
 
 
+def checkpoint_files(root, artifact):
+    """Select by sealed artifact key only, never a caller-supplied filesystem path."""
+    result = json.loads((root / "result.json").read_text(encoding="utf-8"))
+    name = result["artifacts"].get(artifact)
+    if not name:
+        raise ValueError("AFM-HANDOFF-CHECKPOINT: no such artifact")
+    path = local(root, name)
+    if path.suffix == ".json":
+        members = companions(path)
+        if members:
+            return name, {name, *((path.parent / k).relative_to(root).as_posix() for k in members)}
+    elif path.suffix == ".npz" and any(
+            item["path"] == name for item in result.get("checkpoint_records", ())):
+        return name, {name}
+    raise ValueError("AFM-HANDOFF-CHECKPOINT: expected a registered restart")
+
+
 def result_files(root, receipt, *, digests=None, allow_partial=False):
     """Bind both records to this run before following any result references."""
     execution = root / "execution.json"

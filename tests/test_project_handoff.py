@@ -481,6 +481,19 @@ def test_only_bound_checkpoint_payloads_return_and_validate(source, remote, targ
 
     monkeypatch.setattr(transport, "_launch", launch)
     receipt = remote.submit(source, "test")
+    isolated = source / "one-station"
+    with pytest.raises(ValueError, match="CHECKPOINT"):
+        remote.fetch_checkpoint(receipt, isolated, artifact="field")
+    assert not isolated.exists()
+    selected = remote.fetch_checkpoint(receipt, isolated, artifact="restart")
+    assert selected.name == filename
+    assert len(list(isolated.rglob("*.npz"))) == 3
+    assert not list(isolated.rglob("*.h5")) and not list(isolated.rglob("result.json"))
+    assert replace(remote, max_download_bytes=0).fetch_checkpoint(
+        receipt, isolated, artifact="restart") == selected
+    selected.write_text("{}")
+    with pytest.raises(ValueError, match="corrupt restart"):
+        remote.fetch_checkpoint(receipt, isolated, artifact="restart")
     run = remote.fetch(receipt, source / "results")
     payloads = list((run / "restart").glob("*.npz"))
     assert len(payloads) == 3 and not any("unrelated" in p.name for p in payloads)

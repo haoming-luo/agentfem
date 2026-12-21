@@ -163,6 +163,14 @@ def _retrieve(job, data):
     hashes = dict(state["records"])
     run, names, size = jobs._verified(job, receipt, state["records"], digests=hashes,
                                       allow_partial=state["status"] == "partial")
+    if data.get("checkpoint") is not None:
+        from ._handoff_files import checkpoint_files
+        primary, subset = checkpoint_files(run, data["checkpoint"])
+        if not subset.issubset(names):
+            raise ValueError("AFM-HANDOFF-RECORD: unregistered checkpoint member")
+        state.update(checkpoint=data["checkpoint"], primary=primary)
+        names = subset | state["records"].keys()
+        size = sum((run / name).stat().st_size for name in subset)
     return {**state, "directory": run.relative_to(job.parent).as_posix(), "bytes": size,
             "files": {name: {"size": (run / name).stat().st_size,
                              "sha256": hashes.get(name) or _file_digest(run / name)}
