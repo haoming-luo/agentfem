@@ -32,6 +32,349 @@
   "standard_direct": 25,
   "keys": 6698,
   "offline_probes": 231,
+  "follow_up": {
+    "builds": {
+      "7310ddb8": {
+        "mac": "8ef4f3b8b1aa6b729e77a37f8c3a505f0c1c612e500d6017aa80f6fe402a83f5",
+        "linux": "ca59565203cbad1292f5c2ebc6e1392b69d1062f28508884e171b418a6f1f82a"
+      },
+      "b887324e": {
+        "mac": "855dfb1d53cdc64812e2bcea41c8488a1623f8a0e533b937e2a8a1f8acd014b3",
+        "linux": "3c6022dd133430f4dee63708672b9c7a3ecfdd7b5d9aedc0314caec011706e18"
+      },
+      "77867d70": {
+        "mac": "5c05096c772a0271f8bf769a3fc731bb22ca1f7a23fb40a7b5b916cbde489059",
+        "linux": "d28a148ea16052bd0c5bbef4b3deb317e56aead776fb5503859fb65d1ada3d02"
+      },
+      "41ab8120": {
+        "mac": "f1ad67f71bd4b320442482d797286cb86c954e35d4282440abecb458862b1021",
+        "linux": "bb8ef428193a12de972bb3f1a220f3b43aaa260e8f3f98dfce0b2e05ac6d97f9"
+      }
+    },
+    "reverse": {
+      "build": "7310ddb8",
+      "source": "001-run",
+      "resumed": "20261221T180223Z-445ef5",
+      "selected_bytes": 2742872,
+      "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+      "frames": [
+        141,
+        72
+      ],
+      "shared": 72,
+      "identical_grid": false,
+      "first_reference_index": 69,
+      "fields_checked": true,
+      "identical_suffix": true,
+      "max_absolute_difference": {
+        "Node/U": 4.334310688136611e-13,
+        "Node/UMAG": 1.5631940186722204e-13,
+        "Cell/UR_CELL": 2.398081733190338e-14,
+        "Cell/equivalent_plastic_strain_SP1": 1.8818280267396403e-14,
+        "Cell/equivalent_plastic_strain_SP2": 1.0380585280245214e-14,
+        "Cell/equivalent_plastic_strain_SP3": 0,
+        "Cell/equivalent_plastic_strain_SP4": 9.978129433818594e-15,
+        "Cell/equivalent_plastic_strain_SP5": 1.7069679003611782e-14
+      },
+      "max_profile_error_mm": 3.126388037344441e-13,
+      "source_run": "20261221T180151Z-404573",
+      "origin_mm": 68,
+      "transfer_mm": 69,
+      "profile_points": 702,
+      "control": "fb26b42a"
+    },
+    "histories": {
+      "build": "7310ddb8",
+      "rows": [
+        {
+          "material": "damage",
+          "frames": 18,
+          "field_error": 0,
+          "history_error": 0,
+          "state_error": 0,
+          "state_arrays": 11,
+          "run_ids": [
+            "20261221T180218Z-62a192",
+            "20261221T180212Z-c9d12c",
+            "20261221T180229Z-8e5865"
+          ]
+        },
+        {
+          "material": "viscoelastic",
+          "frames": 18,
+          "field_error": 0,
+          "history_error": 0,
+          "state_error": 0,
+          "state_arrays": 9,
+          "run_ids": [
+            "20261221T180240Z-6a4264",
+            "20261221T180236Z-c2ca30",
+            "20261221T180244Z-da01c4"
+          ]
+        }
+      ]
+    },
+    "partial_file": {
+      "build": "b887324e",
+      "rows": [
+        {
+          "run": "20261221T173357Z-189232",
+          "damaged": false,
+          "retained": 3916800,
+          "reused": 3916800,
+          "download_bytes": 29992331,
+          "total_bytes": 33909131,
+          "new_runs": 0
+        },
+        {
+          "run": "20261221T173357Z-189232",
+          "damaged": true,
+          "retained": 3916800,
+          "reused": 0,
+          "download_bytes": 33909131,
+          "total_bytes": 33909131,
+          "new_runs": 0
+        }
+      ]
+    },
+    "replay": {
+      "scope": "Three identical job IDs. Local replay on macOS, both endpoints installed from listed revision. Zero uploads, downloads or solves. Seconds, not solver timings.",
+      "before": [
+        {
+          "calls": [
+            "batch",
+            "status",
+            "status",
+            "status"
+          ],
+          "wall_seconds": 0.6041008329484612,
+          "runs": [
+            "20261221T180759Z-ddc7a4",
+            "20261221T180807Z-fbc5a1",
+            "20261221T180821Z-4651c4"
+          ]
+        },
+        {
+          "calls": [
+            "batch",
+            "status",
+            "status",
+            "status"
+          ],
+          "wall_seconds": 0.5691335420124233,
+          "runs": [
+            "20261221T180759Z-ddc7a4",
+            "20261221T180807Z-fbc5a1",
+            "20261221T180821Z-4651c4"
+          ]
+        },
+        {
+          "calls": [
+            "batch",
+            "status",
+            "status",
+            "status"
+          ],
+          "wall_seconds": 0.565140041988343,
+          "runs": [
+            "20261221T180759Z-ddc7a4",
+            "20261221T180807Z-fbc5a1",
+            "20261221T180821Z-4651c4"
+          ]
+        }
+      ],
+      "after": [
+        {
+          "calls": [
+            "batch"
+          ],
+          "wall_seconds": 0.1566599999787286,
+          "runs": [
+            "20261221T180759Z-ddc7a4",
+            "20261221T180807Z-fbc5a1",
+            "20261221T180821Z-4651c4"
+          ]
+        },
+        {
+          "calls": [
+            "batch"
+          ],
+          "wall_seconds": 0.14552274998277426,
+          "runs": [
+            "20261221T180759Z-ddc7a4",
+            "20261221T180807Z-fbc5a1",
+            "20261221T180821Z-4651c4"
+          ]
+        },
+        {
+          "calls": [
+            "batch"
+          ],
+          "wall_seconds": 0.14840516698313877,
+          "runs": [
+            "20261221T180759Z-ddc7a4",
+            "20261221T180807Z-fbc5a1",
+            "20261221T180821Z-4651c4"
+          ]
+        }
+      ],
+      "before_build": "77867d70",
+      "after_build": "41ab8120"
+    },
+    "candidate": {
+      "build": "41ab8120",
+      "templates": [
+        {
+          "template": "steady-heat",
+          "run": "20261221T181234Z-625367",
+          "observables": 8,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.973,
+          "verification": "passed",
+          "seal": "sha256:1a39a99a9f86e3763d1532bf910d214294fa4cdbbd4f0093d22cbfe67cd13d0b",
+          "resources": {
+            "child_cpu_seconds": 0.740474,
+            "child_max_rss_bytes": 167677952,
+            "wall_seconds": 0.7586359169999923
+          },
+          "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+          "max_error_K": 1.4381384971784428e-11,
+          "outward_power_W": [
+            -321.4285714282784,
+            321.4285714286483
+          ]
+        },
+        {
+          "template": "static-solid",
+          "run": "20261221T181240Z-7b6d19",
+          "observables": 24,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.455,
+          "verification": "passed",
+          "seal": "sha256:06b8ea485185df3a5a06d127d3a1e79890efbf45484059da6ad36fe576830c78",
+          "resources": {
+            "child_cpu_seconds": 0.759805,
+            "child_max_rss_bytes": 168931328,
+            "wall_seconds": 0.7768420000002152
+          },
+          "case_sha256": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0"
+        },
+        {
+          "template": "static-results",
+          "run": "20261221T181243Z-e97285",
+          "observables": 20,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.669,
+          "verification": "passed",
+          "seal": "sha256:ce5ebafec43c4c173149082a6621036e4249f2ed758a515f2c8faf0dcfd2de1a",
+          "resources": {
+            "child_cpu_seconds": 0.853078,
+            "child_max_rss_bytes": 171876352,
+            "wall_seconds": 0.8915374999996857
+          },
+          "case_sha256": "bc008059d5f8e236ebcb600bed2cc2da0f422cc0ab01e80a6f794b996ced8d5e"
+        },
+        {
+          "template": "structural-dynamics",
+          "run": "20261221T181247Z-7e809d",
+          "observables": 30,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.46,
+          "verification": "passed",
+          "seal": "sha256:ac298d2603dee9435fa996b29fa142486667f80e98740ff56af3e8aafc2d7eca",
+          "resources": {
+            "child_cpu_seconds": 0.7539849999999999,
+            "child_max_rss_bytes": 168595456,
+            "wall_seconds": 0.764560167000127
+          },
+          "case_sha256": "75b11cee05fd35fa982a81a654a8e3648d894059a5ea6567e23e3bcf7a3f5935"
+        },
+        {
+          "template": "dynamic-results",
+          "run": "20261221T181251Z-392eb7",
+          "observables": 37,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.456,
+          "verification": "passed",
+          "seal": "sha256:89d722fbc2905ebb4ca6633d9f9f4130bf02903586e70e7fcf2fb595819182fc",
+          "resources": {
+            "child_cpu_seconds": 0.7510479999999999,
+            "child_max_rss_bytes": 169086976,
+            "wall_seconds": 0.7655868339998051
+          },
+          "case_sha256": "10637725d337cf18ad90e00c1af60956f4d51e89c9d3159a68342a972990d133"
+        },
+        {
+          "template": "nonlinear-results",
+          "run": "20261221T181254Z-6594c3",
+          "observables": 38,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.649,
+          "verification": "passed",
+          "seal": "sha256:e776afdeb5e21110dadb60728880f9421eede6870319668a2eff88117d303e81",
+          "resources": {
+            "child_cpu_seconds": 0.8917390000000001,
+            "child_max_rss_bytes": 171421696,
+            "wall_seconds": 0.9498440830002437
+          },
+          "case_sha256": "b8a49941b5c3bea236e245f36cf3519693af7e2f777ee8306057e18b0ef94a86"
+        },
+        {
+          "template": "heat-campaign",
+          "run": "20261221T181258Z-ec84f6",
+          "observables": 3,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.442,
+          "verification": "passed",
+          "seal": "sha256:7aa24638ef734fcd18c5d9adf05e3ad1c9ba7329ec812b14144615cecff01be3",
+          "resources": {
+            "child_cpu_seconds": 0.755145,
+            "child_max_rss_bytes": 157990912,
+            "wall_seconds": 0.7738486670004932
+          },
+          "case_sha256": "0a8709aba9acc6f050de28073fc923a7466fbeff65ed8f1452b81d55d363d7fd"
+        }
+      ],
+      "failures_exercise": {
+        "recovered": "20261221T181248Z-7d55e7",
+        "same_exit": true,
+        "concurrent_run": "20261221T181309Z-9a2f52",
+        "resources": {
+          "drop": {
+            "child_cpu_seconds": 0.749201,
+            "child_max_rss_bytes": 167571456,
+            "wall_seconds": 6.758902918999411
+          },
+          "second": {
+            "child_cpu_seconds": 0.7460249999999999,
+            "child_max_rss_bytes": 167628800,
+            "wall_seconds": 0.7609988329995758
+          }
+        },
+        "failed": [
+          "failure"
+        ],
+        "not_started": [
+          "not-started"
+        ],
+        "cancelled_exit": 15,
+        "deadline": 124,
+        "preflight": "passed",
+        "unknown": "blocked",
+        "capacity": {
+          "visible_cpus": 10,
+          "cpu_quota": 3,
+          "memory_limit_bytes": 5368709120,
+          "available_memory_ceiling_bytes": 1988513792,
+          "advisories": [
+            "AFM-PERF-CPU-QUOTA"
+          ]
+        },
+        "duplicate_payload_transfers": 0
+      },
+      "resume_linux_mac_max_profile_error_mm": 8.171241461241152e-13
+    }
+  },
   "runs": [
     {
       "name": "steady-heat",

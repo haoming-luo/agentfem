@@ -144,6 +144,7 @@ if check["preflight"] != "passed":
 
 # One explicit action for the unchanged project. Keep the ID before starting.
 answer = server.run(source, "design-01", lock=check["runtime_lock"])
+# answer["resources"] describes the original job, not this client's wait.
 ```
 
 When recovering, reuse the **same target, project, arguments, assets and ID**.
@@ -191,6 +192,9 @@ target root per study. A completed job with a matching input inventory may
 supply the declared files for later cases, never the writable working tree.
 Each new job stages its own copies and rechecks every input before claiming
 the ID. Storage required for staging therefore differs from bytes uploaded.
+`max_upload_bytes` limits the declared bytes of a new upload. Set it to zero
+to allow only already-staged inputs. A batch checks all known local return
+sizes before fetching; it cannot reserve space for as-yet unknown results.
 
 - Preflight separates visible CPUs from shared CPU-time quotas and reports
   readable memory and disk ceilings. There is no reservation. Unknown runtime
@@ -205,10 +209,13 @@ the ID. Storage required for staging therefore differs from bytes uploaded.
   on the same target, case, inputs and solver before drawing conclusions.
 
 The preview distinguishes files missing from complete local runs
-(`unreturned_bytes`), intact whole files left from an interrupted return
+(`unreturned_bytes`), verified whole files and partial prefixes
 (`recoverable_bytes`) and the difference (`download_bytes`). Values are
-per completed request. They exclude SSH overhead. A partial file costs its
-full size. `max_download_bytes` on the target limits each return. A retry
+per completed request. They exclude SSH overhead. For an interrupted file
+the target hashes the corresponding prefix of the verified artifact.
+Only a local match enables [SFTP reget](https://man.openbsd.org/sftp#reget).
+Changed bytes require a full file. The complete result must still verify.
+`max_download_bytes` on the target limits each return. A retry
 rechecks the files at use; the preview does not reserve them. If this
 blocks, raise the download allowance or choose a smaller **existing**
 checkpoint, not another solve.
@@ -218,6 +225,12 @@ checkpoint, not another solve.
 ```python
 # Explicitly choose an artifact key from this run. No implicit resume.
 state = server.fetch_checkpoint(receipt, destination, artifact=restart_key)
+
+# Other direction: stage a chosen local checkpoint in a matching project.
+checkpoint = jobs.stage_checkpoint(manifest, source, artifact=restart_key)
+# Use the case's normal argument name, e.g. --resume or --restart.
+answer = server.run(source, "continued-02", assets=[*files, *checkpoint["assets"]],
+                    arguments=["--resume", checkpoint["path"]])
 ```
 
 The path points at one restart artifact and, for a supported multi-file
@@ -275,6 +288,27 @@ client readiness, scheduler support or behavior after server power loss.
   child CPU 15.89 vs 33.89 s (46 keys matched per comparison). Use this as a
   measurement recipe, not a default thread count for other problems.
 
+### Follow-up · reverse restart and bounded reuse
+
+- Mac resumed from its own 68 mm state, advanced to 69 mm, registered the
+  new station and sent only its descriptor and five payloads (2,742,872
+  bytes of state) with the original inputs. Linux drew to 70 mm and
+  unloaded. All 72 suffix frames matched the continuous Mac reference.
+  The maximum absolute differences were 4.34e-13 mm in displacement,
+  1.89e-14 across the five plastic strain layers, and 3.13e-13 mm in
+  the coordinates of the 702 profile points (rounded up).
+- A rate-limited SFTP client was killed mid-HDF5 on the existing cup run.
+  The retry needed 29,992,331 instead of 33,909,131 file bytes. Damaging
+  the retained prefix forced a full transfer. Both attempts refused a
+  budget one byte short, verified the returned run and launched no solver.
+- The same three heat results were already present on both sides. Three
+  read-only replays per build reduced the SSH calls from four to one and
+  median elapsed time from 0.569 to 0.148 s on loopback. These are lookup
+  costs. The original job measurements are distinct from retrieval time.
+- Both packages rebuilt from `41ab8120` passed the seven template comparisons,
+  the interrupted-job exercise and a return from the older registered
+  draw checkpoint. See `follow_up` in the evidence for individual builds.
+
 ### Repeat without a checkout on the target
 
 Run the installed client from outside the source tree. Each connected
@@ -297,6 +331,10 @@ Use `check_ssh_handoff.py --projects NAME ...` for reviewed examples; set
 an adequate per-solve `--timeout` (seconds, e.g. 3600 for a full forming test).
 For an existing complete draw run use `check_ssh_station.py` with the same
 target, request ID, reference project and a fresh local work directory.
-Use `check_ssh_resources.py --project nafems_creep_cylinder --threads 1 2
+For the opposite direction add `--reverse-from` and a local manifest with a
+registered 69 mm checkpoint, selecting a **new** request ID. To interrupt
+an already computed large HDF5 use `check_ssh_resume.py` with the target,
+existing request ID, reviewed project name and a fresh local work directory.
+It runs no solves. Use `check_ssh_resources.py --project nafems_creep_cylinder --threads 1 2
 --repeats 3 --timeout 90` with the four connection/work arguments above
 to repeat the thread comparison. Never send login material with the project.
