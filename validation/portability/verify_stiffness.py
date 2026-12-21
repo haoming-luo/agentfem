@@ -132,32 +132,57 @@ def verify(mode):
         value = matrix(form, x) if len(form.arguments()) == 2 else load(form, x)
         np.testing.assert_allclose(value, exact, rtol=1.e-11, atol=1.e-12, err_msg=key)
         measurements[key] = value
+    if missing := required_patches() - measurements.keys():
+        raise ValueError(f"Missing analytical patches: {sorted(missing)}")
     return measurements
 
 
-def compare_operators(reference, candidate):
-    """Compare installed stiffness and force readings, including the enriched basis."""
-    a, b = (json.loads(path.read_text(encoding="utf-8")) for path in (reference, candidate))
-    # Frozen 0.5.6 reports have 30 entries. New reports also cover mass,
-    # damping, inertial work and stiffness over every elastic space.
-    assert a.keys() == b.keys(), sorted(a.keys() ^ b.keys())
-    extended = {k for k in a if k.endswith(("-K", "-mass_form", "-inertial_form", "-damping_form"))}
-    assert len(a) - len(extended) >= 30
-    if extended:
-        for name in a:
-            if name.endswith("-0.01") and not name.startswith(("PK1-", "dPK1-")):
-                cell, degree, assumption, _ = name.split("-")
-                assert f"{cell}-{degree}-{assumption}-K" in extended
-                for term in ("mass", "damping", "inertial"):
-                    assert f"{cell}-{degree}-{term}_form" in extended
-    else:
-        assert len(a) == 30
-    assert {"tet15-stiffness", "tet15-force"} <= a.keys()
+def required_patches(*, legacy=False):
+    """Independent regression floor. Shrinking the build catalog cannot shrink this set."""
+    names = {"tet15-stiffness", "tet15-force"}
+    for strain in (-.02, .01):
+        names.update((f"PK1-{strain}", f"dPK1-{strain}"))
+    for cell in ("triangle", "quadrilateral", "tetrahedron", "hexahedron"):
+        plane = cell in ("triangle", "quadrilateral")
+        for degree in (1, 2):
+            prefix = f"{cell}-{degree}-"
+            for assumption in (("plane_stress", "plane_strain") if plane else (None,)):
+                for strain in (-.02, .01):
+                    names.add(f"{prefix}{assumption}-{strain}")
+                if not legacy:
+                    names.add(f"{prefix}{assumption}-K")
+            if not legacy:
+                names.update(prefix + term + "_form" for term in ("mass", "damping", "inertial"))
+    return names
+
+
+def _unique_values(pairs):
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError("Duplicate operator measurement")
+    return values
+
+
+def compare_operators(reference, candidate, *, require_current=False):
+    """Read historical pairs offline. Release checks always require current measurements."""
+    a, b = (json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_values)
+            for path in (reference, candidate))
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        raise ValueError("Expected operator measurement objects")
+    if a.keys() != b.keys():
+        raise AssertionError(f"Different operator sets: {sorted(a.keys() ^ b.keys())}")
+    required = required_patches()
+    if require_current or a.keys() != required_patches(legacy=True):
+        if missing := required - a.keys():
+            raise AssertionError(f"Missing operator measurements: {sorted(missing)}")
     errors = {}
     for name, value in a.items():
-        assert np.isfinite(value) and np.isfinite(b[name]), name
+        for number in (value, b[name]):
+            if type(number) not in (float, int) or not np.isfinite(number):
+                raise AssertionError(f"Invalid operator measurement: {name}")
         error = abs(value - b[name])
-        assert error <= 1.e-12 + 1.e-11 * abs(value), (name, error)
+        if error > 1.e-12 + 1.e-11 * abs(value):
+            raise AssertionError((name, error))
         errors[name] = error
     return errors
 
@@ -166,7 +191,7 @@ if __name__ == "__main__":
     if sys.argv[1] == "--compare":
         reference, candidate, *others = map(Path, sys.argv[2:])
         for report in (candidate, *others):
-            errors = compare_operators(reference, report)
+            errors = compare_operators(reference, report, require_current=True)
             print(f"{report}: {len(errors)} matched, max absolute difference {max(errors.values()):.3g}")
         sys.exit(0)
     values = verify(sys.argv[1])

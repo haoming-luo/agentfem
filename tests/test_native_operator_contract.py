@@ -25,6 +25,17 @@ def assemble(a):
         (2, "dolfinx.fem.form")]
 
 
+def test_jit_exemptions_only_cover_the_documented_site():
+    call = "from dolfinx import fem\ndef solve(x): return fem.form(x)"
+    exception = call + "  # jit-only: PETSc diagnostic"
+    expected = [(2, "dolfinx.fem.form")]
+    assert list(new_codegen(call, exception)) == []
+    assert list(new_codegen(exception, call)) == expected
+    assert list(new_codegen(call, call.replace("form(x)", "form(2*x)"))) == expected
+    assert list(new_codegen("", call + "  # jit-only: ")) == expected
+    assert list(new_codegen("", call + "; note = '# jit-only: false'")) == expected
+
+
 def test_unknown_family_and_unsupported_space_never_become_heat():
     for name, cell, degree in (("typo", "quadrilateral", 1),
                                ("heat", "triangle", 2), ("elasticity", "interval", 1)):
@@ -49,16 +60,6 @@ def test_each_declared_cell_requires_kernels(monkeypatch):
     monkeypatch.setattr(builder, "heat_forms", incomplete)
     with pytest.raises(ValueError, match="empty .*quadrilateral"):
         list(builder.kernels("heat", runtime.PLANE, 1))
-
-
-def test_declared_spaces_include_the_existing_elastic_patches():
-    # The generator may expand this set. Removing a space must not silently
-    # remove its independent reference measurements as well.
-    spaces = {(cell, degree) for physics, cells, degree in runtime.CATALOG.values()
-              if physics == "elasticity" for cell in cells}
-    required = {(cell, degree) for degree in (1, 2)
-                for cell in ("triangle", "quadrilateral", "tetrahedron", "hexahedron")}
-    assert required <= spaces
 
 
 def test_public_weak_forms_and_independent_native_requests_are_covered(monkeypatch):

@@ -35,9 +35,9 @@ coefficient order, integration measure, basis, quadrature and sampling points.
    of public `agentfem.forms.*_form` functions and verifies PETSc responses.
    Add a physical reference for new observables. A check can only observe
    paths exercised by its controls.
-4. The change classifier flags additional direct DOLFINx/FFCx compilation
-   sites. Route portable operations through the shared binding. A deliberately
-   guarded JIT path requires an inline `# jit-only: reason` and a test of the
+4. The change classifier flags new direct DOLFINx/FFCx calls, changed
+   arguments and removed JIT exemptions. Route portable operations through
+   the shared binding. A deliberately guarded JIT path requires an inline `# jit-only: reason` and a test of the
    alternative or explicit refusal. The annotation documents intent and does
    not implement the runtime guard.
 
@@ -53,6 +53,8 @@ the native Windows candidate. Windows forbids JIT during the sweep. The
 release audit compares the three reports before certification. Check an
 individual pair with
 `python validation/portability/verify_stiffness.py --compare linux.txt stiffness.json`.
+The release check requires all 66 baseline measurements on each platform.
+The offline comparison API also reads matching historical 30-item reports.
 The acceptance limit is `1e-12 + 1e-11 * abs(reference)`. Custom user UFL
 outside the supported catalog still needs a JIT-capable runtime.
 

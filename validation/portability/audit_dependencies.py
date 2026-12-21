@@ -7,8 +7,10 @@ Run with ordinary Python from any directory. No solver imports are needed.
 import argparse
 import ast
 from collections import Counter
+from io import StringIO
 import json
 import subprocess
+import tokenize
 from pathlib import Path
 
 
@@ -18,7 +20,7 @@ COMPILES = {"dolfinx.fem.form", "dolfinx.fem.Expression", "dolfinx.fem.compile_f
             "dolfinx.jit.ffcx_jit", "ffcx.codegeneration.jit.compile_forms"}
 
 
-def dependencies(tree):
+def dependencies(tree, *, fingerprint=False):
     """Record site, scope and evidence. A guarded import is still a review site."""
     aliases = {}
     sites = []
@@ -37,8 +39,8 @@ def dependencies(tree):
         def mark(kind, reason):
             sites.append({"line": node.lineno, "scope": scope, "kind": kind, "reason": reason})
 
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            scope = node.name
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            scope = f"{scope}.{node.name}" if scope else node.name
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             for item in node.names:
                 prefix = (node.module or "") + "." if isinstance(node, ast.ImportFrom) else ""
@@ -52,6 +54,9 @@ def dependencies(tree):
             name = aliases.get(root, root) + ("." + rest if rest else "")
             if name in COMPILES:
                 mark("codegen", name)
+                if fingerprint:
+                    # Resolve the callee through aliases, retain arguments without line numbers.
+                    sites[-1]["arguments"] = tuple(ast.dump(arg) for arg in (*node.args, *node.keywords))
         for child in ast.iter_child_nodes(node):
             visit(child, scope)
 
@@ -78,19 +83,18 @@ def inventory(root):
 def new_codegen(previous, current):
     """Compare calls by enclosing function, ignoring moved lines and import aliases."""
     def sites(source):
-        for hit in dependencies(ast.parse(source)):
-            if hit["kind"] == "codegen":
-                yield (hit["scope"], hit["reason"]), hit["line"]
+        comments = {token.start[0] for token in tokenize.generate_tokens(StringIO(source).readline)
+                    if token.type == tokenize.COMMENT and token.string.startswith("# jit-only:")
+                    and token.string.removeprefix("# jit-only:").strip()}
+        for hit in dependencies(ast.parse(source), fingerprint=True):
+            if hit["kind"] == "codegen" and hit["line"] not in comments:
+                yield (hit["scope"], hit["reason"], hit["arguments"]), hit["line"]
 
     existing = Counter(key for key, _ in sites(previous))
-    lines = current.splitlines()
     for key, line in sites(current):
         if existing[key]:
             existing[key] -= 1
-            continue
-        # A deliberate PETSc-only site must explain its scope locally.
-        reason = lines[line-1].partition("# jit-only:")[2].strip()
-        if not reason:
+        else:
             yield line, key[1]
 
 
