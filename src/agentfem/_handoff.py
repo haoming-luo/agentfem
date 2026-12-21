@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from pathlib import Path
 import re
 import subprocess
@@ -13,6 +14,8 @@ from tempfile import TemporaryDirectory
 from ._handoff_files import (
     copy_files, free_space, inputs, local, require_space, result_files, with_arguments,
 )
+from ._project_records import load_record
+from ._result_menu import result_summary
 from .project import ProjectConfig, RunContext, _write_json, new_run_id
 from .provenance import _file_digest, require_runtime
 
@@ -206,6 +209,56 @@ def submit_batch(source, target, requests, *, assets=(), max_new_runs, expected_
     return {key: ready[key] for key in requests}
 
 
+def _payload(origin, staging, names, size, records):
+    """Recover whole artifacts by rename, never reuse an unchecked file prefix."""
+    missing = set(names)
+    # Never retain a visible result.json or trust a cached filename as identity.
+    cache = staging.parent / (".transfer-" + records["result.json"])
+    if cache.is_symlink():
+        raise ValueError("AFM-HANDOFF-LINK: transfer cache")
+    artifacts = names.difference(records)
+
+    def slot(name):
+        return cache / sha256(name.encode("utf-8")).hexdigest()
+
+    try:
+        if cache.is_dir():
+            for name in artifacts:
+                saved = slot(name)
+                path = staging / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if saved.is_symlink() or not saved.is_file():
+                    continue
+                try:
+                    saved.rename(path)
+                except FileNotFoundError:  # another fetch claimed it
+                    continue
+                source = origin / name
+                if (path.stat().st_size == source.stat().st_size
+                        and _file_digest(path) == _file_digest(source)):
+                    missing.remove(name)
+                    size -= path.stat().st_size
+                else:
+                    path.unlink()  # discard only the private, invalid scratch copy
+        require_space(staging.parent, size)
+        copy_files(origin, staging, missing)
+    except (OSError, ValueError):
+        # A broken connection may leave the source inaccessible. Revalidate
+        # against the verified source on retry, not while handling this error.
+        for name in artifacts:
+            part = staging / name
+            if part.is_file() and not part.is_symlink():
+                cache.mkdir(exist_ok=True)
+                part.replace(slot(name))
+        raise
+    finally:
+        if cache.is_dir():
+            try:
+                cache.rmdir()
+            except OSError:  # another attempt or retained payload
+                pass
+
+
 def fetch(target, receipt, destination):
     """Only retrieve: never dispatch, update latest, or rewrite a seal."""
     job = _request_dir(target, receipt["request"])
@@ -218,10 +271,9 @@ def fetch(target, receipt, destination):
     if not final.exists():
         origin, names, size = _verified(job, receipt, records)
         root.mkdir(parents=True, exist_ok=True)
-        require_space(root, size)
         with TemporaryDirectory(dir=root, prefix=".return-") as tmp:
             staging = Path(tmp)
-            copy_files(origin, staging, names)
+            _payload(origin, staging, names, size, records)
             _check_records(staging, records)
             result_files(staging, receipt)
             try:
@@ -233,3 +285,24 @@ def fetch(target, receipt, destination):
     _check_records(final, records)
     result_files(final, receipt)
     return final
+
+
+def run(source, target, request, *, assets=(), arguments=(), max_new_runs=1,
+        expected_runtime=None):
+    """One authorized action. Retry by the same ID; return the existing result summary."""
+    source = Path(source).resolve(strict=True)
+    plan = inputs(source, assets, arguments)
+    job = _job(source, target, request)
+    receipt = _submit(source, job, plan, max_new_runs, _lock(expected_runtime))
+    # The user may have edited or replaced the local project during a long solve.
+    if inputs(source, plan["files"], plan["arguments"]) != plan:
+        raise ValueError("AFM-HANDOFF-CHANGED: source changed; retrieve by request separately")
+    returned = fetch(target, receipt, ProjectConfig.load(source).output_directory)
+    record, path = load_record(returned, require_result=True)
+    summary = result_summary(record, path)
+    convergence = ((record.get("performance") or {}).get("solver") or {}).get("convergence")
+    if isinstance(convergence, dict):
+        summary["solver"] = {k: convergence[k] for k in (
+            "kind", "backend", "ksp_type", "pc_type", "factor_solver_type", "converged"
+        ) if k in convergence}
+    return summary

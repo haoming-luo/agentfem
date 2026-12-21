@@ -116,17 +116,35 @@ def exercise(root, template, field):
     cli(local, "run", "--project", str(project), "--json")
     latest = (outputs / "latest.json").read_bytes()
     baseline, = outputs.glob("*/result.json")
-    with patch.object(transfer, "copy_files", side_effect=InterruptedError("interrupted")):
+    copy = transfer.copy_files
+    attempts = []
+
+    def interrupt_once(origin, staging, names):
+        if not attempts:
+            largest = max(names - {"execution.json", "result.json"},
+                          key=lambda name: (origin / name).stat().st_size)
+            attempts.append(largest)
+            copy(origin, staging, [largest])
+            raise InterruptedError("interrupted")
+        require(attempts[0] not in names, "Re-copied an unchanged payload")
+        copy(origin, staging, names)
+
+    with patch.object(transfer, "copy_files", side_effect=interrupt_once):
         try:
             transfer.fetch(target, receipt, outputs)
         except InterruptedError:
             require(not (outputs / receipt["run_id"]).exists(), "Partial result exposed")
         else:
             raise ValueError("Did not exercise transfer failure")
-    start = perf_counter()
-    returned = transfer.fetch(target, receipt, outputs)
-    return_seconds = perf_counter() - start
+        start = perf_counter()
+        returned = transfer.fetch(target, receipt, outputs)
+        return_seconds = perf_counter() - start
+    require(not list(outputs.glob(".transfer-*")), "Transfer scratch was retained")
     require(transfer.fetch(target, receipt, outputs) == returned, "Repeated download")
+    summary = transfer.run(project, target, "first", max_new_runs=0, expected_runtime=lock)
+    require(summary["run_id"] == receipt["run_id"] and not summary["missing_files"],
+            "Retry did not select the intended run")
+    summary_bytes = len(json.dumps(summary, ensure_ascii=False).encode("utf-8"))
     target.rename(root / "offline")
     require((outputs / "latest.json").read_bytes() == latest, "Overwrote latest")
     saved = returned / "result.json"
@@ -135,14 +153,26 @@ def exercise(root, template, field):
     if template not in {"heat-campaign", "nonlinear-results"}:
         require(actual["converged"] and actual.get("backend") == "petsc" and actual.get("ksp_type"),
                 f"Missing actual PETSc solve evidence: {actual}")
+        require(summary["solver"]["ksp_type"] == actual["ksp_type"], "Lost solver identity")
     start = perf_counter()
     info = subprocess.run([sys.executable, "-I", "-X", "utf8", "-m", "agentfem.cli",
                            "inspect", str(saved), "--json"], check=True, capture_output=True, cwd=local)
     inspect_seconds = perf_counter() - start
     require(json.loads(info.stdout)["metadata"]["run"]["run_id"] == receipt["run_id"],
             "Inspect returned the wrong run")
+    require(summary_bytes < len(info.stdout), "Summary is larger than full inspection")
     check = Path(__file__).with_name("check_returned_run.py")
     cli(local, "verify", str(saved), "--json")
+    if template == "nonlinear-results":
+        from agentfem.viewer import build_viewer
+        app = build_viewer(saved, field="UMAG", association="point")
+        app.state.ready()
+        try:
+            app.controller.on_server_ready()
+            require(not app.state.error and app.state.legend_title == "UMAG",
+                    f"Could not view returned history: {app.state.error}")
+        finally:
+            app.controller.on_server_exited()
     if field:
         subprocess.run([sys.executable, "-I", "-X", "utf8", str(check), str(saved),
                         "--case-sha256", transfer.inputs(project)["files"]["case.py"]["sha256"],
@@ -150,7 +180,8 @@ def exercise(root, template, field):
                        check=True, timeout=120, cwd=local)
     return {"template": template, "run_id": receipt["run_id"], "solver": actual.get("kind"),
             "submit_s": submit_seconds, "return_s": return_seconds,
-            "inspect_s": inspect_seconds, "inspect_bytes": len(info.stdout),
+            "inspect_s": inspect_seconds, "inspect_bytes": len(info.stdout), "summary_bytes": summary_bytes,
+            "recovered_bytes": (returned / attempts[0]).stat().st_size,
             "returned_bytes": sum(f.stat().st_size for f in returned.rglob("*") if f.is_file()),
             **compare_outputs(baseline, saved, template)}
 

@@ -13,6 +13,11 @@ remote transport, background scheduler or cross-backend checkpoint conversion.
 ```python
 from agentfem import _handoff as jobs
 
+# One authorized action, using a persistent request ID:
+answer = jobs.run(source, target, "first")
+# If the reply is lost, recover it without allowing a fresh solve:
+answer = jobs.run(source, target, "first", max_new_runs=0)
+
 # Use a persistent ID for each intended execution. Preserve it across retries.
 requests = {"study-01": [], "study-02": ["--load", "2"]}
 files = ("data/steel.csv",)  # explicit dependencies of this example
@@ -42,6 +47,10 @@ run = jobs.fetch(target, receipts["study-01"], source / "outputs")
 - An absent exit means **unconfirmed**; check the target before deciding to
   launch again. A failed exit retains its log. An interrupted copy is retried
   by ID, not by rerunning. Only a verified, complete directory becomes visible.
+  A caught I/O failure can retain payloads in a hidden transfer directory.
+  Retry compares size and hash against the verified original before moving a
+  completed member into place. A partial member is recopied in full. This
+  is not byte-range resume or a guarantee after power loss.
   A failed batch stops at the first unconfirmed job. Earlier jobs keep their
   own IDs. No automatic cancellation or retry of a solver.
 - Use the returned path for inspect, verify or the viewer. Historical absolute
@@ -78,21 +87,26 @@ Field and measurement comparisons use rtol and atol 1e-12. The existing
 returned-run test exercises viewer state, probe values and corrupted HDF5
 rejection on the five standard fields_xdmf templates.
 
-| Template | Observed |
-|---|---|
-| nonlinear-results | 5 frames, U/UMAG/S; run 20261221T155932Z-57f8f0 |
-| heat-campaign | 6 rows, X and Y; run 20261221T155934Z-b71044 |
-| steady-heat | 217 temperatures, 180 cells; run 20261221T155935Z-e09cbf |
-| static-solid | U/UMAG/S/E/MISES, 105 points, 80 cells |
-| static-results | U/UMAG/S |
-| dynamic-results | 3 frames including velocity and acceleration |
-| structural-dynamics | 2 frames; run 20261221T155946Z-be7de8 |
+| Template | Run | Frames | Recovered / returned bytes | Summary / full inspect bytes |
+|---|---|---:|---:|---:|
+| nonlinear-results | 20261221T160543Z-f7307e | 5 | 74584 / 170320 | 936 / 75918 |
+| heat-campaign | 20261221T160546Z-0872f8 | 6 samples | 96768 / 115479 | 606 / 17142 |
+| steady-heat | 20261221T160547Z-b60608 | 1 | 22538 / 52224 | 1193 / 28022 |
+| static-solid | 20261221T160550Z-065da0 | 1 | 40820 / 80146 | 2080 / 37267 |
+| static-results | 20261221T160553Z-b5a4f4 | 1 | 38326 / 90421 | 2136 / 50183 |
+| dynamic-results | 20261221T160556Z-992f15 | 3 | 59864 / 117661 | 1428 / 54688 |
+| structural-dynamics | 20261221T160559Z-a0e109 | 2 | 45384 / 87312 | 1437 / 40180 |
 
 All seven passed. The nonlinear result previously sealed only the XDMF index
 and model file. Its missing H5 was reproduced during transfer. The output plan
 now registers the H5 before sealing and includes serial PVD frame dependencies.
-The nonlinear run above returned 170325 bytes in 5.8 ms; offline CLI inspect
-returned 75923 bytes in 83 ms. These are individual local observations.
+The test interrupts each return after copying the largest artifact. Recovery
+reused 378284 of 713563 bytes, with no second solve. Source hashes are still
+read; this is not a network speedup claim. Across 13 frames all field
+differences were zero. The nonlinear history also opened offline in the viewer.
+Its retry took 6.3 ms; CLI inspect took 90 ms. These are local observations.
+The existing result summary plus solver details took 9816 bytes in total,
+versus 303400 bytes for full CLI JSON. This measures response sizes, not tokens.
 
 Independent wall check: unit length and depth, height 0.2 m, conductivity 45,
 film coefficient 25, hot/ambient 400/300 K. With q = 100/(1/45 + 1/25),
@@ -101,6 +115,10 @@ the first and last element columns. Observed max error 2.28e-11 K and powers
 −321.4285714281 / +321.4285714287 W (limits 1e-8 K, 1e-7 W).
 Linear results reported actual PETSc preonly / LU. No inferred factor package
 for nonlinear or aggregate campaign reports.
+
+Regression coverage: 304 single-process checks plus three two-rank checks and
+three optional direct factor checks (python-mumps 0.0.6, MUMPS-seq 5.8.2).
+Additional interruption and single-action tests run without solver imports.
 
 Outstanding: real host boundary, Windows/WSL and Linux transfer, remote process
 status and cancellation, parallel VTK piece inventories, target capability

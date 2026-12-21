@@ -134,6 +134,40 @@ def test_changed_input_during_staging(source, target, monkeypatch):
     assert not list(target.iterdir())
 
 
+@pytest.mark.parametrize("damage", [False, True])
+def test_interrupted_payload_reuses_only_matching_files(source, target, monkeypatch, damage):
+    receipt = transport.submit(source, target, "transfer")
+    directory = source / "结果"
+    attempted = []
+
+    def copy(src, dst, names):
+        attempted.append(set(names))
+        if len(attempted) == 1:
+            files.copy_files(src, dst, ["field.h5"])
+            raise OSError("network down")
+        files.copy_files(src, dst, names)
+
+    monkeypatch.setattr(transport, "copy_files", copy)
+    with pytest.raises(OSError, match="network down"):
+        transport.fetch(target, receipt, directory)
+    saved, = directory.glob(".transfer-*/*")
+    assert saved.read_bytes() == b"test"
+    assert not (directory / receipt["run_id"]).exists()
+    if damage:
+        saved.write_bytes(b"xxxx")  # a length check alone is insufficient
+    else:
+        with monkeypatch.context() as no_space:
+            no_space.setattr(files.shutil, "disk_usage", lambda _: SimpleNamespace(free=0))
+            with pytest.raises(ValueError, match="SPACE"):
+                transport.fetch(target, receipt, directory)
+        assert saved.is_file()
+    returned = transport.fetch(target, receipt, directory)
+    assert ("field.h5" in attempted[1]) == damage
+    assert (returned / "field.h5").read_bytes() == b"test"
+    assert verify_manifest(returned / "result.json").verified
+    assert not list(directory.glob(".transfer-*"))
+
+
 def test_lost_exit_and_failed_job_never_auto_retry(source, target, monkeypatch):
     calls = []
     monkeypatch.setattr(transport, "_launch", lambda *args: calls.append(args) or 7)
@@ -218,3 +252,23 @@ def test_runtime_identity_and_project_requirements(source, target):
     with pytest.raises(ValueError, match="PROJECT"):
         transport.submit(source, target, "invalid")
     assert not (target / "invalid").exists()
+
+
+def test_one_action_binds_return_to_project_and_never_follows_latest(source, target):
+    report = transport.run(source, target, "one")
+    assert report == transport.run(source, target, "one", max_new_runs=0)
+    assert report["record"] == str(source / "结果" / report["run_id"] / "result.json")
+    assert report["missing_files"] == []
+    assert json.loads((source / "结果/latest.json").read_text())["run_id"] == "newer"
+
+
+def test_edited_source_cannot_receive_old_run_implicitly(source, target, monkeypatch):
+    def edit(*args):
+        (source / "材料表.csv").write_text("43")
+        return publish(*args)
+
+    monkeypatch.setattr(transport, "_launch", edit)
+    with pytest.raises(ValueError, match="CHANGED"):
+        transport.run(source, target, "one", assets=["材料表.csv"])
+    assert (target / "one/exit.json").exists()
+    assert not list((source / "结果").glob("*/result.json"))
