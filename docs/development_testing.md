@@ -103,6 +103,14 @@ outside the supported catalog still needs a JIT-capable runtime.
 
 ### When two builds disagree
 
+Pair mesh nodes and quadrature sites by physical location. The installed
+comparison requires a one-to-one match within the coordinate tolerance,
+compares the original coordinates and checks connectivity exactly after
+renumbering. It rejects missing or ambiguous sites. Sorting two sets of
+rounded coordinates independently can swap whole columns of a curved mesh
+when one coordinate falls on a rounding boundary. If meshes really differ,
+use the [same-mesh control](reference/portable_workflow_056.md#repeat-the-comparison).
+
 Compare the **same accepted state** first. Match inputs, units, mesh, step
 schedule and extraction points. Check continuous versus resumed runs in one
 installation before comparing installations. Keep the first failing state,

@@ -53,6 +53,54 @@ def test_renumbering_and_moved_integration_values(tmp_path):
         compare(a, b)
 
 
+def test_roundoff_across_decimal_boundary_preserves_physical_locations(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    # One ulp across a rounding boundary used to swap the ends of an
+    # entire column, even though their physical separation is one unit.
+    x = 1.0000000000005
+    for root, reverse in ((a, False), (b, True)):
+        out = write_result(root, reverse=reverse)
+        with h5py.File(out / "data.h5", "r+") as h:
+            del h["nodes"]
+            xyz = np.array([[x, 0.], [x, 1.], [x, 2.]])
+            if reverse:
+                xyz[0, 0] = np.nextafter(x, np.inf)
+            h["nodes"] = xyz[::-1] if reverse else xyz
+        with h5py.File(out / "data.integration-points.h5", "r+") as h:
+            group = h["rules/r"]
+            del group["coordinates"]
+            sites = xyz[:2, None, :]
+            group["coordinates"] = sites[::-1] if reverse else sites
+    matched = compare(a, b)["sample"]
+    assert 0. < matched["data.xdmf/0/points"] < 1.e-15
+    assert 0. < matched["points/r/xyz"] < 1.e-15
+    with h5py.File(out / "data.h5", "r+") as h:
+        h["u"][:] = [0., 3., 6.]
+    with pytest.raises(ValueError, match="Node/U"):
+        compare(a, b)
+    with h5py.File(out / "data.h5", "r+") as h:
+        h["u"][:] = [6., 3., 0.]
+        h["s"][:] = [2., 4.]
+    with pytest.raises(ValueError, match="Cell/S"):
+        compare(a, b)
+    with h5py.File(out / "data.h5", "r+") as h:
+        h["s"][:] = [4., 2.]
+        h["cells"][0] = [0, 2]
+    with pytest.raises(ValueError, match="connectivity"):
+        compare(a, b)
+
+
+def test_matching_rejects_false_neighbors_and_reused_nodes():
+    match = comparison["location_order"]
+    eps = np.finfo(float).eps
+    with pytest.raises(ValueError, match="Ambiguous"):
+        match(np.array([[0.], [eps]]), np.array([[eps], [0.]]))
+    with pytest.raises(ValueError, match="Ambiguous"):
+        match(np.array([[0.], [1.]]), np.array([[0.], [eps]]))
+    with pytest.raises(ValueError, match="Different mesh"):
+        match(np.array([[0.], [1. + 1.e-6]]), np.array([[0.], [1.]]))
+
+
 def test_full_runs_require_identical_input_and_units(tmp_path):
     a, b = tmp_path / "a", tmp_path / "b"
     write_result(a)

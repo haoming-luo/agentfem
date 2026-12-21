@@ -45,6 +45,17 @@ hosted build jobs for binary and numerical evidence. Run the complete project
 suite on the frozen candidate. Report artifact size, build and startup times
 separately from solve time. A faster package cannot offset a failed physical check.
 
+**Candidate evidence** · [Windows](https://github.com/haoming-luo/agentfem/actions/runs/50813768634)
+and [Unix/MPI](https://github.com/haoming-luo/agentfem/actions/runs/50813838012)
+tested runtime `b6738484`. The Windows package retained 529 kernels in 67
+libraries. Their combined size fell from 20.57 to 14.36 MB. The median
+first full pack inspection fell from 868 to 196 ms in five alternating
+fresh-process pairs. These timings exclude interpreter startup and solves.
+Both dependency channels passed on Server Core. The candidate passed 66
+operator controls on all three platforms, and 7 templates and 26 full
+projects on Windows and Mac. A clean Windows 11 desktop remains a separate
+acceptance environment.
+
 ### Release plan · two public deliveries
 
 Ship **0.5.6** for native Windows installation. Reuse the existing numerical
