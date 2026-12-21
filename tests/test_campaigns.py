@@ -145,6 +145,51 @@ def test_campaign_audit_hashes_artifacts_and_corruption_invalidates_resume(tmp_p
     assert second.audit()["acceptable"] is True
 
 
+def test_interrupted_sample_publication_preserves_last_record(tmp_path, monkeypatch):
+    from pathlib import Path
+    from agentfem.campaigns.core import _write_json
+
+    path = tmp_path / "cases" / "sample.json"
+    _write_json(path, {"response": 3.})
+    original = path.read_bytes()
+    other = path.with_suffix(".json.tmp")
+    other.write_text("unrelated")
+
+    def interrupt(self, dest):
+        assert dest == path and self != other
+        raise OSError("interrupted")
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "replace", interrupt)
+        with pytest.raises(OSError, match="interrupted"):
+            _write_json(path, {"response": 4.})
+    assert path.read_bytes() == original and other.read_text() == "unrelated"
+    assert set(path.parent.iterdir()) == {other, path}
+
+
+def test_unverified_artifact_does_not_reuse_or_invalidate_other_samples(tmp_path, monkeypatch):
+    import socket
+
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **k: pytest.fail("Unexpected connection"))
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0, 1))
+
+    def evaluate(values):
+        artifacts = {} if values["x"] == 0 else {"data": "https://example.invalid/field.h5"}
+        return campaigns.CaseOutcome(outputs={"response": values["x"]}, artifacts=artifacts)
+
+    study = campaigns.create(name="remote_data", parameter_space=space,
+                             outputs=(datasets.Quantity("response"),), evaluate=evaluate)
+    plan = campaigns.explicit(space, ({"x": 0.}, {"x": 1.}))
+    first = study.run(plan, output_directory=tmp_path)
+    audit = first.audit()
+    assert first.completed == 2 and audit["complete"] and not audit["acceptable"]
+    assert audit["issues"] == ("unverified_artifacts",)
+    assert audit["unverified_artifacts"] == ((first.records[1].case.case_id, "data"),)
+    assert not audit["corrupt_artifacts"]
+    again = study.run(plan, output_directory=tmp_path)
+    assert [r.reused for r in again.records] == [True, False]
+
+
 def test_campaign_captures_model_ir_from_built_case():
     class Case:
         def __init__(self, parameters):
