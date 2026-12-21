@@ -532,6 +532,7 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_operators.py",
     ),
     "src/agentfem/operators/": (
+        "tests/test_native_operator_contract.py",
         "tests/test_operators.py",
         "tests/test_common_workflows.py",
     ),

@@ -4,9 +4,11 @@
 
 Run with ordinary Python from any directory. No solver imports are needed.
 """
+import argparse
 import ast
 from collections import Counter
 import json
+import subprocess
 from pathlib import Path
 
 
@@ -73,5 +75,46 @@ def inventory(root):
     return {"module_counts": counts, "sites": files}
 
 
+def new_codegen(previous, current):
+    """Compare calls by enclosing function, ignoring moved lines and import aliases."""
+    def sites(source):
+        for hit in dependencies(ast.parse(source)):
+            if hit["kind"] == "codegen":
+                yield (hit["scope"], hit["reason"]), hit["line"]
+
+    existing = Counter(key for key, _ in sites(previous))
+    lines = current.splitlines()
+    for key, line in sites(current):
+        if existing[key]:
+            existing[key] -= 1
+            continue
+        # A deliberate PETSc-only site must explain its scope locally.
+        reason = lines[line-1].partition("# jit-only:")[2].strip()
+        if not reason:
+            yield line, key[1]
+
+
+def check_changes(base):
+    def git(*args):
+        return subprocess.check_output(["git", *args], text=True)
+
+    failed = False
+    changes = git("diff", "--no-renames", "--diff-filter=AM", "--name-status", base,
+                  "HEAD", "--", "src/agentfem/**/*.py", "src/agentfem/*.py")
+    for entry in changes.splitlines():
+        status, path = entry.split("\t", 1)
+        previous = "" if status == "A" else git("show", f"{base}:{path}")
+        for line, name in new_codegen(previous, Path(path).read_text(encoding="utf-8")):
+            print(f"::error file={path},line={line}::New direct {name} call. "
+                  "Use a shared binding or explain the guarded path with # jit-only: reason.")
+            failed = True
+    return failed
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", help="Reject new direct JIT sites relative to this commit.")
+    args = parser.parse_args()
+    if args.base:
+        raise SystemExit(int(check_changes(args.base)))
     print(json.dumps(inventory(Path(__file__).resolve().parents[2] / "src" / "agentfem"), indent=2))

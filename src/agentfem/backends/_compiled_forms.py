@@ -151,7 +151,7 @@ def _checked_binary(record, key):
     root = directory().resolve()
     entry = record["forms"].get(key)
     if entry is None:
-        raise UnsupportedForm("No installed kernel matches this element and weak form.")
+        raise UnsupportedForm(f"No installed kernel matches this element and weak form. Key: {key}")
     name = entry["module"]
     kind = "expression" if key.startswith("expression:") else "form"
     if not re.fullmatch(rf"libffcx_{kind}s_[0-9a-f]+", name):
@@ -205,6 +205,15 @@ def expression_key(expr, points):
     return "expression:" + compute_signature([(expr, np.empty((0, 0)))], tag)
 
 
+def _resolve(key, mesh, operation):
+    try:
+        return _load(key)
+    except UnsupportedForm as exc:
+        raise UnsupportedForm(
+            f"Missing {operation} on {mesh.topology.cell_name()} (key={key})."
+        ) from exc
+
+
 class InstalledExpression(fem.Expression):
     """DOLFINx 0.11 expression with an installed UFCx kernel, not a JIT call."""
 
@@ -216,7 +225,7 @@ class InstalledExpression(fem.Expression):
         if (mesh.comm.size != 1 or mesh.geometry.x.dtype != np.float64
                 or ufl.algorithms.extract_arguments(expr)):
             raise UnsupportedForm("Expected a serial float64 cell expression without arguments.")
-        mod, kernel = _load(expression_key(expr, points))
+        mod, kernel = _resolve(expression_key(expr, points), mesh, "cell expression")
         fields = ufl.algorithms.extract_coefficients(expr)
         constants = ufl.algorithms.analysis.extract_constants(expr)
         if (any(not isinstance(f, fem.Function) or f.function_space.mesh.ufl_domain() != domain
@@ -247,7 +256,7 @@ def bind(expr, space):
     normalized, side = signature(expr)
     from ..forms import _operator_signature
     key = _operator_signature(normalized)
-    mod, kernel = _load(key)
+    mod, kernel = _resolve(key, space.mesh, f"rank-{len(expr.arguments())} integral")
     if any(a.ufl_function_space() != space for a in expr.arguments()):
         raise UnsupportedForm("Expected one argument space.")
     coefficients = {c: c for c in normalized.coefficients()}

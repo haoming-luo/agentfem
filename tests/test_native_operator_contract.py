@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Audit the build without compiling a second pack on the PETSc runner."""
+from unittest.mock import Mock
+
+import dolfinx
+import pytest
+
+from agentfem import forms
+from agentfem.backends import _compiled_forms as runtime
+from validation.portability import build_forms as builder, verify_stiffness
+from validation.portability.audit_dependencies import new_codegen
+
+
+def test_only_new_unguarded_jit_sites_require_review():
+    old = "from dolfinx import fem\ndef assemble(a): return fem.form(a)"
+    current = """from dolfinx import fem as f
+def assemble(a):
+    f.form(a)
+    f.form(a)
+    f.Expression(a, points)  # jit-only: guarded PETSc diagnostic
+"""
+    assert list(new_codegen(old, current)) == [(4, "dolfinx.fem.form")]
+    assert list(new_codegen("", "from dolfinx.fem import form as make\nmake(a)")) == [
+        (2, "dolfinx.fem.form")]
+
+
+def test_unknown_family_and_unsupported_space_never_become_heat():
+    for name, cell, degree in (("typo", "quadrilateral", 1),
+                               ("heat", "triangle", 2), ("elasticity", "interval", 1)):
+        with pytest.raises(ValueError, match="AFM-FORM-CATALOG"):
+            list(builder.kernels(name, (cell,), degree))
+
+
+def test_registration_is_bidirectional(monkeypatch):
+    monkeypatch.setattr(builder, "orphan_forms", lambda *_: (), raising=False)
+    monkeypatch.delattr(builder, "heat_forms")
+    with pytest.raises(ValueError, match="missing factories .*heat.*undeclared factories .*orphan"):
+        builder.factories()
+
+
+def test_each_declared_cell_requires_kernels(monkeypatch):
+    heat = builder.heat_forms
+
+    def incomplete(domain, degree):
+        if domain.topology.cell_name() == "triangle":
+            yield from heat(domain, degree)
+
+    monkeypatch.setattr(builder, "heat_forms", incomplete)
+    with pytest.raises(ValueError, match="empty .*quadrilateral"):
+        list(builder.kernels("heat", runtime.PLANE, 1))
+
+
+def test_declared_spaces_include_the_existing_elastic_patches():
+    # The generator may expand this set. Removing a space must not silently
+    # remove its independent reference measurements as well.
+    spaces = {(cell, degree) for physics, cells, degree in runtime.CATALOG.values()
+              if physics == "elasticity" for cell in cells}
+    required = {(cell, degree) for degree in (1, 2)
+                for cell in ("triangle", "quadrilateral", "tetrahedron", "hexahedron")}
+    assert required <= spaces
+
+
+def test_public_weak_forms_and_independent_native_requests_are_covered(monkeypatch):
+    # Observe the public weak-form calls, including aliases that share a kernel.
+    helpers = {n: Mock(wraps=v, __name__=n) for n, v in vars(forms).items()
+               if not n.startswith("_") and n.endswith("_form") and callable(v)}
+    for name, helper in helpers.items():
+        monkeypatch.setattr(forms, name, helper)
+
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
+    groups = {scope: set() for scope in runtime.SCOPES}
+    for scope, key, _ in builder.plan():
+        groups[scope].add(key)
+    assert all(groups.values())
+    available = set().union(*groups.values())
+    for name, expr, _, _ in verify_stiffness.patches():
+        normalized, _ = runtime.signature(expr)
+        key = forms._operator_signature(normalized)
+        assert key in available, (
+            f"Missing native kernel for {name} key={key}. Check validation/portability/build_forms.py")
+    missing = sorted(n for n, helper in helpers.items() if not helper.called)
+    assert not missing, f"Exercise new public weak forms in a native factory or control: {missing}"
+
+
+def test_missing_kernel_reports_cell_and_key(monkeypatch):
+    from dolfinx import mesh
+    from mpi4py import MPI
+
+    monkeypatch.setattr(runtime, "_manifest", lambda: {"forms": {}})
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    with pytest.raises(runtime.UnsupportedForm, match=r"rank-2 integral on triangle .*key=absent"):
+        runtime._resolve("absent", domain, "rank-2 integral")
+
+
+def test_petsc_reference_patches():
+    measurements = verify_stiffness.verify("petsc")
+    assert {"tet15-force", "tet15-stiffness", "triangle-1-mass_form", "PK1-0.01"} <= measurements.keys()

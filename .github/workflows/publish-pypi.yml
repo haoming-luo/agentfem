@@ -395,6 +395,9 @@ jobs:
           python tests/external_elasticity_3d_benchmark_driver.py write /tmp/agentfem-nafems-le10.json
           mpirun -n 2 python tests/external_elasticity_3d_benchmark_driver.py compare /tmp/agentfem-nafems-le10.json
 
+      - name: Check installed PETSc operator patches
+        run: python -I validation/portability/verify_stiffness.py petsc /tmp/operators-linux.txt
+
       - name: Upload installed and distributed evidence for the coverage audit
         uses: actions/upload-artifact@v7
         with:
@@ -403,6 +406,7 @@ jobs:
             /tmp/agentfem-agent-acceptance.json
             /tmp/agentfem-platform-acceptance.json
             /tmp/agentfem-extension-acceptance.json
+            /tmp/operators-linux.txt
           if-no-files-found: error
 
   regression:
@@ -498,6 +502,9 @@ jobs:
             --platform-report /tmp/agentfem-macos-platform-acceptance.json \
             --require-platform macos
 
+      - name: Check installed PETSc operator patches
+        run: python -I validation/portability/verify_stiffness.py petsc /tmp/operators-macos.txt
+
       - name: Retain macOS installed acceptance independently
         if: always()
         uses: actions/upload-artifact@v7
@@ -506,6 +513,7 @@ jobs:
           path: |
             /tmp/agentfem-macos-agent-acceptance.json
             /tmp/agentfem-macos-platform-acceptance.json
+            /tmp/operators-macos.txt
           if-no-files-found: error
 
       - name: Retain the separately tested macOS native distribution
@@ -574,6 +582,18 @@ jobs:
         run: |
           python -m tools.ci_serial audit /tmp/serial
           python -m pip install --no-deps --force-reinstall dist/*.whl
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: conda-evidence-conda-forge
+          path: /tmp/agentfem-native-windows
+
+      - name: Compare installed Linux, macOS and native Windows operator responses
+        run: >-
+          python validation/portability/verify_stiffness.py --compare
+          /tmp/agentfem-foundation-linux/operators-linux.txt
+          /tmp/agentfem-foundation-macos/operators-macos.txt
+          /tmp/agentfem-native-windows/stiffness.json
 
       - name: Record the candidate-bound foundation acceptance
         run: |
