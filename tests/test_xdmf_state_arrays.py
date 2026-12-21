@@ -30,7 +30,9 @@ def write_case(tmp_path, shape, center):
 
 @pytest.mark.parametrize('width', [1, 2, 3, 4, 6, 9, 12, 24])
 @pytest.mark.parametrize('center', ['Cell', 'Node'])
-def test_standard_writer_native_reader_and_surface(tmp_path, width, center):
+def test_standard_writer_native_reader_and_surface(tmp_path, width, center, monkeypatch):
+    from agentfem.results import inspection
+    monkeypatch.setattr(inspection, "_read", lambda *a: pytest.fail("Loaded an entire display frame"))
     path = write_case(tmp_path, (width,), center)
     reader = pv.get_reader(path)  # independent reader, no AgentFEM repair
     for frame in (0, 1):
@@ -38,6 +40,10 @@ def test_standard_writer_native_reader_and_surface(tmp_path, width, center):
         grid = reader.read()
         count = grid.n_cells if center == 'Cell' else grid.n_points
         values = (grid.cell_data if center == 'Cell' else grid.point_data)['History']
+        pick = results.probe_visualization(path, field="History", frame=frame - 2,
+                                           **{"cell" if center == "Cell" else "node": count-1})
+        assert pick["time"] == (.25, .5)[frame] and pick["frame"] == frame
+        np.testing.assert_array_equal(pick["value"], values[-1])
         assert values.shape == ((count,) if width == 1 else (count, 3 if width == 2 else width))
         root = ET.parse(path)
         item = root.findall('.//Grid[@GridType="Uniform"]')[frame].find('Attribute[@Name="History"]/DataItem')
@@ -61,6 +67,27 @@ def test_standard_writer_native_reader_and_surface(tmp_path, width, center):
                 plotter.close()
     if width in (4, 6, 9, 12, 24):
         assert root.find('.//Attribute[@Name="History"]').get('AttributeType') == 'Matrix'
+
+
+@pytest.mark.parametrize("corrupt", ["time", "shape", "tuple", "geometry", "duplicate"])
+def test_direct_probe_rejects_inconsistent_saved_data(tmp_path, corrupt):
+    path = write_case(tmp_path, (4,), "Cell")
+    root = ET.parse(path)
+    grid = root.findall(".//Grid[@GridType='Uniform']")[-1]
+    field = grid.find('Attribute[@Name="History"]')
+    if corrupt == "duplicate":
+        grid.append(field)
+    elif corrupt == "shape":
+        field.find("DataItem").set("Dimensions", "3 1 4")
+    elif corrupt == "time":
+        grid.find("Time").set("Value", "9")
+    else:
+        with h5py.File(path.with_suffix(".h5"), "r+") as h5:
+            key = "Geometry" if corrupt == "geometry" else "Cell/History"
+            h5[f"Frames/0001/{key}"][0] = np.nan
+    root.write(path)
+    with pytest.raises(ValueError):
+        results.probe_visualization(path, field="History", cell=0)
 
 
 @pytest.mark.parametrize('width', [4, 6, 9, 12, 24])

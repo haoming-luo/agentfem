@@ -184,21 +184,29 @@ def probe_visualization(path, *, field, node=None, cell=None, frame=-1):
     selected = Path(path).expanduser().resolve(strict=True)
     source = ResultDirectory(selected.parent).result(selected)
     field, records = _saved_field(selected, field)
-    try:
-        grid, times, saved = _read(source, frame)
-    except IndexError as exc:
-        raise ValueError(str(exc)) from exc
-    data = grid.point_data if node is not None else grid.cell_data
     association = "point" if node is not None else "cell"
-    if field not in data or index >= len(data[field]):
-        raise ValueError(f"No {association} field {field!r} at index {index} in frame {saved}.")
-    raw = np.asarray(data[field][index])
+    if isinstance(frame, (bool, np.bool_)) or not isinstance(frame, Integral):
+        raise ValueError("frame must be an integer saved-frame index.")
+    from ._xdmf_arrays import unified_tuple
+    sample = unified_tuple(source, int(frame), "Node" if node is not None else "Cell", field, index)
+    if sample is None:
+        try:
+            grid, times, saved = _read(source, frame)
+        except IndexError as exc:
+            raise ValueError(str(exc)) from exc
+        data = grid.point_data if node is not None else grid.cell_data
+        if field not in data or index >= len(data[field]):
+            raise ValueError(f"No {association} field {field!r} at index {index} in frame {saved}.")
+        raw = np.asarray(data[field][index])
+        time = times[saved] if times else None
+    else:
+        saved, time, raw = sample
     if raw.dtype.kind not in "fiu" or not np.isfinite(raw).all():
         raise ValueError("Selected value must be numeric and finite.")
     location = "nodes" if node is not None else "cells"
     matches = [item for item in records if item.get("location") == location]
     unit = matches[0].get("unit") if len(matches) == 1 else None
     return {"schema": "agentfem.visualization-probe.v1", "source": str(source),
-            "frame": saved, "time": times[saved] if times else None,
+            "frame": saved, "time": time,
             "association": association, "index": int(index), "field": field,
             "value": raw.tolist(), "unit": unit, "scope": "saved_display_mesh_index"}
