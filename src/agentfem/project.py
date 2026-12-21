@@ -455,10 +455,13 @@ class ProjectConfig:
         if not config_path.is_file():
             raise FileNotFoundError(f"AgentFEM project file not found: {config_path}")
         record = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        return cls._from_record(config_path.parent, record)
+
+    @classmethod
+    def _from_record(cls, root, record):
         project = record.get("project", {})
         run = record.get("run", {})
         extension_record = record.get("extensions", {})
-        root = config_path.parent
         name = _safe_name(project.get("name", root.name), label="project.name")
         entrypoint = root / project.get("entrypoint", "case.py")
         output_directory = root / run.get("output_directory", "outputs")
@@ -514,6 +517,11 @@ class ProjectConfig:
             errors.append(
                 "run.output_directory must remain inside the project directory."
             )
+        return (*errors, *self._requirement_errors())
+
+    def _requirement_errors(self) -> tuple[str, ...]:
+        """Check declared requirements without assuming files are present here."""
+        errors = []
         selected_schema = _numeric_version(self.schema_version)
         current_schema = _numeric_version(CURRENT_PROJECT_SCHEMA_VERSION)
         if selected_schema is None:

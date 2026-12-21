@@ -99,6 +99,28 @@ def test_nested_cgroup_limit_includes_parent_when_child_unlimited(monkeypatch):
 def test_missing_and_malformed_limits_do_not_claim_infinite_memory(monkeypatch):
     monkeypatch.setattr(resources.environment, '_read', lambda _: '')
     assert resources.memory_limits()['cgroups'] == []
+    assert resources.cpu_quota() is None
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_cpu_quota_keeps_fractional_parent_limit(monkeypatch, version):
+    files = {
+        '/proc/self/cgroup': '0::/app\n' if version == 2 else '5:cpu,cpuacct:/app\n',
+        '/proc/self/mountinfo': '1 0 0:1 / /limits rw - ' + (
+            'cgroup2 cgroup rw\n' if version == 2 else 'cgroup cgroup rw,cpu,cpuacct\n'),
+        '/limits/app/cpu.max': 'max 100000', '/limits/cpu.max': '150000 100000',
+        '/limits/app/cpu.cfs_quota_us': '-1', '/limits/app/cpu.cfs_period_us': '100000',
+        '/limits/cpu.cfs_quota_us': '150000', '/limits/cpu.cfs_period_us': '100000',
+    }
+    monkeypatch.setattr(resources.environment, '_read', lambda path: files.get(str(path), ''))
+    assert resources.cpu_quota() == 1.5
+    monkeypatch.setattr(resources.environment, 'execution_environment', lambda **kw: {
+        'visible_cpus': 10, 'findings': [], 'memory_bytes': {}})
+    snapshot = resources.capacity('.', '.')
+    assert snapshot['cpu_quota'] == 1.5 and snapshot['visible_cpus'] == 10
+    assert snapshot['findings'][0]['code'] == 'AFM-PERF-CPU-QUOTA'
+    assert snapshot['available_memory_ceiling_bytes'] is None
+    assert resources.memory_limits()['cgroups'] == []
 
 
 @pytest.mark.parametrize('version', [1, 2])

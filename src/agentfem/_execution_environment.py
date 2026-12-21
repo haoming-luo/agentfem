@@ -6,6 +6,9 @@ from pathlib import Path
 import platform
 import re
 
+THREAD_VARIABLES = ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS',
+                    'BLIS_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS', 'NUMEXPR_NUM_THREADS')
+
 
 def _read(path):
     try:
@@ -60,10 +63,7 @@ def execution_environment(*, project, output):
                 parts = value.split()
                 if len(parts) == 2 and parts[0].isdigit() and parts[1] == 'kB':
                     memory[key] = int(parts[0]) * 1024
-    threads = {name: os.environ[name] for name in
-               ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS',
-                'BLIS_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS', 'NUMEXPR_NUM_THREADS')
-               if name in os.environ}
+    threads = {name: os.environ[name] for name in THREAD_VARIABLES if name in os.environ}
     # Requested operational settings, not evidence that a provider was selected
     # or that an MPI progress thread is actually active. Keep a fixed allowlist:
     # environment snapshots must not capture unrelated credentials.

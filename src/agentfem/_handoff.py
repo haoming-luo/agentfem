@@ -4,15 +4,17 @@
 from __future__ import annotations
 
 import json
+import math
 from hashlib import sha256
 from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 from tempfile import TemporaryDirectory
 
 from ._handoff_files import (
-    copy_files, free_space, inputs, local, require_space, result_files, with_arguments,
+    copy_files, free_space, inputs, local, providers, require_space, result_files, with_arguments,
 )
 from ._project_records import load_record
 from ._result_menu import result_summary
@@ -24,17 +26,26 @@ def _read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _request_dir(target, request):
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,79}", request):
+def _request_id(request):
+    if not isinstance(request, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,79}", request):
         raise ValueError("AFM-HANDOFF-REQUEST: use a lowercase request ID")
-    return local(Path(target).resolve(), request)
+    return request
 
 
-def _launch(workspace, run_id, arguments):
+def _request_dir(target, request):
+    return local(Path(target).resolve(), _request_id(request))
+
+
+def _command(workspace, run_id, arguments):
     command = [sys.executable, "-I", "-X", "utf8", "-m", "agentfem.cli", "run", "--json",
                "--project", str(workspace), "--run-id", run_id]
     if arguments:
         command += ["--", *arguments]
+    return command
+
+
+def _launch(workspace, run_id, arguments):
+    command = _command(workspace, run_id, arguments)
     with (workspace.parent / "run.log").open("xb") as log:
         return subprocess.run(command, cwd=workspace, stdout=log, stderr=subprocess.STDOUT,
                               check=False).returncode
@@ -89,34 +100,79 @@ def _submit(source, job, plan, limit, lock):
     _budget(limit, 1)
     job.parent.mkdir(parents=True, exist_ok=True)
     require_space(job.parent, plan["input_bytes"])
-    receipt = {"request": job.name, "digest": plan["digest"], "run_id": new_run_id(),
-               "project": plan["project"], "runtime_lock": lock}
     with TemporaryDirectory(dir=job.parent, prefix=".stage-") as tmp:
         staging = Path(tmp)
         # Projects without an explicit name derive their identity from the folder.
         workspace = local(staging, "project/" + plan["project"])
         workspace.mkdir(parents=True)
         copy_files(source, workspace, plan["files"])
-        if inputs(workspace, plan["files"], plan["arguments"]) != plan:
-            raise ValueError("AFM-HANDOFF-CHANGED: staged input differs from plan")
-        _write_json(staging / "request.json", receipt)
-        _write_json(staging / "inputs.json", plan)
-        try:
-            staging.rename(job)
-        except OSError:
-            if not job.exists():
-                raise
-            return _bind(job, plan, lock)
+        return _claim(staging, job, plan, lock)
 
-    code = _launch(job / "project" / plan["project"], receipt["run_id"], plan["arguments"])
-    outcome = {"exit_code": code, **receipt}
-    if not code:
+
+def _seconds(value, *, allow_zero=False):
+    if (type(value) not in (int, float) or not math.isfinite(value)
+            or value < 0 or (value == 0 and not allow_zero)):
+        raise ValueError("AFM-HANDOFF-BUDGET: invalid duration in seconds")
+    return value
+
+
+def _claim(staging, job, plan, lock, *, launch=None, timeout=None, threads=None):
+    workspace = local(staging, "project/" + plan["project"])
+    for item in workspace.rglob("*"):
+        if item.is_symlink() or (not item.is_dir() and (
+                not item.is_file() or item.relative_to(workspace).as_posix() not in plan["files"])):
+            raise ValueError("AFM-HANDOFF-CHANGED: unexpected item in staged project")
+    if inputs(workspace, plan["files"], plan["arguments"]) != plan:
+        raise ValueError("AFM-HANDOFF-CHANGED: staged input differs from plan")
+    receipt = {"request": job.name, "digest": plan["digest"], "run_id": new_run_id(),
+               "project": plan["project"], "runtime_lock": lock}
+    if plan["extensions"]:
+        receipt["providers"] = providers(plan["extensions"])
+    if timeout is not None:
+        receipt["timeout_seconds"] = _seconds(timeout)
+    if threads is not None:
+        if type(threads) is not int or threads < 1:
+            raise ValueError("AFM-HANDOFF-BUDGET: threads must be a positive integer")
+        receipt["threads"] = threads
+    _write_json(staging / "request.json", receipt)
+    _write_json(staging / "inputs.json", plan)
+    try:
+        staging.rename(job)
+    except OSError:
+        if not job.exists():
+            raise
+        return _bind(job, plan, lock)
+    (launch or _execute)(job, receipt, plan)
+    return receipt
+
+
+def _execute(job, receipt, plan, *, runner=None):
+    started = time.monotonic()
+    args = (job / "project" / plan["project"], receipt["run_id"], plan["arguments"])
+    result = runner(*args) if runner else {"exit_code": _launch(*args)}
+    result.setdefault("resources", {})["wall_seconds"] = time.monotonic() - started
+    outcome = {**result, **receipt}
+    if outcome["exit_code"] == 0:
         run = _run(job, receipt)
         outcome["records"] = {name: _file_digest(local(run, name))
                               for name in ("execution.json", "result.json")
                               if (run / name).is_file()}
+        outcome["publication"] = _publication(run, outcome["records"])
     _write_json(job / "exit.json", outcome)
-    return receipt
+
+
+def _publication(run, records):
+    """A successful process can stop at a checkpoint or publish nothing."""
+    if set(records) == {"execution.json", "result.json"}:
+        try:
+            execution, result = (_read(local(run, name)) for name in ("execution.json", "result.json"))
+            if (isinstance(execution, dict) and execution.get("structured_result")
+                    and execution.get("status") == "completed" and isinstance(result, dict)
+                    and result.get("status") in ("completed", "partial")):
+                return result["status"]
+        except (OSError, ValueError):
+            pass
+    return "unpublished"
 
 
 def _check_records(run, records):
@@ -126,7 +182,7 @@ def _check_records(run, records):
         raise ValueError("AFM-HANDOFF-RECORD: missing or changed publication")
 
 
-def _records(job, receipt):
+def _outcome(job, receipt):
     if _read(job / "request.json") != receipt:
         raise ValueError("AFM-HANDOFF-CONFLICT: target request does not match")
     if not (job / "exit.json").exists():
@@ -134,15 +190,26 @@ def _records(job, receipt):
     outcome = _read(job / "exit.json")
     if any(outcome.get(k) != v for k, v in receipt.items()):
         raise ValueError("AFM-HANDOFF-CONFLICT: exit belongs to another request")
+    if outcome["exit_code"] == 0 and "publication" not in outcome:
+        outcome["publication"] = _publication(_run(job, receipt), outcome["records"])
+    return outcome
+
+
+def _records(job, receipt, *, allow_partial=False):
+    outcome = _outcome(job, receipt)
     if outcome["exit_code"] != 0:
         raise RuntimeError(f"AFM-HANDOFF-FAILED: exit {outcome['exit_code']}; see {job / 'run.log'}")
+    if outcome["publication"] == "partial" and not allow_partial:
+        raise RuntimeError("AFM-HANDOFF-PARTIAL: retrieve the checkpoint with fetch")
+    if outcome["publication"] not in ("completed", "partial"):
+        raise RuntimeError("AFM-HANDOFF-UNPUBLISHED: no structured result")
     return outcome["records"]
 
 
-def _verified(job, receipt, records):
+def _verified(job, receipt, records, *, digests=None, allow_partial=False):
     run = _run(job, receipt)
     _check_records(run, records)
-    return run, *result_files(run, receipt)
+    return run, *result_files(run, receipt, digests=digests, allow_partial=allow_partial)
 
 
 def _plan(source, target, requests, assets, lock):
@@ -171,14 +238,18 @@ def preview(source, target, requests, *, assets=(), expected_runtime=None, budge
     """Read-only. Map explicit request IDs to case arguments; never guess runtime."""
     report, pending, _ = _plan(Path(source).resolve(strict=True), target, requests,
                                assets, _lock(expected_runtime))
+    return _budget_report(report, requests, budgets)
+
+
+def _budget_report(report, requests, budgets):
     budgets = {} if budgets is None else budgets
     if set(budgets) - set(requests):
         raise ValueError("AFM-HANDOFF-BUDGET: unknown request")
     unknown, known = [], 0
-    for job in pending:
-        budget = budgets.get(job.name)
+    for request in report["pending"]:
+        budget = budgets.get(request)
         if budget is None:
-            unknown.append(job.name)
+            unknown.append(request)
             continue
         if budget.get("schema") != "agentfem.resource-budget.v1":
             raise ValueError("AFM-HANDOFF-BUDGET: expected diagnostics.resource_budget")
@@ -189,7 +260,7 @@ def preview(source, target, requests, *, assets=(), expected_runtime=None, budge
                 raise ValueError("AFM-HANDOFF-BUDGET: invalid coefficient payload")
             known += size
         if not output["payload_complete"] or size is None:
-            unknown.append(job.name)
+            unknown.append(request)
     return {**report, "requested_runs": len(requests),
             "known_new_coefficient_bytes": known, "incomplete_payloads": unknown,
             "new_result_file_bytes": None}
@@ -209,7 +280,7 @@ def submit_batch(source, target, requests, *, assets=(), max_new_runs, expected_
     return {key: ready[key] for key in requests}
 
 
-def _payload(origin, staging, names, size, records):
+def _payload(staging, names, size, records, matches, copy):
     """Recover whole artifacts by rename, never reuse an unchecked file prefix."""
     missing = set(names)
     # Never retain a visible result.json or trust a cached filename as identity.
@@ -233,15 +304,13 @@ def _payload(origin, staging, names, size, records):
                     saved.rename(path)
                 except FileNotFoundError:  # another fetch claimed it
                     continue
-                source = origin / name
-                if (path.stat().st_size == source.stat().st_size
-                        and _file_digest(path) == _file_digest(source)):
+                if matches(name, path):
                     missing.remove(name)
                     size -= path.stat().st_size
                 else:
                     path.unlink()  # discard only the private, invalid scratch copy
         require_space(staging.parent, size)
-        copy_files(origin, staging, missing)
+        copy(staging, missing)
     except (OSError, ValueError):
         # A broken connection may leave the source inaccessible. Revalidate
         # against the verified source on retry, not while handling this error.
@@ -261,21 +330,40 @@ def _payload(origin, staging, names, size, records):
 
 def fetch(target, receipt, destination):
     """Only retrieve: never dispatch, update latest, or rewrite a seal."""
+    return _fetch(target, receipt, destination, allow_partial=True)
+
+
+def _fetch(target, receipt, destination, *, allow_partial=False):
     job = _request_dir(target, receipt["request"])
-    records = _records(job, receipt)
+    records = _records(job, receipt, allow_partial=allow_partial)
     root = Path(destination).resolve()
     if root.is_relative_to(job):
         raise ValueError("AFM-HANDOFF-ROOT: return outside the job")
-    run_id = receipt["run_id"]
-    final = local(root, run_id)
+    def inventory():
+        origin, names, size = _verified(job, receipt, records, allow_partial=allow_partial)
+
+        def matches(name, path):
+            source = origin / name
+            return (path.stat().st_size == source.stat().st_size
+                    and _file_digest(path) == _file_digest(source))
+
+        return names, size, matches, lambda stage, files: copy_files(origin, stage, files)
+
+    return _receive(root, receipt, records, inventory, allow_partial=allow_partial)
+
+
+def _receive(root, receipt, records, inventory, *, allow_partial=False):
+    final = local(root, receipt["run_id"])
     if not final.exists():
-        origin, names, size = _verified(job, receipt, records)
+        names, size, matches, copy = inventory()
         root.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=root, prefix=".return-") as tmp:
             staging = Path(tmp)
-            _payload(origin, staging, names, size, records)
+            _payload(staging, names, size, records, matches, copy)
             _check_records(staging, records)
-            result_files(staging, receipt)
+            expected, actual_size = result_files(staging, receipt, allow_partial=allow_partial)
+            if expected != names or actual_size != size:
+                raise ValueError("AFM-HANDOFF-RECORD: received inventory differs from publication")
             try:
                 staging.rename(final)
                 return final
@@ -283,7 +371,7 @@ def fetch(target, receipt, destination):
                 if not final.exists():
                     raise
     _check_records(final, records)
-    result_files(final, receipt)
+    result_files(final, receipt, allow_partial=allow_partial)
     return final
 
 
@@ -297,7 +385,11 @@ def run(source, target, request, *, assets=(), arguments=(), max_new_runs=1,
     # The user may have edited or replaced the local project during a long solve.
     if inputs(source, plan["files"], plan["arguments"]) != plan:
         raise ValueError("AFM-HANDOFF-CHANGED: source changed; retrieve by request separately")
-    returned = fetch(target, receipt, ProjectConfig.load(source).output_directory)
+    returned = _fetch(target, receipt, ProjectConfig.load(source).output_directory)
+    return _answer(returned)
+
+
+def _answer(returned):
     record, path = load_record(returned, require_result=True)
     summary = result_summary(record, path)
     convergence = ((record.get("performance") or {}).get("solver") or {}).get("convergence")

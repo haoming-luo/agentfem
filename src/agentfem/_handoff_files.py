@@ -10,8 +10,9 @@ import tomllib
 import unicodedata
 
 from .project import PROJECT_FILENAME, ProjectConfig, RUN_SCHEMA, _record_target
-from .provenance import _file_digest, content_fingerprint, verify_manifest
+from .provenance import _file_digest, _verify_record, content_fingerprint
 from ._series_artifacts import frame_file_count, frame_files
+from ._checkpoint_payloads import companions
 from ._viewer_files import ResultDirectory, SUFFIXES
 
 
@@ -37,23 +38,30 @@ def _key(name):
     return unicodedata.normalize("NFC", name).casefold()
 
 
-def _files(root, names):
+def portable_names(names):
     seen = {}
     unique = set(names)
     file_keys = {_key(name) for name in unique}
     for name in sorted(unique):
-        path = local(root, name)
         for part in relative(name).parents:
             if part != Path("."):
                 parent = part.as_posix()
                 if _key(parent) in file_keys or seen.setdefault(_key(parent), parent) != parent:
                     raise ValueError(f"AFM-HANDOFF-COLLISION: {name}")
-        if seen.setdefault(_key(name), name) != name or not path.is_file():
+        if seen.setdefault(_key(name), name) != name:
+            raise ValueError(f"AFM-HANDOFF-COLLISION: {name}")
+    return sorted(unique)
+
+
+def _files(root, names):
+    for name in portable_names(names):
+        path = local(root, name)
+        if not path.is_file():
             raise ValueError(f"AFM-HANDOFF-FILE: missing or ambiguous {name}")
         yield name, path
 
 
-def inputs(root, assets=(), arguments=()):
+def inputs(root, assets=(), arguments=(), *, check_runtime=True):
     """Plan without importing the case or contacting a target."""
     root = Path(root).resolve(strict=True)
     config = local(root, PROJECT_FILENAME)
@@ -63,7 +71,7 @@ def inputs(root, assets=(), arguments=()):
     local(root, output)
     project = ProjectConfig.load(root)
     relative(project.name)
-    errors = project.check()
+    errors = project.check() if check_runtime else ()
     if errors:
         raise ValueError("AFM-HANDOFF-PROJECT: " + "; ".join(errors))
     if isinstance(assets, str):
@@ -118,7 +126,22 @@ def copy_files(source, destination, names):
         shutil.copyfile(path, target)
 
 
-def result_files(root, receipt):
+def providers(required):
+    """Capture declared distribution versions without importing provider code."""
+    if not required:
+        return {}
+    from .extensions import discover_extensions
+    installed = discover_extensions()
+    result = {}
+    for name in sorted(set(required)):
+        choices = [d for d in installed if d.name == name]
+        if len(choices) != 1 or not choices[0].distribution_version or not choices[0].distribution:
+            raise ValueError(f"AFM-HANDOFF-PROVIDER: expected one versioned extension: {name}")
+        result[name] = [choices[0].distribution, choices[0].distribution_version]
+    return result
+
+
+def result_files(root, receipt, *, digests=None, allow_partial=False):
     """Bind both records to this run before following any result references."""
     execution = root / "execution.json"
     manifest = root / "result.json"
@@ -132,14 +155,20 @@ def result_files(root, receipt):
     lock = receipt.get("runtime_lock")
     if lock and result.get("runtime", {}).get("fingerprint") != lock:
         raise ValueError("AFM-HANDOFF-RUNTIME: published runtime differs from requested lock")
+    for name, expected in receipt.get("providers", {}).items():
+        for item in (record, metadata.get("run", {})):
+            found = [[d.get("distribution"), d.get("distribution_version")]
+                     for d in item.get("extensions", ()) if d.get("name") == name]
+            if found != [expected]:
+                raise ValueError(f"AFM-HANDOFF-PROVIDER: published extension differs: {name}")
     if (record.get("schema") != RUN_SCHEMA or not record.get("structured_result")
             or record.get("status") != "completed"
             or _record_target(execution, record, "result_manifest") != manifest
             or result.get("schema") != "agentfem.simulation-result"
-            or result.get("status") != "completed"
+            or not (result.get("status") == "completed" or allow_partial and result.get("status") == "partial")
             or any(item.get("run_id") != run_id or item.get("project") != project
                    for item in (record, metadata.get("run", {})))):
-        raise ValueError("AFM-HANDOFF-IDENTITY: expected a completed matching run")
+        raise ValueError("AFM-HANDOFF-IDENTITY: expected a matching structured run")
     for key, name in result.get("artifacts", {}).items():
         path = local(root, name)
         count = frame_file_count(metadata)
@@ -147,9 +176,23 @@ def result_files(root, receipt):
             names.update(p.relative_to(root).as_posix() for p in frame_files(path, count))
         else:
             names.add(name)
-    size = sum(path.stat().st_size for _, path in _files(root, names))
-    if not verify_manifest(manifest).verified:
+    descriptors = [path for _, path in _files(root, names) if path.suffix == ".json"
+                   and path not in (execution, manifest)]
+    if not _verify_record(manifest, result).verified:
         raise ValueError("AFM-HANDOFF-SEAL: result integrity check failed")
+    for path in descriptors:
+        for member, digest in companions(path).items():
+            name = (path.parent / member).relative_to(root).as_posix()
+            names.add(name)
+            if digests is not None:
+                digests[name] = digest
+    size = sum(path.stat().st_size for _, path in _files(root, names))
+    if digests is not None:
+        # Reuse only verified regular-file hashes. A series seal covers the
+        # ordered directory as a whole, not its individual members.
+        for artifact in result["provenance_seal"]["artifacts"]:
+            if "layout" not in artifact:
+                digests[artifact["path"]] = artifact["sha256"]
     viewer = ResultDirectory(root)
     for name in names:
         if Path(name).suffix.lower() in SUFFIXES:

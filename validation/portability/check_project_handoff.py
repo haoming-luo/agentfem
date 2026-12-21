@@ -22,9 +22,9 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def cli(root, *args):
+def cli(root, *args, timeout=120):
     command = [sys.executable, "-I", "-X", "utf8", "-m", "agentfem.cli", *args]
-    run = subprocess.run(command, cwd=root, capture_output=True, encoding="utf-8", timeout=120)
+    run = subprocess.run(command, cwd=root, capture_output=True, encoding="utf-8", timeout=timeout)
     require(run.returncode == 0, run.stdout[-500:] + run.stderr[-500:])
 
 

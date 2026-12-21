@@ -30,8 +30,6 @@ def checked_mesh(directory, index, record, dimension):
 
 
 def control(project, inventory, work, *, replay):
-    from agentfem import cli, mesh
-
     audit = runpy.run_path(str(Path(__file__).with_name("audit_installed.py")))
     compare = runpy.run_path(str(Path(__file__).with_name("compare_installed.py")))["compare"]
     examples, names, ignore = audit["reviewed_projects"]()
@@ -49,6 +47,19 @@ def control(project, inventory, work, *, replay):
         directory.mkdir(parents=True, exist_ok=False)
     target = work / project
     shutil.copytree(examples / project, target, ignore=ignore)
+    records = solve_with_mesh(target, directory, bundle["meshes"] if replay else None)
+    # The second solve must reproduce the original, independently sealed run.
+    differences = compare(work, inventory / "projects", [row])
+    (work / "differences.json").write_text(json.dumps(differences, allow_nan=False), encoding="utf-8")
+    if not replay:
+        manifest.write_text(json.dumps({"inputs": inputs, "meshes": records}, indent=2), encoding="utf-8")
+
+
+def solve_with_mesh(target, directory, expected=None):
+    """Run an independently reviewed input unchanged; intercept only Gmsh import."""
+    from agentfem import cli, mesh
+
+    replay = expected is not None
     records = []
     original = mesh.import_gmsh_model
 
@@ -58,7 +69,7 @@ def control(project, inventory, work, *, replay):
         gmsh = mesh.require_gmsh()
         index = len(records)
         if replay:
-            record = bundle["meshes"][index]
+            record = expected[index]
             path = checked_mesh(directory, index, record, gdim)
             previous = model.getCurrent()
             groups = sorted(model.getPhysicalGroups())
@@ -91,13 +102,9 @@ def control(project, inventory, work, *, replay):
     with patch.object(mesh, "import_gmsh_model", exchange):
         if cli.main(["run", "--project", str(target), "--local-runtime", "--json"]):
             raise ValueError("Mesh control failed")
-    if not records or (replay and records != bundle["meshes"]):
+    if not records or (replay and records != expected):
         raise ValueError("Incomplete mesh control")
-    # The second solve must reproduce the original, independently sealed run.
-    differences = compare(work, inventory / "projects", [row])
-    (work / "differences.json").write_text(json.dumps(differences, allow_nan=False), encoding="utf-8")
-    if not replay:
-        manifest.write_text(json.dumps({"inputs": inputs, "meshes": records}, indent=2), encoding="utf-8")
+    return records
 
 
 if __name__ == "__main__":

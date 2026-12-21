@@ -3,11 +3,14 @@
 """Transfer protocol tests. No FE backend or network required."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from agentfem import _handoff as transport, _handoff_files as files
+from agentfem import _handoff_worker as worker
+from agentfem._handoff_ssh import Target
 from agentfem.project import ProjectConfig, RunContext, _write_json
 from agentfem.provenance import seal_manifest, verify_manifest
 
@@ -25,12 +28,12 @@ def source(tmp_path):
     return root
 
 
-def publish(workspace, run_id, arguments):
+def publish(workspace, run_id, arguments, *, status="completed"):
     run = RunContext.create(ProjectConfig.load(workspace), run_id=run_id).prepare()
     (run.output_directory / "field.h5").write_bytes(b"test")
     (run.output_directory / "field.xdmf").write_text(
         '<Xdmf><DataItem Format="HDF">field.h5:/U</DataItem></Xdmf>')
-    record = {"metadata": {"run": run.summary()}, "status": "completed",
+    record = {"metadata": {"run": run.summary()}, "status": status,
               "schema": "agentfem.simulation-result",
               "artifacts": {"field": "field.h5", "index": "field.xdmf"}}
     record["provenance_seal"] = seal_manifest(record, base=run.output_directory,
@@ -132,6 +135,22 @@ def test_changed_input_during_staging(source, target, monkeypatch):
     with pytest.raises(ValueError, match="CHANGED"):
         transport.submit(source, target, "one")
     assert not list(target.iterdir())
+
+
+def test_thread_request_is_explicit_and_bound(source, remote, monkeypatch):
+    from dataclasses import replace
+    import os
+
+    monkeypatch.setenv("OMP_NUM_THREADS", "3")
+    assert "threads" not in remote.submit(source, "default")
+    selected = replace(remote, threads=1)
+    receipt = selected.submit(source, "explicit")
+    assert receipt["threads"] == 1 and os.environ["OMP_NUM_THREADS"] == "3"
+    assert remote.submit(source, "explicit", max_new_runs=0) == receipt
+    with pytest.raises(ValueError, match="CONFLICT"):
+        replace(selected, threads=2).submit(source, "explicit")
+    with pytest.raises(ValueError, match="BUDGET"):
+        replace(selected, threads=False)
 
 
 @pytest.mark.parametrize("damage", [False, True])
@@ -272,3 +291,297 @@ def test_edited_source_cannot_receive_old_run_implicitly(source, target, monkeyp
         transport.run(source, target, "one", assets=["材料表.csv"])
     assert (target / "one/exit.json").exists()
     assert not list((source / "结果").glob("*/result.json"))
+
+
+@pytest.fixture
+def remote(target, monkeypatch):
+    """Exchange real request records without any external SSH credentials."""
+    def call(self, op, request, **params):
+        return worker._dispatch({"root": target, "op": op, "request": request, **params})
+
+    def transfer(self, direction, folder, remote, names):
+        location = target.joinpath(*Path(remote).parts[2:])
+        if direction == "put":
+            files.copy_files(folder, location, names)
+        else:
+            files.copy_files(location, folder, names)
+
+    monkeypatch.setattr(Target, "_call", call)
+    monkeypatch.setattr(Target, "_transfer", transfer)
+    monkeypatch.setattr(worker, "_start", transport._execute)
+    monkeypatch.setattr(worker, "_environment", lambda: None)
+    return Target("workstation", "/opt/af/bin/python", "/jobs")
+
+
+@pytest.mark.parametrize("status", ["partial", "unpublished"])
+def test_clean_exit_is_not_a_finished_solve(source, remote, target, monkeypatch, status):
+    def stop(*args):
+        return 0 if status == "unpublished" else publish(*args, status=status)
+
+    monkeypatch.setattr(transport, "_launch", stop)
+    receipt = remote.submit(source, "first")
+    assert remote.status(receipt)["status"] == status
+    path = target / "first/exit.json"
+    legacy = transport._read(path)
+    legacy.pop("publication")
+    _write_json(path, legacy)
+    report = remote.preview(source, {"first": []})
+    assert report[status] == ["first"] and not report["verified"]
+    with pytest.raises(RuntimeError, match=status.upper()):
+        remote.run_batch(source, {"next": [], "first": []}, max_new_runs=1)
+    with pytest.raises(RuntimeError, match=status.upper()):
+        remote.run(source, "first", max_new_runs=0)
+    with pytest.raises(RuntimeError, match=status.upper()):
+        transport.submit_batch(source, target, {"next": [], "first": []}, max_new_runs=1)
+    assert not (target / "next").exists()
+    if status == "partial":
+        location = remote.fetch(receipt, source / "returns")
+        assert transport._read(location / "result.json")["status"] == "partial"
+        assert transport.fetch(target, receipt, location.parent) == location
+    else:
+        with pytest.raises(RuntimeError, match="UNPUBLISHED"):
+            remote.fetch(receipt, source / "returns")
+
+
+def test_remote_budget_and_lost_reply(source, remote, target):
+    requests = {"first": [], "second": ["--load", "2"]}
+    assert remote.preview(source, requests)["pending"] == list(requests)
+    with pytest.raises(ValueError, match="BUDGET"):
+        remote.run_batch(source, requests, max_new_runs=1)
+    assert not target.exists()
+    receipt = remote.submit(source, "first")
+    assert remote.submit(source, "first", max_new_runs=0) == receipt
+    assert remote.status(receipt)["status"] == "completed"
+    assert remote.preview(source, requests)["verified"] == ["first"]
+    responses = remote.run_batch(source, requests, max_new_runs=1)
+    assert responses["first"]["run_id"] == receipt["run_id"]
+    assert remote.run_batch(source, requests, max_new_runs=0) == responses
+    assert len(list(target.glob("*/exit.json"))) == 2
+    with pytest.raises(ValueError, match="CONFLICT"):
+        remote.submit(source, "first", arguments=["changed"])
+
+
+def test_remote_ambiguous_does_not_redispatch(source, remote, target, monkeypatch):
+    starts = []
+    monkeypatch.setattr(worker, "_start", lambda *a: starts.append(a))
+    receipt = remote.submit(source, "one")
+    assert remote.status(receipt)["status"] == "unconfirmed"
+    with pytest.raises(TimeoutError, match="UNKNOWN"):
+        remote.fetch(receipt, source / "returns")
+    assert remote.submit(source, "one") == receipt
+    with pytest.raises(RuntimeError, match="UNKNOWN"):
+        remote.run_batch(source, {"other": [], "one": []}, max_new_runs=1)
+    assert len(starts) == 1 and not (target / "other").exists()
+    transport._execute(*starts[0])
+    assert remote.fetch(receipt, source / "returns").name == receipt["run_id"]
+
+
+def test_remote_upload_interrupted_before_claim(source, remote, target, monkeypatch):
+    def stop(*args):
+        raise ConnectionError("SFTP interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Target, "_transfer", stop)
+        with pytest.raises(ConnectionError):
+            remote.submit(source, "first")
+    assert not list(target.iterdir())
+    assert remote.submit(source, "first", assets=["材料表.csv"])["request"] == "first"
+    assert (target / "first/project/steel/材料表.csv").read_text() == "42"
+
+
+@pytest.mark.parametrize("alias", ["-oProxyCommand=bad", "a\nb", "a:b", "a b", "host;"])
+def test_only_configured_ssh_aliases(alias):
+    with pytest.raises(ValueError, match="HOST"):
+        Target(alias, "/bin/python", "/jobs")
+
+
+def test_control_messages_are_data_not_shell_commands(tmp_path, monkeypatch):
+    sent = []
+
+    def send(command, **options):
+        sent.append((command, options))
+        return SimpleNamespace(returncode=0, stdout=b'{"ok": true}', stderr=b"")
+
+    monkeypatch.setattr(transport.subprocess, "run", send)
+    remote = Target("compute", "/opt/one env/bin/python", "/work/my jobs")
+    remote._call("preview", "a", plan={"arguments": ["test; echo x", "$(id)"]})
+    command, options = sent[0]
+    assert "BatchMode=yes" in " ".join(command) and "StrictHostKeyChecking=yes" in " ".join(command)
+    assert "$(id)" not in str(command) and not options.get("shell")
+    assert json.loads(options["input"])["plan"]["arguments"][1] == "$(id)"
+    with pytest.raises(ValueError, match="PATH"):
+        remote._transfer("put", tmp_path, "/jobs", ["file\ninvalid"])
+    assert len(sent) == 1
+
+
+def test_remote_extensions_are_versioned_without_import(source, target, remote, monkeypatch):
+    from agentfem import extensions
+
+    (source / "agentfem.toml").write_text(
+        '[project]\nname="steel"\n[extensions]\nrequired=["alloy"]\n')
+    entry = extensions.ExtensionDescriptor("alloy", "unused:entry", "virtual-alloy", "1.0")
+    monkeypatch.setattr(extensions, "discover_extensions", lambda: (entry, entry))
+    with pytest.raises(ValueError, match="PROVIDER"):
+        remote.submit(source, "ambiguous")
+    monkeypatch.setattr(extensions, "discover_extensions", lambda: (entry,))
+    transfer = Target._transfer
+
+    def change(*args):
+        transfer(*args)
+        updated = extensions.ExtensionDescriptor("alloy", "unused:entry", "virtual-alloy", "2.0")
+        monkeypatch.setattr(extensions, "discover_extensions", lambda: (updated,))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Target, "_transfer", change)
+        with pytest.raises(ValueError, match="PROVIDER"):
+            remote.submit(source, "changed")
+    assert not (target / "changed").exists()
+    receipt = remote.submit(source, "missing")
+    assert receipt["providers"] == {"alloy": ["virtual-alloy", "2.0"]}
+    # Synthetic publish lacks proof that it actually loaded this provider.
+    with pytest.raises(ValueError, match="PROVIDER"):
+        remote.fetch(receipt, source / "results")
+
+
+@pytest.mark.parametrize("kind", ["shell", "transient"])
+def test_only_bound_checkpoint_payloads_return_and_validate(source, remote, target, monkeypatch, kind):
+    from agentfem.provenance import _file_digest
+    generation = "abcdef1234567890"
+    filename = "hold.checkpoint.json" if kind == "transient" else "hold.json"
+
+    def launch(workspace, run_id, arguments):
+        publish(workspace, run_id, arguments)
+        root = RunContext.create(ProjectConfig.load(workspace), run_id=run_id).output_directory
+        restart = root / "restart"
+        restart.mkdir()
+
+        def member(name):
+            path = restart / f"hold.{generation}.{name}.npz"
+            path.write_bytes(name.encode())
+            return {"path": path.name, "size": len(name), "sha256": _file_digest(path)}
+
+        if kind == "shell":
+            record = {"schema": "flat-plastic-shell.spatial.v1",
+                      "bundle": {"record": member("portable"), "generation": generation},
+                      "section": member("section"),
+                      "spatial_contact": {"pairs": {"tool": {"file": member("surface0")}}}}
+        else:
+            record = {"schema": "agentfem.transient-checkpoint.v7", "generation": generation,
+                      "rank_count": 1, "shards": [member("rank-00000")],
+                      "portable": True, "portable_state": member("portable"),
+                      "auxiliary_by_rank": [{"arrays": member("rank-00000.auxiliary")}]}
+        member("unrelated")
+        _write_json(restart / filename, record)
+        result = transport._read(root / "result.json")
+        result["artifacts"]["restart"] = "restart/" + filename
+        result["provenance_seal"] = seal_manifest(result, base=root, producer_version="test")
+        _write_json(root / "result.json", result)
+        return 0
+
+    monkeypatch.setattr(transport, "_launch", launch)
+    receipt = remote.submit(source, "test")
+    run = remote.fetch(receipt, source / "results")
+    payloads = list((run / "restart").glob("*.npz"))
+    assert len(payloads) == 3 and not any("unrelated" in p.name for p in payloads)
+    member = next(p for p in payloads if "surface" in p.name or "auxiliary" in p.name)
+    member.write_bytes(b"z" * member.stat().st_size)
+    with pytest.raises(ValueError, match="checksum"):
+        remote.fetch(receipt, source / "results")
+    root = transport._run(target / "test", receipt)
+    (root / "restart" / member.name).unlink()
+    with pytest.raises(ValueError, match="Missing checkpoint"):
+        remote.fetch(receipt, source / "another")
+    assert not (source / "another").exists()
+
+
+def test_remote_copy_inputs_once_but_solve_each_case(source, target, remote, monkeypatch):
+    put = []
+    transfer = Target._transfer
+
+    def track(self, direction, folder, path, names):
+        if direction == "put":
+            put.append(sorted(names))
+        return transfer(self, direction, folder, path, names)
+
+    monkeypatch.setattr(Target, "_transfer", track)
+    rows = {"a": [], "b": ["--load", "42"], "c": ["--load", "99"]}
+    extra = ["材料表.csv"]
+    plan = remote.preview(source, rows, assets=extra)
+    assert plan["input_bytes_to_stage"] == 3 * plan["input_bytes_to_upload"]
+    results = remote.run_batch(source, rows, assets=extra, max_new_runs=3)
+    assert len({r["run_id"] for r in results.values()}) == 3
+    assert put == [["agentfem.toml", "case.py", "材料表.csv"]]
+    assert remote.preview(source, {**rows, "d": []}, assets=extra)["input_bytes_to_upload"] == 0
+    a = target / "a/project/steel/材料表.csv"
+    a.write_bytes(b"unexpected")
+    assert (target / "b/project/steel/材料表.csv").read_bytes() == b"42"
+    with pytest.raises(ValueError, match="CHANGED"):
+        remote.run_batch(source, {**rows, "d": []}, assets=extra, max_new_runs=1)
+    assert not (target / "d").exists()
+
+
+def test_replay_verifies_local_without_downloading_again(source, target, remote, monkeypatch):
+    receipt = remote.submit(source, "one")
+    root = remote.fetch(receipt, source / "returns")
+    monkeypatch.setattr(Target, "_transfer", lambda *a: pytest.fail("transferred twice"))
+    monkeypatch.setattr(transport, "_verified", lambda *a, **kw: pytest.fail("reread remote fields"))
+    assert remote.fetch(receipt, root.parent) == root
+    (root / "field.h5").write_bytes(b"corrupt")
+    with pytest.raises(ValueError, match="SEAL"):
+        remote.fetch(receipt, root.parent)
+
+
+def test_target_requirements_reuse_project_contract(source, target, remote, monkeypatch):
+    report = SimpleNamespace(solver_ready=True, check_requirements=lambda names: [
+        {"name": name, "status": "available" if name == "petsc" else "unknown"} for name in names])
+    monkeypatch.setattr(worker, "_probe", lambda: (report, "runtime"))
+    check = remote.check(source, requires=["petsc"])
+    assert check["preflight"] == "passed" and check["model_support"] == "unknown"
+    assert remote.check(source, requires=["missing"])["preflight"] == "blocked"
+    (source / "agentfem.toml").write_text('[project]\nrequires_agentfem=">=9999"')
+    refused = remote.check(source)
+    assert refused["preflight"] == "blocked" and "AFM-PROJECT-VERSION" in refused["project_errors"][0]
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("value", [True, -1, float("inf"), float("nan")])
+def test_invalid_remote_controls_do_not_submit(source, target, remote, value):
+    for option in ("max_new_runs", "timeout", "wait"):
+        with pytest.raises(ValueError, match="BUDGET"):
+            remote.run(source, "one", **{option: value})
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled", "timed_out"])
+def test_remote_terminal_state_blocks_retries(source, target, remote, monkeypatch, status):
+    def stop(job, receipt, plan):
+        transport._execute(job, receipt, plan, runner=lambda *a: {
+            "exit_code": 124 if status == "timed_out" else 15, "process_status": status})
+
+    monkeypatch.setattr(worker, "_start", stop)
+    receipt = remote.submit(source, "a", timeout=10)
+    assert receipt["timeout_seconds"] == 10
+    state = remote.status(receipt)
+    assert state["status"] == status
+    assert state["resources"]["wall_seconds"] >= 0
+    assert remote.cancel(receipt) == state
+    assert remote.preview(source, {"a": []})[status] == ["a"]
+    with pytest.raises(RuntimeError, match="HANDOFF"):
+        remote.fetch(receipt, source / "returns")
+    with pytest.raises(RuntimeError, match="HANDOFF"):
+        remote.run_batch(source, {"b": [], "a": []}, max_new_runs=1)
+    assert not (target / "b").exists() and not (source / "returns").exists()
+
+
+def test_changed_worktree_blocks_claim(source, target, remote, monkeypatch):
+    real = Target._transfer
+
+    def unexpected(*args):
+        real(*args)
+        stage, = target.glob(".upload-*")
+        (stage / "project/steel/unexpected.py").write_text("unregistered")
+
+    monkeypatch.setattr(Target, "_transfer", unexpected)
+    with pytest.raises(ValueError, match="CHANGED"):
+        remote.submit(source, "bad")
+    assert not list(target.iterdir())
