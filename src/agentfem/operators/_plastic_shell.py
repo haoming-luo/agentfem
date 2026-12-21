@@ -714,7 +714,7 @@ class PlasticShellAssembly:
 
     def save(self, path, *, path_identity):
         from .. import checkpointing as cp
-        from ..results import CheckpointRecord
+        from .._checkpoint_payloads import SavedState
         path = Path(path)
         comm = self.section.domain.comm
         fields={"shell":self._accepted_state}
@@ -749,10 +749,8 @@ class PlasticShellAssembly:
         error, schema = comm.bcast((error, schema), root=0)
         if error is not None:
             raise RuntimeError(error)
-        return CheckpointRecord(
-            name=f"shell_{self.accepted_increment}", path=path, schema=schema,
-            step_name="plastic_shell", coordinate_name="accepted_time",
-            coordinate_value=self.accepted_time,
+        return SavedState(
+            path=path, schema=schema, step_name="plastic_shell", coordinate_value=self.accepted_time,
             metadata={"accepted_increment": self.accepted_increment},
         )
 

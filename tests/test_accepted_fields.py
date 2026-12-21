@@ -82,8 +82,10 @@ def test_station_paths_are_portable_and_do_not_round_neighbors(tmp_path):
         checkpoints.save(state, float("nan"))
 
 
-def test_on_path_carries_only_declared_checkpoint_records(tmp_path):
+@pytest.mark.parametrize("provider_facts", [True, False])
+def test_on_path_carries_only_declared_checkpoint_records(tmp_path, provider_facts):
     from agentfem import project
+    from agentfem import _checkpoint_payloads
 
     run = project.current_run(project_root=tmp_path)
     inputs = tmp_path / "case.py"
@@ -94,6 +96,8 @@ def test_on_path_carries_only_declared_checkpoint_records(tmp_path):
     class SavedState(State):
         def save(self, path, *, path_identity):
             path.write_text(path_identity)
+            if provider_facts:
+                return _checkpoint_payloads.SavedState(path, "test", "load", self.accepted_time, {})
             return results.CheckpointRecord("state", path, "test", "load",
                                             "accepted_time", self.accepted_time)
 

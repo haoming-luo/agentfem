@@ -3,10 +3,23 @@
 """Inspect checkpoint files without loading numerical libraries or arrays."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
+from pathlib import Path
 import re
 
 from .provenance import _file_digest
+
+
+@dataclass(frozen=True)
+class SavedState:
+    """Provider facts only; the project supplies the physical station and name."""
+    path: Path
+    schema: str
+    step_name: str
+    coordinate_value: float
+    metadata: dict
+    portable: bool = False
 
 
 def validate_file(path, *, expected_size, expected_digest):
