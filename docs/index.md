@@ -31,6 +31,7 @@
 | I want to... | Go to... |
 | --- | --- |
 | See what I can build or try a browser demo | [Explore AgentFEM](examples/explore.md) |
+| Understand what an AI agent does and how to check its results | [AI in finite element analysis: a worked example](https://lab.haoming-luo.com/ai-finite-element/) |
 | Install AgentFEM | [Getting started](get_started/index.md) |
 | Build a solid, thermal, dynamic, or creep analysis | [User guide](guide/index.md) |
 | Reproduce an executable capability | [Examples](examples/index.md) |
