@@ -625,12 +625,17 @@ class Campaign:
             campaign_inputs = comm.bcast(campaign_inputs, root=0)
         assert runtime is not None
         assert campaign_inputs is not None
+        # The case ID identifies a parameter sample, not the model that evaluated it.
+        reuse_key = {
+            "scientific_inputs": campaign_inputs["fingerprint"],
+            "runtime": runtime["fingerprint"],
+        } if campaign_inputs["complete"] else None
         for case in selected_plan.cases:
             record_path = (
                 None if output is None else output / "cases" / f"{case.case_id}.json"
             )
             reused = (
-                _load_completed_record(record_path, case)
+                _load_completed_record(record_path, case, reuse_key)
                 if selected_policy.resume and record_path is not None and rank == 0
                 else None
             )
@@ -695,9 +700,10 @@ class Campaign:
             for record in records:
                 if record.reused:
                     continue
+                saved = to_json_safe({**record.summary(), "reuse_key": reuse_key})
                 _write_json(
                     output / "cases" / f"{record.case.case_id}.json",
-                    record.summary(),
+                    {**saved, "record_digest": content_fingerprint(saved)},
                 )
 
         samples = tuple(
@@ -1082,11 +1088,16 @@ def _write_json(path: Path, record: Mapping[str, object]) -> None:
     temporary.replace(path)
 
 
-def _load_completed_record(path: Path, case: CampaignCase) -> CaseRunRecord | None:
-    if not path.exists():
+def _load_completed_record(path: Path, case: CampaignCase, reuse_key) -> CaseRunRecord | None:
+    if reuse_key is None or not path.exists():
         return None
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(record, dict) or record.get("reuse_key") != reuse_key:
+            return None
+        digest = record.pop("record_digest", None)
+        if digest != content_fingerprint(record):
+            return None
         case_record = record["case"]
         if (
             record["status"] != "completed"

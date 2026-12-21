@@ -44,6 +44,34 @@ def test_invalid_frames_fail_without_solve(frames):
         diagnostics.resource_budget(m, fields=(u,), frames=frames)
 
 
+def test_campaign_handoff_counts_only_declared_payload(tmp_path):
+    from agentfem import campaigns, datasets, _handoff
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "agentfem.toml").write_text('[project]\nname="sample"')
+    (source / "case.py").write_text("raise RuntimeError('inspection executed case')")
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("load", 0., 3.))
+    campaign = campaigns.create(name="sample", parameter_space=space,
+                                outputs=(datasets.Quantity("u"),), evaluate=lambda _: None)
+    plan = campaign.plan(campaigns.explicit(space, [{"load": float(i)} for i in range(3)]))
+    requests = {c.case_id: ["--load", str(c.parameters["load"])] for c in plan.cases}
+    first, second, third = requests
+    m, u = model()
+    estimates = {
+        first: diagnostics.resource_budget(m, fields=(u,), frames=2),
+        second: diagnostics.resource_budget(m, fields=(u, "S"), frames=3),
+    }
+    target = tmp_path / "target"
+    report = _handoff.preview(source, target, requests, budgets=estimates)
+    assert report["requested_runs"] == report["new_runs"] == 3
+    assert report["known_new_coefficient_bytes"] == 5 * 30 * u.value.x.array.dtype.itemsize
+    assert report["incomplete_payloads"] == [second, third]
+    assert report["new_result_file_bytes"] is None and not target.exists()
+    with pytest.raises(ValueError, match="BUDGET"):
+        _handoff.submit_batch(source, target, requests, max_new_runs=2)
+    assert not target.exists() and not m.steps
+
+
 def test_unknown_output_payload_and_explicit_frames():
     m,_ = model()
     report = diagnostics.resource_budget(m, fields=('S',), frames=np.int64(4))

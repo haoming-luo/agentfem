@@ -165,7 +165,8 @@ class PreparedSerialLinear:
             raise ValueError("AFM-SERIAL-LINEAR: matrix constants changed; prepare again.")
         b = self._load_vector()
         x = np.zeros_like(b)
-        _set_constraints(self.bcs, x)
+        if not np.array_equal(_set_constraints(self.bcs, x), self.fixed):
+            raise ValueError("AFM-SERIAL-LINEAR: constrained DOFs changed; prepare again.")
         free = ~self.fixed
         T = self.transform
         if T is not None:

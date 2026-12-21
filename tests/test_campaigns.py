@@ -63,11 +63,11 @@ def test_plan_shards_are_disjoint_and_complete():
 
 
 def test_campaign_records_failures_and_resumes_completed_cases(tmp_path):
+    from unittest.mock import patch
+
     space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0.0, 1.0))
-    calls = {"count": 0}
 
     def evaluate(values):
-        calls["count"] += 1
         if np.isclose(values["x"], 0.5):
             raise RuntimeError("planted failure")
         return campaigns.CaseOutcome(
@@ -85,14 +85,16 @@ def test_campaign_records_failures_and_resumes_completed_cases(tmp_path):
         space,
         ({"x": 0.0}, {"x": 0.5}, {"x": 1.0}),
     )
-    first = campaign.run(sampling, output_directory=tmp_path)
-    second = campaign.run(sampling, output_directory=tmp_path)
+    # Observe execution outside the evaluator: its captured values are scientific inputs.
+    with patch.object(campaign, "_run_case", wraps=campaign._run_case) as calls:
+        first = campaign.run(sampling, output_directory=tmp_path)
+        second = campaign.run(sampling, output_directory=tmp_path)
 
     assert first.completed == 2
     assert first.failed == 1
     assert second.completed == 2
     assert second.failed == 1
-    assert calls["count"] == 4
+    assert calls.call_count == 4
     assert sum(record.reused for record in second.records) == 2
     assert second.dataset is not None
     assert len(second.dataset.samples) == 2
@@ -276,6 +278,35 @@ def test_campaign_hashes_declared_scientific_assets(tmp_path):
         report.dataset.metadata["scientific_input_fingerprint"]
         == report.scientific_inputs["fingerprint"]
     )
+
+
+def test_resume_checks_declared_contents_and_scalar_record(tmp_path):
+    mesh = tmp_path / "mesh.inp"
+    mesh.write_text("1")
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0, 1))
+
+    def evaluate(values):
+        return {"response": float(mesh.read_text()) * values["x"]}
+
+    campaign = campaigns.create(name="input_change", parameter_space=space,
+                                outputs=(datasets.Quantity("response"),),
+                                evaluate=evaluate, scientific_inputs={"mesh": mesh})
+    sampling = campaigns.explicit(space, ({"x": 0.5},))
+
+    def run():
+        return campaign.run(sampling, output_directory=tmp_path).records[0]
+
+    assert not run().reused
+    assert run().reused
+    mesh.write_text("2")
+    changed = run()
+    assert not changed.reused and changed.outcome.outputs["response"] == 1.0
+    path, = (tmp_path / "cases").glob("*.json")
+    data = json.loads(path.read_text())
+    data["outcome"]["outputs"]["response"] = 42
+    path.write_text(json.dumps(data))
+    repaired = run()
+    assert not repaired.reused and repaired.outcome.outputs["response"] == 1.0
 
 
 def test_campaign_does_not_hide_a_nonroot_mpi_failure():
