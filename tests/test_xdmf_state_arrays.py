@@ -139,7 +139,8 @@ def test_legacy_matrix_rejects_inconsistent_dimensions(tmp_path):
 
 
 @pytest.mark.parametrize('width', [2, 6, 9, 24])
-def test_composite_writer_preserves_arbitrary_state_shape(tmp_path, width):
+def test_composite_writer_preserves_arbitrary_state_shape(tmp_path, width, monkeypatch):
+    from agentfem.results import inspection
     from test_composite_tet_workflow import build
     from agentfem.results._composite_tet import CompositeTetTimeSeries
 
@@ -152,6 +153,11 @@ def test_composite_writer_preserves_arbitrary_state_shape(tmp_path, width):
         writer.write_fields(0., primary, field)
     grid = pv.read(path)
     assert grid.n_cells == 72
+    monkeypatch.setattr(inspection, "_read", lambda *a: pytest.fail("Loaded an entire frame"))
+    probe = results.probe_visualization(path, field="History", cell=71)
+    np.testing.assert_array_equal(probe["value"], grid.cell_data["History"][71])
+    node = results.probe_visualization(path, field="U", node=0)
+    np.testing.assert_array_equal(node["value"], grid.point_data["U"][0])
     assert grid.cell_data['History'].shape == (72, 3 if width == 2 else width)
     np.testing.assert_array_equal(grid.cell_data['History'][:, :width], np.tile(np.arange(width)+1., (72, 1)))
     assert grid.extract_surface(algorithm='dataset_surface').n_cells > 0

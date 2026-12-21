@@ -9,8 +9,9 @@ import numpy as np
 
 
 def unified_tuple(source, frame, center, field, index):
-    """Read one saved tuple from the serial writer; leave other layouts to VTK."""
+    """Read one tuple from a unified AgentFEM store; leave other layouts to VTK."""
     import h5py
+    from ._components import saved_components
 
     if source.suffix.lower() not in {".xdmf", ".xmf"}:
         return None
@@ -20,7 +21,9 @@ def unified_tuple(source, frame, center, field, index):
             or collections[0].get("Name") != "Results"):
         return None
     grids = collections[0].findall("Grid")
-    if not grids or any(g.get("Name") != f"Frame_{i:04d}" or g.get("GridType") != "Uniform"
+    gathered = bool(grids) and grids[0].get("Name") == "Step0"
+    pattern = "Step{}" if gathered else "Frame_{:04d}"
+    if not grids or any(g.get("Name") != pattern.format(i) or g.get("GridType") != "Uniform"
                         or len(g.findall("Time")) != 1 for i, g in enumerate(grids)):
         return None
     times = [float(g.find("Time").get("Value", "nan")) for g in grids]
@@ -47,10 +50,12 @@ def unified_tuple(source, frame, center, field, index):
         stores = {name: stack.enter_context(h5py.File(source.parent / name, "r")) for name in files}
         for name, store in stores.items():
             schema = "agentfem.unified-xdmf" if name == mesh else "agentfem.immutable-xdmf-frame"
-            if (store.attrs.get("agentfem_schema") != schema or store.attrs.get("schema_version") != "0.1.0"
-                    or "agentfem_component_names" in store.attrs):
+            if store.attrs.get("agentfem_schema") != schema or store.attrs.get("schema_version") != "0.1.0":
                 return None
-        if grid.findall(".//Information"):
+        if gathered != (stores[data].attrs.get("writer") == "collective_gather_to_root"):
+            return None
+        components = saved_components(stores[data])
+        if root.findall(".//Attribute/Information"):
             return None  # retain VTK's explicit component declaration checks
 
         def array(element, filename, key):
@@ -78,10 +83,12 @@ def unified_tuple(source, frame, center, field, index):
             at, name = attr.get("Center"), attr.get("Name")
             if at not in {"Node", "Cell"} or not name or "/" in name or (at, name) in fields:
                 raise ValueError("Invalid or duplicate saved field.")
-            group = "Point" if at == "Node" else "Cell"
+            group = "Point" if at == "Node" and not gathered else at
             values = array(attr, data, f"{prefix}/{group}/{name}")
             if len(values) != len(points if at == "Node" else cells):
                 raise ValueError(f"Wrong tuple count for {name!r}.")
+            if name in components and len(components[name]) != np.prod(values.shape[1:]):
+                raise ValueError(f"Stored component names disagree with field {name!r}.")
             kind = attr.get("AttributeType")
             if not ((kind == "Scalar" and values.ndim == 1)
                     or (kind == "Vector" and values.shape[1:] == (3,))
