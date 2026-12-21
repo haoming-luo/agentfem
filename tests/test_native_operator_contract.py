@@ -88,7 +88,7 @@ def test_missing_kernel_reports_cell_and_key(monkeypatch):
     from dolfinx import mesh
     from mpi4py import MPI
 
-    monkeypatch.setattr(runtime, "_manifest", lambda: {"forms": {}})
+    monkeypatch.setattr(runtime, "_manifest", lambda root: {"forms": {}})
     domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
     with pytest.raises(runtime.UnsupportedForm, match=r"rank-2 integral on triangle .*key=absent"):
         runtime._resolve("absent", domain, "rank-2 integral")

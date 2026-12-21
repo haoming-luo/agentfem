@@ -48,6 +48,24 @@ compiler or ABI changes. The build reports unique kernels, per-scope
 references, elapsed seconds and total pack bytes. Keep hosted release
 builds isolated from developer caches.
 
+Measure an installed pack with
+`python -I tools/benchmark_form_pack.py doctor`. Use `inventory` for hash-only
+inspection and `bind` for an exhaustive lookup sweep. Each invocation runs
+one operation twice in a fresh interpreter and records the runtime and
+manifest digest. The timer excludes interpreter and dependency imports.
+The first pass in a new process may still benefit from OS file caches.
+Keep first use of a fresh installation separate. Alternate baseline and
+candidate on the same host for at least five pairs, then compare medians.
+Use the existing installed CLI timings for the end-to-end check.
+
+For grouped builds, keep the physical key independent of its library. The
+[DOLFINx 0.11 adapter](https://docs.fenicsproject.org/dolfinx/v0.11.0/python/_modules/dolfinx/jit.html)
+passes one form at a time to [FFCx 0.11](https://github.com/FEniCS/ffcx/blob/v0.11.0/ffcx/codegeneration/jit.py),
+which can compile a list. Compare identical form sets with identical options.
+Verify each key against its generated symbol and reload in a separate process
+before numerical comparison. Reject missing, duplicate and swapped exports.
+Evaluate expressions separately because sampling points affect their keys.
+
 The installed Linux and macOS wheels run the same analytical controls as
 the native Windows candidate. Windows forbids JIT during the sweep. The
 release audit compares the three reports before certification. Check an

@@ -70,8 +70,8 @@ def test_reject_wrong_pack_before_loading(tmp_path, monkeypatch):
 def test_incomplete_history_catalog_is_not_advertised(monkeypatch):
     keys = {group: [group] for group in forms.SCOPES}
     keys.pop("serial_p1_q1_creep_heat_float64")
-    monkeypatch.setattr(forms, "_manifest", lambda: {"forms": dict(keys), "groups": keys})
-    monkeypatch.setattr(forms, "_load", lambda key: pytest.fail("must check catalogue before loading"))
+    monkeypatch.setattr(forms, "_manifest", lambda root: {"forms": dict(keys), "groups": keys})
+    monkeypatch.setattr(forms, "_import_kernel", lambda *args: pytest.fail("must check catalogue before loading"))
     with pytest.raises(RuntimeError, match="incomplete installed forms"):
         forms.probe()
 
@@ -332,6 +332,9 @@ def test_incomplete_j2_does_not_publish_or_change_loading_tangent(tmp_path):
 
 def test_inventory_checks_every_binary_without_importing_it(tmp_path, monkeypatch):
     import hashlib
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
     monkeypatch.setattr(forms, "directory", lambda: tmp_path)
     entries = {}
     for key in ("a", "b"):
@@ -342,13 +345,42 @@ def test_inventory_checks_every_binary_without_importing_it(tmp_path, monkeypatc
                         "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
     pack = {"runtime": forms.identity(), "forms": entries,
             "groups": {scope: list(entries) for scope in forms.SCOPES}}
-    (tmp_path / "manifest.json").write_text(json.dumps(pack))
-    calls = []
-    monkeypatch.setattr(forms, "_load", calls.append)
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps(pack))
+    reads = Mock(wraps=forms._manifest)
+    monkeypatch.setattr(forms, "_manifest", reads)
+    util = Mock()
+    util.module_from_spec.side_effect = [
+        SimpleNamespace(lib=SimpleNamespace(form_a=1)),
+        SimpleNamespace(lib=SimpleNamespace(form_b=2)),
+        SimpleNamespace(lib=SimpleNamespace(form_b=2)),
+    ]
+    monkeypatch.setattr(forms, "importlib", SimpleNamespace(util=util))
     forms.probe(load=False)
-    assert calls == []
+    assert reads.call_count == 1
+    util.module_from_spec.assert_not_called()
     forms.probe()
-    assert calls == ["a", "b"]
-    path.write_bytes(b"modified")
-    with pytest.raises(RuntimeError, match="AFM-FORM-INTEGRITY"):
-        forms.probe(load=False)
+    assert reads.call_count == 2
+    assert util.module_from_spec.call_count == 2
+    forms.probe()
+    assert reads.call_count == 3
+    assert util.module_from_spec.call_count == 2
+
+    # Revalidate even after a successful load, including same-size updates.
+    path.write_bytes(b"x")
+    for load in (True, False):
+        with pytest.raises(RuntimeError, match="AFM-FORM-INTEGRITY"):
+            forms.probe(load=load)
+    path.write_bytes(b"b")
+    entries["b"]["symbol"] = "form_wrong"
+    manifest.write_text(json.dumps(pack))
+    with pytest.raises(RuntimeError, match="unexpected form symbol"):
+        forms.probe()
+    assert util.module_from_spec.call_count == 3
+
+    entries["b"]["symbol"] = "form_b"
+    pack["groups"][forms.SCOPES[0]].append("b")
+    manifest.write_text(json.dumps(pack))
+    with pytest.raises(RuntimeError, match="incomplete installed forms"):
+        forms.probe()
+    assert util.module_from_spec.call_count == 3
