@@ -15,6 +15,9 @@ $native = (Get-Content docs/agentfem.json -Raw -Encoding UTF8 | ConvertFrom-Json
 $source = if ($Channel -eq 'tuna') { $native.sources.mirror } else { $native.sources.default }
 if (!$source.StartsWith('https://')) { throw 'Invalid package source.' }
 $controls = (Resolve-Path validation/portability).Path
+$contract = Get-Content "src/agentfem/release/$Version.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+$requiredTemplates = @($contract.installed_templates)
+if ($contract.target_version -ne $Version -or !$requiredTemplates.Count) { throw 'Missing template contract.' }
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
 'CONDARC','MAMBARC','MAMBA_JSON','PYTHONHOME','PYTHONPATH' | ForEach-Object {
     Remove-Item "Env:$_" -ErrorAction SilentlyContinue
@@ -98,7 +101,7 @@ $summary | ConvertTo-Json | Set-Content -Encoding utf8 install.json
 Get-Content install.json
 # Project execution is explicit acceptance only, outside the checkout and after readiness.
 $templates = Join-Path $Root ('new user ' + [char]0x4e2d + [char]0x6587)
-& $python -I "$controls\audit_installed.py" $launcher "$Root\inventory.json" --retain $templates --require-all --require steady-heat heat-campaign static-solid static-results structural-dynamics dynamic-results nonlinear-results
+& $python -I "$controls\audit_installed.py" $launcher "$Root\inventory.json" --retain $templates --require-all --require @requiredTemplates
 if ($LASTEXITCODE) { throw 'Installed template failure.' }
 & $python -I "$controls\structural_checks.py" $templates
 if ($LASTEXITCODE) { throw 'Numerical control failed.' }

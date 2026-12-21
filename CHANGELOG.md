@@ -6,6 +6,15 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+- Prepare a native Windows x64 Conda package with precompiled forms, serial
+  solvers and viewer support. Run `agentfem.cmd doctor --json` directly
+  from the environment directory. Installation ends at readiness.
+- Use the same project and result files on Windows, Linux, macOS and WSL2.
+  Check installed form coverage before solving. Explicit PETSc and
+  distributed jobs still require a compatible runtime.
+- Test conda-forge and the TUNA mirror independently. Verify public package
+  availability on each channel separately after publication.
+
 ## [0.5.5]
 
 - Review a saved model, identify an empty loaded face and compare effective

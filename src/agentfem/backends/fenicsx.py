@@ -30,7 +30,7 @@ class FEniCSxBackend(BackendAdapter):
                 return BackendDescriptor("fenicsx", str(version), (), status="unavailable", notes=str(exc))
             return BackendDescriptor(
                 "fenicsx", str(version), (*SCOPES, "xdmf_output"),
-                notes="Experimental installed forms with SciPy sparse LU; no PETSc or JIT.",
+                notes="Installed serial forms, SciPy sparse LU by default, optional sequential MUMPS. No PETSc or JIT.",
             )
         return BackendDescriptor(
             name="fenicsx",

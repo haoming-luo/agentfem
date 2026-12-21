@@ -92,7 +92,13 @@ def test_readiness_separates_jit_from_pack(monkeypatch, tmp_path):
     monkeypatch.setattr(platforms, "_compiler_runtime", lambda: {"jit_ready": False})
     report = platforms.runtime_report()
     assert report.solver_ready
-    assert FEniCSxBackend().descriptor.supports(report.required["precompiled_forms"]["scope"])
+    kernel = report.required["precompiled_forms"]
+    backend = FEniCSxBackend().descriptor
+    assert kernel["scope"] in kernel["scopes"]
+    assert tuple(kernel["scopes"]) == forms.SCOPES
+    assert all(backend.supports(scope) for scope in kernel["scopes"])
+    assert kernel["spaces"] == list(forms.space_records())
+    assert kernel["geometry_degrees"] == [1, 2]
     assert not platforms.runtime_report(initialize_numerics=False).solver_ready
 
 

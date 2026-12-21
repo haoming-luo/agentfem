@@ -54,6 +54,17 @@ def test_only_source_location_differs_between_candidate_and_feedstock(tmp_path):
         STAGE(_source(tmp_path, version="0.0.0"))
 
 
+def test_native_installed_acceptance_requires_every_shipped_template():
+    package = ROOT / "src/agentfem"
+    contract = json.loads((package / "release" / (PROJECT["version"] + ".json")).read_text())
+    templates = sorted(path.parent.name for path in (package / "templates").glob("*/case.py"))
+    assert templates and contract["installed_templates"] == templates
+    native = contract["native_windows_candidate"]
+    manifest = json.loads((ROOT / "docs/agentfem.json").read_text())
+    assert native["platform"] == manifest["installation"]["windows_native_candidate"]["platform"]
+    assert f'"{native["python"]}.*"' in (ROOT / "packaging/conda/recipe.yaml.in").read_text()
+
+
 def test_windows_instructions_match_the_machine_readable_install_contract():
     native = json.loads((ROOT / "docs/agentfem.json").read_text())["installation"]["windows_native_candidate"]
     section = (ROOT / "docs/windows_agent_installation.md").read_text().split(

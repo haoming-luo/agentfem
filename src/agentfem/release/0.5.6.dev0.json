@@ -5,6 +5,14 @@
   "channel": "development",
   "status": "candidate",
   "supported_python": "3.11",
+  "native_windows_candidate": {
+    "platform": "win-64",
+    "python": "3.13",
+    "ranks": 1,
+    "form_compilation": "ahead-of-time",
+    "installation": "conda",
+    "sources": ["conda-forge", "tuna"]
+  },
   "promotion_target": "0.4-foundation",
   "foundation_gates": [
     {
@@ -54,7 +62,10 @@
     ]
   },
   "installed_templates": [
+    "dynamic-results",
     "heat-campaign",
+    "nonlinear-results",
+    "static-results",
     "static-solid",
     "steady-heat",
     "structural-dynamics"
@@ -550,6 +561,8 @@
     "sanitized-support-bundle-integrity",
     "runtime-preview-installed-acceptance",
     "windows-wsl-bootstrap-script-contract",
+    "windows-native-conda-single-source-install-and-template-verification",
+    "windows-native-clean-standard-user-and-viewer-acceptance",
     "nafems-r0016-test5h-external-comparison",
     "harmonic-three-level-observable-stability",
     "harmonic-two-rank-complete-sweep-equivalence",
@@ -606,7 +619,8 @@
     "universal finite-element coverage",
     "private composite model equivalence to Abaqus from implementation replay alone",
     "portable native Q1 acceleration without GMP build and loader acceptance",
-    "native Windows solver support",
+    "native Windows support for arbitrary JIT forms, PETSc or distributed MPI",
+    "public native Windows availability before independent channel installation",
     "real WSL2 acceptance before corresponding evidence exists",
     "Apple-signed or notarized macOS distribution without signed acceptance evidence",
     "general contact",

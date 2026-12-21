@@ -1,16 +1,21 @@
 name: Native Windows Conda
 
 on:
-  push:
-    branches: [feat/056-portable-workflow]
+  pull_request:
+    branches: [main]
     paths:
       - .github/workflows/windows-conda.yml
-      - packaging/conda/recipe.yaml.in
-      - packaging/conda/stage.py
-      - packaging/conda/launch.cmd
+      - packaging/conda/**
       - tests/windows/conda*.ps1
       - tests/windows/clean_host.ps1
+      - tests/test_conda_distribution.py
+      - validation/portability/**
+      - docs/agentfem.json
+      - docs/windows_agent_installation.md
+      - src/agentfem/**
       - MANIFEST.in
+      - pyproject.toml
+      - setup.py
   workflow_dispatch:
     inputs:
       public_version:
@@ -20,6 +25,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: native-conda-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 env:
   PYTHONUTF8: "1"
@@ -113,6 +122,10 @@ jobs:
 
   clean:
     needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [conda-forge, tuna]
     if: ${{ !cancelled() && (needs.package.result == 'success' || inputs.public_version) }}
     runs-on: windows-2025
     timeout-minutes: 35
@@ -147,4 +160,4 @@ jobs:
           } else {
             @('-Candidate', 'C:\inputs\local')
           }
-          docker run --rm --user ContainerUser -v "${env:GITHUB_WORKSPACE}:C:\inputs:ro" -w C:\inputs $env:IMAGE powershell.exe -NoProfile -NonInteractive -File tests\windows\conda.ps1 -CleanHost -Channel conda-forge -Root C:\Users\ContainerUser\audit @argsForInstall
+          docker run --rm --user ContainerUser -v "${env:GITHUB_WORKSPACE}:C:\inputs:ro" -w C:\inputs $env:IMAGE powershell.exe -NoProfile -NonInteractive -File tests\windows\conda.ps1 -CleanHost -Channel ${{ matrix.channel }} -Root C:\Users\ContainerUser\audit @argsForInstall

@@ -137,7 +137,7 @@ class RuntimeReport:
         forms = self.required.get("precompiled_forms")
         if forms is not None:
             inspection = forms.get("inspection", "unavailable")
-            lines.append(f"  Precompiled forms (serial SciPy): {inspection}, "
+            lines.append(f"  Precompiled forms (serial): {inspection}, "
                          f"{len(forms.get('scopes', ()))} groups. See required.precompiled_forms in doctor --json.")
             lines.append("  This route does not use PETSc or compile forms at solve time.")
         else:
@@ -255,9 +255,10 @@ def support_for(
             system="Windows",
             route="native Windows",
             level="experimental",
-            evidence=("FEniCSx 0.11 has conda-forge win-64 builds",),
+            evidence=("The x64 Conda candidate uses serial precompiled forms. "
+                      "See required.precompiled_forms.scopes and spaces for installed coverage.",),
             limitations=(
-                "native Windows testing covers serial heat, elasticity and selected Newton forms",
+                "Unsupported forms require a JIT-enabled runtime. Native Windows uses one rank.",
                 "the current PETSc-based solver path is not available as a standard conda-forge win-64 stack",
                 "dolfinx_mpc 0.11 is unavailable on conda-forge win-64, so the distributed Abaqus equation workflow is excluded",
             ),
@@ -412,10 +413,13 @@ def _required_runtime(*, initialize: bool = True, load_kernels: bool = True) -> 
         records["precompiled_forms"]["scope"] = "serial_q1_steady_heat_convection_float64"
         if records["precompiled_forms"]["available"]:
             from .backends._compiled_forms import SCOPES, space_records
+            # Keep the original Q1 scope and geometry_degree for older clients.
+            # The plural fields describe the complete, verified catalogue.
+            spaces = list(space_records())
             records["precompiled_forms"].update(
                 inspection="loaded" if load_kernels else "abi_and_hashes",
                 scopes=list(SCOPES), ranks=1, scalar="float64", geometry_degree=1,
-                geometry_degrees=[1, 2], spaces=list(space_records()),
+                geometry_degrees=sorted({item["geometry_degree"] for item in spaces}), spaces=spaces,
             )
     return records
 
