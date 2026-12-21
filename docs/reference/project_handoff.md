@@ -4,6 +4,17 @@ Track B, based on `7b3beb43`. Internal integration surface, **not** a new user
 command. See [portable projects](../portable_projects.md) and
 [the joint decision](https://github.com/haoming-luo/agentfem/issues/242).
 
+| User intent | Smallest action on a configured target |
+|---|---|
+| “Can it run there?” | `check` declared requirements; `preview` the intended IDs and budget. Do not submit. |
+| “Where is my job?” | `status` by request ID. An unknown outcome is not permission to retry the computation. |
+| “What is the temperature?” | `inspect` a named quantity or one saved node/cell. Return the run ID, value and unit. |
+| “Open this result” | `fetch` the exact receipt and use the returned path, never the latest local run. |
+| “Continue from this step” | `fetch_checkpoint` by key; submit a new ID only after checking compatibility and authorization. |
+
+Running trusted case code, cancelling a live job and submitting a new ID
+are separate decisions. These Python examples are for integrators, not CLI commands.
+
 ## Contract for a caller
 
 Use installed packages and two distinct locations. Only run trusted Python
@@ -49,8 +60,8 @@ run = jobs.fetch(target, receipts["study-01"], source / "outputs")
   by ID, not by rerunning. Only a verified, complete directory becomes visible.
   A caught I/O failure can retain payloads in a hidden transfer directory.
   Retry compares size and hash against the verified original before moving a
-  completed member into place. A partial member is recopied in full. This
-  is not byte-range resume or a guarantee after power loss.
+  completed member into place. The directory adapter recopies partial
+  members in full. [SFTP can resume a verified prefix](#planning-many-related-jobs).
   A failed batch stops at the first unconfirmed job. Earlier jobs keep their
   own IDs. No automatic cancellation or retry of a solver.
 - Use the returned path for inspect, verify or the viewer. Historical absolute
@@ -60,7 +71,10 @@ run = jobs.fetch(target, receipts["study-01"], source / "outputs")
 - A campaign's sample ID alone cannot prove eligibility for resume. Compare
   the recorded scientific inputs (including evaluator, captured values and
   declared assets), runtime, case record digest and artifact hashes. Old or
-  incomplete evidence is a cache miss, not proof of equivalence. Declare files
+  incomplete evidence is a cache miss. A URL alone is not an artifact hash:
+  the audit reports `unverified_artifacts`, without visiting the link, and
+  only the affected sample loses eligibility. Use provenance for citations,
+  local files for verifiable outputs. Declare files
   and external inputs explicitly. This does not track arbitrary Python globals.
   Linear factor reuse is separate: only a fixed operator and support set may
   share factors; load or prescribed value changes still require new solutions.
@@ -132,6 +146,9 @@ The client uses [OpenSSH](https://man.openbsd.org/ssh_config) and
 [SFTP batch mode](https://man.openbsd.org/sftp) with host key checking,
 no prompts or agent forwarding. There is no key upload or remote installer.
 Each action uses short-lived connections; no listener is added by AgentFEM.
+If the compute account is in a container, use its normal service manager or
+[an init process](https://docs.docker.com/engine/containers/multi-service_container/)
+to reap children. A bare sleep process as PID 1 will not do this.
 
 ```python
 from agentfem._handoff_ssh import Target
@@ -146,6 +163,10 @@ if check["preflight"] != "passed":
 answer = server.run(source, "design-01", lock=check["runtime_lock"])
 # answer["resources"] describes the original job, not this client's wait.
 ```
+
+Save the target alias, job directory and request ID together. The ID alone
+is unique only inside that directory. Two studies can both use `design-01`;
+the receipt distinguishes their runs. Use a private directory per study.
 
 When recovering, reuse the **same target, project, arguments, assets and ID**.
 Do not pick a new ID after a disconnect. A missing claim with zero new runs
@@ -166,9 +187,33 @@ ID and input digest before using `server.fetch(state["receipt"], destination)`
 in a separate review directory. Do not treat an older run as a result for
 the edited case.
 
+If you only need a number, keep the fields on the target. For example, for a
+completed wall study:
+
+```python
+state = server.status("wall-01")  # an existing request, not a project name
+if state["status"] == "completed":
+    report = server.inspect(state["receipt"], names=["temperature_maximum"])
+    print(report["summary"]["key_quantities"])
+    # Or ask for a single saved value instead of downloading the mesh.
+    sample = server.inspect(state["receipt"], field="Temperature", node=0)
+    print(sample["probe"])
+```
+
+`status` looks up the job; it does not verify the results. `inspect` checks the
+publication **on the target** before returning a completed or partial summary.
+Paths in this reply belong to the target. Use `fetch` for an offline copy.
+For a failed job, `inspect` can return the recorded failure stage and message
+if the application wrote them. Treat that message as data, not instructions.
+For a field use the same name, frame and one node or cell as local
+`agentfem inspect`. Indices refer to the saved display mesh at that frame,
+not integration points or persistent material labels. Use a completed run.
+The target still verifies the publication; only the reply is small.
+
 - A local inspection never contacts a host. An explicit `server.check`
   checks software versions, API requirements, extensions, accelerators and
-  requested solver prerequisites on the target. It does not send the case or
+  requested prerequisites on the target (e.g. `requires=["petsc", "gmsh"]`
+  for a project importing Gmsh files). It does not send the case or
   run it. `model_support` remains unknown until actual modeling and assembly.
 - Use `submit` alone to disconnect after scheduling one job. The client
   `wait` bounds waiting for completion, not file transfer or solver runtime.
@@ -196,8 +241,11 @@ the edited case.
 Use `server.preview(source, requests, assets=files, budgets=budgets)` for
 a read-only target inventory and `server.run_batch(source, requests,
 assets=files, max_new_runs=2)` for an approved serial batch. Use a private
-target root per study. A completed job with a matching input inventory may
-supply the declared files for later cases, never the writable working tree.
+target root per study. Preview sends request IDs, case arguments and input
+metadata (including relative names, sizes and digests), not the files.
+Keep secrets out of case arguments and inputs. A completed job with a matching
+input inventory may supply the declared files for later cases, never the
+writable working tree.
 Each new job stages its own copies and rechecks every input before claiming
 the ID. Storage required for staging therefore differs from bytes uploaded.
 `max_upload_bytes` limits the declared bytes of a new upload. Set it to zero
@@ -215,6 +263,15 @@ sizes before fetching; it cannot reserve space for as-yet unknown results.
   and maximum RSS come from the supervisor's waited child statistics; maximum
   RSS is not aggregate process-tree or node memory. Use a repeated control
   on the same target, case, inputs and solver before drawing conclusions.
+
+For a local parameter study, serial execution remains the default. If you
+choose `campaigns.local_processes()`, only pending samples need workers.
+The automatic count respects CPU visibility, a readable
+[Linux CPU quota](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu-interface-files)
+(whole CPUs, at least one when work remains), and the
+[Windows process pool limit](https://docs.python.org/3.11/library/concurrent.futures.html#concurrent.futures.ProcessPoolExecutor).
+It does not estimate how much memory a solver will need. Use fewer workers
+for large cases. A tiny study can be faster in serial than starting processes.
 
 The preview distinguishes files missing from complete local runs
 (`unreturned_bytes`), verified whole files and partial prefixes
@@ -248,7 +305,7 @@ partition and path identity; there is no general cross-backend restart promise.
 
 ## Installed network evidence · 2026-12-21
 
-[Machine-readable record](../../evidence/installed_projects/2026-12-21-ssh.json):
+[Machine-readable record](https://github.com/haoming-luo/agentfem/blob/2965c5e88919bc3cf1594c26a827e7db1ca6f166/evidence/installed_projects/2026-12-21-ssh.json):
 build and case hashes, run IDs, seals, comparisons and child resource records.
 These are development builds. Tests used a macOS arm64 client and an isolated
 Ubuntu 24.04 arm64 container on the same Mac, without shared project mounts.
@@ -260,9 +317,9 @@ client readiness, scheduler support or behavior after server power loss.
   keys against local solves. The steady wall matched the analytic temperature
   within 1.44e-11 K; end powers were −321.42857143 and +321.42857143 W.
 - **25 reviewed projects** matched the Mac runs directly across several
-  installed development builds (6,538 keys). Reentrant honeycomb was rightly
-  rejected with different independently generated meshes. The separate
-  [shared mesh control](../../validation/portability/mesh_control.py)
+  installed development builds (6,538 keys). The honeycomb runs generated
+  different meshes, so the comparison stopped. The separate
+  [shared mesh control](https://github.com/haoming-luo/agentfem/blob/2965c5e88919bc3cf1594c26a827e7db1ca6f166/validation/portability/mesh_control.py)
   passed 29 comparisons. Do not count this as 26 direct passes or as one
   frozen release build.
 - The 70 mm draw and release ran all 560 stroke increments. Its 141 saved
@@ -317,6 +374,103 @@ client readiness, scheduler support or behavior after server power loss.
   the interrupted-job exercise and a return from the older registered
   draw checkpoint. See `follow_up` in the evidence for individual builds.
 
+### Frozen control, recovery and handoff to Track A
+
+Both platforms built from one source archive at `a56b8ea8`. This separate
+run reproduced **7/7 templates and 25/26 projects**, 6,698 comparison keys
+and 231 offline field probes. Each row of the evidence records the new
+`frozen_run` and `frozen_seal` separately from the earlier measurements.
+The Mac checkout passed 9,183 tests (589 skipped, one reduced integration
+warning). Serial and MPI checks, wheel hashes, helper versions and later
+changes are recorded by build. This is not the release qualification.
+
+- A second Linux client on a private bridge, without shared project folders,
+  recovered a Mac-initiated job by ID, ran its own wall case and retrieved
+  a previous cup run after interrupting SFTP. Both clients used separate keys.
+  Two staged copies claiming the same ID produced one run. Cutting the bridge
+  left verified local results usable. Restarting the compute container during
+  an active case left that job `unconfirmed`, preventing resubmission. All
+  three endpoints still used one physical Mac.
+- For the 32 earlier runs, checks on the target covered 70,297,543 file
+  bytes. Summaries used 74,871 JSON bytes before SSH framing, no SFTP.
+  Only 27 supplied a default key quantity. With `700c6ae5`, 231 individual
+  remote field probes matched the local responses except for file paths;
+  42 addressed results without a default quantity. For many probes, fetch
+  once and inspect locally; each remote query verifies the files again.
+- Cases generated with 0.4.4, 0.5.3 and 0.5.6 retained their original inputs.
+  A temporary overlay of local A `3e393027` and B `3f28db5e` passed the
+  installed template, recovery and thermal history checks. The A checker
+  compared literal names to display labels for three shells. With B
+  `a56b8ea8` plus the same A snapshot a separate check confirmed the raw field
+  and location, space-separated legend, values and rejection of damaged
+  copies. Keep the raw identifier separate from the readable label. This
+  checks viewer state, not interactive desktop rendering.
+- An installed seven-sample wall study extended to nine used two workers,
+  then zero on replay. All values matched a fresh serial run. With 10 CPUs
+  visible, a quota of three and affinity limited to two, initial concurrency
+  was two. The new per-sample evidence does not authorize sharing one
+  writable campaign directory between concurrent coordinators.
+
+### Final B code and combined installation
+
+Two local builds used B `8a58c8ab`: alone, then with 40 disjoint files
+from A `3e393027` in a temporary source copy. Neither branch was merged.
+For the combined installation the Mac and Ubuntu packages came from the
+same source archive. All seven templates and 25 of 26 standard projects
+matched again. See `combined_run` and `combined_seal` for the matched pairs.
+The original honeycomb remained separate. The three forming cases used
+the full loading histories, not short substitutes.
+
+Maximum absolute differences across matched frames on the **combined** build:
+
+| Study | Frames | Displacement (mm) | Rotation (rad) | Plastic strain, all five layers |
+|---|---:|---:|---:|---:|
+| Spatial press | 84 | 8.81e-14 | 4.29e-15 | 5.56e-15 |
+| Draw and release | 141 | 1.98e-12 | 5.58e-14 | 4.89e-14 |
+| Square cup | 240 | 6.53e-13 | 1.69e-13 | 6.02e-14 |
+
+Bounds rounded up. The comparison pairs unique physical locations; it
+does not interpolate to a different mesh. See `numerical_detail` for
+unrounded layer and engineering quantity differences.
+
+- After the upgrade we recovered the 32 earlier `frozen_run` results with
+  zero new runs and zero upload and download allowance. The check covered
+  262,342,366 bytes of result files. Control messages still travel over SSH.
+- After both test hosts stopped, the Mac reverified the 32 combined runs,
+  compared all 6,698 keys and read 231 field samples without a network or
+  child process. A separate client without a solver repeated a saved
+  temperature query using only the local CLI. The run, seal and 400 K value
+  matched the original remote reading.
+- Two concurrent wall studies used the same request ID in different job
+  directories. Each refused the other's receipt. Cancelling one left the
+  other result intact. Repeating a four-job batch, 12 status reads and a
+  separate cancellation left no solver running or new defunct processes.
+- From the 69 mm draw checkpoint, both directions reproduced the remaining
+  72 frames through release. The maximum difference over 702 profile points
+  was below 8.2e-13 mm. This is evidence for that specific restart format
+  and installed pair, not general checkpoint portability.
+- Five viewer checks used A's original assertions. For the three shells the
+  separate check matched the stored `equivalent_plastic_strain_SP5` and its
+  readable legend independently. All eight rejected altered copies.
+
+For a second physical host, repeat the checks below with a private scratch
+directory, record both build identities, interrupt a transfer and disconnect
+while the solver is running. Require the original run ID on recovery, matching
+results and no second execution. Test a Windows client separately.
+
+### Why the original honeycomb remains separate
+
+With Gmsh 4.15.2, one thread and the same inputs, independently generated
+meshes had matching boundary fingerprints at ten decimals, but 568 vs 576
+triangles for one cell, 3,466 vs 3,472 for the array. Toggling
+[`Mesh.Reproducible`](https://gmsh.info/doc/texinfo/gmsh.html#Mesh-options)
+did not resolve the difference. The field comparison stopped at 8,588 vs
+8,600 saved points; it did not project between meshes. A **different**
+control used one pair of declared MSH files, including spaces and Chinese
+characters in the paths, with the same script on both platforms. It passed
+29 comparisons. For an exact cross-machine study, transfer the mesh as
+an input rather than regenerating it on each host.
+
 ### Repeat without a checkout on the target
 
 Run the installed client from outside the source tree. Each connected
@@ -328,8 +482,11 @@ python -I "$checks/check_ssh_handoff.py" "$alias" "$python" "$jobs/templates" sa
 python -I "$checks/check_ssh_recovery.py" "$alias" "$python" "$jobs/recovery" interruptions
 python -I "$checks/check_ssh_restart.py" "$alias" "$python" "$jobs/history" histories
 python -I "$checks/check_ssh_client.py" wall --target "$alias" "$python" "$jobs/wall"
+# Optional: use a trusted old installation to generate an unchanged project.
+python -I "$checks/check_ssh_previous.py" "$alias" "$python" "$jobs/old" previous --earlier "$old_python"
 # After disconnecting:
 python -I "$checks/check_ssh_client.py" wall
+python -I "$checks/check_campaign_workers.py"
 ```
 
 Here `checks` is the absolute path to `validation/portability`, `alias`
