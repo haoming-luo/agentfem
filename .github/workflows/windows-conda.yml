@@ -189,10 +189,7 @@ jobs:
             D:/audit/mesh-controls/**/*.msh
             D:/audit/mesh-controls/**/meshes.json
             D:/audit/templates/*/case.py
-            D:/audit/templates/*/outputs/**/result.json
-            D:/audit/templates/*/outputs/**/*.xdmf
-            D:/audit/templates/*/outputs/**/*.h5
-            D:/audit/templates/*/outputs/**/dataset/arrays.npz
+            D:/audit/templates/*/outputs/**
             D:/audit/projects/**/*.py
             D:/audit/projects/**/*.csv
             D:/audit/projects/**/agentfem.toml
