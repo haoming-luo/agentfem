@@ -649,10 +649,11 @@ class LinearSolveInfo:
 
 def _linear_info(ksp):
     """Record the configured KSP after solve, including runtime option overrides."""
+    reason = int(ksp.getConvergedReason())
     pc = ksp.getPC()
     pc_type = pc.getType()
     return LinearSolveInfo(
-        converged_reason=int(ksp.getConvergedReason()),
+        converged_reason=reason,
         iterations=int(ksp.getIterationNumber()),
         residual_norm=float(ksp.getResidualNorm()),
         ksp_type=ksp.getType(), pc_type=pc_type,
