@@ -97,23 +97,31 @@ def interactive(kit, channel, work):
                 offline_and_display="operator confirmed", results=results)
 
 
-def browser_control(root):
-    """Hosted Windows control only. Never label this a desktop acceptance."""
+def browser_control(root, viewer=None, channel="msedge"):
+    """Exercise the installed viewer locally or on a receiving host."""
     from playwright.sync_api import sync_playwright
+
+    def snapshot(project):
+        return {p.relative_to(project): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in project.rglob("*") if p.is_file()}
 
     data = json.loads((root / "checks.json").read_text("utf-8-sig"))
     with sync_playwright() as api:
-        browser = api.chromium.launch(channel="msedge")
+        browser = api.chromium.launch(channel=channel)
         for item in data["projects"]:
             field, assoc = FIELDS[item["template"]]
-            target = root / "new user" / item["path"] / "outputs/001-first/result.json"
-            before = hashlib.sha256(target.read_bytes()).hexdigest()
+            project = root / "new user" / item["path"]
+            target = project / "outputs/001-first/result.json"
+            require((project / "outputs/002-second/result.json").is_file(), "Missing newer run")
+            before = snapshot(project)
             log = root / (field + ".log")
-            cmd = [root / "af/agentfem-view.cmd", target, "--field", field, "--association", assoc,
-                   "--no-browser", "--idle-timeout", "15"]
+            idle = 8
+            cmd = [viewer or root / "af/agentfem-view.cmd", target, "--field", field, "--association", assoc,
+                   "--no-browser", "--idle-timeout", str(idle)]
             with log.open("wb") as stream:
                 process = subprocess.Popen(cmd, stdout=stream, stderr=subprocess.STDOUT,
-                                           env=os.environ | {"AGENTFEM_TELEMETRY": "off", "PYVISTA_OFF_SCREEN": "true"})
+                                           env=os.environ | {"AGENTFEM_TELEMETRY": "off", "PYVISTA_OFF_SCREEN": "true",
+                                                             "PYTHONUNBUFFERED": "1"})
                 try:
                     for _ in range(240):
                         output = log.read_text("utf8", errors="replace")
@@ -122,15 +130,21 @@ def browser_control(root):
                             break
                         time.sleep(.25)
                     require(url, output[-750:])
-                    page = browser.new_page()
-                    page.goto(url.group())
-                    page.wait_for_function("name => document.body.innerText.includes(name) && "
-                                           "document.querySelectorAll('canvas').length > 0", arg=field)
-                    page.screenshot(path=root / (field + ".png"))
-                    page.close()
+                    context = browser.new_context()
+                    first, second = context.new_page(), context.new_page()
+                    for page in (first, second):
+                        page.goto(url.group())
+                        page.wait_for_function("labels => labels.every(s => document.body.innerText.includes(s)) && "
+                                               "document.querySelectorAll('canvas').length > 0",
+                                               arg=[field, target.parent.name])
+                    first.close()
+                    time.sleep(idle + 1)
+                    require(process.poll() is None, "Viewer exited with a tab still open.")
+                    second.screenshot(path=root / (field + ".png"))
+                    context.close()
                     require(process.wait(timeout=60) == 0, "Viewer did not exit successfully.")
-                    require(before == hashlib.sha256(target.read_bytes()).hexdigest(), "Result changed.")
-                    print(field, "rendered, tab closed and worker exited")
+                    require(before == snapshot(project), "Reading changed the project.")
+                    print(field, "rendered in two tabs, viewer exited after last disconnect")
                 finally:
                     if process.poll() is None:
                         process.terminate()
@@ -141,9 +155,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--channel", choices=["tuna", "conda-forge"], default="conda-forge")
     parser.add_argument("--server-control", type=Path)
+    parser.add_argument("--viewer", type=Path, help="Installed agentfem-view on the receiving host")
+    parser.add_argument("--browser-channel", choices=["msedge", "chrome"], default="msedge")
     args = parser.parse_args()
     if args.server_control:
-        browser_control(args.server_control)
+        browser_control(args.server_control, args.viewer, args.browser_channel)
     else:
         if getattr(sys, "frozen", False):
             ctypes.windll.kernel32.SetDllDirectoryW(None)

@@ -5,8 +5,16 @@
 from ._viewer_export import PRESETS, palette_items
 
 
+def set_viewer_source(state, directory, path, selected):
+    """Distinguish runs that publish identically named field files."""
+    state.loaded_source = str(path.relative_to(directory.root)) if path else ""
+    state.result_name = path.name if path else "Open a local result"
+    if path and selected.name == "result.json":
+        state.result_name = f"{selected.parent.name} / {path.name}"
+
+
 def initialize_viewer_state(
-    state, info, *, selection, directory, path, reference_geometry, displacement
+    state, info, *, selection, directory, path, selected, reference_geometry, displacement
 ) -> None:
     """Create fresh controls and file selections for one local viewer session."""
 
@@ -29,8 +37,7 @@ def initialize_viewer_state(
     state.time_label = ""
     state.source_status = ""
     state.frame_count = info["frame_count"]
-    state.result_name = path.name if path else "Open a local result"
-    state.loaded_source = str(path.relative_to(directory.root)) if path else ""
+    set_viewer_source(state, directory, path, selected)
     state.folder = "."
     state.file_items = directory.entries()
     state.file_selection = None

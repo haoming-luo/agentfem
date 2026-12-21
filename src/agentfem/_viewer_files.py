@@ -99,6 +99,7 @@ class ResultDirectory:
     def result(self, name):
         path = self.resolve(name)
         scope = self
+        record = None
         if path.name == "result.json" and path.is_file():
             from ._project_records import load_record
             from ._result_menu import visualization_path
@@ -160,6 +161,10 @@ class ResultDirectory:
                     if suffix in {".pvd", ".pvtu"} and companion.suffix.lower() != Path(reference).suffix.lower():
                         raise ValueError("VTK companion and target file types must match.")
                     pending.append(companion)
+        if record is not None:
+            from .provenance import _check_registered_files
+
+            _check_registered_files(record, scope.root, seen)
         return path
 
 

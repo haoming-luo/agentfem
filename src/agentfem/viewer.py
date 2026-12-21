@@ -15,6 +15,7 @@ from agentfem.results import (
     deform_visualization_frame, inspect_visualization, read_visualization_frame,
 )
 from agentfem._viewer_state import initialize_viewer_state as _initialize_viewer_state
+from agentfem._viewer_state import set_viewer_source as _set_viewer_source
 from agentfem._viewer_files import ResultDirectory, ViewerDownloads, result_browser_root
 from agentfem._viewer_visibility import visible_grid
 from agentfem._viewer_export import (PRESETS, palette_items,
@@ -129,7 +130,7 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
     plotter.set_background("#f3f5f7")
     cache = {"frame": None, "grid": None, "choices": initial_choices, "actor": None, "bar": None}
     _initialize_viewer_state(
-        state, info, selection=selection, directory=directory, path=path,
+        state, info, selection=selection, directory=directory, path=path, selected=requested,
         reference_geometry=reference_geometry, displacement=displacement,
     )
     export_root = directory.root / "viewer-exports"
@@ -534,8 +535,7 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
             info.update(latest)
             cache.update(frame=None, grid=None, choices=[], next_index=None, next_grid=None)
             with state:
-                state.result_name = path.name
-                state.loaded_source = str(path.relative_to(directory.root))
+                _set_viewer_source(state, directory, path, selected)
                 state.frame_count = latest["frame_count"]
                 state.frame = latest["frame"]
                 state.field = -1

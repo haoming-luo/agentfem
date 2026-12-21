@@ -108,6 +108,7 @@ def check(path, expected_case, expected_seal, field):
         try:
             app.controller.on_server_ready()
             require(not state.error and state.legend_title == field, f"Viewer error: {state.error}")
+            require(state.result_name == f"{target.parent.name} / {index.name}", "Viewer selected another run")
             np.testing.assert_allclose([state.range_min, state.range_max],
                                        [values.min(), values.max()], rtol=1e-12, atol=1e-12)
         finally:
@@ -117,11 +118,17 @@ def check(path, expected_case, expected_seal, field):
             stream.write(b"corrupt")
         failed = command("verify", target, expect_failure=True)
         require(failed.get("verified") is False and failed.get("issues"), "Undetected corruption")
+        try:
+            build_viewer(target, field=field, association=association)
+        except ValueError as exc:
+            require("AFM-SEAL-004" in str(exc) and heavy.name in str(exc), str(exc))
+        else:
+            raise ValueError("Viewer opened a changed result")
         require(source == snapshot(project), "Original data changed")
         return {"run": info["metadata"]["run"]["run_id"], "case_sha256": expected_case, "seal": expected_seal,
                 "field": field, "nodes": grid.n_points, "cells": grid.n_cells, "probes": probes,
                 "range": [float(values.min()), float(values.max())], "references": len(refs),
-                "viewer": True, "unchanged": True, "tamper_rejected": True}
+                "viewer": True, "unchanged": True, "tamper_rejected": True, "viewer_rejected_tamper": True}
 
 
 if __name__ == "__main__":

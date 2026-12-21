@@ -25,6 +25,19 @@ Open a result file or a directory containing your results:
 agentfem-view /path/to/project/outputs
 ```
 
+To review a particular run after copying it to another machine, open its
+manifest directly. A newer run in the same project will not change the selection.
+
+```sh
+agentfem-view ./outputs/001-run/result.json
+```
+
+For a sealed result the viewer checks the manifest and the registered files
+needed to display it. If a field file has changed, copy the original run again.
+Use `agentfem verify ./outputs/001-run/result.json` to check **all** registered
+artifacts. Standalone field files and older unsealed results remain readable
+without this integrity check.
+
 The command opens your browser and automatically chooses a free local port.
 There is no backend setup or port selection to perform. Keep the command running
 while viewing; Ctrl+C closes that viewer. `--no-browser` prints the local link
