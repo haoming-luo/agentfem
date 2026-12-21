@@ -44,6 +44,14 @@ def _storage(path, mountinfo):
             "detection": "path_fallback" if selected is None else "mountinfo"}
 
 
+def visible_cpus():
+    """Keep the scheduler view consistent in planning and execution."""
+    try:
+        return len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        return getattr(os, "process_cpu_count", os.cpu_count)()
+
+
 def execution_environment(*, project, output):
     """Cheap snapshot at preflight/run boundaries; no subprocess or benchmark."""
     wsl = platform.system() == "Linux" and (
@@ -51,10 +59,7 @@ def execution_environment(*, project, output):
     mountinfo = _read('/proc/self/mountinfo') if wsl else ""
     storage = {name: _storage(path, mountinfo) for name, path in
                (("project", project), ("output", output))} if wsl else {}
-    try:
-        cpus = len(os.sched_getaffinity(0))
-    except (AttributeError, OSError):
-        cpus = os.cpu_count()
+    cpus = visible_cpus()
     memory = {}
     if platform.system() == "Linux":
         for line in _read('/proc/meminfo').splitlines():

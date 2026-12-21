@@ -505,7 +505,26 @@ def test_campaign_quality_preset_requires_assessment_and_records_the_decision():
         unassessed.require_dataset(quality="exploratory")
 
 
-def test_local_process_campaign_is_spawned_ordered_and_resumable(tmp_path):
+@pytest.mark.parametrize("pending,visible,quota,platform,expected", [
+    (30, 10, 3.0, "linux", 3), (6, 10, 1.5, "linux", 1),
+    (6, 10, 0.25, "linux", 1), (2, 10, 3.0, "linux", 2),
+    (6, 2, None, "linux", 2), (4, None, None, "darwin", 1),
+    (256, 128, None, "win32", 61),
+])
+def test_campaign_automatic_workers(pending, visible, quota, platform, expected, monkeypatch):
+    from agentfem import _execution_environment, _resource_budget
+    from agentfem.campaigns import execution
+
+    monkeypatch.setattr(_execution_environment, "visible_cpus", lambda: visible)
+    monkeypatch.setattr(_resource_budget, "cpu_quota", lambda: quota)
+    monkeypatch.setattr(execution.sys, "platform", platform)
+    assert execution._automatic_workers(pending) == (
+        expected, {"visible_cpus": visible, "cpu_quota": quota})
+
+
+def test_local_process_campaign_is_spawned_ordered_and_resumable(tmp_path, monkeypatch):
+    from agentfem import _resource_budget
+    monkeypatch.setattr(_resource_budget, "cpu_quota", lambda: 1.0)
     space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0.0, 3.0))
     campaign = campaigns.create(
         name="spawned",
@@ -530,6 +549,24 @@ def test_local_process_campaign_is_spawned_ordered_and_resumable(tmp_path):
     assert all(record.execution["mode"] == "local_process" for record in first.records)
     assert [record.case.index for record in first.records] == [0, 1, 2, 3]
     assert all(record.reused for record in second.records)
+    assert second.execution["effective_workers"] == 0
+
+
+def test_autosize_only_new_work(tmp_path, monkeypatch):
+    from agentfem import _execution_environment, _resource_budget
+
+    monkeypatch.setattr(_execution_environment, "visible_cpus", lambda: 10)
+    monkeypatch.setattr(_resource_budget, "cpu_quota", lambda: 2.5)
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0.0, 3.0))
+    campaign = campaigns.create(
+        name="resize", parameter_space=space, outputs=(datasets.Quantity("response"),),
+        evaluate=_spawn_evaluate, execution=campaigns.local_processes())
+    for count, expected, reused in [(3, 2, 0), (4, 1, 3), (4, 0, 4)]:
+        plan = campaigns.explicit(space, tuple({"x": float(i)} for i in range(count)))
+        report = campaign.run(plan, output_directory=tmp_path)
+        assert report.execution["effective_workers"] == expected
+        assert sum(r.reused for r in report.records) == reused
+        assert [r.outcome.outputs["response"] for r in report.records] == [i**2 for i in range(count)]
 
 
 def test_local_process_campaign_preserves_case_failure():

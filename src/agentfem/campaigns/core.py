@@ -653,14 +653,10 @@ class Campaign:
                     "inside one within-case MPI communicator. Use plan shards for "
                     "separate MPI jobs."
                 )
-            workers = selected_policy.workers or max(
-                1,
-                min(max(len(pending_cases), 1), os.cpu_count() or 1),
-            )
             batch = run_local_processes(
                 self._run_case,
                 pending_cases,
-                workers=workers,
+                workers=selected_policy.workers,
                 fail_fast=selected_policy.fail_fast,
             )
             execution_evidence = batch.evidence
