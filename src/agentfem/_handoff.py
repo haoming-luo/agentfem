@@ -463,12 +463,14 @@ def run(source, target, request, *, assets=(), arguments=(), max_new_runs=1,
     if inputs(source, plan["files"], plan["arguments"]) != plan:
         raise ValueError("AFM-HANDOFF-CHANGED: source changed; retrieve by request separately")
     returned = _fetch(target, receipt, ProjectConfig.load(source).output_directory)
-    return _answer(returned)
+    return _answer(returned, _outcome(job, receipt))
 
 
-def _answer(returned):
+def _answer(returned, state):
     record, path = load_record(returned, require_result=True)
     summary = result_summary(record, path)
+    summary["request"] = state.get("receipt", state)["request"]
+    summary["resources"] = state.get("resources", {})
     convergence = ((record.get("performance") or {}).get("solver") or {}).get("convergence")
     if isinstance(convergence, dict):
         summary["solver"] = {k: convergence[k] for k in (

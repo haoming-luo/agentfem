@@ -276,6 +276,7 @@ def test_runtime_identity_and_project_requirements(source, target):
 
 def test_one_action_binds_return_to_project_and_never_follows_latest(source, target):
     report = transport.run(source, target, "one")
+    assert report["request"] == "one" and report["resources"]["wall_seconds"] >= 0
     assert report == transport.run(source, target, "one", max_new_runs=0)
     assert report["record"] == str(source / "结果" / report["run_id"] / "result.json")
     assert report["missing_files"] == []
@@ -344,7 +345,7 @@ def test_clean_exit_is_not_a_finished_solve(source, remote, target, monkeypatch,
             remote.fetch(receipt, source / "returns")
 
 
-def test_remote_budget_and_lost_reply(source, remote, target):
+def test_remote_budget_and_lost_reply(source, remote, target, monkeypatch):
     requests = {"first": [], "second": ["--load", "2"]}
     assert remote.preview(source, requests)["pending"] == list(requests)
     with pytest.raises(ValueError, match="BUDGET"):
@@ -356,7 +357,18 @@ def test_remote_budget_and_lost_reply(source, remote, target):
     assert remote.preview(source, requests)["verified"] == ["first"]
     responses = remote.run_batch(source, requests, max_new_runs=1)
     assert responses["first"]["run_id"] == receipt["run_id"]
+    assert responses["first"]["resources"] == remote.status(receipt)["resources"]
+    assert responses["first"]["request"] == "first"
+    calls = []
+    original = Target._call
+
+    def count(self, op, *args, **kwargs):
+        calls.append(op)
+        return original(self, op, *args, **kwargs)
+
+    monkeypatch.setattr(Target, "_call", count)
     assert remote.run_batch(source, requests, max_new_runs=0) == responses
+    assert calls == ["batch"]
     assert len(list(target.glob("*/exit.json"))) == 2
     with pytest.raises(ValueError, match="CONFLICT"):
         remote.submit(source, "first", arguments=["changed"])

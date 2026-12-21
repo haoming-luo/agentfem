@@ -203,7 +203,7 @@ class Target:
 
         pending, ready = selected("new"), selected("completed")
         # Never launch a new job before checking for known local conflicts.
-        cached = set()
+        cached = {}
         for key in ready:
             row = rows[key]
             receipt = row["receipt"]
@@ -211,7 +211,7 @@ class Target:
             if existing.exists():
                 jobs._check_records(existing, row["records"])
                 jobs.result_files(existing, receipt)
-                cached.add(key)
+                cached[key] = existing
         unreturned = {k: rows[k]["verified_result_bytes"] for k in ready if k not in cached}
         reusable = {k: _recoverable(self, destination, rows[k], preview=True)[0] for k in unreturned}
         remaining = {k: size - reusable[k] for k, size in unreturned.items()}
@@ -234,7 +234,7 @@ class Target:
                   "input_bytes_to_upload": upload,
                   "over_upload_limit": self.max_upload_bytes is not None and upload > self.max_upload_bytes,
                   "solve_seconds": None, "peak_memory_bytes": None}
-        return jobs._budget_report(report, requests, budgets), plans, rows
+        return jobs._budget_report(report, requests, budgets), plans, rows, cached
 
     def preview(self, source, requests, *, assets=(), budgets=None, lock=None):
         """Explicit read-only target query. Does not upload files or import the case."""
@@ -245,7 +245,7 @@ class Target:
         """Preflight the entire batch, then run at most one new job at a time."""
         source = Path(source).resolve(strict=True)
         jobs._seconds(wait, allow_zero=True)
-        report, plans, rows = self._plan(source, requests, assets, None, lock)
+        report, plans, rows, cached = self._plan(source, requests, assets, None, lock)
         jobs._budget(max_new_runs, report["new_runs"])
         if report["failed"]:
             raise RuntimeError(f"AFM-HANDOFF-FAILED: inspect {report['failed']} before dispatch")
@@ -266,11 +266,17 @@ class Target:
             raise ValueError("AFM-HANDOFF-SPACE: insufficient local storage for known returns")
         if report["over_upload_limit"] or report["over_download_limit"]:
             raise ValueError("AFM-HANDOFF-BUDGET: known transfers exceed byte limits; inspect preview")
-        answers = {}
+        # The single inventory query already checked every cached publication
+        # at both ends. Check the shared source once, not once per response.
+        if cached:
+            self._unchanged(source, plans[next(iter(cached))])
+        answers = {key: jobs._answer(path, rows[key]) for key, path in cached.items()}
         donor = next(iter(report["verified"]), None)
         # Recover already-computed results before spending a new solve. A
         # storage or download budget failure must not trigger later jobs.
         for request in report["verified"] + report["pending"]:
+            if request in cached:
+                continue
             plan = plans[request]
             if rows[request]["status"] == "new":
                 if donor is not None:
@@ -324,13 +330,13 @@ class Target:
                           wait=jobs._seconds(wait, allow_zero=True))
 
     def fetch(self, receipt, destination, *, wait=0):
-        return self._fetch(receipt, destination, wait)
+        return self._fetch(receipt, destination, wait)[0]
 
     def fetch_checkpoint(self, receipt, destination, *, artifact, wait=0):
         """Retrieve one sealed restart, not an incomplete result directory."""
         if not isinstance(artifact, str) or not artifact:
             raise ValueError("AFM-HANDOFF-CHECKPOINT: specify a restart artifact key")
-        return self._fetch(receipt, destination, wait, checkpoint=artifact)
+        return self._fetch(receipt, destination, wait, checkpoint=artifact)[0]
 
     def _fetch(self, receipt, destination, wait, check_source=None, *, checkpoint=None):
         deadline = time.monotonic() + jobs._seconds(wait, allow_zero=True)
@@ -365,7 +371,7 @@ class Target:
             existing = local(root, receipt["run_id"])
             jobs._check_records(existing, records)
             jobs.result_files(existing, receipt, allow_partial=partial)
-            return existing
+            return existing, reply
         files = reply["files"]
         names = _inventory(reply, checkpoint=checkpoint is not None)
         directory = reply["directory"]
@@ -394,10 +400,12 @@ class Target:
             primary = reply.get("primary")
             if reply.get("checkpoint") != checkpoint or primary not in names:
                 raise ValueError("AFM-HANDOFF-CHECKPOINT: target did not confirm this checkpoint")
-            return jobs._restart(root, primary, records, {n: files[n] for n in names}, copy,
+            path = jobs._restart(root, primary, records, {n: files[n] for n in names}, copy,
                                  prefixes=prefixes)
-        return jobs._receive(root, receipt, records, lambda: (names, reply["bytes"], matches, copy),
-                             allow_partial=partial, prefixes=prefixes)
+        else:
+            path = jobs._receive(root, receipt, records, lambda: (names, reply["bytes"], matches, copy),
+                                 allow_partial=partial, prefixes=prefixes)
+        return path, reply
 
     def run(self, source, request, *, assets=(), arguments=(), max_new_runs=1, lock=None,
             wait=300, timeout=None):
@@ -414,5 +422,5 @@ class Target:
 
     def _return(self, source, plan, receipt, wait):
         destination = ProjectConfig.load(source).output_directory
-        returned = self._fetch(receipt, destination, wait, lambda: self._unchanged(source, plan))
-        return jobs._answer(returned)
+        path, state = self._fetch(receipt, destination, wait, lambda: self._unchanged(source, plan))
+        return jobs._answer(path, state)

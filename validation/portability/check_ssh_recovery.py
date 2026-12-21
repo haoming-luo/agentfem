@@ -148,8 +148,11 @@ def exercise(target, work):
     require(not (work / "budgeted" / receipt["run_id"]).exists(), "Partial return exposed")
     with patch.object(Target, "_transfer", receive_only):
         first = target.run_batch(project, jobs, assets=assets, max_new_runs=1)
-    with patch.object(Target, "_transfer", side_effect=ValueError("Unexpected payload transfer")):
+    with (patch.object(Target, "_transfer", side_effect=ValueError("Unexpected payload transfer")),
+          patch.object(Target, "_call", wraps=target._call) as queries):
         require(target.run_batch(project, jobs, assets=assets, max_new_runs=0) == first, "Cache miss")
+        require([call.args[0] for call in queries.call_args_list] == ["batch"], "Per-job polling")
+    require(first["drop"]["resources"] == state["resources"], "Missing original resource record")
     require(target.status(receipt) == state, "Repeated solve")
     bad = {"failure": ["fail", "two words"], "not-started": jobs["second"]}
     for _ in range(2):
