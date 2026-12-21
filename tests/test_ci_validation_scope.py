@@ -224,7 +224,15 @@ def test_core_release_job_has_bounded_runtime_and_no_nested_blas_oversubscriptio
     assert match is not None
     job = match.group(1)
     assert re.search(r"(?m)^    timeout-minutes: 110$", job)
-    assert "python -m pytest --durations=20" in job
+    # The single-runner fallback still needs both complementary pytest calls.
+    for command in (
+        "second=(tests/test_[n-z]*.py)",
+        "omit=()",
+        'for path in "${second[@]}"; do omit+=("--ignore=$path"); done',
+        'python -m pytest --durations=20 "${omit[@]}"',
+        'python -m pytest --durations=20 "${second[@]}"',
+    ):
+        assert command in job
     environment = re.search(r"(?m)^    env:\n((?:      .*\n)+)", job)
     assert environment is not None
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
