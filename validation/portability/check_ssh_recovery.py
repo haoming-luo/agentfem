@@ -10,6 +10,7 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
+from threading import Barrier, BrokenBarrierError
 from unittest.mock import patch
 
 from agentfem._handoff_ssh import Target
@@ -82,10 +83,25 @@ def retry_submission(target, project):
         submit()
     plan = target.preview(project, {"race": jobs["second"]}, assets=assets)
     require(plan["pending"] == ["race"], "Incomplete upload claimed a job")
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    # Without a barrier the second submit could simply read the first
+    # receipt. Exercise the atomic claim after both uploads have finished.
+    ready = Barrier(2, timeout=30)
+
+    def staged(self, direction, folder, remote, names):
+        require(direction == "put", "Expected two competing uploads")
+        transfer(self, direction, folder, remote, names)
+        try:
+            ready.wait()
+        except BrokenBarrierError as exc:
+            raise ConnectionError("Second upload did not reach the claim") from exc
+
+    with patch.object(Target, "_transfer", staged), ThreadPoolExecutor(max_workers=2) as pool:
         requests = [pool.submit(submit) for _ in range(2)]
         a, b = (f.result() for f in requests)
     require(a == b, "Racing clients started distinct solvers")
+    with expect("CONFLICT"):
+        replace(target, threads=2).submit(project, "race", assets=assets,
+                                          arguments=jobs["second"], max_new_runs=0)
     returned = target.fetch(a, project / "outputs", wait=30)
     require(returned.name == b["run_id"], "Wrong result after concurrent retry")
     return returned.name

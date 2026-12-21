@@ -186,8 +186,8 @@ class Target:
         plans = {jobs._request_id(k): with_arguments(base, args) for k, args in requests.items()}
         args = {k: p["arguments"] for k, p in plans.items()}
         destination = ProjectConfig.load(source).output_directory.resolve()
-        # No local filenames or digests leave the machine. A normal preview
-        # needs only totals, not one descriptor per field per frame.
+        # The target sees the input inventory and arguments, not our local
+        # output inventory. Ask for per-file results only during recovery.
         recovering = any(destination.glob(".transfer-*"))
         reply = self._call("batch", "batch", base=base, requests=args, lock=lock,
                            threads=self.threads, recovering=recovering)
