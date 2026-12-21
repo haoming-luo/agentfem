@@ -10,6 +10,55 @@ import ufl
 from . import fields as field_api
 
 
+def _tet15_templates(space):
+    """Only these exact two operators use the certified Tet15 basis."""
+    from dolfinx import fem
+    from . import studies
+    from .constitutive.elasticity import isotropic_elastic
+    from .operators.elasticity import internal_force_vector, stiffness_operator
+
+    test = ufl.TestFunction(space)
+    study = studies.static_solid(dimension=3)
+    material = isotropic_elastic(young=1., poisson=.25, density=1.)
+    return {
+        "stiffness": stiffness_operator(ufl.TrialFunction(space), test, material, study=study).expression,
+        "internal_force": internal_force_vector(fem.Function(space), test, material, study=study).expression,
+    }
+
+
+def _operator_signature(form):
+    """Resolve only certified custom bases; never guess by shape or rank.
+
+    Basix's custom element signature includes computed floating-point
+    coefficients. Compare the complete UFL expression to the exact local
+    template; the basis itself is verified against independent polynomials.
+    Keep the original expression for both FFCx and create_form.
+    """
+    from dolfinx import fem
+
+    key = form.signature()
+    args = form.arguments()
+    if not args:
+        return key
+    space = args[0].ufl_function_space()
+    if (not isinstance(space, fem.FunctionSpace)
+            or space.mesh.topology.cell_name() != "tetrahedron"
+            or space.mesh.geometry.dim != 3 or space.ufl_element().reference_value_shape != (3,)):
+        return key
+    from .elements.tet15_mass import is_tet15_space
+    if not is_tet15_space(space):
+        return key
+    import basix.ufl
+    coordinate = basix.ufl.element("Lagrange", "tetrahedron", 1, shape=(3,),
+                                    lagrange_variant=basix.LagrangeVariant.gll_warped)
+    if space.mesh.ufl_domain().ufl_coordinate_element() != coordinate:
+        return key
+    for name, template in _tet15_templates(space).items():
+        if key == template.signature():
+            return "tet15-p2-enriched-v1:" + name
+    return key
+
+
 def stiffness_form(stress, strain_test, measure=ufl.dx):
     """Internal stiffness/virtual-work form, ``sigma : epsilon(test)``."""
 

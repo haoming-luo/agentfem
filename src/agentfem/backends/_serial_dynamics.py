@@ -5,19 +5,7 @@
 import ufl
 from ufl.constantvalue import ScalarValue, Zero
 
-from ..problems import LinearVariationalProblem
 from ._serial_linear import PreparedSerialLinear, UnsupportedForm, _matrix, _terms
-
-
-class SerialEffectiveProblem(LinearVariationalProblem):
-    """Keep the same prepared-solve lifecycle as the variational problem."""
-
-    def prepare(self):
-        if self.solver_options is not None:
-            raise UnsupportedForm("Explicit solver options require PETSc.")
-        return _PreparedEffectiveSystem(
-            self.bilinear_form, self.linear_form, self.solution, self.bcs
-        )
 
 
 def _component_matrix(expression, space, signatures):
@@ -44,7 +32,7 @@ def _component_matrix(expression, space, signatures):
     return matrix
 
 
-class _PreparedEffectiveSystem(PreparedSerialLinear):
+class PreparedEffectiveSystem(PreparedSerialLinear):
     """Factor once and apply the unrestrained operators to live predictors."""
 
     def __init__(self, terms, force, solution, bcs):

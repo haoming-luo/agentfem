@@ -184,6 +184,20 @@ class LinearVariationalProblem:
         )
 
 
+class _SerialEffectiveProblem(LinearVariationalProblem):
+    """Prepare the weighted operator terms of an implicit dynamic step."""
+
+    def prepare(self) -> PreparedSolve:
+        from .backends._compiled_forms import UnsupportedForm
+        from .backends._serial_dynamics import PreparedEffectiveSystem
+
+        if self.solver_options is not None:
+            raise UnsupportedForm("Explicit solver options require PETSc.")
+        return PreparedEffectiveSystem(
+            self.bilinear_form, self.linear_form, self.solution, self.bcs
+        )
+
+
 @dataclass
 class LinearSystemProblem:
     """Engineering-level linear system problem, usually ``K x = F``."""
@@ -1199,8 +1213,7 @@ def implicit_dynamics(
             fem.form(lhs), fem.form(rhs), state.a_next.value, acceleration_bcs, solver_options
         )
     else:
-        from .backends._serial_dynamics import SerialEffectiveProblem
-        problem = SerialEffectiveProblem(
+        problem = _SerialEffectiveProblem(
             terms, force.expression, state.a_next.value, acceleration_bcs, solver_options
         )
     return ImplicitDynamicsStep(

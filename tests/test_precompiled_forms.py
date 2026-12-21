@@ -27,16 +27,17 @@ def test_profile_pressure_normalization_is_target_independent():
 def test_tet15_lookup_requires_the_exact_operator_and_basis():
     from agentfem import elements
     from agentfem.elements import tet15_mass
+    from agentfem.forms import _operator_signature, _tet15_templates
 
     domain = mesh.create_unit_cube(MPI.COMM_SELF, 1, 1, 1)
     space = fem.functionspace(domain, elements.tet15_mass_lumped())
-    for name, form in forms.tet15_templates(space).items():
-        assert forms.form_key(form) == f"tet15-p2-enriched-v1:{name}"
+    for name, form in _tet15_templates(space).items():
+        assert _operator_signature(form) == f"tet15-p2-enriched-v1:{name}"
         changed = 2. * form
-        assert forms.form_key(changed) == changed.signature()
+        assert _operator_signature(changed) == changed.signature()
     standard = fem.functionspace(domain, ("Lagrange", 2, (3,)))
-    for form in forms.tet15_templates(standard).values():
-        assert forms.form_key(form) == form.signature()
+    for form in _tet15_templates(standard).values():
+        assert _operator_signature(form) == form.signature()
 
     class Permuted:
         dof_transformations_are_identity = True

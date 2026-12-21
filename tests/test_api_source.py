@@ -97,3 +97,19 @@ def test_conditional_constructor_requires_live_inspection(tmp_path, monkeypatch)
         '__all__=["Example"]\nclass Example:\n def __init__(self, a): pass\n'
         ' if flag:\n  def __init__(self, b, c): pass\n')
     assert _api_source.source_callable('public', 'Example') is None
+
+
+def test_lazy_exports_use_literal_keys_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(_api_source, 'ROOT', tmp_path)
+    (tmp_path/'impl.py').write_text('class Example:\n def __init__(self, *, x): pass\n')
+    public = tmp_path/'public.py'
+    table = '_DOCUMENTED_REEXPORTS = {"Example": "impl"}\n'
+    exports = '__all__ = list(_DOCUMENTED_REEXPORTS)\n'
+    public.write_text(table + exports)
+    signature, kind, _ = _api_source.source_callable('public', 'Example')
+    assert kind == 'constructor' and list(signature.parameters) == ['x']
+    for source in (table + table + exports,
+                   table + 'list = custom_factory\n' + exports,
+                   table + '__all__ = arbitrary(_DOCUMENTED_REEXPORTS)\n'):
+        public.write_text(source)
+        assert _api_source.source_callable('public', 'Example') is None

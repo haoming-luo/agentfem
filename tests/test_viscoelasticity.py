@@ -1013,9 +1013,9 @@ def test_isotropic_tensor_maxwell_algorithmic_tangent_matches_fixed_state_differ
 
 
 def _global_viscoelastic_relaxation_patch(
-    *, shift=None, temperature=None, step_options=None, model_units=None
+    *, shift=None, temperature=None, step_options=None, model_units=None, nx=1
 ):
-    domain = dolfinx_mesh.create_unit_cube(MPI.COMM_SELF, 1, 1, 1)
+    domain = dolfinx_mesh.create_unit_cube(MPI.COMM_SELF, nx, 1, 1)
     model = models.create(
         study=studies.viscoelastic_solid(dimension=3),
         mesh=domain,
