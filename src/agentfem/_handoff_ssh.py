@@ -100,13 +100,14 @@ class Target:
     config: Path | None = None
     threads: int | None = None
     max_download_bytes: int | None = None
+    max_upload_bytes: int | None = None
 
     def __post_init__(self):
         if self.threads is not None and (type(self.threads) is not int or self.threads < 1):
             raise ValueError("AFM-HANDOFF-BUDGET: threads must be a positive integer")
-        if self.max_download_bytes is not None and (
-                type(self.max_download_bytes) is not int or self.max_download_bytes < 0):
-            raise ValueError("AFM-HANDOFF-BUDGET: expected a nonnegative byte limit")
+        for limit in (self.max_download_bytes, self.max_upload_bytes):
+            if limit is not None and (type(limit) is not int or limit < 0):
+                raise ValueError("AFM-HANDOFF-BUDGET: expected a nonnegative byte limit")
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", self.host):
             raise ValueError("AFM-SSH-HOST: use a configured SSH alias")
         for key in ("python", "root"):
@@ -214,6 +215,7 @@ class Target:
         unreturned = {k: rows[k]["verified_result_bytes"] for k in ready if k not in cached}
         reusable = {k: _recoverable(self, destination, rows[k], preview=True)[0] for k in unreturned}
         remaining = {k: size - reusable[k] for k, size in unreturned.items()}
+        upload = base["input_bytes"] if pending and not ready else 0
         report = {"new_runs": len(pending), "pending": pending, "verified": ready,
                   "verified_local": [k for k in ready if k in cached], "unreturned_bytes": unreturned,
                   "recoverable_bytes": reusable, "download_bytes": remaining,
@@ -229,7 +231,8 @@ class Target:
                   "capacity": reply["capacity"],
                   "target_free_bytes": reply["target_free_bytes"], "system": reply["system"],
                   "input_bytes_to_stage": len(pending) * base["input_bytes"],
-                  "input_bytes_to_upload": base["input_bytes"] if pending and not ready else 0,
+                  "input_bytes_to_upload": upload,
+                  "over_upload_limit": self.max_upload_bytes is not None and upload > self.max_upload_bytes,
                   "solve_seconds": None, "peak_memory_bytes": None}
         return jobs._budget_report(report, requests, budgets), plans, rows
 
@@ -259,6 +262,10 @@ class Target:
             raise RuntimeError(f"AFM-HANDOFF-UNKNOWN: reconcile {unresolved} first")
         if report["input_bytes_to_stage"] > report["target_free_bytes"]:
             raise ValueError("AFM-HANDOFF-SPACE: insufficient target storage for batch")
+        if sum(report["download_bytes"].values()) > report["local_free_bytes"]:
+            raise ValueError("AFM-HANDOFF-SPACE: insufficient local storage for known returns")
+        if report["over_upload_limit"] or report["over_download_limit"]:
+            raise ValueError("AFM-HANDOFF-BUDGET: known transfers exceed byte limits; inspect preview")
         answers = {}
         donor = next(iter(report["verified"]), None)
         # Recover already-computed results before spending a new solve. A
@@ -281,12 +288,16 @@ class Target:
         if timeout is not None:
             jobs._seconds(timeout)
         response = self._call("prepare", request, plan=plan, limit=limit, lock=lock,
-                              timeout=timeout, donor=donor, threads=self.threads)
+                              timeout=timeout, donor=donor, threads=self.threads,
+                              max_upload_bytes=self.max_upload_bytes)
         if response["status"] == "upload":
             stage = response["stage"]
             if not re.fullmatch(r"\.upload-[0-9a-f]{24}", stage):
                 raise ValueError("AFM-SSH-PATH: invalid staging directory")
             try:
+                # A previous worker may not know the allowance. Enforce both
+                # ends before sending even the first file.
+                jobs._upload_budget(self.max_upload_bytes, plan["input_bytes"])
                 self._transfer("put", source, f"{self.root}/{stage}/project/{plan['project']}",
                                plan["files"])
             except (OSError, ValueError):

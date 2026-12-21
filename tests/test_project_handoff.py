@@ -549,6 +549,35 @@ def test_remote_copy_inputs_once_but_solve_each_case(source, target, remote, mon
     assert not (target / "d").exists()
 
 
+def test_upload_allowance_is_for_missing_bytes_not_existing_jobs(source, target, remote):
+    rows = {"a": [], "b": ["--load", "2"]}
+    size = remote.preview(source, rows)["input_bytes_to_upload"]
+    limited = replace(remote, max_upload_bytes=size - 1)
+    assert limited.preview(source, rows)["over_upload_limit"]
+    with pytest.raises(ValueError, match="BUDGET"):
+        limited.submit(source, "a")
+    with pytest.raises(ValueError, match="BUDGET"):
+        limited.run_batch(source, rows, max_new_runs=2)
+    assert not target.exists()
+    receipt = replace(remote, max_upload_bytes=size).submit(source, "a")
+    cached = replace(remote, max_upload_bytes=0)
+    assert cached.submit(source, "a", max_new_runs=0) == receipt
+    assert not cached.preview(source, rows)["over_upload_limit"]
+    assert cached.run_batch(source, rows, max_new_runs=1)["a"]["run_id"] == receipt["run_id"]
+
+
+def test_known_return_space_is_checked_for_the_entire_batch(source, target, remote, monkeypatch):
+    rows = {"a": [], "b": ["--load", "2"], "c": ["--load", "3"]}
+    for key in ("a", "b"):
+        remote.submit(source, key, arguments=rows[key])
+    plan = remote.preview(source, rows)
+    monkeypatch.setattr(transport, "free_space", lambda root: plan["verified_result_bytes"] - 1)
+    monkeypatch.setattr(Target, "_transfer", lambda *a: pytest.fail("unexpected transfer"))
+    with pytest.raises(ValueError, match="SPACE"):
+        remote.run_batch(source, rows, max_new_runs=1)
+    assert not (target / "c").exists()
+
+
 def test_replay_verifies_local_without_downloading_again(source, target, remote, monkeypatch):
     receipt = remote.submit(source, "one")
     root = remote.fetch(receipt, source / "returns")
@@ -679,6 +708,8 @@ def test_target_requirements_reuse_project_contract(source, target, remote, monk
 def test_invalid_remote_controls_do_not_submit(source, target, remote, value):
     with pytest.raises(ValueError, match="BUDGET"):
         replace(remote, max_download_bytes=value)
+    with pytest.raises(ValueError, match="BUDGET"):
+        replace(remote, max_upload_bytes=value)
     for option in ("max_new_runs", "timeout", "wait"):
         with pytest.raises(ValueError, match="BUDGET"):
             remote.run(source, "one", **{option: value})

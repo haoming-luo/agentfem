@@ -204,6 +204,8 @@ def _prepare(job, data):
     root, request = job.parent, job.name
     plan = data["plan"]
     jobs._budget(data["limit"], 1)
+    if data.get("donor") is None:
+        jobs._upload_budget(data.get("max_upload_bytes"), plan["input_bytes"])
     require_space(root, plan["input_bytes"])
     lock = _environment()
     if data.get("lock") not in (None, lock):

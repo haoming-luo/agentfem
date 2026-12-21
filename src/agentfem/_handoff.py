@@ -81,6 +81,11 @@ def _budget(limit, count):
         raise ValueError(f"AFM-HANDOFF-BUDGET: {count} new solves required")
 
 
+def _upload_budget(limit, count):
+    if limit is not None and (type(limit) is not int or limit < count):
+        raise ValueError(f"AFM-HANDOFF-BUDGET: {count} upload bytes required")
+
+
 def submit(source, target, request, *, assets=(), arguments=(), max_new_runs=1,
            expected_runtime=None):
     """Stage atomically, then launch at most once. A receipt is not success."""

@@ -104,6 +104,11 @@ def exercise(target, work):
     require(negative["preflight"] == "blocked", "Unknown solver admitted")
     before = target.preview(project, jobs, assets=assets)
     require(before["new_runs"] == 2, "Use a fresh remote directory")
+    limit = replace(target, max_upload_bytes=before["input_bytes_to_upload"] - 1)
+    with expect("BUDGET"):
+        limit.submit(project, "drop", assets=assets, arguments=jobs["drop"])
+    with expect("BUDGET"):
+        limit.run_batch(project, jobs, assets=assets, max_new_runs=2)
     with expect("BUDGET"):
         target.run_batch(project, jobs, assets=assets, max_new_runs=1)
     with expect("RUNTIME"):
