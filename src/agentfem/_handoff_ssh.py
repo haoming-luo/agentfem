@@ -321,7 +321,9 @@ class Target:
         return receipt
 
     def status(self, receipt):
-        """Read the durable target record; an absent reply is not a failed solve."""
+        """Recover an exact request ID or check a receipt, never launch or fetch."""
+        if isinstance(receipt, str):
+            return self._call("status", jobs._request_id(receipt))
         return self._call("status", receipt["request"], receipt=receipt)
 
     def cancel(self, receipt, *, wait=5):

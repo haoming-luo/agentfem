@@ -374,6 +374,27 @@ def test_remote_budget_and_lost_reply(source, remote, target, monkeypatch):
         remote.submit(source, "first", arguments=["changed"])
 
 
+def test_recover_receipt_with_only_original_id_after_source_changed(source, remote, target):
+    assert remote.status("previous") == {"request": "previous", "status": "not_found"}
+    assert not target.exists()
+    receipt = remote.submit(source, "previous")
+    (source / "case.py").write_text("raise AssertionError('different project revision')")
+    with pytest.raises(ValueError, match="CONFLICT"):
+        remote.submit(source, "previous", max_new_runs=0)
+    status = remote.status("previous")
+    assert status["receipt"] == receipt and status["status"] == "completed"
+    returned = remote.fetch(status["receipt"], source.parent / "review")
+    assert returned.name == receipt["run_id"] and verify_manifest(returned / "result.json").verified
+    assert not list((source / "结果").glob("*/result.json"))
+    assert remote.status("wrong")["status"] == "not_found"
+    with pytest.raises(ValueError, match="REQUEST"):
+        remote.status("../previous")
+    config = target / "previous" / "inputs.json"
+    _write_json(config, {**transport._read(config), "arguments": ["changed"]})
+    with pytest.raises(ValueError, match="CONFLICT"):
+        remote.status("previous")
+
+
 def test_remote_ambiguous_does_not_redispatch(source, remote, target, monkeypatch):
     starts = []
     monkeypatch.setattr(worker, "_start", lambda *a: starts.append(a))

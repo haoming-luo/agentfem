@@ -158,6 +158,14 @@ state = server.status(receipt)
 folder = server.fetch(receipt, destination, wait=60)
 ```
 
+If the project has been edited since submission, or a different client
+needs to retrieve the original, use `server.status("design-01")` on the same
+target. This returns the saved receipt and state for the exact request,
+or `not_found`. It does not scan other jobs or launch one. Confirm the run
+ID and input digest before using `server.fetch(state["receipt"], destination)`
+in a separate review directory. Do not treat an older run as a result for
+the edited case.
+
 - A local inspection never contacts a host. An explicit `server.check`
   checks software versions, API requirements, extensions, accelerators and
   requested solver prerequisites on the target. It does not send the case or

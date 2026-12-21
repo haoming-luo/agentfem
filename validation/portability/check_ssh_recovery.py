@@ -180,9 +180,20 @@ def exercise(target, work):
             "Deadline confused with client disconnect")
     require(len(list(project.glob("outputs/*/result.json"))) == 2, "Wrong published count")
     shared = retry_submission(target, project)
+    measured = target.preview(project, jobs, assets=assets)["measured"]
+    # A later session may have only the user's request ID and a changed project.
+    (project / assets[1]).write_bytes(b"100")
+    with expect("CONFLICT"):
+        target.submit(project, "drop", assets=assets, arguments=jobs["drop"], max_new_runs=0)
+    require(target.status("missing")["status"] == "not_found", "Unknown job guessed")
+    previous = target.status("drop")
+    require(previous == state, "Wrong record for original ID")
+    offline = target.fetch(previous["receipt"], work / "review")
+    require(offline.name == receipt["run_id"], "Returned a different run")
+    cli(work, "verify", str(offline / "result.json"), "--json")
     print(json.dumps({"recovered": receipt["run_id"], "same_exit": True,
                       "concurrent_run": shared,
-                      "resources": target.preview(project, jobs, assets=assets)["measured"],
+                      "resources": measured, "original_after_edit": offline.name,
                       "failed": last["failed"], "not_started": last["pending"],
                       "cancelled_exit": cancelled["exit_code"], "deadline": deadline["exit_code"],
                       "preflight": check["preflight"], "unknown": negative["preflight"],

@@ -149,6 +149,15 @@ def _check(root, data):
 
 def _retrieve(job, data):
     op = data["op"]
+    if op == "status" and "receipt" not in data:
+        # Reconnect from a different client without needing a stale or edited
+        # local project. Never guess by directory order or select "latest".
+        if not job.exists():
+            return {"request": job.name, "status": "not_found"}
+        plan = jobs._read(local(job, "inputs.json"))
+        lock = jobs._read(local(job, "request.json"))["runtime_lock"]
+        bound = jobs._bind(job, jobs.with_arguments(plan, plan["arguments"]), lock)
+        return _state(job, bound)
     receipt = data["receipt"]
     if jobs._read(job / "request.json") != receipt:
         raise ValueError("AFM-HANDOFF-CONFLICT: wrong target or receipt")
