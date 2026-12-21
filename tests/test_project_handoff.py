@@ -621,6 +621,47 @@ def test_preview_counts_only_verified_transfer_savings(source, remote, monkeypat
     assert target.preview(source, {"one": []})["download_bytes"] == {}
 
 
+@pytest.mark.parametrize("valid", [True, False])
+def test_resume_checks_prefix_and_debits_only_missing_bytes(source, remote, monkeypatch, valid):
+    receipt = remote.submit(source, "one")
+    destination = source / "结果"
+
+    def interrupt(self, direction, folder, remote, names):
+        (folder / "field.h5").write_bytes(b"te" if valid else b"XX")
+        raise ConnectionError("cut")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Target, "_transfer", interrupt)
+        with pytest.raises(ConnectionError):
+            remote.fetch(receipt, destination)
+    report = remote.preview(source, {"one": []})
+    used = 2 if valid else 0
+    assert report["recoverable_bytes"] == {"one": used}
+    required = report["verified_result_bytes"] - used
+    with pytest.raises(ValueError, match="BUDGET"):
+        replace(remote, max_download_bytes=required - 1).fetch(receipt, destination)
+    transfer = Target._transfer
+
+    def check(self, direction, folder, remote, names):
+        assert "field.h5" in names
+        saved = folder / "field.h5"
+        assert saved.exists() == valid
+        if valid:
+            assert saved.read_bytes() == b"te"
+        transfer(self, direction, folder, remote, names)
+
+    monkeypatch.setattr(Target, "_transfer", check)
+    result = replace(remote, max_download_bytes=required).fetch(receipt, destination)
+    assert verify_manifest(result / "result.json").verified
+
+
+def test_prefix_queries_never_read_unpublished_files(source, remote):
+    receipt = remote.submit(source, "one")
+    for name, count in (("result.json", 1), ("../secret", 1), ("field.h5", 4), ("field.h5", -1)):
+        with pytest.raises(ValueError, match="offset"):
+            remote._call("fetch", "one", receipt=receipt, offsets={name: count})
+
+
 def test_target_requirements_reuse_project_contract(source, target, remote, monkeypatch):
     report = SimpleNamespace(solver_ready=True, check_requirements=lambda names: [
         {"name": name, "status": "available" if name == "petsc" else "unknown"} for name in names])

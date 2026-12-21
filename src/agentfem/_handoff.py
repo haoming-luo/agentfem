@@ -294,8 +294,8 @@ def _slot(cache, name):
     return cache / sha256(name.encode("utf-8")).hexdigest()
 
 
-def _payload(staging, names, size, records, matches, copy):
-    """Recover whole artifacts by rename, never reuse an unchecked file prefix."""
+def _payload(staging, names, size, records, matches, copy, prefixes):
+    """Claim scratch files by rename and recheck before excluding any bytes."""
     missing = set(names)
     # Never retain a visible result.json or trust a cached filename as identity.
     cache = _transfer_cache(staging.parent, records)
@@ -314,6 +314,11 @@ def _payload(staging, names, size, records, matches, copy):
                     continue
                 if matches(name, path):
                     missing.remove(name)
+                    size -= path.stat().st_size
+                elif (name in prefixes and path.stat().st_nlink == 1
+                      and path.stat().st_size == prefixes[name]["size"]
+                      and _file_digest(path) == prefixes[name]["sha256"]):
+                    # Keep it in missing. The transport still owes the tail.
                     size -= path.stat().st_size
                 else:
                     path.unlink()  # discard only the private, invalid scratch copy
@@ -360,17 +365,17 @@ def _fetch(target, receipt, destination, *, allow_partial=False):
     return _receive(root, receipt, records, inventory, allow_partial=allow_partial)
 
 
-def _receive(root, receipt, records, inventory, *, allow_partial=False):
+def _receive(root, receipt, records, inventory, *, allow_partial=False, prefixes=None):
     final = local(root, receipt["run_id"])
 
     def verify(folder):
         _check_records(folder, records)
         return result_files(folder, receipt, allow_partial=allow_partial)
 
-    return _publish(final, records, inventory, verify)
+    return _publish(final, records, inventory, verify, prefixes)
 
 
-def _restart(root, primary, records, files, copy):
+def _restart(root, primary, records, files, copy, *, prefixes=None):
     """One checked layout for local staging and selective SFTP retrieval."""
     final = local(root, "restart-" + files[primary]["sha256"])
     names = set(files)
@@ -386,7 +391,7 @@ def _restart(root, primary, records, files, copy):
                 raise ValueError("AFM-HANDOFF-CHECKPOINT: missing or corrupt restart member")
         return names, total
 
-    return _publish(final, records, lambda: (names, total, matches, copy), verify) / primary
+    return _publish(final, records, lambda: (names, total, matches, copy), verify, prefixes) / primary
 
 
 def stage_checkpoint(manifest, destination, *, artifact):
@@ -420,7 +425,7 @@ def stage_checkpoint(manifest, destination, *, artifact):
             "bytes": sum(item["size"] for item in items.values())}
 
 
-def _publish(final, records, inventory, verify):
+def _publish(final, records, inventory, verify, prefixes=None):
     """A failed return must never expose a half-written result or restart."""
     root = final.parent
     if not final.exists():
@@ -428,7 +433,7 @@ def _publish(final, records, inventory, verify):
         root.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=root, prefix=".return-") as tmp:
             staging = Path(tmp)
-            _payload(staging, names, size, records, matches, copy)
+            _payload(staging, names, size, records, matches, copy, prefixes or {})
             expected, actual_size = verify(staging)
             if expected != names or actual_size != size:
                 raise ValueError("AFM-HANDOFF-RECORD: received inventory differs from publication")

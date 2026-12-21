@@ -11,6 +11,7 @@ import re
 import secrets
 import shutil
 from functools import partial
+from hashlib import sha256
 import subprocess
 import sys
 import time
@@ -171,6 +172,24 @@ def _retrieve(job, data):
         state.update(checkpoint=data["checkpoint"], primary=primary)
         names = subset | state["records"].keys()
         size = sum((run / name).stat().st_size for name in subset)
+    if "offsets" in data:
+        # Only on a retry, and only for this run's verified publication.
+        prefixes = {}
+        for name, count in data["offsets"].items():
+            if (name not in names or name in state["records"] or type(count) is not int
+                    or not 0 < count < local(run, name).stat().st_size):
+                raise ValueError("AFM-HANDOFF-RECORD: invalid resume offset")
+            digest = sha256()
+            with local(run, name).open("rb") as stream:
+                left = count
+                while left:
+                    block = stream.read(min(left, 1024 * 1024))
+                    if not block:
+                        raise ValueError("AFM-HANDOFF-RECORD: short read")
+                    digest.update(block)
+                    left -= len(block)
+            prefixes[name] = {"size": count, "sha256": digest.hexdigest()}
+        return {"records": state["records"], "prefixes": prefixes}
     return {**state, "directory": run.relative_to(job.parent).as_posix(), "bytes": size,
             "files": _inventory(run, names, hashes)}
 

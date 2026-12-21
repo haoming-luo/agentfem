@@ -52,21 +52,44 @@ def _inventory(reply, *, checkpoint=False):
     return names
 
 
-def _recoverable(destination, row):
-    """Report validated whole files only. The transfer checks again after claiming each."""
+def _recoverable(target, destination, row, *, preview=False):
+    """Ask for prefix hashes only when this specific run has a partial file."""
     records = row["records"]
     cache = jobs._transfer_cache(destination, records)
     if not cache.is_dir() or "files" not in row:
-        return 0
+        return 0, {}
     size = 0
-    for name in _inventory(row).difference(records):
+    offsets = {}
+    for name in _inventory(row, checkpoint="checkpoint" in row).difference(records):
         saved = jobs._slot(cache, name)
         try:
-            if not saved.is_symlink() and saved.is_file() and _matches(row["files"][name], saved):
-                size += row["files"][name]["size"]
+            if saved.is_symlink() or not saved.is_file():
+                continue
+            info = saved.stat()
+            if info.st_nlink == 1 and 0 < info.st_size < row["files"][name]["size"]:
+                offsets[name] = info.st_size
+            elif preview and _matches(row["files"][name], saved):
+                size += info.st_size
         except FileNotFoundError:  # claimed by a concurrent fetch
             continue
-    return size
+    if not offsets:
+        return size, {}
+    receipt = row["receipt"]
+    reply = target._call("fetch", receipt["request"], receipt=receipt,
+                         checkpoint=row.get("checkpoint"), offsets=offsets)
+    if reply.get("records") != records or set(reply.get("prefixes", {})) != set(offsets):
+        raise ValueError("AFM-HANDOFF-RECORD: changed publication during recovery")
+    for name, item in reply["prefixes"].items():
+        if item["size"] != offsets[name] or not re.fullmatch("[0-9a-f]{64}", item["sha256"]):
+            raise ValueError("AFM-HANDOFF-RECORD: invalid prefix")
+        if preview:
+            path = jobs._slot(cache, name)
+            try:
+                if not path.is_symlink() and _matches(item, path):
+                    size += item["size"]
+            except FileNotFoundError:
+                pass
+    return size, reply["prefixes"]
 
 
 @dataclass(frozen=True)
@@ -125,7 +148,8 @@ class Target:
             here, there = _quote("./" + name), _quote(remote + "/" + name)
             if direction == "get":
                 path.parent.mkdir(parents=True, exist_ok=True)
-                lines.append(f"get {there} {here}")
+                verb = "reget" if path.is_file() else "get"
+                lines.append(f"{verb} {there} {here}")
             else:
                 lines.append(f"put {here} {there}")
         if not lines:
@@ -188,7 +212,7 @@ class Target:
                 jobs.result_files(existing, receipt)
                 cached.add(key)
         unreturned = {k: rows[k]["verified_result_bytes"] for k in ready if k not in cached}
-        reusable = {k: _recoverable(destination, rows[k]) for k in unreturned}
+        reusable = {k: _recoverable(self, destination, rows[k], preview=True)[0] for k in unreturned}
         remaining = {k: size - reusable[k] for k, size in unreturned.items()}
         report = {"new_runs": len(pending), "pending": pending, "verified": ready,
                   "verified_local": [k for k in ready if k in cached], "unreturned_bytes": unreturned,
@@ -337,6 +361,7 @@ class Target:
         relative(directory)
         if not directory.startswith(receipt["request"] + "/project/" + receipt["project"] + "/"):
             raise ValueError("AFM-SSH-PATH: output outside the selected project")
+        _, prefixes = _recoverable(self, root, reply)
 
         def matches(name, path):
             return _matches(files[name], path)
@@ -345,6 +370,8 @@ class Target:
             # Count only members still needed after recovering whole files.
             # The ceiling is per download, not a forecast for future outputs.
             required = sum(files[name]["size"] for name in missing)
+            required -= sum(item["size"] for name, item in prefixes.items()
+                            if name in missing and (stage / name).is_file())
             if self.max_download_bytes is not None and required > self.max_download_bytes:
                 raise ValueError(f"AFM-HANDOFF-BUDGET: {required} download bytes needed for "
                                  f"{receipt['request']}; fetch this ID with a sufficient budget")
@@ -356,9 +383,10 @@ class Target:
             primary = reply.get("primary")
             if reply.get("checkpoint") != checkpoint or primary not in names:
                 raise ValueError("AFM-HANDOFF-CHECKPOINT: target did not confirm this checkpoint")
-            return jobs._restart(root, primary, records, {n: files[n] for n in names}, copy)
+            return jobs._restart(root, primary, records, {n: files[n] for n in names}, copy,
+                                 prefixes=prefixes)
         return jobs._receive(root, receipt, records, lambda: (names, reply["bytes"], matches, copy),
-                             allow_partial=partial)
+                             allow_partial=partial, prefixes=prefixes)
 
     def run(self, source, request, *, assets=(), arguments=(), max_new_runs=1, lock=None,
             wait=300, timeout=None):
