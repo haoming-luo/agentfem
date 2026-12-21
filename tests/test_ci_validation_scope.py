@@ -107,21 +107,15 @@ def test_publication_installs_result_reader_before_complete_regression():
     assert "timeout-minutes: 110" in job.group(1)
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         assert f'{name}: "1"' in job.group(1)
-    setup, regression = job.group(1).split("- name: Run the complete serial suite", 1)
+    setup, _ = job.group(1).split("- name: Run the solver share", 1)
     for requirement in ("vtk>=9.3,<10", "pyvista>=0.48,<0.50", "trame>=3.12,<4",
                         "trame-vtk>=2.10,<3", "trame-vuetify>=3,<4"):
         assert requirement in setup
     assert "--no-deps --force-reinstall dist/*.whl" in setup
-    # Keep the tag and single-runner core fallback in two fresh processes.
-    pull_request = (ROOT / ".github/workflows/test.yml").read_text()
-    for command in (
-        "second=(tests/test_[n-z]*.py)",
-        "omit=()",
-        'for path in "${second[@]}"; do omit+=("--ignore=$path"); done',
-        'python -m pytest --durations=20 "${omit[@]}"',
-        'python -m pytest --durations=20 "${second[@]}"',
-    ):
-        assert command in regression and command in pull_request
+    workers = _publication_jobs()["regression"]
+    for anchor in ("linux-threads", "linux-shell", "release-checkout", "release-dist",
+                   "release-hashes", "release-env", "release-install"):
+        assert "&" + anchor in setup and "*" + anchor in workers
 
 
 def test_release_uses_installed_code_for_contact_and_optional_learning():
@@ -182,7 +176,7 @@ def test_publication_platforms_overlap_but_publication_requires_both():
 
     assert needs("verify") == needs("foundation-verify") == {"build"}
     assert needs("native-linux") == {"build"}
-    assert needs("foundation-audit") == {"build", "verify", "foundation-verify", "native-linux"}
+    assert needs("foundation-audit") == {"build", "verify", "regression", "foundation-verify", "native-linux", "native-windows"}
     assert needs("attest") == {"foundation-audit", "ml-verify", "chaboche-release-verify"}
     assert needs("publish") == {"attest"}
     for name in ("foundation-audit", "attest", "publish"):
@@ -204,7 +198,7 @@ def test_fast_identity_checks_precede_expensive_suites_and_dependencies_match():
     release = _publication_jobs()["verify"]
     main = (ROOT / ".github/workflows/test.yml").read_text()
     fast = "python -m pytest -q tests/test_attribution.py tests/test_packaging.py tests/test_ci_validation_scope.py tests/test_release_goldens.py::test_bundled_cases_use_the_canonical_model_language"
-    assert release.index(fast) < release.index("- name: Run the complete serial suite")
+    assert release.index(fast) < release.index("tools.ci_serial solver")
     assert main.index(fast) < main.index("- name: Run unit and interface tests")
     assert "import vtk, pyvista, trame, trame_vtk, trame_vuetify" in release
 
@@ -230,7 +224,15 @@ def test_core_release_job_has_bounded_runtime_and_no_nested_blas_oversubscriptio
     assert match is not None
     job = match.group(1)
     assert re.search(r"(?m)^    timeout-minutes: 110$", job)
-    assert "python -m pytest --durations=20" in job
+    # The single-runner fallback still needs both complementary pytest calls.
+    for command in (
+        "second=(tests/test_[n-z]*.py)",
+        "omit=()",
+        'for path in "${second[@]}"; do omit+=("--ignore=$path"); done',
+        'python -m pytest --durations=20 "${omit[@]}"',
+        'python -m pytest --durations=20 "${second[@]}"',
+    ):
+        assert command in job
     environment = re.search(r"(?m)^    env:\n((?:      .*\n)+)", job)
     assert environment is not None
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):

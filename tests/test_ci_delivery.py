@@ -39,7 +39,10 @@ def test_only_one_tag_entry_and_both_native_hosts_still_exercised():
         assert "test_q1_convex_recovery.py" in job
         assert "--smoke --mpi-ranks 2" in job
     audit = publish["foundation-audit"]
-    assert "needs.build.outputs.wheel_sha256" in audit
+    assert "*release-hashes" in audit
+    hashes = publish["verify"].split("&release-hashes", 1)[1].split("&release-env", 1)[0]
+    for output in ("wheel_sha256", "source_sha256", "revision"):
+        assert f"needs.build.outputs.{output}" in hashes
     assert "cmp dist/*.tar.gz" in audit and "jq -r .wheel_sha256" in audit
     assert "platform-promotion-snapshot" in audit
     assert "fresh-agent-release-trial" in jobs("platform-wheel.yml")["installed-wheel"]
@@ -215,3 +218,46 @@ def test_schedule_must_cover_current_files_and_candidate(tmp_path, monkeypatch):
     (tests / "test_new.py").touch()
     with pytest.raises(ValueError, match="schedule"):
         ci_serial.schedule_for(tmp_path, candidate)
+
+
+def test_release_parallel_workers_certify_only_the_complete_candidate():
+    release = jobs("publish-pypi.yml")
+    build, solver = release["build"], release["verify"]
+    workers, audit = release["regression"], release["foundation-audit"]
+    assert "tools.ci_serial schedule /tmp/serial" in build
+    assert "tools.ci_serial solver /tmp/serial" in solver
+    assert "group: [first, second, refinement]" in workers
+    assert "tools.ci_serial plan /tmp/serial" in workers
+    assert "tools.ci_serial ${{ matrix.group }} /tmp/serial" in workers
+    assert "if: matrix.group == 'refinement'" in workers
+    assert 'AGENTFEM_REQUIRE_TEST5H_REFINEMENT: "1"' in workers
+    assert "-k spatial_refinement" in workers
+    for worker in (solver, workers):
+        assert "needs: build" in worker
+        assert "continue-on-error" not in worker
+        assert "--validated complete_serial" not in worker
+    assert "pattern: serial-coverage-*" in audit
+    assert "merge-multiple: true" in audit
+    assert audit.index("tools.ci_serial audit") < audit.index("--validated complete_serial")
+    assert "release-linux-inputs" in solver and "release-linux-inputs" in audit
+
+
+def test_windows_release_consumes_the_immutable_source_and_checks_fresh_installs():
+    caller = jobs("publish-pypi.yml")["native-windows"]
+    assert "uses: ./.github/workflows/windows-conda.yml" in caller
+    assert "needs.build.outputs.source_sha256" in caller
+    assert "needs.build.outputs.revision" in caller
+    assert "public_version" not in caller
+    windows = jobs("windows-conda.yml")
+    package = windows["package"]
+    assert "name: python-package-distributions" in package
+    assert package.index("if (!$env:EXPECTED_REVISION)") < package.index("python -m build --sdist")
+    assert package.index("Get-FileHash $archive") < package.index("packaging/conda/stage.py")
+    assert "git rev-parse HEAD" in package
+    for name in ("package", "install", "clean"):
+        assert "inputs.revision || github.sha" in windows[name]
+        assert "continue-on-error" not in windows[name]
+    for name in ("install", "clean"):
+        assert "needs: package" in windows[name]
+        assert "native-conda-channel" in windows[name]
+        assert "conda-forge" in windows[name] and "tuna" in windows[name]

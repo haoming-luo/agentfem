@@ -3,12 +3,13 @@ title: "Install AgentFEM and run your first finite-element project"
 description: "Install the FEniCSx-based runtime, check the environment, create a project and inspect results. Includes native Windows x64, Linux, macOS and WSL2."
 ---
 
-# Installed Project Workflow
+# Install AgentFEM and run a project
 
-AgentFEM is both a Python library and an installed finite-element application.
-The same case remains executable with `python case.py`; the `agentfem` command
-adds project discovery, checks, repeatable output locations, MPI launch, and
-machine-readable run evidence.
+Use `case.py` to define the model. The `agentfem` command checks the project,
+runs the analysis and records results in a separate folder for each run.
+
+[Install with an AI agent](get_started/index.md#let-your-agent-install-it) ·
+[中文快速入门](get_started/zh.md)
 
 ## Prepare the numerical environment
 
@@ -27,7 +28,9 @@ mamba activate agentfem-env
 agentfem doctor
 ```
 
-### Mirror channel / 镜像通道
+<a id="mirror-channel--镜像通道"></a>
+
+### Mirror channel
 
 If you request a mirror, or the default source is unreachable and you have
 not ruled out mirrors, use one mirror for the complete conda-forge stack. AgentFEM does
@@ -87,8 +90,9 @@ instead of guessing solver arguments from examples.
 
 ## Create a project
 
-On WSL, begin below `~/AgentFEMProjects`. On Linux and macOS, projects may live
-in any user-owned directory.
+On native Windows, use the [PowerShell example](get_started/index.md#windows-powershell).
+On WSL2, start in `~/AgentFEMProjects`. On Linux and macOS, choose any writable
+directory. Use the activated environment for these commands.
 
 ```bash
 agentfem init beam --template static-solid

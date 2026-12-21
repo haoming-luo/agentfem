@@ -16,6 +16,14 @@ on:
       - MANIFEST.in
       - pyproject.toml
       - setup.py
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      source_sha256:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       public_version:
@@ -43,6 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -51,13 +60,29 @@ jobs:
         with:
           setup-only: 'true'
           rattler-build-version: v0.81.0
+      - uses: actions/download-artifact@v8
+        if: inputs.revision
+        with:
+          name: python-package-distributions
+          path: D:/s
       - name: Build from the source distribution, including the precompiled forms
+        env:
+          EXPECTED_SOURCE: ${{ inputs.source_sha256 }}
+          EXPECTED_REVISION: ${{ inputs.revision }}
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          python -m pip install build "setuptools>=77" wheel
-          python -m build --sdist --no-isolation -o D:\s
-          $archive = (Get-Item D:\s\agentfem-*.tar.gz).FullName
+          if (!$env:EXPECTED_REVISION) {
+            python -m pip install build "setuptools>=77" wheel
+            python -m build --sdist --no-isolation -o D:\s
+          }
+          $archives = @(Get-Item D:\s\agentfem-*.tar.gz)
+          if ($archives.Count -ne 1) { throw 'Expected one source archive.' }
+          $archive = $archives[0].FullName
+          if ($env:EXPECTED_REVISION) {
+            if ((git rev-parse HEAD) -ne $env:EXPECTED_REVISION) { throw 'Release revision mismatch.' }
+            if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:EXPECTED_SOURCE) { throw 'Release source mismatch.' }
+          }
           python packaging/conda/stage.py $archive D:\recipe\recipe.yaml --local
           # Leave room for both MSVC activation scripts under cmd's line limit.
           $builder = (Get-Command rattler-build.exe).Source
@@ -94,6 +119,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         if: ${{ !inputs.public_version }}
@@ -134,6 +160,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         if: ${{ !inputs.public_version }}
