@@ -57,6 +57,15 @@ examples, tests, and public documentation at the repository root.
 - A completed solver call is not automatically a scientifically verified
   result. Preserve the `SimulationResult` trust distinction.
 
+## Native operator coverage
+
+- Share weak forms across backends. Keep coefficients live, reuse existing
+  integral kernels and follow [the operator checks](docs/development_testing.md#native-operator-coverage).
+  Add a new family only when existing signatures cannot represent the law.
+- Exercise each new public weak-form helper through a factory or an independent
+  control. Run `python -m pytest -q tests/test_native_operator_contract.py`.
+  Never add a case-specific kernel or a silent fallback to runtime compilation.
+
 ## Public workflow
 
 Prefer `studies -> mesh -> models -> fields -> materials -> constraints/loads

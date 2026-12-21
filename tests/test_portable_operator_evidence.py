@@ -8,6 +8,7 @@ import json
 import pytest
 
 from tools.verify_portable_results import compare_catalogs, compare_operators
+from validation.portability.verify_stiffness import required_patches
 
 
 def test_form_pack_comparison_uses_physical_keys_not_platform_names(tmp_path):
@@ -65,10 +66,14 @@ def test_replay_requires_unchanged_inputs_and_reproducible_candidate(tmp_path, m
 
 def test_operator_comparison_rejects_missing_and_wrong_values(tmp_path):
     a, b = tmp_path / "a.json", tmp_path / "b.json"
-    values = {**{str(i): 0. for i in range(28)}, "tet15-stiffness": 1440., "tet15-force": -28.8}
+    values = dict.fromkeys(required_patches(legacy=True), 0.)
+    values.update({"tet15-stiffness": 1440., "tet15-force": -28.8})
     a.write_text(json.dumps(values))
+    assert len(values) == 30
     assert not any(compare_operators(a, a).values())
-    for key, wrong in (("0", 1.1e-12), ("tet15-force", 28.8), ("tet15-stiffness", None)):
+    with pytest.raises(AssertionError, match="Missing"):
+        compare_operators(a, a, require_current=True)
+    for key, wrong in (("PK1-0.01", 1.1e-12), ("tet15-force", 28.8), ("tet15-stiffness", None)):
         changed = dict(values)
         if wrong is None:
             del changed[key]
@@ -77,3 +82,24 @@ def test_operator_comparison_rejects_missing_and_wrong_values(tmp_path):
         b.write_text(json.dumps(changed))
         with pytest.raises(AssertionError):
             compare_operators(a, b)
+
+
+def test_operator_release_floor_is_independent_of_report_agreement(tmp_path):
+    report = tmp_path / "measurements.json"
+    values = dict.fromkeys(required_patches(), 1.)
+    assert len(values) == 66
+    report.write_text(json.dumps(values))
+    assert not any(compare_operators(report, report, require_current=True).values())
+    for name in ("PK1-0.01", "triangle-2-mass_form", "tetrahedron-1-None-K"):
+        damaged = values.copy()
+        damaged["unrelated"] = damaged.pop(name)
+        report.write_text(json.dumps(damaged))
+        with pytest.raises(AssertionError, match=name):
+            compare_operators(report, report, require_current=True)
+    for invalid in (True, "1", None, float("nan"), float("inf")):
+        report.write_text(json.dumps({**values, "tet15-force": invalid}))
+        with pytest.raises(AssertionError, match="tet15-force"):
+            compare_operators(report, report, require_current=True)
+    report.write_text('{"tet15-force": 1, "tet15-force": 2}')
+    with pytest.raises(ValueError, match="Duplicate"):
+        compare_operators(report, report, require_current=True)

@@ -4,9 +4,13 @@
 
 Run with ordinary Python from any directory. No solver imports are needed.
 """
+import argparse
 import ast
 from collections import Counter
+from io import StringIO
 import json
+import subprocess
+import tokenize
 from pathlib import Path
 
 
@@ -16,7 +20,7 @@ COMPILES = {"dolfinx.fem.form", "dolfinx.fem.Expression", "dolfinx.fem.compile_f
             "dolfinx.jit.ffcx_jit", "ffcx.codegeneration.jit.compile_forms"}
 
 
-def dependencies(tree):
+def dependencies(tree, *, fingerprint=False):
     """Record site, scope and evidence. A guarded import is still a review site."""
     aliases = {}
     sites = []
@@ -35,8 +39,8 @@ def dependencies(tree):
         def mark(kind, reason):
             sites.append({"line": node.lineno, "scope": scope, "kind": kind, "reason": reason})
 
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            scope = node.name
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            scope = f"{scope}.{node.name}" if scope else node.name
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             for item in node.names:
                 prefix = (node.module or "") + "." if isinstance(node, ast.ImportFrom) else ""
@@ -50,6 +54,9 @@ def dependencies(tree):
             name = aliases.get(root, root) + ("." + rest if rest else "")
             if name in COMPILES:
                 mark("codegen", name)
+                if fingerprint:
+                    # Resolve the callee through aliases, retain arguments without line numbers.
+                    sites[-1]["arguments"] = tuple(ast.dump(arg) for arg in (*node.args, *node.keywords))
         for child in ast.iter_child_nodes(node):
             visit(child, scope)
 
@@ -73,5 +80,45 @@ def inventory(root):
     return {"module_counts": counts, "sites": files}
 
 
+def new_codegen(previous, current):
+    """Compare calls by enclosing function, ignoring moved lines and import aliases."""
+    def sites(source):
+        comments = {token.start[0] for token in tokenize.generate_tokens(StringIO(source).readline)
+                    if token.type == tokenize.COMMENT and token.string.startswith("# jit-only:")
+                    and token.string.removeprefix("# jit-only:").strip()}
+        for hit in dependencies(ast.parse(source), fingerprint=True):
+            if hit["kind"] == "codegen" and hit["line"] not in comments:
+                yield (hit["scope"], hit["reason"], hit["arguments"]), hit["line"]
+
+    existing = Counter(key for key, _ in sites(previous))
+    for key, line in sites(current):
+        if existing[key]:
+            existing[key] -= 1
+        else:
+            yield line, key[1]
+
+
+def check_changes(base):
+    def git(*args):
+        return subprocess.check_output(["git", *args], text=True)
+
+    failed = False
+    changes = git("diff", "--no-renames", "--diff-filter=AM", "--name-status", base,
+                  "HEAD", "--", "src/agentfem/**/*.py", "src/agentfem/*.py")
+    for entry in changes.splitlines():
+        status, path = entry.split("\t", 1)
+        previous = "" if status == "A" else git("show", f"{base}:{path}")
+        for line, name in new_codegen(previous, Path(path).read_text(encoding="utf-8")):
+            print(f"::error file={path},line={line}::New direct {name} call. "
+                  "Use a shared binding or explain the guarded path with # jit-only: reason.")
+            failed = True
+    return failed
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", help="Reject new direct JIT sites relative to this commit.")
+    args = parser.parse_args()
+    if args.base:
+        raise SystemExit(int(check_changes(args.base)))
     print(json.dumps(inventory(Path(__file__).resolve().parents[2] / "src" / "agentfem"), indent=2))

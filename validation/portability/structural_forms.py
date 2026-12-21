@@ -21,10 +21,17 @@ def projections(domain, expressions, *, family="DG", degree=0):
         yield rhs
 
 
-def surface_forms():
-    domain = mesh.mapped_grid(
+def surface_domain(cell):
+    if cell == "triangle":
+        return mesh.rectangular_surface((0., 0., 0.), (1., 1., 0.), (1, 1), diagonal="10-01")
+    if cell != "quadrilateral":
+        raise ValueError(f"Unsupported surface cell: {cell}")
+    return mesh.mapped_grid(
         axes=(np.arange(2.),) * 2, cell_type="quadrilateral",
         mapping=lambda xy: np.vstack((xy, np.zeros_like(xy[0]))))
+
+
+def surface_forms(domain, degree):
     field = fields.shell(domain)
     op = operators.linear_shell_operator(field.trial, field.test, young=1., poisson=.25,
                                          thickness=1.)
@@ -38,28 +45,21 @@ def surface_forms():
     yield from projections(domain, expressions)
 
 
-def section_forms(*, equilibrium=False):
+def section_forms(domain, degree, *, equilibrium):
     import basix
     from agentfem.operators._plastic_shell import _flat_kinematics, _localize, _section_gradient
     from agentfem.kernel._local_gradient import LocalTranslation
-    for domain in (
-        mesh.rectangular_surface((0., 0., 0.), (1., 1., 0.), (1, 1), diagonal="10-01"),
-        mesh.mapped_grid(axes=(np.arange(2.),)*2, cell_type="quadrilateral",
-                         mapping=lambda xy: np.vstack((xy, np.zeros_like(xy[0])))),
-    ):
-        state = fields.shell(domain).value
-        if equilibrium:
-            yield from shell_equilibrium_forms(state)
-            continue
-        _, _, _, mid, slope = _flat_kinematics(state)
-        gradient = _section_gradient(mid, slope)
-        points, _ = basix.make_quadrature(domain.basix_cell(), 2)
-        yield gradient, points
-        yield _localize(state, LocalTranslation(state).field, gradient), points
-        yield ufl.SpatialCoordinate(domain), points
-        yield ufl.JacobianDeterminant(domain), points
-
-
+    state = fields.shell(domain).value
+    if equilibrium:
+        yield from shell_equilibrium_forms(state)
+        return
+    _, _, _, mid, slope = _flat_kinematics(state)
+    gradient = _section_gradient(mid, slope)
+    points, _ = basix.make_quadrature(domain.basix_cell(), degree)
+    yield gradient, points
+    yield _localize(state, LocalTranslation(state).field, gradient), points
+    yield ufl.SpatialCoordinate(domain), points
+    yield ufl.JacobianDeterminant(domain), points
 def shell_equilibrium_forms(state):
     from agentfem.constitutive.finite_strain_plasticity import FiniteStrainJ2Logarithmic
     from agentfem.operators._plastic_shell import PlasticShellAssembly

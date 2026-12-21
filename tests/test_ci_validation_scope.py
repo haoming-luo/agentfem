@@ -580,6 +580,7 @@ def test_executable_identity_owner_selects_serial_and_mpi_evidence():
         "tests/test_common_workflows.py",
         "tests/test_dynamics.py",
         "tests/test_harmonic.py",
+        "tests/test_native_operator_contract.py",
         "tests/test_operators.py",
         "tests/test_provenance.py",
     )

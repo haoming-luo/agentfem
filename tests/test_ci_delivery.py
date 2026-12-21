@@ -261,3 +261,21 @@ def test_windows_release_consumes_the_immutable_source_and_checks_fresh_installs
         assert "needs: package" in windows[name]
         assert "native-conda-channel" in windows[name]
         assert "conda-forge" in windows[name] and "tuna" in windows[name]
+
+
+def test_operator_contract_reaches_installed_evidence_before_promotion():
+    assert "tests/test_native_operator_contract.py" in classify_changes(
+        ["src/agentfem/operators/elasticity.py"]).tests
+    test = jobs("test.yml")
+    assert "audit_dependencies.py --base" in test["change-scope"]
+    release = jobs("publish-pypi.yml")
+    for workflow, linux, mac in ((test, "linux-solver", "macos-foundation-platform"),
+                                 (release, "verify", "foundation-verify")):
+        for platform, job in (("linux", linux), ("macos", mac)):
+            assert f"verify_stiffness.py petsc /tmp/operators-{platform}.txt" in workflow[job]
+            assert f"operators-{platform}.txt" in workflow["foundation-audit"]
+        audit = workflow["foundation-audit"]
+        assert audit.index("verify_stiffness.py --compare") < audit.index("--validated complete_serial")
+    assert "conda-evidence-conda-forge" in release["foundation-audit"]
+    assert "agentfem-native-windows/stiffness.json" in release["foundation-audit"]
+    assert "verify_stiffness.py" in (ROOT / "tests/windows/conda.ps1").read_text()

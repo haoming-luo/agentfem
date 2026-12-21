@@ -13,6 +13,51 @@ the most expensive command after every keystroke.
 
 ## Validation layers
 
+### Native operator coverage
+
+Start with the existing mathematical operator. A new value of density or
+viscosity can use the same live scalar coefficient. The vector mass, damping
+and inertial patches illustrate three API calls sharing one kernel. Preserve
+coefficient order, integration measure, basis, quadrature and sampling points.
+
+1. For a new combination of existing operators, add a small independent test
+   through the public API. For a new integral, yield it from the corresponding
+   factory in `validation/portability/build_forms.py`. Use a private name for
+   helpers. An expression is paired with its evaluation points.
+2. For a new physics family, declare its supported cells and orders once in
+   `backends/_compiled_forms.py` under `CATALOG` and provide
+   `<physics>_forms(domain, degree)` in the builder. Discovery checks both
+   directions. Every declared cell must yield a kernel. Add a geometry
+   constructor only if the standard reference mesh is insufficient.
+3. In the development environment run
+   `python -m pytest -q tests/test_native_operator_contract.py`. The test
+   compares independent native requests with the generated keys, checks usage
+   of public `agentfem.forms.*_form` functions and verifies PETSc responses.
+   Add a physical reference for new observables. A check can only observe
+   paths exercised by its controls.
+4. The change classifier flags new direct DOLFINx/FFCx calls, changed
+   arguments and removed JIT exemptions. Route portable operations through
+   the shared binding. A deliberately guarded JIT path requires an inline `# jit-only: reason` and a test of the
+   alternative or explicit refusal. The annotation documents intent and does
+   not implement the runtime guard.
+
+Run `python validation/portability/build_forms.py DEST --cache CACHE`
+against the matching installed package. Use a fresh destination and a
+trusted local FFCx cache for the same toolchain. Start a fresh cache after
+compiler or ABI changes. The build reports unique kernels, per-scope
+references, elapsed seconds and total pack bytes. Keep hosted release
+builds isolated from developer caches.
+
+The installed Linux and macOS wheels run the same analytical controls as
+the native Windows candidate. Windows forbids JIT during the sweep. The
+release audit compares the three reports before certification. Check an
+individual pair with
+`python validation/portability/verify_stiffness.py --compare linux.txt stiffness.json`.
+The release check requires all 66 baseline measurements on each platform.
+The offline comparison API also reads matching historical 30-item reports.
+The acceptance limit is `1e-12 + 1e-11 * abs(reference)`. Custom user UFL
+outside the supported catalog still needs a JIT-capable runtime.
+
 ### When two builds disagree
 
 Compare the **same accepted state** first. Match inputs, units, mesh, step

@@ -69,6 +69,7 @@ jobs:
             exit 0
           fi
 
+          python validation/portability/audit_dependencies.py --base "$BASE_SHA"
           python ci_validation_scope.py \
             --base "${BASE_SHA}" \
             --head "${GITHUB_SHA}" \
@@ -870,6 +871,10 @@ jobs:
             --source-commit "$(git rev-parse HEAD)" \
             --output /tmp/agentfem-fresh-agent-trial
 
+      - name: Check installed PETSc operator patches
+        if: needs.change-scope.outputs.level == 'release'
+        run: python -I validation/portability/verify_stiffness.py petsc /tmp/operators-linux.txt
+
       - name: Upload agent acceptance evidence
         if: >-
           always() &&
@@ -881,6 +886,7 @@ jobs:
             /tmp/agentfem-agent-acceptance.json
             /tmp/agentfem-platform-acceptance.json
             /tmp/agentfem-extension-acceptance.json
+            /tmp/operators-linux.txt
           if-no-files-found: error
 
       - name: Upload the fresh-agent candidate trial
@@ -949,6 +955,9 @@ jobs:
             tests/test_hill_surface_native.py tests/test_q1_affine_fast_path.py tests/test_q1_convex_recovery.py tests/test_hex_native.py tests/test_native_material_execution.py \
             tests/test_builtin_hex_execution.py tests/test_native_hex_auxiliary.py
 
+      - name: Check installed PETSc operator patches
+        run: python -I validation/portability/verify_stiffness.py petsc /tmp/operators-macos.txt
+
       - name: Run installed-use acceptance on macOS
         run: |
           DIST=/tmp/agentfem-foundation-fan-in/macos-dist
@@ -963,6 +972,7 @@ jobs:
           path: |
             /tmp/agentfem-macos-agent-acceptance.json
             /tmp/agentfem-macos-platform-acceptance.json
+            /tmp/operators-macos.txt
           if-no-files-found: error
 
       - name: Upload the platform-specific tested macOS distributions
@@ -1015,6 +1025,11 @@ jobs:
         with:
           name: tested-macos-package-distributions
           path: /tmp/macos-dist
+
+      - name: Compare installed Linux and macOS operator responses
+        run: >-
+          python validation/portability/verify_stiffness.py --compare
+          /tmp/agentfem-foundation-fan-in/linux/operators-linux.txt /tmp/operators-macos.txt
 
       - name: Bind reports to the same archive and the tested wheels
         run: |
