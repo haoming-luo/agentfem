@@ -1,4 +1,4 @@
-# Project handoff: local qualification for 0.6.0
+# Project handoff: directory and OpenSSH qualification for 0.6.0
 
 Track B, based on `7b3beb43`. Internal integration surface, **not** a new user
 command. See [portable projects](../portable_projects.md) and
@@ -6,9 +6,9 @@ command. See [portable projects](../portable_projects.md) and
 
 ## Contract for a caller
 
-Use the installed package and two distinct locations on a trusted machine.
-Only run trusted Python projects. This is directory isolation, not a sandbox,
-remote transport, background scheduler or cross-backend checkpoint conversion.
+Use installed packages and two distinct locations. Only run trusted Python
+projects. The directory adapter below is the local control. The OpenSSH
+adapter uses the same project, solver CLI, publication and verification rules.
 
 ```python
 from agentfem import _handoff as jobs
@@ -31,7 +31,7 @@ run = jobs.fetch(target, receipts["study-01"], source / "outputs")
   completed publications. It does not import the case. The project must declare
   compatible requirements. Optional `expected_runtime` is the **target's**
   runtime manifest, captured with its numerical libraries loaded. A read-only
-  environment with unknown MPI/scalar type is not that lock. The current
+  environment with unknown MPI/scalar type is not that lock. The directory
   adapter runs the same installed interpreter on both sides.
 - For a campaign use its existing plan's case IDs as request keys in a dedicated
   target directory. Pass per-ID `diagnostics.resource_budget` reports as
@@ -120,6 +120,183 @@ Regression coverage: 304 single-process checks plus three two-rank checks and
 three optional direct factor checks (python-mumps 0.0.6, MUMPS-seq 5.8.2).
 Additional interruption and single-action tests run without solver imports.
 
-Outstanding: real host boundary, Windows/WSL and Linux transfer, remote process
-status and cancellation, parallel VTK piece inventories, target capability
-negotiation, and A-line integration. Neither release nor merge is implied.
+The OpenSSH exercise below is a separate network gate.
+
+## Installed OpenSSH target
+
+For integrators: use an existing SSH alias for a trusted POSIX account, an
+absolute path to its installed Python and a private job directory on a local
+filesystem supporting atomic directory rename and file locks. Install the same
+AgentFEM build at both ends. Configure and verify the host outside AgentFEM.
+The client uses [OpenSSH](https://man.openbsd.org/ssh_config) and
+[SFTP batch mode](https://man.openbsd.org/sftp) with host key checking,
+no prompts or agent forwarding. There is no key upload or remote installer.
+Each action uses short-lived connections; no listener is added by AgentFEM.
+
+```python
+from agentfem._handoff_ssh import Target
+
+server = Target("compute", "/opt/af/bin/python", "/scratch/alice/jobs")
+# Once for a new target. Checks declared prerequisites, not dynamic Python.
+check = server.check(source, requires=["petsc"])
+if check["preflight"] != "passed":
+    raise RuntimeError(check)
+
+# One explicit action for the unchanged project. Keep the ID before starting.
+answer = server.run(source, "design-01", lock=check["runtime_lock"])
+```
+
+When recovering, reuse the **same target, project, arguments, assets and ID**.
+Do not pick a new ID after a disconnect. A missing claim with zero new runs
+allowed will stop rather than start a second calculation.
+
+```python
+receipt = server.submit(source, "design-01", max_new_runs=0)
+state = server.status(receipt)
+# Explicit destination, also usable when the local project has since changed:
+folder = server.fetch(receipt, destination, wait=60)
+```
+
+- A local inspection never contacts a host. An explicit `server.check`
+  checks software versions, API requirements, extensions, accelerators and
+  requested solver prerequisites on the target. It does not send the case or
+  run it. `model_support` remains unknown until actual modeling and assembly.
+- Use `submit` alone to disconnect after scheduling one job. The client
+  `wait` bounds waiting for completion, not file transfer or solver runtime.
+  `timeout` on submission sets a per-solve wall limit in seconds. Omit it
+  to leave runtime unrestricted. Attach again by receipt; an existing job's
+  timeout never changes on retry.
+- `server.cancel(receipt)` is an explicit request to the live supervisor,
+  not a command to kill a stored PID. Wait for a confirmed terminal state:
+  `cancelled`, `timed_out`, `failed` or `completed`. A late cancellation
+  cannot erase a completed result. `unconfirmed` means inspect the job on
+  the target; no automatic relaunch. The claim, process log and exit record
+  remain there. A host that kills jobs on logout needs a separate executor.
+- A clean process exit alone is **not** a completed result. `completed`
+  means the run reported completion; verification still gates reuse.
+  `partial` is a deliberately stopped segment. Use `fetch` to retrieve its
+  sealed artifacts, then explicitly include its restart file as an input to
+  a **new** request on a compatible runtime. The original ID never changes
+  meaning. `unpublished` means no usable structured outcome was reported.
+  Neither counts as a finished solve or lets a batch continue.
+  An existing local copy is rechecked against the original publication,
+  including all sealed files. No new pointer to the latest result is written.
+
+### Planning many related jobs
+
+Use `server.preview(source, requests, assets=files, budgets=budgets)` for
+a read-only target inventory and `server.run_batch(source, requests,
+assets=files, max_new_runs=2)` for an approved serial batch. Use a private
+target root per study. A completed job with a matching input inventory may
+supply the declared files for later cases, never the writable working tree.
+Each new job stages its own copies and rechecks every input before claiming
+the ID. Storage required for staging therefore differs from bytes uploaded.
+
+- Preflight separates visible CPUs from shared CPU-time quotas and reports
+  readable memory and disk ceilings. There is no reservation. Unknown runtime
+  and memory cost remain unknown. Review new-run count and input size first.
+- `threads=1` on `Target` explicitly requests one numerical-library thread
+  in each new child, not a limit on every possible thread or on MPI. By default
+  the target environment is inherited. A caller changing this setting should
+  use a new job ID to measure it. No global configuration is changed.
+- Wall time covers the child invocation, not staging and retrieval. CPU seconds
+  and maximum RSS come from the supervisor's waited child statistics; maximum
+  RSS is not aggregate process-tree or node memory. Use a repeated control
+  on the same target, case, inputs and solver before drawing conclusions.
+
+The preview distinguishes files missing from complete local runs
+(`unreturned_bytes`), intact whole files left from an interrupted return
+(`recoverable_bytes`) and the difference (`download_bytes`). Values are
+per completed request. They exclude SSH overhead. A partial file costs its
+full size. `max_download_bytes` on the target limits each return. A retry
+rechecks the files at use; the preview does not reserve them. If this
+blocks, raise the download allowance or choose a smaller **existing**
+checkpoint, not another solve.
+
+### Transfer a restart, not the entire study
+
+```python
+# Explicitly choose an artifact key from this run. No implicit resume.
+state = server.fetch_checkpoint(receipt, destination, artifact=restart_key)
+```
+
+The path points at one restart artifact and, for a supported multi-file
+descriptor, its verified payloads. The selection is not a finished result.
+Keep the original record. Resume only if the solver accepts the state, mesh,
+partition and path identity; there is no general cross-backend restart promise.
+
+## Installed network evidence · 2026-12-21
+
+[Machine-readable record](../../evidence/installed_projects/2026-12-21-ssh.json):
+build and case hashes, run IDs, seals, comparisons and child resource records.
+These are development builds. Tests used a macOS arm64 client and an isolated
+Ubuntu 24.04 arm64 container on the same Mac, without shared project mounts.
+Connections used real OpenSSH and SFTP over loopback, a pinned host key and
+a temporary private account. This does not establish WAN throughput, Windows
+client readiness, scheduler support or behavior after server power loss.
+
+- **7 templates**, same source revision `8c8c4bee` at both ends, 160 comparison
+  keys against local solves. The steady wall matched the analytic temperature
+  within 1.44e-11 K; end powers were −321.42857143 and +321.42857143 W.
+- **25 reviewed projects** matched the Mac runs directly across several
+  installed development builds (6,538 keys). Reentrant honeycomb was rightly
+  rejected with different independently generated meshes. The separate
+  [shared mesh control](../../validation/portability/mesh_control.py)
+  passed 29 comparisons. Do not count this as 26 direct passes or as one
+  frozen release build.
+- The 70 mm draw and release ran all 560 stroke increments. Its 141 saved
+  frames matched; max displacement difference 1.98e-12 mm. An initial
+  successful return lacked restart records. Registering the 70 stations and
+  350 payloads changed none of 1,559 comparison keys. A 69 mm selection
+  needed 2,742,919 of 198,032,221 file bytes. The Mac continuation matched
+  the complete 72-frame suffix including all five plastic layers, and all
+  702 unloaded profile points within 8.2e-13 mm. The 40 mm square cup
+  matched on both systems (240 frames); this does not resolve its experimental
+  diagonal draw-in discrepancy.
+- Thermal cycling with damage and viscoelasticity matched uninterrupted
+  runs at all 18 saved times each, including the repeated join, histories
+  and 11 / 9 numerical state arrays. A deliberate partial stop is not
+  successful completion.
+- Forced upload failure left no claim. Losing SSH during the wait, then
+  reconnecting, recovered one run. Two simultaneous submissions also
+  returned a single ID. An interrupted SFTP return retained its HDF5;
+  a budget one byte short failed, and the exact remainder succeeded
+  without a second payload transfer. Cancellation, timeout and batch failure
+  stopped further launches. An unknown prerequisite blocked preflight.
+- A diagnostic client with just the wheel, NumPy, h5py and packaging could
+  submit, recover, verify and read the wall temperature. This is a dependency
+  isolation test, not an installation recommendation. Direct saved tuple
+  checks covered 231 first/last-frame samples from 31 field results; the
+  campaign publishes a dataset. Unified HDF stores support this without
+  rendering. Other layouts use the optional VTK reader.
+- On this target 10 visible CPUs shared a 3-CPU quota and 5 GiB memory
+  ceiling. For the 1,000 h creep cylinder, alternating three full runs
+  each at one vs two library threads gave median wall 15.92 vs 18.48 s,
+  child CPU 15.89 vs 33.89 s (46 keys matched per comparison). Use this as a
+  measurement recipe, not a default thread count for other problems.
+
+### Repeat without a checkout on the target
+
+Run the installed client from outside the source tree. Each connected
+exercise needs a fresh, authorized target directory and a fresh local work
+directory. These are opt-in integration checks; they run real solvers.
+
+```sh
+python -I "$checks/check_ssh_handoff.py" "$alias" "$python" "$jobs/templates" samples --threads 1
+python -I "$checks/check_ssh_recovery.py" "$alias" "$python" "$jobs/recovery" interruptions
+python -I "$checks/check_ssh_restart.py" "$alias" "$python" "$jobs/history" histories
+python -I "$checks/check_ssh_client.py" wall --target "$alias" "$python" "$jobs/wall"
+# After disconnecting:
+python -I "$checks/check_ssh_client.py" wall
+```
+
+Here `checks` is the absolute path to `validation/portability`, `alias`
+is an SSH alias, `python` an absolute target interpreter and `jobs` a private
+target root. Use `--config` for an explicit trusted SSH configuration.
+Use `check_ssh_handoff.py --projects NAME ...` for reviewed examples; set
+an adequate per-solve `--timeout` (seconds, e.g. 3600 for a full forming test).
+For an existing complete draw run use `check_ssh_station.py` with the same
+target, request ID, reference project and a fresh local work directory.
+Use `check_ssh_resources.py --project nafems_creep_cylinder --threads 1 2
+--repeats 3 --timeout 90` with the four connection/work arguments above
+to repeat the thread comparison. Never send login material with the project.

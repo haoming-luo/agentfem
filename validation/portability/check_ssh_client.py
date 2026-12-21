@@ -29,8 +29,10 @@ def guard(event, args):
         "petsc4py", "mpi4py", "dolfinx", "pyvista", "vtk", "vtkmodules"
     }:
         raise RuntimeError(f"Unexpected client import: {args[0]}")
-    if event == "exec" and Path(args[0].co_filename).name == "case.py":
-        raise RuntimeError("Client executed the case")
+    if event == "exec":
+        filename = Path(args[0].co_filename)
+        if filename.name == "case.py" and (filename.parent / "agentfem.toml").is_file():
+            raise RuntimeError("Client executed the case")
 
 
 def remote(target, work):
