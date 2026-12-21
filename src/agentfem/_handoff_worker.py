@@ -187,6 +187,13 @@ def _retrieve(job, data):
                                       allow_partial=state["status"] == "partial")
     if op == "inspect":
         summary = jobs._answer(run, state, names=data["names"])
+        if data.get("probe") is not None:
+            from .results.inspection import probe_visualization
+            source = summary.get("recommended_visualization")
+            if (state["status"] != "completed" or not source or
+                    Path(source).relative_to(run).as_posix() not in names):
+                raise ValueError("AFM-HANDOFF-PROBE: select a completed run with registered fields")
+            state["probe"] = probe_visualization(run / "result.json", **data["probe"])
         jobs._check_records(run, state["records"])
         return {**state, "summary": summary, "verified_result_bytes": size}
     if data.get("checkpoint") is not None:
@@ -346,7 +353,7 @@ if __name__ == "__main__":
     else:
         try:
             response = _dispatch(json.load(sys.stdin))
-        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+        except (ImportError, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
             print(json.dumps({"error": str(exc)[:1024]}))
             sys.exit(1)
         print(json.dumps(response, allow_nan=False))

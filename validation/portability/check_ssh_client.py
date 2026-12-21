@@ -46,7 +46,11 @@ def remote(target, work):
     replay = target.run(source, "wall", max_new_runs=0)
     require(answer == replay and answer["solver"]["backend"] == "petsc", "Unexpected solve")
     result = Path(answer["record"])
+    from unittest.mock import patch
+    with patch.object(Target, "_transfer", side_effect=AssertionError("Unexpected SFTP")):
+        remote_sample = target.inspect(target.status("wall")["receipt"], field="Temperature", node=0)["probe"]
     return {"record": result.relative_to(work).as_posix(), "run": answer["run_id"],
+            "remote_sample": {k: v for k, v in remote_sample.items() if k != "source"},
             "case_sha256": _file_digest(source / "case.py"),
             "seal": invoke(work, "verify", str(result))["seal_id"]}
 
@@ -59,6 +63,9 @@ def offline(work, receipt):
     info = invoke(work, "inspect", str(result))
     require(info["metadata"]["run"]["run_id"] == receipt["run"], "Wrong run")
     sample = invoke(work, "inspect", str(result), "--field", "Temperature", "--node", "0")
+    if "remote_sample" in receipt:
+        require({k: v for k, v in sample.items() if k != "source"} == receipt["remote_sample"],
+                "Remote and returned readings differ")
     # Use the saved coordinate rather than assuming mesh enumeration.
     import h5py
     with h5py.File(result.parent / info["artifacts"]["fields_hdf5"], "r") as data:

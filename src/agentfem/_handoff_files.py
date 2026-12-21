@@ -158,6 +158,20 @@ def checkpoint_files(root, artifact):
     raise ValueError("AFM-HANDOFF-CHECKPOINT: expected a registered restart")
 
 
+class _PublishedFiles(ResultDirectory):
+    """A local viewer may open loose files. A transferred result cannot."""
+
+    def __init__(self, root, names):
+        super().__init__(root)
+        self.names = names
+
+    def resolve(self, name):
+        path = super().resolve(name)
+        if path.relative_to(self.root).as_posix() not in self.names:
+            raise ValueError("AFM-HANDOFF-RECORD: unregistered result companion")
+        return path
+
+
 def result_files(root, receipt, *, digests=None, allow_partial=False):
     """Bind both records to this run before following any result references."""
     execution = root / "execution.json"
@@ -210,7 +224,7 @@ def result_files(root, receipt, *, digests=None, allow_partial=False):
         for artifact in result["provenance_seal"]["artifacts"]:
             if "layout" not in artifact:
                 digests[artifact["path"]] = artifact["sha256"]
-    viewer = ResultDirectory(root)
+    viewer = _PublishedFiles(root, names)
     for name in names:
         if Path(name).suffix.lower() in SUFFIXES:
             viewer.result(name)

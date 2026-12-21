@@ -29,16 +29,19 @@ def source(tmp_path):
     return root
 
 
-def publish(workspace, run_id, arguments, *, status="completed"):
+def publish(workspace, run_id, arguments, *, status="completed", register_payload=True):
     run = RunContext.create(ProjectConfig.load(workspace), run_id=run_id).prepare()
     (run.output_directory / "field.h5").write_bytes(b"test")
     (run.output_directory / "field.xdmf").write_text(
         '<Xdmf><DataItem Format="HDF">field.h5:/U</DataItem></Xdmf>')
-    record = {"metadata": {"run": run.summary()}, "status": status,
+    record = {"metadata": {"run": run.summary(), "visualization": {"primary_artifact": "index"}},
+              "status": status,
               "quantity_records": [{"name": "load", "value": 25., "unit": "N"},
                                    {"name": "shift", "value": 0.05, "unit": "mm"}],
               "schema": "agentfem.simulation-result",
               "artifacts": {"field": "field.h5", "index": "field.xdmf"}}
+    if not register_payload:
+        del record["artifacts"]["field"]
     record["provenance_seal"] = seal_manifest(record, base=run.output_directory,
                                                producer_version="test")
     _write_json(run.manifest_path, record)
@@ -362,6 +365,47 @@ def test_inspect_at_target_checks_all_files_without_fetching(source, remote, tar
     (run / "field.h5").write_bytes(b"edit")
     with pytest.raises(ValueError, match="AFM-HANDOFF-SEAL"):
         remote.inspect(receipt)
+
+
+def test_target_probe_uses_the_verified_manifest_without_a_download(source, remote, target, monkeypatch):
+    from agentfem.results import inspection
+
+    receipt = remote.submit(source, "probe")
+    run = transport._run(target / "probe", receipt)
+    monkeypatch.setattr(Target, "_transfer", lambda *a: pytest.fail("Unexpected SFTP"))
+
+    def read(path, **options):
+        assert path == run / "result.json"
+        assert options == {"field": "U", "node": 3, "cell": None, "frame": -1}
+        return {"source": str(run / "field.xdmf"), "association": "point", "index": 3,
+                "frame": 9, "value": [7., 8.], "unit": "mm"}
+
+    monkeypatch.setattr(inspection, "probe_visualization", read)
+    answer = remote.inspect(receipt, field="U", node=3)
+    assert answer["probe"]["value"] == [7., 8.]
+    assert not (source / "结果" / receipt["run_id"]).exists()
+    for kwargs in (dict(field="U"), dict(node=1), dict(frame=0), dict(field="U", node=2, cell=1),
+                   dict(field="U", node=-1), dict(field="U", cell=True), dict(field="U", node=3, frame=1.5)):
+        with pytest.raises(ValueError, match="HANDOFF-PROBE"):
+            remote.inspect(receipt, **kwargs)
+    monkeypatch.setattr(inspection, "probe_visualization", lambda *a, **k: {})
+    with pytest.raises(ValueError, match="HANDOFF-PROBE"):
+        remote.inspect(receipt, field="U", node=3)
+    (run / "field.h5").write_bytes(b"changed after solve")
+    with pytest.raises(ValueError, match="HANDOFF-SEAL"):
+        remote.inspect(receipt, field="U", node=3)
+
+
+def test_unsealed_companion_blocks_preview_probe_and_fetch(source, remote, monkeypatch):
+    monkeypatch.setattr(transport, "_launch", lambda *args: publish(*args, register_payload=False))
+    receipt = remote.submit(source, "incomplete")
+    monkeypatch.setattr(Target, "_transfer", lambda *a: pytest.fail("Unexpected SFTP"))
+    with pytest.raises(ValueError, match="unregistered result companion"):
+        remote.preview(source, {"incomplete": []})
+    with pytest.raises(ValueError, match="unregistered result companion"):
+        remote.inspect(receipt, field="U", cell=0)
+    with pytest.raises(ValueError, match="unregistered result companion"):
+        remote.fetch(receipt, source / "结果")
 
 
 def test_target_diagnoses_only_this_failure_without_log_download(source, remote, target, monkeypatch):

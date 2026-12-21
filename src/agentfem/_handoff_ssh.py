@@ -326,14 +326,21 @@ class Target:
             return self._call("status", jobs._request_id(receipt))
         return self._call("status", receipt["request"], receipt=receipt)
 
-    def inspect(self, receipt, *, names=()):
-        """Verify on the target; return its summary, not the files or a local record."""
+    def inspect(self, receipt, *, names=(), field=None, node=None, cell=None, frame=None):
+        """Verify on the target; optionally read one saved display-mesh tuple."""
         if isinstance(names, str):
             names = (names,)
         names = tuple(names)
         if any(not isinstance(name, str) or not name for name in names):
             raise ValueError("AFM-RECORD-QUANTITY: expected exact quantity names")
-        state = self._call("inspect", receipt["request"], receipt=receipt, names=names)
+        probe = None
+        if any(x is not None for x in (field, node, cell, frame)):
+            index = node if node is not None else cell
+            if (not isinstance(field, str) or not field or (node is None) == (cell is None)
+                    or type(index) is not int or index < 0 or frame is not None and type(frame) is not int):
+                raise ValueError("AFM-HANDOFF-PROBE: choose a field, one node or cell, and an optional frame")
+            probe = dict(field=field, node=node, cell=cell, frame=-1 if frame is None else frame)
+        state = self._call("inspect", receipt["request"], receipt=receipt, names=names, probe=probe)
         if state["receipt"] != receipt:
             raise ValueError("AFM-HANDOFF-CONFLICT: mismatched worker reply")
         if state["status"] in {"completed", "partial"}:
@@ -342,6 +349,13 @@ class Target:
                     or summary.get("status") != state["status"]
                     or summary.get("request") != receipt["request"]):
                 raise ValueError("AFM-HANDOFF-IDENTITY: wrong remote summary")
+            if probe:
+                sample = state.get("probe", {})
+                if (sample.get("source") != summary.get("recommended_visualization")
+                        or sample.get("association") != ("point" if node is not None else "cell")
+                        or sample.get("index") != index
+                        or (probe["frame"] >= 0 and sample.get("frame") != probe["frame"])):
+                    raise ValueError("AFM-HANDOFF-PROBE: missing or inconsistent reply; check target version")
         failure = state.get("failure")
         if failure is not None and (state["status"] != "failed" or
                 any(failure.get(k) != receipt[k] for k in ("run_id", "project"))):
