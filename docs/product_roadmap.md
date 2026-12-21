@@ -73,6 +73,60 @@ capability matrix beyond this inventory at the
 [0.6.0 decision](https://github.com/haoming-luo/agentfem/issues/242).
 Retain the physics, requested solver, numerical stopping criteria and original case.
 
+## Engineering workflow priorities
+
+**P0 is the existing 0.6.0 handoff, not a new workstream.** Keep local use
+independent of a cloud account or an embedded assistant. P1 and P2 are ordered
+follow-ups, not release gates or version promises. Preserve the scheduled
+contact and fracture work. The checks below are targets, not pass reports.
+
+### P0 · Return the right answer to the right project
+
+Reuse the [portable project rules](portable_projects.md), existing run IDs
+and [artifact verification](provenance_seal.md). In installed first-use tests,
+submit unchanged inputs to an authorized target. Interrupt the return transfer
+and create a newer local run. Recover the requested run without a second solve;
+open it offline and report its ID, actual solver, measurement and unit. Detect
+a swapped field file. A request to inspect must launch **zero** simulations.
+Record commands, response bytes and elapsed time for both human and agent paths.
+
+### P1 · Make existing evidence easy to act on
+
+Inventory at main `7b3beb43`. Extend the existing workflow, not Step or a
+parallel agent API. Each row separates what exists from the proposed test.
+
+| Existing implementation | Gap and acceptance test |
+| --- | --- |
+| `Model.summary()`, `manifest()`, `review()` and `to_ir()` in `src/agentfem/models.py`; `tests/test_ir.py` | Show a short, scoped model change before running. Change a load, then remesh and remove its named face. Preserve the first change with units; reject the missing or ambiguous region before solving. Never reuse an old face number. If no snapshot exists, say so. |
+| `diagnostics.resource_budget` and `tests/test_resource_budget.py` estimate declared payload, not solver peak memory. | Combine that estimate with the campaign plan. Show requested, reusable and new cases, output bytes and unknowns. With a limit of two new solves, a plan needing three must stop before dispatch. Do not infer time or memory from file size. |
+| `Campaign.plan`, `CampaignReport.audit` and resume in `campaigns/core.py`; `PreparedSerialLinear` in `backends/_serial_linear.py` | Explain reuse separately for results and matrix factors. In a fixed linear problem, two different loads need two answers but can share one factorization. Change stiffness or supports and invalidate it. Compare reactions and displacement to fresh solves at the original tolerances. Never generalize this to changed plastic history. |
+| [Run manifests and campaign audit](results_and_campaigns.md); `tests/test_provenance.py` | Classify rebuildable scratch separately from results and restart dependencies. Preview exact paths and bytes; exclude active jobs, referenced checkpoints and unique evidence. After authorized cleanup, verify the retained run offline and resume from the protected checkpoint. |
+
+### P2 · From a sweep to a defensible recommendation
+
+Reuse [convergence audits](scientific_experiments.md), campaign datasets and
+surrogates. Demonstrate one public, reproducible design study before building
+new orchestration. For example, vary a plate fillet and a load, constrain peak
+strain and compare displacement. Freeze measurement locations, tolerance and
+budget first. Keep failed cases out of training but visible in the audit.
+Test on held-out designs, re-solve finalists and near-limit cases, and withhold
+a recommendation if refinement or a full solve reverses the decision. Publish
+the project, inputs, comparison and exact run links. A predicted pass rate
+under assumed tolerances is not measured production yield.
+
+### Sources and design choices
+
+Quanscient Allsolve documents [GUI-generated Python](https://allsolve.quanscient.com/documentation/guides/simulations/script),
+[project-aware tools](https://allsolve.quanscient.com/documentation/using-allsolve/ai-assistant)
+and [variable overrides](https://allsolve.quanscient.com/documentation/using-allsolve/common/variables-functions).
+Its [change log](https://allsolve.quanscient.com/documentation/change-log)
+illustrates why entity identity and sweep output retrieval need regression tests.
+Borrow those checks, keeping Python authoritative. Its [microspeaker study](https://quanscient.com/blog/quanscient-multiphysicsai-for-mems-microspeaker-design-and-optimization)
+illustrates checking predictions with FEM. Treat it as a workflow example,
+not independent accuracy or speed evidence. For a reproducible comparison,
+align probe coordinates, units, mesh and order in the [heat tutorial](https://allsolve.quanscient.com/documentation/tutorials/heat-transfer/nafems-2d-heat-transfer)
+and our `validation/thermal_accuracy/README.md` before comparing errors.
+
 ## Earlier plans and evidence
 
 The versioned sections below preserve past decisions, scope limits and test

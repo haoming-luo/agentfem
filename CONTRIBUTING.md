@@ -37,6 +37,28 @@ Prefer small, well-scoped changes. Public APIs should use finite-element
 language before backend-specific language. Lower-level DOLFINx/PETSc details
 are welcome when they are isolated behind clear AgentFEM concepts.
 
+## Design for engineering decisions
+
+- **One editable problem.** Keep geometry, named regions, materials, loads,
+  stages and measurements visible in `case.py` and declared inputs. A GUI or
+  agent should propose a reviewable change to that model. Derive summaries
+  and execution plans from it; never maintain a second editable model.
+- **Read before acting.** Identify the project, target and run. Answer from
+  recorded evidence first; show units, missing information and the next
+  useful check. Keep inspection separate from executing arbitrary case code.
+  Stay within the authorized scope for edits, runs, transfers and cleanup.
+- **Remove work before adding hardware.** Simplify the equations, then reuse
+  proven invariants, then parallelize. State what invalidates reuse. Compare
+  against a fresh solve at unchanged accuracy. Report single-run latency
+  separately from batch throughput, resource use and saved solves.
+- **Keep evidence with the decision.** Distinguish intact files, solver
+  convergence, discretization error and agreement with independent evidence.
+  Record failed trials and unresolved discrepancies. Recheck shortlisted
+  predictions with the physical model before recommending a design.
+
+Apply these rules through existing APIs. The [roadmap](docs/product_roadmap.md#engineering-workflow-priorities)
+lists the gaps and tests; it does not require a vendor SDK or hosted service.
+
 ## Start With Evidence
 
 AgentFEM is deliberately growing from validated use cases rather than from an

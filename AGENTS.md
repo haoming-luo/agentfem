@@ -87,6 +87,9 @@ Read `WORKFLOW.md`, `CONCEPTS.md`, `AGENT_GUIDE.md`, and focused files under
 
 ## Editing cases and benchmarks
 
+Apply the [engineering principles](CONTRIBUTING.md#design-for-engineering-decisions).
+Before adding a tool, check the [existing capabilities and gates](docs/product_roadmap.md#engineering-workflow-priorities).
+
 Follow the review matrix in `docs/reference/benchmark_architecture.md`.
 Keep physical assumptions and the measured quantity visible in the project.
 Reuse existing public vocabulary before adding helpers. Do not move case
