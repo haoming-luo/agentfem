@@ -269,7 +269,7 @@ class Target:
         # The single inventory query already checked every cached publication
         # at both ends. Check the shared source once, not once per response.
         if cached:
-            self._unchanged(source, plans[next(iter(cached))])
+            jobs._unchanged(source, plans[next(iter(cached))])
         answers = {key: jobs._answer(path, rows[key]) for key, path in cached.items()}
         donor = next(iter(report["verified"]), None)
         # Recover already-computed results before spending a new solve. A
@@ -280,7 +280,7 @@ class Target:
             plan = plans[request]
             if rows[request]["status"] == "new":
                 if donor is not None:
-                    self._unchanged(source, plan)
+                    jobs._unchanged(source, plan)
                 receipt = self._submit(source, request, plan, 1, lock, timeout, donor=donor)
             else:
                 receipt = rows[request]["receipt"]
@@ -326,6 +326,28 @@ class Target:
             return self._call("status", jobs._request_id(receipt))
         return self._call("status", receipt["request"], receipt=receipt)
 
+    def inspect(self, receipt, *, names=()):
+        """Verify on the target; return its summary, not the files or a local record."""
+        if isinstance(names, str):
+            names = (names,)
+        names = tuple(names)
+        if any(not isinstance(name, str) or not name for name in names):
+            raise ValueError("AFM-RECORD-QUANTITY: expected exact quantity names")
+        state = self._call("inspect", receipt["request"], receipt=receipt, names=names)
+        if state["receipt"] != receipt:
+            raise ValueError("AFM-HANDOFF-CONFLICT: mismatched worker reply")
+        if state["status"] in {"completed", "partial"}:
+            summary = state.get("summary", {})
+            if (summary.get("run_id") != receipt["run_id"]
+                    or summary.get("status") != state["status"]
+                    or summary.get("request") != receipt["request"]):
+                raise ValueError("AFM-HANDOFF-IDENTITY: wrong remote summary")
+        failure = state.get("failure")
+        if failure is not None and (state["status"] != "failed" or
+                any(failure.get(k) != receipt[k] for k in ("run_id", "project"))):
+            raise ValueError("AFM-HANDOFF-IDENTITY: wrong failure record")
+        return state
+
     def cancel(self, receipt, *, wait=5):
         """Ask the live supervisor to stop its own serial job. Report actual status."""
         return self._call("cancel", receipt["request"], receipt=receipt,
@@ -368,11 +390,11 @@ class Target:
         records = reply["records"]
         partial = reply["status"] == "partial"
         if cached:
-            if check_source:
-                check_source()
             existing = local(root, receipt["run_id"])
             jobs._check_records(existing, records)
             jobs.result_files(existing, receipt, allow_partial=partial)
+            if check_source:
+                check_source()
             return existing, reply
         files = reply["files"]
         names = _inventory(reply, checkpoint=checkpoint is not None)
@@ -406,7 +428,7 @@ class Target:
                                  prefixes=prefixes)
         else:
             path = jobs._receive(root, receipt, records, lambda: (names, reply["bytes"], matches, copy),
-                                 allow_partial=partial, prefixes=prefixes)
+                                 allow_partial=partial, prefixes=prefixes, check_source=check_source)
         return path, reply
 
     def run(self, source, request, *, assets=(), arguments=(), max_new_runs=1, lock=None,
@@ -417,12 +439,7 @@ class Target:
         receipt = self._submit(source, request, plan, max_new_runs, lock, timeout)
         return self._return(source, plan, receipt, wait)
 
-    @staticmethod
-    def _unchanged(source, plan):
-        if inputs(source, plan["files"], plan["arguments"], check_runtime=False) != plan:
-            raise ValueError("AFM-HANDOFF-CHANGED: source changed; retrieve by request separately")
-
     def _return(self, source, plan, receipt, wait):
         destination = ProjectConfig.load(source).output_directory
-        path, state = self._fetch(receipt, destination, wait, lambda: self._unchanged(source, plan))
+        path, state = self._fetch(receipt, destination, wait, lambda: jobs._unchanged(source, plan))
         return jobs._answer(path, state)

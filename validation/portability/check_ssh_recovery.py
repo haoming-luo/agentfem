@@ -13,6 +13,7 @@ import sys
 from unittest.mock import patch
 
 from agentfem._handoff_ssh import Target
+from agentfem._handoff_files import copy_files
 
 support = runpy.run_path(str(Path(__file__).with_name("check_project_handoff.py")))
 cli, require = support["cli"], support["require"]
@@ -160,6 +161,10 @@ def exercise(target, work):
             target.run_batch(project, bad, assets=assets, max_new_runs=2)
     last = target.preview(project, bad, assets=assets)
     require(last["failed"] == ["failure"] and last["pending"] == ["not-started"], "Wrong stop")
+    failure = target.inspect(target.status("failure")["receipt"])
+    require(failure["status"] == "failed" and "summary" not in failure
+            and failure["failure"]["error"]["message"] == "Intentional failure",
+            "Missing structured failure or confused it with a result")
     require(target.cancel(receipt) == state, "Late cancellation changed a completed result")
     stopped = target.submit(project, "stop", assets=assets, arguments=jobs["drop"])
     for _ in range(5):
@@ -180,6 +185,20 @@ def exercise(target, work):
             "Deadline confused with client disconnect")
     require(len(list(project.glob("outputs/*/result.json"))) == 2, "Wrong published count")
     shared = retry_submission(target, project)
+    # Simulate an edit after the network copy, before the result appears.
+    edited = work / "edited" / "heat"
+    copy_files(project, edited, ["case.py", "agentfem.toml", *assets])
+    transfer = Target._transfer
+
+    def change_during_return(self, direction, folder, remote, names):
+        require(direction == "get", "Unexpected upload")
+        transfer(self, direction, folder, remote, names)
+        (edited / assets[1]).write_bytes(b"100")
+
+    with patch.object(Target, "_transfer", change_during_return), expect("CHANGED"):
+        target.run(edited, "race", assets=assets, arguments=jobs["second"], max_new_runs=0)
+    require(not (edited / "outputs" / shared).exists(), "Stale result published")
+    require(target.status("race")["receipt"]["run_id"] == shared, "Unexpected relaunch")
     measured = target.preview(project, jobs, assets=assets)["measured"]
     # A later session may have only the user's request ID and a changed project.
     (project / assets[1]).write_bytes(b"100")
@@ -193,8 +212,10 @@ def exercise(target, work):
     cli(work, "verify", str(offline / "result.json"), "--json")
     print(json.dumps({"recovered": receipt["run_id"], "same_exit": True,
                       "concurrent_run": shared,
+                      "mid_transfer_edit": "blocked",
                       "resources": measured, "original_after_edit": offline.name,
                       "failed": last["failed"], "not_started": last["pending"],
+                      "diagnosis": failure["failure"]["error"],
                       "cancelled_exit": cancelled["exit_code"], "deadline": deadline["exit_code"],
                       "preflight": check["preflight"], "unknown": negative["preflight"],
                       "capacity": check["capacity"], "duplicate_payload_transfers": 0}))

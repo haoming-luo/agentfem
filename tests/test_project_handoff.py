@@ -35,6 +35,8 @@ def publish(workspace, run_id, arguments, *, status="completed"):
     (run.output_directory / "field.xdmf").write_text(
         '<Xdmf><DataItem Format="HDF">field.h5:/U</DataItem></Xdmf>')
     record = {"metadata": {"run": run.summary()}, "status": status,
+              "quantity_records": [{"name": "load", "value": 25., "unit": "N"},
+                                   {"name": "shift", "value": 0.05, "unit": "mm"}],
               "schema": "agentfem.simulation-result",
               "artifacts": {"field": "field.h5", "index": "field.xdmf"}}
     record["provenance_seal"] = seal_manifest(record, base=run.output_directory,
@@ -337,12 +339,83 @@ def test_clean_exit_is_not_a_finished_solve(source, remote, target, monkeypatch,
         transport.submit_batch(source, target, {"next": [], "first": []}, max_new_runs=1)
     assert not (target / "next").exists()
     if status == "partial":
+        assert remote.inspect(receipt)["summary"]["status"] == "partial"
         location = remote.fetch(receipt, source / "returns")
         assert transport._read(location / "result.json")["status"] == "partial"
         assert transport.fetch(target, receipt, location.parent) == location
     else:
         with pytest.raises(RuntimeError, match="UNPUBLISHED"):
             remote.fetch(receipt, source / "returns")
+
+
+def test_inspect_at_target_checks_all_files_without_fetching(source, remote, target, monkeypatch):
+    receipt = remote.submit(source, "first")
+    monkeypatch.setattr(Target, "_transfer", lambda *a: pytest.fail("Unexpected SFTP"))
+    state = remote.inspect(receipt, names="load")
+    assert state["receipt"] == receipt and state["verified_result_bytes"] > 0
+    assert state["summary"]["key_quantities"] == [{"name": "load", "value": 25., "unit": "N"}]
+    assert state["summary"]["quantity_count"] == 2
+    assert not (source / "结果" / receipt["run_id"]).exists()
+    with pytest.raises(ValueError, match="AFM-RECORD-QUANTITY"):
+        remote.inspect(receipt, names=["missing"])
+    run = transport._run(target / "first", receipt)
+    (run / "field.h5").write_bytes(b"edit")
+    with pytest.raises(ValueError, match="AFM-HANDOFF-SEAL"):
+        remote.inspect(receipt)
+
+
+def test_target_diagnoses_only_this_failure_without_log_download(source, remote, target, monkeypatch):
+    def fail(workspace, run_id, arguments):
+        run = RunContext.create(ProjectConfig.load(workspace), run_id=run_id).prepare()
+        run.write_execution("failed", error={"stage": "case_execution", "type": "ValueError",
+                                            "message": "x" * 900, "traceback": "omitted"})
+        return 1
+
+    monkeypatch.setattr(transport, "_launch", fail)
+    receipt = remote.submit(source, "fail")
+    state = remote.inspect(receipt)
+    assert "summary" not in state and "failure" not in remote.status(receipt)
+    assert state["failure"]["error"] == {"message": "x" * 512, "type": "ValueError",
+                                         "stage": "case_execution"}
+    path = transport._run(target / "fail", receipt) / "execution.json"
+    _write_json(path, {**transport._read(path), "run_id": "other"})
+    with pytest.raises(ValueError, match="IDENTITY"):
+        remote.inspect(receipt)
+    path.unlink()
+    assert remote.inspect(receipt) == remote.status(receipt)
+
+
+@pytest.mark.parametrize("via_ssh", [False, True])
+def test_project_edit_during_return_never_publishes_old_fields(
+        source, remote, target, monkeypatch, via_ssh):
+    def edit():
+        (source / "材料表.csv").write_text("different", encoding="utf-8")
+
+    original = transport.copy_files
+    sftp = Target._transfer
+
+    def during_copy(origin, stage, names):
+        original(origin, stage, names)
+        if "result.json" in names:
+            edit()
+
+    def during_sftp(self, direction, folder, destination, names):
+        sftp(self, direction, folder, destination, names)
+        if direction == "get":
+            edit()
+
+    with monkeypatch.context() as change:
+        change.setattr(transport, "copy_files", during_copy)
+        change.setattr(Target, "_transfer", during_sftp)
+        with pytest.raises(ValueError, match="AFM-HANDOFF-CHANGED"):
+            if via_ssh:
+                remote.run(source, "job", assets=["材料表.csv"])
+            else:
+                transport.run(source, target, "job", assets=["材料表.csv"])
+    assert not list((source / "结果").glob("*/result.json"))
+    receipt = remote.status("job")["receipt"]
+    folder = remote.fetch(receipt, source / "review")
+    assert folder.name == receipt["run_id"]
 
 
 def test_remote_budget_and_lost_reply(source, remote, target, monkeypatch):

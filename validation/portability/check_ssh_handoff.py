@@ -104,6 +104,13 @@ def exercise(target, work, template, catalog=None, *, timeout=120):
     data = json.loads(record.read_text(encoding="utf-8"))
     require(data["runtime"]["fingerprint"] == receipt["runtime_lock"], "Runtime lock mismatch")
     require(verify_manifest(record).verified, "Wrong seal")
+    # No payload fetch should be necessary just to answer a numerical question.
+    from agentfem._result_menu import result_summary
+    quantities = result_summary(data, record)["key_quantities"]
+    names = [item["name"] for item in quantities[:1]]
+    query = replace(target, max_download_bytes=0).inspect(receipt, names=names)
+    require(query["summary"]["key_quantities"] == quantities[:1],
+            "Selected target quantity differs from local result")
     cli(local, "verify", str(record), "--json")
     cli(ref, "run", "--project", str(ref / template), "--json", timeout=timeout)
     row = {"project": template, "verified": True, "scope": "full",
@@ -115,7 +122,7 @@ def exercise(target, work, template, catalog=None, *, timeout=120):
                "target": data["runtime"]["identity"]["platform"]["system"],
                "seconds_including_reconnect": round(elapsed, 3),
                "verification": "passed", "seal": data["provenance_seal"]["seal_id"],
-               "resources": target.status(receipt)["resources"],
+               "resources": query["resources"], "target_quantity": names,
                "case_sha256": row["case_sha256"]}
     if template == "steady-heat":
         summary.update(support["thermal_check"](read_visualization_frame(

@@ -351,7 +351,7 @@ def fetch(target, receipt, destination):
     return _fetch(target, receipt, destination, allow_partial=True)
 
 
-def _fetch(target, receipt, destination, *, allow_partial=False):
+def _fetch(target, receipt, destination, *, allow_partial=False, check_source=None):
     job = _request_dir(target, receipt["request"])
     records = _records(job, receipt, allow_partial=allow_partial)
     root = Path(destination).resolve()
@@ -367,15 +367,22 @@ def _fetch(target, receipt, destination, *, allow_partial=False):
 
         return names, size, matches, lambda stage, files: copy_files(origin, stage, files)
 
-    return _receive(root, receipt, records, inventory, allow_partial=allow_partial)
+    return _receive(root, receipt, records, inventory, allow_partial=allow_partial,
+                    check_source=check_source)
 
 
-def _receive(root, receipt, records, inventory, *, allow_partial=False, prefixes=None):
+def _receive(root, receipt, records, inventory, *, allow_partial=False, prefixes=None,
+             check_source=None):
     final = local(root, receipt["run_id"])
 
     def verify(folder):
         _check_records(folder, records)
-        return result_files(folder, receipt, allow_partial=allow_partial)
+        verified = result_files(folder, receipt, allow_partial=allow_partial)
+        # Slow transfers and verification can outlive a local edit. Bind again
+        # just before publishing. An explicit fetch to a review folder has no source.
+        if check_source:
+            check_source()
+        return verified
 
     return _publish(final, records, inventory, verify, prefixes)
 
@@ -452,6 +459,11 @@ def _publish(final, records, inventory, verify, prefixes=None):
     return final
 
 
+def _unchanged(source, plan):
+    if inputs(source, plan["files"], plan["arguments"], check_runtime=False) != plan:
+        raise ValueError("AFM-HANDOFF-CHANGED: source changed; retrieve by request separately")
+
+
 def run(source, target, request, *, assets=(), arguments=(), max_new_runs=1,
         expected_runtime=None):
     """One authorized action. Retry by the same ID; return the existing result summary."""
@@ -460,15 +472,15 @@ def run(source, target, request, *, assets=(), arguments=(), max_new_runs=1,
     job = _job(source, target, request)
     receipt = _submit(source, job, plan, max_new_runs, _lock(expected_runtime))
     # The user may have edited or replaced the local project during a long solve.
-    if inputs(source, plan["files"], plan["arguments"]) != plan:
-        raise ValueError("AFM-HANDOFF-CHANGED: source changed; retrieve by request separately")
-    returned = _fetch(target, receipt, ProjectConfig.load(source).output_directory)
+    _unchanged(source, plan)
+    returned = _fetch(target, receipt, ProjectConfig.load(source).output_directory,
+                      check_source=lambda: _unchanged(source, plan))
     return _answer(returned, _outcome(job, receipt))
 
 
-def _answer(returned, state):
+def _answer(returned, state, *, names=()):
     record, path = load_record(returned, require_result=True)
-    summary = result_summary(record, path)
+    summary = result_summary(record, path, names=names)
     summary["request"] = state.get("receipt", state)["request"]
     summary["resources"] = state.get("resources", {})
     convergence = ((record.get("performance") or {}).get("solver") or {}).get("convergence")

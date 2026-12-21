@@ -168,11 +168,27 @@ def _retrieve(job, data):
         (job / "cancel.requested").touch(exist_ok=True)
         return _state(job, receipt, data["wait"])
     state = _state(job, receipt, data.get("wait", 0))
+    if op == "inspect" and state["status"] == "failed":
+        from ._project_records import execution_summary
+        from .project import RUN_SCHEMA
+        path = local(jobs._run(job, receipt), "execution.json")
+        if path.is_file():
+            execution = jobs._read(path)
+            if (execution.get("schema") != RUN_SCHEMA or
+                    any(execution.get(k) != receipt[k] for k in ("run_id", "project"))):
+                raise ValueError("AFM-HANDOFF-IDENTITY: wrong failure record")
+            if execution.get("status") == "failed":
+                state["failure"] = execution_summary(execution, path)
+        return state
     if op == "status" or state["status"] not in ("completed", "partial"):
         return state
     hashes = dict(state["records"])
     run, names, size = jobs._verified(job, receipt, state["records"], digests=hashes,
                                       allow_partial=state["status"] == "partial")
+    if op == "inspect":
+        summary = jobs._answer(run, state, names=data["names"])
+        jobs._check_records(run, state["records"])
+        return {**state, "summary": summary, "verified_result_bytes": size}
     if data.get("checkpoint") is not None:
         from ._handoff_files import checkpoint_files
         primary, subset = checkpoint_files(run, data["checkpoint"])
@@ -314,7 +330,7 @@ def _dispatch(data):
         return {"rows": rows, "target_free_bytes": free_space(root), "capacity": _capacity(root),
                 "system": platform.system()}
     job = jobs._request_dir(root, data["request"])
-    if op in {"status", "fetch", "cancel"}:
+    if op in {"status", "inspect", "fetch", "cancel"}:
         return _retrieve(job, data)
     if op == "prepare":
         state = _existing(job, data, verify=False)
