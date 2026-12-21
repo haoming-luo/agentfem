@@ -38,10 +38,14 @@ class Target:
     root: str
     config: Path | None = None
     threads: int | None = None
+    max_download_bytes: int | None = None
 
     def __post_init__(self):
         if self.threads is not None and (type(self.threads) is not int or self.threads < 1):
             raise ValueError("AFM-HANDOFF-BUDGET: threads must be a positive integer")
+        if self.max_download_bytes is not None and (
+                type(self.max_download_bytes) is not int or self.max_download_bytes < 0):
+            raise ValueError("AFM-HANDOFF-BUDGET: expected a nonnegative byte limit")
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", self.host):
             raise ValueError("AFM-SSH-HOST: use a configured SSH alias")
         for key in ("python", "root"):
@@ -130,7 +134,21 @@ class Target:
             return [k for k in plans if rows[k]["status"] == status]
 
         pending, ready = selected("new"), selected("completed")
+        # Never launch a new job before checking for known local conflicts.
+        destination = ProjectConfig.load(source).output_directory.resolve()
+        cached = set()
+        for key in ready:
+            row = rows[key]
+            receipt = row["receipt"]
+            existing = local(destination, receipt["run_id"])
+            if existing.exists():
+                jobs._check_records(existing, row["records"])
+                jobs.result_files(existing, receipt)
+                cached.add(key)
+        unreturned = {k: rows[k]["verified_result_bytes"] for k in ready if k not in cached}
         report = {"new_runs": len(pending), "pending": pending, "verified": ready,
+                  "verified_local": [k for k in ready if k in cached], "unreturned_bytes": unreturned,
+                  "local_free_bytes": jobs.free_space(destination),
                   "unconfirmed": selected("unconfirmed"), "running": selected("running"),
                   "failed": selected("failed"), "cancelled": selected("cancelled"),
                   "partial": selected("partial"), "unpublished": selected("unpublished"),
@@ -172,7 +190,10 @@ class Target:
             raise ValueError("AFM-HANDOFF-SPACE: insufficient target storage for batch")
         answers = {}
         donor = next(iter(report["verified"]), None)
-        for request, plan in plans.items():
+        # Recover already-computed results before spending a new solve. A
+        # storage or download budget failure must not trigger later jobs.
+        for request in report["verified"] + report["pending"]:
+            plan = plans[request]
             if rows[request]["status"] == "new":
                 if donor is not None:
                     self._unchanged(source, plan)
@@ -182,7 +203,7 @@ class Target:
             answers[request] = self._return(source, plan, receipt, wait)
             if donor is None:
                 donor = request
-        return answers
+        return {key: answers[key] for key in plans}
 
     def _submit(self, source, request, plan, limit, lock, timeout, *, donor=None):
         jobs._budget(limit, 0)
@@ -273,6 +294,12 @@ class Target:
                     and _file_digest(path) == files[name]["sha256"])
 
         def copy(stage, missing):
+            # Count only members still needed after recovering whole files.
+            # The ceiling is per download, not a forecast for future outputs.
+            required = sum(files[name]["size"] for name in missing)
+            if self.max_download_bytes is not None and required > self.max_download_bytes:
+                raise ValueError(f"AFM-HANDOFF-BUDGET: {required} download bytes needed for "
+                                 f"{receipt['request']}; fetch this ID with a sufficient budget")
             self._transfer("get", stage, self.root + "/" + directory, missing)
 
         if check_source:

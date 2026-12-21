@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Transfer protocol tests. No FE backend or network required."""
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -531,6 +532,29 @@ def test_replay_verifies_local_without_downloading_again(source, target, remote,
         remote.fetch(receipt, root.parent)
 
 
+def test_download_budget_recovers_before_starting_jobs(source, target, remote, monkeypatch):
+    requests = {"next": ["2"], "first": []}
+    receipt = remote.submit(source, "first")
+    limit = replace(remote, max_download_bytes=0)
+    plan = limit.preview(source, requests)
+    size = plan["verified_result_bytes"]
+    assert size > 0 and plan["unreturned_bytes"] == {"first": size}
+    assert plan["verified_local"] == []
+    with monkeypatch.context() as check:
+        check.setattr(Target, "_transfer", lambda *a: pytest.fail("unexpected transfer"))
+        with pytest.raises(ValueError, match="BUDGET"):
+            limit.run_batch(source, requests, max_new_runs=1)
+    assert not (target / "next").exists()
+    returned = replace(remote, max_download_bytes=size).fetch(receipt, source / "结果")
+    assert limit.preview(source, requests)["verified_local"] == ["first"]
+    assert limit.preview(source, requests)["unreturned_bytes"] == {}
+    assert limit.run(source, "first", max_new_runs=0)["run_id"] == receipt["run_id"]
+    (returned / "field.h5").write_bytes(b"xxxx")
+    with pytest.raises(ValueError, match="SEAL"):
+        remote.run_batch(source, requests, max_new_runs=1)
+    assert not (target / "next").exists()
+
+
 def test_target_requirements_reuse_project_contract(source, target, remote, monkeypatch):
     report = SimpleNamespace(solver_ready=True, check_requirements=lambda names: [
         {"name": name, "status": "available" if name == "petsc" else "unknown"} for name in names])
@@ -546,6 +570,8 @@ def test_target_requirements_reuse_project_contract(source, target, remote, monk
 
 @pytest.mark.parametrize("value", [True, -1, float("inf"), float("nan")])
 def test_invalid_remote_controls_do_not_submit(source, target, remote, value):
+    with pytest.raises(ValueError, match="BUDGET"):
+        replace(remote, max_download_bytes=value)
     for option in ("max_new_runs", "timeout", "wait"):
         with pytest.raises(ValueError, match="BUDGET"):
             remote.run(source, "one", **{option: value})

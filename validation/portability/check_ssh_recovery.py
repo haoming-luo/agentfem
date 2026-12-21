@@ -4,6 +4,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import replace
 import json
 from pathlib import Path
 import runpy
@@ -129,12 +130,17 @@ def exercise(target, work):
     plan = target.preview(project, jobs, assets=assets)
     require(plan["verified"] == ["drop"] and plan["pending"] == ["second"], "Wrong eligibility")
     require(plan["input_bytes_to_upload"] == 0, "Duplicate input upload planned")
+    require(plan["verified_local"] == ["drop"] and not plan["unreturned_bytes"],
+            "Verified local copy not recognized")
     transfer = Target._transfer
 
     def receive_only(self, direction, *args):
         require(direction == "get", "Batch uploaded prior inputs again")
         return transfer(self, direction, *args)
 
+    with patch.object(Target, "_transfer", side_effect=AssertionError("Budget exceeded")), expect("BUDGET"):
+        replace(target, max_download_bytes=0).fetch(receipt, work / "budgeted")
+    require(not (work / "budgeted" / receipt["run_id"]).exists(), "Partial return exposed")
     with patch.object(Target, "_transfer", receive_only):
         first = target.run_batch(project, jobs, assets=assets, max_new_runs=1)
     with patch.object(Target, "_transfer", side_effect=ValueError("Unexpected payload transfer")):

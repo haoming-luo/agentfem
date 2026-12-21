@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run two installed copies over an authorized OpenSSH target; use a fresh remote directory."""
 import argparse
+from dataclasses import replace
 import json
 from pathlib import Path
 import runpy
@@ -47,7 +48,15 @@ def cut_return(target, receipt, out):
             require(any(out.glob(".transfer-*/*")), "No completed payload recovered")
         else:
             raise ValueError("Failed transfer marked complete")
-        result = target.fetch(receipt, out, wait=30)
+        info = target._call("fetch", receipt["request"], receipt=receipt)
+        remaining = info["bytes"] - info["files"][copied[0]]["size"]
+        try:
+            replace(target, max_download_bytes=remaining - 1).fetch(receipt, out, wait=30)
+        except ValueError as error:
+            require("AFM-HANDOFF-BUDGET" in str(error), str(error))
+        else:
+            raise ValueError("One byte short should block the transfer")
+        result = replace(target, max_download_bytes=remaining).fetch(receipt, out, wait=30)
         require(not list(out.glob(".transfer-*")), "Cache not consumed")
         return result
 
