@@ -178,6 +178,7 @@ class Target:
         """Explicitly probe the installed target, without sending project contents."""
         project = ProjectConfig.load(source)
         plan = inputs(source, assets, check_runtime=False)
+        jobs._upload_budget(self.max_upload_bytes, plan["input_bytes"])
         metadata = {
             "project": {"name": project.name, "schema_version": project.schema_version,
                         "requires_agentfem": project.requires_agentfem,
@@ -393,6 +394,15 @@ class Target:
 
     def fetch(self, receipt, destination, *, wait=0):
         return self._fetch(receipt, destination, wait)[0]
+
+    def recover(self, source, receipt, *, wait=0):
+        """Explicit retrieval by receipt, even after edits to the local case."""
+        plan = inputs(source, check_runtime=False)
+        if receipt.get("project") != plan["project"]:
+            raise ValueError("AFM-HANDOFF-CONFLICT: select the original project for this job")
+        destination = ProjectConfig.load(source).output_directory
+        path, state = self._fetch(receipt, destination, wait)
+        return jobs._answer(path, state)
 
     def fetch_checkpoint(self, receipt, destination, *, artifact, wait=0):
         """Retrieve one sealed restart, not an incomplete result directory."""

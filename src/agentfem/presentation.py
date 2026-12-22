@@ -30,7 +30,7 @@ _CAPABILITY_SECTIONS = {
     "materials": ("constitutive", "constitutive_evidence"),
     "meshes": ("mesh_cells",),
     "procedures": ("step_providers",),
-    "workflow": ("commands", "templates", "public_api", "model_api",
+    "workflow": ("commands", "remote_commands", "templates", "public_api", "model_api",
                  "model_api_contract", "ownership_contract"),
     "runtime": ("runtime",),
     "extensions": ("extensions",),
