@@ -48,6 +48,10 @@ To use conda-forge directly, add **“No mirror.”**
 - **Extensible physics.** Add a constitutive law or work directly with UFL,
   DOLFINx and PETSc when you need more control.
 
+[AI in finite element analysis](https://lab.haoming-luo.com/ai-finite-element/):
+compare an agent running a solver, a neural operator predicting displacement,
+and a material model learning from loading history.
+
 [Browser demos, datasets and models](https://lab.haoming-luo.com/open-science/) ·
 [Six classroom exercises](https://lab.haoming-luo.com/learn/en.html)
 ([Chinese](https://lab.haoming-luo.com/learn/) · [French](https://lab.haoming-luo.com/learn/fr.html))
