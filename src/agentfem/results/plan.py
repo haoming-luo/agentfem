@@ -1037,13 +1037,20 @@ def presentation(
 
 
 def _register_field_artifacts(result, artifacts: FieldOutputArtifacts) -> None:
+    # Seal the data as well as the index. Both XDMF writers own a sibling H5.
+    xdmf = artifacts.unified_xdmf or artifacts.reference_xdmf
+    if xdmf is not None:
+        result.add_artifact("fields_hdf5", xdmf.with_suffix(".h5"))
     if artifacts.reference_xdmf is not None:
         result.add_artifact("scientific_field_history", artifacts.reference_xdmf)
         if artifacts.deformed_pvd is None:
             result.add_artifact("field_history", artifacts.reference_xdmf)
     if artifacts.unified_xdmf is not None:
-        result.add_artifact("field_history", artifacts.unified_xdmf)
+        name = "field_history" if artifacts.deformed_pvd is None else "scientific_field_history"
+        result.add_artifact(name, artifacts.unified_xdmf)
     if artifacts.deformed_pvd is not None:
         result.add_artifact("field_history", artifacts.deformed_pvd)
         result.add_artifact("fields_paraview", artifacts.deformed_pvd)
         result.add_artifact("deformed_field_history", artifacts.deformed_pvd)
+        for index, frame in enumerate(artifacts.deformed_frames):
+            result.add_artifact(f"deformed_frame_{index:04d}", frame)

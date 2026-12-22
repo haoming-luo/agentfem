@@ -488,7 +488,10 @@ def test_joint_shell_checkpoint(tmp_path):
     q.x.scatter_forward()
     assembly.refresh(time=.2, dt=.1)
     path = comm.bcast(str(tmp_path/"joint.json") if comm.rank == 0 else None, root=0)
-    assembly.save(path, path_identity="prescribed-patch")
+    saved = assembly.save(path, path_identity="prescribed-patch")
+    assert saved.coordinate_value == .1 and saved.metadata["accepted_increment"] == 1
+    assert saved.schema == "private-flat-plastic-shell.v1"
+    assert str(saved.path) == path and not saved.portable
     # Same displacement space and path, wrong physical section. The vector
     # bundle can be read before the layer reader notices the mismatch.
     other = FlatPlasticShellAssembly(fem.Function(W), law,

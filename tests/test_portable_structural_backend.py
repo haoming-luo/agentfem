@@ -137,7 +137,8 @@ def test_prepared_factorization_reuses_lift_with_and_without_periodic_pairs(peri
                                   set=lambda x: x.__setitem__(0, value[0]))]
     system.solution = SimpleNamespace(x=SimpleNamespace(array=np.zeros(3)), ufl_shape=())
     system.signatures, system.constants = [], []
-    system._load_vector = lambda: np.array([0., 3., 5.])
+    force = np.array([0., 3., 5.])
+    system._load_vector = force.copy
     graph = None
     if periodic:
         graph = SerialPeriodic.__new__(SerialPeriodic)
@@ -154,6 +155,24 @@ def test_prepared_factorization_reuses_lift_with_and_without_periodic_pairs(peri
         assert system.factor is factor
         assert ("periodic_relative_error" in system.summary()) == periodic
     assert system.solve_count == 2
+    force[:] = (2., 7., -4.)
+    fresh = K.toarray()
+    reduced = np.ones((2, 1)) if periodic else np.eye(2)
+    rhs = reduced.T @ (force[1:] - fresh[1:, 0] * value[0])
+    expected = np.r_[value, reduced @ np.linalg.solve(reduced.T @ fresh[1:, 1:] @ reduced, rhs)]
+    np.testing.assert_allclose(system.solve().x.array, expected, atol=1.e-14, rtol=0.)
+    assert system.last_solve_info.constrained_residual_sum == pytest.approx(
+        (fresh @ expected - force)[0], rel=0., abs=1.e-14)
+    assert system.factor is factor
+    stiffness = SimpleNamespace(value=np.array([3.]))
+    system.constants = [(stiffness, np.array([2.]))]
+    with pytest.raises(ValueError, match="matrix constants"):
+        system.solve()
+    stiffness.value[0] = 2.
+    support[0] = 1
+    with pytest.raises(ValueError, match="constrained DOFs"):
+        system.solve()
+    assert system.solve_count == 3 and system.last_solve_info is None
     system.close()
     with pytest.raises(RuntimeError, match="closed"):
         system.solve()

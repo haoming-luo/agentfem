@@ -27,6 +27,7 @@ import numpy as np
 from mpi4py import MPI
 
 from . import fields
+from ._checkpoint_payloads import validate_file as _validate_checkpoint_file
 
 
 TRANSIENT_CHECKPOINT_SCHEMA = "agentfem.transient-checkpoint.v5"
@@ -1877,13 +1878,6 @@ def _has_duplicate_coordinates(coordinates) -> bool:
         return False
     ordered = selected[_coordinate_order(selected)]
     return bool(np.any(np.all(ordered[1:] == ordered[:-1], axis=1)))
-
-
-def _validate_checkpoint_file(path, *, expected_size, expected_digest) -> None:
-    if expected_size is not None and path.stat().st_size != expected_size:
-        raise ValueError("checkpoint shard size does not match its manifest")
-    if expected_digest is not None and _file_sha256(path) != expected_digest:
-        raise ValueError("checkpoint shard checksum does not match its manifest")
 
 
 def _retention_payload_path(manifest, name, *, generation=None):

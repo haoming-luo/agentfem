@@ -352,12 +352,44 @@ def test_prerequisite_queries_do_not_infer_solver_or_pack_support(monkeypatch):
     assert unchecked.check_requirements("petsc")[0]["status"] == "unknown"
 
 
-def test_optional_runtime_check_distinguishes_missing_from_broken(monkeypatch):
+@pytest.mark.parametrize("requested", ["dolfinx_mpc", "gmsh"])
+def test_optional_runtime_check_distinguishes_missing_from_broken(monkeypatch, requested):
     from agentfem import _runtime_requirements as prereqs
 
     report = platforms.runtime_report()
-    for name, status in (("dolfinx_mpc", "unsupported"), ("transitive_dependency", "unknown")):
+    for name, status in ((requested, "unsupported"), ("transitive_dependency", "unknown")):
         def missing(package, name=name):
             raise ModuleNotFoundError("missing", name=name)
         monkeypatch.setattr(prereqs, "import_module", missing)
-        assert report.check_requirements("dolfinx_mpc")[0]["status"] == status
+        assert report.check_requirements(requested)[0]["status"] == status
+
+
+def test_mesh_prerequisite_probes_native_binding_on_demand_for_both_routes(monkeypatch):
+    from dataclasses import replace
+    from agentfem import _runtime_requirements as prereqs
+
+    report = platforms.runtime_report()
+    packed = replace(report, required={"precompiled_forms": {"available": True}})
+    calls = []
+    binding = SimpleNamespace()
+
+    def load(name):
+        calls.append(name)
+        return binding
+
+    monkeypatch.setattr(prereqs, "import_module", load)
+    assert report.check_requirements("unknown-module")[0]["status"] == "unknown"
+    assert calls == []
+    for target in (report, packed):
+        for state in (0, 1):
+            binding.isInitialized = lambda state=state: state
+            assert target.check_requirements(["gmsh", "gmsh"])[0]["status"] == "available"
+    assert calls == ["gmsh"] * 4
+
+    def broken():
+        raise Exception("library unavailable")
+
+    binding.isInitialized = broken
+    row, = report.check_requirements("gmsh")
+    assert row["status"] == "unknown" and row["next_action"]
+    assert "library unavailable" in row["reason"]

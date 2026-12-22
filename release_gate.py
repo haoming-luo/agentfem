@@ -155,7 +155,7 @@ def _source_identity() -> tuple[str | None, bool | None]:
     return commit, dirty
 
 
-FORBIDDEN_DISTRIBUTION_PARTS = ("__pycache__",)
+FORBIDDEN_DISTRIBUTION_PARTS = ("__pycache__", ".DS_Store", "__MACOSX")
 FORBIDDEN_DISTRIBUTION_SUFFIXES = (".pyc", ".pyo")
 SMOKE_COMMANDS = (
     ("examples/static_elasticity_2d.py", ()),
@@ -331,13 +331,11 @@ def check_distributions(directory: Path) -> Path:
     missing = [name for name in required_wheel_members if name not in wheel_members]
     if missing:
         raise RuntimeError(f"Wheel omits required runtime assets: {missing}.")
-    forbidden = _forbidden_distribution_members(wheel_members)
-    if forbidden:
-        raise RuntimeError(
-            "Wheel contains build-machine bytecode/cache artifacts: "
-            f"{forbidden[:8]}."
-        )
     sdist_members = _archive_members(sdists[0])
+    for label, members in (("Wheel", wheel_members), ("Source archive", sdist_members)):
+        forbidden = _forbidden_distribution_members(members)
+        if forbidden:
+            raise RuntimeError(f"{label} contains build-machine artifacts: {forbidden[:8]}.")
     _check_source_examples(sdist_members)
     for required in (
         "README.md",
@@ -448,7 +446,8 @@ def _forbidden_distribution_members(members) -> list[str]:
     return sorted(
         name
         for name in members
-        if any(part in FORBIDDEN_DISTRIBUTION_PARTS for part in Path(name).parts)
+        if any(part in FORBIDDEN_DISTRIBUTION_PARTS or part.startswith("._")
+               for part in Path(name).parts)
         or str(name).endswith(FORBIDDEN_DISTRIBUTION_SUFFIXES)
     )
 

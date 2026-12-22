@@ -627,6 +627,9 @@ class LinearSolveInfo:
     converged_reason: int
     iterations: int
     residual_norm: float
+    ksp_type: str | None = None
+    pc_type: str | None = None
+    factor_solver_type: str | None = None
 
     @property
     def converged(self) -> bool:
@@ -635,11 +638,27 @@ class LinearSolveInfo:
     def as_dict(self) -> dict[str, object]:
         return {
             "kind": "linear_solve_info",
+            **({"backend": "petsc", "ksp_type": self.ksp_type, "pc_type": self.pc_type,
+                "factor_solver_type": self.factor_solver_type} if self.ksp_type else {}),
             "converged": self.converged,
             "converged_reason": self.converged_reason,
             "iterations": self.iterations,
             "residual_norm": self.residual_norm,
         }
+
+
+def _linear_info(ksp):
+    """Record the configured KSP after solve, including runtime option overrides."""
+    reason = int(ksp.getConvergedReason())
+    pc = ksp.getPC()
+    pc_type = pc.getType()
+    return LinearSolveInfo(
+        converged_reason=reason,
+        iterations=int(ksp.getIterationNumber()),
+        residual_norm=float(ksp.getResidualNorm()),
+        ksp_type=ksp.getType(), pc_type=pc_type,
+        factor_solver_type=pc.getFactorSolverType() if pc_type in {"lu", "cholesky"} else None,
+    )
 
 
 class PreparedLinearProblem:
@@ -771,11 +790,7 @@ class PreparedLinearProblem:
             solution_vector.stateIncrease()
             self.ksp.solve(vector, solution_vector)
             self.solution.x.scatter_forward()
-            info = LinearSolveInfo(
-                converged_reason=int(self.ksp.getConvergedReason()),
-                iterations=int(self.ksp.getIterationNumber()),
-                residual_norm=float(self.ksp.getResidualNorm()),
-            )
+            info = _linear_info(self.ksp)
         finally:
             vector.destroy()
         self.last_solve_info = info
@@ -978,11 +993,7 @@ class PreparedMPCLinearProblem:
         solved = self.problem.solve()
         _copy_owned_function_values(self.solution, solved)
         solver = self.problem.solver
-        info = LinearSolveInfo(
-            converged_reason=int(solver.getConvergedReason()),
-            iterations=int(solver.getIterationNumber()),
-            residual_norm=float(solver.getResidualNorm()),
-        )
+        info = _linear_info(solver)
         self.last_solve_info = info
         self.solve_count += 1
         if not info.converged and self.options.error_if_not_converged:
@@ -1213,11 +1224,7 @@ def solve_matrix_system(
     try:
         selected_ksp.setOperators(A)
         selected_ksp.solve(b, x)
-        info = LinearSolveInfo(
-            converged_reason=int(selected_ksp.getConvergedReason()),
-            iterations=int(selected_ksp.getIterationNumber()),
-            residual_norm=float(selected_ksp.getResidualNorm()),
-        )
+        info = _linear_info(selected_ksp)
     finally:
         if ksp is None:
             selected_ksp.destroy()
