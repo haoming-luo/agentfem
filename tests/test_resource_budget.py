@@ -44,6 +44,34 @@ def test_invalid_frames_fail_without_solve(frames):
         diagnostics.resource_budget(m, fields=(u,), frames=frames)
 
 
+def test_campaign_handoff_counts_only_declared_payload(tmp_path):
+    from agentfem import campaigns, datasets, _handoff
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "agentfem.toml").write_text('[project]\nname="sample"')
+    (source / "case.py").write_text("raise RuntimeError('inspection executed case')")
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("load", 0., 3.))
+    campaign = campaigns.create(name="sample", parameter_space=space,
+                                outputs=(datasets.Quantity("u"),), evaluate=lambda _: None)
+    plan = campaign.plan(campaigns.explicit(space, [{"load": float(i)} for i in range(3)]))
+    requests = {c.case_id: ["--load", str(c.parameters["load"])] for c in plan.cases}
+    first, second, third = requests
+    m, u = model()
+    estimates = {
+        first: diagnostics.resource_budget(m, fields=(u,), frames=2),
+        second: diagnostics.resource_budget(m, fields=(u, "S"), frames=3),
+    }
+    target = tmp_path / "target"
+    report = _handoff.preview(source, target, requests, budgets=estimates)
+    assert report["requested_runs"] == report["new_runs"] == 3
+    assert report["known_new_coefficient_bytes"] == 5 * 30 * u.value.x.array.dtype.itemsize
+    assert report["incomplete_payloads"] == [second, third]
+    assert report["new_result_file_bytes"] is None and not target.exists()
+    with pytest.raises(ValueError, match="BUDGET"):
+        _handoff.submit_batch(source, target, requests, max_new_runs=2)
+    assert not target.exists() and not m.steps
+
+
 def test_unknown_output_payload_and_explicit_frames():
     m,_ = model()
     report = diagnostics.resource_budget(m, fields=('S',), frames=np.int64(4))
@@ -70,6 +98,28 @@ def test_nested_cgroup_limit_includes_parent_when_child_unlimited(monkeypatch):
 
 def test_missing_and_malformed_limits_do_not_claim_infinite_memory(monkeypatch):
     monkeypatch.setattr(resources.environment, '_read', lambda _: '')
+    assert resources.memory_limits()['cgroups'] == []
+    assert resources.cpu_quota() is None
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_cpu_quota_keeps_fractional_parent_limit(monkeypatch, version):
+    files = {
+        '/proc/self/cgroup': '0::/app\n' if version == 2 else '5:cpu,cpuacct:/app\n',
+        '/proc/self/mountinfo': '1 0 0:1 / /limits rw - ' + (
+            'cgroup2 cgroup rw\n' if version == 2 else 'cgroup cgroup rw,cpu,cpuacct\n'),
+        '/limits/app/cpu.max': 'max 100000', '/limits/cpu.max': '150000 100000',
+        '/limits/app/cpu.cfs_quota_us': '-1', '/limits/app/cpu.cfs_period_us': '100000',
+        '/limits/cpu.cfs_quota_us': '150000', '/limits/cpu.cfs_period_us': '100000',
+    }
+    monkeypatch.setattr(resources.environment, '_read', lambda path: files.get(str(path), ''))
+    assert resources.cpu_quota() == 1.5
+    monkeypatch.setattr(resources.environment, 'execution_environment', lambda **kw: {
+        'visible_cpus': 10, 'findings': [], 'memory_bytes': {}})
+    snapshot = resources.capacity('.', '.')
+    assert snapshot['cpu_quota'] == 1.5 and snapshot['visible_cpus'] == 10
+    assert snapshot['findings'][0]['code'] == 'AFM-PERF-CPU-QUOTA'
+    assert snapshot['available_memory_ceiling_bytes'] is None
     assert resources.memory_limits()['cgroups'] == []
 
 

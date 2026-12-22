@@ -88,6 +88,14 @@ def test_release_gate_rejects_build_machine_bytecode_and_cache_members():
     ]
 
 
+def test_release_gate_rejects_mac_metadata_but_keeps_private_modules():
+    extra = {"agentfem/templates/heat/._case.py", "src/agentfem/.DS_Store",
+             "__MACOSX/agentfem/templates/heat/README.md"}
+    assert release_gate._forbidden_distribution_members(
+        extra | {"agentfem/_private.py", "agentfem/templates/heat/case.py"}
+    ) == sorted(extra)
+
+
 def test_release_gate_ignores_repaired_wheel_directory_records(tmp_path):
     wheel = tmp_path / "agentfem-0.4.3-py3-none-any.whl"
     with zipfile.ZipFile(wheel, "w") as archive:

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Independent acceptance. Omit -Candidate to require the package on the public channel.
 param([Parameter(Mandatory)][ValidateSet('tuna','conda-forge')][string]$Channel,
-      [string]$Candidate, [string]$Root = 'D:\audit', [string]$Version, [switch]$CleanHost)
+      [string]$Candidate, [string]$Root = 'D:\audit', [string]$Version, [switch]$CleanHost, [switch]$ReadyOnly)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if ($CleanHost) { & "$PSScriptRoot\clean_host.ps1" }
@@ -106,6 +106,7 @@ $summary = @{
 }
 $summary | ConvertTo-Json | Set-Content -Encoding utf8 install.json
 Get-Content install.json
+if ($ReadyOnly) { return }
 # Project execution is explicit acceptance only, outside the checkout and after readiness.
 $templates = Join-Path $Root ('new user ' + [char]0x4e2d + [char]0x6587)
 & $python -I "$controls\audit_installed.py" $launcher "$Root\inventory.json" --retain $templates --require-all --require @requiredTemplates

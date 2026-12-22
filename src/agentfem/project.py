@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import os
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import platform
 import re
 import secrets
@@ -61,21 +61,25 @@ def _record_target(pointer: Path, record: Mapping, key: str) -> Path:
     raw = record[key]
     if not isinstance(raw, str) or not raw:
         raise ValueError(f"Invalid {key} in {pointer}.")
-    path = Path(raw)
-    legacy = path if path.is_absolute() else PureWindowsPath(raw)
+    # Interpret the producer's path before touching the receiver's filesystem.
+    # On Windows, /tmp/... is drive-relative and would resolve on the local drive.
+    legacy = PureWindowsPath(raw)
+    if not legacy.is_absolute():
+        legacy = PurePosixPath(raw)
     if legacy.is_absolute():
         schema = record.get("schema")
         filename = {"execution_record": "execution.json", "result_manifest": "result.json"}[key]
         if schema == "agentfem.latest-run" and legacy.name == filename:
             folder = legacy.parent.name
-            if not folder or folder != record.get("directory_name", folder):
+            if (folder in ("", ".", "..") or PureWindowsPath(folder).name != folder
+                    or folder != record.get("directory_name", folder)):
                 raise ValueError(f"Run directory does not match {key} in {pointer}.")
             return pointer.parent / folder / filename
         if schema == RUN_SCHEMA and legacy.name == filename and (
             str(legacy.parent) == str(record.get("output_directory"))
         ):
             return pointer.parent / filename
-    return (pointer.parent / path.expanduser()).resolve()
+    return (pointer.parent / Path(raw).expanduser()).resolve()
 
 
 def _safe_name(value: str, *, label: str) -> str:
@@ -455,10 +459,13 @@ class ProjectConfig:
         if not config_path.is_file():
             raise FileNotFoundError(f"AgentFEM project file not found: {config_path}")
         record = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        return cls._from_record(config_path.parent, record)
+
+    @classmethod
+    def _from_record(cls, root, record):
         project = record.get("project", {})
         run = record.get("run", {})
         extension_record = record.get("extensions", {})
-        root = config_path.parent
         name = _safe_name(project.get("name", root.name), label="project.name")
         entrypoint = root / project.get("entrypoint", "case.py")
         output_directory = root / run.get("output_directory", "outputs")
@@ -514,6 +521,11 @@ class ProjectConfig:
             errors.append(
                 "run.output_directory must remain inside the project directory."
             )
+        return (*errors, *self._requirement_errors())
+
+    def _requirement_errors(self) -> tuple[str, ...]:
+        """Check declared requirements without assuming files are present here."""
+        errors = []
         selected_schema = _numeric_version(self.schema_version)
         current_schema = _numeric_version(CURRENT_PROJECT_SCHEMA_VERSION)
         if selected_schema is None:

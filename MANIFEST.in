@@ -80,5 +80,6 @@ prune examples/abaqus_c3d10h_periodic_cell/output
 prune examples/abaqus_c3d10h_periodic_cell/output_quick
 prune examples/abaqus_c3d10h_periodic_cell/output_arch
 global-exclude .DS_Store
+global-exclude ._*
 global-exclude __pycache__
 global-exclude *.py[cod]

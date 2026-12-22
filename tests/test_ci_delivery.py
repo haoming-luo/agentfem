@@ -297,3 +297,16 @@ def test_windows_archives_keep_all_template_payloads():
         paths = {line.strip() for line in jobs(workflow)[job].splitlines()}
         assert f"D:/{root}/templates/*/outputs/**" in paths
         assert f"D:/{root}/inventory.json" in paths
+
+
+def test_optional_project_exchange_reuses_one_native_source_and_installed_clients():
+    native = jobs("windows-conda.yml")
+    acceptance = jobs("platform-acceptance.yml")
+    wheel = jobs("platform-wheel.yml")["installed-wheel"]
+    assert "if: inputs.handoff" in native["exchange"] and "needs: install" in native["exchange"]
+    assert "platform-candidate-source" in native["package"] and "handoff-origin" in native["install"]
+    assert "handoff-origin" in wheel and "check_host_exchange.py solve" in wheel
+    assert "needs: [linux, macos]" in acceptance["receive"]
+    for job in ("receive", "wsl2"):
+        assert "receive.ps1" in acceptance[job] and "native-conda-channel" in acceptance[job]
+        assert "handoff-verified-" in acceptance[job]

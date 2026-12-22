@@ -67,6 +67,11 @@ def declared_components(kind, count):
     return ()  # Tensor6 / arbitrary state arrays require explicit ordering.
 
 
+def saved_components(handle):
+    payload = handle.attrs.get("agentfem_component_names")
+    return component_declarations(json.loads(payload)) if payload is not None else {}
+
+
 def attach_xdmf_components(grid, root, *, source=None):
     declarations = {}
     file_declarations = {}
@@ -87,8 +92,7 @@ def attach_xdmf_components(grid, root, *, source=None):
             path = (Path(source).parent / filename).resolve()
             if path not in file_declarations:
                 with h5py.File(path, 'r') as handle:
-                    payload = handle.attrs.get('agentfem_component_names')
-                    file_declarations[path] = component_declarations(json.loads(payload)) if payload is not None else {}
+                    file_declarations[path] = saved_components(handle)
             explicit = file_declarations[path].get(name)
             if explicit is not None:
                 if len(explicit) != count:

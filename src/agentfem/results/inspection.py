@@ -38,11 +38,9 @@ def _read(path, frame):
             with tempfile.TemporaryDirectory(prefix="agentfem-view-index-") as folder:
                 normalized = consolidate_xdmf_fields(path, Path(folder) / "fields.xdmf")
                 return _read(normalized, frame)
-        if any(a.get('AttributeType', '').lower() == 'matrix'
-               and len(a.find('DataItem').get('Dimensions', '').split()) == 2
-               for a in root.iter('Attribute') if a.find('DataItem') is not None):
+        from ._xdmf_arrays import legacy_matrix, normalize_legacy_matrices
+        if any(legacy_matrix(a) for a in root.iter('Attribute')):
             import tempfile
-            from ._xdmf_arrays import normalize_legacy_matrices
             with tempfile.TemporaryDirectory(prefix='agentfem-view-matrix-') as folder:
                 normalized = normalize_legacy_matrices(path, Path(folder) / 'fields.xdmf')
                 return _read_dataset(normalized, frame)
@@ -184,21 +182,29 @@ def probe_visualization(path, *, field, node=None, cell=None, frame=-1):
     selected = Path(path).expanduser().resolve(strict=True)
     source = ResultDirectory(selected.parent).result(selected)
     field, records = _saved_field(selected, field)
-    try:
-        grid, times, saved = _read(source, frame)
-    except IndexError as exc:
-        raise ValueError(str(exc)) from exc
-    data = grid.point_data if node is not None else grid.cell_data
     association = "point" if node is not None else "cell"
-    if field not in data or index >= len(data[field]):
-        raise ValueError(f"No {association} field {field!r} at index {index} in frame {saved}.")
-    raw = np.asarray(data[field][index])
+    if isinstance(frame, (bool, np.bool_)) or not isinstance(frame, Integral):
+        raise ValueError("frame must be an integer saved-frame index.")
+    from ._xdmf_arrays import unified_tuple
+    sample = unified_tuple(source, int(frame), "Node" if node is not None else "Cell", field, index)
+    if sample is None:
+        try:
+            grid, times, saved = _read(source, frame)
+        except IndexError as exc:
+            raise ValueError(str(exc)) from exc
+        data = grid.point_data if node is not None else grid.cell_data
+        if field not in data or index >= len(data[field]):
+            raise ValueError(f"No {association} field {field!r} at index {index} in frame {saved}.")
+        raw = np.asarray(data[field][index])
+        time = times[saved] if times else None
+    else:
+        saved, time, raw = sample
     if raw.dtype.kind not in "fiu" or not np.isfinite(raw).all():
         raise ValueError("Selected value must be numeric and finite.")
     location = "nodes" if node is not None else "cells"
     matches = [item for item in records if item.get("location") == location]
     unit = matches[0].get("unit") if len(matches) == 1 else None
     return {"schema": "agentfem.visualization-probe.v1", "source": str(source),
-            "frame": saved, "time": times[saved] if times else None,
+            "frame": saved, "time": time,
             "association": association, "index": int(index), "field": field,
             "value": raw.tolist(), "unit": unit, "scope": "saved_display_mesh_index"}

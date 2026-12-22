@@ -118,13 +118,38 @@ class _MaterialPointRecorder:
     def restore(self, payload, *, accepted_times):
         self.frames = self.validated_frames(payload, accepted_times=accepted_times)
 
+    def _validate_identity(self, stored):
+        # Cell and rule identify the integration point. Mapping it through
+        # the same geometry may round differently in two compiled kernels.
+        from ..checkpointing import _coordinate_key_policy
+
+        changed = sorted(k for k in stored.keys() | self.identity.keys()
+                         if k not in stored or k not in self.identity or stored[k] != self.identity[k])
+        if not changed:
+            return
+        points = stored.get("points")
+        expected = self.identity["points"]
+        if changed != ["points"] or not isinstance(points, list) or len(points) != len(expected):
+            raise ValueError(f"Material point checkpoint identity differs: {', '.join(changed)}.")
+        _, tolerance = _coordinate_key_policy(self._sampling.function.function_space.mesh)
+        for source, target in zip(points, expected):
+            if (not isinstance(source, dict) or "reference_position" not in source
+                    or {**source, "reference_position": target["reference_position"]} != target):
+                raise ValueError("Material point checkpoint identity differs: point selection.")
+            xyz = np.asarray(source["reference_position"])
+            reference = np.asarray(target["reference_position"])
+            if (xyz.shape != reference.shape or xyz.dtype.kind not in "fiu"
+                    or not np.allclose(xyz, reference, atol=tolerance, rtol=0.)):
+                raise ValueError("Material point checkpoint identity differs: reference position.")
+
     def validated_frames(self, payload, *, accepted_times):
         """Validate and detach a candidate without changing accepted history."""
-        if not isinstance(payload, dict) or payload.get("identity") != self.identity:
+        if not isinstance(payload, dict) or not isinstance(payload.get("identity"), dict):
             raise ValueError("Material point checkpoint identity differs or history is missing.")
         body = {"identity": payload["identity"], "frames": payload.get("frames")}
         if payload.get("sha256") != sha256(_canonical(body).encode()).hexdigest():
             raise ValueError("Material point checkpoint history integrity mismatch.")
+        self._validate_identity(body["identity"])
         frames = body["frames"]
         if not isinstance(frames, list) or [frame["time"] for frame in frames] != list(accepted_times):
             raise ValueError("Material point history must cover exactly the accepted increment ledger.")

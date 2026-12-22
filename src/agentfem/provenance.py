@@ -832,18 +832,8 @@ def verify_manifest(path: str | Path) -> SealVerification:
     return _verify_record(selected, record)
 
 
-def _verify_record(selected: Path, record: dict) -> SealVerification:
-    """Verify the exact observation selected by the caller, not a later read."""
-    record = dict(record)
-    stored = record.pop("provenance_seal", None)
-    if not isinstance(stored, dict):
-        return SealVerification(
-            selected,
-            "unsealed",
-            None,
-            (_issue("AFM-SEAL-001", "Result manifest has no provenance seal."),),
-        )
-
+def _seal_issues(record: dict, stored: dict) -> list[dict[str, str]]:
+    """Check the manifest and its inventory without reading any artifacts."""
     issues: list[dict[str, str]] = []
     stored_id = stored.get("seal_id")
     stored_digest = stored.get("seal_sha256")
@@ -864,6 +854,46 @@ def _verify_record(selected: Path, record: dict) -> SealVerification:
         issues.append(
             _issue("AFM-SEAL-003", "The result manifest content has changed.")
         )
+    return issues
+
+
+def _check_registered_files(record: dict, base: Path, files: set[Path]) -> None:
+    """Check only registered files opened by a reader, never attest the run.
+
+    Older outputs can omit a seal or list an index without its companions.
+    Only read paths the caller has already resolved and scoped to this run.
+    """
+    if "provenance_seal" not in record:
+        return
+    record = dict(record)
+    stored = record.pop("provenance_seal")
+    if not isinstance(stored, dict):
+        raise ValueError("AFM-SEAL-001: Invalid result seal.")
+    issues = _seal_issues(record, stored)
+    if issues:
+        raise ValueError(f"{issues[0]['code']}: {issues[0]['message']}")
+    for entry in stored["artifacts"]:
+        path = _artifact_path(entry["path"], base=base).resolve()
+        if path in files and (entry.get("status") != "hashed"
+                              or path.stat().st_size != entry.get("size_bytes")
+                              or _file_digest(path) != entry.get("sha256")):
+            raise ValueError(f"AFM-SEAL-004: {path.name} does not match the saved result.")
+
+
+def _verify_record(selected: Path, record: dict) -> SealVerification:
+    """Verify the exact observation selected by the caller, not a later read."""
+    record = dict(record)
+    stored = record.pop("provenance_seal", None)
+    if not isinstance(stored, dict):
+        return SealVerification(
+            selected,
+            "unsealed",
+            None,
+            (_issue("AFM-SEAL-001", "Result manifest has no provenance seal."),),
+        )
+
+    issues = _seal_issues(record, stored)
+    stored_id = stored.get("seal_id")
 
     stored_artifacts = tuple(stored.get("artifacts", ()))
     current_artifacts = _artifact_inventory(

@@ -88,7 +88,8 @@ def main():
     result.metadata["gauge_measurement"] = apparent
     result.metadata["point_support"] = support.summary()
     if MPI.COMM_WORLD.rank == 0:
-        effective.write_manifest(run.artifact("periodic_properties.json"))
+        periodic = effective.write_manifest(run.artifact("periodic_properties.json"))
+        result.add_artifact("periodic_properties", periodic)
         run.publish(result)
         print("Periodic nu_xy:", effective.quantity("poisson_ratios")[0, 1])
         print("Finite-array apparent nu_xy:", apparent["apparent_poisson_ratio"])

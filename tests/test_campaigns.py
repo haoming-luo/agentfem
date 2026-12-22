@@ -63,11 +63,11 @@ def test_plan_shards_are_disjoint_and_complete():
 
 
 def test_campaign_records_failures_and_resumes_completed_cases(tmp_path):
+    from unittest.mock import patch
+
     space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0.0, 1.0))
-    calls = {"count": 0}
 
     def evaluate(values):
-        calls["count"] += 1
         if np.isclose(values["x"], 0.5):
             raise RuntimeError("planted failure")
         return campaigns.CaseOutcome(
@@ -85,14 +85,16 @@ def test_campaign_records_failures_and_resumes_completed_cases(tmp_path):
         space,
         ({"x": 0.0}, {"x": 0.5}, {"x": 1.0}),
     )
-    first = campaign.run(sampling, output_directory=tmp_path)
-    second = campaign.run(sampling, output_directory=tmp_path)
+    # Observe execution outside the evaluator: its captured values are scientific inputs.
+    with patch.object(campaign, "_run_case", wraps=campaign._run_case) as calls:
+        first = campaign.run(sampling, output_directory=tmp_path)
+        second = campaign.run(sampling, output_directory=tmp_path)
 
     assert first.completed == 2
     assert first.failed == 1
     assert second.completed == 2
     assert second.failed == 1
-    assert calls["count"] == 4
+    assert calls.call_count == 4
     assert sum(record.reused for record in second.records) == 2
     assert second.dataset is not None
     assert len(second.dataset.samples) == 2
@@ -141,6 +143,51 @@ def test_campaign_audit_hashes_artifacts_and_corruption_invalidates_resume(tmp_p
     assert calls["count"] == 2
     assert second.records[0].reused is False
     assert second.audit()["acceptable"] is True
+
+
+def test_interrupted_sample_publication_preserves_last_record(tmp_path, monkeypatch):
+    from pathlib import Path
+    from agentfem.campaigns.core import _write_json
+
+    path = tmp_path / "cases" / "sample.json"
+    _write_json(path, {"response": 3.})
+    original = path.read_bytes()
+    other = path.with_suffix(".json.tmp")
+    other.write_text("unrelated")
+
+    def interrupt(self, dest):
+        assert dest == path and self != other
+        raise OSError("interrupted")
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "replace", interrupt)
+        with pytest.raises(OSError, match="interrupted"):
+            _write_json(path, {"response": 4.})
+    assert path.read_bytes() == original and other.read_text() == "unrelated"
+    assert set(path.parent.iterdir()) == {other, path}
+
+
+def test_unverified_artifact_does_not_reuse_or_invalidate_other_samples(tmp_path, monkeypatch):
+    import socket
+
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **k: pytest.fail("Unexpected connection"))
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0, 1))
+
+    def evaluate(values):
+        artifacts = {} if values["x"] == 0 else {"data": "https://example.invalid/field.h5"}
+        return campaigns.CaseOutcome(outputs={"response": values["x"]}, artifacts=artifacts)
+
+    study = campaigns.create(name="remote_data", parameter_space=space,
+                             outputs=(datasets.Quantity("response"),), evaluate=evaluate)
+    plan = campaigns.explicit(space, ({"x": 0.}, {"x": 1.}))
+    first = study.run(plan, output_directory=tmp_path)
+    audit = first.audit()
+    assert first.completed == 2 and audit["complete"] and not audit["acceptable"]
+    assert audit["issues"] == ("unverified_artifacts",)
+    assert audit["unverified_artifacts"] == ((first.records[1].case.case_id, "data"),)
+    assert not audit["corrupt_artifacts"]
+    again = study.run(plan, output_directory=tmp_path)
+    assert [r.reused for r in again.records] == [True, False]
 
 
 def test_campaign_captures_model_ir_from_built_case():
@@ -276,6 +323,35 @@ def test_campaign_hashes_declared_scientific_assets(tmp_path):
         report.dataset.metadata["scientific_input_fingerprint"]
         == report.scientific_inputs["fingerprint"]
     )
+
+
+def test_resume_checks_declared_contents_and_scalar_record(tmp_path):
+    mesh = tmp_path / "mesh.inp"
+    mesh.write_text("1")
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0, 1))
+
+    def evaluate(values):
+        return {"response": float(mesh.read_text()) * values["x"]}
+
+    campaign = campaigns.create(name="input_change", parameter_space=space,
+                                outputs=(datasets.Quantity("response"),),
+                                evaluate=evaluate, scientific_inputs={"mesh": mesh})
+    sampling = campaigns.explicit(space, ({"x": 0.5},))
+
+    def run():
+        return campaign.run(sampling, output_directory=tmp_path).records[0]
+
+    assert not run().reused
+    assert run().reused
+    mesh.write_text("2")
+    changed = run()
+    assert not changed.reused and changed.outcome.outputs["response"] == 1.0
+    path, = (tmp_path / "cases").glob("*.json")
+    data = json.loads(path.read_text())
+    data["outcome"]["outputs"]["response"] = 42
+    path.write_text(json.dumps(data))
+    repaired = run()
+    assert not repaired.reused and repaired.outcome.outputs["response"] == 1.0
 
 
 def test_campaign_does_not_hide_a_nonroot_mpi_failure():
@@ -474,7 +550,26 @@ def test_campaign_quality_preset_requires_assessment_and_records_the_decision():
         unassessed.require_dataset(quality="exploratory")
 
 
-def test_local_process_campaign_is_spawned_ordered_and_resumable(tmp_path):
+@pytest.mark.parametrize("pending,visible,quota,platform,expected", [
+    (30, 10, 3.0, "linux", 3), (6, 10, 1.5, "linux", 1),
+    (6, 10, 0.25, "linux", 1), (2, 10, 3.0, "linux", 2),
+    (6, 2, None, "linux", 2), (4, None, None, "darwin", 1),
+    (256, 128, None, "win32", 61),
+])
+def test_campaign_automatic_workers(pending, visible, quota, platform, expected, monkeypatch):
+    from agentfem import _execution_environment, _resource_budget
+    from agentfem.campaigns import execution
+
+    monkeypatch.setattr(_execution_environment, "visible_cpus", lambda: visible)
+    monkeypatch.setattr(_resource_budget, "cpu_quota", lambda: quota)
+    monkeypatch.setattr(execution.sys, "platform", platform)
+    assert execution._automatic_workers(pending) == (
+        expected, {"visible_cpus": visible, "cpu_quota": quota})
+
+
+def test_local_process_campaign_is_spawned_ordered_and_resumable(tmp_path, monkeypatch):
+    from agentfem import _resource_budget
+    monkeypatch.setattr(_resource_budget, "cpu_quota", lambda: 1.0)
     space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0.0, 3.0))
     campaign = campaigns.create(
         name="spawned",
@@ -499,6 +594,24 @@ def test_local_process_campaign_is_spawned_ordered_and_resumable(tmp_path):
     assert all(record.execution["mode"] == "local_process" for record in first.records)
     assert [record.case.index for record in first.records] == [0, 1, 2, 3]
     assert all(record.reused for record in second.records)
+    assert second.execution["effective_workers"] == 0
+
+
+def test_autosize_only_new_work(tmp_path, monkeypatch):
+    from agentfem import _execution_environment, _resource_budget
+
+    monkeypatch.setattr(_execution_environment, "visible_cpus", lambda: 10)
+    monkeypatch.setattr(_resource_budget, "cpu_quota", lambda: 2.5)
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0.0, 3.0))
+    campaign = campaigns.create(
+        name="resize", parameter_space=space, outputs=(datasets.Quantity("response"),),
+        evaluate=_spawn_evaluate, execution=campaigns.local_processes())
+    for count, expected, reused in [(3, 2, 0), (4, 1, 3), (4, 0, 4)]:
+        plan = campaigns.explicit(space, tuple({"x": float(i)} for i in range(count)))
+        report = campaign.run(plan, output_directory=tmp_path)
+        assert report.execution["effective_workers"] == expected
+        assert sum(r.reused for r in report.records) == reused
+        assert [r.outcome.outputs["response"] for r in report.records] == [i**2 for i in range(count)]
 
 
 def test_local_process_campaign_preserves_case_failure():
@@ -521,3 +634,56 @@ def test_local_process_campaign_preserves_case_failure():
     assert report.failed == 1
     failed = tuple(record for record in report.records if not record.successful)
     assert failed[0].error_message == "planted spawned failure"
+
+
+@pytest.mark.parametrize("spawn", [False, True])
+def test_interrupt_before_third_sample_resumes_only_missing_work(tmp_path, monkeypatch, spawn):
+    from agentfem.campaigns import execution
+
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0., 3.))
+    campaign = campaigns.create(
+        name="interrupted", parameter_space=space, outputs=(datasets.Quantity("response"),),
+        evaluate=_spawn_evaluate, execution=campaigns.local_processes(workers=2) if spawn else None,
+    )
+    sampling = campaigns.explicit(space, tuple({"x": float(x)} for x in range(4)))
+    # Interrupt the coordinator before dispatch, never a numerical worker.
+    owner, method = ((execution.ProcessPoolExecutor, "submit") if spawn else (type(campaign), "_run_case"))
+    original = getattr(owner, method)
+
+    def interrupt(self, *args):
+        case = args[-1] if spawn else args[0]
+        if case.index == 2:
+            raise KeyboardInterrupt
+        return original(self, *args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(owner, method, interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            campaign.run(sampling, output_directory=tmp_path)
+    assert not (tmp_path / "report.json").exists()
+    resumed = campaign.run(sampling, output_directory=tmp_path)
+    assert [item.reused for item in resumed.records] == [True, True, False, False]
+    assert [item.outcome.outputs["response"] for item in resumed.records] == [0., 1., 4., 9.]
+
+
+def test_campaign_coordinator_write_failure_reaches_all_ranks(tmp_path, monkeypatch):
+    from agentfem.campaigns import core
+
+    comm = pytest.importorskip("mpi4py.MPI").COMM_WORLD
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0., 3.))
+    campaign = campaigns.create(name="no_space", parameter_space=space,
+                                outputs=(datasets.Quantity("response"),), evaluate=_spawn_evaluate)
+    sampling = campaigns.explicit(space, ({"x": 1.}, {"x": 2.}))
+    original = core._write_json
+
+    def write(path, value):
+        if path.parent.name == "cases":
+            assert comm.rank == 0
+            raise OSError("disk full")
+        original(path, value)
+
+    monkeypatch.setattr(core, "_write_json", write)
+    with pytest.raises(RuntimeError, match="disk full") as caught:
+        campaign.run(sampling, output_directory=tmp_path, comm=comm)
+    assert len(set(comm.allgather(str(caught.value)))) == 1
+    assert not (tmp_path / "report.json").exists()

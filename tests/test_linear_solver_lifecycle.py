@@ -9,7 +9,7 @@ from agentfem import solvers
 
 
 @pytest.mark.parametrize('borrowed', [False, True])
-@pytest.mark.parametrize('phase', ['setOperators', 'solve', 'getConvergedReason'])
+@pytest.mark.parametrize('phase', ['setOperators', 'solve', 'getConvergedReason', 'getPC'])
 @pytest.mark.parametrize('error', [RuntimeError, KeyboardInterrupt])
 def test_linear_failure_releases_only_owned_ksp(monkeypatch, borrowed, phase, error):
     destroyed = []

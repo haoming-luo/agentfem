@@ -1,0 +1,3412 @@
+{
+  "date_utc": "2026-12-21",
+  "scope": "B development trials, serial; independent installed macOS arm64 reference and Ubuntu 24.04 arm64 container on the same Mac; OpenSSH/SFTP via loopback, separate filesystems; not WAN, Windows or release qualification",
+  "comparison": "validation/portability/compare_installed.py. Each key can contain many entries. No interpolation or averaging. Read back by 0711a626 after transfer.",
+  "builds": {
+    "trial9": {
+      "wheel": "2b616842f99977f3f650aa10f9c8c0f153fe84c575d02086e1ad4a9cf72481d3"
+    },
+    "trial10": {
+      "wheel": "ccc89cdd3b6a71f61f8d4b601c14c8775123c382ecbb60d6aad32583ab507d13"
+    },
+    "fb26b42a": {
+      "mac": "029a2e4da867e5dd0732f14a87d27d13b1c8d720df19cad4f742c8c62e531329",
+      "linux": "ef5e67d6b8b25bee5065d98c2478862f85f4db3efbe039935c56da885a020afa"
+    },
+    "921615a0": {
+      "linux": "b3d8b2f2394e6547efea5a7b4c88348ada5a54afa5dfaf2c482a354041c54bf7"
+    },
+    "c4364507": {
+      "mac": "c41134be1dabecf2117b34fd495b8dd3afda015e00de764c0623917836056f06",
+      "linux": "38278a78aff6c1e347996bd5d7f38e6361d6df2fdc9566545a956e5850e64cf4"
+    },
+    "8c8c4bee": {
+      "mac": "317169f3be227f997176b7f503e2ee18956a158ce979e9d2d38cd08e8c2c29d7",
+      "linux": "0cd90ae80da07d4a6466f4110d866c0cb96d4f85afb0dfc4df910c670a28a7d0"
+    },
+    "0711a626": {
+      "mac": "c69398da886302247e2582ab592b7f28ed1fed356c41c01f1770f96b885b345a"
+    }
+  },
+  "templates": 7,
+  "standard_direct": 25,
+  "keys": 6698,
+  "offline_probes": 231,
+  "follow_up": {
+    "builds": {
+      "7310ddb8": {
+        "mac": "8ef4f3b8b1aa6b729e77a37f8c3a505f0c1c612e500d6017aa80f6fe402a83f5",
+        "linux": "ca59565203cbad1292f5c2ebc6e1392b69d1062f28508884e171b418a6f1f82a"
+      },
+      "b887324e": {
+        "mac": "855dfb1d53cdc64812e2bcea41c8488a1623f8a0e533b937e2a8a1f8acd014b3",
+        "linux": "3c6022dd133430f4dee63708672b9c7a3ecfdd7b5d9aedc0314caec011706e18"
+      },
+      "77867d70": {
+        "mac": "5c05096c772a0271f8bf769a3fc731bb22ca1f7a23fb40a7b5b916cbde489059",
+        "linux": "d28a148ea16052bd0c5bbef4b3deb317e56aead776fb5503859fb65d1ada3d02"
+      },
+      "41ab8120": {
+        "mac": "f1ad67f71bd4b320442482d797286cb86c954e35d4282440abecb458862b1021",
+        "linux": "bb8ef428193a12de972bb3f1a220f3b43aaa260e8f3f98dfce0b2e05ac6d97f9"
+      }
+    },
+    "reverse": {
+      "build": "7310ddb8",
+      "source": "001-run",
+      "resumed": "20261221T180223Z-445ef5",
+      "selected_bytes": 2742872,
+      "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+      "frames": [
+        141,
+        72
+      ],
+      "shared": 72,
+      "identical_grid": false,
+      "first_reference_index": 69,
+      "fields_checked": true,
+      "identical_suffix": true,
+      "max_absolute_difference": {
+        "Node/U": 4.334310688136611e-13,
+        "Node/UMAG": 1.5631940186722204e-13,
+        "Cell/UR_CELL": 2.398081733190338e-14,
+        "Cell/equivalent_plastic_strain_SP1": 1.8818280267396403e-14,
+        "Cell/equivalent_plastic_strain_SP2": 1.0380585280245214e-14,
+        "Cell/equivalent_plastic_strain_SP3": 0,
+        "Cell/equivalent_plastic_strain_SP4": 9.978129433818594e-15,
+        "Cell/equivalent_plastic_strain_SP5": 1.7069679003611782e-14
+      },
+      "max_profile_error_mm": 3.126388037344441e-13,
+      "source_run": "20261221T180151Z-404573",
+      "origin_mm": 68,
+      "transfer_mm": 69,
+      "profile_points": 702,
+      "control": "fb26b42a"
+    },
+    "histories": {
+      "build": "7310ddb8",
+      "rows": [
+        {
+          "material": "damage",
+          "frames": 18,
+          "field_error": 0,
+          "history_error": 0,
+          "state_error": 0,
+          "state_arrays": 11,
+          "run_ids": [
+            "20261221T180218Z-62a192",
+            "20261221T180212Z-c9d12c",
+            "20261221T180229Z-8e5865"
+          ]
+        },
+        {
+          "material": "viscoelastic",
+          "frames": 18,
+          "field_error": 0,
+          "history_error": 0,
+          "state_error": 0,
+          "state_arrays": 9,
+          "run_ids": [
+            "20261221T180240Z-6a4264",
+            "20261221T180236Z-c2ca30",
+            "20261221T180244Z-da01c4"
+          ]
+        }
+      ]
+    },
+    "partial_file": {
+      "build": "b887324e",
+      "rows": [
+        {
+          "run": "20261221T173357Z-189232",
+          "damaged": false,
+          "retained": 3916800,
+          "reused": 3916800,
+          "download_bytes": 29992331,
+          "total_bytes": 33909131,
+          "new_runs": 0
+        },
+        {
+          "run": "20261221T173357Z-189232",
+          "damaged": true,
+          "retained": 3916800,
+          "reused": 0,
+          "download_bytes": 33909131,
+          "total_bytes": 33909131,
+          "new_runs": 0
+        }
+      ]
+    },
+    "replay": {
+      "scope": "Three identical job IDs. Local replay on macOS, both endpoints installed from listed revision. Zero uploads, downloads or solves. Seconds, not solver timings.",
+      "before": [
+        {
+          "calls": [
+            "batch",
+            "status",
+            "status",
+            "status"
+          ],
+          "wall_seconds": 0.6041008329484612,
+          "runs": [
+            "20261221T180759Z-ddc7a4",
+            "20261221T180807Z-fbc5a1",
+            "20261221T180821Z-4651c4"
+          ]
+        },
+        {
+          "calls": [
+            "batch",
+            "status",
+            "status",
+            "status"
+          ],
+          "wall_seconds": 0.5691335420124233,
+          "runs": [
+            "20261221T180759Z-ddc7a4",
+            "20261221T180807Z-fbc5a1",
+            "20261221T180821Z-4651c4"
+          ]
+        },
+        {
+          "calls": [
+            "batch",
+            "status",
+            "status",
+            "status"
+          ],
+          "wall_seconds": 0.565140041988343,
+          "runs": [
+            "20261221T180759Z-ddc7a4",
+            "20261221T180807Z-fbc5a1",
+            "20261221T180821Z-4651c4"
+          ]
+        }
+      ],
+      "after": [
+        {
+          "calls": [
+            "batch"
+          ],
+          "wall_seconds": 0.1566599999787286,
+          "runs": [
+            "20261221T180759Z-ddc7a4",
+            "20261221T180807Z-fbc5a1",
+            "20261221T180821Z-4651c4"
+          ]
+        },
+        {
+          "calls": [
+            "batch"
+          ],
+          "wall_seconds": 0.14552274998277426,
+          "runs": [
+            "20261221T180759Z-ddc7a4",
+            "20261221T180807Z-fbc5a1",
+            "20261221T180821Z-4651c4"
+          ]
+        },
+        {
+          "calls": [
+            "batch"
+          ],
+          "wall_seconds": 0.14840516698313877,
+          "runs": [
+            "20261221T180759Z-ddc7a4",
+            "20261221T180807Z-fbc5a1",
+            "20261221T180821Z-4651c4"
+          ]
+        }
+      ],
+      "before_build": "77867d70",
+      "after_build": "41ab8120"
+    },
+    "candidate": {
+      "build": "41ab8120",
+      "templates": [
+        {
+          "template": "steady-heat",
+          "run": "20261221T181234Z-625367",
+          "observables": 8,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.973,
+          "verification": "passed",
+          "seal": "sha256:1a39a99a9f86e3763d1532bf910d214294fa4cdbbd4f0093d22cbfe67cd13d0b",
+          "resources": {
+            "child_cpu_seconds": 0.740474,
+            "child_max_rss_bytes": 167677952,
+            "wall_seconds": 0.7586359169999923
+          },
+          "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+          "max_error_K": 1.4381384971784428e-11,
+          "outward_power_W": [
+            -321.4285714282784,
+            321.4285714286483
+          ]
+        },
+        {
+          "template": "static-solid",
+          "run": "20261221T181240Z-7b6d19",
+          "observables": 24,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.455,
+          "verification": "passed",
+          "seal": "sha256:06b8ea485185df3a5a06d127d3a1e79890efbf45484059da6ad36fe576830c78",
+          "resources": {
+            "child_cpu_seconds": 0.759805,
+            "child_max_rss_bytes": 168931328,
+            "wall_seconds": 0.7768420000002152
+          },
+          "case_sha256": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0"
+        },
+        {
+          "template": "static-results",
+          "run": "20261221T181243Z-e97285",
+          "observables": 20,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.669,
+          "verification": "passed",
+          "seal": "sha256:ce5ebafec43c4c173149082a6621036e4249f2ed758a515f2c8faf0dcfd2de1a",
+          "resources": {
+            "child_cpu_seconds": 0.853078,
+            "child_max_rss_bytes": 171876352,
+            "wall_seconds": 0.8915374999996857
+          },
+          "case_sha256": "bc008059d5f8e236ebcb600bed2cc2da0f422cc0ab01e80a6f794b996ced8d5e"
+        },
+        {
+          "template": "structural-dynamics",
+          "run": "20261221T181247Z-7e809d",
+          "observables": 30,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.46,
+          "verification": "passed",
+          "seal": "sha256:ac298d2603dee9435fa996b29fa142486667f80e98740ff56af3e8aafc2d7eca",
+          "resources": {
+            "child_cpu_seconds": 0.7539849999999999,
+            "child_max_rss_bytes": 168595456,
+            "wall_seconds": 0.764560167000127
+          },
+          "case_sha256": "75b11cee05fd35fa982a81a654a8e3648d894059a5ea6567e23e3bcf7a3f5935"
+        },
+        {
+          "template": "dynamic-results",
+          "run": "20261221T181251Z-392eb7",
+          "observables": 37,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.456,
+          "verification": "passed",
+          "seal": "sha256:89d722fbc2905ebb4ca6633d9f9f4130bf02903586e70e7fcf2fb595819182fc",
+          "resources": {
+            "child_cpu_seconds": 0.7510479999999999,
+            "child_max_rss_bytes": 169086976,
+            "wall_seconds": 0.7655868339998051
+          },
+          "case_sha256": "10637725d337cf18ad90e00c1af60956f4d51e89c9d3159a68342a972990d133"
+        },
+        {
+          "template": "nonlinear-results",
+          "run": "20261221T181254Z-6594c3",
+          "observables": 38,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.649,
+          "verification": "passed",
+          "seal": "sha256:e776afdeb5e21110dadb60728880f9421eede6870319668a2eff88117d303e81",
+          "resources": {
+            "child_cpu_seconds": 0.8917390000000001,
+            "child_max_rss_bytes": 171421696,
+            "wall_seconds": 0.9498440830002437
+          },
+          "case_sha256": "b8a49941b5c3bea236e245f36cf3519693af7e2f777ee8306057e18b0ef94a86"
+        },
+        {
+          "template": "heat-campaign",
+          "run": "20261221T181258Z-ec84f6",
+          "observables": 3,
+          "target": "Linux",
+          "seconds_including_reconnect": 2.442,
+          "verification": "passed",
+          "seal": "sha256:7aa24638ef734fcd18c5d9adf05e3ad1c9ba7329ec812b14144615cecff01be3",
+          "resources": {
+            "child_cpu_seconds": 0.755145,
+            "child_max_rss_bytes": 157990912,
+            "wall_seconds": 0.7738486670004932
+          },
+          "case_sha256": "0a8709aba9acc6f050de28073fc923a7466fbeff65ed8f1452b81d55d363d7fd"
+        }
+      ],
+      "failures_exercise": {
+        "recovered": "20261221T181248Z-7d55e7",
+        "same_exit": true,
+        "concurrent_run": "20261221T181309Z-9a2f52",
+        "resources": {
+          "drop": {
+            "child_cpu_seconds": 0.749201,
+            "child_max_rss_bytes": 167571456,
+            "wall_seconds": 6.758902918999411
+          },
+          "second": {
+            "child_cpu_seconds": 0.7460249999999999,
+            "child_max_rss_bytes": 167628800,
+            "wall_seconds": 0.7609988329995758
+          }
+        },
+        "failed": [
+          "failure"
+        ],
+        "not_started": [
+          "not-started"
+        ],
+        "cancelled_exit": 15,
+        "deadline": 124,
+        "preflight": "passed",
+        "unknown": "blocked",
+        "capacity": {
+          "visible_cpus": 10,
+          "cpu_quota": 3,
+          "memory_limit_bytes": 5368709120,
+          "available_memory_ceiling_bytes": 1988513792,
+          "advisories": [
+            "AFM-PERF-CPU-QUOTA"
+          ]
+        },
+        "duplicate_payload_transfers": 0
+      },
+      "resume_linux_mac_max_profile_error_mm": 8.171241461241152e-13
+    }
+  },
+  "frozen": {
+    "commit": "a56b8ea8",
+    "sha256": {
+      "sdist": "772e2847f15cacc51abf494978d0b7d855560ba637871cef4dede9d0fa13c4e8",
+      "mac": "dcc39e5c39c9b16fa1e6e45166b495356233320f1c6c1ccca37b58fafdf950db",
+      "linux": "5014e882e8d87eaa6e4ab00fffbcd1a8ed58bf029584fff4c06eb5a6bb83ea74"
+    },
+    "wheel_origin": "Both platforms built from the same source distribution. Development checks, not a release.",
+    "recovery": {
+      "recovered": "20261221T190512Z-611ada",
+      "same_exit": true,
+      "concurrent_run": "20261221T190533Z-7c93fb",
+      "mid_transfer_edit": "blocked",
+      "resources": {
+        "drop": {
+          "child_cpu_seconds": 0.7538989999999999,
+          "child_max_rss_bytes": 167694336,
+          "wall_seconds": 6.8209676280002896
+        },
+        "second": {
+          "child_cpu_seconds": 0.7383219999999999,
+          "child_max_rss_bytes": 167686144,
+          "wall_seconds": 0.7588665000002948
+        }
+      },
+      "original_after_edit": "20261221T190512Z-611ada",
+      "failed": [
+        "failure"
+      ],
+      "not_started": [
+        "not-started"
+      ],
+      "diagnosis": {
+        "stage": "case_execution",
+        "rank": 0,
+        "type": "builtins.ValueError",
+        "code": null,
+        "message": "Intentional failure"
+      },
+      "cancelled_exit": 15,
+      "deadline": 124,
+      "preflight": "passed",
+      "unknown": "blocked",
+      "capacity": {
+        "visible_cpus": 10,
+        "cpu_quota": 3,
+        "memory_limit_bytes": 5368709120,
+        "available_memory_ceiling_bytes": 922066944,
+        "advisories": [
+          "AFM-PERF-CPU-QUOTA"
+        ]
+      },
+      "duplicate_payload_transfers": 0
+    },
+    "restart": [
+      {
+        "material": "damage",
+        "frames": 18,
+        "field_error": 0,
+        "history_error": 0,
+        "state_error": 0,
+        "state_arrays": 11,
+        "run_ids": [
+          "20261221T190556Z-c6b0cc",
+          "20261221T190550Z-71a4e1",
+          "20261221T190607Z-2338a8"
+        ]
+      },
+      {
+        "material": "viscoelastic",
+        "frames": 18,
+        "field_error": 0,
+        "history_error": 0,
+        "state_error": 0,
+        "state_arrays": 9,
+        "run_ids": [
+          "20261221T190618Z-e86e6e",
+          "20261221T190614Z-326483",
+          "20261221T190622Z-9483ba"
+        ]
+      }
+    ],
+    "client": {
+      "record": "wall/outputs/20261221T190604Z-509ae0/result.json",
+      "run": "20261221T190604Z-509ae0",
+      "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+      "seal": "sha256:70e70265a04ab0ce3f263617e08b0b8b514d19797845566acf617b62aa3af490",
+      "node_0_K": 400,
+      "error_K": 0
+    },
+    "regression": {
+      "mac_targeted": {
+        "passed": 898,
+        "skipped": 7
+      },
+      "mac_shell_mpi": {
+        "ranks": [
+          2,
+          4
+        ],
+        "passed_per_rank": 8
+      },
+      "mac_optional_mumps": 5,
+      "linux_serial": {
+        "passed": 659,
+        "skipped_requires_mpi": 4,
+        "skipped_requires_python_mumps": 3
+      },
+      "linux_mpi_2": {
+        "passed_per_rank": 12
+      },
+      "linux_mpi_4": {
+        "passed_per_rank": 11,
+        "requires_exactly_two": 1
+      },
+      "mac_full": {
+        "passed": 9183,
+        "skipped": 589,
+        "warning": "1: existing reduced integration warning in NAFEMS axisymmetric creep",
+        "seconds": 1591.6
+      }
+    },
+    "installed_smoke": {
+      "all_templates": 7,
+      "mpi_ranks": 2,
+      "check": "build from sdist, package validation, single and multi-rank installed use: passed"
+    },
+    "host_restart": {
+      "scope": "Discardable Linux test container restarted during an active delayed fixture; filesystem retained. Fresh connection with changed loopback port and same pinned host key.",
+      "before": "running",
+      "after": "unconfirmed",
+      "id": "20261221T191138Z-9df2e8",
+      "completed": "20261221T190512Z-611ada",
+      "unchanged": true,
+      "blocked": true,
+      "verified": true,
+      "earlier_control": "A separate fixture with an intentionally stale input had already failed at reboot; diagnosed input mismatch and did not count it as an interruption."
+    },
+    "reuse": {
+      "runs": 32,
+      "named": 27,
+      "verified_file_bytes": 70297543,
+      "response_json_bytes": 74871,
+      "max_response_json_bytes": 2808,
+      "sftp_transfers": 0,
+      "build": "a56b8ea8",
+      "method": "Re-read existing 32 completed jobs by request ID; check selected target quantities against already returned manifests."
+    },
+    "parameters": {
+      "sequence": "Seven samples; extend to nine; replay nine; cold serial nine. All values match within 1e-12 rtol/atol.",
+      "mac": [
+        [
+          7,
+          0,
+          7,
+          0.84271
+        ],
+        [
+          9,
+          7,
+          2,
+          0.54772
+        ],
+        [
+          9,
+          9,
+          0,
+          0.01283
+        ],
+        [
+          9,
+          0,
+          1,
+          0.31993
+        ]
+      ],
+      "linux": [
+        [
+          7,
+          0,
+          3,
+          0.79233
+        ],
+        [
+          9,
+          7,
+          2,
+          0.76244
+        ],
+        [
+          9,
+          9,
+          0,
+          0.01063
+        ],
+        [
+          9,
+          0,
+          1,
+          0.13449
+        ]
+      ],
+      "columns": [
+        "requested",
+        "reused",
+        "workers",
+        "seconds"
+      ],
+      "linux_affinity_2": [
+        [
+          7,
+          0,
+          2,
+          0.7786
+        ],
+        [
+          9,
+          7,
+          2,
+          0.75045
+        ],
+        [
+          9,
+          9,
+          0,
+          0.0106
+        ],
+        [
+          9,
+          0,
+          1,
+          0.13354
+        ]
+      ]
+    },
+    "extension": {
+      "negative": "Missing required extension blocked local reference before running.",
+      "remedy": "Install agentfem-reference-material 0.1.0 into the isolated reference environment. Retry only this project.",
+      "wheel_sha256": "25a2c4617aa2595febd6fec1c069be836c28df4e927b1d39e6cd70566e74678a",
+      "result": "20261221T191523Z-114f45"
+    },
+    "qualified": {
+      "templates": 7,
+      "direct_projects": 25,
+      "unmatched": [
+        "reentrant_honeycomb"
+      ],
+      "keys": 6698,
+      "offline_probes": 231,
+      "reader": "network and child processes denied during readback; no case or solver imports",
+      "evidence": "See frozen_run and frozen_seal in runs below. Input case.py hashes and per-run key/probe counts equal to prior trials."
+    },
+    "cross_client": {
+      "scope": "A new unprivileged Linux client on a private Docker bridge. No project mounts or prior receipts; distinct client keys, same local Docker host. Installed frozen Linux wheel in a test-only dependency subset without mpi4py, petsc4py, dolfinx or vtk. Not an installer claim.",
+      "recovered": {
+        "mode": "online",
+        "run": "20261221T190422Z-721230",
+        "seal": "sha256:b4b5dfb9fe46b5b2e15a0ecea41b6576cb7ed30dd4c714e2ceabbcae21cbd9d8",
+        "case_files": 0,
+        "verified": true,
+        "value_K": 400,
+        "total": 50302
+      },
+      "fresh": {
+        "record": "wall/outputs/20261221T191828Z-6eb799/result.json",
+        "run": "20261221T191828Z-6eb799",
+        "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+        "seal": "sha256:fd81368518465983bda869f9275b70eb7d9e752b44f5656f5ecd56661f333f70",
+        "node_0_K": 400,
+        "error_K": 0
+      },
+      "both_staged": {
+        "id": "20261221T191930Z-7923d9",
+        "digest": "sha256:60644b3719829d6cc473bcec6b3132aed705b1771235684610ea6c0cab628939",
+        "seal": "sha256:9ad35bb051d34db75f06f53fdc535c65224fa7d9cbf1ceafe7d0ad5361d3cfda",
+        "resources": {
+          "child_cpu_seconds": 0.7671319999999999,
+          "child_max_rss_bytes": 167706624,
+          "wall_seconds": 0.8087918340006581
+        },
+        "both_staged": true,
+        "previous": [
+          [
+            "20261221T190604Z-509ae0"
+          ],
+          [
+            "20261221T191828Z-6eb799"
+          ]
+        ]
+      },
+      "file_recovery": [
+        {
+          "run": "20261221T173357Z-189232",
+          "damaged": false,
+          "retained": 3916800,
+          "reused": 3916800,
+          "download_bytes": 29992331,
+          "total_bytes": 33909131,
+          "new_runs": 0
+        },
+        {
+          "run": "20261221T173357Z-189232",
+          "damaged": true,
+          "retained": 3916800,
+          "reused": 0,
+          "download_bytes": 33909131,
+          "total_bytes": 33909131,
+          "new_runs": 0
+        }
+      ],
+      "after_network_disconnect": {
+        "own_record": true,
+        "mac_initiated": {
+          "mode": "offline",
+          "run": "20261221T190422Z-721230",
+          "seal": "sha256:b4b5dfb9fe46b5b2e15a0ecea41b6576cb7ed30dd4c714e2ceabbcae21cbd9d8",
+          "case_files": 0,
+          "verified": true,
+          "value_K": 400,
+          "total": 50302
+        },
+        "cup_verifications": [
+          true,
+          true
+        ],
+        "notes": "HDF5 reader allowed a local uname -p for CPU identification; denied network and all other child launches during the Mac-initiated temperature probe."
+      }
+    },
+    "mesh_diagnostic": {
+      "direct": "reentrant_honeycomb: finite_array.xdmf/0/points: different mesh sizes (8588, 3) vs (8600, 3). Compare with identical input meshes.",
+      "scope": "Gmsh 4.15.2; 1 thread; unmodified default algorithm 6, seed 1 and factor 1e-9. Mesh.Reproducible=0,1,0: each platform repeated its own mesh. Rounded coordinate fingerprints (10 decimal places) for diagnostics only; no rounding for result comparison.",
+      "geometries": [
+        "1x1 periodic",
+        "3x3 connected"
+      ],
+      "mac": [
+        {
+          "periods": 1,
+          "nodes": 428,
+          "triangles": 568,
+          "edges": 292,
+          "geom_area": 0.7976567591106328,
+          "points": "46c346016b6e213f",
+          "connectivity": "590a91d236452111",
+          "boundary": "d01169cbc8f10059"
+        },
+        {
+          "periods": 3,
+          "nodes": 2555,
+          "triangles": 3466,
+          "edges": 1668,
+          "geom_area": 7.092346281956445,
+          "points": "b77f286ce1702b84",
+          "connectivity": "d54fa2e2930d6ea3",
+          "boundary": "f99704627c7d941e"
+        }
+      ],
+      "linux": [
+        {
+          "periods": 1,
+          "nodes": 432,
+          "triangles": 576,
+          "edges": 292,
+          "geom_area": 0.7976567591106324,
+          "points": "9e92090511a6bff1",
+          "connectivity": "d8cc3023f2d853ed",
+          "boundary": "d01169cbc8f10059"
+        },
+        {
+          "periods": 3,
+          "nodes": 2558,
+          "triangles": 3472,
+          "edges": 1668,
+          "geom_area": 7.0923462819564485,
+          "points": "e60570bfd024d19e",
+          "connectivity": "59b3584e17c610ef",
+          "boundary": "f99704627c7d941e"
+        }
+      ],
+      "gmsh_reference": "https://gmsh.info/doc/texinfo/gmsh.html#Mesh-options"
+    },
+    "shell_resources": [
+      {
+        "template": "spatial_shell_press",
+        "run": "20261221T191254Z-94aae3",
+        "child_cpu_seconds": 10.656203000000001,
+        "child_max_rss_bytes": 226447360,
+        "wall_seconds": 10.888782838001134
+      },
+      {
+        "template": "numisheet93_draw_bend",
+        "run": "20261221T191318Z-0970e0",
+        "child_cpu_seconds": 164.717199,
+        "child_max_rss_bytes": 231825408,
+        "wall_seconds": 165.6736074090004
+      },
+      {
+        "template": "numisheet93_square_cup",
+        "run": "20261221T191839Z-c0201c",
+        "child_cpu_seconds": 257.007918,
+        "child_max_rss_bytes": 303833088,
+        "wall_seconds": 257.4918951590007
+      }
+    ],
+    "follow_up": {
+      "commit": "3f28db5e",
+      "scope": "Adds explicit Gmsh preflight; no change to the solver.",
+      "sha256": {
+        "sdist": "8e52d63b7fc507d302c561111d1b392cbc59dd572b5768a73d90640261259c99",
+        "mac": "2508ff3db2dfc601a06ed38760b4a4031fead41b36c766cc5f3b4d51b2c13316",
+        "linux": "2dd8d6e75d865c73a504dab0c728147f40b467465e15a54327537173cc35d015"
+      },
+      "mac": {
+        "cold": "available",
+        "initializes": false,
+        "live": "available",
+        "version": "4.15.2",
+        "entities": 9,
+        "nodes": 71,
+        "unchanged": true
+      },
+      "linux": {
+        "cold": "available",
+        "initializes": false,
+        "live": "available",
+        "version": "4.15.2",
+        "entities": 9,
+        "nodes": 71,
+        "unchanged": true
+      },
+      "control": "Separate diagnostic copy with the same two MSH mesh files on both platforms, not a direct qualification of the original project.",
+      "shared_mesh": {
+        "run": "20261221T193126Z-d07041",
+        "seal": "sha256:7114c353ca57efe7fc69a0c2244c9c742f5ddfa1b579c9abb3d2e4c3e0f055f5",
+        "inputs": {
+          "agentfem.toml": "a40261cb1b9969682d89de3d5d2bb10f72f606f061d5e6278ed88339696fcd3c",
+          "case.py": "9e6f36007040f59ef4426fbdd05f372fd782c1b849884e0e85719c248b743806",
+          "网格数据/周期 单胞.msh": "ed08618fc4c19e30cf36c5524af91f76e3633f5f71bff6f02d100c18bb707cbb",
+          "网格数据/试件 3x3.msh": "719ebb97312d0c60c5f4ca2992ea04625d049a01e64f035df79a2443c3ebd438"
+        },
+        "bytes": 268774,
+        "keys": 29,
+        "quantities": [
+          {
+            "name": "apparent_poisson_ratio",
+            "value": -1.3026080432067606,
+            "unit": null
+          },
+          {
+            "name": "right_reaction",
+            "value": 0.0444485439091004,
+            "unit": null
+          }
+        ]
+      },
+      "regression": {
+        "mac": {
+          "passed": 198,
+          "requires_mpi": 1
+        },
+        "linux": {
+          "passed": 85,
+          "requires_mpi": 1
+        },
+        "linux_mpi_2": {
+          "passed_per_rank": 12
+        },
+        "linux_mpi_4": {
+          "passed_per_rank": 11,
+          "requires_exactly_two": 1
+        },
+        "mac_full": {
+          "scope": "Development working tree run started at 3f28db5e before later probe and campaign edits; not a final commit run.",
+          "passed": 9185,
+          "skipped": 589,
+          "warnings": 1,
+          "seconds": 1574.47
+        }
+      },
+      "reconnect": {
+        "requests": 32,
+        "bytes": 74871,
+        "new_solves": 0
+      },
+      "concurrent_both_uploaded": {
+        "recovered": "20261221T194107Z-0fef75",
+        "same_exit": true,
+        "concurrent_run": "20261221T194129Z-bcfee3",
+        "mid_transfer_edit": "blocked",
+        "resources": {
+          "drop": {
+            "child_cpu_seconds": 0.765498,
+            "child_max_rss_bytes": 167690240,
+            "wall_seconds": 6.835514962000161
+          },
+          "second": {
+            "child_cpu_seconds": 0.7309829999999999,
+            "child_max_rss_bytes": 167567360,
+            "wall_seconds": 0.7667435010007466
+          }
+        },
+        "original_after_edit": "20261221T194107Z-0fef75",
+        "failed": [
+          "failure"
+        ],
+        "not_started": [
+          "not-started"
+        ],
+        "diagnosis": {
+          "stage": "case_execution",
+          "rank": 0,
+          "type": "builtins.ValueError",
+          "code": null,
+          "message": "Intentional failure"
+        },
+        "cancelled_exit": 15,
+        "deadline": 124,
+        "preflight": "passed",
+        "unknown": "blocked",
+        "capacity": {
+          "visible_cpus": 10,
+          "cpu_quota": 3,
+          "memory_limit_bytes": 5368709120,
+          "available_memory_ceiling_bytes": 4231225344,
+          "advisories": [
+            "AFM-PERF-CPU-QUOTA"
+          ]
+        },
+        "duplicate_payload_transfers": 0
+      },
+      "joint": {
+        "local_overlay": "3f28db5e + local A 3e393027. 40 disjoint paths. No branch merge.",
+        "sha256": {
+          "sdist": "d97a4dd7d9b122bc5719b2530031604865582c59da505f662cb9b9db6f50f52b",
+          "mac": "b611be8a44a8579fe869bbdd3951aee6140797014cad65130cd37a924e57a883",
+          "linux": "70d65eedd2d2a53871bf3f82ed55926e8361eb2ec86ffbad2dacb4c3797eeccb"
+        },
+        "mac_installed_smoke": "7 templates and 2-rank static solve",
+        "templates": [
+          {
+            "template": "steady-heat",
+            "run": "20261221T194205Z-196635",
+            "seal": "sha256:79be98d413d5daf16aeafd5f075a7dcedd99b9d58bcd4b334280ac28df26087a",
+            "observables": 8
+          },
+          {
+            "template": "static-solid",
+            "run": "20261221T194210Z-fe47f0",
+            "seal": "sha256:4d53ae38dbb065e9077afa88e7f2b0c68aaf399c587722424f16fa4728040a31",
+            "observables": 24
+          },
+          {
+            "template": "static-results",
+            "run": "20261221T194214Z-afc5ce",
+            "seal": "sha256:896a2d378758d5c2fa94bfcd5fafabbf9ebc6ae548226edb9625339925e82367",
+            "observables": 20
+          },
+          {
+            "template": "structural-dynamics",
+            "run": "20261221T194218Z-d65413",
+            "seal": "sha256:b97371c56214db03a838c80a5cf7b55fb7e642f0c27b27ac042d3d67e3872b8c",
+            "observables": 30
+          },
+          {
+            "template": "dynamic-results",
+            "run": "20261221T194222Z-816feb",
+            "seal": "sha256:2a496caae40e58a2e05364d73ad149c295112b294af09245111165297c7da4cb",
+            "observables": 37
+          },
+          {
+            "template": "nonlinear-results",
+            "run": "20261221T194225Z-3587bc",
+            "seal": "sha256:3166be755063c98820c8cebe4b678c6da871c7814370e2f7a0019d1a00218f8e",
+            "observables": 38
+          },
+          {
+            "template": "heat-campaign",
+            "run": "20261221T194230Z-88d7a4",
+            "seal": "sha256:e2069c7141ff7361f19589a5e3f837b1417ef9d14312e4233ad20a624169d4fe",
+            "observables": 3
+          }
+        ],
+        "recovery": {
+          "recovered": "20261221T194216Z-517294",
+          "same_exit": true,
+          "concurrent_run": "20261221T194237Z-dbba18",
+          "mid_transfer_edit": "blocked",
+          "resources": {
+            "drop": {
+              "child_cpu_seconds": 0.7986629999999999,
+              "child_max_rss_bytes": 167510016,
+              "wall_seconds": 6.840314294999189
+            },
+            "second": {
+              "child_cpu_seconds": 0.789479,
+              "child_max_rss_bytes": 169639936,
+              "wall_seconds": 0.8064770000000863
+            }
+          },
+          "original_after_edit": "20261221T194216Z-517294",
+          "failed": [
+            "failure"
+          ],
+          "not_started": [
+            "not-started"
+          ],
+          "diagnosis": {
+            "stage": "case_execution",
+            "rank": 0,
+            "type": "builtins.ValueError",
+            "code": null,
+            "message": "Intentional failure"
+          },
+          "cancelled_exit": 15,
+          "deadline": 124,
+          "preflight": "passed",
+          "unknown": "blocked",
+          "capacity": {
+            "visible_cpus": 10,
+            "cpu_quota": 3,
+            "memory_limit_bytes": 5368709120,
+            "available_memory_ceiling_bytes": 4211724288,
+            "advisories": [
+              "AFM-PERF-CPU-QUOTA"
+            ]
+          },
+          "duplicate_payload_transfers": 0
+        },
+        "restart": [
+          {
+            "material": "damage",
+            "frames": 18,
+            "field_error": 0,
+            "history_error": 0,
+            "state_error": 0,
+            "state_arrays": 11,
+            "run_ids": [
+              "20261221T194245Z-0eb6bf",
+              "20261221T194240Z-382b3d",
+              "20261221T194256Z-66cd21"
+            ]
+          },
+          {
+            "material": "viscoelastic",
+            "frames": 18,
+            "field_error": 0,
+            "history_error": 0,
+            "state_error": 0,
+            "state_arrays": 9,
+            "run_ids": [
+              "20261221T194308Z-0ede2e",
+              "20261221T194304Z-47cf95",
+              "20261221T194313Z-386dad"
+            ]
+          }
+        ],
+        "original_archives": [
+          {
+            "run": "20261221T182158Z-800ea1",
+            "field": "MISES",
+            "range": [
+              1381643.154663819,
+              18224356.751904495
+            ]
+          },
+          {
+            "run": "20261221T182205Z-f7ba16",
+            "field": "MISES",
+            "range": [
+              1381643.154663819,
+              18224356.751904495
+            ]
+          },
+          {
+            "run": "20261221T182212Z-f4e212",
+            "field": "MISES",
+            "range": [
+              1381643.154663819,
+              18224356.751904495
+            ]
+          },
+          {
+            "run": "20261221T183147Z-e3d727",
+            "field": "Temperature",
+            "range": [
+              364.2857142857351,
+              400
+            ]
+          }
+        ],
+        "archive_check": "Unmodified A check: moved archived project, same original record, field/range, probe, unchanged original and rejection of a corrupted copy."
+      }
+    },
+    "viewer_integration": {
+      "overlay": "Local, temporary copy of B a56b8ea8 with 40 path-disjoint files from A 3e393027 since 7b3beb43. No Git merge.",
+      "sha256": {
+        "sdist": "10947fe952466412228a9fa248e9dddd0b55509c2e1569ede368ed145e743728",
+        "mac": "107d25b602658a5751be898de25d8784ad363153a1e7a6a03fd03a9cfcba0d03"
+      },
+      "targeted_passed": 235,
+      "readback": "32 B runs: 6698 keys and 231 probes. Five standard fields_xdmf templates passed the original A returned-run check; three shells failed its exact legend comparison.",
+      "scope": "The checks below used an independent adjusted assertion in a temporary validation copy, not a change to Track A. Compared selected raw field and location, display title with underscores replaced by spaces, exact saved run, numeric range rtol/atol 1e-12, probes, source immutability, CLI and viewer rejection after tampering. No browser or image quality claims.",
+      "selected": [
+        {
+          "name": "steady-heat",
+          "field": "Temperature",
+          "range": [
+            364.2857142857268,
+            400
+          ],
+          "run": "20261221T190422Z-721230",
+          "probes": 1
+        },
+        {
+          "name": "static-solid",
+          "field": "MISES",
+          "range": [
+            1381643.1546640089,
+            18224356.751906294
+          ],
+          "run": "20261221T190427Z-e677f1",
+          "probes": 2
+        },
+        {
+          "name": "static-results",
+          "field": "UMAG",
+          "range": [
+            0,
+            0.00048505678268093556
+          ],
+          "run": "20261221T190431Z-c6f8e3",
+          "probes": 1
+        },
+        {
+          "name": "structural-dynamics",
+          "field": "UMAG",
+          "range": [
+            0,
+            0.000002196661825753673
+          ],
+          "run": "20261221T190435Z-eba930",
+          "probes": 1
+        },
+        {
+          "name": "dynamic-results",
+          "field": "UMAG",
+          "range": [
+            0,
+            0.000008926067721522164
+          ],
+          "run": "20261221T190439Z-1dee2a",
+          "probes": 1
+        },
+        {
+          "name": "spatial_shell_press",
+          "field": "equivalent_plastic_strain_SP5",
+          "range": [
+            0,
+            0.02143923205972051
+          ],
+          "run": "20261221T191254Z-94aae3",
+          "probes": 6
+        },
+        {
+          "name": "numisheet93_draw_bend",
+          "field": "equivalent_plastic_strain_SP5",
+          "range": [
+            0,
+            0.151425209233747
+          ],
+          "run": "20261221T191318Z-0970e0",
+          "probes": 6
+        },
+        {
+          "name": "numisheet93_square_cup",
+          "field": "equivalent_plastic_strain_SP5",
+          "range": [
+            0,
+            0.8546662618731281
+          ],
+          "run": "20261221T191839Z-c0201c",
+          "probes": 6
+        }
+      ]
+    },
+    "probes": {
+      "commit": "700c6ae5",
+      "sha256": {
+        "sdist": "4daff0e512dd4f2f808882d17cb07d7cc51645a1b53b9cb0b6ad6fa20f72d3b6",
+        "mac": "e38b7e025961252bfef17731dec838b8bc755e0eca5df46b0814ebfaa97c0926",
+        "linux": "0b53f931d9c3abc67927158e3110707669a9afe3993a5079aa3108f9a8c385f5"
+      },
+      "scope": "Against earlier run IDs (runs[].run, not frozen_run). No SFTP or solver calls allowed. First and last frame; index 0 for each saved node/cell field. Exact reply match against local manifest probe, apart from source path. The dataset-only study correctly declined the field request.",
+      "runs": 31,
+      "probes": 231,
+      "with_no_key_quantities": 42,
+      "widths": [
+        1,
+        3,
+        4,
+        9
+      ],
+      "bytes_python_json": 726881,
+      "slim_client": {
+        "record": "wall/outputs/20261221T194708Z-d7d5d3/result.json",
+        "run": "20261221T194708Z-d7d5d3",
+        "remote_sample": {
+          "schema": "agentfem.visualization-probe.v1",
+          "frame": 0,
+          "time": 0,
+          "association": "point",
+          "index": 0,
+          "field": "Temperature",
+          "value": 400,
+          "unit": "K",
+          "scope": "saved_display_mesh_index"
+        },
+        "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+        "seal": "sha256:7e67803a0a448361fe24ea5a54e393ecd6d567939bd9fa328c7f36a35dd78efe",
+        "node_0_K": 400,
+        "error_K": 0
+      },
+      "slim_no_gmsh": "AFM-PREREQUISITE-UNSUPPORTED",
+      "regression": {
+        "mac": {
+          "passed": 215,
+          "requires_mpi": 1
+        },
+        "linux": {
+          "passed": 524,
+          "requires_mpi": 4,
+          "requires_python_mumps": 3
+        },
+        "linux_mpi_2": {
+          "passed_per_rank": 12
+        },
+        "linux_mpi_4": {
+          "passed_per_rank": 11,
+          "requires_exactly_two": 1
+        }
+      },
+      "reaping": {
+        "environment": "Same container and job, same OpenSSH settings. No other SSH users. Tini 0.19.0, subreaper for sshd. Exit records are not running computations.",
+        "id": "20261221T194708Z-d7d5d3",
+        "requests": 12,
+        "without_init": {
+          "sshd_before": 895,
+          "sshd_after": 907,
+          "python_before": 58,
+          "python_after": 58
+        },
+        "with_tini": {
+          "before": 0,
+          "after": 0,
+          "after_exercises": 0
+        },
+        "checks": "Seven templates, race after both uploads, interrupted session, timeout, cancellation and both material restarts."
+      },
+      "templates": [
+        {
+          "template": "steady-heat",
+          "run": "20261221T195225Z-5bf151",
+          "seal": "sha256:07663f2f6d6f03ddf9fd5e2725276d4d182eb5cb518e8673861bd4594aa52a5e",
+          "observables": 8
+        },
+        {
+          "template": "static-solid",
+          "run": "20261221T195231Z-e74518",
+          "seal": "sha256:31f78eed3debd6db18953960a959d2f35f9e41e19a673cf8697746402fbc4970",
+          "observables": 24
+        },
+        {
+          "template": "static-results",
+          "run": "20261221T195235Z-8fc8ca",
+          "seal": "sha256:a05ceb2c377cf1c847916debe3522b641b2dbf0427f0a66a54b6fd2b7da66022",
+          "observables": 20
+        },
+        {
+          "template": "structural-dynamics",
+          "run": "20261221T195239Z-903f2a",
+          "seal": "sha256:f20d42839f23f2739500f23e3241fa60a458d0f6da3fff71bebf1f5c150f9984",
+          "observables": 30
+        },
+        {
+          "template": "dynamic-results",
+          "run": "20261221T195243Z-cdf159",
+          "seal": "sha256:fa3ae2e7abc8a0e344c0e02747046b411e8ddb414d33274b8f1dd2297e930f7c",
+          "observables": 37
+        },
+        {
+          "template": "nonlinear-results",
+          "run": "20261221T195247Z-0872da",
+          "seal": "sha256:c651b5ebfdfcf79fb570d3a3ddb325b18c54eb4505a3d69eb53e1419711a94f9",
+          "observables": 38
+        },
+        {
+          "template": "heat-campaign",
+          "run": "20261221T195251Z-0dda99",
+          "seal": "sha256:d5dbe3eca85630e36761f68e7fa9763132de667299041b6dda4cf72b20da8779",
+          "observables": 3
+        }
+      ],
+      "recovery": {
+        "recovered": "20261221T195304Z-d4c872",
+        "same_exit": true,
+        "concurrent_run": "20261221T195326Z-92566c",
+        "mid_transfer_edit": "blocked",
+        "resources": {
+          "drop": {
+            "child_cpu_seconds": 0.754995,
+            "child_max_rss_bytes": 167698432,
+            "wall_seconds": 6.781240795000485
+          },
+          "second": {
+            "child_cpu_seconds": 0.738034,
+            "child_max_rss_bytes": 167563264,
+            "wall_seconds": 0.7609167919999891
+          }
+        },
+        "original_after_edit": "20261221T195304Z-d4c872",
+        "failed": [
+          "failure"
+        ],
+        "not_started": [
+          "not-started"
+        ],
+        "diagnosis": {
+          "stage": "case_execution",
+          "rank": 0,
+          "type": "builtins.ValueError",
+          "code": null,
+          "message": "Intentional failure"
+        },
+        "cancelled_exit": 15,
+        "deadline": 124,
+        "preflight": "passed",
+        "unknown": "blocked",
+        "capacity": {
+          "visible_cpus": 10,
+          "cpu_quota": 3,
+          "memory_limit_bytes": 5368709120,
+          "available_memory_ceiling_bytes": 5295427584,
+          "advisories": [
+            "AFM-PERF-CPU-QUOTA"
+          ]
+        },
+        "duplicate_payload_transfers": 0
+      },
+      "restart": [
+        {
+          "material": "damage",
+          "frames": 18,
+          "field_error": 0,
+          "history_error": 0,
+          "state_error": 0,
+          "state_arrays": 11,
+          "run_ids": [
+            "20261221T195340Z-2ed2d5",
+            "20261221T195334Z-843c7b",
+            "20261221T195351Z-b16f39"
+          ]
+        },
+        {
+          "material": "viscoelastic",
+          "frames": 18,
+          "field_error": 0,
+          "history_error": 0,
+          "state_error": 0,
+          "state_arrays": 9,
+          "run_ids": [
+            "20261221T195401Z-2154a3",
+            "20261221T195358Z-2a8360",
+            "20261221T195406Z-7a2133"
+          ]
+        }
+      ]
+    },
+    "final_build": {
+      "commit": "8a58c8ab",
+      "sha256": {
+        "sdist": "2e70fdb217fe55867f271c5097d6534446513f1b253235fc9b61a709eb2faf99",
+        "mac": "22830731c95370ca0b47a8fd6651feb3b3d58fb6606e4b63324782f07dabf7b3",
+        "linux": "8692e207ced66fa4fc0affeeefffd29d3fa4dec9fbca7299cdbe5c29a1acf8e7"
+      },
+      "smoke": "Mac source/archive, seven installed templates, two-rank example passed.",
+      "templates": [
+        {
+          "template": "steady-heat",
+          "run": "20261221T195651Z-c159d4",
+          "seal": "sha256:aad0cab42f07cf0664175479390696676766f5a80015c762f68024ba6d0b481d",
+          "observables": 8
+        },
+        {
+          "template": "static-solid",
+          "run": "20261221T195655Z-4b0a4b",
+          "seal": "sha256:9c31e55ba763d35b7d9053552f0852b16d4fdac7c706a6950463befc70dafcb2",
+          "observables": 24
+        },
+        {
+          "template": "static-results",
+          "run": "20261221T195659Z-cc52e4",
+          "seal": "sha256:49dcd5507337e8790bb1dcdfde8ab2de6f40ee320c4d220b2c65d20674563efc",
+          "observables": 20
+        },
+        {
+          "template": "structural-dynamics",
+          "run": "20261221T195704Z-766c2d",
+          "seal": "sha256:61d94dcacd2183cc17692087b4a36fb1f2bcb3b966244e08227fc77064f8a6b3",
+          "observables": 30
+        },
+        {
+          "template": "dynamic-results",
+          "run": "20261221T195708Z-66245b",
+          "seal": "sha256:3734d1103da051cb1fd6b42c66a2cbbba683e9bae22bebc72347770424ea36c6",
+          "observables": 37
+        },
+        {
+          "template": "nonlinear-results",
+          "run": "20261221T195712Z-365e46",
+          "seal": "sha256:3917d79a8959b1cf1c1539ac3c23dfa29fee5be054b7b733b2f61006f5e623fe",
+          "observables": 38
+        },
+        {
+          "template": "heat-campaign",
+          "run": "20261221T195716Z-6552f6",
+          "seal": "sha256:8a5384e32eeca8b18a4a65084cb04820cc7929f01e8d792f3407a963df90754f",
+          "observables": 3
+        }
+      ],
+      "recovery": {
+        "recovered": "20261221T195812Z-d72613",
+        "same_exit": true,
+        "concurrent_run": "20261221T195834Z-b5e0bc",
+        "mid_transfer_edit": "blocked",
+        "resources": {
+          "drop": {
+            "child_cpu_seconds": 0.778724,
+            "child_max_rss_bytes": 167579648,
+            "wall_seconds": 6.829338462001033
+          },
+          "second": {
+            "child_cpu_seconds": 0.7517309999999999,
+            "child_max_rss_bytes": 167628800,
+            "wall_seconds": 0.772583083000427
+          }
+        },
+        "original_after_edit": "20261221T195812Z-d72613",
+        "failed": [
+          "failure"
+        ],
+        "not_started": [
+          "not-started"
+        ],
+        "diagnosis": {
+          "stage": "case_execution",
+          "rank": 0,
+          "type": "builtins.ValueError",
+          "code": null,
+          "message": "Intentional failure"
+        },
+        "cancelled_exit": 15,
+        "deadline": 124,
+        "preflight": "passed",
+        "unknown": "blocked",
+        "capacity": {
+          "visible_cpus": 10,
+          "cpu_quota": 3,
+          "memory_limit_bytes": 5368709120,
+          "available_memory_ceiling_bytes": 5000376320,
+          "advisories": [
+            "AFM-PERF-CPU-QUOTA"
+          ]
+        },
+        "duplicate_payload_transfers": 0
+      },
+      "restart": [
+        {
+          "material": "damage",
+          "frames": 18,
+          "field_error": 0,
+          "history_error": 0,
+          "state_error": 0,
+          "state_arrays": 11,
+          "run_ids": [
+            "20261221T195730Z-6bf9f3",
+            "20261221T195724Z-e40da3",
+            "20261221T195742Z-c6c897"
+          ]
+        },
+        {
+          "material": "viscoelastic",
+          "frames": 18,
+          "field_error": 0,
+          "history_error": 0,
+          "state_error": 0,
+          "state_arrays": 9,
+          "run_ids": [
+            "20261221T195754Z-479d3f",
+            "20261221T195750Z-c33c20",
+            "20261221T195759Z-3f3e7b"
+          ]
+        }
+      ],
+      "workers": {
+        "columns": [
+          "requested",
+          "reused",
+          "workers"
+        ],
+        "mac": [
+          [
+            7,
+            0,
+            7
+          ],
+          [
+            9,
+            7,
+            2
+          ],
+          [
+            9,
+            9,
+            0
+          ],
+          [
+            9,
+            0,
+            1
+          ]
+        ],
+        "linux": [
+          [
+            7,
+            0,
+            3
+          ],
+          [
+            9,
+            7,
+            2
+          ],
+          [
+            9,
+            9,
+            0
+          ],
+          [
+            9,
+            0,
+            1
+          ]
+        ]
+      },
+      "resume_external_links": {
+        "scope": "two cases: a scalar outcome, and one declaring an unverifiable external output; no network requests allowed",
+        "before": [
+          true,
+          true
+        ],
+        "after_mac": [
+          true,
+          false
+        ],
+        "after_linux": [
+          true,
+          false
+        ],
+        "issue": "unverified_artifacts"
+      },
+      "cache": {
+        "reused": 32,
+        "bytes_verified": 262342366,
+        "solves": 0,
+        "sftp": 0,
+        "scope": "Exact run IDs matched frozen_run in all 32 rows. Replayed each case with both byte ceilings and max_new_runs at zero. The initial extension control directory without the provider did not contain this run; only the later qualified extension case counted."
+      },
+      "station": {
+        "source_mac_run": "20261221T191607Z-d44380",
+        "linux_to_mac": {
+          "remote": "20261221T191318Z-0970e0",
+          "resumed": "001-run",
+          "selected_bytes": 2742942,
+          "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+          "frames": [
+            141,
+            72
+          ],
+          "shared": 72,
+          "identical_grid": false,
+          "first_reference_index": 69,
+          "fields_checked": true,
+          "identical_suffix": true,
+          "stations": [
+            569,
+            577,
+            577.1,
+            577.2,
+            577.3,
+            577.4,
+            577.5,
+            577.6,
+            577.65,
+            577.675,
+            577.7,
+            577.725,
+            577.75,
+            577.775,
+            577.7875,
+            577.8,
+            577.8125,
+            577.825,
+            577.8375,
+            577.85,
+            577.85625,
+            577.8625,
+            577.87125,
+            577.88,
+            577.884375,
+            577.8905,
+            577.896625,
+            577.90275,
+            577.908875,
+            577.9119375,
+            577.916225,
+            577.9205125,
+            577.9248,
+            577.9290875,
+            577.933375,
+            577.93551875,
+            577.93852,
+            577.94152125,
+            577.9445225,
+            577.94752375,
+            577.950525,
+            577.95352625,
+            577.9565275,
+            577.958028125,
+            577.960129,
+            577.962229875,
+            577.96433075,
+            577.966431625,
+            577.9685325,
+            577.970633375,
+            577.97273425,
+            577.974835125,
+            577.9758855625,
+            577.977356175,
+            577.9794150325,
+            577.98044446125,
+            577.9818856615,
+            577.98332686175,
+            577.984768062,
+            577.98620926225,
+            577.9876504625,
+            577.98909166275,
+            577.990532863,
+            577.99197406325,
+            577.99275531325,
+            577.99384906325,
+            577.99494281325,
+            577.99603656325,
+            577.99713031325,
+            577.99822406325,
+            577.99931781325,
+            578
+          ],
+          "max_absolute_difference": {
+            "Node/U": 1.2576606422953773e-12,
+            "Node/UMAG": 6.181721801112872e-13,
+            "Cell/UR_CELL": 5.417888360170764e-14,
+            "Cell/equivalent_plastic_strain_SP1": 4.7351012000262926e-14,
+            "Cell/equivalent_plastic_strain_SP2": 2.808864252301646e-14,
+            "Cell/equivalent_plastic_strain_SP3": 8.533484249090284e-16,
+            "Cell/equivalent_plastic_strain_SP4": 2.4397150966137815e-14,
+            "Cell/equivalent_plastic_strain_SP5": 4.285460875053104e-14
+          },
+          "max_profile_error_mm": 8.171241461241152e-13,
+          "run_id": "20261221T200040Z-a4094f",
+          "seal": "sha256:0ff54048220ba2907b7be4c47a782596f2ec6545da5bfa15bc63896d8c99afd0"
+        },
+        "mac_to_linux": {
+          "source": "001-run",
+          "resumed": "20261221T200111Z-351b4f",
+          "selected_bytes": 2742896,
+          "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+          "frames": [
+            141,
+            72
+          ],
+          "shared": 72,
+          "identical_grid": false,
+          "first_reference_index": 69,
+          "fields_checked": true,
+          "identical_suffix": true,
+          "stations": [
+            569,
+            577,
+            577.1,
+            577.2,
+            577.3,
+            577.4,
+            577.5,
+            577.6,
+            577.65,
+            577.675,
+            577.7,
+            577.725,
+            577.75,
+            577.775,
+            577.7875,
+            577.8,
+            577.8125,
+            577.825,
+            577.8375,
+            577.85,
+            577.85625,
+            577.8625,
+            577.87125,
+            577.88,
+            577.884375,
+            577.8905,
+            577.896625,
+            577.90275,
+            577.908875,
+            577.9119375,
+            577.916225,
+            577.9205125,
+            577.9248,
+            577.9290875,
+            577.933375,
+            577.93551875,
+            577.93852,
+            577.94152125,
+            577.9445225,
+            577.94752375,
+            577.950525,
+            577.95352625,
+            577.9565275,
+            577.958028125,
+            577.960129,
+            577.962229875,
+            577.96433075,
+            577.966431625,
+            577.9685325,
+            577.970633375,
+            577.97273425,
+            577.974835125,
+            577.9758855625,
+            577.977356175,
+            577.9794150325,
+            577.98044446125,
+            577.9818856615,
+            577.98332686175,
+            577.984768062,
+            577.98620926225,
+            577.9876504625,
+            577.98909166275,
+            577.990532863,
+            577.99197406325,
+            577.99275531325,
+            577.99384906325,
+            577.99494281325,
+            577.99603656325,
+            577.99713031325,
+            577.99822406325,
+            577.99931781325,
+            578
+          ],
+          "max_absolute_difference": {
+            "Node/U": 4.334310688136611e-13,
+            "Node/UMAG": 1.5631940186722204e-13,
+            "Cell/UR_CELL": 2.398081733190338e-14,
+            "Cell/equivalent_plastic_strain_SP1": 1.8818280267396403e-14,
+            "Cell/equivalent_plastic_strain_SP2": 1.0380585280245214e-14,
+            "Cell/equivalent_plastic_strain_SP3": 0,
+            "Cell/equivalent_plastic_strain_SP4": 9.978129433818594e-15,
+            "Cell/equivalent_plastic_strain_SP5": 1.7069679003611782e-14
+          },
+          "max_profile_error_mm": 3.126388037344441e-13,
+          "seal": "sha256:f2aa999ffd9ec7b22c7b1568819ea6dfe324dcbf54f0632c663ea6ef0f3f1e65"
+        }
+      },
+      "regression": {
+        "mac_local": {
+          "passed": 120,
+          "requires_mpi": 1
+        },
+        "mac_mpi_4": {
+          "passed_per_rank": 11,
+          "requires_exactly_two": 1
+        },
+        "linux": {
+          "passed": 533,
+          "requires_mpi": 4,
+          "requires_python_mumps": 3
+        },
+        "linux_mpi_2": {
+          "passed_per_rank": 12
+        },
+        "linux_mpi_4": {
+          "passed_per_rank": 11,
+          "requires_exactly_two": 1
+        },
+        "final_mac_scope": {
+          "files": 69,
+          "passed": 1165,
+          "skipped": 25,
+          "seconds": 359.45
+        },
+        "cli_isolation": {
+          "note": "An additional source invocation without a checkout PYTHONPATH picked up a pre-existing 0.5.5.dev0 in a CLI subprocess, not the tested 0.5.7.dev0. The same group with the documented source path passed. Each Mac installation also ran test_cli_startup.py outside the checkout with -I and no src insertion.",
+          "source_group_passed": 297,
+          "installed_B_passed": 8,
+          "installed_combination_passed": 8,
+          "source_path_subprocess_tests": {
+            "files": 47,
+            "passed": 840,
+            "skipped": 106
+          },
+          "after_test_only_fix": {
+            "scope": "CLI startup subprocesses use the same package as their pytest parent. Repeated original source command without setting PYTHONPATH and ran test_cli_startup and test_api_discovery separately outside the checkout in each installation.",
+            "source_group_passed": 297,
+            "installed_B_passed": 31,
+            "installed_combination_passed": 31
+          }
+        }
+      },
+      "combination": {
+        "scope": "Disjoint temporary snapshot: B 8a58c8ab plus 40 files from A 3e393027 since 7b3beb43. No Git merge or release. Installed tests load validation helpers from the temporary snapshot root only, not src.",
+        "sha256": {
+          "sdist": "ea396ea508fc9d9d67d43ab3619d08d8b97b849171c6baa2da9cce9b8a3f268e",
+          "mac": "7b3657433a185a1b24a1d3a7e68e4bd0583b5c0dfef2c3a7e7c9b5647ff4f135",
+          "linux": "8ccdcb0c1e99b3dffb64529c503a6b081f550cf4531d62a34011959daa03a180"
+        },
+        "mac": {
+          "passed": 292,
+          "requires_mpi": 1
+        },
+        "mac_mpi_2": {
+          "passed_per_rank": 12
+        },
+        "unmatched": {
+          "run": "20261221T200628Z-1e8322",
+          "case_sha256": "dc189ea278df2e4270c33c302a5fcf9ef84a67360a7de8955557079f791fc9b1",
+          "issue": "reentrant_honeycomb: finite_array.xdmf/0/points: different mesh sizes (8588, 3) vs (8600, 3). Compare with identical input meshes.",
+          "seal": "sha256:9e589903f30574f0b1098f788c012f56c5c5ee97af8329282731b3f6fca3b38f"
+        },
+        "job_isolation": {
+          "same_project": true,
+          "same_request": "analysis-01",
+          "wrong_receipt_blocked": [
+            "status",
+            "cancel",
+            "inspect",
+            "fetch"
+          ],
+          "cancelled": "20261221T201619Z-fa9b9b",
+          "survived": "20261221T201619Z-2256e1",
+          "seal": "sha256:f718f7e89c7202120d56b7601a8a6c80e735c6d1a216fe4b8141f98ff430128d",
+          "sample_K": 400
+        },
+        "replay": {
+          "reused": 32,
+          "bytes_verified": 262342366,
+          "solves": 0,
+          "sftp": 0,
+          "scope": "Zero new solves and payload bytes authorized. The combined client replayed the 32 frozen_run entries against the upgraded compute host. One batch inventory per project after status and summary checks."
+        },
+        "qualification": {
+          "templates": 7,
+          "direct_projects": 25,
+          "keys": 6698,
+          "offline_probes": 231,
+          "shell_runs": [
+            {
+              "template": "spatial_shell_press",
+              "run": "20261221T200250Z-e311d4",
+              "child_cpu_seconds": 10.079329,
+              "child_max_rss_bytes": 226672640,
+              "wall_seconds": 10.276403420999486
+            },
+            {
+              "template": "numisheet93_draw_bend",
+              "run": "20261221T200314Z-c791f3",
+              "child_cpu_seconds": 159.03121900000002,
+              "child_max_rss_bytes": 232574976,
+              "wall_seconds": 159.6711190720016
+            },
+            {
+              "template": "numisheet93_square_cup",
+              "run": "20261221T200836Z-37a064",
+              "child_cpu_seconds": 257.56871,
+              "child_max_rss_bytes": 302706688,
+              "wall_seconds": 258.29326020199915
+            }
+          ]
+        },
+        "viewer": {
+          "unmodified": 5,
+          "independent_label_assertion": 3,
+          "scope": "Five fields_xdmf templates ran A as-is. Three shell cases used the separate check described in frozen.viewer_integration.scope. All eight checked that a tampered copy fails verification and that the original stayed intact.",
+          "rows": [
+            {
+              "name": "steady-heat",
+              "field": "Temperature",
+              "range": [
+                364.2857142857268,
+                400
+              ],
+              "run": "20261221T200256Z-5eec5c",
+              "probes": 1
+            },
+            {
+              "name": "static-solid",
+              "field": "MISES",
+              "range": [
+                1381643.1546640089,
+                18224356.751906294
+              ],
+              "run": "20261221T200301Z-596d2a",
+              "probes": 2
+            },
+            {
+              "name": "static-results",
+              "field": "UMAG",
+              "range": [
+                0,
+                0.00048505678268093556
+              ],
+              "run": "20261221T200305Z-ada902",
+              "probes": 1
+            },
+            {
+              "name": "structural-dynamics",
+              "field": "UMAG",
+              "range": [
+                0,
+                0.000002196661825753673
+              ],
+              "run": "20261221T200309Z-594cdc",
+              "probes": 1
+            },
+            {
+              "name": "dynamic-results",
+              "field": "UMAG",
+              "range": [
+                0,
+                0.000008926067721522164
+              ],
+              "run": "20261221T200312Z-c817b9",
+              "probes": 1
+            },
+            {
+              "name": "spatial_shell_press",
+              "field": "equivalent_plastic_strain_SP5",
+              "range": [
+                0,
+                0.02143923205972051
+              ],
+              "run": "20261221T200250Z-e311d4",
+              "probes": 6
+            },
+            {
+              "name": "numisheet93_draw_bend",
+              "field": "equivalent_plastic_strain_SP5",
+              "range": [
+                0,
+                0.151425209233747
+              ],
+              "run": "20261221T200314Z-c791f3",
+              "probes": 6
+            },
+            {
+              "name": "numisheet93_square_cup",
+              "field": "equivalent_plastic_strain_SP5",
+              "range": [
+                0,
+                0.8546662618731281
+              ],
+              "run": "20261221T200836Z-37a064",
+              "probes": 6
+            }
+          ]
+        },
+        "lifecycle": {
+          "runs": [
+            "20261221T201746Z-6fd888",
+            "20261221T201748Z-b8b378",
+            "20261221T201749Z-7de120",
+            "20261221T201751Z-af7c23"
+          ],
+          "replay": "same results",
+          "status_checks": 12,
+          "cancelled": "20261221T201755Z-31d84d",
+          "scope": "One more batch after final installed exercises. Same two already-exited python entries with PPID 1 before and after, no live solver or new zombie records. Tini supervises sshd, not unrelated processes started outside its tree."
+        },
+        "numerical_detail": {
+          "description": "Linux returned data versus the Mac reference. Entries include coordinates, times and repeated outputs; they are not independent tests. Field entries: values for /Node/ and /Cell/ keys only. Max absolute differences use compare_installed.py from the combined snapshot (one-to-one site alignment, no averaging).",
+          "field_entries": 3796402,
+          "forming": [
+            {
+              "name": "numisheet93_draw_bend",
+              "run": "20261221T200314Z-c791f3",
+              "frames": 141,
+              "displacement_max_abs_mm": 1.977973340672179e-12,
+              "rotation_max_abs_rad": 5.573319583618286e-14,
+              "plastic_strain_max_abs_by_layer": [
+                4.884981308350689e-14,
+                2.871314297436811e-14,
+                8.533484249090284e-16,
+                2.4397150966137815e-14,
+                4.285460875053104e-14
+              ],
+              "quantity_max_abs": {
+                "quantity/die_work/N mm": 0,
+                "quantity/punch_work/N mm": 1.4551915228366852e-11,
+                "quantity/holder_work/N mm": 1.4210854715202004e-13,
+                "quantity/punch_stroke/mm": 0,
+                "quantity/edge_0_flange_angle/deg": 4.583000645652646e-13,
+                "quantity/edge_0_wall_angle/deg": 4.405364961712621e-13,
+                "quantity/edge_5_flange_angle/deg": 4.725109192804666e-13,
+                "quantity/edge_5_wall_angle/deg": 4.263256414560601e-13
+              }
+            },
+            {
+              "name": "numisheet93_square_cup",
+              "run": "20261221T200836Z-37a064",
+              "frames": 240,
+              "displacement_max_abs_mm": 6.524988882539162e-13,
+              "rotation_max_abs_rad": 1.6816496112292967e-13,
+              "plastic_strain_max_abs_by_layer": [
+                4.618527782440651e-14,
+                2.7922109069322687e-14,
+                1.709743457922741e-14,
+                3.930189507173054e-14,
+                6.017408793468348e-14
+              ],
+              "quantity_max_abs": {
+                "quantity/stroke/mm": 0,
+                "quantity/Dx/mm": 3.552713678800501e-15,
+                "quantity/Dy/mm": 0,
+                "quantity/Dd/mm": 1.0658141036401503e-14
+              }
+            },
+            {
+              "name": "spatial_shell_press",
+              "run": "20261221T200250Z-e311d4",
+              "frames": 84,
+              "displacement_max_abs_mm": 8.804068585277491e-14,
+              "rotation_max_abs_rad": 4.288236432614667e-15,
+              "plastic_strain_max_abs_by_layer": [
+                3.4867941867133823e-15,
+                2.4147350785597155e-15,
+                2.609024107869118e-15,
+                4.508546314063722e-15,
+                5.559788740505667e-15
+              ],
+              "quantity_max_abs": {
+                "quantity/punch_work/N mm": 1.4097167877480388e-10,
+                "quantity/left_work/N mm": 0,
+                "quantity/right_work/N mm": 0
+              }
+            }
+          ],
+          "numeric_entries": 6877240
+        },
+        "powered_off": {
+          "scope": "Both exercise containers stopped before the final Mac read. Same 32 run IDs and seals, offline audit hook forbids networking and child launches for the bulk check. The separate solver-free client may start the local CLI.",
+          "rows": 32,
+          "keys": 6698,
+          "probes": 231,
+          "remote_and_offline": {
+            "record": "wall/outputs/20261221T201415Z-c2776d/result.json",
+            "run": "20261221T201415Z-c2776d",
+            "remote_sample": {
+              "schema": "agentfem.visualization-probe.v1",
+              "frame": 0,
+              "time": 0,
+              "association": "point",
+              "index": 0,
+              "field": "Temperature",
+              "value": 400,
+              "unit": "K",
+              "scope": "saved_display_mesh_index"
+            },
+            "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+            "seal": "sha256:f1ebd075ea77af504a2a394d17d80641a5824001d7947db2b0b6a51a8fa007af",
+            "node_0_K": 400,
+            "error_K": 0
+          }
+        }
+      }
+    }
+  },
+  "prior_and_recovery": {
+    "builds": {
+      "91c21aa0": {
+        "mac": "efceaa1f27a6dd5e8dd153349de0a85f567c88faf526d239ba042f4d6208c64e",
+        "linux": "150ee0bdd2d5893bb82ae4a5880b36285c3e0dee10b4f8624d06511477b509c0"
+      },
+      "6cf736b3": {
+        "mac": "8b1d9f6b900783dabb92f6b39315b588a528f54fe92e401ea5a5e85cc077b19a",
+        "linux": "d5479b22a5972a61a1583927aaccba4e359cca531ef7e1fb8662d1a33aee9618"
+      }
+    },
+    "receipt_recovery": {
+      "build": "91c21aa0",
+      "client": {
+        "record": "wall/outputs/20261221T181658Z-f61b08/result.json",
+        "run": "20261221T181658Z-f61b08",
+        "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+        "seal": "sha256:cd38287518c455cf53fca1894ade87f2b664a820c2361ddeaaa8a3db0910651f",
+        "node_0_K": 400,
+        "error_K": 0
+      },
+      "faults": {
+        "recovered": "20261221T181655Z-abb097",
+        "same_exit": true,
+        "concurrent_run": "20261221T181717Z-596141",
+        "resources": {
+          "drop": {
+            "child_cpu_seconds": 0.738949,
+            "child_max_rss_bytes": 167677952,
+            "wall_seconds": 6.766877169999134
+          },
+          "second": {
+            "child_cpu_seconds": 0.741128,
+            "child_max_rss_bytes": 167682048,
+            "wall_seconds": 0.7682082080000328
+          }
+        },
+        "original_after_edit": "20261221T181655Z-abb097",
+        "failed": [
+          "failure"
+        ],
+        "not_started": [
+          "not-started"
+        ],
+        "cancelled_exit": 15,
+        "deadline": 124,
+        "preflight": "passed",
+        "unknown": "blocked",
+        "capacity": {
+          "visible_cpus": 10,
+          "cpu_quota": 3,
+          "memory_limit_bytes": 5368709120,
+          "available_memory_ceiling_bytes": 1976614912,
+          "advisories": [
+            "AFM-PERF-CPU-QUOTA"
+          ]
+        },
+        "duplicate_payload_transfers": 0
+      },
+      "client_without_project": {
+        "source": "runs",
+        "runs": 32,
+        "files": 187,
+        "probes": 231,
+        "retry_payloads": 0
+      }
+    },
+    "mpi": {
+      "build": "91c21aa0",
+      "scope": "Mac installed solver, not remote execution",
+      "checks_per_rank": 8,
+      "ranks": [
+        2,
+        4
+      ],
+      "restart": [
+        {
+          "driver": "portable_shell_state_driver.py",
+          "rank": 4,
+          "action": "write",
+          "stdout": "Mixed shell write passed with 4 ranks"
+        },
+        {
+          "driver": "portable_shell_state_driver.py",
+          "rank": 1,
+          "action": "read",
+          "stdout": "Mixed shell read passed with 1 ranks"
+        },
+        {
+          "driver": "portable_shell_state_driver.py",
+          "rank": 2,
+          "action": "read",
+          "stdout": "Mixed shell read passed with 2 ranks"
+        },
+        {
+          "driver": "portable_surface_section_driver.py",
+          "rank": 4,
+          "action": "write",
+          "stdout": "surface section write: passed with 4 ranks"
+        },
+        {
+          "driver": "portable_surface_section_driver.py",
+          "rank": 1,
+          "action": "read",
+          "stdout": "surface section read: passed with 1 ranks"
+        },
+        {
+          "driver": "portable_surface_section_driver.py",
+          "rank": 2,
+          "action": "read",
+          "stdout": "surface section read: passed with 2 ranks"
+        }
+      ]
+    },
+    "prior_projects": {
+      "static_solid": {
+        "build": "91c21aa0",
+        "runs": [
+          {
+            "version": "0.4.4",
+            "prior": "20261221T182158Z-800ea1",
+            "previous_sha256": "8ea7e0aadc44130730cd5caaa5221058cb7d4cc509c65f186e29f3b4b131abfd",
+            "run": "20261221T182200Z-c64e60",
+            "case_sha256": "0378800caedee612eb5979005ec41870e956339c55e6c7826eb77be9b01d0391",
+            "seal": "sha256:6e159ff4eb60136a2807e7095ffe21a146732326c21255317677c445eb244d52",
+            "keys": 24,
+            "original_keys": 23,
+            "old_flat_tensors": [
+              "fields.xdmf/0/Cell/E",
+              "fields.xdmf/0/Cell/S"
+            ],
+            "added": [
+              "scale/force"
+            ]
+          },
+          {
+            "version": "0.5.3",
+            "prior": "20261221T182205Z-f7ba16",
+            "previous_sha256": "ddd9f04d2617230f2aef66417d91c716147b24f4f9bd3b81d0e7c658e89ccdb9",
+            "run": "20261221T182207Z-12dc03",
+            "case_sha256": "a664beff7bc366a3c725dfcbfc5322c9ebfbc995ae96ee35fdc2f2cb3fae5cf8",
+            "seal": "sha256:167085084208986a299ba33fa2fe87b06e984428fd744882b1f72c096ab4b7b1",
+            "keys": 24,
+            "original_keys": 24,
+            "old_flat_tensors": [],
+            "added": []
+          },
+          {
+            "version": "0.5.6",
+            "prior": "20261221T182212Z-f4e212",
+            "previous_sha256": "b2a9e3f4fd00c8a6f578396c08c2eaed87b7b4bcc67f6931d86db7d68adb362e",
+            "run": "20261221T182214Z-8d2c91",
+            "case_sha256": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0",
+            "seal": "sha256:223ba1a6f52d615af86b0b320a0c171ebb1c3cf6d126d5f0336597d606595a6c",
+            "keys": 24,
+            "original_keys": 24,
+            "old_flat_tensors": [],
+            "added": []
+          }
+        ]
+      },
+      "steady_heat": {
+        "build": "6cf736b3",
+        "version": "0.4.4",
+        "name": "steady-heat",
+        "run": "20261221T183150Z-92269e",
+        "prior": "20261221T183147Z-e3d727",
+        "previous_sha256": "107adaec7662b7b25b6f552be6828aba80457a878258f31482f66e19329c713d",
+        "case_sha256": "74f7b57d65af2fa76fa764970c28b8732dd8cc7a6362e685f80f66770721ba9b",
+        "keys": 8,
+        "original_keys": 8,
+        "old_flat_tensors": [],
+        "added": [],
+        "seal": "sha256:b2446b79b0322ed3641f102627b1c893210918d135ab21b38ad43ccf70a90ff5"
+      },
+      "legacy_reader": {
+        "build": "6cf736b3",
+        "version": "0.4.4",
+        "association": "Cell",
+        "names": [
+          "S",
+          "E"
+        ],
+        "cells": 80,
+        "scalars_checked_per_reader": 640,
+        "readers": [
+          "Unified HDF probe",
+          "VTK grid"
+        ],
+        "max_absolute_error": 0,
+        "unchanged": true
+      }
+    }
+  },
+  "integration": {
+    "control": {
+      "base": "7b3beb43",
+      "main_copy": "dc70248e",
+      "branch": "6cf736b3",
+      "scope": "joint scratch export plus reviewed Track B patches, no Git merge",
+      "mac_metadata": {
+        "installed_before": 299,
+        "installed_after": 0,
+        "installed_templates_with_sidecars_before": 7,
+        "installation": "Temporary macOS tar archive, not a release artifact"
+      },
+      "archive": {
+        "verified_runs": 32,
+        "keys": 6698,
+        "probes": 231
+      }
+    },
+    "builds": {
+      "inspection": {
+        "mac": "924e889a6a1bd1a33cad0cb852a9e6d2351329c8dea4bfb909db21c23163bbf4",
+        "linux": "461d300b8bfe7097ec49749f3424e5bca6eca2a7df65fd6a732b655d99728948"
+      },
+      "quota": {
+        "mac": "1d87bdbfc0a0219e7d5670b3219218053b391718708c30a336248b61c3401574",
+        "linux": "504ebfa8f9e93bddf36274bac64404f7894d629ec746c67d55b6059161396bb1"
+      },
+      "summary_reader": {
+        "mac": "91f6e76863734091da8503c10c7ba713d73ae5e1f7a3146b4585fb2985cc78a1",
+        "linux": "dedf7905cdde8ae09de1136ede6b62d6620d70872c7486160bcc813b82040c58"
+      }
+    },
+    "templates": [
+      {
+        "template": "steady-heat",
+        "run": "20261221T184022Z-448eb3",
+        "observables": 8,
+        "seal": "sha256:afcf19fa475e5a91a66d746dc3a6209cf337d2cb5643e27bed462a6e0f658e0c",
+        "target_quantity": [
+          "temperature_maximum"
+        ]
+      },
+      {
+        "template": "static-solid",
+        "run": "20261221T184027Z-7de367",
+        "observables": 24,
+        "seal": "sha256:2273a61b8658b94dc51c5d5a183318223000970e7ad0169d1c51e56295397433",
+        "target_quantity": [
+          "relative_force_balance_error"
+        ]
+      },
+      {
+        "template": "static-results",
+        "run": "20261221T184031Z-625456",
+        "observables": 20,
+        "seal": "sha256:4df1ea8d4bbf22b79cc79a9a17255afe9686f06fedb9d5abbad2d1c0ad2de5b1",
+        "target_quantity": [
+          "fixed_reaction"
+        ]
+      },
+      {
+        "template": "structural-dynamics",
+        "run": "20261221T184035Z-b5c8e5",
+        "observables": 30,
+        "seal": "sha256:22829ee4f371dc012e986544594e19049a9b803b77db6359770376b404a8c2f3",
+        "target_quantity": [
+          "final_displacement_max_abs"
+        ]
+      },
+      {
+        "template": "dynamic-results",
+        "run": "20261221T184038Z-8db86d",
+        "observables": 37,
+        "seal": "sha256:6805193682fd376f460d946d513360c027d564f0ff7e9e1c8b3f77da93353ef7",
+        "target_quantity": [
+          "final_displacement_max_abs"
+        ]
+      },
+      {
+        "template": "nonlinear-results",
+        "run": "20261221T184042Z-12ea81",
+        "observables": 38,
+        "seal": "sha256:c0acd51cfa2b8fea6291087b55b9a3fd17c21501dc8b180d4ae8a400c8acfe5c",
+        "target_quantity": []
+      },
+      {
+        "template": "heat-campaign",
+        "run": "20261221T184046Z-619e3b",
+        "observables": 3,
+        "seal": "sha256:eb55dc88fcf960152173289757c87c37b242a2ceb59ca4ec0d7b0dd3e8eca0ce",
+        "target_quantity": [
+          "sample_count"
+        ]
+      }
+    ],
+    "recovery": {
+      "recovered": "20261221T183950Z-6ea8f5",
+      "same_exit": true,
+      "concurrent_run": "20261221T184012Z-818dac",
+      "resources": {
+        "drop": {
+          "child_cpu_seconds": 0.750815,
+          "child_max_rss_bytes": 167378944,
+          "wall_seconds": 6.769076918999417
+        },
+        "second": {
+          "child_cpu_seconds": 0.74166,
+          "child_max_rss_bytes": 167436288,
+          "wall_seconds": 0.7629759169994941
+        }
+      },
+      "original_after_edit": "20261221T183950Z-6ea8f5",
+      "failed": [
+        "failure"
+      ],
+      "not_started": [
+        "not-started"
+      ],
+      "diagnosis": {
+        "stage": "case_execution",
+        "rank": 0,
+        "type": "builtins.ValueError",
+        "code": null,
+        "message": "Intentional failure"
+      },
+      "cancelled_exit": 15,
+      "deadline": 124,
+      "preflight": "passed",
+      "unknown": "blocked",
+      "capacity": {
+        "visible_cpus": 10,
+        "cpu_quota": 3,
+        "memory_limit_bytes": 5368709120,
+        "available_memory_ceiling_bytes": 1919942656,
+        "advisories": [
+          "AFM-PERF-CPU-QUOTA"
+        ]
+      },
+      "duplicate_payload_transfers": 0
+    },
+    "inspection": {
+      "runs": 32,
+      "named": 27,
+      "verified_file_bytes": 70297543,
+      "response_json_bytes": 74871,
+      "max_response_json_bytes": 2808,
+      "sftp_transfers": 0,
+      "build": "summary_reader"
+    },
+    "worker_selection": {
+      "run": "20261221T184203Z-deb148",
+      "summary": [
+        {
+          "name": "maximum_error",
+          "value": 0,
+          "unit": "K"
+        }
+      ],
+      "trials": [
+        {
+          "n": 7,
+          "reused": 0,
+          "seconds": 0.7725305009989825,
+          "workers": 3
+        },
+        {
+          "n": 9,
+          "reused": 7,
+          "seconds": 0.7448765419994743,
+          "workers": 2
+        },
+        {
+          "n": 9,
+          "reused": 9,
+          "seconds": 0.01045591700130899,
+          "workers": 0
+        },
+        {
+          "n": 9,
+          "reused": 0,
+          "seconds": 0.1258987920009531,
+          "workers": 1
+        }
+      ],
+      "sequence_k": [
+        360,
+        370,
+        380,
+        390,
+        400,
+        410,
+        420,
+        430,
+        440
+      ],
+      "max_cross_system_difference_k": 0
+    },
+    "packaging": {
+      "archive": "1aac8851efebc804c744d8552c410cc263cb61bf03f21b1927a8e8edd799ec70",
+      "mac": "6848895a4c6fa00892a65a9de6afd1b0ed278c2403e8203cce0612fb668a9cdc",
+      "check": "source, distribution and installed-use smoke",
+      "templates": [
+        "dynamic-results",
+        "heat-campaign",
+        "nonlinear-results",
+        "static-results",
+        "static-solid",
+        "steady-heat",
+        "structural-dynamics"
+      ],
+      "mpi": {
+        "rank_count": 2,
+        "status": "passed",
+        "workflow": "examples/static_elasticity_2d.py"
+      }
+    },
+    "linux_regression": {
+      "installed": "quota",
+      "serial": {
+        "passed": 657,
+        "skipped_two_rank": 4,
+        "skipped_optional_mumps": 3
+      },
+      "ranks_2": {
+        "passed_per_rank": 12
+      },
+      "ranks_4": {
+        "passed_per_rank": 11,
+        "two_rank_only": 1
+      },
+      "optional_io": {
+        "meshio": "5.3.5",
+        "pyvista": "0.48.4",
+        "vtk": "9.6.2",
+        "scope": "Linux test virtualenv only, not the solver runtime"
+      }
+    },
+    "edit_check": {
+      "linux": "quota",
+      "mac": "099c43e506c07a69cdb9786dbb79408125146fb165120a14d3e3eb21230f29db",
+      "recovered": "20261221T185334Z-770696",
+      "same_exit": true,
+      "concurrent_run": "20261221T185356Z-f27ed4",
+      "mid_transfer_edit": "blocked",
+      "resources": {
+        "drop": {
+          "child_cpu_seconds": 0.7580169999999999,
+          "child_max_rss_bytes": 167555072,
+          "wall_seconds": 6.829527711999617
+        },
+        "second": {
+          "child_cpu_seconds": 0.759034,
+          "child_max_rss_bytes": 167440384,
+          "wall_seconds": 0.7747795430004771
+        }
+      },
+      "original_after_edit": "20261221T185334Z-770696",
+      "failed": [
+        "failure"
+      ],
+      "not_started": [
+        "not-started"
+      ],
+      "diagnosis": {
+        "stage": "case_execution",
+        "rank": 0,
+        "type": "builtins.ValueError",
+        "code": null,
+        "message": "Intentional failure"
+      },
+      "cancelled_exit": 15,
+      "deadline": 124,
+      "preflight": "passed",
+      "unknown": "blocked",
+      "capacity": {
+        "visible_cpus": 10,
+        "cpu_quota": 3,
+        "memory_limit_bytes": 5368709120,
+        "available_memory_ceiling_bytes": 767303680,
+        "advisories": [
+          "AFM-PERF-CPU-QUOTA"
+        ]
+      },
+      "duplicate_payload_transfers": 0,
+      "mac_factor_tests": {
+        "passed": 5,
+        "python_mumps": "0.0.6",
+        "sequential": "5.8.2"
+      }
+    },
+    "rerun_sweep": {
+      "mac": [
+        {
+          "count": 7,
+          "reused": 0,
+          "seconds": 1.57291,
+          "active": 7
+        },
+        {
+          "count": 9,
+          "reused": 7,
+          "seconds": 0.50264,
+          "active": 2
+        },
+        {
+          "count": 9,
+          "reused": 9,
+          "seconds": 0.0121,
+          "active": 0
+        },
+        {
+          "count": 9,
+          "reused": 0,
+          "seconds": 0.27781,
+          "active": 1
+        }
+      ],
+      "linux": [
+        {
+          "count": 7,
+          "reused": 0,
+          "seconds": 0.76306,
+          "active": 3
+        },
+        {
+          "count": 9,
+          "reused": 7,
+          "seconds": 0.75459,
+          "active": 2
+        },
+        {
+          "count": 9,
+          "reused": 9,
+          "seconds": 0.01053,
+          "active": 0
+        },
+        {
+          "count": 9,
+          "reused": 0,
+          "seconds": 0.16979,
+          "active": 1
+        }
+      ]
+    }
+  },
+  "runs_scope": "Original one-thread child measurements, excluding network. Response bytes: Python json.dumps of the inspection response only, no SSH framing. Separate read-only queries rechecked earlier results. frozen_run = a56b8ea8; combined_run = 8a58c8ab + local 3e393027. Cases, keys and probe counts checked against each original row. Timings and byte counts apply only to run, not the two later IDs.",
+  "runs": [
+    {
+      "name": "steady-heat",
+      "build": "8c8c4bee",
+      "run": "20261221T174457Z-112d4c",
+      "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+      "seal": "sha256:995b9bba799213d76f6f60ebbc3f37751f442b4de049524c4127c53c25ee61c7",
+      "keys": 8,
+      "probes": 1,
+      "frozen_run": "20261221T190422Z-721230",
+      "frozen_seal": "sha256:b4b5dfb9fe46b5b2e15a0ecea41b6576cb7ed30dd4c714e2ceabbcae21cbd9d8",
+      "combined_run": "20261221T200256Z-5eec5c",
+      "combined_seal": "sha256:de4228282d48a46e1672966c46f12ece8486f918890cdb1798552bf198f2dcf1",
+      "verified_file_bytes": 50321,
+      "inspect_response_bytes": 1884,
+      "wall_seconds": 0.88722,
+      "child_cpu_seconds": 0.85614,
+      "child_max_rss_bytes": 167526400
+    },
+    {
+      "name": "static-solid",
+      "build": "8c8c4bee",
+      "run": "20261221T174503Z-d799f3",
+      "case_sha256": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0",
+      "seal": "sha256:6e9c2bbbb1713077df47a3aeb382f178aa1f762da6c3642f6f734315831d0bc6",
+      "keys": 24,
+      "probes": 5,
+      "frozen_run": "20261221T190427Z-e677f1",
+      "frozen_seal": "sha256:8bf3e40bea906a90e820e96c55b4acb91a40b0ab0e98cd4973c7413b21c8d878",
+      "combined_run": "20261221T200301Z-596d2a",
+      "combined_seal": "sha256:427eb452d239c3d737e16823494a29c32e35999b2659376090f16e231dec55c5",
+      "verified_file_bytes": 78292,
+      "inspect_response_bytes": 2351,
+      "wall_seconds": 0.88855,
+      "child_cpu_seconds": 0.86598,
+      "child_max_rss_bytes": 168898560
+    },
+    {
+      "name": "static-results",
+      "build": "8c8c4bee",
+      "run": "20261221T174507Z-24e616",
+      "case_sha256": "bc008059d5f8e236ebcb600bed2cc2da0f422cc0ab01e80a6f794b996ced8d5e",
+      "seal": "sha256:d8be9e45e368356749eb07206e1c059efbace3af4abfc923d3d370e7656fc32d",
+      "keys": 20,
+      "probes": 3,
+      "frozen_run": "20261221T190431Z-c6f8e3",
+      "frozen_seal": "sha256:c168bab9d1ff412d2b4b82b57a50ef6f93ce1546598034fbc0c1a5961e59eb82",
+      "combined_run": "20261221T200305Z-ada902",
+      "combined_seal": "sha256:94de2f35ae1cfc5c1b45d7e10d5d994e667e8810b2b9927bae46c9371f09090f",
+      "verified_file_bytes": 88680,
+      "inspect_response_bytes": 2153,
+      "wall_seconds": 0.9994,
+      "child_cpu_seconds": 0.93772,
+      "child_max_rss_bytes": 171896832
+    },
+    {
+      "name": "structural-dynamics",
+      "build": "8c8c4bee",
+      "run": "20261221T174511Z-abe743",
+      "case_sha256": "75b11cee05fd35fa982a81a654a8e3648d894059a5ea6567e23e3bcf7a3f5935",
+      "seal": "sha256:634a3d2427ac1a4b34c42d35ed3d3fba898b30d8e3067ffe93054ede499f4030",
+      "keys": 30,
+      "probes": 8,
+      "frozen_run": "20261221T190435Z-eba930",
+      "frozen_seal": "sha256:ec3ceb7e4cd75426f638ea0973087f47b90ddc661afff7fc5a53150ea8164003",
+      "combined_run": "20261221T200309Z-594cdc",
+      "combined_seal": "sha256:5513339280094b8a9fa72d7cf84a8dc494305e62688166cd1cbc751aedfcdd84",
+      "verified_file_bytes": 85725,
+      "inspect_response_bytes": 2170,
+      "wall_seconds": 0.88512,
+      "child_cpu_seconds": 0.85282,
+      "child_max_rss_bytes": 168452096
+    },
+    {
+      "name": "dynamic-results",
+      "build": "8c8c4bee",
+      "run": "20261221T174515Z-c1aaf6",
+      "case_sha256": "10637725d337cf18ad90e00c1af60956f4d51e89c9d3159a68342a972990d133",
+      "seal": "sha256:31a7390fde864f3c9b15ba4eea7f762bc26a4ed504fcb3507185201129654075",
+      "keys": 37,
+      "probes": 8,
+      "frozen_run": "20261221T190439Z-1dee2a",
+      "frozen_seal": "sha256:2407864d6c4f0818cb289381753dc1fbf62989b9727bc894550ae2c8c7e95878",
+      "combined_run": "20261221T200312Z-c817b9",
+      "combined_seal": "sha256:6435570f2bd974c7efbea941a8fca39f4a560888ddb1f1ed2125ef4ffc75e883",
+      "verified_file_bytes": 115844,
+      "inspect_response_bytes": 2110,
+      "wall_seconds": 0.88969,
+      "child_cpu_seconds": 0.8286,
+      "child_max_rss_bytes": 169070592
+    },
+    {
+      "name": "nonlinear-results",
+      "build": "8c8c4bee",
+      "run": "20261221T174518Z-544140",
+      "case_sha256": "b8a49941b5c3bea236e245f36cf3519693af7e2f777ee8306057e18b0ef94a86",
+      "seal": "sha256:58be1a278fb308ce2e14591925f0765d1e2ac8b5f4f2bef5dca835b720bf6a9e",
+      "keys": 38,
+      "probes": 6,
+      "frozen_run": "20261221T190442Z-02c64b",
+      "frozen_seal": "sha256:834f1a9e1dd0b5befd248b55a97be0be547fdedc770fa5f1e06d8d83a8526a71",
+      "combined_run": "20261221T200316Z-86ccad",
+      "combined_seal": "sha256:26904e5d22a7b33929f70b4206bfadf9adf430f8f0e5b9811e02609a8178def7",
+      "verified_file_bytes": 168739,
+      "inspect_response_bytes": 1897,
+      "wall_seconds": 1.08452,
+      "child_cpu_seconds": 1.03821,
+      "child_max_rss_bytes": 171409408
+    },
+    {
+      "name": "heat-campaign",
+      "build": "8c8c4bee",
+      "run": "20261221T174523Z-350a57",
+      "case_sha256": "0a8709aba9acc6f050de28073fc923a7466fbeff65ed8f1452b81d55d363d7fd",
+      "seal": "sha256:620915040b455631d8189b146c5663e8b2e4200f667141cd3212df18b69b0114",
+      "keys": 3,
+      "probes": 0,
+      "frozen_run": "20261221T190447Z-101f08",
+      "frozen_seal": "sha256:ebe4011783ca287967b1313a771eb0a601dda0da42f1b9e8daca91232e181ab5",
+      "combined_run": "20261221T200320Z-8be3f5",
+      "combined_seal": "sha256:255a0ad677c3d61ab32b52f1eb07ea3fa2286e2b38f805782fe9348bdbd2aed5",
+      "verified_file_bytes": 113812,
+      "inspect_response_bytes": 1529,
+      "wall_seconds": 0.89129,
+      "child_cpu_seconds": 0.84863,
+      "child_max_rss_bytes": 158093312
+    },
+    {
+      "name": "history_material",
+      "build": "trial9",
+      "run": "20261221T164949Z-817a19",
+      "case_sha256": "0a6604d223c3d8f6d35129849e5a04a3705d313c38d2ec762a6cb4ee142905aa",
+      "seal": "sha256:1e4b5cb95258e6c241c51de9921a361daa5eca246377c5894636fb7acd35a3cb",
+      "keys": 150,
+      "probes": 12,
+      "frozen_run": "20261221T191210Z-18472f",
+      "frozen_seal": "sha256:edc3cfcc2b433592fe54e28f45497c6728c2cb8c7a692a2651fd98639cbdae42",
+      "combined_run": "20261221T200418Z-e58e84",
+      "combined_seal": "sha256:dfb7582b09518e7e2595150076ce8b9c3080c6a578ad81d143b3a6537c54b2f2",
+      "verified_file_bytes": 1292458,
+      "inspect_response_bytes": 2676,
+      "wall_seconds": 2.27266,
+      "child_cpu_seconds": 2.19193,
+      "child_max_rss_bytes": 171462656
+    },
+    {
+      "name": "small_strain_relaxation",
+      "build": "trial9",
+      "run": "20261221T164956Z-d999e2",
+      "case_sha256": "dc8dafb304339dfc6b663db2143de8001db7a5768a26591eedc73aac4865ca6b",
+      "seal": "sha256:08c18777a6be6c01723ebf91f8831b8829d6ace79c310997a9da35fcfb4a92d0",
+      "keys": 18,
+      "probes": 5,
+      "frozen_run": "20261221T191217Z-87ae84",
+      "frozen_seal": "sha256:32f80fb24473cf2e06549b93e7fc59899a4cdbbb90928086fa8ddbff5e6bc9c1",
+      "combined_run": "20261221T200532Z-35bf74",
+      "combined_seal": "sha256:5823195596668245c6a802302dc5d987b09d4977805faf67492cbe6f0896147e",
+      "verified_file_bytes": 290225,
+      "inspect_response_bytes": 2295,
+      "wall_seconds": 1.20407,
+      "child_cpu_seconds": 1.13499,
+      "child_max_rss_bytes": 169328640
+    },
+    {
+      "name": "tabulated_j2",
+      "build": "trial9",
+      "run": "20261221T165000Z-f1c309",
+      "case_sha256": "dbe179ac5f5d67cb66fb2bb38fe6ac47ad83a02b55a9f32eaa8335f46169d055",
+      "seal": "sha256:8798223b13cf227a436e2bc6a393e0bf9c38e8407f1faeb866bbbb332f040d8b",
+      "keys": 45,
+      "probes": 7,
+      "frozen_run": "20261221T191221Z-22d3d0",
+      "frozen_seal": "sha256:0ea4b41fbaab2c3f5e79ab49ad521645054407ada9b8e015e036c3534f725a46",
+      "combined_run": "20261221T200536Z-12ce84",
+      "combined_seal": "sha256:e88bbaa5d408d7be342d907b64b0e015ce2e4ec0643acab82b96168a4618a837",
+      "verified_file_bytes": 154477,
+      "inspect_response_bytes": 2529,
+      "wall_seconds": 0.85161,
+      "child_cpu_seconds": 0.80376,
+      "child_max_rss_bytes": 168427520
+    },
+    {
+      "name": "creep_heat_feedback",
+      "build": "trial9",
+      "run": "20261221T165004Z-36fc70",
+      "case_sha256": "323d8d3e5b0a3c7307b5ae525bc7f2e1c927d75c4510f6f9cdb6f71d95ca1880",
+      "seal": "sha256:a427036a453052b62d99b4ac1373f7d3256e058b4efd25af17cfd9a92b67a886",
+      "keys": 81,
+      "probes": 9,
+      "frozen_run": "20261221T191224Z-bf365a",
+      "frozen_seal": "sha256:48d00a3c70b061a6231e81c6f850faa17b8b64b5ff117fd41122ca6c30b8662f",
+      "combined_run": "20261221T200337Z-35a633",
+      "combined_seal": "sha256:28574dd01d1702c622ecc5a269573f0037cc2d7a4b39a8b169e0133fb1b09733",
+      "verified_file_bytes": 966554,
+      "inspect_response_bytes": 2799,
+      "wall_seconds": 1.41476,
+      "child_cpu_seconds": 1.38702,
+      "child_max_rss_bytes": 176586752
+    },
+    {
+      "name": "reversible_creep_heat",
+      "build": "trial9",
+      "run": "20261221T165009Z-bee109",
+      "case_sha256": "13f4585ddbcafda90a46156cf583769f3c46c74158bd81510e44ef90ebc63c02",
+      "seal": "sha256:5ae47c71b51e07e40ec455026c46f30f234fa473090dedae448c3018198c169e",
+      "keys": 87,
+      "probes": 10,
+      "frozen_run": "20261221T191229Z-eec612",
+      "frozen_seal": "sha256:da11b67978e96420d88d6321d0f0297e045f6a6daa50ad18af06c50397fe06ff",
+      "combined_run": "20261221T200514Z-437252",
+      "combined_seal": "sha256:371b70528080024cb521eeaa05b68ea86f76e704c5a24368d07a32b1d3bc63ca",
+      "verified_file_bytes": 3152122,
+      "inspect_response_bytes": 2802,
+      "wall_seconds": 2.21854,
+      "child_cpu_seconds": 2.144,
+      "child_max_rss_bytes": 214233088
+    },
+    {
+      "name": "thermal_creep_hold",
+      "build": "trial9",
+      "run": "20261221T165016Z-9577d6",
+      "case_sha256": "377216e49832f5b6889572135dfc3c845ed828fb09c65c24c668b09c25f8890b",
+      "seal": "sha256:97d7a36c1a4037431f9fa24764c19761e1585c2414e78f5c2337214704ce51ad",
+      "keys": 53,
+      "probes": 8,
+      "frozen_run": "20261221T191236Z-35108d",
+      "frozen_seal": "sha256:b22b5cd4f47fd352ba159ade81546b720a2379bb08473ff2ec7013d7aa230308",
+      "combined_run": "20261221T200540Z-063910",
+      "combined_seal": "sha256:58ad77a3e3666b0b4643b599645222dc5f2ccb01aaf394e388cde4c21d095e61",
+      "verified_file_bytes": 189161,
+      "inspect_response_bytes": 2692,
+      "wall_seconds": 0.85762,
+      "child_cpu_seconds": 0.82964,
+      "child_max_rss_bytes": 170295296
+    },
+    {
+      "name": "thermal_creep_life",
+      "build": "trial9",
+      "run": "20261221T165019Z-2b1b44",
+      "case_sha256": "d2e7ccba3731b79cf7c9f76291b791ef16807743f55e1172f429de4f848af0ac",
+      "seal": "sha256:bf1d4e5b00caa8017546256b15d8ed5083b55a96bcfbfc39afb6578f3724d259",
+      "keys": 79,
+      "probes": 8,
+      "frozen_run": "20261221T191240Z-eb2c03",
+      "frozen_seal": "sha256:24e6fc5e772ecb02c52b400115306da0520a4b4f38ac3a05c9b294418950f667",
+      "combined_run": "20261221T200544Z-c30886",
+      "combined_seal": "sha256:a8181ac1acbfce111855e49ab7c1430c5c09ba45608d4d241f498fea4737e8bb",
+      "verified_file_bytes": 1959846,
+      "inspect_response_bytes": 2704,
+      "wall_seconds": 1.34722,
+      "child_cpu_seconds": 1.29785,
+      "child_max_rss_bytes": 205049856
+    },
+    {
+      "name": "thermal_cyclic_creep",
+      "build": "trial9",
+      "run": "20261221T165024Z-75d867",
+      "case_sha256": "6d06312bee63d333aba4c88ba8db295cf91b2ed3009468f9575dabc8a0f990d8",
+      "seal": "sha256:4aa6783471e8678fa1ed1359af22982c0f31900452ce97252e8690932673dcd7",
+      "keys": 86,
+      "probes": 10,
+      "frozen_run": "20261221T191244Z-d5d550",
+      "frozen_seal": "sha256:f235c113d1c8cfb1449992f5203372445b290ccdf3757c890e35f47b32c41364",
+      "combined_run": "20261221T200549Z-997b0a",
+      "combined_seal": "sha256:f18ab76340449453f3a8b0206538d5ba5b561b221db3beafb19be2cc821d9fb2",
+      "verified_file_bytes": 810801,
+      "inspect_response_bytes": 2808,
+      "wall_seconds": 1.79752,
+      "child_cpu_seconds": 1.72349,
+      "child_max_rss_bytes": 172101632
+    },
+    {
+      "name": "thermal_cylinder",
+      "build": "trial9",
+      "run": "20261221T165030Z-cbf12d",
+      "case_sha256": "3e14811a39fc86e7936eb80719d3e24b24116368fbd4e50ba58d62fff59aa46b",
+      "seal": "sha256:5c13215fd21d810774d63c9041271954f4748bc5fc75b16b2fcf055ace0f7b66",
+      "keys": 23,
+      "probes": 9,
+      "frozen_run": "20261221T191250Z-5d45f4",
+      "frozen_seal": "sha256:be8644a4c9a2b3b7b74c8d0765bfaf39869e4f6a4f81169be1f05f80233bb97b",
+      "combined_run": "20261221T200555Z-c500f7",
+      "combined_seal": "sha256:efa23760f2cb8fdd389f36dc3242ae675e483cfe3739f2a17d2718ce866eb011",
+      "verified_file_bytes": 630703,
+      "inspect_response_bytes": 2737,
+      "wall_seconds": 13.19385,
+      "child_cpu_seconds": 13.16771,
+      "child_max_rss_bytes": 435560448
+    },
+    {
+      "name": "norton_constant_load",
+      "build": "trial9",
+      "run": "20261221T165054Z-628fb9",
+      "case_sha256": "64b3e762edf5600edcb3fef3e312213fe636576b12c703df1c5762852b837515",
+      "seal": "sha256:df6310e88217dbaa1d82534550242a1f8ef18878e0f7992171a9040ead3607ba",
+      "keys": 46,
+      "probes": 7,
+      "frozen_run": "20261221T191313Z-753c7b",
+      "frozen_seal": "sha256:c8a9c3704614404618106e3b167ffe27c0c966335e9006cce9bdc5e17c9f5977",
+      "combined_run": "20261221T200506Z-b82bc2",
+      "combined_seal": "sha256:341cae5fa5a19f9053c3d33e1b29106f1cd868e0befec399b90dd4d053cd4c2f",
+      "verified_file_bytes": 175143,
+      "inspect_response_bytes": 2662,
+      "wall_seconds": 0.8841,
+      "child_cpu_seconds": 0.79032,
+      "child_max_rss_bytes": 168632320
+    },
+    {
+      "name": "norton_relaxation",
+      "build": "trial9",
+      "run": "20261221T165057Z-3d7b63",
+      "case_sha256": "14b9c4fcc052520530f9588e5a51debef191f5bd4a54148db97e413c44e4d9e5",
+      "seal": "sha256:26851d75730f8fcd2007ed9bc25ba00d86bec69e937609aa6df76d878b0fce33",
+      "keys": 52,
+      "probes": 7,
+      "frozen_run": "20261221T191317Z-a1660d",
+      "frozen_seal": "sha256:a059b2011caaa099072453d4c459a2220cc5d2d14a3b187815d48732be68a224",
+      "combined_run": "20261221T200510Z-447c15",
+      "combined_seal": "sha256:c17402b02042cc69990df56a5501896438a24bcfca63da53577304b5a1b1690c",
+      "verified_file_bytes": 543159,
+      "inspect_response_bytes": 2630,
+      "wall_seconds": 0.90577,
+      "child_cpu_seconds": 0.87615,
+      "child_max_rss_bytes": 172666880
+    },
+    {
+      "name": "nafems_creep_cylinder",
+      "build": "trial9",
+      "run": "20261221T165101Z-060b2d",
+      "case_sha256": "d2901712658dda8337e0ceaec384a0d17b60eca7dd1c106f22944065f097865c",
+      "seal": "sha256:319135d5159501d4112ade58b6cbe29136368fffd2710b764fcd53f3f5c9327b",
+      "keys": 46,
+      "probes": 7,
+      "frozen_run": "20261221T191321Z-f09ce9",
+      "frozen_seal": "sha256:2295f64c8056982de794dd4f6df8a3b7edf736ad5e488d955875f3274d30e7bc",
+      "combined_run": "20261221T200434Z-03966b",
+      "combined_seal": "sha256:38f6c3f2e7fb359be4e6a2343116401c34f249c70befc39d9fcc25f1745e5bd5",
+      "verified_file_bytes": 2367139,
+      "inspect_response_bytes": 2608,
+      "wall_seconds": 18.25714,
+      "child_cpu_seconds": 18.2287,
+      "child_max_rss_bytes": 192929792
+    },
+    {
+      "name": "shell_edge_bending",
+      "build": "trial9",
+      "run": "20261221T165148Z-016b74",
+      "case_sha256": "34c77fa3d85765ba579f3ba094ef5835cf98749dc09465fcbd1449698f7adc54",
+      "seal": "sha256:5513e1341d030a0ae1b61d591c9a6e76c7f0dc15c4565ca7075e95b13489cbe1",
+      "keys": 17,
+      "probes": 9,
+      "frozen_run": "20261221T191354Z-0b12d8",
+      "frozen_seal": "sha256:a031bae1340b3b1f481da450cf6b0dd5dd336539ee77d12986727fea0c10450b",
+      "combined_run": "20261221T200528Z-5f9af1",
+      "combined_seal": "sha256:5620178598c52aa3d931ae57bf038270c58c9a88c490ad75cded13480a75d8cc",
+      "verified_file_bytes": 96225,
+      "inspect_response_bytes": 2512,
+      "wall_seconds": 0.90376,
+      "child_cpu_seconds": 0.84852,
+      "child_max_rss_bytes": 169672704
+    },
+    {
+      "name": "elliptic_plate",
+      "build": "trial9",
+      "run": "20261221T165152Z-3eba9a",
+      "case_sha256": "38119ea201c36cbc2e0acf1ff448e86d803cbe28f4393fb39a02b24d7bec072c",
+      "seal": "sha256:e538eb190aa151e35afc5ca462cd874598f75ffa555b929e7551738f574829c8",
+      "keys": 22,
+      "probes": 5,
+      "frozen_run": "20261221T191358Z-799803",
+      "frozen_seal": "sha256:1e82ee89b4c6bbad35e221b0cb012ecca0cd40eba858974d35de9a64437732fc",
+      "combined_run": "20261221T200342Z-6a5770",
+      "combined_seal": "sha256:fe31acf65c090e21e286a3b8dab9a603469a8b1451e94971feffe153180d6785",
+      "verified_file_bytes": 128598,
+      "inspect_response_bytes": 2254,
+      "wall_seconds": 1.91364,
+      "child_cpu_seconds": 1.87993,
+      "child_max_rss_bytes": 177569792
+    },
+    {
+      "name": "geometric_elastic_cantilever",
+      "build": "trial9",
+      "run": "20261221T165157Z-1668cd",
+      "case_sha256": "fd32bd08543f0962f3278c3cf0f0458a0a4708ed61507d8776133b21bba67af3",
+      "seal": "sha256:c382f07d2f24899d7891c9d01e9407628023dc55b255c84e0df06e1ff13c899f",
+      "keys": 7,
+      "probes": 2,
+      "frozen_run": "20261221T191403Z-402898",
+      "frozen_seal": "sha256:ad5230c88eeb87b17d1d547c816476f1e941bbbd668de9b30ce31d4312a6e042",
+      "combined_run": "20261221T200400Z-4c4386",
+      "combined_seal": "sha256:d2b1de0ea1f604b29a0687e182e9cdaecb684b2a01606b8e6fb27533430cb282",
+      "verified_file_bytes": 414980,
+      "inspect_response_bytes": 1928,
+      "wall_seconds": 1.97991,
+      "child_cpu_seconds": 1.94959,
+      "child_max_rss_bytes": 172306432
+    },
+    {
+      "name": "geometric_elastic_column",
+      "build": "trial9",
+      "run": "20261221T165204Z-621243",
+      "case_sha256": "00b4978046488f0b6c3ee194fc1ed478d2cb3b8d23ea5ca87f17cd40d51bf772",
+      "seal": "sha256:b57dd046d6a35cecc7efc297ab7dc8bd0d36404838ae828ed05509cdfc0c5017",
+      "keys": 14,
+      "probes": 2,
+      "frozen_run": "20261221T191415Z-0b2de2",
+      "frozen_seal": "sha256:5e57b8f2e54e2205864f05455b19155e060477b42d8f790cd4118b64d32a779f",
+      "combined_run": "20261221T200411Z-d0bc06",
+      "combined_seal": "sha256:7839174bd138ce2b9c6d6d73d6a752fb83d0a315efa095a41d254bdabf105f2a",
+      "verified_file_bytes": 348495,
+      "inspect_response_bytes": 1975,
+      "wall_seconds": 1.94312,
+      "child_cpu_seconds": 1.92098,
+      "child_max_rss_bytes": 172179456
+    },
+    {
+      "name": "imperfect_column",
+      "build": "trial9",
+      "run": "20261221T165210Z-22e9e6",
+      "case_sha256": "eadf3e899b812dfa3f5ddfaf7f762c5459a864ccd52cb195d8db8cbd32f93530",
+      "seal": "sha256:86d801639e3c7d6d4da90aa067286527107ee06dfbd2911bc227b05951836c06",
+      "keys": 14,
+      "probes": 2,
+      "frozen_run": "20261221T191423Z-4bad2b",
+      "frozen_seal": "sha256:5d0655d3d56955dc45d76c95eed412982b316e802708a5c8a60ce6a6c84f9f29",
+      "combined_run": "20261221T200425Z-18edb8",
+      "combined_seal": "sha256:5f2e8d414d72cf275ba06e47b20addf4a6edfcad8f14720a2d7f0defb21797c4",
+      "verified_file_bytes": 198814,
+      "inspect_response_bytes": 1882,
+      "wall_seconds": 1.31979,
+      "child_cpu_seconds": 1.28307,
+      "child_max_rss_bytes": 176222208
+    },
+    {
+      "name": "shallow_arch_arc_length",
+      "build": "trial9",
+      "run": "20261221T165215Z-e9c0f6",
+      "case_sha256": "935f60cf5cbddc71f3ddea12441dae5513c225ae2cefc2d81e85860dfcbd1ded",
+      "seal": "sha256:eef1cf1e35eda57aa88f8f9a2d1a7b3416bfe9e6b9f9c3724896714843ba9b43",
+      "keys": 12,
+      "probes": 2,
+      "frozen_run": "20261221T191430Z-d8f32b",
+      "frozen_seal": "sha256:5f0fbe9348e8997286aee240472fac1d4e289f35e50c59f8d28b9574638c49c9",
+      "combined_run": "20261221T200520Z-ca5e05",
+      "combined_seal": "sha256:abce7d165968b06a5b37e7261c02ff5f17163e68a29a7c56060df3377d18b0b8",
+      "verified_file_bytes": 76378,
+      "inspect_response_bytes": 1875,
+      "wall_seconds": 2.1645,
+      "child_cpu_seconds": 2.10576,
+      "child_max_rss_bytes": 161992704
+    },
+    {
+      "name": "linear_buckling_column",
+      "build": "trial9",
+      "run": "20261221T165221Z-4395e8",
+      "case_sha256": "84003cf4f30588b2f6bca5b8201eeffec6c4dabff4b1f45c7db03668f8d2f27c",
+      "seal": "sha256:90c5f39e623d46738b4c85f973a1c19b2831afe2a3a428c6ba95e79e67bf25d1",
+      "keys": 11,
+      "probes": 4,
+      "frozen_run": "20261221T191437Z-f5215b",
+      "frozen_seal": "sha256:9371596401779577e69565ec54683a515ca3166c5a7a4649f8d4ec279903aa80",
+      "combined_run": "20261221T200430Z-d9f014",
+      "combined_seal": "sha256:dea75c6e4442e5ddcb3ac46ba995c656182f53db050c37640774cfd67537d169",
+      "verified_file_bytes": 107400,
+      "inspect_response_bytes": 2043,
+      "wall_seconds": 0.8512,
+      "child_cpu_seconds": 0.82626,
+      "child_max_rss_bytes": 178647040
+    },
+    {
+      "name": "composite_tet_dynamics",
+      "build": "trial9",
+      "run": "20261221T165225Z-8f16d6",
+      "case_sha256": "440d296fddc3a6bb137a0d58c74bebd7e4c660f86ee345feb48a9eddaf6e20ab",
+      "seal": "sha256:87eb5a5ab90832c775dfc23fbc9a512df3c7c4bef32fb91c6eefa49ddf5d3064",
+      "keys": 120,
+      "probes": 14,
+      "frozen_run": "20261221T191441Z-9b6ce2",
+      "frozen_seal": "sha256:32b5786e68602285dccf795cdb69e113f42f8634f59c1509a9f3cc5734717f2c",
+      "combined_run": "20261221T200334Z-22db74",
+      "combined_seal": "sha256:84832385f5f7cdf95c9040ec0c571c5a2c5fa0464ea5b723684cc4a66aaca1c4",
+      "verified_file_bytes": 330087,
+      "inspect_response_bytes": 2255,
+      "wall_seconds": 0.8296,
+      "child_cpu_seconds": 0.80261,
+      "child_max_rss_bytes": 163786752
+    },
+    {
+      "name": "explicit_nodal_pulse",
+      "build": "trial9",
+      "run": "20261221T165229Z-4398fa",
+      "case_sha256": "4c137a8df3a40cfb2b7ce4b1bca2ce2de24f2560621783474db49fcf5d017577",
+      "seal": "sha256:fd0f132eb314e90340a0142dc9f29e15c3d2d78559c8b723bd353182657b179c",
+      "keys": 404,
+      "probes": 8,
+      "frozen_run": "20261221T191445Z-e8076a",
+      "frozen_seal": "sha256:74724218c1ad2bbbec9c8fbe35a757f65b4deea8b26f5ed693ce00a41746f946",
+      "combined_run": "20261221T200347Z-98688d",
+      "combined_seal": "sha256:193d6437f1666e6876dc6c16b88241a6c046aa1f7760bc5675c8f142d537222d",
+      "verified_file_bytes": 8003149,
+      "inspect_response_bytes": 1956,
+      "wall_seconds": 2.8424,
+      "child_cpu_seconds": 2.78334,
+      "child_max_rss_bytes": 204075008
+    },
+    {
+      "name": "extensions/reference_material/project",
+      "build": "trial9",
+      "run": "20261221T165238Z-d866a2",
+      "case_sha256": "1999650f35fdc88642711b0f61475202903a35d5a3ec0edda5a1dc21299d3e7b",
+      "seal": "sha256:8af8343afa4a6483f6a343796f35079d3cb38e374ec977c6ba81e3afd84451f5",
+      "keys": 21,
+      "probes": 5,
+      "frozen_run": "20261221T191523Z-114f45",
+      "frozen_seal": "sha256:7b364bda78dc58cc5a0094e80939aed9932aab2c4c73193ee1c346f3dd349752",
+      "combined_run": "20261221T200620Z-9b4e79",
+      "combined_seal": "sha256:62c2f2127f8d807b90594c80cefe994357c731f21c83af6f8d3d79c3c63c9960",
+      "verified_file_bytes": 132191,
+      "inspect_response_bytes": 2443,
+      "wall_seconds": 0.9003,
+      "child_cpu_seconds": 0.83111,
+      "child_max_rss_bytes": 170983424
+    },
+    {
+      "name": "spatial_shell_press",
+      "build": "trial9",
+      "run": "20261221T164834Z-19b3c0",
+      "case_sha256": "f0833e2f5f29637b463ca8c7344962e65a065731bd4f4dba59376b4085bea233",
+      "seal": "sha256:9196f2cd3b79af942107495c5bd5e5ffd26a5bb20b718edebb19897cb5bb1bac",
+      "keys": 927,
+      "probes": 16,
+      "frozen_run": "20261221T191254Z-94aae3",
+      "frozen_seal": "sha256:bb509cec0079061eea7c8c380a216a41af0ac4bdd053182e9bca7acdc362582c",
+      "combined_run": "20261221T200250Z-e311d4",
+      "combined_seal": "sha256:c766c2d5829792fdc8e6a24fa44121edd7352ee90a87fff2a4a3b34ab275b008",
+      "verified_file_bytes": 7337764,
+      "inspect_response_bytes": 2750,
+      "wall_seconds": 144.04413,
+      "child_cpu_seconds": 143.71193,
+      "child_max_rss_bytes": 1778593792
+    },
+    {
+      "name": "numisheet93_draw_bend",
+      "build": "fb26b42a",
+      "run": "20261221T171647Z-8671ef",
+      "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+      "seal": "sha256:130458f3570bd08bba4d776c06182a0a76bd1611ddcf3d1755b47a91bf3db75d",
+      "keys": 1559,
+      "probes": 16,
+      "frozen_run": "20261221T191318Z-0970e0",
+      "frozen_seal": "sha256:fd4752133d43b80c0e383093e51605b54b99f9cc470c3950804d230c482ff3c2",
+      "combined_run": "20261221T200314Z-c791f3",
+      "combined_seal": "sha256:938bb96709db8e0b21e46ae0f6b8217f55ed0ef716bb88e837f60bd099aed78c",
+      "verified_file_bytes": 5981130,
+      "inspect_response_bytes": 2493,
+      "wall_seconds": 172.42746,
+      "child_cpu_seconds": 171.69722,
+      "child_max_rss_bytes": 1084862464
+    },
+    {
+      "name": "numisheet93_square_cup",
+      "build": "c4364507",
+      "run": "20261221T173357Z-189232",
+      "case_sha256": "9f00a9261dd5f47b7e61044a90f37ef43d99f35c3d3bd89bd0ae8224788dd534",
+      "seal": "sha256:defe0adf4836c09264d154ae9b4424d10cf0cbde7e9d5b5200160f010601f300",
+      "keys": 2644,
+      "probes": 16,
+      "frozen_run": "20261221T191839Z-c0201c",
+      "frozen_seal": "sha256:608d34fd6de2b392728c622329d87904c389abcd4180cd8719ef78243946b214",
+      "combined_run": "20261221T200836Z-37a064",
+      "combined_seal": "sha256:b68a0eefef1aa568fc21371ac9a6e241387879c5fdf0d47c62accca97492ce82",
+      "verified_file_bytes": 33909131,
+      "inspect_response_bytes": 2469,
+      "wall_seconds": 358.4737,
+      "child_cpu_seconds": 357.82779,
+      "child_max_rss_bytes": 1878257664
+    }
+  ],
+  "heat": {
+    "max_error_K": 1.4381384971784428e-11,
+    "outward_power_W": [
+      -321.4285714282784,
+      321.4285714286483
+    ]
+  },
+  "recovery": {
+    "recovered": "20261221T174504Z-824827",
+    "same_exit": true,
+    "concurrent_run": "20261221T174527Z-6df94f",
+    "resources": {
+      "drop": {
+        "child_cpu_seconds": 0.8666419999999999,
+        "child_max_rss_bytes": 167571456,
+        "wall_seconds": 6.932308753000143
+      },
+      "second": {
+        "child_cpu_seconds": 0.825151,
+        "child_max_rss_bytes": 167579648,
+        "wall_seconds": 0.8890132500000618
+      }
+    },
+    "failed": [
+      "failure"
+    ],
+    "not_started": [
+      "not-started"
+    ],
+    "cancelled_exit": -15,
+    "deadline": 124,
+    "preflight": "passed",
+    "unknown": "blocked",
+    "capacity": {
+      "visible_cpus": 10,
+      "cpu_quota": 3,
+      "memory_limit_bytes": 5368709120,
+      "available_memory_ceiling_bytes": 2050945024,
+      "advisories": [
+        "AFM-PERF-CPU-QUOTA"
+      ]
+    },
+    "duplicate_payload_transfers": 0
+  },
+  "restart": {
+    "build": "c4364507",
+    "history": [
+      {
+        "material": "damage",
+        "frames": 18,
+        "field_error": 0,
+        "history_error": 0,
+        "state_error": 0,
+        "state_arrays": 11,
+        "run_ids": [
+          "20261221T173408Z-7277f9",
+          "20261221T173401Z-8ef724",
+          "20261221T173423Z-9904eb"
+        ]
+      },
+      {
+        "material": "viscoelastic",
+        "frames": 18,
+        "field_error": 0,
+        "history_error": 0,
+        "state_error": 0,
+        "state_arrays": 9,
+        "run_ids": [
+          "20261221T173438Z-be488b",
+          "20261221T173433Z-d80b92",
+          "20261221T173445Z-1580c1"
+        ]
+      }
+    ],
+    "draw_bend": {
+      "remote_build": "921615a0",
+      "linux_worker_and_mac_resume": "c4364507",
+      "control": "fb26b42a",
+      "stations": 70,
+      "station_payloads": 350,
+      "all_bytes": 198032221,
+      "full_keys": 1559,
+      "linux_before_after_max_abs": 0,
+      "registered_result_seal": "sha256:c622bb723e9dbc106f4a08c23eec92162aaa09a0e3d72d668f5e6cdcd5d915eb",
+      "checkpoint_mm": 69,
+      "profile_points": 702,
+      "remote": "20261221T172150Z-12c545",
+      "resumed": "001-run",
+      "selected_bytes": 2742919,
+      "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+      "frames": [
+        141,
+        72
+      ],
+      "shared": 72,
+      "identical_grid": false,
+      "first_reference_index": 69,
+      "fields_checked": true,
+      "identical_suffix": true,
+      "max_absolute_difference": {
+        "Node/U": 1.2576606422953773e-12,
+        "Node/UMAG": 6.181721801112872e-13,
+        "Cell/UR_CELL": 5.417888360170764e-14,
+        "Cell/equivalent_plastic_strain_SP1": 4.7351012000262926e-14,
+        "Cell/equivalent_plastic_strain_SP2": 2.808864252301646e-14,
+        "Cell/equivalent_plastic_strain_SP3": 8.533484249090284e-16,
+        "Cell/equivalent_plastic_strain_SP4": 2.4397150966137815e-14,
+        "Cell/equivalent_plastic_strain_SP5": 4.285460875053104e-14
+      },
+      "max_profile_error_mm": 8.171241461241152e-13
+    }
+  },
+  "square_cup": {
+    "stroke_mm": 40,
+    "frames": 240,
+    "Dx_mm": 29.13677100139717,
+    "Dy_mm": 29.215978321012027,
+    "Dd_mm": 17.587820547321897,
+    "scope": "platform parity only; experimental draw-in discrepancy remains"
+  },
+  "honeycomb": {
+    "build": "trial10",
+    "direct": "rejected: independently generated fine meshes differ",
+    "mesh_control": "validation/portability/mesh_control.py",
+    "input_sha256": {
+      "agentfem.toml": "a40261cb1b9969682d89de3d5d2bb10f72f606f061d5e6278ed88339696fcd3c",
+      "case.py": "dc189ea278df2e4270c33c302a5fcf9ef84a67360a7de8955557079f791fc9b1"
+    },
+    "msh_sha256": [
+      "ed08618fc4c19e30cf36c5524af91f76e3633f5f71bff6f02d100c18bb707cbb",
+      "719ebb97312d0c60c5f4ca2992ea04625d049a01e64f035df79a2443c3ebd438"
+    ],
+    "shared_mesh_keys": 29,
+    "run": "20261221T171122Z-6580d8",
+    "seal": "sha256:c55d76f1c4ad94c6d3eb179b40d948ddf79ab5d8aa6c715fda3956f850f3c6d7"
+  },
+  "thread_comparison": {
+    "build": "trial10",
+    "project": "nafems_creep_cylinder",
+    "scope": "one rank, alternate order. First measured solve is the control, not compared to itself. The unmodified numerical comparator covers 46 keys.",
+    "trials": [
+      {
+        "profile": "threads-1",
+        "repeat": 1,
+        "run": "20261221T170636Z-d231cb",
+        "digest": "sha256:bbad4a8936c41f54b2a7e39ceb47c48686ce83f50b26339bcdb0cc35250adba4",
+        "status": "completed",
+        "comparisons": null,
+        "resources": {
+          "child_cpu_seconds": 15.530527999999999,
+          "child_max_rss_bytes": 193007616,
+          "wall_seconds": 15.544997340999998
+        }
+      },
+      {
+        "profile": "threads-2",
+        "repeat": 1,
+        "run": "20261221T170654Z-b00baa",
+        "digest": "sha256:bbad4a8936c41f54b2a7e39ceb47c48686ce83f50b26339bcdb0cc35250adba4",
+        "status": "completed",
+        "comparisons": 46,
+        "resources": {
+          "child_cpu_seconds": 33.887558,
+          "child_max_rss_bytes": 193966080,
+          "wall_seconds": 18.583415091999996
+        }
+      },
+      {
+        "profile": "threads-2",
+        "repeat": 2,
+        "run": "20261221T170715Z-763f90",
+        "digest": "sha256:bbad4a8936c41f54b2a7e39ceb47c48686ce83f50b26339bcdb0cc35250adba4",
+        "status": "completed",
+        "comparisons": 46,
+        "resources": {
+          "child_cpu_seconds": 32.999883,
+          "child_max_rss_bytes": 193576960,
+          "wall_seconds": 17.864341840999714
+        }
+      },
+      {
+        "profile": "threads-1",
+        "repeat": 2,
+        "run": "20261221T170735Z-c6063e",
+        "digest": "sha256:bbad4a8936c41f54b2a7e39ceb47c48686ce83f50b26339bcdb0cc35250adba4",
+        "status": "completed",
+        "comparisons": 46,
+        "resources": {
+          "child_cpu_seconds": 15.887955,
+          "child_max_rss_bytes": 193036288,
+          "wall_seconds": 15.918665758000316
+        }
+      },
+      {
+        "profile": "threads-1",
+        "repeat": 3,
+        "run": "20261221T170753Z-629415",
+        "digest": "sha256:bbad4a8936c41f54b2a7e39ceb47c48686ce83f50b26339bcdb0cc35250adba4",
+        "status": "completed",
+        "comparisons": 46,
+        "resources": {
+          "child_cpu_seconds": 15.961006,
+          "child_max_rss_bytes": 191635456,
+          "wall_seconds": 16.015176298999904
+        }
+      },
+      {
+        "profile": "threads-2",
+        "repeat": 3,
+        "run": "20261221T170811Z-1fbc7b",
+        "digest": "sha256:bbad4a8936c41f54b2a7e39ceb47c48686ce83f50b26339bcdb0cc35250adba4",
+        "status": "completed",
+        "comparisons": 46,
+        "resources": {
+          "child_cpu_seconds": 34.087506,
+          "child_max_rss_bytes": 193986560,
+          "wall_seconds": 18.479340050000246
+        }
+      }
+    ]
+  }
+}

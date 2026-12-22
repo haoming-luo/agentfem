@@ -714,6 +714,7 @@ class PlasticShellAssembly:
 
     def save(self, path, *, path_identity):
         from .. import checkpointing as cp
+        from .._checkpoint_payloads import SavedState
         path = Path(path)
         comm = self.section.domain.comm
         fields={"shell":self._accepted_state}
@@ -724,6 +725,7 @@ class PlasticShellAssembly:
         self.section.save(layer_path)
         shear = self._contact_history.save(path,bundle["generation"])
         error = None
+        schema = None
         if comm.rank == 0:
             try:
                 record = dict(schema="private-flat-plastic-shell.v1", path_identity=path_identity,
@@ -741,11 +743,16 @@ class PlasticShellAssembly:
                 if shear:
                     record["profile_friction"] = shear
                 cp.atomic_write_text(path, json.dumps(record, allow_nan=False))
+                schema = record["schema"]
             except Exception as exc:
                 error = str(exc)
-        error = comm.bcast(error, root=0)
+        error, schema = comm.bcast((error, schema), root=0)
         if error is not None:
             raise RuntimeError(error)
+        return SavedState(
+            path=path, schema=schema, step_name="plastic_shell", coordinate_value=self.accepted_time,
+            metadata={"accepted_increment": self.accepted_increment},
+        )
 
     def load(self, path, *, path_identity):
         from .. import checkpointing as cp
