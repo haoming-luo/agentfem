@@ -14,12 +14,31 @@
 [![AgentFEM Technical Report (PDF)](https://img.shields.io/badge/PDF-AgentFEM_Technical_Report-245B8F?style=flat-square&logo=adobeacrobatreader&logoColor=white)](https://haoming-luo.github.io/agentfem/assets/papers/agentfem_platform.pdf)
 
 AgentFEM is an open-source finite element platform for engineers and AI agents.
-One Python file, `case.py`, describes the model, loads, analysis steps and checks.
+You and your agent define materials, loads, boundary conditions and analysis
+steps in the same Python file, `case.py`. Each run saves its results and
+checks in a separate directory.
 
-**[New in 0.5.6](https://haoming-luo.github.io/agentfem/release_056/)** ·
-Run the same project on Windows x64, macOS and Linux. Windows needs no WSL or compiler.
+**[Native Windows x64 since 0.5.6](https://haoming-luo.github.io/agentfem/release_056/)** ·
+The solver and viewer run without WSL or a compiler. Use the same project
+on Linux and macOS.
 
-[Install](#install) · [First model](#run-your-first-model) · [Examples](#release-examples) · [Documentation](https://haoming-luo.github.io/agentfem/) · [中文快速入门](docs/get_started/zh.md)
+[Install with an agent](#install-with-an-ai-agent) · [Manual setup](#install) · [First model](#run-your-first-model) · [Examples](#release-examples) · [Documentation](https://haoming-luo.github.io/agentfem/) · [中文快速入门](docs/get_started/zh.md)
+
+**Explore before installing** · [Replay steel springback](https://lab.haoming-luo.com/springback/?frame=71) · [Browser demos and datasets](https://lab.haoming-luo.com/open-science/) · [AI in finite element analysis](https://lab.haoming-luo.com/ai-finite-element/)
+
+## Install with an AI agent
+
+Give this prompt to an agent with terminal access.
+
+```text
+Install AgentFEM using https://haoming-luo.github.io/agentfem/agentfem.json
+Reuse a compatible environment if available. For a new Windows x64 install,
+use native Conda. Run agentfem doctor --json and report the version,
+environment path and solver readiness. Stop before creating a project.
+```
+
+For the Tsinghua University (TUNA) mirror, add **“Use the mirror channel.”**
+For conda-forge directly, add **“No mirror.”**
 
 ## Why AgentFEM
 
@@ -53,24 +72,16 @@ Run the same project on Windows x64, macOS and Linux. Windows needs no WSL or co
 
 ## Install
 
-**With an AI agent** · Copy this prompt into an agent with terminal access:
-
-```text
-Install AgentFEM using https://haoming-luo.github.io/agentfem/agentfem.json
-Reuse a compatible environment if available. For a new Windows x64 install,
-use native Conda. Run the health check and report the version, environment
-path and solver readiness. Stop before creating a project.
-```
-
-For the TUNA mirror, add **“Use the mirror channel.”** For conda-forge directly, add **“No mirror.”**
-
-**Manual setup**
+Already installed? Go to the [first model](#run-your-first-model).
+The commands below assume `agentfem-env` is available as a new name.
+Choose either conda-forge or its TUNA mirror for the entire installation.
 
 <details>
 <summary><strong>Windows x64</strong> · Native solver and viewer</summary>
 
-If you need Micromamba, start with the [Windows setup guide](docs/windows_agent_installation.md#native-windows-conda).
-If `agentfem-env` is unused, run in PowerShell:
+If you need Micromamba or already have an environment named `agentfem-env`,
+follow the [Windows setup guide](docs/windows_agent_installation.md#native-windows-conda).
+Otherwise, use a fresh PowerShell window.
 
 ```powershell
 micromamba create -n agentfem-env --no-rc --override-channels -c conda-forge agentfem
@@ -83,7 +94,7 @@ $prefix = $paths[0]
 if ($LASTEXITCODE -ne 0) { throw "Readiness check failed" }
 ```
 
-Check for `solver_ready: true` and `native Windows`. Keep this window open for the first model.
+Check for `solver_ready: true` and `native Windows`. Keep this window open to reuse `$prefix`.
 For PETSc or distributed MPI on Windows, use [WSL2](INSTALL.md#windows).
 
 </details>
@@ -91,7 +102,7 @@ For PETSc or distributed MPI on Windows, use [WSL2](INSTALL.md#windows).
 <details>
 <summary><strong>Linux, macOS and WSL2</strong> · PETSc and MPI</summary>
 
-In a [Miniforge](https://github.com/conda-forge/miniforge#download) terminal:
+Run in a [Miniforge](https://github.com/conda-forge/miniforge#download) terminal.
 
 ```bash
 mamba create -n agentfem-env --override-channels -c conda-forge \
@@ -101,16 +112,14 @@ mamba activate agentfem-env
 agentfem doctor
 ```
 
-On WSL2, run `agentfem workspace --protect` once before creating a project.
-
 </details>
 
 <details>
 <summary><strong>TUNA mirror</strong> · Linux, macOS, Windows and WSL2</summary>
 
-On Windows, replace `conda-forge` in the PowerShell command with
+On Windows, replace `conda-forge` in the PowerShell command above with
 `https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge`.
-On Linux, macOS or WSL2, use:
+On Linux, macOS or WSL2, run the following in a Miniforge terminal.
 
 ```bash
 mamba create -n agentfem-env --no-rc --override-channels \
@@ -125,15 +134,32 @@ agentfem doctor
 
 </details>
 
+On WSL2, run `agentfem workspace --protect` once before creating a project.
+Installation is complete when `agentfem doctor` reports that the solver is ready.
+
 [Upgrade](INSTALL.md#upgrading-an-existing-environment) ·
 [PyPI for existing FEniCSx environments](INSTALL.md#pypi-and-source-development) ·
 [Optional tools](INSTALL.md#additional-tools)
 
-Installation ends when the solver is ready. Run the example below only when you choose.
-
 ## Run Your First Model
 
-Start in a writable directory. On WSL2, use `~/AgentFEMProjects`.
+A steel cantilever is fixed on the left. A uniform traction of 1 MPa acts
+downward on the right edge. **What happens if you halve the load?**
+
+Start in a writable directory with no existing `beam` folder. On WSL2,
+use `~/AgentFEMProjects`. Choose the agent prompt or the terminal instructions.
+
+<details>
+<summary><strong>Ask your agent to run the experiment</strong></summary>
+
+```text
+Create beam from the AgentFEM static-solid template and run it as baseline.
+In case.py, change only the vertical traction from -1.0e6 to -5.0e5 Pa.
+Run it as trial. Read displacement_max_abs from each saved run, convert
+to mm and report both run directories and the displacement ratio.
+```
+
+</details>
 
 **Linux, macOS and WSL2** · Use the activated environment.
 
@@ -146,28 +172,44 @@ agentfem run --name baseline
 <details>
 <summary><strong>Windows PowerShell</strong></summary>
 
-Use `$prefix` from the Windows setup above, or set it to your environment directory.
+Use `$prefix` from setup, or set it to the full environment path reported by
+your agent. In PowerShell, use `& $afm` in place of `agentfem` below.
 
 ```powershell
 $afm = Join-Path $prefix 'agentfem.cmd'
 & $afm init beam --template static-solid
 if ($LASTEXITCODE -ne 0) { throw "Could not create the beam project" }
-Set-Location -LiteralPath .\beam
+Set-Location -LiteralPath .\beam -ErrorAction Stop
 & $afm run --name baseline
 ```
 
 </details>
 
-The cantilever is fixed on the left. A downward traction of 1 MPa acts on the right.
-On the default mesh, the largest absolute displacement component is about
-**0.4274 mm**. The summary reports `displacement_max_abs` in metres.
+In `case.py`, change only the vertical component of
+`model.traction` from `-1.0e6` to `-5.0e5` Pa. Run `agentfem run --name trial`.
+Read both saved results from the `beam` directory.
 
-**Try one change.** In `case.py`, halve the traction in `model.traction`
-from `-1.0e6` to `-5.0e5` Pa. [Run again and view the result](docs/get_started/index.md#view-and-change-the-result).
-The displacement should halve to **0.2137 mm**.
+```bash
+agentfem show outputs/001-baseline --quantity displacement_max_abs
+agentfem show outputs/002-trial --quantity displacement_max_abs
+```
+
+**Check the physics.** These are the expected values on the default mesh.
+
+| Run | Downward traction | Largest absolute displacement component |
+| --- | ---: | ---: |
+| `001-baseline` | 1 MPa | 0.4274 mm |
+| `002-trial` | 0.5 MPa | 0.2137 mm |
+
+The CLI reports metres. Multiply by 1,000 for millimetres. With linear
+elasticity and the same mesh, halving the load halves the displacement.
+
+Use `agentfem verify outputs/001-baseline` to check the original files.
+[View the deformed shape](docs/get_started/index.md#view-and-change-the-result)
+to check the direction of bending.
 
 <details>
-<summary><strong>View the cantilever model in Python</strong></summary>
+<summary><strong>Equivalent Python model</strong> · 2D plane strain, 20 × 4 quadrilaterals</summary>
 
 ```python
 from agentfem import constitutive, fields, mesh, models, project, studies, units
@@ -193,20 +235,17 @@ run.publish(result, comm=domain.comm)
 
 </details>
 
-Each run has its own folder. `agentfem show latest` shows the latest summary.
-`agentfem verify` checks file integrity, not physical accuracy.
-
 ## Release Examples
 
-[Browser demos, datasets & models](https://lab.haoming-luo.com/open-science/) ·
-Classroom exercises: [English](https://lab.haoming-luo.com/learn/en.html) ·
-[中文](https://lab.haoming-luo.com/learn/) · [Français](https://lab.haoming-luo.com/learn/fr.html)
+**Six classroom exercises** · [English](https://lab.haoming-luo.com/learn/en.html) ·
+[中文](https://lab.haoming-luo.com/learn/) · [Français](https://lab.haoming-luo.com/learn/fr.html) ·
+[Offline teaching kit](https://lab.haoming-luo.com/gallery/teach-en.html)
 
 | Study | Runnable examples and references |
 | --- | --- |
 | Solid mechanics | [Static elasticity](examples/static_elasticity_2d.py) · [NAFEMS LE10](examples/nafems_le10_3d.py) · [Abaqus C3D10H periodic cell](examples/abaqus_c3d10h_periodic_cell/) |
 | Materials | [J2 plasticity](examples/j2_plasticity_3d.py) · [Creep and relaxation](examples/implicit_creep_relaxation_3d.py) |
-| Forming and fracture | [NUMISHEET ’93 draw-bend and springback](examples/numisheet93_draw_bend/) · [Mode I center crack](examples/lefm_center_crack_2d.py) |
+| Forming and fracture | [NUMISHEET ’93 draw-bend and springback](examples/numisheet93_draw_bend/) · [Square cup](examples/numisheet93_square_cup/) · [Mode I center crack](examples/lefm_center_crack_2d.py) |
 | Heat transfer | [Transient conduction](examples/transient_heat_2d.py) |
 | Dynamics | [Natural frequencies](examples/modal_cantilever_2d.py) · [Harmonic response](docs/release_0.3.3.md#nafems-r0016-test-5h-evidence) · [Wave propagation](examples/wave_packet_inclusion_2d.py) |
 | Scientific learning | [From simulation to a surrogate model](examples/static_elasticity_surrogate_campaign.py) |
@@ -215,13 +254,15 @@ Classroom exercises: [English](https://lab.haoming-luo.com/learn/en.html) ·
 
 ## Documentation
 
-- **Model:** [Getting started](docs/get_started/index.md) · [Workflow](WORKFLOW.md) · [Concepts](CONCEPTS.md) · [Theory](docs/reference/scientific_function_reference.md)
-- **Automate:** [Agent guide](AGENT_GUIDE.md) · [MCP](docs/agents/mcp.md) · [Results and campaigns](docs/results_and_campaigns.md)
-- **Extend:** [Learning API](docs/ai_native_learning.md) · [AgentFEM-Learning](https://github.com/haoming-luo/agentfem-learning) · [Roadmap](docs/product_roadmap.md)
+- **Model** · [Getting started](docs/get_started/index.md) · [Workflow](WORKFLOW.md) · [Concepts](CONCEPTS.md) · [Theory](docs/reference/scientific_function_reference.md)
+- **Automate** · [Agent guide](AGENT_GUIDE.md) · [Agent skill](skills/agentfem/SKILL.md) · [MCP](docs/agents/mcp.md) · [Results and campaigns](docs/results_and_campaigns.md)
+- **Extend** · [Learning API](docs/ai_native_learning.md) · [AgentFEM-Learning](https://github.com/haoming-luo/agentfem-learning) · [Roadmap](docs/product_roadmap.md)
 
 [Ask a question](https://github.com/haoming-luo/agentfem/discussions/categories/q-a) ·
 [Share a result](https://github.com/haoming-luo/agentfem/discussions/categories/show-and-tell) ·
-[Support and privacy](docs/feedback_and_privacy.md) (telemetry is off by default)
+[Support and privacy](docs/feedback_and_privacy.md) · [Star AgentFEM](https://github.com/haoming-luo/agentfem)
+
+Telemetry is off by default.
 
 ## Citation
 
@@ -233,7 +274,7 @@ Cite the [software version you used](CITATION.cff). For the methods, also cite t
 <summary>BibTeX · AgentFEM 0.5.6 and technical report</summary>
 
 ```bibtex
-@software{luo2026agentfem050,
+@software{luo2026agentfem056,
   author  = {Luo, Haoming},
   title   = {AgentFEM},
   year    = {2026},
