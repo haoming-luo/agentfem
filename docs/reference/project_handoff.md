@@ -444,6 +444,64 @@ descriptor, its verified payloads. The selection is not a finished result.
 Keep the original record. Resume only if the solver accepts the state, mesh,
 partition and path identity; there is no general cross-backend restart promise.
 
+## Installed remote commands · 2026-12-22
+
+Track B [`861a43e4`](https://github.com/haoming-luo/agentfem/commit/861a43e450f28a134c97e6c00b627c725f291e11)
+on [#248](https://github.com/haoming-luo/agentfem/pull/248) base `135eca9b`.
+Both wheels came from one source distribution, with development metadata
+`0.5.7.dev0`. These are candidate checks for 0.6.0, not a release.
+The Mac client used a separate Python 3.11 environment and the installed
+console command outside the checkout. The Ubuntu 24.04 ARM64 container ran
+DOLFINx 0.11 with PETSc. Real OpenSSH/SFTP, pinned key, separate filesystems,
+loopback on one Mac. No external host, Windows or WSL2 CLI claim here.
+
+| Artifact | SHA-256 |
+|---|---|
+| Source | `bd04b42285f3b95e97c3e482a157a96dc8f965d1f62c8b32451c9a1d82691b33` |
+| macOS arm64 cp311 | `283c41b75baab361b01ca8da3d9d60515e7d6ff3af5a78ecd86f6bb3dd63b87a` |
+| Linux aarch64 cp311 | `c3321656649cf7624cb9446ad0475d2517e2ef2ab4e63ff3e05a78372632049e` |
+
+- **Public CLI** (`check_remote_cli.py`): `heat-ffc6a448425e` →
+  `20261222T114032Z-c5f416`. Four inputs including a Unicode path with a
+  space. A short wait and then a separate Ctrl-C during fetch both left the
+  outcome unconfirmed. A fresh process recovered and verified the original
+  record. Retry retained the same ID, bytes and resources. An edited input
+  returned `AFM-HANDOFF-CONFLICT`. Cancelling the second job returned exit
+  15 on this host. Exactly one result was published. The maximum nodal error
+  against the steady wall solution was 1.44e-11 K (limit 1e-8 K);
+  outward powers were −321.4285714283 and +321.4285714286 W (limit 1e-7 W).
+- **Transport** (`check_ssh_recovery.py`): killed the actual waiting SSH
+  client. Run `20261222T114037Z-2732a9` stayed live and was recovered in a
+  new process without permission for another solve. Concurrent submissions
+  converged on `20261222T114059Z-6370a2`. Repeating the verified batch made
+  zero payload transfers. Changed inputs during return blocked publication.
+  Cancel (15), execution deadline (124) and case failure stayed distinct;
+  a failed batch did not launch the next job.
+- **After updating both ends** from `fd180056` to `861a43e4`: status,
+  fetch and repeated run of the stock static-solid project (`beam-01`)
+  kept `20261222T113810Z-4a61de`. The seal matched before and after,
+  `agentfem verify` returned no issues. This checks identity and file
+  integrity, not general solver equivalence across versions.
+- **Solver checkpoints** (`check_ssh_restart.py`): the existing transport
+  returned and re-staged each selected checkpoint. Continuous vs split Linux
+  solves matched on all 18 times for both damage (plane stress, 11 final
+  state arrays) and viscoelasticity (plane strain, 9). Maximum absolute
+  field, sampled history and final state differences were all 0
+  (rtol and atol 1e-12). This does not test changing the solver or mesh.
+- **Regression**: 273 tests passed across handoff, CLI, documentation,
+  capabilities, workflow, architecture, feedback and community tests.
+
+To reproduce, configure the profile above and run the following with the
+installed Python from a fresh local workspace. Use fresh private remote roots
+for the transport tests. The scripts are in the matching source checkout.
+The POSIX CLI test sends Ctrl-C only to its own isolated fetch process group.
+
+```bash
+python -I "$checks/check_remote_cli.py" lab cli
+python -I "$checks/check_ssh_recovery.py" "$alias" "$python" "$jobs/recovery" recovery
+python -I "$checks/check_ssh_restart.py" "$alias" "$python" "$jobs/restart" restart
+```
+
 ## Installed network evidence · 2026-12-21
 
 [Machine-readable record](https://github.com/haoming-luo/agentfem/blob/2965c5e88919bc3cf1594c26a827e7db1ca6f166/evidence/installed_projects/2026-12-21-ssh.json):
