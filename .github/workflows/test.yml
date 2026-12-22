@@ -684,6 +684,7 @@ jobs:
           tests/test_parallel_mixed.py
           tests/test_parallel_modal.py
           tests/test_parallel_results.py
+          tests/test_campaigns.py::test_campaign_coordinator_write_failure_reaches_all_ranks
           tests/test_engineering_postprocessing.py
           tests/test_model_review_workflow.py
           tests/test_mesh_identity_batch.py

@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 import multiprocessing
 import pickle
@@ -45,6 +45,7 @@ def run_local_processes(
     *,
     workers: int | None,
     fail_fast: bool,
+    on_record: Callable[[_Record], object] | None = None,
 ) -> ExecutionBatch:
     """Run independent cases in spawned processes.
 
@@ -94,6 +95,11 @@ def run_local_processes(
                 executor.submit(_execute_case, case_runner, case)
                 for case in batch
             ]
+            # Only the coordinator publishes. A slow first case must not
+            # hold up completed siblings. Report order remains the plan order.
+            if on_record is not None:
+                for future in as_completed(futures):
+                    on_record(future.result())
             batch_records = tuple(future.result() for future in futures)
             records.extend(batch_records)
             if fail_fast and any(

@@ -591,18 +591,18 @@ class Campaign:
             raise ValueError("CampaignPlan parameter space differs from the campaign.")
         selected_policy = policy or self.execution
         output = None if output_directory is None else Path(output_directory)
-        rank = getattr(comm, "rank", 0)
-        if output is not None and rank == 0:
-            (output / "cases").mkdir(parents=True, exist_ok=True)
-            _write_json(output / "plan.json", selected_plan.summary())
-        if comm is not None and hasattr(comm, "barrier"):
-            comm.barrier()
+        if selected_policy.mode == "local_process" and comm is not None:
+            raise ValueError(
+                "local_process executes independent cases and cannot be nested "
+                "inside one within-case MPI communicator. Use plan shards for "
+                "separate MPI jobs."
+            )
 
-        records_by_id: dict[str, CaseRunRecord] = {}
-        pending_cases = []
-        runtime = runtime_manifest() if rank == 0 else None
-        campaign_inputs = (
-            scientific_input_manifest(
+        def prepare():
+            if output is not None:
+                (output / "cases").mkdir(parents=True, exist_ok=True)
+                _write_json(output / "plan.json", selected_plan.summary())
+            return runtime_manifest(), scientific_input_manifest(
                 {
                     "declared": self.scientific_inputs,
                     "build": self.build,
@@ -612,47 +612,45 @@ class Campaign:
                 },
                 label=f"campaign:{self.name}",
             )
-            if rank == 0
-            else None
-        )
-        if comm is not None and hasattr(comm, "bcast"):
-            runtime = comm.bcast(runtime, root=0)
-            campaign_inputs = comm.bcast(campaign_inputs, root=0)
-        assert runtime is not None
-        assert campaign_inputs is not None
+
+        records_by_id: dict[str, CaseRunRecord] = {}
+        pending_cases = []
+        runtime, campaign_inputs = _on_coordinator(comm, prepare)
         # The case ID identifies a parameter sample, not the model that evaluated it.
         reuse_key = {
             "scientific_inputs": campaign_inputs["fingerprint"],
             "runtime": runtime["fingerprint"],
         } if campaign_inputs["complete"] else None
+
+        def reuse(case):
+            if selected_policy.resume and output is not None:
+                return _load_completed_record(output / "cases" / f"{case.case_id}.json", case, reuse_key)
+            return None
+
+        def persist(record):
+            # Commit each finished sample before requesting more work.
+            if output is not None:
+                saved = to_json_safe({**record.summary(), "reuse_key": reuse_key})
+                _write_json(
+                    output / "cases" / f"{record.case.case_id}.json",
+                    {**saved, "record_digest": content_fingerprint(saved)},
+                )
+            return record
+
         for case in selected_plan.cases:
-            record_path = (
-                None if output is None else output / "cases" / f"{case.case_id}.json"
-            )
-            reused = (
-                _load_completed_record(record_path, case, reuse_key)
-                if selected_policy.resume and record_path is not None and rank == 0
-                else None
-            )
-            if comm is not None and hasattr(comm, "bcast"):
-                reused = comm.bcast(reused, root=0)
+            reused = _on_coordinator(comm, reuse, case)
             if reused is not None:
                 records_by_id[case.case_id] = reused
                 continue
             pending_cases.append(case)
 
         if selected_policy.mode == "local_process":
-            if comm is not None:
-                raise ValueError(
-                    "local_process executes independent cases and cannot be nested "
-                    "inside one within-case MPI communicator. Use plan shards for "
-                    "separate MPI jobs."
-                )
             batch = run_local_processes(
                 self._run_case,
                 pending_cases,
                 workers=selected_policy.workers,
                 fail_fast=selected_policy.fail_fast,
+                on_record=persist if output is not None else None,
             )
             execution_evidence = batch.evidence
             for record in batch.records:
@@ -674,7 +672,7 @@ class Campaign:
                         "within_case_mpi" if comm is not None else "serial",
                     ),
                     comm=comm,
-                    rank=rank,
+                    persist=persist,
                 )
                 records_by_id[case.case_id] = record
                 execution_evidence["case_count"] += 1
@@ -687,16 +685,6 @@ class Campaign:
             for case in selected_plan.cases
             if case.case_id in records_by_id
         )
-        if output is not None and rank == 0:
-            for record in records:
-                if record.reused:
-                    continue
-                saved = to_json_safe({**record.summary(), "reuse_key": reuse_key})
-                _write_json(
-                    output / "cases" / f"{record.case.case_id}.json",
-                    {**saved, "record_digest": content_fingerprint(saved)},
-                )
-
         samples = tuple(
             Sample(
                 case_id=record.case.case_id,
@@ -743,13 +731,16 @@ class Campaign:
             execution=execution_evidence,
             scientific_inputs=campaign_inputs,
         )
-        if output is not None and rank == 0:
+
+        def finish():
+            if output is None:
+                return
             if dataset is not None:
                 dataset.write(output / "dataset")
             _write_json(output / "report.json", report.summary())
             _write_json(output / "audit.json", report.audit())
-        if comm is not None and hasattr(comm, "barrier"):
-            comm.barrier()
+
+        _on_coordinator(comm, finish)
         return report
 
     def _run_case(
@@ -1002,14 +993,33 @@ def _case_provenance(
     return provenance
 
 
+def _on_coordinator(comm, action, *args):
+    """Send a rank-zero result or error before any rank enters the next solve."""
+    if comm is None or not hasattr(comm, "bcast"):
+        return action(*args)
+    message = None
+    if comm.rank == 0:
+        try:
+            message = (None, action(*args))
+        except Exception as exc:
+            message = (f"{type(exc).__name__}: {exc}", None)
+    error, result = comm.bcast(message, root=0)
+    if error:
+        raise RuntimeError(f"Campaign coordinator failed: {error}")
+    return result
+
+
 def _synchronize_mpi_record(
     local_record: CaseRunRecord,
     *,
     comm,
-    rank: int,
+    persist,
 ) -> CaseRunRecord:
     if comm is None or not hasattr(comm, "bcast"):
-        return local_record
+        return persist(local_record)
+    from .._mpi_collectives import object_allgather
+
+    rank = comm.rank
     if hasattr(comm, "allgather"):
         local_status = {
             "rank": rank,
@@ -1017,7 +1027,7 @@ def _synchronize_mpi_record(
             "error_type": local_record.error_type,
             "error_message": local_record.error_message,
         }
-        statuses = comm.allgather(local_status)
+        statuses = object_allgather(comm, local_status)
         failures = [status for status in statuses if not status["successful"]]
     else:
         failures = []
@@ -1036,7 +1046,7 @@ def _synchronize_mpi_record(
             error_type="agentfem.campaigns.MPIRankFailure",
             error_message=f"One or more MPI ranks failed: {details}",
         )
-    return comm.bcast(root_record, root=0)
+    return _on_coordinator(comm, persist, root_record)
 
 
 def _validated_quantity_value(quantity: Quantity, value):

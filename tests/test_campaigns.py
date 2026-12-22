@@ -634,3 +634,56 @@ def test_local_process_campaign_preserves_case_failure():
     assert report.failed == 1
     failed = tuple(record for record in report.records if not record.successful)
     assert failed[0].error_message == "planted spawned failure"
+
+
+@pytest.mark.parametrize("spawn", [False, True])
+def test_interrupt_before_third_sample_resumes_only_missing_work(tmp_path, monkeypatch, spawn):
+    from agentfem.campaigns import execution
+
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0., 3.))
+    campaign = campaigns.create(
+        name="interrupted", parameter_space=space, outputs=(datasets.Quantity("response"),),
+        evaluate=_spawn_evaluate, execution=campaigns.local_processes(workers=2) if spawn else None,
+    )
+    sampling = campaigns.explicit(space, tuple({"x": float(x)} for x in range(4)))
+    # Interrupt the coordinator before dispatch, never a numerical worker.
+    owner, method = ((execution.ProcessPoolExecutor, "submit") if spawn else (type(campaign), "_run_case"))
+    original = getattr(owner, method)
+
+    def interrupt(self, *args):
+        case = args[-1] if spawn else args[0]
+        if case.index == 2:
+            raise KeyboardInterrupt
+        return original(self, *args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(owner, method, interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            campaign.run(sampling, output_directory=tmp_path)
+    assert not (tmp_path / "report.json").exists()
+    resumed = campaign.run(sampling, output_directory=tmp_path)
+    assert [item.reused for item in resumed.records] == [True, True, False, False]
+    assert [item.outcome.outputs["response"] for item in resumed.records] == [0., 1., 4., 9.]
+
+
+def test_campaign_coordinator_write_failure_reaches_all_ranks(tmp_path, monkeypatch):
+    from agentfem.campaigns import core
+
+    comm = pytest.importorskip("mpi4py.MPI").COMM_WORLD
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0., 3.))
+    campaign = campaigns.create(name="no_space", parameter_space=space,
+                                outputs=(datasets.Quantity("response"),), evaluate=_spawn_evaluate)
+    sampling = campaigns.explicit(space, ({"x": 1.}, {"x": 2.}))
+    original = core._write_json
+
+    def write(path, value):
+        if path.parent.name == "cases":
+            assert comm.rank == 0
+            raise OSError("disk full")
+        original(path, value)
+
+    monkeypatch.setattr(core, "_write_json", write)
+    with pytest.raises(RuntimeError, match="disk full") as caught:
+        campaign.run(sampling, output_directory=tmp_path, comm=comm)
+    assert len(set(comm.allgather(str(caught.value)))) == 1
+    assert not (tmp_path / "report.json").exists()
