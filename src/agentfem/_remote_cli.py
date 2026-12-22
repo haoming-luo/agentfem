@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+import sys
 import tomllib
 
 from ._cli_entry import _positive_finite_float
@@ -115,6 +116,10 @@ def _invoke(args):
 def execute(args, emit):
     request = getattr(args, "request", None)
     record = {"action": args.action, "target": args.target, "request": request}
+    if args.action in ("run", "fetch") and not args.json and sys.stderr.isatty():
+        print(f"{args.target} / {request}: connecting…  "
+              f"Reconnect with: agentfem remote status {args.target} {request}",
+              file=sys.stderr, flush=True)
     try:
         record.update(_invoke(args))
     except (OSError, ValueError, RuntimeError, TypeError, KeyError, ImportError, KeyboardInterrupt) as exc:
@@ -133,7 +138,9 @@ def execute(args, emit):
     if args.action == "check" and "preflight" in record:
         lines += [f"{record['system']} · {record['input_files']} input files · "
                   f"{record['input_bytes']} bytes. Model not run.", *record["project_errors"]]
-        lines.extend(row["name"] + ": " + row["status"] for row in record["requirements"]
+        if not record["solver_ready"]:
+            lines.append("Solver not ready. Run agentfem doctor on the target.")
+        lines.extend(f"{row['name']}: {row['status']}. {row['next_action']}" for row in record["requirements"]
                      if row["status"] != "available")
     if record.get("record"):
         lines.append(record["record"])

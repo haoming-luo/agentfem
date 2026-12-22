@@ -1,8 +1,77 @@
 # Project handoff across Windows, WSL2, macOS and Linux
 
-Track B, based on `7b3beb43`. Internal integration surface, **not** a new user
-command. See [portable projects](../portable_projects.md) and
+## Run a project remotely
+
+Use the same project and `case.py`. Both computers need an installed, compatible
+AgentFEM. The client does not need the target solver. Run only projects you trust.
+
+**Once per computer**, choose a trusted SSH alias that already works without
+password prompts. Create `~/.agentfem/targets.toml` in your home directory
+(or set `AGENTFEM_TARGETS` to an absolute file path). For example:
+
+```toml
+[lab]
+ssh = "compute"
+python = "/opt/af/bin/python"
+root = "/home/alice/jobs"
+```
+
+Use absolute paths **on the target** and a private job directory. Keep keys
+and login settings in OpenSSH, not in the project. For an existing WSL2
+distribution on Windows, replace `ssh = "compute"` with `wsl = "Ubuntu"`
+and use paths inside Linux, outside `/mnt`. Optional settings: `threads`,
+`max_upload_bytes`, `max_download_bytes`, and (SSH only) `ssh_config`
+(an absolute path on the client).
+
+From your project directory:
+
+```bash
+agentfem remote check lab
+agentfem remote run lab beam-01
+```
+
+The check is optional. It sends requirements, not project files. Add
+`--require-runtime petsc` when needed. It cannot prove a Python model will
+solve. **Only run starts a job**. It sends the project file and entrypoint,
+waits, verifies the return and prints the exact record path. Pass that path
+to `agentfem verify` or `agentfem show`. The local latest pointer is unchanged.
+Add one `--asset` per extra input to both check and run. For example:
+
+```bash
+agentfem remote run lab plate-01 --asset steel.csv --detach -- --until 10
+```
+
+**After a disconnect**, keep the same target, job directory and ID. In a new
+terminal you can check progress from anywhere, then retrieve from the original
+project directory. ID format: 1–80 lowercase letters, digits, underscores or
+hyphens, starting with a letter or digit.
+
+```bash
+agentfem remote status lab plate-01
+agentfem remote fetch lab plate-01
+```
+
+- `--wait 30` limits **client waiting** in seconds (default 300), not transfer
+  time or solver runtime. Leaving the terminal does not cancel the job.
+  `run --timeout 600` limits **remote execution**.
+- To explicitly stop that job: `agentfem remote cancel lab plate-01`.
+  Check the returned status. A job already finished is not reported as cancelled.
+- Repeating the same run with the same inputs and ID reuses the original run.
+  Changed inputs conflict; a different ID authorizes a **new** computation.
+  An explicit fetch can retrieve an old result after local edits. It belongs
+  to the original inputs, not the edited model.
+- For agents: `agentfem capabilities workflow --json` lists `remote_commands`
+  offline. Add `--json` before `--` to each command. Read `status`, `request`
+  and `run_id`. A returned `record` names the exact local result. On
+  `unconfirmed` check status by ID; do not invent a new ID. Missing, failed,
+  partial and unconfirmed outcomes exit nonzero. A completed job still needs
+  its scientific checks.
+
+## Integration and verification
+
+See [portable projects](../portable_projects.md) and
 [the joint decision](https://github.com/haoming-luo/agentfem/issues/242).
+The lower-level calls below also cover batch budgets, field probes and restart files.
 
 | User intent | Smallest action on a configured target |
 |---|---|
