@@ -63,13 +63,15 @@ run = jobs.fetch(target, receipts["study-01"], source / "outputs")
   Identical retry returns the same receipt, not evidence of success. Changed
   input with the same ID is a conflict. A new ID explicitly requests new work.
   No cache search by similar name or latest timestamp.
-- An absent exit means **unconfirmed**; check the target before deciding to
-  launch again. A failed exit retains its log. An interrupted copy is retried
-  by ID, not by rerunning. Only a verified, complete directory becomes visible.
-  A caught I/O failure can retain payloads in a hidden transfer directory.
+- An absent exit means **unconfirmed**. Check the target before deciding to
+  launch again. A confirmed failure to start the supervisor returns **failed**
+  with `launch_error` and `worker.log`. Use the same ID to inspect it.
+- If the connection drops or you press Ctrl+C during download, retry the
+  transfer by ID. The target keeps its job. Only verified results become
+  visible. The client keeps recoverable files in a hidden transfer directory.
   Retry compares size and hash against the verified original before moving a
   completed member into place. The directory adapter recopies partial
-  members in full. [SFTP can resume a verified prefix](#planning-many-related-jobs).
+  members in full. [SFTP and WSL2 can resume a verified prefix](#planning-many-related-jobs).
   A failed batch stops at the first unconfirmed job. Earlier jobs keep their
   own IDs. No automatic cancellation or retry of a solver.
 - Use the returned path for inspect, verify or the viewer. Historical absolute
@@ -281,9 +283,10 @@ The target still verifies the publication; only the reply is small.
   run it. `model_support` remains unknown until actual modeling and assembly.
 - Use `submit` alone to disconnect after scheduling one job. The client
   `wait` bounds waiting for completion, not file transfer or solver runtime.
-  `timeout` on submission sets a per-solve wall limit in seconds. Omit it
-  to leave runtime unrestricted. Attach again by receipt; an existing job's
-  timeout never changes on retry.
+  `timeout` on submission sets a per-solve wall limit in seconds. Omit it on
+  first submission for unrestricted runtime. To reconnect, omit `timeout`
+  and `threads` or repeat their original values. Changing either requires
+  a new ID. A batch checks these settings before starting any new jobs.
 - `server.cancel(receipt)` is an explicit request to the live supervisor,
   not a command to kill a stored PID. Wait for a confirmed terminal state:
   `cancelled`, `timed_out`, `failed` or `completed`. A late cancellation
@@ -328,7 +331,12 @@ sizes before fetching; it cannot reserve space for as-yet unknown results.
   RSS is not aggregate process-tree or node memory. Use a repeated control
   on the same target, case, inputs and solver before drawing conclusions.
 
-For a local parameter study, serial execution remains the default. If you
+For a local parameter study the coordinator saves each sample as it finishes.
+After interruption, rerun the same plan in the same output directory with
+resume enabled. Only verified samples are reused. The final report follows
+plan order even if workers finished out of order.
+
+Serial execution remains the default. If you
 choose `campaigns.local_processes()`, only pending samples need workers.
 The automatic count respects CPU visibility, a readable
 [Linux CPU quota](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu-interface-files)

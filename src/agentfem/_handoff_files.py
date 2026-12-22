@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 import shutil
 import tomllib
 import unicodedata
@@ -15,13 +15,21 @@ from ._series_artifacts import frame_file_count, frame_files
 from ._checkpoint_payloads import companions
 from ._viewer_files import ResultDirectory, SUFFIXES
 
+try:
+    from ntpath import isreserved as _reserved
+except ImportError:  # Python 3.11–3.12
+    from pathlib import PureWindowsPath
+
+    def _reserved(name):
+        return PureWindowsPath(name).is_reserved()
+
 
 def relative(name):
     """One on-wire spelling, valid on the source and destination."""
     if not isinstance(name, str) or "\\" in name or name.startswith("~"):
         raise ValueError(f"AFM-HANDOFF-PATH: expected relative POSIX path: {name!r}")
     for part in name.split("/"):
-        if (not part or part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()
+        if (not part or part.endswith((" ", ".")) or _reserved(part)
                 or any(c in '<>:"|?*' or ord(c) < 32 for c in part)):
             raise ValueError(f"AFM-HANDOFF-PATH: nonportable component in {name!r}")
     return Path(name)

@@ -302,7 +302,7 @@ def test_edited_source_cannot_receive_old_run_implicitly(source, target, monkeyp
 
 
 @pytest.fixture
-def remote(target, monkeypatch):
+def endpoint(target, monkeypatch):
     """Exchange real request records without any external SSH credentials."""
     def call(self, op, request, **params):
         return worker._dispatch({"root": target, "op": op, "request": request, **params})
@@ -316,9 +316,46 @@ def remote(target, monkeypatch):
 
     monkeypatch.setattr(Target, "_call", call)
     monkeypatch.setattr(Target, "_transfer", transfer)
-    monkeypatch.setattr(worker, "_start", transport._execute)
     monkeypatch.setattr(worker, "_environment", lambda: None)
     return Target("workstation", "/opt/af/bin/python", "/jobs")
+
+
+@pytest.fixture
+def remote(endpoint, monkeypatch):
+    monkeypatch.setattr(worker, "_start", transport._execute)
+    return endpoint
+
+
+def test_failed_supervisor_start_is_terminal_and_reconnectable(source, endpoint, monkeypatch):
+    starts = []
+
+    def refuse(*args, **kwargs):
+        starts.append(kwargs["cwd"])
+        raise OSError("process limit")
+
+    monkeypatch.setattr(worker.subprocess, "Popen", refuse)
+    receipt = endpoint.submit(source, "one")
+    state = endpoint.status("one")
+    assert state["status"] == "failed" and state["child_exit"] is None
+    assert "process limit" in state["launch_error"]
+    assert endpoint.inspect(receipt) == state == endpoint.cancel(receipt)
+    with pytest.raises(RuntimeError, match="FAILED.*process limit"):
+        endpoint.fetch(receipt, source / "returns")
+    assert endpoint.submit(source, "one") == receipt and len(starts) == 1
+
+
+def test_misdirected_target_replies_do_not_change_job_identity(source, remote, monkeypatch):
+    first = remote.submit(source, "first")
+    other = remote.status(remote.submit(source, "other"))
+    monkeypatch.setattr(Target, "_call", lambda *args, **kw: other)
+    for operation in (lambda: remote.status("first"), lambda: remote.status(first),
+                      lambda: remote.cancel(first), lambda: remote.inspect(first)):
+        with pytest.raises(ValueError, match="CONFLICT"):
+            operation()
+
+    other["receipt"].update(request="first", run_id="nested/folder")
+    with pytest.raises(ValueError, match="CONFLICT"):
+        remote.status("first")
 
 
 @pytest.mark.parametrize("status", ["partial", "unpublished"])
@@ -973,3 +1010,47 @@ def test_foreign_absolute_links_follow_the_selected_local_run(monkeypatch, produ
             local = receiver / "case-1" / filename
             assert project._record_target(receiver / "latest.json", latest, key) == local
             assert project._record_target(receiver / "case-1/execution.json", execution, key) == local
+
+
+def test_keyboard_interrupt_reuses_confirmed_bytes_on_retry(source, remote, monkeypatch):
+    receipt = remote.submit(source, "one")
+    destination = source / "结果"
+
+    def interrupt(self, direction, folder, remote, names):
+        (folder / "field.h5").write_bytes(b"te")
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Target, "_transfer", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            remote.fetch(receipt, destination)
+    assert not (destination / receipt["run_id"]).exists()
+    plan = remote.preview(source, {"one": []})
+    assert plan["recoverable_bytes"] == {"one": 2}
+    assert plan["new_runs"] == 0
+    assert remote.fetch(receipt, destination).name == receipt["run_id"]
+
+
+def test_interrupted_upload_discards_only_unclaimed_staging(source, target, remote, monkeypatch):
+    existing = remote.submit(source, "first")
+    with monkeypatch.context() as patch:
+        def stop(*args):
+            raise KeyboardInterrupt
+
+        patch.setattr(Target, "_transfer", stop)
+        with pytest.raises(KeyboardInterrupt):
+            remote.submit(source, "second")
+    assert list(target.iterdir()) == [target / "first"]
+    assert remote.status("first")["receipt"] == existing
+
+
+def test_changed_timeout_rejected_before_batch_side_effects(source, target, remote):
+    first = remote.submit(source, "old", timeout=30)
+    assert remote.submit(source, "old", max_new_runs=0) == first
+    assert remote.submit(source, "old", timeout=30) == first
+    with pytest.raises(ValueError, match="CONFLICT"):
+        remote.submit(source, "old", timeout=60)
+    with pytest.raises(ValueError, match="CONFLICT"):
+        remote.run_batch(source, {"new": [], "old": []}, max_new_runs=1, timeout=60)
+    assert not (target / "new").exists()
+    assert not (source / "结果" / first["run_id"]).exists()

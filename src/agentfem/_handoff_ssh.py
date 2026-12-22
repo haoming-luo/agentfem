@@ -188,7 +188,7 @@ class Target:
         reply = self._call("check", "check", metadata=metadata, requires=requires)
         return {**reply, "input_bytes": plan["input_bytes"], "input_files": len(plan["files"])}
 
-    def _plan(self, source, requests, assets, budgets, lock):
+    def _plan(self, source, requests, assets, budgets, lock, timeout=None):
         base = inputs(source, assets, check_runtime=False)
         plans = {jobs._request_id(k): with_arguments(base, args) for k, args in requests.items()}
         args = {k: p["arguments"] for k, p in plans.items()}
@@ -197,13 +197,18 @@ class Target:
         # output inventory. Ask for per-file results only during recovery.
         recovering = any(destination.glob(".transfer-*"))
         reply = self._call("batch", "batch", base=base, requests=args, lock=lock,
-                           threads=self.threads, recovering=recovering)
+                           threads=self.threads, timeout=timeout, recovering=recovering)
         rows = reply["rows"]
         if set(rows) != set(plans):
             raise ValueError("AFM-HANDOFF-CONFLICT: incomplete target inventory")
         if any(row["status"] not in {"new", "running", "unconfirmed", "completed", "failed",
                                     "partial", "unpublished", "cancelled", "timed_out"} for row in rows.values()):
             raise ValueError("AFM-HANDOFF-CONFLICT: unknown target job state")
+
+        # Check every existing binding before any batch return or new solve.
+        for key, row in rows.items():
+            if row["status"] != "new":
+                self._check_binding(row.get("receipt"), key, plans[key], lock, timeout)
 
         def selected(status):
             return [k for k in plans if rows[k]["status"] == status]
@@ -252,7 +257,9 @@ class Target:
         """Preflight the entire batch, then run at most one new job at a time."""
         source = Path(source).resolve(strict=True)
         jobs._seconds(wait, allow_zero=True)
-        report, plans, rows, cached = self._plan(source, requests, assets, None, lock)
+        if timeout is not None:
+            jobs._seconds(timeout)
+        report, plans, rows, cached = self._plan(source, requests, assets, None, lock, timeout)
         jobs._budget(max_new_runs, report["new_runs"])
         if report["failed"]:
             raise RuntimeError(f"AFM-HANDOFF-FAILED: inspect {report['failed']} before dispatch")
@@ -313,25 +320,38 @@ class Target:
                 jobs._upload_budget(self.max_upload_bytes, plan["input_bytes"])
                 self._transfer("put", source, f"{self.root}/{stage}/project/{plan['project']}",
                                plan["files"])
-            except (OSError, ValueError):
+            except (OSError, ValueError, KeyboardInterrupt):
                 try:
                     self._call("discard", request, stage=stage, plan=plan)
                 except (OSError, RuntimeError, ValueError):
                     pass  # Never mask the failed transfer with a cleanup error.
                 raise
             response = self._call("commit", request, plan=plan, stage=stage)
-        receipt = response["receipt"]
-        if (receipt["digest"] != plan["digest"] or receipt["request"] != request
-                or self.threads not in (None, receipt.get("threads"))
-                or receipt["project"] != plan["project"] or lock not in (None, receipt["runtime_lock"])):
-            raise ValueError("AFM-HANDOFF-CONFLICT: wrong request receipt")
+        receipt = response.get("receipt")
+        self._check_binding(receipt, request, plan, lock, timeout)
         return receipt
+
+    def _check_binding(self, receipt, request, plan, lock, timeout):
+        jobs._validate_receipt(receipt, request, plan, threads=self.threads, timeout=timeout)
+        if lock is not None and lock != receipt.get("runtime_lock"):
+            raise ValueError("AFM-HANDOFF-RUNTIME: request has a different target lock")
+
+    def _job_reply(self, op, receipt, **params):
+        """Bind every job response to the caller's exact receipt."""
+        reply = self._call(op, receipt["request"], receipt=receipt, **params)
+        if reply.get("receipt") != receipt:
+            raise ValueError("AFM-HANDOFF-CONFLICT: mismatched worker reply")
+        return reply
 
     def status(self, receipt):
         """Recover an exact request ID or check a receipt, never launch or fetch."""
-        if isinstance(receipt, str):
-            return self._call("status", jobs._request_id(receipt))
-        return self._call("status", receipt["request"], receipt=receipt)
+        if not isinstance(receipt, str):
+            return self._job_reply("status", receipt)
+        reply = self._call("status", jobs._request_id(receipt))
+        if reply.get("status") == "not_found" and reply.get("request") == receipt:
+            return reply
+        jobs._validate_identity(reply.get("receipt"), receipt)
+        return reply
 
     def inspect(self, receipt, *, names=(), field=None, node=None, cell=None, frame=None):
         """Verify on the target; optionally read one saved display-mesh tuple."""
@@ -347,9 +367,7 @@ class Target:
                     or type(index) is not int or index < 0 or frame is not None and type(frame) is not int):
                 raise ValueError("AFM-HANDOFF-PROBE: choose a field, one node or cell, and an optional frame")
             probe = dict(field=field, node=node, cell=cell, frame=-1 if frame is None else frame)
-        state = self._call("inspect", receipt["request"], receipt=receipt, names=names, probe=probe)
-        if state["receipt"] != receipt:
-            raise ValueError("AFM-HANDOFF-CONFLICT: mismatched worker reply")
+        state = self._job_reply("inspect", receipt, names=names, probe=probe)
         if state["status"] in {"completed", "partial"}:
             summary = state.get("summary", {})
             if (summary.get("run_id") != receipt["run_id"]
@@ -371,8 +389,7 @@ class Target:
 
     def cancel(self, receipt, *, wait=5):
         """Ask the live supervisor to stop its own serial job. Report actual status."""
-        return self._call("cancel", receipt["request"], receipt=receipt,
-                          wait=jobs._seconds(wait, allow_zero=True))
+        return self._job_reply("cancel", receipt, wait=jobs._seconds(wait, allow_zero=True))
 
     def fetch(self, receipt, destination, *, wait=0):
         return self._fetch(receipt, destination, wait)[0]
@@ -388,10 +405,8 @@ class Target:
         root = Path(destination).resolve()
         cached = checkpoint is None and local(root, receipt["run_id"]).is_dir()
         while True:
-            reply = self._call("status" if cached else "fetch", receipt["request"], receipt=receipt,
-                               wait=max(0, deadline - time.monotonic()), checkpoint=checkpoint)
-            if reply["receipt"] != receipt:
-                raise ValueError("AFM-HANDOFF-CONFLICT: mismatched worker reply")
+            reply = self._job_reply("status" if cached else "fetch", receipt,
+                                    wait=max(0, deadline - time.monotonic()), checkpoint=checkpoint)
             if reply["status"] == "partial" and check_source:
                 raise RuntimeError("AFM-HANDOFF-PARTIAL: retrieve the checkpoint with fetch")
             if reply["status"] == "unpublished":
@@ -399,7 +414,7 @@ class Target:
             if reply["status"] in ("completed", "partial"):
                 break
             if reply["status"] == "failed":
-                raise RuntimeError(f"AFM-HANDOFF-FAILED: exit {reply['exit_code']}; see {reply['log']}")
+                jobs._raise_failure(reply, reply["log"])
             if reply["status"] == "cancelled":
                 raise RuntimeError(f"AFM-HANDOFF-CANCELLED: see {reply['log']}")
             if reply["status"] == "timed_out":

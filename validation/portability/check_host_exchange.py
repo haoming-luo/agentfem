@@ -159,12 +159,12 @@ def recover_stream(server, project, name, plan, system):
             return copy(src, dst, *args, **kwargs)
         offsets.append(Path(src.name).stat().st_size // 2)
         dst.write(src.read(offsets[0]))
-        raise InterruptedError("partial HDF5")
+        raise KeyboardInterrupt("interrupt the client mid-HDF5")
 
     with patch.object(shutil, "copyfileobj", cut):
         try:
             server.fetch(recovered, output, wait=180)
-        except InterruptedError:
+        except KeyboardInterrupt:
             require(not (output / recovered["run_id"]).exists(), "Partial result exposed")
         else:
             raise ValueError("Missed interruption")

@@ -3,6 +3,7 @@
 """Internal local-directory transport for trusted, serial AgentFEM projects."""
 from __future__ import annotations
 
+from contextlib import suppress
 import json
 import math
 from hashlib import sha256
@@ -14,7 +15,7 @@ import time
 from tempfile import TemporaryDirectory
 
 from ._handoff_files import (
-    copy_files, free_space, inputs, local, providers, require_space, result_files, with_arguments,
+    copy_files, free_space, inputs, local, providers, relative, require_space, result_files, with_arguments,
 )
 from ._project_records import load_record
 from ._result_menu import result_summary
@@ -51,11 +52,28 @@ def _launch(workspace, run_id, arguments):
                               check=False).returncode
 
 
-def _bind(job, plan, lock):
+def _validate_identity(receipt, request):
+    if not isinstance(receipt, dict) or receipt.get("request") != request:
+        raise ValueError("AFM-HANDOFF-CONFLICT: mismatched request ID")
+    if len(relative(receipt.get("run_id")).parts) != 1:
+        raise ValueError("AFM-HANDOFF-CONFLICT: expected one run ID")
+
+
+def _validate_receipt(receipt, request, plan, *, threads=None, timeout=None):
+    """Retries may omit controls but cannot silently change a claimed job."""
+    _validate_identity(receipt, request)
+    if receipt.get("digest") != plan["digest"] or receipt.get("project") != plan["project"]:
+        raise ValueError("AFM-HANDOFF-CONFLICT: request already bound to different inputs")
+    for key, supplied in (("threads", threads), ("timeout_seconds", timeout)):
+        if supplied is not None and receipt.get(key) != supplied:
+            raise ValueError(f"AFM-HANDOFF-CONFLICT: {key} differs for {request}; "
+                             "omit it to reconnect or choose a new ID for a new run")
+
+
+def _bind(job, plan, lock, *, threads=None, timeout=None):
     receipt = _read(job / "request.json")
-    if (receipt["request"] != job.name or receipt["digest"] != plan["digest"]
-            or receipt.get("runtime_lock") != lock or receipt["project"] != plan["project"]
-            or _read(job / "inputs.json") != plan):
+    _validate_receipt(receipt, job.name, plan, threads=threads, timeout=timeout)
+    if receipt.get("runtime_lock") != lock or _read(job / "inputs.json") != plan:
         raise ValueError("AFM-HANDOFF-CONFLICT: request already bound to different inputs")
     return receipt
 
@@ -146,7 +164,7 @@ def _claim(staging, job, plan, lock, *, launch=None, timeout=None, threads=None)
     except OSError:
         if not job.exists():
             raise
-        return _bind(job, plan, lock)
+        return _bind(job, plan, lock, threads=threads, timeout=timeout)
     (launch or _execute)(job, receipt, plan)
     return receipt
 
@@ -200,10 +218,15 @@ def _outcome(job, receipt):
     return outcome
 
 
+def _raise_failure(outcome, log):
+    reason = outcome.get("launch_error") or f"exit {outcome['exit_code']}"
+    raise RuntimeError(f"AFM-HANDOFF-FAILED: {reason}; see {log}")
+
+
 def _records(job, receipt, *, allow_partial=False):
     outcome = _outcome(job, receipt)
     if outcome["exit_code"] != 0:
-        raise RuntimeError(f"AFM-HANDOFF-FAILED: exit {outcome['exit_code']}; see {job / 'run.log'}")
+        _raise_failure(outcome, job / ("worker.log" if "launch_error" in outcome else "run.log"))
     if outcome["publication"] == "partial" and not allow_partial:
         raise RuntimeError("AFM-HANDOFF-PARTIAL: retrieve the checkpoint with fetch")
     if outcome["publication"] not in ("completed", "partial"):
@@ -329,14 +352,15 @@ def _payload(staging, names, size, records, matches, copy, prefixes):
                     path.unlink()  # discard only the private, invalid scratch copy
         require_space(staging.parent, size)
         copy(staging, missing)
-    except (OSError, ValueError):
+    except (OSError, ValueError, KeyboardInterrupt):
         # A broken connection may leave the source inaccessible. Revalidate
         # against the verified source on retry, not while handling this error.
         for name in artifacts:
             part = staging / name
-            if part.is_file() and not part.is_symlink():
-                cache.mkdir(exist_ok=True)
-                part.replace(_slot(cache, name))
+            with suppress(OSError):  # Losing scratch space must not hide the original error.
+                if part.is_file() and not part.is_symlink():
+                    cache.mkdir(exist_ok=True)
+                    part.replace(_slot(cache, name))
         raise
     finally:
         if cache.is_dir():

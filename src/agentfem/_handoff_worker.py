@@ -48,11 +48,18 @@ def _start(job, receipt, plan):
     # Keep the solver independent of the SSH channel. The published claim is
     # durable even when the client loses the reply to this call.
     with (job / "worker.log").open("xb") as log:
-        subprocess.Popen(
-            [sys.executable, "-I", "-X", "utf8", "-m", "agentfem._handoff_worker", "--execute"],
-            cwd=job, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+        try:
+            subprocess.Popen(
+                [sys.executable, "-I", "-X", "utf8", "-m", "agentfem._handoff_worker", "--execute"],
+                cwd=job, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            # Only Popen can confirm that the supervisor did not start. A
+            # later transport error must leave the claim available for reattach.
+            message = f"{type(exc).__name__}: {exc}"[:512]
+            log.write(message.encode("utf-8", errors="replace"))
+            jobs._write_json(job / "exit.json", {**receipt, "exit_code": None, "launch_error": message})
 
 
 def _supervise(workspace, run_id, arguments, *, receipt):
@@ -120,6 +127,9 @@ def _state(job, receipt, wait=0):
     outcome = jobs._outcome(job, receipt)
     state = {"receipt": receipt, "resources": outcome.get("resources", {}),
              "cancel_requested": outcome.get("cancel_requested", False)}
+    if "launch_error" in outcome:
+        return {**state, "status": "failed", "exit_code": None, "child_exit": None,
+                "launch_error": outcome["launch_error"], "log": str(job / "worker.log")}
     if outcome["exit_code"] != 0:
         return {**state, "status": outcome.get("process_status", "failed"),
                 "exit_code": outcome["exit_code"], "child_exit": outcome.get("child_exit"),
@@ -168,7 +178,7 @@ def _retrieve(job, data):
         (job / "cancel.requested").touch(exist_ok=True)
         return _state(job, receipt, data["wait"])
     state = _state(job, receipt, data.get("wait", 0))
-    if op == "inspect" and state["status"] == "failed":
+    if op == "inspect" and state["status"] == "failed" and "launch_error" not in state:
         from ._project_records import execution_summary
         from .project import RUN_SCHEMA
         path = local(jobs._run(job, receipt), "execution.json")
@@ -306,9 +316,8 @@ def _existing(job, data, *, verify):
         return {"status": "new"}
     plan = data["plan"]
     receipt = jobs._read(job / "request.json")
-    bound = jobs._bind(job, plan, receipt["runtime_lock"])
-    if data.get("threads") not in (None, bound.get("threads")):
-        raise ValueError("AFM-HANDOFF-CONFLICT: explicit thread setting changed")
+    bound = jobs._bind(job, plan, receipt["runtime_lock"], threads=data.get("threads"),
+                       timeout=data.get("timeout"))
     if data.get("lock") not in (None, bound["runtime_lock"]):
         raise ValueError("AFM-HANDOFF-RUNTIME: request has a different target lock")
     state = _state(job, bound)
