@@ -74,7 +74,7 @@ jobs:
           AGENTFEM_TELEMETRY: "off"
         run: python -I -X utf8 validation/portability/check_host_exchange.py solve /tmp/origin --target /tmp/return
       - uses: actions/upload-artifact@v7
-        if: inputs.handoff
+        if: ${{ !cancelled() && inputs.handoff }}
         with:
           name: handoff-${{ inputs.platform }}
           path: /tmp/return

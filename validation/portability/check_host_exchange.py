@@ -99,6 +99,17 @@ def solve(source, target):
         receipt = jobs.submit(root / name, target, name, **options)
         retry = jobs.submit(root / name, target, name, max_new_runs=0, **options)
         require(receipt == retry and receipt["digest"] == plans[name]["digest"], "Duplicate submission")
+        # submit() issues a receipt even when the child exits unsuccessfully.
+        # Audit on the producer so an exit failure cannot look like a bad return.
+        try:
+            status = jobs.preview(root / name, target, {name: plan["arguments"]},
+                                  assets=plan["files"], expected_runtime=lock)
+        except RuntimeError:
+            log = target / name / "run.log"
+            if log.is_file():
+                print(log.read_text(encoding="utf-8", errors="replace")[:1800], file=sys.stderr)
+            raise
+        require(status["verified"] == [name], f"Unverified target run: {name}")
     write(target / "system.json", platform.system())
 
 

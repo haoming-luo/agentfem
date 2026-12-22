@@ -954,3 +954,22 @@ def test_wsl_requires_explicit_linux_workspace(tmp_path):
     if sys.platform != "win32":
         with pytest.raises(ValueError, match="WSL2-HOST"):
             target.status("lost")
+
+
+@pytest.mark.parametrize("producer", ["/tmp/compute A", r"C:\work\compute A", r"\\server\jobs\compute A"])
+def test_foreign_absolute_links_follow_the_selected_local_run(monkeypatch, producer):
+    from pathlib import PurePosixPath, PureWindowsPath
+    from agentfem import project
+
+    source = PurePosixPath(producer) if producer.startswith("/") else PureWindowsPath(producer)
+    original = source / "outputs" / "case-1"
+    for receiver in (PurePosixPath("/review"), PureWindowsPath("D:/review")):
+        # Use the receiver's path semantics even on a different CI host.
+        monkeypatch.setattr(project, "Path", type(receiver))
+        latest = {"schema": "agentfem.latest-run", "directory_name": "case-1"}
+        execution = {"schema": project.RUN_SCHEMA, "output_directory": str(original)}
+        for key, filename in (("execution_record", "execution.json"), ("result_manifest", "result.json")):
+            latest[key] = execution[key] = str(original / filename)
+            local = receiver / "case-1" / filename
+            assert project._record_target(receiver / "latest.json", latest, key) == local
+            assert project._record_target(receiver / "case-1/execution.json", execution, key) == local

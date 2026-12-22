@@ -15,6 +15,14 @@ command. See [portable projects](../portable_projects.md) and
 Running trusted case code, cancelling a live job and submitting a new ID
 are separate decisions. These Python examples are for integrators, not CLI commands.
 
+## Restart compatibility
+
+Use DOLFINx 0.11 on both hosts and the same discretization and state layout
+for the tested material restart. The original history checksum, mesh, cell
+IDs, quadrature rule and point indices must match. Only the mapped physical
+coordinates of these points may differ by the existing mesh roundoff tolerance.
+This check never resamples a field or transfers state between different meshes.
+
 ## Contract for a caller
 
 Use installed packages and two distinct locations. Only run trusted Python
@@ -142,7 +150,8 @@ This route is for a Windows user who **chooses** an installed Linux environment.
 Local Windows solves still work without WSL. Use matching builds at both ends.
 Choose the distribution listed by `wsl --list --verbose` and the absolute paths
 of its Python and private jobs directory. The default Linux user must own the
-directory. Keep computation on the [Linux filesystem](https://learn.microsoft.com/en-us/windows/wsl/filesystems).
+directory. Use persistent storage for both paths. A new WSL session
+may start with an empty `/tmp`. Keep computation on the [Linux filesystem](https://learn.microsoft.com/en-us/windows/wsl/filesystems).
 
 ```python
 from pathlib import Path

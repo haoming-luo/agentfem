@@ -46,7 +46,7 @@ def _command(workspace, run_id, arguments):
 
 def _launch(workspace, run_id, arguments):
     command = _command(workspace, run_id, arguments)
-    with (workspace.parent / "run.log").open("xb") as log:
+    with (workspace.parent.parent / "run.log").open("xb") as log:
         return subprocess.run(command, cwd=workspace, stdout=log, stderr=subprocess.STDOUT,
                               check=False).returncode
 

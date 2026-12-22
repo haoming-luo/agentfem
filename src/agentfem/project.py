@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import os
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import platform
 import re
 import secrets
@@ -61,21 +61,25 @@ def _record_target(pointer: Path, record: Mapping, key: str) -> Path:
     raw = record[key]
     if not isinstance(raw, str) or not raw:
         raise ValueError(f"Invalid {key} in {pointer}.")
-    path = Path(raw)
-    legacy = path if path.is_absolute() else PureWindowsPath(raw)
+    # Interpret the producer's path before touching the receiver's filesystem.
+    # On Windows, /tmp/... is drive-relative and would resolve on the local drive.
+    legacy = PureWindowsPath(raw)
+    if not legacy.is_absolute():
+        legacy = PurePosixPath(raw)
     if legacy.is_absolute():
         schema = record.get("schema")
         filename = {"execution_record": "execution.json", "result_manifest": "result.json"}[key]
         if schema == "agentfem.latest-run" and legacy.name == filename:
             folder = legacy.parent.name
-            if not folder or folder != record.get("directory_name", folder):
+            if (folder in ("", ".", "..") or PureWindowsPath(folder).name != folder
+                    or folder != record.get("directory_name", folder)):
                 raise ValueError(f"Run directory does not match {key} in {pointer}.")
             return pointer.parent / folder / filename
         if schema == RUN_SCHEMA and legacy.name == filename and (
             str(legacy.parent) == str(record.get("output_directory"))
         ):
             return pointer.parent / filename
-    return (pointer.parent / path.expanduser()).resolve()
+    return (pointer.parent / Path(raw).expanduser()).resolve()
 
 
 def _safe_name(value: str, *, label: str) -> str:
