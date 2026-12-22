@@ -37,6 +37,30 @@ Prefer small, well-scoped changes. Public APIs should use finite-element
 language before backend-specific language. Lower-level DOLFINx/PETSc details
 are welcome when they are isolated behind clear AgentFEM concepts.
 
+## Product principles and the README
+
+Use [Why AgentFEM](README.md#why-agentfem) as the product definition. Apply
+these six principles when reviewing a change:
+
+1. **AI-Native FEM** — Can an agent run the analysis and check its outcome through public interfaces?
+2. **Humans and Agents, Together** — Can an engineer read and edit the same model the agent runs?
+3. **Results You Can Check** — Can the reader trace a result to its inputs, checks and limits?
+4. **One Run or Thousands** — Can the same model support a single run and a reproducible study?
+5. **Simulation to Learning** — Can verified results feed a dataset or model without reimplementing the analysis?
+6. **Open at Every Layer** — Can users extend the physics or reach lower-level operators when needed?
+
+Keep the README **minimal and sufficient**. A newcomer should be able to
+choose AgentFEM, install it, run one model and check a result with units.
+Installation ends at readiness. Keep the first solve a separate choice.
+Show each instruction once. Fold platform details, link examples directly,
+and put exhaustive lists, troubleshooting and release history in the guides.
+Before adding text, ask which first-use decision it helps the reader make.
+
+Keep the six entries in `Why AgentFEM` and the closing `Our conviction`
+unchanged across releases. A change to that wording or order needs explicit
+maintainer approval in a separate review. Run `python build_docs.py --check`;
+restore the approved text on accidental drift rather than updating its fingerprint.
+
 ## Start With Evidence
 
 AgentFEM is deliberately growing from validated use cases rather than from an
