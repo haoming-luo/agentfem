@@ -34,9 +34,14 @@ def segment(target, project, request, assets, arguments, *, status="completed"):
     return directory, record
 
 
-def frames(folder):
+def frames(folder, reference=None):
     output = {}
-    for key, value in fields(folder / "results.xdmf"):
+    # A restarted XDMF series starts again at frame 0. Pair its coordinates
+    # with the corresponding physical frames of the uninterrupted solution.
+    anchors = None if reference is None else {
+        f"results.xdmf/{i}/points": frame["points"] for i, frame in enumerate(reference)
+    }
+    for key, value in fields(folder / "results.xdmf", anchors):
         _, frame, field = key.split("/", 2)
         output.setdefault(frame, {})[field] = value
     return list(output.values())
@@ -55,7 +60,9 @@ def check_values(reference, candidate):
 
 
 def compare(baseline, first, last, full, continued):
-    control, left, right = map(frames, (baseline, first, last))
+    control = frames(baseline)
+    left = frames(first, control)
+    right = frames(last, control[len(left) - 1:])
     times = sorted({i / 8 for i in range(1, 17)} | {.6, 1.4})
     require(len(control) == len(times) and len(left) == 9 and len(right) == 10,
             "Expected the full load path, including both thermal knots")

@@ -10,18 +10,22 @@ import runpy
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import agentfem
 from agentfem import _handoff as jobs
 from agentfem._handoff_files import copy_files, inputs
 from agentfem._handoff_wsl import WSLTarget
+from agentfem.provenance import verify_manifest
 
 here = Path(__file__).resolve().parent
 support = runpy.run_path(str(here / "check_project_handoff.py"))
 cli, require = support["cli"], support["require"]
 compare = runpy.run_path(str(here / "compare_installed.py"))["compare"]
+restart = runpy.run_path(str(here / "check_ssh_restart.py"))
 templates = ("steady-heat", "static-solid")
+cycle = ["--temperature-cycle", "--material-point"]
 assets = ("资料/交接 说明.txt",)
 
 
@@ -48,6 +52,23 @@ def prepare(folder):
         require(read(result)["status"] == "completed", "Incomplete baseline")
     write(folder / "plans.json", plans)
 
+    # Interrupt a real material history on the source machine. Only the
+    # registered state at the accepted step travels as a new solve input.
+    catalog = runpy.run_path(str(here / "audit_installed.py"))
+    example = catalog["reviewed_projects"]()[0] / "history_material"
+    project = folder / "history" / "inputs"
+    files = catalog["project_inputs"](example)
+    copy_files(example, project, files)
+    with TemporaryDirectory(dir=folder.parent) as scratch:
+        for key, arguments in (("full", cycle), ("pause", ["--until", "0.5", *cycle])):
+            receipt = jobs.submit(project, Path(scratch), key, assets=files, arguments=arguments)
+            jobs.fetch(Path(scratch), receipt, folder / "history" / key)
+    paused, = (folder / "history/pause").glob("*/result.json")
+    state = jobs.stage_checkpoint(paused, project, artifact="restart")
+    plan = inputs(project, [*files, *state["assets"]], ["--restart", state["path"], *cycle],
+                  check_runtime=False)
+    write(folder / "history/plan.json", plan)
+
 
 def stage(source, root):
     plans = read(source / "plans.json")
@@ -56,6 +77,12 @@ def stage(source, root):
         project = source / name
         require(inputs(project, assets, check_runtime=False) == plan, "Altered project")
         copy_files(project, root / name, plan["files"])
+    plan = read(source / "history/plan.json")
+    original = source / "history/inputs"
+    require(inputs(original, plan["files"], plan["arguments"], check_runtime=False) == plan,
+            "Restart inputs changed")
+    copy_files(original, root / "resume", plan["files"])
+    plans["resume"] = plan
     return plans
 
 
@@ -67,9 +94,10 @@ def solve(source, target):
     lock = runtime_manifest()
     root = target.parent / "输入 projects"
     plans = stage(source, root)
-    for name in plans:
-        receipt = jobs.submit(root / name, target, name, assets=assets, expected_runtime=lock)
-        retry = jobs.submit(root / name, target, name, assets=assets, max_new_runs=0, expected_runtime=lock)
+    for name, plan in plans.items():
+        options = dict(assets=plan["files"], arguments=plan["arguments"], expected_runtime=lock)
+        receipt = jobs.submit(root / name, target, name, **options)
+        retry = jobs.submit(root / name, target, name, max_new_runs=0, **options)
         require(receipt == retry and receipt["digest"] == plans[name]["digest"], "Duplicate submission")
     write(target / "system.json", platform.system())
 
@@ -101,9 +129,9 @@ def recover_directory(target, name, output, plan):
     return saved, receipt
 
 
-def recover_wsl(server, project, name, plan):
+def recover_stream(server, project, name, plan, system):
     check = server.check(project, assets=assets, requires=["petsc", "jit"])
-    require(check["preflight"] == "passed" and check["system"] == "Linux", str(check))
+    require(check["preflight"] == "passed" and check["system"] == system, str(check))
     negative = server.check(project, assets=assets, requires=["unregistered-solver"])
     require(negative["preflight"] == "blocked", "Unknown solver admitted")
     receipt = server.submit(project, name, assets=assets, lock=check["runtime_lock"])
@@ -140,7 +168,7 @@ def recover_wsl(server, project, name, plan):
 
     with patch.object(shutil, "copyfileobj", resume):
         saved = limited.fetch(recovered, output)
-    require(offsets == [offsets[0], offsets[0]], "Did not resume at verified byte")
+    require(len(offsets) == 2 and offsets[0] == offsets[1], "Did not resume at verified byte")
     require(limited.fetch(recovered, output) == saved, "Repeated download")
     return saved, {**recovered, "resumed_hdf5_bytes": offsets[0]}
 
@@ -150,14 +178,15 @@ def receive(source, destination, target, system, server):
         require(read(target / "system.json") == system, "Unexpected target system")
     plans = stage(source, destination)
     answers = {}
-    for name, plan in plans.items():
+    for name in templates:
+        plan = plans[name]
         project = destination / name
         outputs = project / "outputs"
         outputs.mkdir(exist_ok=True)
         latest = outputs / "latest.json"
         latest.write_bytes(b'{"local":true}')
         if server:
-            saved, receipt = recover_wsl(server, project, name, plan)
+            saved, receipt = recover_stream(server, project, name, plan, "Linux" if system == "WSL2" else system)
         else:
             saved, receipt = recover_directory(target, name, outputs, plan)
         require(saved.name == receipt["run_id"] and latest.read_bytes() == b'{"local":true}'
@@ -174,7 +203,27 @@ def receive(source, destination, target, system, server):
         answers[name]["runtime_lock"] = receipt["runtime_lock"]
         if server:
             answers[name]["resumed_hdf5_bytes"] = receipt["resumed_hdf5_bytes"]
-    differences = compare(source, destination)
+    differences = compare(source, destination, [
+        dict(project=name, verified=True, scope="full", case_sha256=plans[name]["files"]["case.py"]["sha256"])
+        for name in templates
+    ])
+    history = destination / "resume"
+    plan = plans["resume"]
+    if server:
+        options = dict(assets=plan["files"], arguments=plan["arguments"])
+        answer = server.run(history, "resume", **options)
+        require(server.run(history, "resume", max_new_runs=0, **options) == answer, "Repeated restart")
+        last = Path(answer["record"])
+    else:
+        receipt = read(target / "resume/request.json")
+        require(receipt["request"] == "resume" and receipt["digest"] == plan["digest"]
+                and receipt["runtime_lock"], "Unexpected continuation")
+        last = jobs.fetch(target, receipt, history / "outputs") / "result.json"
+    full, = (source / "history/full").glob("*/result.json")
+    pause, = (source / "history/pause").glob("*/result.json")
+    for record, status in ((full, "completed"), (pause, "partial"), (last, "completed")):
+        require(verify_manifest(record).verified and read(record)["status"] == status, "Segment mismatch")
+    answers["resume"] = restart["compare"](full.parent, pause.parent, last.parent, read(full), read(last))
     report = dict(system=system, receiver=platform.system(), returned=answers, differences=differences)
     write(destination / "report.json", report)
     print(json.dumps(report))

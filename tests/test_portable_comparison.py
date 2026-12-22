@@ -285,3 +285,20 @@ def test_different_point_counts_require_a_shared_mesh(tmp_path):
         archive["u"] = np.arange(4., dtype=float)
     with pytest.raises(ValueError, match="different mesh sizes"):
         compare(a, b)
+
+
+def test_resumed_frames_use_the_continuous_mesh_for_near_coincident_columns(tmp_path):
+    restart = runpy.run_path(str(Path(__file__).parents[1] / "validation/portability/check_ssh_restart.py"))
+    left, right = (write_result(tmp_path / name) for name in ("full", "restart"))
+    for folder, sign in ((left, 1.), (right, -1.)):
+        (folder / "data.xdmf").rename(folder / "results.xdmf")
+        with h5py.File(folder / "data.h5", "r+") as h:
+            del h["nodes"]
+            h["nodes"] = np.asarray([[0., 0.], [sign * 1.e-17, 1.], [1., 1.]])
+    reference = restart["frames"](left)
+    aligned = restart["frames"](right, reference)
+    assert restart["check_values"](reference[0], aligned[0]) < 1.e-15
+    with h5py.File(right / "data.h5", "r+") as h:
+        h["u"][0] = 2.
+    with pytest.raises(AssertionError, match="Node/U"):
+        restart["check_values"](reference[0], restart["frames"](right, reference)[0])

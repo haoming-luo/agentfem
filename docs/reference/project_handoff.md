@@ -182,7 +182,12 @@ carry the test fixtures and return directories between runners. A fresh
 native client interrupts the return, fetches by ID, verifies seals, opens
 the fields offline, rejects an altered copy and compares by physical
 location. The WSL2 leg uses a live distribution and cuts the HDF5 stream
-mid-file. Inspect `handoff-verified-servers` and `handoff-verified-wsl2`.
+mid-file. An additional material test pauses a heating and cooling cycle
+halfway through on Windows. Each target continues from the sealed state.
+All 18 physical frames, material histories and numeric state arrays must
+match the uninterrupted solve. This check requires a compatible serial
+mesh and state layout. Inspect `handoff-verified-servers` and
+`handoff-verified-wsl2`.
 The runner exchange does not test a public SSH endpoint. Use the following
 checks for an independently configured server.
 
