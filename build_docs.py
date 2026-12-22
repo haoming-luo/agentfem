@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 
 
@@ -688,6 +689,19 @@ def render_llms_entry() -> str:
     return "\n".join(lines)
 
 
+def check_readme_principles(readme: str) -> None:
+    """Protect only the approved wording, independent of line wrapping or Git history."""
+    sections = re.findall(r"^## Why AgentFEM[ \t]*\n(.*?)(?=^## |\Z)", readme, re.M | re.S)
+    # v0.5.4–v0.5.6: six principles and the closing conviction, in order.
+    approved = "8cb61b89c130d7e6e4bd8d18cb58801f4a3e20229ce5b23838f3286585cd98ad"
+    text = " ".join(sections[0].split()) if len(sections) == 1 else ""
+    if sha256(text.encode("utf-8")).hexdigest() != approved:
+        raise SystemExit(
+            "README.md: restore the approved 'Why AgentFEM' section, including 'Our conviction'. "
+            "See CONTRIBUTING.md#product-principles-and-the-readme."
+        )
+
+
 def write_generated_sources(*, check: bool) -> None:
     generated = {
         API_REFERENCE: render_api_reference(),
@@ -735,6 +749,7 @@ def main() -> None:
         help="allow MkDocs warnings during local exploration",
     )
     args = parser.parse_args()
+    check_readme_principles((ROOT / "README.md").read_text(encoding="utf-8"))
     write_generated_sources(check=args.check)
     if args.check:
         print("AgentFEM generated documentation is current.")

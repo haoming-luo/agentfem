@@ -14,18 +14,46 @@
 [![AgentFEM Technical Report (PDF)](https://img.shields.io/badge/PDF-AgentFEM_Technical_Report-245B8F?style=flat-square&logo=adobeacrobatreader&logoColor=white)](https://haoming-luo.github.io/agentfem/assets/papers/agentfem_platform.pdf)
 
 AgentFEM is an open-source finite element platform for engineers and AI agents.
-One Python file, `case.py`, describes the model, loads, analysis steps and
-checks. Each run saves its results and verification records in a separate folder.
+One Python file, `case.py`, describes the model, loads, analysis steps and checks.
 
 **[New in 0.5.6](https://haoming-luo.github.io/agentfem/release_056/)** ·
-AgentFEM runs natively on Windows x64 without WSL. The same project runs
-on Linux and macOS.
+Run the same project on Windows x64, macOS and Linux. Windows needs no WSL or compiler.
 
 [Install](#install) · [First model](#run-your-first-model) · [Examples](#release-examples) · [Documentation](https://haoming-luo.github.io/agentfem/) · [中文快速入门](docs/get_started/zh.md)
 
-## Install with an AI agent
+## Why AgentFEM
 
-Copy this prompt into an agent that can run commands on your computer.
+- **AI-Native FEM** — finite-element software designed from the start for
+  agents to construct, operate, and automate naturally, without replacing
+  deterministic mechanics and numerical computation with AI.
+
+- **Humans and Agents, Together** — people and AI agents work through the same
+  readable materials, regions, loads, solution steps, and results. AI work
+  remains understandable, editable, and reusable by humans.
+
+- **Results You Can Check** — convergence, failures, required outputs,
+  benchmark comparisons, and applicability limits remain attached to the
+  result instead of being separated from the simulation that produced it.
+
+- **One Run or Thousands** — the same model can support an individual
+  analysis, parameter campaigns, parallel execution, restartable studies, and
+  reproducible data generation.
+
+- **Simulation to Learning** — results can flow into scientific datasets,
+  user-owned models, PyTorch, surrogate models, and high-fidelity fallback
+  without rebuilding the workflow around separate glue scripts.
+
+- **Open at Every Layer** — users can begin with a clear engineering workflow
+  and still reach operators, UFL, DOLFINx, PETSc, and custom constitutive
+  models whenever needed.
+
+> **Our conviction:** Open FEM for everyone. Useful simulation within reach
+> with AI. Engineering AI grounded in physical models, observations, and
+> verification.
+
+## Install
+
+**With an AI agent** · Copy this prompt into an agent with terminal access:
 
 ```text
 Install AgentFEM using https://haoming-luo.github.io/agentfem/agentfem.json
@@ -34,51 +62,19 @@ use native Conda. Run the health check and report the version, environment
 path and solver readiness. Stop before creating a project.
 ```
 
-To use the Tsinghua University (TUNA) mirror, add **“Use the mirror channel.”**
-To use conda-forge directly, add **“No mirror.”**
+For the TUNA mirror, add **“Use the mirror channel.”** For conda-forge directly, add **“No mirror.”**
 
-## Why AgentFEM
+**Manual setup**
 
-- **Readable models.** Review the geometry, materials and boundary conditions
-  in the same Python code your agent runs.
-- **Traceable results.** Inspect convergence, saved fields and verification
-  checks alongside the model that produced them.
-- **Reusable studies.** Run a single case, sweep parameters or build a
-  dataset for surrogate modeling with the same model definition.
-- **Extensible physics.** Add a constitutive law or work directly with UFL,
-  DOLFINx and PETSc when you need more control.
+<details>
+<summary><strong>Windows x64</strong> · Native solver and viewer</summary>
 
-[Browser demos, datasets and models](https://lab.haoming-luo.com/open-science/) ·
-[Six classroom exercises](https://lab.haoming-luo.com/learn/en.html)
-([Chinese](https://lab.haoming-luo.com/learn/) · [French](https://lab.haoming-luo.com/learn/fr.html))
-
-## Install
-
-### Windows x64
-
-One Conda package installs Python 3.13, the serial solver, precompiled
-forms and the viewer. No compiler or WSL is required.
-
-**New to Conda?** Follow the [Windows setup guide](docs/windows_agent_installation.md#native-windows-conda).
-For distributed MPI or PETSc on Windows, use [WSL2](INSTALL.md#windows).
-
-With Micromamba installed, run this in PowerShell if `agentfem-env` is unused.
+If you need Micromamba, start with the [Windows setup guide](docs/windows_agent_installation.md#native-windows-conda).
+If `agentfem-env` is unused, run in PowerShell:
 
 ```powershell
 micromamba create -n agentfem-env --no-rc --override-channels -c conda-forge agentfem
-```
-
-For TUNA, replace `conda-forge` with
-`https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge`.
-If your channel has no native build yet, keep your existing environment.
-
-<details>
-<summary><strong>Check the Windows installation without activating it</strong></summary>
-
-Run this in PowerShell after installation. Keep the window open for the
-[first model](#run-your-first-model).
-
-```powershell
+if ($LASTEXITCODE -ne 0) { throw "Install failed" }
 $envs = (micromamba --no-rc env list --json | ConvertFrom-Json).envs
 $paths = @($envs | Where-Object { (Split-Path $_ -Leaf) -eq 'agentfem-env' })
 if ($LASTEXITCODE -ne 0 -or $paths.Count -ne 1) { throw "Check the environment path" }
@@ -87,14 +83,15 @@ $prefix = $paths[0]
 if ($LASTEXITCODE -ne 0) { throw "Readiness check failed" }
 ```
 
-Look for `solver_ready: true` and `native Windows` in the report.
+Check for `solver_ready: true` and `native Windows`. Keep this window open for the first model.
+For PETSc or distributed MPI on Windows, use [WSL2](INSTALL.md#windows).
 
 </details>
 
-### Linux, macOS and WSL2
+<details>
+<summary><strong>Linux, macOS and WSL2</strong> · PETSc and MPI</summary>
 
-In a [Miniforge](https://github.com/conda-forge/miniforge#download) terminal,
-install AgentFEM and its numerical tools together:
+In a [Miniforge](https://github.com/conda-forge/miniforge#download) terminal:
 
 ```bash
 mamba create -n agentfem-env --override-channels -c conda-forge \
@@ -104,19 +101,16 @@ mamba activate agentfem-env
 agentfem doctor
 ```
 
-For an existing environment, follow the [upgrade notes](INSTALL.md#upgrading-an-existing-environment).
+On WSL2, run `agentfem workspace --protect` once before creating a project.
 
-On WSL2 only, protect your projects and results once:
-
-```bash
-agentfem workspace --protect
-```
+</details>
 
 <details>
-<summary><strong>TUNA mirror · Linux / macOS / WSL2</strong></summary>
+<summary><strong>TUNA mirror</strong> · Linux, macOS, Windows and WSL2</summary>
 
-Use one source for the whole installation. This command leaves your global
-Conda configuration unchanged.
+On Windows, replace `conda-forge` in the PowerShell command with
+`https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge`.
+On Linux, macOS or WSL2, use:
 
 ```bash
 mamba create -n agentfem-env --no-rc --override-channels \
@@ -127,64 +121,32 @@ mamba activate agentfem-env
 agentfem doctor
 ```
 
-The mirror carries byte-identical conda artifacts for synchronized releases
-but may briefly lag a new release. See the [installation notes](INSTALL.md)
-for verification, fallback, and cache-refresh commands.
+[Check mirror availability](INSTALL.md#mirror-channel) before changing a working environment.
 
 </details>
 
-### Existing FEniCSx environment: PyPI
+[Upgrade](INSTALL.md#upgrading-an-existing-environment) ·
+[PyPI for existing FEniCSx environments](INSTALL.md#pypi-and-source-development) ·
+[Optional tools](INSTALL.md#additional-tools)
 
-Use pip only if this environment already has compatible DOLFINx, PETSc and
-the [runtime dependencies](INSTALL.md). Otherwise use the conda command above.
-
-```bash
-python -m pip install --no-deps agentfem
-agentfem doctor
-```
-
-In mainland China, the same Python package is also available from the TUNA
-PyPI mirror; use that route only inside an already compatible FEniCSx/PETSc
-environment.
-
-See [`INSTALL.md`](INSTALL.md) for platform and MPI details, or the
-[runtime guide](docs/runtime_installers.md) for Preview installation and
-integrity checks. Offline bundles are an alternative only when the chosen
-release lists a matching artifact; the online route above is always the
-starting point for this guide.
-
-<details>
-<summary><strong>Optional integrations</strong></summary>
-
-Additional capabilities stay separate from the standard installation:
-
-```bash
-python -m pip install 'agentfem[mesh-formats]'   # Abaqus/NASTRAN meshes
-python -m pip install 'agentfem[visualization]'  # ParaView-ready helpers
-python -m pip install 'agentfem[ml]'             # PyTorch adapters
-```
-
-</details>
-
-Gmsh is installed by default but remains optional to use and separately GPL
-licensed. Its code is not contained in the Apache-2.0 Python package; the
-recommended offline Complete runtime may
-aggregate it with its license and corresponding source for a one-click
-CAD-to-mesh workflow.
-
-Optional anonymous reliability telemetry is **off by default**. AgentFEM does
-not collect, queue, or upload CLI usage unless the user explicitly enables it
-with `agentfem telemetry basic`; `agentfem telemetry off` revokes consent and
-deletes unsent events. See the
-[feedback and privacy contract](docs/feedback_and_privacy.md).
+Installation ends when the solver is ready. Run the example below only when you choose.
 
 ## Run Your First Model
 
-Start in a writable project directory. Choose the commands for your platform.
+Start in a writable directory. On WSL2, use `~/AgentFEMProjects`.
 
-**Windows PowerShell** · Use `$prefix` from the Windows health check above,
-or set it to the installed environment directory. For subsequent examples,
-replace `agentfem` with `& $afm` in this PowerShell session.
+**Linux, macOS and WSL2** · Use the activated environment.
+
+```bash
+agentfem init beam --template static-solid
+cd beam
+agentfem run --name baseline
+```
+
+<details>
+<summary><strong>Windows PowerShell</strong></summary>
+
+Use `$prefix` from the Windows setup above, or set it to your environment directory.
 
 ```powershell
 $afm = Join-Path $prefix 'agentfem.cmd'
@@ -194,22 +156,15 @@ Set-Location -LiteralPath .\beam
 & $afm run --name baseline
 ```
 
-**Linux, macOS and WSL2** · Use the activated environment. On WSL2, start
-in `~/AgentFEMProjects`.
+</details>
 
-```bash
-agentfem init beam --template static-solid
-cd beam
-agentfem run --name baseline
-```
+The cantilever is fixed on the left. A downward traction of 1 MPa acts on the right.
+On the default mesh, the largest absolute displacement component is about
+**0.4274 mm**. The summary reports `displacement_max_abs` in metres.
 
-The model is a 2D plane-strain cantilever. The left edge is fixed and the
-right edge carries a downward traction of 1 MPa. The summary reports
-`displacement_max_abs`, the largest absolute displacement component in metres.
-
-**Check the physics.** In `case.py`, change the vertical traction in
-`model.traction` from `-1.0e6` to `-5.0e5` Pa. Run the [same model again](docs/get_started/index.md#view-and-change-the-result).
-The displacement should halve.
+**Try one change.** In `case.py`, halve the traction in `model.traction`
+from `-1.0e6` to `-5.0e5` Pa. [Run again and view the result](docs/get_started/index.md#view-and-change-the-result).
+The displacement should halve to **0.2137 mm**.
 
 <details>
 <summary><strong>View the cantilever model in Python</strong></summary>
@@ -238,115 +193,44 @@ run.publish(result, comm=domain.comm)
 
 </details>
 
-Each run gets a new result folder. Use `agentfem check`
-to check edits without solving, `agentfem runs` to find earlier runs and
-`agentfem show latest` to reopen the latest summary. `agentfem verify` checks
-saved file integrity, not physical accuracy. See the [project guide](docs/getting_started.md)
-for MPI, machine-readable results and running `case.py` directly.
-
-## What Works Today
-
-| Area | Available workflow |
-| --- | --- |
-| Solid mechanics | Linear and thermoelastic statics; Neo-Hookean and Mooney--Rivlin finite strain; stateful 3D J2 plasticity |
-| Heat transfer | Steady conduction and implicit transient heat transfer |
-| Dynamics and vibration | Newmark and generalized-alpha dynamics; central-difference explicit dynamics; engineering linear modal and direct harmonic procedures |
-| Time-dependent materials | Global power-law creep and generalized-Maxwell relaxation plus material-point Arrhenius, Kachanov--Rabotnov, Sinh, and fatigue assessment tools; generalized-Maxwell harmonic coupling remains experimental |
-| Fracture interfaces | Fixed-path cohesive interfaces, cyclic cohesive fatigue, mixed-mode driving, cycle jump, rollback, and restart; advanced routes remain experimental |
-| Meshes and constraints | Structured/XDMF meshes, Gmsh, optional meshio, reviewed Abaqus project migration, direct C3D10H import, equation constraints, and distributed periodic workflows |
-| Results and automation | Unified fields and histories, progress, checkpoints, Golden benchmarks, campaigns, scientific datasets, surrogate validation, and FEM fallback |
-| External PDE breadth | One public, case-independent adapter executes all 645 cases across all 11 PDEAgent-Bench families; every family exceeds 60% and the local fixed-solver snapshot passes 558 official accuracy/time gates ([method and evidence](docs/pdeagent_bench.md)) |
-
-AgentFEM records capability maturity explicitly. A working material-point law,
-an integrated global solver, and an externally verified analysis are different
-levels of evidence; the software does not silently treat them as equivalent.
-See the [capability and verification guide](docs/scientific_verification.md)
-for the detailed scope.
+Each run has its own folder. `agentfem show latest` shows the latest summary.
+`agentfem verify` checks file integrity, not physical accuracy.
 
 ## Release Examples
 
-- [Static elasticity](examples/static_elasticity_2d.py) — the readable beginner
-  workflow.
-- [NAFEMS LE10 3D elasticity](examples/nafems_le10_3d.py) — a public curved-
-  solid pressure benchmark with stress, displacement, force, energy, and MPI
-  evidence.
-- [Transient heat transfer](examples/transient_heat_2d.py) — implicit time
-  integration, progress, and field output.
-- [Modal cantilever](examples/modal_cantilever_2d.py) — linear natural
-  frequencies, mass-normalized mode fields, residuals, orthogonality, and MPI
-  evidence.
-- [NAFEMS R0016 Test 5H direct harmonic response](docs/release_0.3.3.md#nafems-r0016-test-5h-evidence)
-  — a public forced-vibration comparison for the provider-neutral
-  `K/M/C/K_loss/F` procedure.
-- [Wave propagation with an inclusion](examples/wave_packet_inclusion_2d.py) —
-  dynamic fields, source amplitude, and boundary models.
-- [Abaqus C3D10H periodic cell](examples/abaqus_c3d10h_periodic_cell/) — direct
-  mesh/equation import, quasi-incompressible hyperelasticity, and homogenized
-  response.
-- [J2 plasticity](examples/j2_plasticity_3d.py) and
-  [global creep](examples/implicit_creep_relaxation_3d.py) — stateful nonlinear
-  material workflows with cutback and restart.
-- [Simulation-to-surrogate campaign](examples/static_elasticity_surrogate_campaign.py)
-  — accepted FEM data, surrogate validation, applicability guard, and FEM
-  fallback.
+[Browser demos, datasets & models](https://lab.haoming-luo.com/open-science/) ·
+Classroom exercises: [English](https://lab.haoming-luo.com/learn/en.html) ·
+[中文](https://lab.haoming-luo.com/learn/) · [Français](https://lab.haoming-luo.com/learn/fr.html)
 
-Find more runnable models in [`examples/`](examples/) and on
-the [documentation site](https://haoming-luo.github.io/agentfem/).
+| Study | Runnable examples and references |
+| --- | --- |
+| Solid mechanics | [Static elasticity](examples/static_elasticity_2d.py) · [NAFEMS LE10](examples/nafems_le10_3d.py) · [Abaqus C3D10H periodic cell](examples/abaqus_c3d10h_periodic_cell/) |
+| Materials | [J2 plasticity](examples/j2_plasticity_3d.py) · [Creep and relaxation](examples/implicit_creep_relaxation_3d.py) |
+| Forming and fracture | [NUMISHEET ’93 draw-bend and springback](examples/numisheet93_draw_bend/) · [Mode I center crack](examples/lefm_center_crack_2d.py) |
+| Heat transfer | [Transient conduction](examples/transient_heat_2d.py) |
+| Dynamics | [Natural frequencies](examples/modal_cantilever_2d.py) · [Harmonic response](docs/release_0.3.3.md#nafems-r0016-test-5h-evidence) · [Wave propagation](examples/wave_packet_inclusion_2d.py) |
+| Scientific learning | [From simulation to a surrogate model](examples/static_elasticity_surrogate_campaign.py) |
 
-## Open and Extensible
-
-AgentFEM has three visible layers:
-
-```text
-Engineering workflow
-    -> FEM operators, constitutive laws, constraints and outputs
-        -> DOLFINx with native serial solvers or PETSc and MPI
-```
-
-The same model API serves both backends. Use the native Windows solver for
-serial analysis and the PETSc environment for distributed MPI or custom forms
-that require runtime compilation.
-
-Connect a custom learning model through the `model.step(target=spec, executor=...)`
-boundary. The optional
-[AgentFEM-Learning](https://github.com/haoming-luo/agentfem-learning)
-companion provides maintained providers, examples, and benchmark evidence for
-selected scientific-learning methods; it is not required to use a user's own
-model.
+[All examples](examples/) · [Verification guide](docs/scientific_verification.md) · [PDEAgent-Bench results](docs/pdeagent_bench.md)
 
 ## Documentation
 
-- [Getting started](docs/getting_started.md)
-- [Standard modeling workflow](WORKFLOW.md)
-- [Engineering concepts](CONCEPTS.md)
-- [Scientific functions and theory](docs/reference/scientific_function_reference.md)
-- [Results, campaigns, and learning](docs/results_and_campaigns.md)
-- [AI-native learning contracts](docs/ai_native_learning.md)
-- [AI-agent guide](AGENT_GUIDE.md)
-- [MCP connection for compatible agents](docs/agents/mcp.md)
-- [Roadmap and release gates](docs/product_roadmap.md)
+- **Model:** [Getting started](docs/get_started/index.md) · [Workflow](WORKFLOW.md) · [Concepts](CONCEPTS.md) · [Theory](docs/reference/scientific_function_reference.md)
+- **Automate:** [Agent guide](AGENT_GUIDE.md) · [MCP](docs/agents/mcp.md) · [Results and campaigns](docs/results_and_campaigns.md)
+- **Extend:** [Learning API](docs/ai_native_learning.md) · [AgentFEM-Learning](https://github.com/haoming-luo/agentfem-learning) · [Roadmap](docs/product_roadmap.md)
 
-The complete user and scientific reference is available at
-[haoming-luo.github.io/agentfem](https://haoming-luo.github.io/agentfem/).
-
-## Support the Project
-
-If AgentFEM helps, one explicit command can Star the project through an
-existing GitHub CLI login:
-
-```bash
-agentfem support --star
-```
-
-It never runs automatically. You can also visit
-[GitHub](https://github.com/haoming-luo/agentfem) directly. Have a question or
-a result to show? Visit [Q&A](https://github.com/haoming-luo/agentfem/discussions/categories/q-a)
-or [Show and tell](https://github.com/haoming-luo/agentfem/discussions/categories/show-and-tell).
+[Ask a question](https://github.com/haoming-luo/agentfem/discussions/categories/q-a) ·
+[Share a result](https://github.com/haoming-luo/agentfem/discussions/categories/show-and-tell) ·
+[Support and privacy](docs/feedback_and_privacy.md) (telemetry is off by default)
 
 ## Citation
 
-Please cite the AgentFEM version used. GitHub's **Cite this repository** uses
-[`CITATION.cff`](CITATION.cff).
+Cite the [software version you used](CITATION.cff). For the methods, also cite the
+[AgentFEM Technical Report](https://haoming-luo.github.io/agentfem/publications/agentfem-platform/)
+([DOI](https://doi.org/10.5281/zenodo.22847132)).
+
+<details>
+<summary>BibTeX · AgentFEM 0.5.6 and technical report</summary>
 
 ```bibtex
 @software{luo2026agentfem050,
@@ -357,10 +241,6 @@ Please cite the AgentFEM version used. GitHub's **Cite this repository** uses
   url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.5.6}
 }
 ```
-
-For architecture and methodology, also cite the
-[AgentFEM Technical Report](https://haoming-luo.github.io/agentfem/publications/agentfem-platform/)
-([PDF](https://haoming-luo.github.io/agentfem/assets/papers/agentfem_platform.pdf)).
 
 ```bibtex
 @techreport{luo2026agentfem,
@@ -375,6 +255,8 @@ For architecture and methodology, also cite the
 }
 ```
 
+</details>
+
 ## Author
 
 Haoming Luo initiated AgentFEM and released it as open source in July 2026. His interests include computational mechanics, materials engineering, finite-element simulation, and AI-assisted scientific computing. He is currently with Xi’an TPRI, with education and research experience at NWPU, INSA Lyon, and École Polytechnique.
@@ -384,6 +266,4 @@ defect inspection, and simulation analysis for power-generation equipment.
 
 ## License
 
-AgentFEM is available under the [Apache License 2.0](LICENSE). It can be used,
-modified, and extended in research, education, and commercial products under
-the terms of that license.
+[Apache 2.0](LICENSE) · [Third-party licenses, including Gmsh](docs/licensing.md)
