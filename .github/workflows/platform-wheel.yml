@@ -3,6 +3,9 @@ name: Installed platform wheel
 on:
   workflow_call:
     inputs:
+      handoff:
+        type: boolean
+        default: false
       platform:
         required: true
         type: string
@@ -59,6 +62,23 @@ jobs:
           test "$(shasum -a 256 /tmp/source-dist/*.tar.gz | cut -d ' ' -f1)" = "${{ inputs.source_sha256 }}"
           python tools/build_platform_wheel.py --source-dir /tmp/source-dist --output dist
           python -m pip install --no-deps --force-reinstall dist/*.whl
+
+      - uses: actions/download-artifact@v8
+        if: inputs.handoff
+        with:
+          name: handoff-origin
+          path: /tmp/origin
+      - name: Run unchanged Windows projects in the installed target
+        if: inputs.handoff
+        env:
+          AGENTFEM_TELEMETRY: "off"
+        run: python -I -X utf8 validation/portability/check_host_exchange.py solve /tmp/origin --target /tmp/return
+      - uses: actions/upload-artifact@v7
+        if: inputs.handoff
+        with:
+          name: handoff-${{ inputs.platform }}
+          path: /tmp/return
+          if-no-files-found: error
 
       - name: Verify installed accelerators in the GMP-enabled environment
         run: |

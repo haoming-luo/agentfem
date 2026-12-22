@@ -26,6 +26,10 @@ on:
         required: true
   workflow_dispatch:
     inputs:
+      handoff:
+        description: Exchange fresh native projects with Linux, macOS and WSL2 on this revision
+        type: boolean
+        default: false
       full_inventory:
         description: Run all reviewed projects on the installed candidate
         type: boolean
@@ -103,6 +107,12 @@ jobs:
           }
           if (!(Test-Path D:\out\win-64\agentfem-*.conda)) { throw 'No native package' }
       - uses: actions/upload-artifact@v7
+        if: inputs.handoff
+        with:
+          name: platform-candidate-source
+          path: D:/s/agentfem-*.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
         with:
           name: native-conda-channel
           path: |
@@ -147,6 +157,23 @@ jobs:
           }
           & '${{ matrix.shell }}.exe' -NoProfile -NonInteractive -File ./tests/windows/conda.ps1 -Channel ${{ matrix.channel }} @sourceArgs
           if ($LASTEXITCODE) { throw 'Native Windows acceptance failed.' }
+      - name: Create the Windows projects and native reference fields
+        if: inputs.handoff && matrix.channel == 'conda-forge'
+        shell: pwsh
+        env:
+          PUBLIC_VERSION: ${{ inputs.public_version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:PUBLIC_VERSION) { throw 'Use a fresh candidate for handoff.' }
+          $prefix = 'D:\audit\m\envs\agentfem-env'
+          $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$env:PATH"
+          & "$prefix\python.exe" -I -X utf8 validation/portability/check_host_exchange.py prepare D:\origin
+      - uses: actions/upload-artifact@v7
+        if: inputs.handoff && matrix.channel == 'conda-forge'
+        with:
+          name: handoff-origin
+          path: D:/origin
+          if-no-files-found: error
       - name: Fetch explicitly pinned reference from this repository
         if: inputs.reference_artifact && !inputs.public_version && matrix.channel == 'conda-forge'
         shell: pwsh
@@ -246,3 +273,11 @@ jobs:
             @('-Candidate', 'C:\inputs\local')
           }
           docker run --rm --user ContainerUser -v "${env:GITHUB_WORKSPACE}:C:\inputs:ro" -w C:\inputs $env:IMAGE powershell.exe -NoProfile -NonInteractive -File tests\windows\conda.ps1 -CleanHost -Channel ${{ matrix.channel }} -Root C:\Users\ContainerUser\audit @argsForInstall
+
+  exchange:
+    if: inputs.handoff
+    needs: install
+    uses: ./.github/workflows/platform-acceptance.yml
+    with:
+      handoff: true
+      wsl2: true

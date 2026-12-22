@@ -43,3 +43,5 @@ agentfem workspace --json
 test "$HOME/AgentFEMProjects" -ef "$dist/AgentFEMProjects"
 python release_gate.py --dist "$dist" --smoke --mpi-ranks 2 --require-platform wsl2 \
   --report "$dist/agentfem-agent-acceptance.json" --platform-report "$dist/agentfem-platform-acceptance.json"
+# The optional native client uses the same isolated environment.
+printf '%s\n' "$root" > "$dist/wsl-root.txt"
