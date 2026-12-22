@@ -1,4 +1,4 @@
-# Project handoff: directory and OpenSSH qualification for 0.6.0
+# Project handoff across Windows, WSL2, macOS and Linux
 
 Track B, based on `7b3beb43`. Internal integration surface, **not** a new user
 command. See [portable projects](../portable_projects.md) and
@@ -135,6 +135,56 @@ three optional direct factor checks (python-mumps 0.0.6, MUMPS-seq 5.8.2).
 Additional interruption and single-action tests run without solver imports.
 
 The OpenSSH exercise below is a separate network gate.
+
+## Native Windows client and an existing WSL2 installation
+
+This route is for a Windows user who **chooses** an installed Linux environment.
+Local Windows solves still work without WSL. Use matching builds at both ends.
+Choose the distribution listed by `wsl --list --verbose` and the absolute paths
+of its Python and private jobs directory. The default Linux user must own the
+directory. Keep computation on the [Linux filesystem](https://learn.microsoft.com/en-us/windows/wsl/filesystems).
+
+```python
+from pathlib import Path
+from agentfem._handoff_wsl import WSLTarget
+
+project = Path("wall")
+server = WSLTarget("Ubuntu-24.04", "/home/lea/env/bin/python", "/home/lea/jobs")
+check = server.check(project, requires=["petsc", "jit"])
+if check["preflight"] != "passed":
+    raise RuntimeError(check)
+# Keep this ID before the first authorized submission.
+answer = server.run(project, "wall-42", lock=check["runtime_lock"])
+print(answer["record"])
+```
+
+If the reply is lost, recreate the same target and call
+`server.status("wall-42")`. Keep an unconfirmed job under review. With the
+unchanged project, `server.run(project, "wall-42", max_new_runs=0)` can finish
+the return without permission to compute again. With an edited project,
+use the original receipt and a separate review directory as shown below.
+
+Windows calls the installed worker with `wsl.exe --distribution … --exec`
+and transfers named files through the distribution share. No SSH daemon,
+shell activation or change to the default distribution is required. A
+verified HDF5 prefix saves bytes on retry. Shutting down the distribution
+can kill a running solver. Reconnecting recovers a job identity, not a
+solver process lost to shutdown.
+
+### Installed exchange test
+
+Dispatch **Native Windows Conda** on the candidate revision with `handoff`
+enabled. This adds no jobs to ordinary PR checks. Windows creates the
+unchanged steady heat and static solid projects and solves both locally.
+The Linux and macOS runners install wheels built from the same source
+archive. The directory adapter stages only declared files. CI artifacts
+carry the test fixtures and return directories between runners. A fresh
+native client interrupts the return, fetches by ID, verifies seals, opens
+the fields offline, rejects an altered copy and compares by physical
+location. The WSL2 leg uses a live distribution and cuts the HDF5 stream
+mid-file. Inspect `handoff-verified-servers` and `handoff-verified-wsl2`.
+The runner exchange does not test a public SSH endpoint. Use the following
+checks for an independently configured server.
 
 ## Installed OpenSSH target
 

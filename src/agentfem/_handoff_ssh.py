@@ -115,31 +115,38 @@ class Target:
         if self.config is not None:
             object.__setattr__(self, "config", Path(self.config).resolve(strict=True))
 
+    _transport = "SSH"
+
     def _options(self):
         return [*(["-F", str(self.config)] if self.config else []),
                 "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oForwardAgent=no",
                 "-oClearAllForwardings=yes", "-oConnectTimeout=10",
                 "-oServerAliveInterval=15", "-oServerAliveCountMax=3"]
 
+    def _worker_command(self):
+        return [self.python, "-I", "-X", "utf8", "-m", "agentfem._handoff_worker"]
+
+    def _command(self):
+        return ["ssh", *self._options(), "-T", self.host, shlex.join(self._worker_command())]
+
     def _call(self, op, request, **params):
-        command = shlex.join([self.python, "-I", "-X", "utf8", "-m", "agentfem._handoff_worker"])
         body = {"op": op, "request": jobs._request_id(request), "root": self.root, **params}
         try:
-            proc = subprocess.run(["ssh", *self._options(), "-T", self.host, command],
+            proc = subprocess.run(self._command(),
                                   input=json.dumps(body, allow_nan=False).encode(), capture_output=True,
                                   timeout=120, check=False)
         except subprocess.TimeoutExpired as exc:
-            raise ConnectionError(f"AFM-SSH-TIMEOUT: reconnect with request {request}") from exc
+            raise ConnectionError(f"AFM-{self._transport}-TIMEOUT: reconnect with request {request}") from exc
         try:
             result = json.loads(proc.stdout)
         except (ValueError, UnicodeError) as exc:
             reason = proc.stderr.decode(errors="replace").strip()[-360:]
-            raise ConnectionError(f"AFM-SSH-CHANNEL: check {self.host} and target installation; "
+            raise ConnectionError(f"AFM-{self._transport}-CHANNEL: check {self.host} and target installation; "
                                   f"keep request {request}. {reason}") from exc
         if not isinstance(result, dict):
-            raise ConnectionError("AFM-SSH-CHANNEL: expected a worker response")
+            raise ConnectionError(f"AFM-{self._transport}-CHANNEL: expected a worker response")
         if proc.returncode or "error" in result:
-            raise RuntimeError(result.get("error", "AFM-SSH-CHANNEL: invalid response"))
+            raise RuntimeError(result.get("error", f"AFM-{self._transport}-CHANNEL: invalid response"))
         return result
 
     def _transfer(self, direction, folder, remote, names):

@@ -49,8 +49,15 @@ def check(path, expected_case, expected_seal, field):
     import agentfem
     require(Path(agentfem.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()),
             "Run with an installed wheel, outside the source tree.")
-    require(path.name == "result.json" and path.parent.parent.name == "outputs", "Select a named run.")
-    project = path.parents[2]
+    require(path.name == "result.json", "Select a named run.")
+    outputs = path.parents[1]
+    if outputs.name != "outputs":
+        # A supervised run may include the project name below outputs.
+        run = json.loads(path.read_text(encoding="utf-8"))["metadata"]["run"]
+        require(outputs.name == run["project"], "Unexpected run collection")
+        outputs = outputs.parent
+    require(outputs.name == "outputs", "Expected project outputs")
+    project = outputs.parent
     require(digest(project / "case.py") == expected_case, "Input changed in transit")
     source = snapshot(project)
     with TemporaryDirectory() as temp:
@@ -107,7 +114,11 @@ def check(path, expected_case, expected_seal, field):
         state.cell_smoothing = False
         try:
             app.controller.on_server_ready()
-            require(not state.error and state.legend_title == field, f"Viewer error: {state.error}")
+            require(not state.error and state.field >= 0, f"Viewer error: {state.error}")
+            selected = state.field_items[state.field + 1]
+            require(selected["title"] == f"{field} · {association}", "Viewer selected a different array")
+            legend = state.legend_title
+            require(legend == field.replace("_", " "), f"Unexpected legend: {legend}")
             require(state.result_name == f"{target.parent.name} / {index.name}", "Viewer selected another run")
             np.testing.assert_allclose([state.range_min, state.range_max],
                                        [values.min(), values.max()], rtol=1e-12, atol=1e-12)
@@ -126,7 +137,8 @@ def check(path, expected_case, expected_seal, field):
             raise ValueError("Viewer opened a changed result")
         require(source == snapshot(project), "Original data changed")
         return {"run": info["metadata"]["run"]["run_id"], "case_sha256": expected_case, "seal": expected_seal,
-                "field": field, "nodes": grid.n_points, "cells": grid.n_cells, "probes": probes,
+                "field": field, "association": association, "legend": legend,
+                "nodes": grid.n_points, "cells": grid.n_cells, "probes": probes,
                 "range": [float(values.min()), float(values.max())], "references": len(refs),
                 "viewer": True, "unchanged": True, "tamper_rejected": True, "viewer_rejected_tamper": True}
 

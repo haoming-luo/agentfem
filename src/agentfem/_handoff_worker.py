@@ -352,6 +352,8 @@ if __name__ == "__main__":
         _execute()
     else:
         try:
+            if sys.argv[1:] == ["--wsl2"] and "wsl2" not in platform.release().lower():
+                raise ValueError("AFM-WSL2-KERNEL: expected a WSL2 installation")
             response = _dispatch(json.load(sys.stdin))
         except (ImportError, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
             print(json.dumps({"error": str(exc)[:1024]}))

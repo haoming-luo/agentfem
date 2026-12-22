@@ -32,9 +32,10 @@ Python API or always-on service.
   A project outside local solve capabilities can still be inspected, sent
   to a capable target with permission, and viewed locally.
 
-For the [Track B handoff tests](reference/project_handoff.md), see how an
+For the [installed handoff tests](reference/project_handoff.md), see how an
 installed client recovers the original run after a disconnect, verifies a
-single field reading or retrieves a checkpoint over OpenSSH. This is an
+single field reading or retrieves a checkpoint over OpenSSH. A native Windows
+client can also select an [existing WSL2 installation](reference/project_handoff.md#native-windows-client-and-an-existing-wsl2-installation). This is an
 integration interface, not a new end-user command.
 
 [Joint installed evidence](reference/portable_workflow_056.md) supersedes

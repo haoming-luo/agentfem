@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import json
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -899,3 +900,57 @@ def test_changed_worktree_blocks_claim(source, target, remote, monkeypatch):
     with pytest.raises(ValueError, match="CHANGED"):
         remote.submit(source, "bad")
     assert not list(target.iterdir())
+
+
+def test_wsl_reconnect_and_resume_verified_prefix(source, target, remote, monkeypatch):
+    from agentfem._handoff_wsl import WSLTarget
+
+    server = WSLTarget("Ubuntu-24.04", "/opt/af/bin/python", "/jobs")
+    monkeypatch.setattr(WSLTarget, "_directory",
+                        lambda self, path: files.local(target, path.removeprefix("/jobs/")))
+    receipt = server.submit(source, "first", assets=["材料表.csv"])
+    assert (target / "first/project/steel/材料表.csv").read_text() == "42"
+    client = replace(server, max_upload_bytes=0)
+    assert client.status("first")["receipt"] == receipt
+    outputs = source / "结果"
+    transfer = WSLTarget._transfer
+
+    def interrupt(self, direction, folder, path, names):
+        assert direction == "get" and "field.h5" in names
+        (folder / "field.h5").write_bytes(b"te")
+        raise InterruptedError("client closed")
+
+    with monkeypatch.context() as partial:
+        partial.setattr(WSLTarget, "_transfer", interrupt)
+        with pytest.raises(InterruptedError):
+            client.fetch(receipt, outputs)
+    assert not (outputs / receipt["run_id"]).exists()
+    plan = client.preview(source, {"first": []}, assets=["材料表.csv"])
+    assert plan["new_runs"] == 0 and plan["recoverable_bytes"]["first"] == 2
+    offsets = []
+
+    def resume(self, direction, folder, path, names):
+        offsets.append((folder / "field.h5").stat().st_size)
+        transfer(self, direction, folder, path, names)
+
+    monkeypatch.setattr(WSLTarget, "_transfer", resume)
+    limited = replace(client, max_download_bytes=plan["download_bytes"]["first"])
+    saved = limited.fetch(receipt, outputs)
+    assert (saved / "field.h5").read_bytes() == b"test"
+    assert limited.fetch(receipt, outputs) == saved and offsets == [2]
+    assert json.loads((outputs / "latest.json").read_text()) == {"run_id": "newer"}
+
+
+def test_wsl_requires_explicit_linux_workspace(tmp_path):
+    from agentfem._handoff_wsl import WSLTarget
+
+    for root in ("/mnt/c/Windows", "/jobs/../data", "/tmp/data:stream", "/jobs/aux"):
+        with pytest.raises(ValueError):
+            WSLTarget("Ubuntu", "/env/python", root)
+    target = WSLTarget("Ubuntu-24.04", "/opt/one env/bin/python", "/home/work space")
+    for remote in ("/home/work space2/output", "/home/work space/../x"):
+        with pytest.raises(ValueError):
+            target._directory(remote)
+    if sys.platform != "win32":
+        with pytest.raises(ValueError, match="WSL2-HOST"):
+            target.status("lost")
