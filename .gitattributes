@@ -5,3 +5,5 @@ evidence/creep/*.xml linguist-generated=true -whitespace
 examples/**/*.py text eol=lf
 examples/**/*.csv text eol=lf
 examples/**/agentfem.toml text eol=lf
+# A source distribution made on Windows must match a Unix checkout byte for byte.
+src/agentfem/** text=auto eol=lf

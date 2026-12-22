@@ -119,3 +119,19 @@ def test_rendered_recipe_separates_platform_requirements(tmp_path, target):
         assert {"__unix", "petsc4py"} <= set(deps)
         assert "build_forms.py" not in str(build["script"])
         assert not any(d.startswith("python-mumps") for d in deps)
+
+
+def test_runtime_checkout_survives_windows_line_endings(tmp_path):
+    """A Windows-built sdist must pass the Unix wheel's byte identity check."""
+    if not (ROOT / ".git").exists() or not shutil.which("git"):
+        pytest.skip("Requires a checkout")
+    # Write only a few index entries into an isolated directory. The real
+    # Windows-to-wheel acceptance checks every packaged file.
+    names = ["src/agentfem/__init__.py", "src/agentfem/_hill_surface.cpp",
+             "src/agentfem/release/" + PROJECT["version"] + ".json"]
+    prefix = tmp_path.as_posix() + "/"
+    subprocess.run(["git", "-c", "core.autocrlf=true", "checkout-index",
+                    "--prefix=" + prefix, "--", *names], cwd=ROOT, check=True)
+    for name in names:
+        data = (tmp_path / name).read_bytes()
+        assert b"\r\n" not in data and b"\n" in data
