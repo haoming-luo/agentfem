@@ -8,6 +8,7 @@ from pathlib import Path
 import runpy
 import signal
 import subprocess
+import sys
 import sysconfig
 from uuid import uuid4
 
@@ -25,12 +26,15 @@ def exercise(target, work):
     table = project / fixture["assets"][1]
     table.parent.mkdir()
     table.write_bytes(b"45")
-    inputs = [item for name in fixture["assets"] for item in ("--asset", name)]
+    inputs = ["--project", str(project)]
+    for name in fixture["assets"]:
+        inputs.extend(["--asset", name])
     request = "heat-" + uuid4().hex[:12]
     arguments = [*inputs, "--", *fixture["jobs"]["drop"]]
 
     entry = Path(sysconfig.get_path("scripts")) / ("agentfem.exe" if os.name == "nt" else "agentfem")
-    client = dict(cwd=project, encoding="utf-8", env=dict(os.environ, PYTHONUTF8="1"))
+    # Run from outside the project. Every invocation starts a new client.
+    client = dict(cwd=work, encoding="utf-8", env=dict(os.environ, PYTHONUTF8="1"))
 
     def invoke(action, *args, success=True):
         command = [entry, "remote", action, target, "--json", *args]
@@ -45,22 +49,34 @@ def exercise(target, work):
     require(invoke("status", request, success=False)["status"] == "not_found", "Request exists")
     first = invoke("run", request, "--detach", *arguments)
     require(first["status"] == "running", str(first))
-    wait = invoke("fetch", request, "--wait", "0.01", success=False)
-    require(wait["status"] == "unconfirmed" and wait["next"][-1] == request, str(wait))
-    interrupted = False
-    if os.name == "posix":
-        # Ctrl-C in just this freshly created client terminal, not the remote worker.
-        with subprocess.Popen([entry, "remote", "fetch", target, request, "--json"],
-                              **client, stdout=subprocess.PIPE, start_new_session=True) as waiting:
-            try:
-                waiting.communicate(timeout=1)
-            except subprocess.TimeoutExpired:
+    follow = [target, request, "--project", str(project)]
+    wait = invoke("fetch", *follow[1:], "--wait", "0.01", success=False)
+    require(wait["status"] == "unconfirmed" and
+            wait["next"] == ["agentfem", "remote", "status", *follow], str(wait))
+    # Kill the actual waiting Python process on Windows, not a console-script
+    # wrapper. On POSIX retain the separate Ctrl-C / JSON recovery check.
+    windows = os.name == "nt"
+    active = [sys.executable, "-I", "-X", "utf8", "-m", "agentfem.cli"] if windows else [entry]
+    with subprocess.Popen([*active, "remote", "fetch", *follow, "--json"], **client,
+                          stdout=subprocess.DEVNULL if windows else subprocess.PIPE,
+                          start_new_session=not windows) as waiting:
+        try:
+            waiting.communicate(timeout=1)
+        except subprocess.TimeoutExpired:
+            if windows:
+                waiting.kill()
+                require(waiting.wait(timeout=10) != 0, "Waiting client did not exit")
+            else:
                 os.killpg(waiting.pid, signal.SIGINT)
                 output, _ = waiting.communicate(timeout=10)
-                interrupted = waiting.returncode != 0 and json.loads(output)["status"] == "unconfirmed"
-            require(interrupted, "Local interrupt was mistaken for completion")
-    require(invoke("status", request)["run_id"] == first["run_id"], "Lost identity")
-    returned = invoke("fetch", request)
+                require(waiting.returncode != 0 and json.loads(output)["status"] == "unconfirmed",
+                        "Local interrupt was mistaken for completion")
+        else:
+            raise ValueError("Missed client interruption")
+    require(not list(project.glob("outputs/*/result.json")), "Premature publication")
+    state = invoke("status", *wait["next"][4:])
+    require(state["run_id"] == first["run_id"], "Lost identity")
+    returned = invoke("fetch", *follow[1:])
     result = Path(returned["record"])
     cli(project, "verify", str(result), "--json")
     original = result.read_bytes()
@@ -84,7 +100,7 @@ def exercise(target, work):
     support = fixture["support"]
     field = support["read_visualization_frame"](result.parent / data["artifacts"]["fields_xdmf"], frame=0)
     return {"request": request, "run_id": first["run_id"], "preflight": check["preflight"],
-            "interrupt": interrupted,
+            "interrupt": True, "client_stop": "kill" if windows else "SIGINT",
             "wait": wait["status"], "reused": True, "changed_input": conflict["error"]["code"],
             "cancelled_exit": final["exit_code"], "published": 1, **support["thermal_check"](field)}
 
@@ -94,4 +110,7 @@ if __name__ == "__main__":
     parser.add_argument("target")
     parser.add_argument("work", type=Path)
     args = parser.parse_args()
-    print(json.dumps(exercise(args.target, args.work.resolve())))
+    work = args.work.resolve()
+    report = json.dumps(exercise(args.target, work), allow_nan=False)
+    (work / "report.json").write_text(report, encoding="utf-8")
+    print(report)
