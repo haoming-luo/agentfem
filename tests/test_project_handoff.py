@@ -1072,15 +1072,19 @@ def remote_cli(tmp_path, monkeypatch, capsys, remote):
     return run
 
 
-def test_remote_cli_recovery(source, target, remote_cli):
+def test_remote_cli_recovery(source, target, remote_cli, monkeypatch, tmp_path):
     run = remote_cli
-    options = ("plate", "--project", str(source), "--asset", "材料表.csv")
+    monkeypatch.chdir(source.parent)
+    options = ("plate", "--project", source.name, "--asset", "材料表.csv")
     arguments = ("--", "--json", "--timeout", "not a number", "two words")
     assert run("status", "plate", code=1)["status"] == "not_found"
     assert run("cancel", "plate", code=1)["status"] == "not_found"
     assert not (target / "plate").exists()
     first = run("run", *options, "--detach", *arguments)
-    assert first["next"] == ["agentfem", "remote", "fetch", "lab", "plate"]
+    assert first["next"] == ["agentfem", "remote", "fetch", "lab", "plate", "--project", str(source)]
+    elsewhere = tmp_path / "new terminal"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
     assert not (source / "结果" / first["run_id"]).exists()
     plan = json.loads((target / "plate/inputs.json").read_text())
     assert plan["arguments"] == list(arguments[1:])
@@ -1088,14 +1092,42 @@ def test_remote_cli_recovery(source, target, remote_cli):
     assert run("status", "plate")["run_id"] == first["run_id"]
     # Cancellation after success reports the real outcome, not a false cancellation.
     assert run("cancel", "plate", code=1)["status"] == "completed"
-    result = run("fetch", "plate", "--project", str(source))
+    result = run("fetch", *first["next"][4:])
     assert Path(result["record"]).parent == source / "结果" / first["run_id"]
+    monkeypatch.chdir(source.parent)
     assert run("run", *options, *arguments)["record"] == result["record"]
     (source / "材料表.csv").write_text("changed")
     assert run("run", *options, *arguments, code=1)["error"]["code"] == "AFM-HANDOFF-CONFLICT"
     (source / "agentfem.toml").write_text('[project]\nname="other"\n')
     assert run("fetch", "plate", "--project", str(source), code=1)["error"]["code"] == "AFM-HANDOFF-CONFLICT"
     assert json.loads((source / "结果/latest.json").read_text())["run_id"] == "newer"
+
+
+def test_remote_cli_followup_display(monkeypatch):
+    import shlex
+    from agentfem import _remote_cli
+
+    command = ["agentfem", "remote", "fetch", "lab", "plate", "--project", "中文 O'Brien $steel"]
+    monkeypatch.setattr(_remote_cli, "os", SimpleNamespace(name="posix"))
+    assert shlex.split(_remote_cli._display(command)) == command
+    monkeypatch.setattr(_remote_cli, "os", SimpleNamespace(name="nt"))
+    assert _remote_cli._display(command).endswith("--project '中文 O''Brien $steel'")
+
+
+def test_remote_cli_followup_after_interruption(source, remote_cli, monkeypatch):
+    remote_cli("run", "check-id", "--project", str(source), "--detach")
+    with monkeypatch.context() as interrupted:
+        def lost(*args, **kwargs):
+            raise KeyboardInterrupt
+
+        interrupted.setattr(Target, "_call", lost)
+        wait = remote_cli("fetch", "check-id", "--project", str(source), code=1)
+    assert wait["status"] == "unconfirmed"
+    assert wait["next"] == ["agentfem", "remote", "status", "lab", "check-id", "--project", str(source)]
+    status = remote_cli("status", *wait["next"][4:])
+    assert status["next"] == ["agentfem", "remote", "fetch", "lab", "check-id", "--project", str(source)]
+    assert not (source / "结果" / status["run_id"]).exists()
+    assert remote_cli("fetch", *status["next"][4:])["run_id"] == status["run_id"]
 
 
 def test_remote_cli_disconnected(remote_cli, monkeypatch):
@@ -1125,11 +1157,28 @@ def test_remote_cli_target_policy(tmp_path, monkeypatch, remote_cli):
 
     path = tmp_path / "targets.toml"
     valid = '[lab]\nwsl="Ubuntu"\npython="/usr/bin/python"\nroot="/jobs"\n'
-    path.write_text(valid)
+    path.write_text(valid, encoding="utf-8-sig")
     assert isinstance(_target("lab"), WSLTarget)
+    for malformed in (b"[lab", b"\xff\xfe"):
+        path.write_bytes(malformed)
+        assert remote_cli("status", "work", code=1)["error"]["code"] == "AFM-REMOTE-CONFIG"
     for extra in ('ssh="lab"', 'password="bad"', 'threads=false'):
         path.write_text(valid + extra)
         assert remote_cli("status", "work", code=1)["status"] == "failed"
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("AGENTFEM_TARGETS", "targets.toml")
     assert remote_cli("status", "work", code=1)["error"]["code"] == "AFM-REMOTE-CONFIG"
+
+
+def test_missing_ssh_is_a_local_setup_error(monkeypatch, source):
+    from agentfem import _handoff_ssh
+
+    def missing(*args, **kwargs):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(_handoff_ssh.subprocess, "run", missing)
+    server = Target("lab", "/env/bin/python", "/jobs")
+    with pytest.raises(ValueError, match="AFM-SSH-CLIENT: OpenSSH client"):
+        server.status("test")
+    with pytest.raises(ValueError, match="AFM-SSH-CLIENT: OpenSSH sftp"):
+        server._transfer("put", source, "/jobs/test", ["case.py"])

@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+import shlex
 import sys
 import tomllib
 
@@ -33,8 +34,11 @@ def configure(commands):
         cmd.add_argument("target", help="Target name from your targets.toml.")
         if action != "check":
             cmd.add_argument("request", metavar="ID", help="One lowercase ID per job. Keep it after disconnects.")
-        if action in ("run", "check", "fetch"):
-            cmd.add_argument("--project", help="Project directory (default: current project).")
+        if action in ("run", "check", "fetch", "status"):
+            cmd.add_argument("--project", help=(
+                "Local directory for the suggested fetch command. Status does not open it."
+                if action == "status" else "Project directory (default: current project)."
+            ))
         if action in ("run", "check"):
             cmd.add_argument("--asset", action="append", default=[], metavar="FILE",
                              help="Extra input relative to the project. Repeat per file.")
@@ -60,8 +64,11 @@ def _target(name):
     path = Path(os.environ.get("AGENTFEM_TARGETS", Path.home() / ".agentfem" / "targets.toml"))
     if not path.is_absolute() or not path.is_file():
         raise ValueError(f"AFM-REMOTE-CONFIG: set an absolute targets file; expected {path}")
-    with path.open("rb") as stream:
-        profile = tomllib.load(stream).get(name)
+    try:
+        # Windows PowerShell 5.1 writes a UTF-8 BOM by default with -Encoding utf8.
+        profile = tomllib.loads(path.read_text(encoding="utf-8-sig")).get(name)
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
+        raise ValueError(f"AFM-REMOTE-CONFIG: cannot read UTF-8 TOML from {path}") from exc
     if not isinstance(profile, dict) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
         raise ValueError(f"AFM-REMOTE-CONFIG: no valid [{name}] target in {path}")
     allowed = {"ssh", "wsl", "python", "root", "ssh_config", "threads",
@@ -113,12 +120,29 @@ def _invoke(args):
     return target.recover(project.root, receipt, wait=args.wait)
 
 
+def _follow_up(args, action):
+    """Carry the caller's local project through status to fetch, even after a cwd change."""
+    command = ["agentfem", "remote", action, args.target, args.request]
+    project = getattr(args, "project", None)
+    if project:
+        command.extend(["--project", str(Path(os.path.expanduser(project)).absolute())])
+    return command
+
+
+def _display(command):
+    if os.name != "nt":
+        return shlex.join(command)
+    # PowerShell single-quoted literals preserve spaces, dollar signs and apostrophes.
+    return " ".join(word if re.fullmatch(r"[\w.-]+", word) else "'" + word.replace("'", "''") + "'"
+                    for word in command)
+
+
 def execute(args, emit):
     request = getattr(args, "request", None)
     record = {"action": args.action, "target": args.target, "request": request}
     if args.action in ("run", "fetch") and not args.json and sys.stderr.isatty():
         print(f"{args.target} / {request}: connecting…  "
-              f"Reconnect with: agentfem remote status {args.target} {request}",
+              f"Reconnect with: {_display(_follow_up(args, 'status'))}",
               file=sys.stderr, flush=True)
     try:
         record.update(_invoke(args))
@@ -146,8 +170,8 @@ def execute(args, emit):
         lines.append(record["record"])
     elif request and status in {"unconfirmed", "running", "completed", "partial"}:
         action = "status" if status in {"unconfirmed", "running"} else "fetch"
-        record["next"] = ["agentfem", "remote", action, args.target, request]
-        lines.append(" ".join(record["next"]))
+        record["next"] = _follow_up(args, action)
+        lines.append(_display(record["next"]))
     elif record.get("log"):
         lines.append("Target log: " + record["log"])
     emit(record, as_json=args.json, human="\n".join(lines))

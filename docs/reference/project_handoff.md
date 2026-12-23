@@ -51,6 +51,10 @@ agentfem remote status lab plate-01
 agentfem remote fetch lab plate-01
 ```
 
+From another directory, add `--project "path to project"` to run or fetch.
+The suggested follow-up commands preserve that directory across terminals.
+On status, this option only sets the destination for a later fetch.
+
 - `--wait 30` limits **client waiting** in seconds (default 300), not transfer
   time or solver runtime. Leaving the terminal does not cancel the job.
   `run --timeout 600` limits **remote execution**.

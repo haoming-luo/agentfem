@@ -137,6 +137,9 @@ class Target:
                                   timeout=120, check=False)
         except subprocess.TimeoutExpired as exc:
             raise ConnectionError(f"AFM-{self._transport}-TIMEOUT: reconnect with request {request}") from exc
+        except FileNotFoundError as exc:
+            tool = "OpenSSH client" if self._transport == "SSH" else "wsl.exe"
+            raise ValueError(f"AFM-{self._transport}-CLIENT: {tool} unavailable on this computer") from exc
         try:
             result = json.loads(proc.stdout)
         except (ValueError, UnicodeError) as exc:
@@ -162,9 +165,14 @@ class Target:
                 lines.append(f"put {here} {there}")
         if not lines:
             return
-        proc = subprocess.run(["sftp", *self._options(), "-b", "-", self.host], cwd=folder,
-                              input=("\n".join(lines) + "\n").encode("utf-8"),
-                              capture_output=True, check=False)
+        try:
+            proc = subprocess.run(["sftp", *self._options(), "-b", "-", self.host], cwd=folder,
+                                  input=("\n".join(lines) + "\n").encode("utf-8"),
+                                  capture_output=True, check=False)
+        except FileNotFoundError as exc:
+            if not Path(folder).is_dir():
+                raise
+            raise ValueError("AFM-SSH-CLIENT: OpenSSH sftp unavailable on this computer") from exc
         if proc.returncode:
             raise ConnectionError("AFM-SFTP: " + proc.stderr.decode(errors="replace")[-360:])
 

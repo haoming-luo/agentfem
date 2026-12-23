@@ -24,6 +24,11 @@ project runs without AI. Choose the shortest path that satisfies the request.
 - **Run or edit a project:** read its instructions, `case.py` and
   `agentfem.toml`. Use `check` for review alone. `agentfem run --json` includes
   preflight. Read status and `result_summary`; retain the run directory.
+- **Remote work** · Check `remote_commands` in `agentfem capabilities workflow --json`.
+  Submit only to a trusted target requested by the user. Keep its name and job ID.
+  On disconnect, use `agentfem remote status TARGET ID --json`, then
+  `agentfem remote fetch TARGET ID --json` from the project directory. Verify
+  the returned record. A new ID starts a new solve.
 - **View results:** use `agentfem show RUN --summary --json` (run directory or
   `latest`). Omit `--summary` for details or earlier versions.
   For interactive viewing, read `references/viewer.md`. Do not run a new

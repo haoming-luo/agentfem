@@ -82,6 +82,7 @@ def test_windows_instructions_match_the_machine_readable_install_contract():
     assert "include packaging/conda/launch.cmd" in (ROOT / "MANIFEST.in").read_text()
     launcher = (ROOT / "packaging/conda/launch.cmd").read_text()
     assert "setlocal" in launcher and "exit /b %errorlevel%" in launcher
+    assert r"%SystemRoot%\System32\OpenSSH" in launcher and "%PATH%" not in launcher
     assert "activate" not in launcher and "%~dp0Scripts" in launcher
     assert "agentfem run" not in section and "Install-AgentFEM.exe" not in section
     for path in ("AGENT_GUIDE.md", "skills/agentfem/SKILL.md", "INSTALL.md", "README.md"):
