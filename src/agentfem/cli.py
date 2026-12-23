@@ -1113,6 +1113,9 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
         help="Arguments passed unchanged to the project entrypoint after --.",
     )
 
+    from ._remote_cli import configure
+    configure(sub)
+
     mpi_run = sub.add_parser(
         "mpi-run",
         help="Run a command with an MPI launcher verified against the active environment.",
@@ -1323,6 +1326,9 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
 def _dispatch(argv: list[str] | None = None, *, parsed=None) -> int:
     args = build_parser().parse_args(argv) if parsed is None else parsed
     try:
+        if args.command == "remote":
+            from ._remote_cli import execute
+            return execute(args, _emit)
         if args.command == "doctor":
             from . import community
 
@@ -1483,7 +1489,13 @@ def main(argv: list[str] | None = None) -> int:
     # Case arguments after -- belong to the user's program, not this shell.
     shell_arguments = selected_argv[:selected_argv.index("--")] if "--" in selected_argv else selected_argv
     try:
-        parsed = build_parser(structured_errors="--json" in shell_arguments).parse_args(selected_argv)
+        parser = build_parser(structured_errors="--json" in shell_arguments)
+        if shell_arguments[:2] == ["remote", "run"]:
+            # Positional target and ID must not swallow CLI options after them.
+            parsed = parser.parse_args(shell_arguments)
+            parsed.case_arguments = selected_argv[len(shell_arguments) + 1:]
+        else:
+            parsed = parser.parse_args(selected_argv)
     except _CLIArgumentError as exc:
         # Argument diagnostics must work before any MPI/runtime initialization.
         print(_json({

@@ -10,6 +10,7 @@ an AI service; the agent assists with setup and modeling, not the calculation.
 | --- | --- | --- |
 | Install | The platform route in `agentfem.json` or [INSTALL.md](INSTALL.md) | Version, path and readiness |
 | Run an existing project | Its `AGENTS.md`, `case.py` and `agentfem.toml` | `agentfem run --json` includes preflight. Read status and `result_summary`. |
+| [Remote run or recovery](docs/reference/project_handoff.md#run-a-project-remotely) | Check `remote_commands` in `agentfem capabilities workflow --json` and use the user's configured target | Save the target and ID. After a disconnect use `remote status` and `remote fetch` with that ID. Verify the returned record. |
 | View a result | `agentfem show RUN --summary --json` | Use the run directory or `latest`; no new solve |
 | Modify a model | The nearest example and installed provider options | Targeted check, run and comparison |
 | Upgrade or diagnose | `doctor --json`; `upgrade --json` for migration findings | Readiness/failure explanation; offer a relevant regression |

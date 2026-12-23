@@ -18,6 +18,7 @@ from dolfinx import fem
 from mpi4py import MPI
 
 from . import spaces
+from ._mpi_collectives import object_allreduce
 from .kernel import dofs
 from ._prescribed_fields import PrescribedField, prescribed
 
@@ -169,14 +170,17 @@ class UnknownField:
     def max_value(self) -> float:
         """Return the distributed maximum value of the field."""
 
-        local = float(np.max(self.value.x.array))
-        return self.value.function_space.mesh.comm.allreduce(local, op=MPI.MAX)
+        values = self.value.x.array
+        # A rank with no entries must still participate, even for all-negative fields.
+        local = float(np.max(values)) if values.size else -np.inf
+        return object_allreduce(self.value.function_space.mesh.comm, local, op=MPI.MAX)
 
     def max_abs(self) -> float:
         """Return the distributed maximum absolute value of the field."""
 
-        local = float(np.max(np.abs(self.value.x.array)))
-        return self.value.function_space.mesh.comm.allreduce(local, op=MPI.MAX)
+        values = self.value.x.array
+        local = float(np.max(np.abs(values))) if values.size else 0.0
+        return object_allreduce(self.value.function_space.mesh.comm, local, op=MPI.MAX)
 
 
 @dataclass(frozen=True)
@@ -579,7 +583,7 @@ def dot(left, right) -> float:
     left_function = unwrap(left)
     right_function = unwrap(right)
     local = float(np.dot(dofs.owned_array(left_function), dofs.owned_array(right_function)))
-    return left_function.function_space.mesh.comm.allreduce(local, op=MPI.SUM)
+    return object_allreduce(left_function.function_space.mesh.comm, local, op=MPI.SUM)
 
 
 def weighted_dot(left, weights, right=None) -> float:
@@ -603,7 +607,7 @@ def weighted_dot(left, weights, right=None) -> float:
             "weighted_dot requires weights with at least the local owned dof length."
         )
     local = float(np.sum(owned_weights * left_values * right_values))
-    return left_function.function_space.mesh.comm.allreduce(local, op=MPI.SUM)
+    return object_allreduce(left_function.function_space.mesh.comm, local, op=MPI.SUM)
 
 
 def norm(field, *, weight=None) -> float:

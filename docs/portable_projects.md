@@ -32,11 +32,11 @@ Python API or always-on service.
   A project outside local solve capabilities can still be inspected, sent
   to a capable target with permission, and viewed locally.
 
-For the [installed handoff tests](reference/project_handoff.md), see how an
-installed client recovers the original run after a disconnect, verifies a
-single field reading or retrieves a checkpoint over OpenSSH. A native Windows
-client can also select an [existing WSL2 installation](reference/project_handoff.md#native-windows-client-and-an-existing-wsl2-installation). This is an
-integration interface, not a new end-user command.
+After [setting up a trusted target](reference/project_handoff.md#run-a-project-remotely),
+use `agentfem remote run lab beam-01` in the project directory. Keep the same
+ID after a disconnect: `agentfem remote status lab beam-01`, then
+`agentfem remote fetch lab beam-01`. The same commands select a configured
+SSH host or an existing WSL2 distribution. Local checks stay local.
 
 [Joint installed evidence](reference/portable_workflow_056.md) supersedes
 the earlier surveys below. The numerical and desktop milestones feed a
@@ -170,7 +170,8 @@ Start with a relocatable directory or archive and an existing trusted target
 profile. Use the installed CLI over a local, WSL or existing SSH transport.
 No scheduler service, new project format or account system. One explicit
 run action should stage, execute and return the selected result after setup.
-These are design requirements, not commands available today.
+The [remote CLI](reference/project_handoff.md#run-a-project-remotely) covers
+single jobs. The broader requirements below are not all public commands.
 
 1. **Check without executing.** Extend the current check and capability records.
    Distinguish local from selected target: supported, unsupported with one

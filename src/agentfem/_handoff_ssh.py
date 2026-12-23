@@ -137,6 +137,9 @@ class Target:
                                   timeout=120, check=False)
         except subprocess.TimeoutExpired as exc:
             raise ConnectionError(f"AFM-{self._transport}-TIMEOUT: reconnect with request {request}") from exc
+        except FileNotFoundError as exc:
+            tool = "OpenSSH client" if self._transport == "SSH" else "wsl.exe"
+            raise ValueError(f"AFM-{self._transport}-CLIENT: {tool} unavailable on this computer") from exc
         try:
             result = json.loads(proc.stdout)
         except (ValueError, UnicodeError) as exc:
@@ -162,9 +165,14 @@ class Target:
                 lines.append(f"put {here} {there}")
         if not lines:
             return
-        proc = subprocess.run(["sftp", *self._options(), "-b", "-", self.host], cwd=folder,
-                              input=("\n".join(lines) + "\n").encode("utf-8"),
-                              capture_output=True, check=False)
+        try:
+            proc = subprocess.run(["sftp", *self._options(), "-b", "-", self.host], cwd=folder,
+                                  input=("\n".join(lines) + "\n").encode("utf-8"),
+                                  capture_output=True, check=False)
+        except FileNotFoundError as exc:
+            if not Path(folder).is_dir():
+                raise
+            raise ValueError("AFM-SSH-CLIENT: OpenSSH sftp unavailable on this computer") from exc
         if proc.returncode:
             raise ConnectionError("AFM-SFTP: " + proc.stderr.decode(errors="replace")[-360:])
 
@@ -178,6 +186,7 @@ class Target:
         """Explicitly probe the installed target, without sending project contents."""
         project = ProjectConfig.load(source)
         plan = inputs(source, assets, check_runtime=False)
+        jobs._upload_budget(self.max_upload_bytes, plan["input_bytes"])
         metadata = {
             "project": {"name": project.name, "schema_version": project.schema_version,
                         "requires_agentfem": project.requires_agentfem,
@@ -393,6 +402,15 @@ class Target:
 
     def fetch(self, receipt, destination, *, wait=0):
         return self._fetch(receipt, destination, wait)[0]
+
+    def recover(self, source, receipt, *, wait=0):
+        """Explicit retrieval by receipt, even after edits to the local case."""
+        plan = inputs(source, check_runtime=False)
+        if receipt.get("project") != plan["project"]:
+            raise ValueError("AFM-HANDOFF-CONFLICT: select the original project for this job")
+        destination = ProjectConfig.load(source).output_directory
+        path, state = self._fetch(receipt, destination, wait)
+        return jobs._answer(path, state)
 
     def fetch_checkpoint(self, receipt, destination, *, artifact, wait=0):
         """Retrieve one sealed restart, not an incomplete result directory."""

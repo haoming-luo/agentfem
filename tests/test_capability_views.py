@@ -42,6 +42,13 @@ def test_topic_selects_exact_existing_sections(record, topic, keys):
     assert record == before
 
 
+def test_workflow_only_advertises_remote_controls_supplied_by_the_installation(record):
+    assert "remote_commands" not in presentation.capability_record(record, "workflow")
+    record["remote_commands"] = {"status": "agentfem remote status TARGET ID --json"}
+    assert presentation.capability_record(record, "workflow")["remote_commands"] == record["remote_commands"]
+    assert "remote_commands" not in presentation.capability_record(record, "runtime")
+
+
 def test_full_view_is_backward_compatible_and_material_view_keeps_gaps(record):
     assert presentation.capability_record(record) == record
     selected = presentation.capability_record(record, "Bounded-Material")
