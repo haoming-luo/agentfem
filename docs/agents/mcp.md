@@ -16,6 +16,12 @@ If the adapter offers no summary option, use its existing read tool; CLI
 options are not automatically MCP parameters. A failed or paused run is
 not a request to launch a second solve.
 
+For remote work, check the connected tool list first. The
+[remote commands](../reference/project_handoff.md#run-a-project-remotely)
+are CLI operations. A host with terminal access can use them on an explicitly
+selected target. After a disconnect, query the original ID before taking
+another action.
+
 ## Install for Codex
 
 Install AgentFEM first and confirm `agentfem doctor`. Then choose the project

@@ -22,7 +22,7 @@ checks in a separate directory.
 
 **[Native Windows x64 since 0.5.6](https://haoming-luo.github.io/agentfem/release_056/)** ·
 The solver and viewer run without WSL or a compiler. Use the same project
-on Linux and macOS.
+on Linux and macOS. [Run on a workstation and bring back the results](docs/release_060.md).
 
 [Install with an agent](#install-with-an-ai-agent) · [Manual setup](#install) · [First model](#run-your-first-model) · [Examples](#release-examples) · [Documentation](https://haoming-luo.github.io/agentfem/) · [中文快速入门](docs/get_started/zh.md)
 
@@ -273,15 +273,15 @@ Cite the [software version you used](CITATION.cff). For the methods, also cite t
 ([DOI](https://doi.org/10.5281/zenodo.22847132)).
 
 <details>
-<summary>BibTeX · AgentFEM 0.5.6 and technical report</summary>
+<summary>BibTeX · AgentFEM 0.6.0 and technical report</summary>
 
 ```bibtex
-@software{luo2026agentfem056,
+@software{luo2026agentfem060,
   author  = {Luo, Haoming},
   title   = {AgentFEM},
   year    = {2026},
-  version = {0.5.6},
-  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.5.6}
+  version = {0.6.0},
+  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.6.0}
 }
 ```
 
