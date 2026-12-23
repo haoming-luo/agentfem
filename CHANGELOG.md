@@ -6,6 +6,18 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+## [0.6.0]
+
+- Submit an unchanged project to a configured SSH host or an existing WSL2
+  distribution. Check, run, query, fetch and cancel with `agentfem remote`.
+  Keep the same request ID when reconnecting.
+- Resume interrupted transfers and verify returned files before making them
+  visible. Open a named run offline without changing the local latest result.
+- Bundle native Windows operators into fewer libraries. Check operator
+  coverage against the same definitions used by the solver.
+- Prevent field reductions from stalling on fresh MPI communicators.
+  Ranks with empty partitions now participate in field maxima.
+
 ## [0.5.6]
 
 - Install one native Windows x64 Conda package with precompiled forms, serial
