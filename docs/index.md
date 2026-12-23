@@ -20,6 +20,7 @@
 [Installation](getting_started.md) ·
 [Examples](examples/index.md) ·
 [Python API](reference/api.md) ·
+[0.6.0 · Remote projects](release_060.md) ·
 [0.5.6 · Native Windows installation](release_056.md) ·
 [Release notes](https://github.com/haoming-luo/agentfem/releases) ·
 [Apache-2.0 license](licensing.md)
