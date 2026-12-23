@@ -43,7 +43,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/haoming-luo/agentfem"
+Homepage = "https://agentfem.com/"
 Repository = "https://github.com/haoming-luo/agentfem"
 Issues = "https://github.com/haoming-luo/agentfem/issues"
 Documentation = "https://haoming-luo.github.io/agentfem/"
