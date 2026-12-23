@@ -1,6 +1,8 @@
-<p align="center"><img src="logo/AgentFEM_logo.png" alt="AgentFEM logo" width="280"></p>
+<p align="center"><a href="https://agentfem.com/"><img src="logo/AgentFEM_logo.png" alt="AgentFEM logo" width="280"></a></p>
 
 <h3 align="center">The First Generation of Open-Source AI-Native FEM</h3>
+
+<p align="center"><a href="https://agentfem.com/">Official Website</a> · <a href="https://agentfem.com/zh/">中文官网</a></p>
 
 # AgentFEM
 
