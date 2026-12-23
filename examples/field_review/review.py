@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 from agentfem import learning
-from problem import exact, request, signature
+from problem import DEFAULT_HOT, exact, request, signature
 
 
 def screen(hot):
@@ -33,7 +33,7 @@ def main():
     parser.add_argument(
         "workspace", type=Path, help="A local folder outside this example"
     )
-    parser.add_argument("--hot", type=float, default=450.0)
+    parser.add_argument("--hot", type=float, default=DEFAULT_HOT)
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
     work = args.workspace.resolve()

@@ -12,12 +12,12 @@ from agentfem import (
     studies,
     verification,
 )
-from problem import exact, request, signature, stations
+from problem import DEFAULT_HOT, exact, request, signature, stations
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--hot", required=True, type=float)
+    parser.add_argument("--hot", default=DEFAULT_HOT, type=float)
     hot = parser.parse_args().hot
     identity = signature.request_id(request(hot))
     run = project.current_run()
@@ -41,7 +41,9 @@ def main():
             on=mesh.face(domain, axis="x", value=float(i), tag=i + 1),
             value=value,
         )
-    simulation = heat.step(target=temperature).solve_result()
+    simulation = heat.step(target=temperature).solve_result(
+        output=run.artifact("temperature.xdmf"), strict_output=True
+    )
     points = np.column_stack([stations, np.full_like(stations, 0.1)])
     observed = results.sample_points(temperature.value, points).ravel()
     residual = float(np.max(np.abs(observed - exact(hot))))

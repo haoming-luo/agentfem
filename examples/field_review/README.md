@@ -8,6 +8,11 @@ Use a disposable copy of this directory and an installed AgentFEM with a
 working serial heat solver. The launched project uses isolated Python, not
 your source checkout or PYTHONPATH. No training package or weights are needed.
 
+To run just the finite-element reference from this directory, use
+`agentfem run --local-runtime`. It defaults to the same 450 K as the review
+client. The result includes five probe temperatures and the full
+`temperature.xdmf` field. This direct solve does not exercise the review ledger.
+
 ```sh
 python review.py plan ../trial --hot 350
 python review.py plan ../trial

@@ -3,6 +3,7 @@
 import numpy as np
 from agentfem import learning
 
+DEFAULT_HOT = 450.0  # K, shared by the standalone case and the review client
 stations = np.linspace(0.1, 0.9, 5)
 signature = learning.FieldSignature(
     layout="steady-slab:1x0.2m:midline:x0.1-to-0.9",

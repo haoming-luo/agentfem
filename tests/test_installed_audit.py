@@ -72,6 +72,7 @@ def test_reviewed_inventory_keeps_standard_projects_in_scope():
     audit = runpy.run_path(str(Path(__file__).parents[1] / "validation/portability/audit_installed.py"))
     root, names, _ = audit["reviewed_projects"]()
     assert len(names) >= 26
+    assert "field_review" in names
     assert all((root / name / "case.py").is_file() for name in names)
 
 
