@@ -1054,3 +1054,82 @@ def test_changed_timeout_rejected_before_batch_side_effects(source, target, remo
         remote.run_batch(source, {"new": [], "old": []}, max_new_runs=1, timeout=60)
     assert not (target / "new").exists()
     assert not (source / "结果" / first["run_id"]).exists()
+
+
+@pytest.fixture
+def remote_cli(tmp_path, monkeypatch, capsys, remote):
+    from agentfem.cli import main
+
+    path = tmp_path / "targets.toml"
+    path.write_text('[lab]\nssh = "workstation"\npython = "/opt/af/bin/python"\nroot = "/jobs"\n')
+    monkeypatch.setenv("AGENTFEM_TARGETS", str(path))
+
+    def run(action, *args, code=0):
+        result = main(["remote", action, "lab", "--json", *args])
+        data = json.loads(capsys.readouterr().out)
+        assert result == code, data
+        return data
+    return run
+
+
+def test_remote_cli_recovery(source, target, remote_cli):
+    run = remote_cli
+    options = ("plate", "--project", str(source), "--asset", "材料表.csv")
+    arguments = ("--", "--json", "--timeout", "not a number", "two words")
+    assert run("status", "plate", code=1)["status"] == "not_found"
+    assert run("cancel", "plate", code=1)["status"] == "not_found"
+    assert not (target / "plate").exists()
+    first = run("run", *options, "--detach", *arguments)
+    assert first["next"] == ["agentfem", "remote", "fetch", "lab", "plate"]
+    assert not (source / "结果" / first["run_id"]).exists()
+    plan = json.loads((target / "plate/inputs.json").read_text())
+    assert plan["arguments"] == list(arguments[1:])
+    assert "材料表.csv" in plan["files"]
+    assert run("status", "plate")["run_id"] == first["run_id"]
+    # Cancellation after success reports the real outcome, not a false cancellation.
+    assert run("cancel", "plate", code=1)["status"] == "completed"
+    result = run("fetch", "plate", "--project", str(source))
+    assert Path(result["record"]).parent == source / "结果" / first["run_id"]
+    assert run("run", *options, *arguments)["record"] == result["record"]
+    (source / "材料表.csv").write_text("changed")
+    assert run("run", *options, *arguments, code=1)["error"]["code"] == "AFM-HANDOFF-CONFLICT"
+    (source / "agentfem.toml").write_text('[project]\nname="other"\n')
+    assert run("fetch", "plate", "--project", str(source), code=1)["error"]["code"] == "AFM-HANDOFF-CONFLICT"
+    assert json.loads((source / "结果/latest.json").read_text())["run_id"] == "newer"
+
+
+def test_remote_cli_disconnected(remote_cli, monkeypatch):
+    def lost(*a, **kw):
+        raise ConnectionError("AFM-SSH-CHANNEL: disconnected")
+
+    monkeypatch.setattr(Target, "_call", lost)
+    state = remote_cli("status", "work", code=1)
+    assert state["status"] == "unconfirmed"
+    assert state["next"] == ["agentfem", "remote", "status", "lab", "work"]
+    assert state["error"]["code"] == "AFM-SSH-CHANNEL"
+
+
+def test_remote_discovery_is_offline(monkeypatch, capsys):
+    from agentfem.cli import main
+
+    monkeypatch.setattr(Target, "_call", lambda *a, **kw: pytest.fail("unexpected connection"))
+    assert main(["capabilities", "workflow", "--json"]) == 0
+    commands = json.loads(capsys.readouterr().out)["remote_commands"]
+    assert set(commands) == {"check", "run", "status", "fetch", "cancel"}
+    assert commands["fetch"] == "agentfem remote fetch TARGET ID --json"
+
+
+def test_remote_cli_target_policy(tmp_path, monkeypatch, remote_cli):
+    from agentfem._remote_cli import _target
+    from agentfem._handoff_wsl import WSLTarget
+
+    path = tmp_path / "targets.toml"
+    valid = '[lab]\nwsl="Ubuntu"\npython="/usr/bin/python"\nroot="/jobs"\n'
+    path.write_text(valid)
+    assert isinstance(_target("lab"), WSLTarget)
+    for extra in ('ssh="lab"', 'password="bad"', 'threads=false'):
+        path.write_text(valid + extra)
+        assert remote_cli("status", "work", code=1)["status"] == "failed"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AGENTFEM_TARGETS", "targets.toml")
+    assert remote_cli("status", "work", code=1)["error"]["code"] == "AFM-REMOTE-CONFIG"

@@ -1,8 +1,77 @@
 # Project handoff across Windows, WSL2, macOS and Linux
 
-Track B, based on `7b3beb43`. Internal integration surface, **not** a new user
-command. See [portable projects](../portable_projects.md) and
+## Run a project remotely
+
+Use the same project and `case.py`. Both computers need an installed, compatible
+AgentFEM. The client does not need the target solver. Run only projects you trust.
+
+**Once per computer**, choose a trusted SSH alias that already works without
+password prompts. Create `~/.agentfem/targets.toml` in your home directory
+(or set `AGENTFEM_TARGETS` to an absolute file path). For example:
+
+```toml
+[lab]
+ssh = "compute"
+python = "/opt/af/bin/python"
+root = "/home/alice/jobs"
+```
+
+Use absolute paths **on the target** and a private job directory. Keep keys
+and login settings in OpenSSH, not in the project. For an existing WSL2
+distribution on Windows, replace `ssh = "compute"` with `wsl = "Ubuntu"`
+and use paths inside Linux, outside `/mnt`. Optional settings: `threads`,
+`max_upload_bytes`, `max_download_bytes`, and (SSH only) `ssh_config`
+(an absolute path on the client).
+
+From your project directory:
+
+```bash
+agentfem remote check lab
+agentfem remote run lab beam-01
+```
+
+The check is optional. It sends requirements, not project files. Add
+`--require-runtime petsc` when needed. It cannot prove a Python model will
+solve. **Only run starts a job**. It sends the project file and entrypoint,
+waits, verifies the return and prints the exact record path. Pass that path
+to `agentfem verify` or `agentfem show`. The local latest pointer is unchanged.
+Add one `--asset` per extra input to both check and run. For example:
+
+```bash
+agentfem remote run lab plate-01 --asset steel.csv --detach -- --until 10
+```
+
+**After a disconnect**, keep the same target, job directory and ID. In a new
+terminal you can check progress from anywhere, then retrieve from the original
+project directory. ID format: 1–80 lowercase letters, digits, underscores or
+hyphens, starting with a letter or digit.
+
+```bash
+agentfem remote status lab plate-01
+agentfem remote fetch lab plate-01
+```
+
+- `--wait 30` limits **client waiting** in seconds (default 300), not transfer
+  time or solver runtime. Leaving the terminal does not cancel the job.
+  `run --timeout 600` limits **remote execution**.
+- To explicitly stop that job: `agentfem remote cancel lab plate-01`.
+  Check the returned status. A job already finished is not reported as cancelled.
+- Repeating the same run with the same inputs and ID reuses the original run.
+  Changed inputs conflict; a different ID authorizes a **new** computation.
+  An explicit fetch can retrieve an old result after local edits. It belongs
+  to the original inputs, not the edited model.
+- For agents: `agentfem capabilities workflow --json` lists `remote_commands`
+  offline. Add `--json` before `--` to each command. Read `status`, `request`
+  and `run_id`. A returned `record` names the exact local result. On
+  `unconfirmed` check status by ID; do not invent a new ID. Missing, failed,
+  partial and unconfirmed outcomes exit nonzero. A completed job still needs
+  its scientific checks.
+
+## Integration and verification
+
+See [portable projects](../portable_projects.md) and
 [the joint decision](https://github.com/haoming-luo/agentfem/issues/242).
+The lower-level calls below also cover batch budgets, field probes and restart files.
 
 | User intent | Smallest action on a configured target |
 |---|---|
@@ -374,6 +443,64 @@ The path points at one restart artifact and, for a supported multi-file
 descriptor, its verified payloads. The selection is not a finished result.
 Keep the original record. Resume only if the solver accepts the state, mesh,
 partition and path identity; there is no general cross-backend restart promise.
+
+## Installed remote commands · 2026-12-22
+
+Track B [`861a43e4`](https://github.com/haoming-luo/agentfem/commit/861a43e450f28a134c97e6c00b627c725f291e11)
+on [#248](https://github.com/haoming-luo/agentfem/pull/248) base `135eca9b`.
+Both wheels came from one source distribution, with development metadata
+`0.5.7.dev0`. These are candidate checks for 0.6.0, not a release.
+The Mac client used a separate Python 3.11 environment and the installed
+console command outside the checkout. The Ubuntu 24.04 ARM64 container ran
+DOLFINx 0.11 with PETSc. Real OpenSSH/SFTP, pinned key, separate filesystems,
+loopback on one Mac. No external host, Windows or WSL2 CLI claim here.
+
+| Artifact | SHA-256 |
+|---|---|
+| Source | `bd04b42285f3b95e97c3e482a157a96dc8f965d1f62c8b32451c9a1d82691b33` |
+| macOS arm64 cp311 | `283c41b75baab361b01ca8da3d9d60515e7d6ff3af5a78ecd86f6bb3dd63b87a` |
+| Linux aarch64 cp311 | `c3321656649cf7624cb9446ad0475d2517e2ef2ab4e63ff3e05a78372632049e` |
+
+- **Public CLI** (`check_remote_cli.py`): `heat-ffc6a448425e` →
+  `20261222T114032Z-c5f416`. Four inputs including a Unicode path with a
+  space. A short wait and then a separate Ctrl-C during fetch both left the
+  outcome unconfirmed. A fresh process recovered and verified the original
+  record. Retry retained the same ID, bytes and resources. An edited input
+  returned `AFM-HANDOFF-CONFLICT`. Cancelling the second job returned exit
+  15 on this host. Exactly one result was published. The maximum nodal error
+  against the steady wall solution was 1.44e-11 K (limit 1e-8 K);
+  outward powers were −321.4285714283 and +321.4285714286 W (limit 1e-7 W).
+- **Transport** (`check_ssh_recovery.py`): killed the actual waiting SSH
+  client. Run `20261222T114037Z-2732a9` stayed live and was recovered in a
+  new process without permission for another solve. Concurrent submissions
+  converged on `20261222T114059Z-6370a2`. Repeating the verified batch made
+  zero payload transfers. Changed inputs during return blocked publication.
+  Cancel (15), execution deadline (124) and case failure stayed distinct;
+  a failed batch did not launch the next job.
+- **After updating both ends** from `fd180056` to `861a43e4`: status,
+  fetch and repeated run of the stock static-solid project (`beam-01`)
+  kept `20261222T113810Z-4a61de`. The seal matched before and after,
+  `agentfem verify` returned no issues. This checks identity and file
+  integrity, not general solver equivalence across versions.
+- **Solver checkpoints** (`check_ssh_restart.py`): the existing transport
+  returned and re-staged each selected checkpoint. Continuous vs split Linux
+  solves matched on all 18 times for both damage (plane stress, 11 final
+  state arrays) and viscoelasticity (plane strain, 9). Maximum absolute
+  field, sampled history and final state differences were all 0
+  (rtol and atol 1e-12). This does not test changing the solver or mesh.
+- **Regression**: 273 tests passed across handoff, CLI, documentation,
+  capabilities, workflow, architecture, feedback and community tests.
+
+To reproduce, configure the profile above and run the following with the
+installed Python from a fresh local workspace. Use fresh private remote roots
+for the transport tests. The scripts are in the matching source checkout.
+The POSIX CLI test sends Ctrl-C only to its own isolated fetch process group.
+
+```bash
+python -I "$checks/check_remote_cli.py" lab cli
+python -I "$checks/check_ssh_recovery.py" "$alias" "$python" "$jobs/recovery" recovery
+python -I "$checks/check_ssh_restart.py" "$alias" "$python" "$jobs/restart" restart
+```
 
 ## Installed network evidence · 2026-12-21
 
