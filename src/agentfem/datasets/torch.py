@@ -191,7 +191,8 @@ def fem_field_sample(function, encoding) -> FEMFieldSample:
     coordinates = np.asarray(space.tabulate_dof_coordinates(), dtype=float)
     block_size = int(space.dofmap.index_map_bs)
     owned = int(space.dofmap.index_map.size_local)
-    values = np.asarray(selected.x.array[: owned * block_size], dtype=float)
+    # Take a snapshot. The next load case usually reuses this solution vector.
+    values = np.array(selected.x.array[: owned * block_size], dtype=float, copy=True)
     values = values.reshape((owned, block_size))
     if len(coordinates) != owned:
         coordinates = coordinates[:owned]

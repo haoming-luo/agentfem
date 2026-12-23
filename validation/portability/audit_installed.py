@@ -136,7 +136,7 @@ def reviewed_projects():
     examples = release["EXAMPLES"]
     expected = {r["project"] for r in json.loads(
         release["BASELINE"].read_text(encoding="utf-8"))["records"]}
-    expected.update(("numisheet93_square_cup", "shell_edge_bending", "spatial_shell_press"))
+    expected.update(("field_review", "numisheet93_square_cup", "shell_edge_bending", "spatial_shell_press"))
     found = {p.parent.relative_to(examples).as_posix() for p in examples.rglob("agentfem.toml")
              if not release["IGNORE"](str(p.parent), p.relative_to(examples).parts)}
     if expected != found or not expected:

@@ -106,6 +106,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `rectangular_surface(lower, upper, cells, *, diagonal = '00-11', comm = MPI.COMM_WORLD)` | Triangulate an XY rectangle at constant Z, normal +Z. |
 | function | `triangle_grid_connectivity(shape, *, diagonal = '00-11')` | Connect a structured vertex array [i,j] in its NumPy (C) order. |
 | function | `reentrant_honeycomb(*, angle = -30.0, ligament = 1.0, vertical = 1.5, thickness = 0.12, repeats = (1, 1), mesh_size = 0.06, comm = MPI.COMM_WORLD, connected_specimen = False)` | Mesh a rectangular cut of a periodic rounded-joint honeycomb. |
+| function | `generate_graded_gmsh(*, point_tags, size_min, size_max, distance_max, distance_min = 0.0, dimension = 2)` | Generate a mesh graded by distance to synchronized CAD point tags. |
 | class | `CellCompatibility` | One meshio-style source cell mapped to an AgentFEM solver topology. |
 | class | `TopologyCapability` | One narrowly scoped, evidence-bearing runtime topology capability. |
 | class | `TopologyCompatibility` | Runtime solver-topology support independent of source element names. |
@@ -172,6 +173,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `wrap(function, *, name: str \| None = None) -> Field` | Wrap a DOLFINx function as an AgentFEM field. |
 | function | `unwrap(field_or_function)` | Return the underlying DOLFINx function when given an AgentFEM field. |
 | function | `empty_like(field_or_function, *, name: str \| None = None) -> Field` | Create a zero-valued field with the same function space. |
+| function | `nodal_transfer(source, *, target)` | Prepare a checked pointwise transfer to a different nodal space. |
 | function | `compute(expression, *, name: str \| None = None) -> Field` | Return a computed field. |
 | function | `assign(target, source) -> None` | Assign a scalar, compatible field, or DOLFINx function into ``target``. |
 | function | `dot(left, right) -> float` | Return the distributed algebraic dot product of two compatible fields. |
@@ -609,6 +611,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `consolidate_xdmf_fields(source, destination) -> Path` | Group synchronized fields on one grid per time, without copying HDF5. |
 | function | `cell_field_from_values(domain, values, *, name, cell_keys = None)` | Create a detached DG0 field from one scalar/vector/tensor per cell. |
 | function | `compare_records(reference: Mapping, candidate: Mapping, *, quantities: Sequence[str] = (), histories: Sequence[str] = (), stations: Sequence[float] \| None = None, sampling: str \| None = None, atol: float = 0.0, rtol: float = 0.0, include_samples: bool = False) -> dict` | Compare selected observables with explicit componentwise tolerances. |
+| function | `audit_linear_solve(record, *, solver, source, retry_from_zero = False)` | Recheck a completed checked solve against independently declared policy. |
 | function | `read_histories(manifest_path: str \| Path) -> tuple[HistoryResult, ...]` | Read complete histories from an inline or NPZ result manifest. |
 | class | `VelocityTrace` | Public AgentFEM object. |
 | function | `read_velocity_csv(path, *, time_column = 'time', velocity_columns = ('V1', 'V2', 'V3'), time_unit, velocity_unit, metadata = None)` | Public AgentFEM object. |
@@ -937,6 +940,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `case_id(campaign_name: str, parameters: Mapping[str, object], *, schema_version: str = CAMPAIGN_SCHEMA_VERSION) -> str` | Return a deterministic scientific case identity. |
 | function | `create(**kwargs) -> Campaign` | Create a :class:`Campaign` using the public functional spelling. |
 | function | `local_processes(*, workers: int \| None = None, fail_fast: bool = False, resume: bool = True) -> ExecutionPolicy` | Use spawned local processes for independent campaign cases. |
+| function | `read_records(directory: str \| Path, *, expected_report: str \| None = None) -> tuple[CaseRunRecord, ...]` | Read a complete campaign in plan order, checking each saved outcome. |
 | class | `CampaignSpecification` | Validated declarative part of a campaign. |
 | function | `load_specification(path: str \| Path) -> CampaignSpecification` | Load a safe JSON campaign specification. |
 | function | `specification_from_dict(record: Mapping[str, object]) -> CampaignSpecification` | Validate a dictionary and construct a campaign specification. |
@@ -1251,6 +1255,26 @@ and evidence remain in the linked guides and scientific function reference.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
+| function | `predict_fields(request, *, predict, domain, output_shapes, fallback = None, diagnostics = None, check = None, fallback_check = None, source = 'neural_operator') -> Prediction` | Route a batch atomically; never interpret solver exceptions as domain misses. |
+| function | `scale_linear_response(prediction, *, load_ratios, assumption, target_in_domain)` | Scale degree-one fields along fixed load rays with explicit justification. |
+| class | `FieldBoundsError(name, case, side)` | A finite real field violated a declared physical bound. No repair applied. |
+| class | `FieldPredictor` | Checked callable returned by FieldSignature.bind. No model serialization. |
+| class | `FieldSignature` | Physical inputs and outputs, excluding the leading batch dimension. |
+| function | `nodal_output(target, *, name, unit, coordinate_unit, components = ())` | Describe one serial, single-valued nodal output for training and reuse. |
+| function | `evaluate_fields(models, *, training_ids, validation, calibration_ids, test_ids, limits, objective, coverage, load_calibration, load_test = None, expected_plan = None, confidence = None, regions = None, region_limits = None, objective_regions = (), partition_inputs = None)` | Freeze selection and calibration, then confirm on disjoint group IDs. |
+| function | `field_review_summary(report, *, expected_evaluation)` | Summarize a completed, reviewer-pinned test without names or arrays. |
+| class | `FieldDecision` | One direct prediction, checked reference result, abstention or failure. |
+| class | `SolveBudget(calls: int)` | Explicit process-local allowance, counted at entry to a reference call. |
+| function | `route_fields(request, *, model: FieldPredictor, domain, check, policy_id: str, reference: FieldPredictor \| None = None, reference_check = None, budget: SolveBudget \| None = None) -> FieldDecision` | Screen exactly one case. A reference callable alone grants no permission. |
+| function | `audit_field_decisions(decisions, *, expected_requests, direct_checks = None, iid_confidence = None)` | Summarize one frozen cohort with at most one decision per physical request. |
+| function | `field_run_summary(record, *, expected_run, iid_confidence = None)` | Recount a pinned historical field run, not the current live channel. |
+| class | `FieldReviews(ledger, *, calls, expected_ledger = None)` | Persistent reference allowance for one controller on a trusted local disk. |
+| class | `ModelReleases` | A pinned view of a project's opt-in model channel on trusted local disk. |
+| function | `calibrate_field_errors(predict, *, model_id, development_ids, calibration, limits, coverage, confidence = None, regions = None, region_limits = None, held_out = None, load_held_out = None, expected_calibration = None)` | Bound the largest error/limit ratio for an exchangeable future group. |
+| function | `calibrated_peak_interval(values, *, field, calibration, model_id, expected_calibration, regions = None)` | Invert a calibrated relative error on absolute component peaks. |
+| function | `threshold_clear(intervals, *, threshold, guard = 0.0)` | Are all closed intervals strictly outside an absolute decision band? |
+| function | `sampled_field_errors(reference, predicted, *, regions = None, reference_points = None, predicted_points = None)` | Audit scalar probes (case, point) or vectors (case, channel, point). |
+| function | `select_field_model(candidates, *, validation, held_out, limits, objective, training_ids, load_held_out = None, regions = None, region_limits = None, objective_regions = (), validation_only = False, candidate_ids = None, expected_selection = None)` | Rank fitted predictors by a single metric, then test only the winner. |
 | class | `ConditionSpec` | A physical condition and the declared way it enters an objective. |
 | class | `IntegrationEvidence` | Independent objective re-integration and refinement evidence. |
 | class | `IntegrationPlan` | Training, held-out validation, and optional refinement integration. |
@@ -1262,16 +1286,6 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `TrainableParameter` | A physical parameter inferred jointly with one or more fields. |
 | function | `integration_consistency_check(plan: IntegrationPlan, *, training_value: float, validation_value: float, refinement_values = (), balance_error: float \| None = None, relative_tolerance: float = 0.05) -> IntegrationEvidence` | Compare optimized and held-out integration without trusting loss alone. |
 | class | `NeuralFieldExecutionRequest` | Immutable input supplied to a user- or package-owned executor. |
-| class | `LearnedConstitutiveMaterial(specification: LearnedConstitutiveSpec) -> None` | Ordinary small-strain material delegating execution to one provider. |
-| class | `LearnedConstitutiveProvider` | Registered factory owned by an activated extension package. |
-| class | `LearnedConstitutiveProviderError(code: str, message: str) -> None` | Addressable provider, artifact, or compatibility failure. |
-| class | `LearnedConstitutiveSpec` | Immutable scientific identity for an externally executed local model. |
-| function | `learned_constitutive(*, provider: str, architecture: str, artifact: str, revision: str, artifact_sha256: str, parameter_schema: MaterialParameterSchema, parameters: Mapping[str, float], state_schema: MaterialStateSchema, tangent_convention: MaterialTangentConvention, **options) -> LearnedConstitutiveSpec` | Construct a descriptive specification without loading executable code. |
-| function | `learned_constitutive_providers() -> tuple[LearnedConstitutiveProvider, ...]` | Public AgentFEM object. |
-| function | `learned_material(specification: LearnedConstitutiveSpec) -> LearnedConstitutiveMaterial` | Bind one immutable specification to an explicitly active provider. |
-| function | `record_learned_constitutive_evidence(result, selected_material: LearnedConstitutiveMaterial, *, runtime: Mapping[str, object], diagnostics: Mapping[str, object])` | Attach reserved, portable provider evidence to a SimulationResult. |
-| function | `register_learned_constitutive_provider(provider: LearnedConstitutiveProvider, *, replace: bool = False) -> None` | Register one already-activated framework provider. |
-| function | `resolve_learned_constitutive_provider(specification: LearnedConstitutiveSpec) -> LearnedConstitutiveProvider` | Public AgentFEM object. |
 
 ## `agentfem.mechanics`
 
@@ -1467,6 +1481,7 @@ and evidence remain in the linked guides and scientific function reference.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
+| class | `LinearStart` | Explicitly request a residual-checked static solve. |
 | class | `LinearSolverOptions` | PETSc KSP options for a linear solve. |
 | function | `direct_solver(*, package: str \| None = None) -> LinearSolverOptions` | Create a direct linear-solver policy without PETSc option names. |
 | class | `NonlinearSolverOptions` | PETSc SNES/KSP policy for nonlinear finite-element solves. |
@@ -1881,6 +1896,7 @@ This package exposes its public objects through focused submodules.
 | function | `require_runtime(expected: str \| Path \| Mapping[str, object], *, policy: str = 'error') -> RuntimeComparison` | Enforce or warn about a frozen runtime before a scientific campaign. |
 | class | `SealVerification` | Outcome of checking one stored provenance seal. |
 | function | `verify_manifest(path: str \| Path) -> SealVerification` | Verify a result manifest and every artifact recorded in its seal. |
+| function | `read_verified_manifest(path: str \| Path, *, expected_seal: str) -> dict` | Read one reviewer-owned manifest, pinned independently, without reopening it. |
 
 ## `agentfem.spaces`
 

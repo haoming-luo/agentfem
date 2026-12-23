@@ -21,6 +21,7 @@ from agentfem import _mpi_collectives
 
 from .mapped import mapped_grid, rectangular_surface, triangle_grid_connectivity
 from .honeycomb import reentrant_honeycomb
+from .grading import generate_graded_gmsh
 from . import formats
 from . import quality
 from . import abaqus

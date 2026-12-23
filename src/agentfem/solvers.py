@@ -46,6 +46,20 @@ def _positive_integer(value):
 
 
 @dataclass(frozen=True)
+class LinearStart:
+    """Explicitly request a residual-checked static solve.
+
+    Use LinearStart() for zero free degrees of freedom or supply a field
+    in the target space and the stable identity of its source. No neural
+    runtime is required. Retry from zero is opt-in and numerical only.
+    """
+
+    initial_guess: object | None = None
+    source: str | None = None
+    retry_from_zero: bool = False
+
+
+@dataclass(frozen=True)
 class LinearSolverOptions:
     """PETSc KSP options for a linear solve."""
 
@@ -694,6 +708,8 @@ class PreparedLinearProblem:
         self._prescribed = None
         self._boundary_action = None
         self.matrix = self.ksp = None
+        self._checked = None
+        self._checked_record = None
         self._closed = False
         self.bilinear_form = (
             bilinear_form
@@ -757,13 +773,9 @@ class PreparedLinearProblem:
         if self._closed:
             raise RuntimeError("PreparedLinearProblem is closed.")
 
-    def solve(self):
-        """Assemble the current right-hand side and reuse the prepared solve."""
-
+    def _assemble_rhs(self):
         from petsc4py import PETSc
         import dolfinx.fem.petsc as fem_petsc
-        self._require_open()
-        self.last_solve_info = None
         vector = fem_petsc.assemble_vector(self.linear_form)
         self.rhs_assembly_count += 1
         try:
@@ -784,6 +796,18 @@ class PreparedLinearProblem:
                     addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE
                 )
             fem_petsc.set_bc(vector, self.bcs)
+            return vector
+        except BaseException:
+            vector.destroy()
+            raise
+
+    def solve(self):
+        """Assemble the current right-hand side and reuse the prepared solve."""
+
+        self._require_open()
+        self.last_solve_info = self._checked_record = None
+        vector = self._assemble_rhs()
+        try:
             solution_vector = self.solution.x.petsc_vec
             # NumPy writes do not advance PETSc state. Invalidate cached norms
             # before a zero-RHS shortcut can retain an old nonzero solution.
@@ -799,6 +823,42 @@ class PreparedLinearProblem:
             _raise_linear_failure(info)
         return self.solution
 
+    def solve_checked(self, *, initial_guess=None, source=None, retry_from_zero=False):
+        """Solve from a field in this exact space, or from zero free dofs.
+
+        Experimental CG/GMRES path with explicit tolerances and iteration
+        limit. Every rank must enter. Both starts impose today's Dirichlet
+        data, then solve the same lifted system. The guess is not an answer:
+        require a positive KSP reason and an independently recomputed residual
+        at most max(atol, rtol * norm(rhs)). Rejection always raises and
+        preserves the last solution. Only an explicitly authorized numerical
+        retry may consume a second iteration budget. See summary() for both
+        attempts; source identifies the seed's origin, not an accuracy claim.
+        """
+        from ._checked_linear import CheckedSolve, validate
+
+        self._require_open()
+        self.last_solve_info = self._checked_record = None
+        validate(self, initial_guess, source, retry_from_zero)
+        if self._checked is None:
+            self._checked = CheckedSolve(self.matrix, self.options, self.solution)
+        vector = self._assemble_rhs()
+        try:
+            self._checked_record = {
+                "source": source,
+                "accepted": False,
+                "attempts": [],
+                "retry_from_zero": retry_from_zero,
+                "criterion": "unpreconditioned_l2_rhs",
+                "pc_side": "right" if self.options.ksp_type == "gmres" else "left",
+            }
+            info = self._checked.run(self, vector, initial_guess, retry_from_zero)
+        finally:
+            vector.destroy()
+        self.last_solve_info = info
+        self.solve_count += 1
+        return self.solution
+
     def refresh_matrix(self) -> None:
         """Reassemble after bilinear coefficients change; keep topology and BC dofs fixed.
 
@@ -810,7 +870,7 @@ class PreparedLinearProblem:
         from petsc4py import PETSc
         import dolfinx.fem.petsc as fem_petsc
         self._require_open()
-        self.last_solve_info = None
+        self.last_solve_info = self._checked_record = None
         try:
             if self.bc_assembly == "matrix_elimination":
                 self._lifting_matrix.zeroEntries()
@@ -831,6 +891,8 @@ class PreparedLinearProblem:
                 fem_petsc.assemble_matrix(self.matrix, self.bilinear_form, bcs=self.bcs)
                 self.matrix.assemble()
             self.ksp.setOperators(self.matrix)
+            if self._checked is not None:
+                self._checked.ksp.setOperators(self.matrix)
         except BaseException as original:
             try:
                 self.close()
@@ -840,6 +902,8 @@ class PreparedLinearProblem:
         self.matrix_assembly_count += 1
 
     def summary(self) -> dict[str, object]:
+        from copy import deepcopy
+
         return {
             "kind": "prepared_linear_problem",
             "matrix_reused": True,
@@ -848,6 +912,10 @@ class PreparedLinearProblem:
             "bc_assembly": self.bc_assembly,
             "solve_count": int(self.solve_count),
             "solver": self.options.summary(),
+            **(
+                {"checked_solve": deepcopy(self._checked_record)}
+                if self._checked_record is not None else {}
+            ),
             "last_solve": (
                 None if self.last_solve_info is None else self.last_solve_info.as_dict()
             ),
@@ -865,6 +933,7 @@ class PreparedLinearProblem:
         self._closed = True
         first_error = None
         resources = (
+            self._checked,
             ksp,
             matrix,
             self._lifting_matrix,
@@ -872,6 +941,7 @@ class PreparedLinearProblem:
             self._boundary_action,
         )
         self._lifting_matrix = self._prescribed = self._boundary_action = None
+        self._checked = None
         for resource in resources:
             if resource is None:
                 continue

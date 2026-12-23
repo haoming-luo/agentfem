@@ -24,6 +24,8 @@ import warnings
 
 import numpy as np
 
+from ._mpi_collectives import object_allgather as _object_allgather
+
 
 SEAL_SCHEMA = "agentfem.provenance-seal"
 SEAL_SCHEMA_VERSION = "0.1.0"
@@ -73,7 +75,7 @@ def collective_call(operation, *, comm, label: str):
         value = operation()
     except BaseException as exc:  # pragma: no cover - exercised under MPI
         local_error = f"{type(exc).__name__}: {exc}"
-    errors = comm.allgather(local_error)
+    errors = _object_allgather(comm, local_error)
     failures = [
         f"rank {rank}: {error}"
         for rank, error in enumerate(errors)
@@ -98,7 +100,7 @@ def collective_canonical_record(
         local_fingerprint = content_fingerprint(record)
     except Exception as exc:  # pragma: no cover - exercised under MPI
         local_error = f"{type(exc).__name__}: {exc}"
-    errors = comm.allgather(local_error)
+    errors = _object_allgather(comm, local_error)
     failures = [
         f"rank {rank}: {error}"
         for rank, error in enumerate(errors)
@@ -108,7 +110,7 @@ def collective_canonical_record(
         raise RuntimeError(
             f"{label} serialization failed collectively; " + "; ".join(failures)
         )
-    fingerprints = tuple(comm.allgather(local_fingerprint))
+    fingerprints = tuple(_object_allgather(comm, local_fingerprint))
     if any(fingerprint != fingerprints[0] for fingerprint in fingerprints[1:]):
         records = comm.gather(record, root=0)
         difference = None
@@ -208,7 +210,7 @@ def collective_scientific_input_manifest(
         )
     except Exception as exc:  # pragma: no cover - exercised under MPI
         local_error = f"{type(exc).__name__}: {exc}"
-    errors = comm.allgather(local_error)
+    errors = _object_allgather(comm, local_error)
     failures = [
         f"rank {rank}: {error}"
         for rank, error in enumerate(errors)
@@ -832,6 +834,37 @@ def verify_manifest(path: str | Path) -> SealVerification:
     return _verify_record(selected, record)
 
 
+def read_verified_manifest(path: str | Path, *, expected_seal: str) -> dict:
+    """Read one reviewer-owned manifest, pinned independently, without reopening it.
+
+    Check the pin and inventory declaration before following any artifact paths.
+    Use only trusted local manifests: a seal is not a signature or a sandbox.
+    Verifying saved bytes is not scientific acceptance of the underlying run.
+    """
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("Duplicate JSON key in the manifest.")
+        return obj
+
+    selected = Path(path).expanduser().resolve(strict=True)
+    record = json.loads(selected.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    stored = record.get("provenance_seal") if isinstance(record, dict) else None
+    if (
+        type(expected_seal) is not str
+        or not isinstance(stored, dict)
+        or stored.get("seal_id") != expected_seal
+        or stored.get("schema") != SEAL_SCHEMA
+        or stored.get("schema_version") != SEAL_SCHEMA_VERSION
+        or stored.get("algorithm") != ALGORITHM
+        or _seal_issues({k: v for k, v in record.items() if k != "provenance_seal"}, stored)
+    ):
+        raise ValueError("Missing, modified or unexpected result seal.")
+    if not _verify_record(selected, record).verified:
+        raise ValueError("Expected a verified manifest and all registered artifacts.")
+    return record
+
+
 def _seal_issues(record: dict, stored: dict) -> list[dict[str, str]]:
     """Check the manifest and its inventory without reading any artifacts."""
     issues: list[dict[str, str]] = []
@@ -952,4 +985,5 @@ __all__ = [
     "scientific_input_manifest",
     "seal_manifest",
     "verify_manifest",
+    "read_verified_manifest",
 ]

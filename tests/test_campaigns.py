@@ -39,6 +39,26 @@ def test_sampling_is_reproducible_valid_and_case_ids_are_stable():
     )
 
 
+def test_campaign_input_manifest_matches_execution_and_detects_drift(tmp_path):
+    mesh = tmp_path / "mesh.txt"
+    mesh.write_text("first")
+    space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0.0, 1.0))
+    campaign = campaigns.create(
+        name="preflight",
+        parameter_space=space,
+        outputs=(datasets.Quantity("response"),),
+        evaluate=_spawn_evaluate,
+        scientific_inputs={"mesh": mesh},
+    )
+    before = campaign.input_manifest()
+    assert before["complete"]
+    assert list(tmp_path.iterdir()) == [mesh]
+    report = campaign.run(campaigns.random(space, 1))
+    assert report.scientific_inputs["fingerprint"] == before["fingerprint"]
+    mesh.write_text("second")
+    assert campaign.input_manifest()["fingerprint"] != before["fingerprint"]
+
+
 def test_plan_shards_are_disjoint_and_complete():
     space = campaigns.ParameterSpace.create(campaigns.RealParameter("x", 0.0, 1.0))
     campaign = campaigns.create(

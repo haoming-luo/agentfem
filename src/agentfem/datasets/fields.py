@@ -35,9 +35,7 @@ def _encoding_summary(encoding: object) -> dict[str, object]:
     if not name:
         raise ValueError("Every field encoding requires a non-empty name.")
     if role not in {"input", "output", "condition", "coordinate"}:
-        raise ValueError(
-            f"Field encoding {name!r} has unsupported role {role!r}."
-        )
+        raise ValueError(f"Field encoding {name!r} has unsupported role {role!r}.")
     record["name"] = name
     record["role"] = role
     if record.get("shape") is not None:
@@ -49,6 +47,8 @@ def _encoding_summary(encoding: object) -> dict[str, object]:
 
 
 def _numeric_array(name: str, value: object, *, leading_size: int) -> np.ndarray:
+    if np.ma.isMaskedArray(value):
+        raise ValueError("Masked datasets must declare missing values separately.")
     array = np.asarray(value)
     if array.ndim < 1 or array.shape[0] != leading_size:
         raise ValueError(
@@ -119,9 +119,13 @@ class ScientificFieldDataset:
             raise ValueError("ScientificFieldDataset encoding names must be unique.")
         roles = {str(item["role"]) for item in encodings}
         if "output" not in roles:
-            raise ValueError("ScientificFieldDataset requires at least one output field.")
+            raise ValueError(
+                "ScientificFieldDataset requires at least one output field."
+            )
         if not roles.intersection({"input", "condition", "coordinate"}):
-            raise ValueError("ScientificFieldDataset requires at least one input field.")
+            raise ValueError(
+                "ScientificFieldDataset requires at least one input field."
+            )
 
         selected_fields = {
             str(key): _numeric_array(str(key), value, leading_size=len(case_ids))
@@ -153,6 +157,8 @@ class ScientificFieldDataset:
         masks: dict[str, np.ndarray] = {}
         for key, value in self.masks.items():
             name = str(key)
+            if np.ma.isMaskedArray(value):
+                raise ValueError("Masked validity flags are ambiguous.")
             if name not in selected_fields:
                 raise ValueError(f"Mask {name!r} has no corresponding field.")
             mask = np.asarray(value, dtype=bool)
@@ -204,9 +210,7 @@ class ScientificFieldDataset:
     @property
     def output_names(self) -> tuple[str, ...]:
         return tuple(
-            str(item["name"])
-            for item in self.encodings
-            if item["role"] == "output"
+            str(item["name"]) for item in self.encodings if item["role"] == "output"
         )
 
     def encoding(self, name: str) -> Mapping[str, object]:
@@ -224,7 +228,9 @@ class ScientificFieldDataset:
             case_ids=tuple(self.case_ids[index] for index in selected),
             encodings=self.encodings,
             fields={key: value[selected] for key, value in self.fields.items()},
-            coordinates={key: value[selected] for key, value in self.coordinates.items()},
+            coordinates={
+                key: value[selected] for key, value in self.coordinates.items()
+            },
             parameters={key: value[selected] for key, value in self.parameters.items()},
             masks={key: value[selected] for key, value in self.masks.items()},
             case_metadata=tuple(self.case_metadata[index] for index in selected),
@@ -261,9 +267,7 @@ class ScientificFieldDataset:
         train_indices = order[validation_count + test_count :]
         return FieldDatasetSplit(
             train=self.subset(train_indices, name=f"{self.name}_train"),
-            validation=self.subset(
-                validation_indices, name=f"{self.name}_validation"
-            ),
+            validation=self.subset(validation_indices, name=f"{self.name}_validation"),
             test=(
                 self.subset(test_indices, name=f"{self.name}_test")
                 if test_count
@@ -276,6 +280,19 @@ class ScientificFieldDataset:
 
     @property
     def fingerprint(self) -> str:
+        """Full identity, including scientific and execution provenance."""
+        return self._fingerprint(samples_only=False)
+
+    @property
+    def sample_fingerprint(self) -> str:
+        """Ordered sample identity for comparing independent dataset builds.
+
+        Excludes run and case metadata except the coordinate convention. Not
+        a substitute for the full fingerprint when restoring a trained model.
+        """
+        return self._fingerprint(samples_only=True)
+
+    def _fingerprint(self, *, samples_only: bool) -> str:
         evidence = {
             "schema": FIELD_DATASET_SCHEMA,
             "schema_version": FIELD_DATASET_SCHEMA_VERSION,
@@ -295,9 +312,14 @@ class ScientificFieldDataset:
             "masks": {
                 key: _array_digest(value) for key, value in sorted(self.masks.items())
             },
-            "case_metadata": self.case_metadata,
-            "metadata": self.metadata,
         }
+        if samples_only:
+            evidence["sample_coordinates"] = {
+                key: self.metadata.get(key)
+                for key in ("coordinate_unit", "coordinate_system")
+            }
+        else:
+            evidence.update(case_metadata=self.case_metadata, metadata=self.metadata)
         payload = json.dumps(
             to_json_safe(evidence),
             sort_keys=True,
@@ -336,13 +358,8 @@ class ScientificFieldDataset:
             "fingerprint": self.fingerprint,
         }
 
-    def write(self, path: str | Path) -> Path:
-        """Write a portable manifest and lossless compressed arrays."""
-
-        output = Path(path)
-        output.mkdir(parents=True, exist_ok=True)
-        arrays_path = output / "arrays.npz"
-        manifest_path = output / "manifest.json"
+    def _archive(self):
+        """One inventory for both the writer and bounded answer replay."""
         arrays: dict[str, np.ndarray] = {}
         storage: dict[str, dict[str, str]] = {
             "fields": {},
@@ -361,20 +378,29 @@ class ScientificFieldDataset:
                 storage_key = f"{group_name}_{index}"
                 arrays[storage_key] = value
                 storage[group_name][name] = storage_key
-        np.savez_compressed(arrays_path, **arrays)
         manifest = {
             **self.summary(),
             "storage": {
                 "format": "npz",
-                "arrays": arrays_path.name,
+                "arrays": "arrays.npz",
                 "keys": storage,
             },
             "case_ids": self.case_ids,
             "case_metadata": self.case_metadata,
         }
+        return to_json_safe(manifest), arrays
+
+    def write(self, path: str | Path) -> Path:
+        """Write a portable manifest and lossless compressed arrays."""
+
+        output = Path(path)
+        output.mkdir(parents=True, exist_ok=True)
+        manifest, arrays = self._archive()
+        manifest_path = output / "manifest.json"
+        np.savez_compressed(output / "arrays.npz", **arrays)
         manifest_path.write_text(
             json.dumps(
-                to_json_safe(manifest),
+                manifest,
                 indent=2,
                 sort_keys=True,
                 ensure_ascii=False,
@@ -411,9 +437,18 @@ class ScientificFieldDataset:
             "parameters": {},
             "masks": {},
         }
-        with np.load(
-            manifest_path.parent / str(storage["arrays"]), allow_pickle=False
-        ) as saved:
+        archive = storage["arrays"]
+        if (
+            not isinstance(archive, str)
+            or not archive
+            or archive in (".", "..")
+            or any(c in archive for c in ("/", "\\", ":"))
+        ):
+            raise ValueError("Expected a local field array filename.")
+        archive_path = manifest_path.parent / archive
+        if archive_path.is_symlink() or not archive_path.is_file():
+            raise ValueError("Expected a local regular field array file.")
+        with np.load(archive_path, allow_pickle=False) as saved:
             for group_name, keys in storage["keys"].items():
                 if group_name not in groups:
                     raise ValueError(f"Unknown field storage group {group_name!r}.")

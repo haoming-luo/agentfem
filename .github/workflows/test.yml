@@ -672,6 +672,17 @@ jobs:
             esac
           done
 
+      - name: Check distributed field transfer, solver starts and material rollback
+        if: needs.change-scope.outputs.level == 'release'
+        run: >-
+          agentfem mpi-run -n 2 --timeout 180 -- python -m pytest -q -o pythonpath=
+          tests/test_checked_linear_solve.py tests/test_nodal_transfer.py
+          tests/test_learning_collectives.py
+          tests/test_nodal_output.py::test_distributed_layout_not_claimed
+          tests/test_field_rollback_scope.py::test_distributed_default_rollback_and_borrowing_refusal
+          tests/test_small_strain_material_step.py::test_accepted_point_census_includes_early_warning_on_one_owner
+          tests/test_small_strain_material_step.py::test_rank_local_cutback_restores_all_accepted_state_then_retries
+
       - name: Run distributed constraint and result tests
         if: needs.change-scope.outputs.level == 'release'
         run: >-

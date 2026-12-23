@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 import json
 
-from ._result_menu import verification_decision
+from ._result_menu import field_run_brief, format_field_run, verification_decision
 
 
 def _mapping(value, key):
@@ -152,6 +152,7 @@ def result_evidence(record, path, *, integrity=None):
         "schema": "agentfem.result-evidence.v1", "path": str(path), "status": record.get("status"),
         "file_integrity": integrity, "balances": checks,
         "numerical_records": numerical,
+        **({"field_run": field_run_brief(meta)} if "field_run" in meta else {}),
         "recorded_verification": {"claims": verification.get("claims", []),
                                   "acceptable": verification_decision(verification)},
         "independent_physical_validation": "not_performed_by_this_command",
@@ -160,6 +161,7 @@ def result_evidence(record, path, *, integrity=None):
 
 def format_evidence(data):
     lines = [f"Recorded numerical evidence: {data['path']}"]
+    lines.extend(format_field_run(data.get("field_run")))
     for key, values in data["balances"].items():
         lines.append(f"  {key}: {values or 'not recorded'}")
     for key, values in data["numerical_records"].items():

@@ -30,6 +30,7 @@ from .operators.core import LumpedMassOperator
 from ._problem_fields import reaction_field as _reaction_field
 from .solvers import (
     AffineNewtonOptions,
+    LinearStart,
     LinearSolverOptions,
     NewtonSolverOptions,
     NonlinearSolverOptions,
@@ -241,12 +242,24 @@ class LinearSystemProblem:
             solver_options=solver_options,
         )
 
-    def solve(self):
+    def _validate_start(self, start):
+        if start is not None:
+            from dolfinx import has_petsc
+            if not isinstance(start, LinearStart):
+                raise TypeError("Use solvers.LinearStart() or omit start.")
+            if not has_petsc or self.mpc_constraint is not None:
+                raise NotImplementedError(
+                    "AFM-LINEAR-INITIAL: checked starts require a PETSc system without MPC."
+                )
+
+    def solve(self, *, start: LinearStart | None = None):
         """Compile the system operators and solve into ``solution``."""
 
+        self.last_solve_info = self.last_lifecycle_summary = None
+        self._validate_start(start)
         prepared = self.prepare()
         try:
-            return self.solve_prepared(prepared)
+            return self.solve_prepared(prepared, start=start)
         finally:
             close = getattr(prepared, "close", None)
             if callable(close):
@@ -280,22 +293,39 @@ class LinearSystemProblem:
             petsc_options_prefix="agentfem_linear_system_mpc_",
         )
 
-    def solve_prepared(self, prepared: PreparedSolve):
+    def solve_prepared(self, prepared: PreparedSolve, *, start: LinearStart | None = None):
         """Solve with a compatible prepared lifecycle and retain evidence."""
 
-        solution = prepared.solve()
+        self.last_solve_info = self.last_lifecycle_summary = None
+        if start is None:
+            solution = prepared.solve()
+        else:
+            self._validate_start(start)
+            if getattr(prepared, "solution", None) is not self._solution():
+                raise ValueError("Prepare the checked operator for this solution.")
+            try:
+                solution = prepared.solve_checked(
+                    initial_guess=fields.unwrap(start.initial_guess),
+                    source=start.source,
+                    retry_from_zero=start.retry_from_zero,
+                )
+            except Exception:
+                report = prepared.summary()
+                if "checked_solve" in report and not report["checked_solve"]["accepted"]:
+                    self.last_lifecycle_summary = report
+                raise
         self.last_solve_info = prepared.last_solve_info
         self.last_lifecycle_summary = dict(prepared.summary())
         return solution
 
-    def solve_result(self, *, name: str | None = None):
+    def solve_result(self, *, name: str | None = None, start: LinearStart | None = None):
         """Solve and return a :class:`SimulationResult`."""
 
         from .results._problem import from_linear_system_problem
         from .results.performance import attach_performance
 
         started = perf_counter()
-        solution = self.solve()
+        solution = self.solve(start=start)
         solve_seconds = perf_counter() - started
         result_started = perf_counter()
         result = from_linear_system_problem(
@@ -513,9 +543,13 @@ class AnalysisStep:
 
         return self.problem.bcs
 
-    def solve(self, *, prepared=None):
-        """Solve this analysis step."""
+    def solve(self, *, prepared=None, start: LinearStart | None = None):
+        """Solve this analysis step, optionally from a checked linear start."""
 
+        if start is not None:
+            if prepared is None:
+                return self.problem.solve(start=start)
+            return self.problem.solve_prepared(prepared, start=start)
         if prepared is None:
             return self.problem.solve()
         return self.problem.solve_prepared(prepared)
@@ -534,6 +568,7 @@ class AnalysisStep:
         field_variables=None,
         strict_output: bool = False,
         metadata=None,
+        start: LinearStart | None = None,
     ):
         """Solve while retaining the existing ``solve()`` return contract.
 
@@ -546,13 +581,16 @@ class AnalysisStep:
         ``field_variables=()`` deliberately suppresses all derived fields and
         returns only the primary solution.  A non-empty tuple overrides the
         default without exposing solver or projection plumbing in the model.
+        For linear static systems, opt into a true-residual check with
+        ``start=solvers.LinearStart()``; supply a field and source to start
+        from an approximation instead of zero free degrees of freedom.
         """
 
         from .results._analysis_step import from_analysis_step
         from .results.performance import attach_performance
 
         started = perf_counter()
-        solution = self.problem.solve()
+        solution = self.problem.solve() if start is None else self.solve(start=start)
         solve_seconds = perf_counter() - started
         result_started = perf_counter()
         result = from_analysis_step(

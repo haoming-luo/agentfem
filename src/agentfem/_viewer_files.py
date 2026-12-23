@@ -97,6 +97,13 @@ class ResultDirectory:
                 for item in self.entries(config.output_directory) if item["directory"]]
 
     def result(self, name):
+        return self._selection(name, include_notice=False)[0]
+
+    def selection(self, name):
+        """Resolve fields plus an optional notice from this exact manifest."""
+        return self._selection(name, include_notice=True)
+
+    def _selection(self, name, *, include_notice):
         path = self.resolve(name)
         scope = self
         record = None
@@ -165,7 +172,12 @@ class ResultDirectory:
             from .provenance import _check_registered_files
 
             _check_registered_files(record, scope.root, seen)
-        return path
+        notice = ""
+        if record is not None and include_notice:
+            from ._result_menu import field_run_brief, format_field_run
+
+            notice = "\n".join(format_field_run(field_run_brief(record.get("metadata") or {})))
+        return path, notice
 
 
 class ViewerDownloads:

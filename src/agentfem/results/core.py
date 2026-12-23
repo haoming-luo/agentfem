@@ -676,6 +676,10 @@ class SimulationResult:
                 f"  quality: {self.verification.quality_policy} "
                 f"({'accepted' if self.verification.acceptable else 'not accepted'})",
             )
+        if "field_run" in self.metadata:
+            from .._result_menu import field_run_brief, format_field_run
+
+            lines.extend("  " + row for row in format_field_run(field_run_brief(self.metadata)))
         wall_seconds = self.performance.get("wall_seconds")
         if wall_seconds is not None:
             lines.insert(3, f"  wall time: {float(wall_seconds):.6g} s")

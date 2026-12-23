@@ -57,6 +57,23 @@ def test_interaction_integral_reduces_quadrature_samples_without_solver_assumpti
     assert fracture.interaction_integral(samples) == pytest.approx(258.0)
 
 
+def test_interaction_integral_preserves_small_signal_under_cancellation():
+    zero = np.zeros((3, 2, 2))
+    actual = zero.copy()
+    actual[:, 1, 0] = [1e16, 1.0, -1e16]
+    aux = zero.copy()
+    aux[:, 0, 0] = 1.0
+    samples = fracture.InteractionIntegralSamples2D(
+        actual_stress=actual,
+        actual_displacement_gradient=zero,
+        auxiliary_stress=zero,
+        auxiliary_displacement_gradient=aux,
+        q_gradient=np.tile([0.0, 1.0], (3, 1)),
+        weights=np.ones(3),
+    )
+    assert fracture.interaction_integral(samples) == 1.0
+
+
 def test_interaction_integral_samples_fail_closed_on_shape_and_weight_errors():
     base = dict(
         actual_stress=np.zeros((1, 2, 2)),
