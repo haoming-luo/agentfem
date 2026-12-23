@@ -149,6 +149,10 @@ def test_fem_field_sample_preserves_coordinates_values_and_encoding(tmp_path):
     )
 
     sample = datasets.fem_field_sample(temperature, encoding)
+    expected = temperature.value.x.array.copy()
+    temperature.value.x.array[:] = -10.0
+    np.testing.assert_array_equal(sample.values[:, 0], expected)
+    assert not np.shares_memory(sample.values, temperature.value.x.array)
     path = sample.write(tmp_path / "temperature_field.npz")
 
     assert sample.coordinates.shape[0] == sample.values.shape[0]

@@ -443,6 +443,148 @@ def test_result_evidence_records_identity_without_executable_object(tmp_path):
     assert "implementation" not in json_safe(evidence)
 
 
+def test_project_model_release_checks_the_bound_runtime_and_local_evidence(tmp_path):
+    from agentfem import provenance, verification
+
+    spec, _ = _spec(tmp_path)
+    learning.register_learned_constitutive_provider(_provider())
+    material = materials.learned(spec)
+    runtime = {
+        "framework": "numpy-test",
+        "framework_version": np.__version__,
+        "dtype": "float64",
+        "device": "cpu",
+        "tangent_generation": "analytic_consistent",
+    }
+    material.implementation.runtime_evidence = lambda: dict(runtime)
+    original = material.summary()
+    runtime.update(inference_seconds=42, load_seconds=1)
+    assert material.summary() == original
+    runtime["integration_controls"] = {"root": "implicit"}
+    assert material.summary() != original
+    runtime.pop("integration_controls")
+    result = results.SimulationResult("linear_update")
+    response = material.update_batch(_batch_request(material))
+    result.add_quantity("number_of_points", response.point_count)
+    claim = verification.VerificationClaim.compare(
+        name="zero_shear",
+        observable="stress",
+        reference="uniaxial",
+        actual=response.cauchy_stress[:, 0, 1],
+        expected=0.0,
+        absolute_tolerance=1e-9,
+    )
+    assert claim.status == "passed"
+    learning.record_learned_constitutive_evidence(
+        result,
+        material,
+        runtime=runtime,
+        diagnostics={
+            "accepted_increments": 1,
+            "attempted_increments": 1,
+            "applicability_counts": response.summary()["applicability_counts"],
+        },
+    )
+    journal = learning.ModelReleases.create(
+        tmp_path / "history.sqlite",
+        project="linear",
+        policy_id="test-v1",
+    )
+    station = dict(increment=1, converged=True, load_factor=1.0,
+                   applicability_scope="global_owned",
+                   applicability_counts=response.summary()["applicability_counts"])
+    result.metadata["solve"] = dict(
+        completed_step=True, converged=True, increments=[station], attempts=[station]
+    )
+
+    def save():
+        path = result.write_manifest(tmp_path / "result.json")
+        return path, provenance.verify_manifest(path).seal_id
+
+    def passes(record):
+        return record["name"] == "linear_update"
+
+    path, pin = save()
+    with pytest.raises(ValueError, match="scientifically"):
+        journal.activate_material(path, expected_seal=pin, check=passes)
+    result.add_verification(verification.report(claim))
+    path, verified = save()
+    with pytest.raises(ValueError, match="pinned"):
+        journal.activate_material(path, expected_seal=pin, check=passes)
+    with pytest.raises(ValueError, match="project check"):
+        journal.activate_material(path, expected_seal=verified, check=lambda _: 1)
+    with pytest.raises(ValueError, match="changed"):
+        journal.activate_material(
+            path,
+            expected_seal=verified,
+            check=lambda record: bool(record.pop("metadata")),
+        )
+    def corrupt_type(record):
+        record["metadata"]["solve"]["converged"] = 1
+        return True
+
+    with pytest.raises(ValueError, match="changed"):
+        journal.activate_material(path, expected_seal=verified, check=corrupt_type)
+    evidence = result.metadata["learned_constitutive"]
+    counts = evidence["diagnostics"]["applicability_counts"]
+    counts["warning"] = 1
+    path, pin = save()
+    with pytest.raises(ValueError, match="in-domain"):
+        journal.activate_material(path, expected_seal=pin, check=passes)
+    counts["warning"] = 0
+    # The final evaluation alone must not erase earlier warnings. Legacy
+    # local counts, missing stations and altered attempt ledgers cannot pass.
+    diagnostics = evidence["diagnostics"]
+    diagnostics.update(accepted_increments=2, attempted_increments=2)
+    path, pin = save()
+    with pytest.raises(ValueError, match="in-domain"):
+        journal.activate_material(path, expected_seal=pin, check=passes)
+    records = [
+        dict(increment=i, converged=True, load_factor=i / 2,
+             applicability_scope="global_owned", applicability_counts=dict(counts))
+        for i in (1, 2)
+    ]
+    result.metadata["solve"] = dict(
+        completed_step=True, converged=True, increments=records, attempts=records,
+    )
+    for key, value in (
+        ("applicability_scope", None),
+        ("applicability_counts", {"in_domain": 3, "warning": 1}),
+        ("applicability_counts", {"in_domain": 3}),
+        ("applicability_counts", {"in_domain": 4, "warning": False}),
+        ("load_factor", 1.0),
+    ):
+        old = records[0][key]
+        records[0][key] = value
+        path, pin = save()
+        with pytest.raises(ValueError, match="in-domain"):
+            journal.activate_material(path, expected_seal=pin, check=passes)
+        records[0][key] = old
+    result.metadata["solve"]["attempts"] = [records[0], records[0]]
+    path, pin = save()
+    with pytest.raises(ValueError, match="in-domain"):
+        journal.activate_material(path, expected_seal=pin, check=passes)
+    result.metadata["solve"]["attempts"] = records
+    evidence["runtime"]["tangent_generation"] = "finite_difference_debug"
+    path, pin = save()
+    with pytest.raises(ValueError, match="tangent"):
+        journal.activate_material(path, expected_seal=pin, check=passes)
+    evidence["runtime"]["tangent_generation"] = "analytic_consistent"
+    path, pin = save()
+    release = journal.activate_material(path, expected_seal=pin, check=passes)
+    receipt = learning.ModelReleases.review_material(path, expected_seal=pin, check=passes)
+    assert receipt["model_id"] == release.summary()["active"]
+    assert receipt["contract_id"] == release.summary()["contract_id"]
+    assert receipt["evidence_id"] == pin
+    assert release.require_material(material) == release.head
+    assert str(tmp_path) not in json.dumps(release.summary())
+    runtime["framework_version"] = "new-runtime"
+    with pytest.raises(PermissionError, match="INACTIVE"):
+        release.require_material(material)
+    with pytest.raises(TypeError, match="bound"):
+        release.require_material(spec)
+
+
 def test_quadrature_response_preserves_trial_commit_and_failure_rollback(
     tmp_path, monkeypatch
 ):

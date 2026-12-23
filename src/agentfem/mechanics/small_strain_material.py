@@ -16,6 +16,7 @@ from dolfinx import default_scalar_type, fem, has_petsc
 from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
 from .. import amplitudes, checkpointing, procedures
 from .. import steps as step_controls
+from .._mpi_collectives import object_allgather
 from .._problem_fields import compiled_reaction_field
 from ..backends import _newton
 from ..forms import _material_equilibrium
@@ -47,6 +48,7 @@ class SmallStrainMaterialIncrementInfo:
     minimum_suggested_time_scale: float = 1.0
     applicability_counts: dict[str, int] = field(default_factory=dict)
     rejection_reason: str | None = None
+    applicability_scope: str | None = None
 
     def as_dict(self) -> dict[str, object]:
         finite = lambda value: float(value) if np.isfinite(value) else None
@@ -62,6 +64,7 @@ class SmallStrainMaterialIncrementInfo:
             "residual_norm": finite(self.residual_norm),
             "minimum_suggested_time_scale": finite(self.minimum_suggested_time_scale),
             "applicability_counts": dict(self.applicability_counts),
+            "applicability_scope": self.applicability_scope,
             "rejection_reason": self.rejection_reason,
         }
 
@@ -92,6 +95,7 @@ class SmallStrainMaterialIncrementInfo:
                 for name, value in record.get("applicability_counts", {}).items()
             },
             rejection_reason=record.get("rejection_reason"),
+            applicability_scope=record.get("applicability_scope"),
         )
 
 
@@ -735,7 +739,11 @@ class SmallStrainMaterialStep:
             release=_newton.release,
             on_iteration=report_iteration,
         )
-        summary = outcome.payload.summary() if outcome.payload is not None else {}
+        payload = outcome.payload
+        counts, scale = self._global_material_status(
+            () if payload is None else payload.applicability,
+            1.0 if payload is None else payload.minimum_suggested_time_scale,
+        )
         return SmallStrainMaterialIncrementInfo(
             increment=increment,
             attempt=attempt,
@@ -745,11 +753,27 @@ class SmallStrainMaterialStep:
             iterations=outcome.iterations,
             initial_residual_norm=outcome.initial_residual_norm,
             residual_norm=outcome.residual_norm,
-            minimum_suggested_time_scale=float(
-                summary.get("minimum_suggested_time_scale", 1.0)
-            ),
-            applicability_counts=dict(summary.get("applicability_counts", {})),
+            minimum_suggested_time_scale=scale,
+            applicability_counts=counts,
+            applicability_scope="global_owned",
             rejection_reason=outcome.rejection_reason,
+        )
+
+    def _global_material_status(self, applicability, scale=1.0):
+        # All ranks must take the same cutback branch. Count each physical
+        # point just once, but respect even a conservative ghost scale.
+        domain = self.solution.function_space.mesh
+        cells = domain.topology.index_map(domain.topology.dim).size_local
+        owned = cells * len(self.response.cauchy_stress.points)
+        statuses = applicability[:owned]
+        counts = {
+            key: statuses.count(key)
+            for key in ("in_domain", "warning", "out_of_domain", "invalid_state")
+        }
+        reports = object_allgather(domain.comm, (counts, scale))
+        return (
+            {key: sum(row[key] for row, _ in reports) for key in counts},
+            min(value for _, value in reports),
         )
 
     def _line_search(self, base, direction, base_norm, time, time_increment):
@@ -938,7 +962,7 @@ class SmallStrainMaterialStep:
                 "postprocessed": False,
             },
         )
-        counts = self.response.summary()["applicability_counts"]
+        counts, _ = self._global_material_status(self.response.last_applicability)
         result.add_quantities(
             {f"material_points_{name}": value for name, value in counts.items()},
             kind="diagnostic",
@@ -1289,7 +1313,7 @@ class SmallStrainMaterialStep:
                     )
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
-        errors = [item for item in comm.allgather(error) if item]
+        errors = [item for item in object_allgather(comm, error) if item]
         if errors:
             raise ValueError("Small-strain checkpoint validation failed: " + errors[0])
         load_portable_state_bundle(
@@ -1311,7 +1335,7 @@ class SmallStrainMaterialStep:
         boundary_matches = np.allclose(
             prescribed, self.solution.x.array, rtol=1e-12, atol=1e-13
         )
-        if not all(comm.allgather(bool(boundary_matches))):
+        if not all(object_allgather(comm, bool(boundary_matches))):
             raise ValueError(
                 "Checkpoint displacement violates its accepted boundary state."
             )

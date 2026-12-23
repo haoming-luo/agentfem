@@ -707,7 +707,12 @@ for schedulers or separate MPI jobs.
 Campaigns may receive `scientific_inputs={...}`. Source meshes supplied as
 `Path` objects are hashed by content; materials, loads, procedures, and
 observer plans use their public IR/summary contracts. Opaque objects make
-coverage incomplete. After a refinement campaign, use `convergence.audit(...)`
+coverage incomplete. Before buying more solves, compare
+`campaign.input_manifest()` with the original report's `scientific_inputs`.
+This reads declared inputs but does not run the evaluator or create output.
+Require complete coverage and the same fingerprint: a case ID alone identifies
+the design, not the mesh, code or solver that produced its labels.
+After a refinement campaign, use `convergence.audit(...)`
 to issue an observable-aware multi-axis certificate rather than inferring
 convergence from a successful solve or a plotted curve.
 
@@ -716,6 +721,23 @@ For a single analysis, call
 before `write_manifest(...)`. This stores the same content-addressed input
 record directly in the `SimulationResult`; it does not replace runtime,
 artifact-integrity, convergence, or validation evidence.
+
+For offline inspection, read the completed records in plan order:
+
+```python
+records = campaigns.read_records("outputs/sweep")
+for record in records:
+    print(record.case.parameters, record.outcome.outputs)
+```
+
+This checks the plan, report, input and runtime identities, individual records
+and artifact bytes. It does not import the evaluator, run a simulation, or
+convert an old record into a resume hit. A compatible older experimental
+receipt is readable only together with its matching report. Unsealed or
+incomplete runs are rejected. Only open trusted local directories. To pin an
+external copy, pass `expected_report=` with the independently retained
+`content_fingerprint` of the decoded report. Integrity is not a scientific
+pass or proof of authorship.
 
 Before training, require reviewed campaign evidence:
 

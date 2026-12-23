@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from dolfinx import mesh as dolfinx_mesh
@@ -186,6 +188,58 @@ def test_generic_small_strain_material_step_solves_and_publishes_state(tmp_path)
     restored.solve()
     assert restored.last_solve_info.completed_step
     assert np.allclose(restored_u.value.x.array, displacement.value.x.array)
+
+
+def test_accepted_point_census_includes_early_warning_on_one_owner():
+    model, displacement, material = _problem()
+    comm = displacement.value.function_space.mesh.comm
+    original = material.update_batch
+
+    def flag_first(request):
+        out = original(request)
+        if request.time == 0.5 and comm.rank == comm.size - 1:
+            return replace(out, applicability=("warning", *out.applicability[1:]))
+        return out
+
+    material.update_batch = flag_first
+    step = model.step(target=displacement, incrementation=steps.fixed(2), progress=False)
+    result = step.solve_result()
+    first, last = result.metadata["solve"]["increments"]
+    n = comm.allreduce(len(step.response.cauchy_stress.owned_values))
+    assert first["applicability_counts"]["warning"] == 1
+    assert first["applicability_counts"]["in_domain"] == n - 1
+    assert last["applicability_counts"]["in_domain"] == n
+    assert first["applicability_scope"] == last["applicability_scope"] == "global_owned"
+
+
+def test_rank_local_cutback_restores_all_accepted_state_then_retries():
+    model, displacement, material = _problem()
+    comm = displacement.value.function_space.mesh.comm
+    original = material.update_batch
+    step = model.step(target=displacement, incrementation=steps.fixed(2), progress=False)
+    step.solve(until=0.5)
+    accepted = step.state.committed["history"].values
+    nodal = displacement.value.x.array.copy()
+    stress = step.response.cauchy_stress.values
+
+    def ask_for_cutback(request):
+        out = original(request)
+        if request.time == 1.0 and comm.rank == comm.size - 1:
+            return replace(out, suggested_time_scale=0.5)
+        return out
+
+    material.update_batch = ask_for_cutback
+    with pytest.raises(RuntimeError, match="fixed increment"):
+        step.solve()
+    assert step.accepted_load_factor == 0.5
+    np.testing.assert_array_equal(step.state.committed["history"].values, accepted)
+    np.testing.assert_array_equal(displacement.value.x.array, nodal)
+    np.testing.assert_array_equal(step.response.cauchy_stress.values, stress)
+    assert step.attempted_increments[-1].minimum_suggested_time_scale == 0.5
+    material.update_batch = original
+    step.solve()
+    assert step.last_solve_info.completed_step
+    np.testing.assert_allclose(step.state.committed["history"].values, 2 * accepted)
 
 
 def test_public_model_step_dispatches_small_strain_material():

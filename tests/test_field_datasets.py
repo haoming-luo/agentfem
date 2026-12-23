@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -52,6 +54,26 @@ def _field_dataset(case_count: int = 10):
     )
 
 
+def test_sample_comparison_is_separate_from_execution_provenance():
+    data = _field_dataset()
+    rerun = replace(
+        data,
+        case_metadata=tuple({"duration": 1} for _ in data.case_ids),
+        metadata={"runtime": "other"},
+    )
+    assert data.fingerprint != rerun.fingerprint
+    assert data.sample_fingerprint == rerun.sample_fingerprint
+    for changed in (
+        replace(data, case_ids=data.case_ids[::-1]),
+        replace(data, metadata={"coordinate_unit": "mm"}),
+        replace(data, metadata={"coordinate_system": "polar"}),
+        replace(data, parameters={"amplitude": data.parameters["amplitude"] * 2}),
+        replace(data, fields={**data.fields, "temperature": data.fields["temperature"] + 1}),
+        replace(data, coordinates={"observation_grid": data.coordinates["observation_grid"] * 2}),
+    ):
+        assert data.sample_fingerprint != changed.sample_fingerprint
+
+
 def test_field_dataset_contract_split_and_round_trip(tmp_path):
     dataset = _field_dataset()
     split = dataset.split(validation_fraction=0.2, test_fraction=0.2, seed=12)
@@ -65,6 +87,7 @@ def test_field_dataset_contract_split_and_round_trip(tmp_path):
     assert split.test is not None and len(split.test.case_ids) == 2
     assert set(split.train.case_ids).isdisjoint(split.validation.case_ids)
     assert restored.fingerprint == dataset.fingerprint
+    assert restored.sample_fingerprint == dataset.sample_fingerprint
     assert restored.case_ids == dataset.case_ids
     assert restored.encoding("temperature")["unit"] == "K"
     np.testing.assert_allclose(

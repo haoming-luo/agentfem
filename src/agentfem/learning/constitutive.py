@@ -461,13 +461,27 @@ class LearnedConstitutiveMaterial:
         }
 
     def summary(self) -> dict[str, object]:
-        return {
+        identity = {
             "kind": "learned_constitutive_material",
             "name": self.name,
             "provider": self.provider.summary(),
             "specification": self.specification.summary(),
             "specification_fingerprint": self.specification.fingerprint,
         }
+        # An unchanged model bundle does not imply the same discrete update.
+        # Never include volatile timings in a checkpoint identity.
+        runtime = self.runtime_evidence()
+        controls = {
+            key: runtime[key]
+            for key in (
+                "framework", "framework_version", "dtype", "device",
+                "tangent_generation", "integration_controls",
+            )
+            if key in runtime
+        }
+        if controls:
+            identity["execution_controls"] = dict(_json_mapping(controls, "execution_controls"))
+        return identity
 
     def as_dict(self) -> dict[str, object]:
         return self.summary()

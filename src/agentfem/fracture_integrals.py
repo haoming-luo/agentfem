@@ -12,7 +12,7 @@ and neural fields without making any one representation the reference truth.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isfinite
+from math import fsum, isfinite
 from typing import Mapping
 
 import numpy as np
@@ -249,7 +249,9 @@ def interaction_integral(samples: InteractionIntegralSamples2D) -> float:
     flux += np.einsum("nij,nj->ni", auxiliary_stress, actual_derivative)
     flux[:, 0] -= interaction_energy
     integrand = np.einsum("ni,ni->n", flux, samples.q_gradient)
-    value = float(np.dot(integrand, samples.weights))
+    # A vanishing secondary mode is the difference of large contributions.
+    # Use a compensated reduction independent of the BLAS reduction order.
+    value = fsum(integrand * samples.weights)
     if not isfinite(value):
         raise ValueError("Interaction integral produced a non-finite value.")
     return value

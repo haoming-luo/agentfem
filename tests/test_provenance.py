@@ -63,6 +63,16 @@ def _sealed_result(tmp_path):
     return manifest, artifact
 
 
+def test_read_pinned_manifest_detects_later_artifact_changes(tmp_path):
+    manifest, artifact = _sealed_result(tmp_path)
+    pin = provenance.verify_manifest(manifest).seal_id
+    record = provenance.read_verified_manifest(manifest, expected_seal=pin)
+    assert record["name"] == "sealed-case"
+    artifact.write_bytes(b"another value")
+    with pytest.raises(ValueError, match="registered artifacts"):
+        provenance.read_verified_manifest(manifest, expected_seal=pin)
+
+
 def test_result_manifest_seal_verifies_registered_artifacts(tmp_path):
     manifest, artifact = _sealed_result(tmp_path)
     record = json.loads(manifest.read_text(encoding="utf-8"))

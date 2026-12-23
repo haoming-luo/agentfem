@@ -541,6 +541,22 @@ def empty_like(field_or_function, *, name: str | None = None) -> Field:
     return Field(fem.Function(function.function_space, name=name or "Field"))
 
 
+def nodal_transfer(source, *, target):
+    """Prepare a checked pointwise transfer to a different nodal space.
+
+    Call ``plan.apply()`` to interpolate the current source into a **new**
+    Field in the target space. Neither input is overwritten. ``plan.summary()``
+    describes the mapping, not the source values. Collective on the target
+    mesh communicator. For continuous scalar/blocked P1 or P2 fields on
+    affine triangles/tetrahedra in the same physical frame. Coverage is
+    checked at interpolation points only. Not a conservative projection,
+    a unit conversion or a transfer of crack traces or material history.
+    """
+    from ._nodal_transfer import NodalTransfer
+
+    return NodalTransfer(unwrap(source), unwrap(target))
+
+
 def compute(expression, *, name: str | None = None) -> Field:
     """Return a computed field.
 

@@ -548,6 +548,19 @@ class Campaign:
         self.scientific_inputs = dict(scientific_inputs or {})
         self.execution = execution or ExecutionPolicy()
 
+    def input_manifest(self) -> dict[str, object]:
+        """Inspect the same scientific inputs as run(), without creating a plan or solving."""
+        return scientific_input_manifest(
+            {
+                "declared": self.scientific_inputs,
+                "build": self.build,
+                "evaluate": self.evaluate,
+                "parameter_space": self.parameter_space.summary(),
+                "outputs": [quantity.summary() for quantity in self.outputs],
+            },
+            label=f"campaign:{self.name}",
+        )
+
     def plan(self, sampling: SamplingPlan) -> CampaignPlan:
         """Bind one compatible sampling plan to deterministic case IDs."""
 
@@ -602,16 +615,7 @@ class Campaign:
             if output is not None:
                 (output / "cases").mkdir(parents=True, exist_ok=True)
                 _write_json(output / "plan.json", selected_plan.summary())
-            return runtime_manifest(), scientific_input_manifest(
-                {
-                    "declared": self.scientific_inputs,
-                    "build": self.build,
-                    "evaluate": self.evaluate,
-                    "parameter_space": self.parameter_space.summary(),
-                    "outputs": [quantity.summary() for quantity in self.outputs],
-                },
-                label=f"campaign:{self.name}",
-            )
+            return runtime_manifest(), self.input_manifest()
 
         records_by_id: dict[str, CaseRunRecord] = {}
         pending_cases = []
@@ -1078,21 +1082,36 @@ def _write_json(path: Path, record: Mapping[str, object]) -> None:
     publish(path, to_json_safe(record))
 
 
-def _load_completed_record(path: Path, case: CampaignCase, reuse_key) -> CaseRunRecord | None:
+def _load_completed_record(
+    path: Path, case: CampaignCase, reuse_key, *, archive: bool = False
+) -> CaseRunRecord | None:
     if reuse_key is None or not path.exists():
         return None
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(record, dict) or record.get("reuse_key") != reuse_key:
+        if not isinstance(record, dict):
             return None
-        digest = record.pop("record_digest", None)
+        # Only offline readers may consume the earlier experimental receipt.
+        # Never use it to skip work, and never accept a mixed envelope.
+        if "record_fingerprint" in record or "resume_key" in record:
+            if not archive or "record_digest" in record or "reuse_key" in record:
+                return None
+            if record.get("resume_key") != content_fingerprint(reuse_key):
+                return None
+            digest = record.pop("record_fingerprint", None)
+        else:
+            if record.get("reuse_key") != reuse_key:
+                return None
+            digest = record.pop("record_digest", None)
         if digest != content_fingerprint(record):
             return None
         case_record = record["case"]
         if (
             record["status"] != "completed"
             or case_record["case_id"] != case.case_id
-            or case_record["parameters"] != to_json_safe(case.parameters)
+            or content_fingerprint(case_record["parameters"]) != content_fingerprint(
+                to_json_safe(case.parameters)
+            )
         ):
             return None
         outcome = record["outcome"]
@@ -1113,7 +1132,7 @@ def _load_completed_record(path: Path, case: CampaignCase, reuse_key) -> CaseRun
             reused=True,
             execution=record.get("execution", {}),
         )
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return None
 
 
