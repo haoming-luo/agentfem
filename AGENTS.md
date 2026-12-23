@@ -26,6 +26,9 @@ examples, tests, and public documentation at the repository root.
 - Run examples from the source parent or install the built wheel; do not rely
   on source-path insertion in new installed-use templates.
 - Preserve user changes in `README.md`, `CITATION.cff`, and unrelated files.
+- Follow the [README rules](CONTRIBUTING.md#product-principles-and-the-readme).
+  Keep the six principles and conviction intact. Link to details instead of
+  expanding the first-use path. Check with `python build_docs.py --check`.
 
 ## Architecture rules
 
