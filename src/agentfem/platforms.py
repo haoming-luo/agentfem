@@ -526,6 +526,9 @@ def _native_accelerators() -> dict[str, object]:
             record.update(status="not_built" if missing else "load_failed",
                           error={"code": "native_extension_missing" if missing else "native_extension_load_failed",
                                  "type": type(error).__name__, "message": str(error)})
+        guard = getattr(sys.modules[__package__], "_native_guard", None)
+        if guard is not None:
+            record.update(guard.details.get(module_name, {}))
         records[name] = record
     return records
 
