@@ -57,9 +57,10 @@ def verify(root, args):
     env.update(MAMBA_ROOT_PREFIX=str(root / "manager"), CONDA_PKGS_DIRS=str(root / "pkgs"),
                AGENTFEM_TELEMETRY="off", PYTHONNOUSERSITE="1", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
     prefix = root / "env"
+    evidence = {}
+
     def options():
         return ["--override-channels", "-c", channel, "-p", str(prefix), "-y"]
-    evidence = {}
 
     def execute(*parts, capture=False, reject=False):
         cmd = [manager, "--no-rc", *parts]
@@ -71,8 +72,20 @@ def verify(root, args):
             result.check_returncode()
         return result.stdout
 
-    def run(*parts, **kwargs):
-        return execute("run", "-p", prefix, *parts, **kwargs)
+    def run(program, *parts, **kwargs):
+        return execute("run", "-p", prefix, prefix / "bin" / program, *parts, **kwargs)
+
+    def doctor():
+        raw = run("agentfem", "doctor", "--json", capture=True)
+        try:
+            report = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Unexpected doctor output at {exc.pos}: {raw[exc.pos:exc.pos+480]!r}") from exc
+        execution = report["execution"]
+        assert report["process_exit_observed"] and report["process_return_code"] == 0
+        assert Path(execution["environment_prefix"]).resolve() == prefix
+        assert Path(execution["python_executable"]).resolve().is_relative_to(prefix)
+        return report
 
     def transaction(stage, version, *, create=False):
         local = args.candidate if version == args.version else None
@@ -82,13 +95,13 @@ def verify(root, args):
                 *(specs if create else []), f"agentfem=={version}")
         origin = sources(prefix, version, channel, local)
         try:
-            report = json.loads(run("agentfem", "doctor", "--json", capture=True))
+            report = doctor()
         except subprocess.CalledProcessError as exc:
             # The frozen noarch baseline has a 30s first-import timeout on cold Macs.
             if stage != "baseline" or exc.returncode != 124:
                 raise
             print("Retrying the old baseline after a cold-start timeout", flush=True)
-            report = json.loads(run("agentfem", "doctor", "--json", capture=True))
+            report = doctor()
         records = check(report, version, version != PREVIOUS)
         evidence[stage] = dict(package=origin, modules=records)
         print(origin, {k: v["status"] for k, v in records.items()}, flush=True)
@@ -97,10 +110,12 @@ def verify(root, args):
     before = (prefix / "conda-meta/history").read_bytes()
     execute("install", *options(), "agentfem-invalid-dependency==0", reject=True)
     assert (prefix / "conda-meta/history").read_bytes() == before
-    check(json.loads(run("agentfem", "doctor", "--json", capture=True)), PREVIOUS, False)
+    check(doctor(), PREVIOUS, False)
     transaction("upgrade", args.version)
     # A leftover untagged binary must not win over the managed extension.
     shadow = Path(evidence["upgrade"]["modules"]["hex_arithmetic"]["path"]).with_name("_hex_native.so")
+    if not shadow.resolve().is_relative_to(prefix):
+        raise RuntimeError("Expected the accelerator inside the disposable environment")
     with shadow.open("xb"):
         pass
     try:
@@ -113,7 +128,7 @@ assert m.determinants_3x3(np.eye(3)[None])[0] == 1
 """)
     finally:
         shadow.unlink()
-    check(json.loads(run("agentfem", "doctor", "--json", capture=True)), args.version, True)
+    check(doctor(), args.version, True)
     transaction("rollback", PREVIOUS)
     prefix = root / "fresh"
     transaction("fresh", args.version, create=True)
@@ -124,13 +139,20 @@ assert m.determinants_3x3(np.eye(3)[None])[0] == 1
         execute("install", *(["-c", args.candidate.as_uri()] if args.candidate else []),
                 *options(), "pytest", f"agentfem=={args.version}")
         sources(prefix, args.version, channel, args.candidate)
-        run("python", "-I", ROOT / "tools/verify_native_dispatch.py", "petsc")
+        dispatch = json.loads(run("python", "-I", ROOT / "tools/verify_native_dispatch.py",
+                                  "petsc", capture=True))
+        assert dispatch["version"] == args.version
+        print({k: v for k, v in dispatch.items() if k != "measurements"}, flush=True)
         run("python", "-I", "-m", "pytest", "-q", "-o", "pythonpath=", "--tb=short",
             *(ROOT / f"tests/test_{name}.py" for name in (
                 "native_material_execution", "hill_surface_native", "hex_native", "builtin_q1_execution",
                 "q1_exact_order", "native_damped_body")))
-        run("python", "-I", ROOT / "validation/portability/verify_stiffness.py",
-            "petsc", args.output / "operators.json")
+        report = args.output / "operators.json"
+        run("python", "-I", ROOT / "validation/portability/verify_stiffness.py", "petsc", report)
+        # Reuse the existing finite-value and pointwise cross-platform comparison.
+        values = json.loads(report.read_bytes())
+        values.update(dispatch["measurements"])
+        report.write_text(json.dumps(values, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

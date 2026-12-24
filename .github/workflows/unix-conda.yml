@@ -37,6 +37,11 @@ on:
 permissions:
   contents: read
   actions: read
+# Same CPU transports as the existing PETSc regression and wheel jobs.
+env:
+  UCX_TLS: tcp,sm,self
+  AGENTFEM_TELEMETRY: "off"
+
 concurrency:
   group: unix-conda-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -90,7 +95,7 @@ jobs:
             variants=(--variant c_stdlib=sysroot --variant c_stdlib_version=2.17)
           fi
           rattler-build build -r /tmp/recipe/recipe.yaml --variant python=3.11 "${variants[@]}" \
-            -c conda-forge --output-dir /tmp/channel --test skip
+            -c conda-forge --output-dir /tmp/channel --test native
       - uses: actions/upload-artifact@v7
         with:
           name: unix-channel-${{ matrix.os }}
