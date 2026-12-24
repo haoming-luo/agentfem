@@ -7,6 +7,7 @@ on:
       - .github/workflows/unix-conda.yml
       - .github/workflows/publish-pypi.yml
       - packaging/conda/**
+      - packaging/runtime/setup_environment.py
       - tests/test_conda_distribution.py
       - tests/test_native_identity.py
       - tools/verify_native_dispatch.py

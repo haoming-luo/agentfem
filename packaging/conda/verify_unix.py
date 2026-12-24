@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -50,10 +51,15 @@ def verify(root, args):
     manager = shutil.which("micromamba") or shutil.which("mamba")
     if not manager:
         raise RuntimeError("Expected micromamba or mamba 2")
-    env = {k: v for k, v in os.environ.items() if k not in {
-        "CONDARC", "MAMBARC", "MAMBA_JSON", "PYTHONPATH", "PYTHONHOME", "CONDA_PREFIX",
-        "CONDA_DEFAULT_ENV", "CONDA_SHLVL", "CONDA_SUBDIR", "PYTHONOPTIMIZE",
-    }}
+    # Use exactly the installer's dialect. Micromamba 2.10 also interprets
+    # the child's --json and otherwise appends a second JSON document.
+    setup = runpy.run_path(str(ROOT / "packaging/runtime/setup_environment.py"))
+    run_options = setup["manager_run_options"](manager)
+    if not run_options:
+        raise RuntimeError("Unix acceptance requires Micromamba or Mamba 2")
+    env = setup["clean_environment"](manager=manager)
+    for key in ("CONDA_PREFIX", "CONDA_DEFAULT_ENV", "CONDA_SHLVL", "CONDA_SUBDIR", "PYTHONOPTIMIZE"):
+        env.pop(key, None)
     env.update(MAMBA_ROOT_PREFIX=str(root / "manager"), CONDA_PKGS_DIRS=str(root / "pkgs"),
                AGENTFEM_TELEMETRY="off", PYTHONNOUSERSITE="1", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
     prefix = root / "env"
@@ -63,7 +69,8 @@ def verify(root, args):
         return ["--override-channels", "-c", channel, "-p", str(prefix), "-y"]
 
     def execute(*parts, capture=False, reject=False):
-        cmd = [manager, "--no-rc", *parts]
+        flags = run_options if parts[0] == "run" else ["--no-rc"]
+        cmd = [manager, *flags, *parts]
         result = subprocess.run(cmd, cwd=root, env=env, text=True, capture_output=capture or reject)
         if reject:
             assert result.returncode and "agentfem-invalid-dependency" in result.stdout + result.stderr
