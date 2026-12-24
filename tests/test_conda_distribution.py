@@ -111,6 +111,12 @@ def test_rendered_recipe_separates_platform_requirements(tmp_path, target):
     requirements = output["recipe"]["requirements"]
     build = output["recipe"]["build"]
     deps = requirements["run"]
+    commands = str(output["recipe"]["tests"])
+    assert "UCX_TLS" not in str(build)
+    if target.startswith("linux"):
+        assert commands.index("export UCX_TLS=") < commands.index("agentfem.fields")
+    else:
+        assert "UCX_TLS" not in commands
     assert "noarch" not in build
     assert "python" in requirements["host"] and "python" in deps
     assert not any(d.startswith(("pip", "vs_", "vs2022")) for d in deps)

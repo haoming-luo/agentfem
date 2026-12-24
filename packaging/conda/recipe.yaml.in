@@ -97,15 +97,13 @@ tests:
   - python:
       imports:
         - agentfem
-        - agentfem.fields
-        - agentfem.materials
-        - agentfem.mesh
-        - agentfem.operators
-        - gmsh
-        - matplotlib
-        - scipy
       pip_check: true
   - script:
+      # Rattler isolates test scripts from the runner environment. Use CPU
+      # transports in this test process only, before the first MPI import.
+      - if: linux
+        then: export UCX_TLS=tcp,sm,self
+      - python -c "import agentfem.fields, agentfem.materials, agentfem.mesh, agentfem.operators, gmsh, matplotlib, scipy"
       - python -c "import agentfem; assert agentfem.__version__ == '${{ version }}'"
       - python -c "import dolfinx; assert dolfinx.__version__.startswith('0.11.')"
       - if: win
