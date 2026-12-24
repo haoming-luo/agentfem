@@ -176,7 +176,7 @@ def test_publication_platforms_overlap_but_publication_requires_both():
 
     assert needs("verify") == needs("foundation-verify") == {"build"}
     assert needs("native-linux") == {"build"}
-    assert needs("foundation-audit") == {"build", "verify", "regression", "foundation-verify", "native-linux", "native-windows"}
+    assert needs("foundation-audit") == {"build", "verify", "regression", "foundation-verify", "native-linux", "native-windows", "native-unix"}
     assert needs("attest") == {"foundation-audit", "ml-verify", "chaboche-release-verify"}
     assert needs("publish") == {"attest"}
     for name in ("foundation-audit", "attest", "publish"):

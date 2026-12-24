@@ -433,7 +433,7 @@ def test_pypi_publication_requires_exact_wheel_foundation_audit():
         encoding="utf-8"
     )
     assert "needs: [foundation-audit, ml-verify, chaboche-release-verify]" in workflow
-    assert "needs: [build, verify, regression, foundation-verify, native-linux, native-windows]" in workflow
+    assert "needs: [build, verify, regression, foundation-verify, native-linux, native-windows, native-unix]" in workflow
     assert "foundation_gate.py" in workflow
     assert "extension_gate.py" in workflow
     assert "--target 0.4-foundation --require-complete" in workflow
@@ -568,7 +568,7 @@ def test_publish_workflow_verifies_the_same_artifacts_it_builds_once():
     assert "--site-dir /tmp/agentfem-release-site" in workflow
     assert "python release_gate.py --dist dist --tag \"${RELEASE_TAG}\" --smoke" in workflow
     assert "needs: [foundation-audit, ml-verify, chaboche-release-verify]" in workflow
-    assert "needs: [build, verify, regression, foundation-verify, native-linux, native-windows]" in workflow
+    assert "needs: [build, verify, regression, foundation-verify, native-linux, native-windows, native-unix]" in workflow
     assert "Verify every published ratcheting cycle" in workflow
     assert "needs: attest" in workflow
 
