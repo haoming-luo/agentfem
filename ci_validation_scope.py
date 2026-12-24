@@ -28,6 +28,7 @@ _RELEASE_FILES = {
     "release_gate.py",
     ".github/workflows/test.yml",
     ".github/workflows/platform-wheel.yml",
+    "tools/release_cycle.py",
     "tools/ci_serial.py",
     "tools/ci_serial_seconds.json",
 }

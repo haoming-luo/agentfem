@@ -70,6 +70,31 @@ tested on macOS. A local macOS check is not Windows/WSL host acceptance.
 Confirm the publication job and the uploaded artifact hashes before announcing
 availability. A merged PR or tag alone is not a completed PyPI release.
 
+## Reopen development after a stable release
+
+The first CI check compares the candidate with its base commit. Once main
+declares a final version, that version is frozen even before the tag appears.
+The freeze run saves a checked `next-development.patch` for review. The
+patch only updates the project version, Python version string, documentation
+manifest and a new development contract. The published contract stays intact.
+
+After confirming publication, start a clean branch at the exact release tag.
+Regenerate the same change from the trusted tag using Python 3.11 or newer.
+
+```bash
+git switch -c post-release-X.Y.Z vX.Y.Z
+python -m tools.release_cycle --apply
+python build_docs.py --check
+git status --short
+```
+
+Review and merge this change through the normal PR checks before resuming
+other merges. Refresh outstanding branches against main. For example,
+`1.2.9` becomes `1.2.10.dev0`. This development identifier leaves the next
+public version open. Prereleases and development builds produce no patch.
+CI needs only read access to the repository. The helper does not commit,
+push, tag, publish or change the user's installation.
+
 ## Install Command for Users
 
 After publication:
