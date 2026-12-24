@@ -7,6 +7,10 @@ to the native candidate and must not be presented as the tested native build.
 Build identity matters: equal development version strings do not imply equal
 source, interfaces or accelerators.
 
+[Conda release checks](../packaging/conda/README.md) use the same sdist.
+The Unix jobs check native dispatch, rollback and numerical agreement.
+Public channel readiness is checked separately after the feedstock build.
+
 ## First-Time PyPI Setup
 
 1. Create or log in to the PyPI account that will own `agentfem`.

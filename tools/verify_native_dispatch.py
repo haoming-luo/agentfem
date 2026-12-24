@@ -75,11 +75,12 @@ def check_determinants():
 
 
 if __name__ == "__main__":
-    if not __debug__ or sys.argv[1:] not in (["windows"], ["emulate"]):
-        raise SystemExit("Usage (assertions enabled): verify_native_dispatch.py windows|emulate")
+    if not __debug__ or sys.argv[1:] not in (["windows"], ["emulate"], ["petsc"]):
+        raise SystemExit("Usage (assertions enabled): verify_native_dispatch.py windows|emulate|petsc")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "validation/portability"))
     from verify_installed import guard
-    guard(sys.argv[1])
+    if sys.argv[1] != "petsc":
+        guard(sys.argv[1])
     print(json.dumps({"abi": sysconfig.get_config_var("SOABI"), "platform": sysconfig.get_platform(),
                       "version": metadata.version("agentfem"), "hill48": check_sheet(),
                       "determinants": check_determinants()}))

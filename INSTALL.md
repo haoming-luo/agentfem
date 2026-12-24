@@ -220,10 +220,10 @@ For source development, install from the repository root:
 python -m pip install -e .
 ```
 
-The Unix package on conda-forge uses `noarch`. Its numerical
-dependencies remain platform-specific compiled packages. Conda resolves these
-together; users should not mix a system MPI launcher with the environment's
-MPI libraries.
+Starting with 0.6.1, Unix Conda builds include native kernels for the
+matching Python and processor. The same install command selects them.
+The earlier Unix `noarch` package uses reference implementations.
+Keep the MPI launcher and libraries in the same environment.
 
 ## Windows
 
@@ -362,7 +362,21 @@ proposed changes with `micromamba update -n agentfem-env --no-rc --override-chan
 For TUNA, substitute the original mirror URL. Apply the plan only for a
 requested upgrade, then check `agentfem.cmd doctor --json` from the same prefix.
 
-On Linux, macOS or WSL2, retain the selected channel and review the plan. SciPy is required by the solver; Matplotlib and Gmsh are standard
+On Linux, macOS or WSL2, keep the original source. For a conda-forge
+environment, preview with `mamba update -n agentfem-env --override-channels -c conda-forge agentfem --dry-run`.
+For TUNA use the [mirror settings](#mirror-channel) instead. Record the
+previous version and review dependency changes before applying the plan.
+
+Run `agentfem doctor --json` in that environment. Check the actual
+`execution.runtime_version`, `solver_ready` and `execution.accelerators`.
+Starting with 0.6.1 on Unix Conda, expect four verified modules. If an
+upgrade is unavailable, keep the working installation. If a module fails
+verification, close existing workers and check the reported paths. Restore
+the previous version with the same manager and source, or test a clean
+environment alongside it. Keep projects outside the environment. Avoid
+copying shared libraries or overlaying a wheel on the Conda package.
+
+SciPy is required by the solver. Matplotlib and Gmsh are standard
 installation defaults, not prerequisites for every individual solve. If an
 older installation lacks them, add `scipy matplotlib-base gmsh python-gmsh`
 with that environment's conda/mamba/micromamba manager and recorded channel.

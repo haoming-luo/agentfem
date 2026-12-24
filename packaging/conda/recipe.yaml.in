@@ -2,7 +2,6 @@
 context:
   name: agentfem
   version: "@VERSION@"
-  python_min: "3.11"
 
 package:
   name: ${{ name }}
@@ -16,7 +15,7 @@ build:
   number: 0
   skip:
     - win and (target_platform != "win-64" or not match(python, "3.13.*"))
-  noarch: ${{ "python" if not win }}
+    - not win and not match(python, ">=3.11")
   script:
     - if: win
       then:
@@ -27,7 +26,8 @@ build:
         - ${{ PYTHON }} -c "from agentfem import _hill_surface, _hex_native"
         - ${{ PYTHON }} validation/portability/build_forms.py "%PREFIX%/share/agentfem/forms-v1" --cache "%SRC_DIR%/jit"
       else:
-        - AGENTFEM_BUILD_NATIVE=0 ${{ PYTHON }} -m pip install . --no-deps --no-build-isolation --no-index
+        - AGENTFEM_BUILD_NATIVE=required AGENTFEM_GMP_PREFIX="$PREFIX" ${{ PYTHON }} -m pip install . --no-deps --no-build-isolation --no-index
+        - touch "$SP_DIR/agentfem/_conda_native_v1"
   python:
     entry_points:
       - agentfem = agentfem._cli_entry:main
@@ -35,18 +35,20 @@ build:
 
 requirements:
   build:
-    - if: win
+    - ${{ compiler('c') }}
+    - ${{ compiler('cxx') }}
+    - ${{ stdlib("c") }}
+    - if: build_platform != target_platform
       then:
-        - ${{ compiler('c') }}
-        - ${{ compiler('cxx') }}
-        - ${{ stdlib("c") }}
+        - python
+        - cross-python_${{ target_platform }}
   host:
+    - python
     - pip
     - setuptools >=77
     - wheel
     - if: win
       then:
-        - python
         - fenics-dolfinx ==0.11.0
         - fenics-basix ==0.11.0
         - fenics-ffcx ==0.11.0
@@ -57,11 +59,11 @@ requirements:
         - scipy
         - packaging
       else:
-        - python ${{ python_min }}.*
+        - gmp
   run:
+    - python
     - if: win
       then:
-        - python
         - fenics-dolfinx ==0.11.0
         - fenics-basix ==0.11.0
         - fenics-ffcx ==0.11.0
@@ -79,7 +81,7 @@ requirements:
         - imageio-ffmpeg >=0.4.9
       else:
         - __unix
-        - python >=${{ python_min }}
+        - gmp
         - fenics-dolfinx >=0.11,<0.12.0a0
         - fenics-ufl
         - petsc4py
@@ -103,13 +105,6 @@ tests:
         - matplotlib
         - scipy
       pip_check: true
-      python_version:
-        - if: not win
-          then:
-            - ${{ python_min }}.*
-            - "*"
-          else:
-            - "3.13.*"
   - script:
       - python -c "import agentfem; assert agentfem.__version__ == '${{ version }}'"
       - python -c "import dolfinx; assert dolfinx.__version__.startswith('0.11.')"
@@ -119,13 +114,10 @@ tests:
           - call "%PREFIX%\agentfem-view.cmd" --help
           - python -c "import mumps, pyvista, trame.app, trame.ui.vuetify3, trame.widgets.vtk; from agentfem import _hill_surface, _hex_native; from agentfem.backends import _compiled_forms; _compiled_forms.probe()"
         else:
+          - python -c "from agentfem import _hill_surface, _hex_native, _body_pipeline, _q1_native"
           - agentfem --help
           - agentfem-view --help
           - agentfem doctor --json
-    requirements:
-      run:
-        - if: not win
-          then: python ${{ python_min }}.*
 
 about:
   homepage: https://github.com/haoming-luo/agentfem

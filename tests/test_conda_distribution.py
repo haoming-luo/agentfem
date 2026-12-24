@@ -90,33 +90,42 @@ def test_windows_instructions_match_the_machine_readable_install_contract():
 
 
 @pytest.mark.skipif(not shutil.which("rattler-build"), reason="feedstock renderer unavailable")
-@pytest.mark.parametrize("target", ["win-64", "linux-64", "osx-arm64"])
+@pytest.mark.parametrize("target", ["win-64", "linux-64", "linux-aarch64", "osx-arm64", "osx-64"])
 def test_rendered_recipe_separates_platform_requirements(tmp_path, target):
     recipe = tmp_path / "recipe.yaml"
     recipe.write_text(STAGE(_source(tmp_path)))
+    if target == "win-64":
+        variants = ["python=3.13", "c_compiler=vs", "c_compiler_version=2022",
+                    "cxx_compiler=vs", "cxx_compiler_version=2022", "c_stdlib=vs"]
+    elif target.startswith("osx"):
+        variants = ["python=3.11", "c_stdlib=macosx_deployment_target", "c_stdlib_version=11.0"]
+    else:
+        variants = ["python=3.11", "c_stdlib=sysroot", "c_stdlib_version=2.17"]
     raw = subprocess.check_output([
         "rattler-build", "build", "--render-only", "-r", str(recipe),
         "--build-platform", target, "--target-platform", target,
-        "--variant", "python=3.13", "--variant", "c_compiler=vs", "--variant", "c_compiler_version=2022",
-        "--variant", "cxx_compiler=vs", "--variant", "cxx_compiler_version=2022", "--variant", "c_stdlib=vs",
+        *(arg for value in variants for arg in ("--variant", value)),
         "--output-dir", str(tmp_path / "out"),
     ], text=True, timeout=30)
     output, = json.loads(raw)
-    python_versions = output["recipe"]["tests"][0]["python"]["python_version"]
+    requirements = output["recipe"]["requirements"]
     build = output["recipe"]["build"]
-    deps = output["recipe"]["requirements"]["run"]
+    deps = requirements["run"]
+    assert "noarch" not in build
+    assert "python" in requirements["host"] and "python" in deps
     assert not any(d.startswith(("pip", "vs_", "vs2022")) for d in deps)
     assert output["recipe"]["package"]["name"] == "agentfem"
     if target == "win-64":
-        assert python_versions == ["3.13.*"]
-        assert "noarch" not in build
+        assert "gmp" not in requirements["host"] and "_conda_native_v1" not in str(build)
         assert "__unix" not in deps and "petsc4py" not in deps
         assert any(d.startswith("python-mumps ") for d in deps)
         assert "build_forms.py" in str(build["script"])
         assert set(PROJECT["optional-dependencies"]["viewer"]) <= {d.replace(" ", "") for d in deps}
     else:
-        assert python_versions == ["3.11.*", "*"]
-        assert build["noarch"] == "python"
+        assert "gmp" in requirements["host"] and "gmp" in deps
+        assert "AGENTFEM_BUILD_NATIVE=required" in str(build["script"])
+        assert "_conda_native_v1" in str(build["script"])
+        assert "_q1_native" in str(output["recipe"]["tests"])
         assert {"__unix", "petsc4py"} <= set(deps)
         assert "build_forms.py" not in str(build["script"])
         assert not any(d.startswith("python-mumps") for d in deps)
@@ -136,3 +145,44 @@ def test_runtime_checkout_survives_windows_line_endings(tmp_path):
     for name in names:
         data = (tmp_path / name).read_bytes()
         assert b"\r\n" not in data and b"\n" in data
+
+
+def test_feedstock_matrix_requires_both_arm_targets_and_tested_python(tmp_path):
+    check = runpy.run_path(str(ROOT / "packaging/conda/stage.py"))["check_matrix"]
+    matrix = tmp_path / ".ci_support"
+    matrix.mkdir()
+    for target in ("linux_64", "osx_64", "linux_aarch64", "osx_arm64"):
+        (matrix / f"{target}_python3.11.____cpython.yaml").touch()
+    (matrix / "win_64_python3.13.____cp313.yaml").touch()
+    check(tmp_path)
+    (matrix / "osx_arm64_python3.11.____cpython.yaml").unlink()
+    (matrix / "osx_arm64_python3.110.yaml").touch()
+    with pytest.raises(ValueError, match="osx_arm64"):
+        check(tmp_path)
+
+
+def test_unix_acceptance_cannot_pass_with_a_stale_or_unverified_install(tmp_path):
+    verify = runpy.run_path(str(ROOT / "packaging/conda/verify_unix.py"))
+    version = PROJECT["version"]
+    records = {key: dict(available=True, identity="verified") for key in
+               ("hex_arithmetic", "hill_surface", "material_body_pipeline", "q1_geometry")}
+    execution = dict(accelerators=records, environment_consistent=True,
+                     runtime_version=version, distribution_version=version)
+    report = dict(solver_ready=True, execution=execution)
+    verify["check"](report, version, True)
+    with pytest.raises(AssertionError):
+        verify["check"](report, "wrong-version", True)
+    records["q1_geometry"]["identity"] = "rejected"
+    with pytest.raises(AssertionError):
+        verify["check"](report, version, True)
+    meta = tmp_path / "conda-meta"
+    meta.mkdir()
+    candidate = tmp_path / "channel"
+    (meta / "agentfem.json").write_text(json.dumps(dict(
+        name="agentfem", version=version, url=candidate.as_uri() + "/linux-64/a.conda")))
+    verify["sources"](tmp_path, version, "https://example.org", candidate)
+    with pytest.raises(RuntimeError, match="source"):
+        verify["sources"](tmp_path, version, "https://example.org", None)
+    (meta / "lib.json").write_text(json.dumps(dict(name="lib", url="https://example.org.evil/file")))
+    with pytest.raises(RuntimeError, match="source"):
+        verify["sources"](tmp_path, version, "https://example.org", candidate)
