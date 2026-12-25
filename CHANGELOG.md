@@ -6,6 +6,14 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+## [0.6.1]
+
+- Install four native accelerators with AgentFEM on Linux and macOS via
+  Conda. No separate extension installation is required.
+- Check installed binaries and the Q1 kernel's GMP library before use.
+  Inspect paths and conflicts with `agentfem doctor --json`.
+- Review simulation fields alongside predictions in the field review example.
+
 ## [0.6.0]
 
 - Submit an unchanged project to a configured SSH host or an existing WSL2

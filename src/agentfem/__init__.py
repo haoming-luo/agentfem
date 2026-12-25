@@ -14,7 +14,7 @@ from ._api_contract import (
     workflow_modules as _workflow_modules,
 )
 
-__version__ = "0.6.1.dev0"
+__version__ = "0.6.1"
 
 # Only Unix Conda packages opt in, before any solver imports.
 if _os.name == "posix" and _os.path.lexists(_os.path.join(_os.path.dirname(__file__), "_conda_native_v1")):
