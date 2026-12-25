@@ -4,6 +4,7 @@
 """Reusable finite-element workflow tools built on DOLFINx/PETSc."""
 
 from importlib import import_module as _import_module
+import os as _os
 
 from ._api_contract import (
     ADVANCED_WORKFLOW_MODULES,
@@ -14,6 +15,11 @@ from ._api_contract import (
 )
 
 __version__ = "0.6.1.dev0"
+
+# Only Unix Conda packages opt in, before any solver imports.
+if _os.name == "posix" and _os.path.lexists(_os.path.join(_os.path.dirname(__file__), "_conda_native_v1")):
+    from ._native_identity import install as _install_native_guard
+    _native_guard = _install_native_guard(__version__)
 
 
 def public_api(level: str = "all") -> tuple[str, ...]:

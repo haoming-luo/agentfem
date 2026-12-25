@@ -21,7 +21,7 @@ def binary_identity(module):
     return {"file": path.name, "sha256": sha256(path.read_bytes()).hexdigest()}
 
 
-def check_sheet():
+def check_sheet(measurements=None):
     """Admit aligned points only. Verify both routes against the 3D return."""
     from agentfem import _hill_surface
     from agentfem.constitutive import Hill48Plasticity, _surface_material as surface
@@ -53,11 +53,14 @@ def check_sheet():
         assert np.isfinite(x).all() and np.isfinite(y).all()
         np.testing.assert_allclose(x, y, rtol=1.e-8, atol=tol)
         errors[key] = float(np.max(np.abs(x-y)))
+        if measurements is not None:
+            measurements.update({f"hill48-{key}-{i}": float(v)
+                                 for i, v in enumerate(x[accepted].flat)})
     return {**binary_identity(_hill_surface), "native": int(accepted.sum()),
             "reference": int((~accepted).sum()), "max_abs": errors}
 
 
-def check_determinants():
+def check_determinants(measurements=None):
     from agentfem import _hex_native, _small_matrix as algebra
 
     # One diagonal Jacobian, one requiring LU because two products nearly cancel.
@@ -71,15 +74,19 @@ def check_determinants():
     lu.assert_called_once()
     np.testing.assert_array_equal(lu.call_args.args[0], matrices[1:])
     np.testing.assert_allclose(result, [24., delta], rtol=1.e-13, atol=0.)
+    if measurements is not None:
+        measurements["native-determinant"] = float(result[0])
     return {**binary_identity(_hex_native), "native": 1, "lu": 1}
 
 
 if __name__ == "__main__":
-    if not __debug__ or sys.argv[1:] not in (["windows"], ["emulate"]):
-        raise SystemExit("Usage (assertions enabled): verify_native_dispatch.py windows|emulate")
+    if not __debug__ or sys.argv[1:] not in (["windows"], ["emulate"], ["petsc"]):
+        raise SystemExit("Usage (assertions enabled): verify_native_dispatch.py windows|emulate|petsc")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "validation/portability"))
     from verify_installed import guard
-    guard(sys.argv[1])
+    if sys.argv[1] != "petsc":
+        guard(sys.argv[1])
+    extra = {"measurements": {}} if sys.argv[1] == "petsc" else {}
     print(json.dumps({"abi": sysconfig.get_config_var("SOABI"), "platform": sysconfig.get_platform(),
-                      "version": metadata.version("agentfem"), "hill48": check_sheet(),
-                      "determinants": check_determinants()}))
+                      "version": metadata.version("agentfem"), "hill48": check_sheet(**extra),
+                      "determinants": check_determinants(**extra), **extra}))

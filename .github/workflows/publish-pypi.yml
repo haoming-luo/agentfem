@@ -147,6 +147,13 @@ jobs:
           path: /tmp/serial/schedule.json
           if-no-files-found: error
 
+  native-unix:
+    needs: build
+    uses: ./.github/workflows/unix-conda.yml
+    with:
+      revision: ${{ needs.build.outputs.revision }}
+      source_sha256: ${{ needs.build.outputs.source_sha256 }}
+
   native-windows:
     needs: build
     uses: ./.github/workflows/windows-conda.yml
@@ -525,7 +532,7 @@ jobs:
 
   foundation-audit:
     name: Audit both platforms against the immutable candidate
-    needs: [build, verify, regression, foundation-verify, native-linux, native-windows]
+    needs: [build, verify, regression, foundation-verify, native-linux, native-windows, native-unix]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

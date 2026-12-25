@@ -69,11 +69,23 @@ jobs:
             exit 0
           fi
 
+          python -m tools.release_cycle --base "$BASE_SHA" --output "$RUNNER_TEMP/next-development.patch"
+          if [[ -s "$RUNNER_TEMP/next-development.patch" ]]; then
+            echo "handoff=true" >> "$GITHUB_OUTPUT"
+          fi
           python validation/portability/audit_dependencies.py --base "$BASE_SHA"
           python ci_validation_scope.py \
             --base "${BASE_SHA}" \
             --head "${GITHUB_SHA}" \
             --github-output "${GITHUB_OUTPUT}"
+
+      - name: Save the next development patch for review
+        if: steps.scope.outputs.handoff == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: next-development
+          path: ${{ runner.temp }}/next-development.patch
+          if-no-files-found: error
 
   release-candidate:
     name: Build and check one Linux candidate

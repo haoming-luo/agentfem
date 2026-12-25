@@ -310,3 +310,18 @@ def test_optional_project_exchange_reuses_one_native_source_and_installed_client
     for job in ("receive", "wsl2"):
         assert "receive.ps1" in acceptance[job] and "native-conda-channel" in acceptance[job]
         assert "handoff-verified-" in acceptance[job]
+
+
+def test_unix_conda_authenticates_release_source_and_compares_installed_packages():
+    caller = jobs("publish-pypi.yml")["native-unix"]
+    assert "revision: ${{ needs.build.outputs.revision }}" in caller
+    assert "source_sha256: ${{ needs.build.outputs.source_sha256 }}" in caller
+    workflow = jobs("unix-conda.yml")
+    build, install, parity = (workflow[k] for k in ("package", "install", "parity"))
+    assert build.index("shasum -a 256 -c") < build.index("packaging/conda/stage.py")
+    assert "git rev-parse HEAD" in build and "python-package-distributions" in build
+    assert "needs: package" in install and "source: [conda-forge, tuna]" in install
+    assert "--version" in install and "--candidate" in install and "--numerical" in install
+    assert "needs: install" in parity and "verify_stiffness.py --compare" in parity
+    for job in (build, install, parity):
+        assert "inputs.revision || github.sha" in job and "continue-on-error" not in job
