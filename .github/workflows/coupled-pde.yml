@@ -41,7 +41,7 @@ jobs:
           create-args: >-
             -c conda-forge ${{ matrix.packages }}
             fenics-dolfinx=0.11.0 fenics-ffcx=0.11.0 fenics-ufl=2026.1.0
-            mpi4py scipy numpy h5py packaging pip setuptools>=77 wheel
+            mpi4py scipy numpy h5py pyvista>=0.46 packaging pip setuptools>=77 wheel
       - name: Install branch wheel
         run: micromamba run -n pde python -m pip install --no-index --no-build-isolation --no-deps .
       - name: Build standard and reviewed supplemental forms on the compiler host

@@ -16,7 +16,7 @@ from agentfem._task_discovery import task_record
     ("mixed-scalars", ("混合场", "mixed fields")),
     ("mixed-transient", ("混合场瞬态", "mixed transient")),
     ("verify", ("验证结果", "verify")),
-    ("standard-output", ("xdmf",)),
+    ("read-frames", ("xdmf", "回读结果")),
     ("scalar-elliptic", ("泊松方程", "helmholtz")),
     ("scalar-transport", ("对流扩散", "反应扩散", "burgers")),
     ("scalar-wave", ("波动方程", "wave")),

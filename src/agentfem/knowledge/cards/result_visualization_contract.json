@@ -40,6 +40,15 @@
     "examples": ["examples/elastic_bar_wave.py"],
     "tasks": [
       {
+        "id": "read-frames",
+        "title": "回读结果 / Inspect saved frames",
+        "aliases": ["xdmf", "read frames", "回读结果", "读取结果帧"],
+        "entrypoints": ["agentfem.results.inspect_visualization", "agentfem.results.read_visualization_frame"],
+        "prerequisites": "Provide path to the saved visualization file. Keep its companion files together. Reading frames requires optional PyVista.",
+        "limitations": "Reads existing frames without solving. Check field association and component labels. Display interpolation is not an independent numerical reference.",
+        "snippet": "from agentfem import results\ninfo = results.inspect_visualization(path)\nprint(info['saved_times'], info['point_fields'], info['cell_fields'])\nframe = results.read_visualization_frame(path, frame=-1)\n"
+      },
+      {
         "id": "standard-output",
         "title": "标准结果输出 / standard result output",
         "aliases": [
@@ -47,7 +56,6 @@
           "云图",
           "output",
           "visualization",
-          "xdmf",
           "paraview"
         ],
         "entrypoints": [

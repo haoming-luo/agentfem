@@ -1927,6 +1927,26 @@
     },
     {
       "aliases": [
+        "xdmf",
+        "read frames",
+        "\u56de\u8bfb\u7ed3\u679c",
+        "\u8bfb\u53d6\u7ed3\u679c\u5e27"
+      ],
+      "card_id": "agentfem.workflow.result_visualization_contract",
+      "card_status": "supported",
+      "entrypoints": [
+        "agentfem.results.inspect_visualization",
+        "agentfem.results.read_visualization_frame"
+      ],
+      "id": "read-frames",
+      "limitations": "Reads existing frames without solving. Check field association and component labels. Display interpolation is not an independent numerical reference.",
+      "prerequisites": "Provide path to the saved visualization file. Keep its companion files together. Reading frames requires optional PyVista.",
+      "snippet": "from agentfem import results\ninfo = results.inspect_visualization(path)\nprint(info['saved_times'], info['point_fields'], info['cell_fields'])\nframe = results.read_visualization_frame(path, frame=-1)\n",
+      "source": "cards/result_visualization_contract.json",
+      "title": "\u56de\u8bfb\u7ed3\u679c / Inspect saved frames"
+    },
+    {
+      "aliases": [
         "\u7eed\u7b97",
         "\u7eed\u8dd1",
         "\u65ad\u70b9\u6062\u590d",
@@ -2059,7 +2079,6 @@
         "\u4e91\u56fe",
         "output",
         "visualization",
-        "xdmf",
         "paraview"
       ],
       "card_id": "agentfem.workflow.result_visualization_contract",
