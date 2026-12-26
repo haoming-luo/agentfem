@@ -71,6 +71,17 @@ def _inventory(payload):
         raise RuntimeError("AFM-FORM-PACK: invalid installed forms.")
     if record.get("runtime") != identity():
         raise RuntimeError("AFM-FORM-ABI: install forms matching this Python and DOLFINx build.")
+    # A trusted build can include additional integrals. They must never
+    # replace standard capabilities or be loaded from the project itself.
+    groups = record.get("groups")
+    if isinstance(groups, dict) and EXTRA in groups:
+        if "bindings_sha256" not in record:
+            raise RuntimeError("AFM-FORM-INTEGRITY: missing binding digest.")
+        forms, modules = index_bindings(record, scopes=(*SCOPES, EXTRA))
+        extra = set(groups[EXTRA])
+        if any(extra.intersection(groups[scope]) for scope in SCOPES):
+            raise RuntimeError("AFM-FORM-PACK: overlapping supplemental bindings.")
+        return forms, modules
     return index_bindings(record, scopes=SCOPES)
 
 
@@ -127,6 +138,7 @@ CATALOG = {
     "serial_p1_q1_reaction_diffusion_float64": ("reaction_diffusion", PLANE + SOLID, 1),
 }
 SCOPES = tuple(CATALOG)
+EXTRA = "supplemental_integrals_v1"
 
 
 def space_records():

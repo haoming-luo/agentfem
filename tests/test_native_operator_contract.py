@@ -135,6 +135,18 @@ def test_petsc_reference_patches():
     assert {"tet15-force", "tet15-stiffness", "triangle-1-mass_form", "PK1-0.01"} <= measurements.keys()
 
 
+def test_supplement_deduplicates_standard_and_repeated_integrals():
+    from validation.portability.build_coupled_check import integrals
+    extra = list(integrals())
+    groups = {scope: set() for scope in runtime.SCOPES}
+    standard_form = next(expr for _, _, expr in builder.plan() if not isinstance(expr, tuple))
+    batches = list(builder._batches(groups, 8, [standard_form, *extra, *extra]))
+    assert groups[runtime.EXTRA]
+    standard = set().union(*(groups[s] for s in runtime.SCOPES))
+    assert standard.isdisjoint(groups[runtime.EXTRA])
+    assert sum(map(len, batches)) == len(standard) + len(groups[runtime.EXTRA])
+
+
 def test_batch_plan_keeps_distinct_physics_and_shared_references(monkeypatch):
     """Chunking may change file count, never key ownership, type or order."""
     law, other, third = object(), object(), object()

@@ -47,6 +47,7 @@
           "云图",
           "output",
           "visualization",
+          "xdmf",
           "paraview"
         ],
         "entrypoints": [

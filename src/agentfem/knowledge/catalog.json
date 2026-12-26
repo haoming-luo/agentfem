@@ -2059,6 +2059,7 @@
         "\u4e91\u56fe",
         "output",
         "visualization",
+        "xdmf",
         "paraview"
       ],
       "card_id": "agentfem.workflow.result_visualization_contract",
@@ -2131,6 +2132,27 @@
       "source": "cards/thermoelastic_analysis.json",
       "template": "steady-heat",
       "title": "\u7a33\u6001\u5bfc\u70ed / steady heat conduction"
+    },
+    {
+      "aliases": [
+        "\u9a8c\u8bc1\u7ed3\u679c",
+        "\u89e3\u6790\u89e3",
+        "verify",
+        "verification"
+      ],
+      "card_id": "agentfem.workflow.scientific_verification",
+      "card_status": "supported",
+      "entrypoints": [
+        "agentfem.verification.VerificationClaim",
+        "agentfem.results.l2_norm",
+        "agentfem.results.integral"
+      ],
+      "id": "verify",
+      "limitations": "File integrity and solver convergence alone do not validate physics. Check each field, balance and refinement. A deliberately wrong input should fail the same reference.",
+      "prerequisites": "Provide result, field name, exact field, integration measure dx and an independent L2 tolerance.",
+      "snippet": "from agentfem import results, verification\nerror = results.l2_norm(result.field(name) - exact, measure=dx)\nclaim = verification.VerificationClaim.compare(name=name, observable='L2 error', actual=error, expected=0., absolute_tolerance=tolerance, reference='analytical solution')\nresult.verify('release', claims=[claim]).require()\n",
+      "source": "cards/scientific_verification.json",
+      "title": "\u7269\u7406\u9a8c\u8bc1 / Verify a scientific result"
     }
   ]
 }

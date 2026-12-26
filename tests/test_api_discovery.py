@@ -27,6 +27,13 @@ def test_function_parameters_match_installed_signature(name, function):
     json.dumps(record, allow_nan=False)
 
 
+@pytest.mark.parametrize("name", ["integral", "l2_norm"])
+def test_unloaded_result_function_with_runtime_defaults(name, monkeypatch):
+    from agentfem import results
+    monkeypatch.delitem(vars(results), name, raising=False)
+    assert callable_record(f"results.{name}")["parameters"][0]["name"] == "expression"
+
+
 def test_field_parameters_do_not_invent_a_name_keyword():
     record = callable_record("fields.displacement")
     parameters = {item["name"]: item for item in record["parameters"]}

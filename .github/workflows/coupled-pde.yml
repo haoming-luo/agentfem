@@ -1,0 +1,81 @@
+name: Coupled PDE acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/general-pde]
+    paths:
+      - '.github/workflows/coupled-pde.yml'
+      - 'src/agentfem/**'
+      - 'validation/portability/**'
+permissions:
+  contents: read
+
+jobs:
+  numerical:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            packages: python=3.11 mpich petsc4py c-compiler cxx-compiler
+          - os: macos-15
+            packages: python=3.11 mpich petsc4py c-compiler cxx-compiler yaml<0.2.6
+          - os: windows-2025
+            packages: python=3.13
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONNOUSERSITE: "1"
+      AGENTFEM_TELEMETRY: "off"
+      AGENTFEM_BUILD_NATIVE: "0"
+      UCX_TLS: tcp,sm,self
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          init-shell: none
+          environment-name: pde
+          create-args: >-
+            -c conda-forge ${{ matrix.packages }}
+            fenics-dolfinx=0.11.0 fenics-ffcx=0.11.0 fenics-ufl=2026.1.0
+            mpi4py scipy numpy h5py packaging pip setuptools>=77 wheel
+      - name: Install branch wheel
+        run: micromamba run -n pde python -m pip install --no-index --no-build-isolation --no-deps .
+      - name: Build standard and reviewed supplemental forms on the compiler host
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $prefix = micromamba run -n pde python -c "import sys;print(sys.prefix)"
+          if ($LASTEXITCODE -or !$prefix) { throw 'Missing Python prefix' }
+          micromamba run -n pde python validation/portability/build_coupled_check.py "$prefix/share/agentfem/forms-v1" D:/pde-jit
+      - name: Run installed case in a new process (forbid Windows JIT)
+        run: micromamba run -n pde python validation/portability/check_coupled.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pde-${{ matrix.os }}
+          path: |
+            target.json
+            history.npy
+            measurements.json
+            result-k*.json
+            fields.xdmf
+            fields.h5
+          if-no-files-found: error
+          retention-days: 14
+
+  compare:
+    needs: numerical
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: pde-*
+          path: evidence
+      - run: python -m pip install numpy
+      - run: python validation/portability/check_coupled.py evidence

@@ -68,6 +68,25 @@ def test_reject_wrong_pack_before_loading(tmp_path, monkeypatch):
         forms._load("not-in-pack")
 
 
+def test_supplemental_integrals_are_additive_only():
+    base = {scope: ["standard"] for scope in forms.SCOPES}
+    entries = {name: {"module": "libffcx_forms_123", "symbol": "form_" + name,
+                      "sha256": "a" * 64} for name in ("standard", "extra")}
+
+    def inspect(groups):
+        record = {"runtime": forms.identity(), "forms": entries, "groups": groups,
+                  "bindings_sha256": binding_digest(entries, groups)}
+        return forms._inventory(json.dumps(record).encode())
+
+    groups = {**base, forms.EXTRA: ["extra"]}
+    assert inspect(groups)[0] == entries
+    with pytest.raises(RuntimeError, match="overlapping"):
+        inspect({**base, forms.EXTRA: ["extra", "standard"]})
+    groups.pop(forms.SCOPES[0])
+    with pytest.raises(RuntimeError, match="incomplete"):
+        inspect(groups)
+
+
 def test_incomplete_history_catalog_is_not_advertised(monkeypatch, tmp_path):
     keys = {group: [group] for group in forms.SCOPES}
     keys.pop("serial_p1_q1_creep_heat_float64")

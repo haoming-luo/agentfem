@@ -61,7 +61,11 @@ def callable_record(name: str) -> dict:
             raise RuntimeError(f"Cannot inspect installed module agentfem.{module_name}: {exc}") from exc
         owner = module.Model if is_method else module
         try:
-            function = inspect.getattr_static(owner, parts[-1])
+            if (not is_method and parts[-1] in vars(module).get("_LAZY_EXPORTS", {})
+                    and parts[-1] in vars(module).get("__all__", ())):
+                function = getattr(module, parts[-1])
+            else:
+                function = inspect.getattr_static(owner, parts[-1])
         except AttributeError as exc:
             raise ValueError(f"No public callable {selected!r} in this installed version.") from exc
         is_constructor = (

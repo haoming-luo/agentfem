@@ -19,7 +19,7 @@ import ufl
 from agentfem import elements, forms, operators, studies
 from agentfem.constitutive import elasticity
 from agentfem.backends._compiled_forms import (
-    CATALOG, PLANE, expression_key, identity, signature,
+    CATALOG, EXTRA, PLANE, expression_key, identity, signature,
 )
 from agentfem.backends._form_pack import binding_digest, index_bindings
 from agentfem.operators.elasticity import stiffness_operator
@@ -274,14 +274,25 @@ def plan():
                 yield scope, forms._operator_signature(normalized), normalized
 
 
-def _batches(groups, size):
+def _planned_integrals(extra):
+    """Append reviewed UFL integrals, never a solver or project-specific factory."""
+    yield from plan()
+    for form in extra:
+        for integral in form.integrals():
+            normalized, _ = signature(ufl.Form([integral]))
+            yield EXTRA, forms._operator_signature(normalized), normalized
+
+
+def _batches(groups, size, extra=()):
     """Keep each physical key once. Never mix UFCx forms and expressions."""
     if size < 1:
         raise ValueError("Expected a positive batch size.")
     seen = set()
     pending = {False: {}, True: {}}
-    for scope, key, expr in plan():
-        groups[scope].add(key)
+    for scope, key, expr in _planned_integrals(extra):
+        if scope == EXTRA and key in seen:
+            continue
+        groups.setdefault(scope, set()).add(key)
         if key in seen:
             continue
         seen.add(key)
@@ -326,13 +337,13 @@ def _compile(batch, options):
     return module, symbols
 
 
-def build(destination, cache, *, batch_size=8):
+def build(destination, cache, *, batch_size=8, extra=()):
     started = perf_counter()
     destination.mkdir(parents=True, exist_ok=False)
     entries = {}
     groups = {scope: set() for scope in CATALOG}
     options = dolfinx.jit.get_options({"cache_dir": cache})
-    for batch in _batches(groups, batch_size):
+    for batch in _batches(groups, batch_size, extra):
         module, symbols = _compile(batch, options)
         binary = Path(shutil.copy(module.__file__, destination))
         digest = hashlib.sha256(binary.read_bytes()).hexdigest()
@@ -341,7 +352,7 @@ def build(destination, cache, *, batch_size=8):
     groups = {scope: sorted(keys) for scope, keys in groups.items()}
     record = {"runtime": identity(), "forms": entries, "groups": groups,
               "bindings_sha256": binding_digest(entries, groups)}
-    index_bindings(record, scopes=CATALOG)
+    index_bindings(record, scopes=(*CATALOG, EXTRA) if EXTRA in groups else CATALOG)
     (destination / "manifest.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
 
     print(json.dumps({"scopes": len(groups), "references": sum(map(len, groups.values())),
