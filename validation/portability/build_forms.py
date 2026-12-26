@@ -4,10 +4,8 @@
 
 import argparse
 from functools import partial
-import hashlib
 import json
 from pathlib import Path
-import shutil
 from time import perf_counter
 
 import dolfinx
@@ -22,6 +20,8 @@ from agentfem.backends._compiled_forms import (
     CATALOG, EXTRA, PLANE, expression_key, identity, signature,
 )
 from agentfem.backends._form_pack import binding_digest, index_bindings
+from agentfem.backends._form_builder import compile_batches
+from agentfem.backends.precompiled import problem_integrals as problem_integrals, _integrals
 from agentfem.operators.elasticity import stiffness_operator
 from agentfem.results.projection import _projection_forms, _small_strain_expressions
 
@@ -274,37 +274,11 @@ def plan():
                 yield scope, forms._operator_signature(normalized), normalized
 
 
-def problem_integrals(problem, *, measure=ufl.dx, norms=(), totals=()):
-    """Collect a reviewed problem's solve and scalar checks without solving it.
-
-    Pass a linear system or nonlinear variational problem on a small mesh
-    with the target elements. Use the same expressions as l2_norm/integral.
-    """
-    from agentfem.problems import LinearSystemProblem, NonlinearVariationalProblem
-    from agentfem.backends._newton import automatic_tangent
-
-    if isinstance(problem, LinearSystemProblem):
-        yield problem.system.lhs_form()
-        yield problem.system.rhs_form()
-    elif isinstance(problem, NonlinearVariationalProblem):
-        yield problem.residual_form
-        tangent = problem.jacobian_form
-        yield tangent if tangent is not None else automatic_tangent(problem.residual_form, problem.solution)
-    else:
-        raise TypeError("Expected a linear system or nonlinear variational problem.")
-    for error in norms:
-        yield ufl.inner(error, error)*measure
-    for value in totals:
-        yield value*measure
-
-
 def _planned_integrals(extra):
     """Append reviewed UFL integrals, never a solver or project-specific factory."""
     yield from plan()
-    for form in extra:
-        for integral in form.integrals():
-            normalized, _ = signature(ufl.Form([integral]))
-            yield EXTRA, forms._operator_signature(normalized), normalized
+    for key, normalized in _integrals(extra):
+        yield EXTRA, key, normalized
 
 
 def _batches(groups, size, extra=()):
@@ -330,49 +304,11 @@ def _batches(groups, size, extra=()):
             yield batch
 
 
-def _compile(batch, options):
-    """Derive export names from the input order, never from directory order."""
-    import ffcx.codegeneration.jit
-    import ffcx.naming
-
-    objects = list(batch.values())
-    expressions = isinstance(objects[0], tuple)
-    compile_batch = (ffcx.codegeneration.jit.compile_expressions if expressions
-                     else ffcx.codegeneration.jit.compile_forms)
-    _, module, _ = compile_batch(
-        objects, options=ffcx.get_options({"scalar_type": np.float64}), **options)
-    symbols = [
-        ffcx.naming.expression_name(expr, module.__name__) if expressions
-        else ffcx.naming.form_name(expr, index, module.__name__)
-        for index, expr in enumerate(objects)
-    ]
-    exports = {s for s in dir(module.lib) if s.startswith(("form_", "expression_"))}
-    if len(exports) != len(batch) or set(symbols) != exports:
-        raise RuntimeError(f"AFM-FORM-PACK: unexpected exports in {module.__name__}.")
-    for expr, symbol in zip(objects, symbols, strict=True):
-        kernel = getattr(module.lib, symbol)
-        if expressions:
-            points = np.ascontiguousarray(expr[1], dtype=np.float64)
-            shape = (kernel.num_points, kernel.entity_dimension)
-            if shape != points.shape or bytes(module.ffi.buffer(kernel.points, points.nbytes)) != points.tobytes():
-                raise RuntimeError(f"AFM-FORM-PACK: wrong evaluation points for {symbol}.")
-        elif module.ffi.string(kernel.signature).decode() != expr.signature():
-            raise RuntimeError(f"AFM-FORM-PACK: wrong signature for {symbol}.")
-    return module, symbols
-
-
 def build(destination, cache, *, batch_size=8, extra=()):
     started = perf_counter()
     destination.mkdir(parents=True, exist_ok=False)
-    entries = {}
     groups = {scope: set() for scope in CATALOG}
-    options = dolfinx.jit.get_options({"cache_dir": cache})
-    for batch in _batches(groups, batch_size, extra):
-        module, symbols = _compile(batch, options)
-        binary = Path(shutil.copy(module.__file__, destination))
-        digest = hashlib.sha256(binary.read_bytes()).hexdigest()
-        for key, symbol in zip(batch, symbols, strict=True):
-            entries[key] = {"module": module.__name__, "symbol": symbol, "sha256": digest}
+    entries = compile_batches(_batches(groups, batch_size, extra), destination, cache)
     groups = {scope: sorted(keys) for scope, keys in groups.items()}
     record = {"runtime": identity(), "forms": entries, "groups": groups,
               "bindings_sha256": binding_digest(entries, groups)}

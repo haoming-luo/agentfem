@@ -85,9 +85,35 @@ def _inventory(payload):
     return index_bindings(record, scopes=SCOPES)
 
 
+def _supplement(root, base):
+    # A new standard pack cannot silently inherit an earlier build's additions.
+    return root / f"supplement-{base}.json"
+
+
+def _supplement_index(payload):
+    record = json.loads(payload)
+    if not isinstance(record, dict) or record.get("runtime") != identity():
+        raise RuntimeError("AFM-FORM-ABI: incompatible supplemental forms.")
+    if "bindings_sha256" not in record:
+        raise RuntimeError("AFM-FORM-INTEGRITY: missing binding digest.")
+    forms, modules = index_bindings(record, scopes=(EXTRA,))
+    if not all(re.fullmatch(r"[0-9a-f]{128}", key) for key in forms):
+        raise RuntimeError("AFM-FORM-PACK: expected integral signatures.")
+    return forms, modules
+
+
 def _manifest(root):
     try:
-        return _inventory((root / "manifest.json").read_bytes())
+        payload = (root / "manifest.json").read_bytes()
+        forms, modules = _inventory(payload)
+        path = _supplement(root, hashlib.sha256(payload).hexdigest())
+        try:
+            extra, binaries = _supplement_index(path.read_bytes())
+        except FileNotFoundError:
+            return forms, modules
+        if forms.keys() & extra.keys() or modules.keys() & binaries.keys():
+            raise RuntimeError("AFM-FORM-PACK: overlapping supplemental bindings.")
+        return forms | extra, modules | binaries
     except (OSError, ValueError) as exc:
         raise RuntimeError("AFM-FORM-PACK: install the matching precompiled forms.") from exc
 
@@ -233,6 +259,8 @@ def _resolve(key, mesh, operation):
     except UnsupportedForm as exc:
         raise UnsupportedForm(
             f"Missing {operation} on {mesh.topology.cell_name()} (key={key})."
+            + (" See agentfem capabilities --task missing-forms --json."
+               if operation.endswith("integral") else "")
         ) from exc
 
 

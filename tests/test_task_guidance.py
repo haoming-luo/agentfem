@@ -13,6 +13,7 @@ from agentfem._task_discovery import task_record
 
 @pytest.mark.parametrize("task,words", [
     ("custom-weak-form", ("自定义弱式", "custom PDE", "UFL")),
+    ("missing-forms", ("缺失算子", "missing kernels", "AFM-FORM-UNSUPPORTED")),
     ("mixed-scalars", ("混合场", "mixed fields")),
     ("vector-scalar", ("矢量标量耦合", "vector scalar")),
     ("mixed-transient", ("混合场瞬态", "mixed transient")),

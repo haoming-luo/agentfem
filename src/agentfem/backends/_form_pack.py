@@ -53,8 +53,8 @@ def index_bindings(record, *, scopes=None):
 
 def checked_binary(root, name, suffix, digest):
     """Verify one install-owned binary, including on a foreign-platform audit."""
-    binary = (root / (name + suffix)).resolve()
-    if binary.parent != root or not binary.is_file() or (
+    binary = root / (name + suffix)
+    if binary.parent != root or binary.resolve() != binary or not binary.is_file() or (
         hashlib.sha256(binary.read_bytes()).hexdigest() != digest
     ):
         raise RuntimeError("AFM-FORM-INTEGRITY: reinstall the precompiled forms.")

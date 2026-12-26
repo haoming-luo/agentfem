@@ -1793,6 +1793,29 @@
     },
     {
       "aliases": [
+        "\u7f3a\u5931\u7b97\u5b50",
+        "\u9884\u7f16\u8bd1",
+        "\u7f3a\u5c11\u5f31\u5f0f",
+        "missing kernels",
+        "AFM-FORM-UNSUPPORTED"
+      ],
+      "card_id": "agentfem.operator.system_contracts",
+      "card_status": "supported",
+      "entrypoints": [
+        "agentfem.backends.precompiled.problem_integrals",
+        "agentfem.backends.precompiled.plan",
+        "agentfem.backends.precompiled.build",
+        "agentfem.backends.precompiled.install"
+      ],
+      "id": "missing-forms",
+      "limitations": "Checks integral coverage only. If missing is nonempty, stop before solving. Have a trusted matching builder call build(request, reviewed_terms, destination, cache=private_cache). Install only with independent approval and the manifest_sha256 from that builder. Never compile in case.py, run an unreviewed case on the builder, or drop terms.",
+      "prerequisites": "On an installed precompiled target supply a linear or nonlinear problem (step.problem for a transient), dx, and tuples of field errors and scalar balance integrands. Use () for unused checks.",
+      "snippet": "import json\nfrom agentfem.backends import precompiled as pc\nterms = pc.problem_integrals(problem, measure=dx, norms=errors, totals=balances)\nrequest = pc.plan(terms)\nprint(json.dumps(request))\n",
+      "source": "cards/operator_system_contracts.json",
+      "title": "\u9884\u7f16\u8bd1\u7b97\u5b50\u68c0\u67e5 / Missing precompiled integrals"
+    },
+    {
+      "aliases": [
         "stokes",
         "navier stokes",
         "\u65af\u6258\u514b\u65af",

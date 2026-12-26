@@ -514,9 +514,11 @@ reference where applicable. The biharmonic adapter uses a split formulation;
 its boundary conditions do not represent every fourth-order problem.
 
 On precompiled targets, each integral must match an installed kernel, including
-loads, tangents and diagnostics. A custom law may require a JIT target even if
-the field and mesh are supported. Treat `AFM-FORM-UNSUPPORTED` as a refusal;
-do not change the equation or silently switch targets.
+loads, tangents and diagnostics. Use `agentfem capabilities --task missing-forms --json`
+for a read-only preflight. If any are missing, stop and request a
+[reviewed supplement](docs/guide/ufl_adoption.md#adding-reviewed-weak-forms-on-windows)
+or ask to use a JIT target. Never change physics, install unapproved code or
+silently switch targets.
 
 ## Reviewed legacy VUMAT sources
 

@@ -102,6 +102,15 @@
     ],
     "tasks": [
       {
+        "id": "missing-forms",
+        "title": "预编译算子检查 / Missing precompiled integrals",
+        "aliases": ["缺失算子", "预编译", "缺少弱式", "missing kernels", "AFM-FORM-UNSUPPORTED"],
+        "entrypoints": ["agentfem.backends.precompiled.problem_integrals", "agentfem.backends.precompiled.plan", "agentfem.backends.precompiled.build", "agentfem.backends.precompiled.install"],
+        "prerequisites": "On an installed precompiled target supply a linear or nonlinear problem (step.problem for a transient), dx, and tuples of field errors and scalar balance integrands. Use () for unused checks.",
+        "limitations": "Checks integral coverage only. If missing is nonempty, stop before solving. Have a trusted matching builder call build(request, reviewed_terms, destination, cache=private_cache). Install only with independent approval and the manifest_sha256 from that builder. Never compile in case.py, run an unreviewed case on the builder, or drop terms.",
+        "snippet": "import json\nfrom agentfem.backends import precompiled as pc\nterms = pc.problem_integrals(problem, measure=dx, norms=errors, totals=balances)\nrequest = pc.plan(terms)\nprint(json.dumps(request))\n"
+      },
+      {
         "id": "vector-scalar",
         "title": "矢量与标量耦合 / Vector–scalar coupling",
         "aliases": ["vector scalar", "矢量标量", "矢量标量耦合", "向量标量", "向量标量耦合"],

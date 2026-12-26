@@ -24,10 +24,12 @@ def run():
         from agentfem.backends import _compiled_forms as pack
         import ffcx.codegeneration.jit as jit
 
-        def reject(*args, **kwargs):
-            raise AssertionError("Consumer attempted runtime compilation")
+        from build_coupled_check import integrals, precompiled, reject
+        from verify_installed import guard
 
+        guard("windows")
         jit.compile_forms = jit.compile_expressions = dolfinx.jit.ffcx_jit = reject
+        assert not precompiled.plan(integrals())["missing"]
         print("Installed pack", pack.probe())
         # Deliberately request a new signature. Never advance an unsupported step.
         step, _, _ = model(2, 7, 1)

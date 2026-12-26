@@ -226,8 +226,8 @@ consumer ran in separate processes on one Windows runner.
 
 With the branch wheel and PyVista installed, run
 `python /path/to/validation/portability/check_coupled.py` in an empty
-directory. A Windows builder must first prepare the reviewed
-supplement with `build_coupled_check.py CACHE` in a fresh environment.
+directory. For Windows, the [acceptance workflow](https://github.com/haoming-luo/agentfem/blob/feat/general-pde/.github/workflows/coupled-pde.yml)
+prepares the standard pack and the reviewed supplement on a separate host.
 The consumer cannot compile missing forms. This test does not extend
 the standard Windows catalog to arbitrary equations.
 
@@ -281,20 +281,50 @@ This checks installed numerical paths, not installation on a clean PC.
 
 #### Adding reviewed weak forms on Windows
 
-On a trusted builder, create the same problem on a small mesh with the
-target element orders, boundary terms and quadrature. Pass
-`problem_integrals(problem, measure=dx, norms=errors, totals=balances)`
-from `validation/portability/build_forms.py` to `build(..., extra=...)`.
-This collects both sides of a linear system or the residual and explicit
-or automatic tangent of a nonlinear problem. Use the actual expressions
-checked by `results.l2_norm` and scalar `results.integral`. Include separate
-signatures for structural changes. Prefer live constants for parameters
-that vary without changing the weak form.
+**Before solving**, ask `agentfem capabilities --task missing-forms --json`.
+On the precompiled target, use the linear or nonlinear problem
+(`step.problem` for the transient above). Include the actual integrands
+used for L² errors and scalar balances, or empty tuples for unused checks.
 
-The builder deduplicates against the standard catalog. The runtime only
-loads matching installation-owned binaries. It does not compile arbitrary
-project code or install a binary from a case. If a signature is missing,
-request a reviewed pack or explicitly choose a JIT environment.
+```python
+from agentfem.backends import precompiled as pc
+
+terms = pc.problem_integrals(problem, measure=dx, norms=errors, totals=balances)
+request = pc.plan(terms)
+```
+
+This includes both linear forms or the residual and its explicit or automatic
+tangent. An empty `request["missing"]` means no additional kernels are
+needed for these integrals. It does not verify solver options or physics.
+Otherwise stop. The JSON request contains signatures and target information,
+not the mesh, Python code or field data.
+
+**On a trusted builder** with the same Windows runtime, reconstruct the
+reviewed terms. A small mesh suffices; retain element orders, quadrature,
+loads and diagnostics. Do not execute a submitted project. Use a private
+cache and a new output directory:
+
+```python
+pin = pc.build(request, reviewed_terms, "delta", cache="private-cache")
+```
+
+The builder checks the complete signature set but compiles only missing
+integrals. Prefer live constants when parameters change. Treat the output
+as executable code: approve the build and obtain its manifest SHA-256
+separately from the transferred directory. A checksum supplied by the
+directory itself does not establish trust.
+
+**Install once**, outside `case.py`, in the writable target environment:
+
+```python
+pc.install(request, "delta", manifest_sha256=approved_pin)
+```
+
+Recreate the terms and repeat `pc.plan`, then run the unchanged case and
+its independent checks. The original pack is immutable. Changing its
+manifest invalidates the supplement; plan again after an upgrade. This
+path covers UFL integrals, not arbitrary expression kernels, new element
+implementations or solver packages.
 
 ## Time-dependent residuals across abstraction levels
 
