@@ -2,7 +2,7 @@ name: Coupled PDE acceptance
 on:
   workflow_dispatch:
   push:
-    branches: [feat/general-pde]
+    branches: [feat/general-pde, feat/pde-continuity]
     paths:
       - '.github/workflows/coupled-pde.yml'
       - 'src/agentfem/**'
@@ -95,6 +95,8 @@ jobs:
         run: micromamba run -n pde python validation/portability/build_coupled_check.py install transfer
       - name: Run installed case in a new process (forbid Windows JIT)
         run: micromamba run -n pde python validation/portability/check_coupled.py
+      - name: Pause, resume, reject changed parameters and reopen the exact installed run
+        run: micromamba run -n pde python validation/portability/check_wave_project.py
       - name: Check installed dynamics, restart and rank-local failures
         if: runner.os == 'Linux'
         timeout-minutes: 4
@@ -116,6 +118,8 @@ jobs:
             wave.npy
             wave.xdmf
             wave.h5
+            restart.json
+            resumed.npy
             operators.json
             result-k*.json
             fields.xdmf

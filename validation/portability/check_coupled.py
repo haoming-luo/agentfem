@@ -34,14 +34,14 @@ def check_guidance():
     assert name in wave["entrypoints"] and query("--api", name)["callable"] == name
 
 
-def wave_history(path):
+def wave_history(path, *, cells=16, start=0):
     """Check the whole trajectory even near a zero crossing of velocity."""
     from agentfem import results
     from mixed_equations import square_order
     from second_order import T, profile, amplitudes
 
     times = results.inspect_visualization(path)["saved_times"]
-    np.testing.assert_allclose(times, np.linspace(0., T, 101), atol=1.e-13, rtol=0)
+    np.testing.assert_allclose(times, np.linspace(0., T, 101)[start:], atol=1.e-13, rtol=0)
     samples = []
     for i, t in enumerate(times):
         frame = results.read_visualization_frame(path, frame=i)
@@ -51,7 +51,7 @@ def wave_history(path):
         # Use each field's peak modal amplitude, not its instantaneous value.
         rms = np.sqrt(np.mean((data - exact)**2, axis=1))
         assert np.all(rms < .005 * np.sqrt(1.09) * np.array([1., 2., 4.])), (t, rms)
-        samples.append(data[:, square_order(xy, 16)])
+        samples.append(data[:, square_order(xy, cells)])
     return np.asarray(samples)
 
 
@@ -129,6 +129,14 @@ def compare(root):
         series = np.load(directory / "wave.npy", allow_pickle=False)
         assert series.shape == (101, 3, 289) and np.isfinite(series).all()
         data["wave_series"] = series
+        restart = json.loads((directory / "restart.json").read_text())
+        assert restart["case"] == info["wave"] and restart["restored_step"] == 37
+        assert restart["max_abs"] <= 1e-12 and "time inputs" in restart["rejection"]
+        data["restart_errors"] = [restart["errors"][f"{stage}_{field}"]
+                                  for stage in ("restored", "final") for field in "uva"]
+        resumed = np.load(directory / "resumed.npy", allow_pickle=False)
+        assert resumed.shape == (64, 3, 1089) and np.isfinite(resumed).all()
+        data["resumed"] = resumed
         assert info["platform"] not in targets
         targets[info["platform"]] = (info, data, history)
     assert set(targets) == {"darwin", "linux", "win32"}

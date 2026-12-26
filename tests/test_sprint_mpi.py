@@ -72,6 +72,7 @@ def test_second_order_local_failure_does_not_strand_peers_or_advance_state():
     with pytest.raises(RuntimeError, match="rank 1: ValueError: bad load"):
         step.run()
     assert step.completed_steps == 1
+    assert float(load.value) == 2. + .25**2
     np.testing.assert_allclose(w.value.x.array, .25**2, atol=1e-12, rtol=0)
     reject = False
     step.run()

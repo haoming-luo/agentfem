@@ -7,7 +7,7 @@ from math import cos, log2, sin, pi, sqrt
 import numpy as np
 import ufl
 from dolfinx import fem
-from agentfem import fields, mesh, operators, problems, results, verification as vf
+from agentfem import fields, mesh, operators, problems, results, time, verification as vf
 
 T = 0.5
 L2_TOL = 0.005
@@ -73,12 +73,18 @@ def errors(state, t, b, dx, scale):
     return values
 
 
-def run(n, steps, damping=0.35, *, output=None):
+def wave_step(n, steps, damping=0.35):
     system, w, update, b, dx = build(n, damping)
+    forcing = time.input_update(update, effects="rhs", identity={
+        "model": "heterogeneous-wave-v1", "damping": damping, "forcing_damping": 0.35})
     step = problems.second_order_transient_run(
         system, current=w, initial_velocity=lambda x: 0.6*profile(x),
-        dt=T/steps, steps=steps, update_load=update, save_every=1, progress=False)
-    scale = reference_amplitude(w)
+        dt=T/steps, steps=steps, update_load=forcing, save_every=1, progress=False)
+    return step, b, dx, reference_amplitude(w)
+
+
+def run(n, steps, damping=0.35, *, output=None):
+    step, b, dx, scale = wave_step(n, steps, damping)
     initial = errors(step.state, 0., b, dx, scale)
     result = step.solve_result(output=output)
     if output is None:
@@ -88,12 +94,12 @@ def run(n, steps, damping=0.35, *, output=None):
     return result, initial, final
 
 
-def field_claims(initial, final):
+def field_claims(initial, final, *, first="initial"):
     return [vf.VerificationClaim.compare(
         name=f"{point}_{key}", observable=f"relative L2 error of {key} at {point}",
         actual=value, expected=0., absolute_tolerance=L2_TOL,
         reference="B(x,y) * d^j/dt^j [cos(2t)+0.3 sin(2t)], j=0,1,2")
-        for point, sample in (("initial", initial), ("final", final))
+        for point, sample in ((first, initial), ("final", final))
         for key, value in sample.items()]
 
 
@@ -141,5 +147,36 @@ def verify(*, output=None):
     return {key: data for key, (_, data) in checks.items()}
 
 
+def project_run(args):
+    """Exercise an installed project in independent pause and resume processes."""
+    from agentfem import project
+
+    context = project.current_run()
+    step, b, dx, scale = wave_step(32, 100, damping=args.damping)
+    if args.pause:
+        project.execute_step(step, context=context, policy=project.RunPolicy(until_step=37))
+        return
+    if args.resume:
+        step.load_checkpoint(args.resume)
+    start = errors(step.state, step.completed_steps * step.dt, b, dx, scale)
+    result = step.solve_result(output=context.artifact("wave.xdmf"))
+    end = errors(step.state, T, b, dx, scale)
+    claims = field_claims(start, end, first="restored" if args.resume else "initial")
+    result.verify("release", claims=claims).require("verified")
+    context.publish(result)
+
+
 if __name__ == "__main__":
-    print(json.dumps(verify(), indent=2, allow_nan=False))
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--continuous", action="store_true")
+    action.add_argument("--pause", action="store_true")
+    action.add_argument("--resume")
+    parser.add_argument("--damping", type=float, default=.35)
+    args = parser.parse_args()
+    if args.continuous or args.pause or args.resume:
+        project_run(args)
+    else:
+        print(json.dumps(verify(), indent=2, allow_nan=False))

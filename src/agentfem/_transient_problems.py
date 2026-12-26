@@ -787,12 +787,15 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
             self.velocity_alpha_predictor,
         ):
             function.x.scatter_forward()
-        if self.update_load is not None:
-            evaluation_time = (1.0 - p.alpha_f) * time_value + p.alpha_f * (
-                time_value - dt
-            )
-            self.update_load(evaluation_time)
-        self._solve_problem()
+        from ._second_order import load_trial
+
+        evaluation_time = (1.0 - p.alpha_f) * time_value + p.alpha_f * (time_value - dt)
+        with load_trial(self.update_load, evaluation_time):
+            try:
+                self._solve_problem()
+            except BaseException:
+                self.state.rollback()
+                raise
         self.state.u_next.value.x.array[:] = (
             u_predictor.x.array + p.beta * dt**2 * self.state.a_next.value.x.array
         )

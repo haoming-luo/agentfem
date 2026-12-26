@@ -7,7 +7,7 @@ import ufl
 from dolfinx import fem
 from mpi4py import MPI
 
-from agentfem import fields, mesh, operators, problems
+from agentfem import fields, mesh, operators, problems, time
 
 
 def oscillator():
@@ -109,6 +109,72 @@ def test_load_callback_cannot_change_stiffness_or_advance_on_failure():
         step.run()
     assert calls == [0., .1] and not step.completed_steps
     np.testing.assert_array_equal(w.value.x.array, 1.)
+    assert float(k.value) == 4.
+
+
+@pytest.mark.parametrize("fault", ["callback", "nonfinite", "solve"])
+def test_failed_trial_restores_load_and_allows_retry(fault, monkeypatch):
+    w, system = oscillator()
+    load = fem.Constant(w.space.mesh, 0.)
+    source = fem.Function(w.space)
+    force = operators.from_ufl((load + source)*w.test*ufl.dx, name="load")
+    forced = operators.second_order_system(system.M, system.K, F=force)
+    calls = []
+
+    def update(t):
+        calls.append(t)
+        load.value = 6. + 4.*t*t
+        source.x.array[:] = 0.
+        if t == .5 and fault == "callback":
+            source.x.array[:] = 11.
+            raise ValueError("bad load")
+        if t == .5 and fault == "nonfinite":
+            source.x.array[0] = np.nan
+
+    step = problems.second_order_transient_run(
+        forced, current=w, dt=.25, steps=4, update_load=update, progress=False)
+    step.run(until_step=1)
+    with monkeypatch.context() as patch:
+        if fault == "solve":
+            def fail():
+                step.state.a_next.value.x.array[:] = -99.
+                raise ValueError("failed trial")
+            patch.setattr(step, "_solve_problem", fail)
+        with pytest.raises(ValueError, match="bad load|finite|failed trial"):
+            step.run()
+    assert step.completed_steps == 1 and float(load.value) == 6.25
+    assert calls == [0., .25, .5]  # No speculative replay of user code.
+    np.testing.assert_array_equal(source.x.array, 0.)
+    np.testing.assert_array_equal(step.state.a_next.value.x.array, step.state.a.value.x.array)
+    fault = None
+    step.run()
+    # u = 1 + t², v = 2t, a = 2.
+    for field in (step.state.u, step.state.v, step.state.a):
+        np.testing.assert_allclose(field.value.x.array, 2., atol=1e-12, rtol=0)
+
+
+def test_composed_rhs_preserves_individual_checkpoint_identities(tmp_path):
+    def make(gain, *, effects="rhs"):
+        w, system = oscillator()
+        rhs = fem.Constant(w.space.mesh, 0.)
+        force = operators.from_ufl(rhs*w.test*ufl.dx, name="force")
+        inputs = time.compose_inputs(
+            time.input_update(lambda t: setattr(rhs, "value", t), effects="rhs",
+                              name="ramp", identity={"slope": 1.}),
+            time.input_update(lambda t: setattr(rhs, "value", float(rhs.value)*gain),
+                              effects=effects, name="scale", identity={"gain": gain}))
+        return problems.second_order_transient_run(
+            operators.second_order_system(system.M, system.K, F=force),
+            current=w, update_load=inputs, dt=.1, steps=3, progress=False)
+
+    step = make(2.)
+    step.run(until_step=1)
+    path = step.save_checkpoint(tmp_path / "checkpoint")
+    make(2.).load_checkpoint(path)
+    with pytest.raises(ValueError, match="time inputs"):
+        make(3.).load_checkpoint(path)
+    with pytest.raises(ValueError, match="right-hand-side"):
+        make(2., effects="operator")
 
 
 @pytest.mark.parametrize("dt, steps", [(np.nan, 3), (.1, 1.5), (0., 5), (.2, 0)])

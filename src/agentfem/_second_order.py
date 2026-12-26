@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Initial data and fixed-operator contract for linear second-order weak forms."""
 
+from contextlib import contextmanager
+from dataclasses import dataclass
+
 import numpy as np
 
 from . import input_effects
@@ -50,32 +53,78 @@ def _initialize_local(system, state, velocity, supports):
     _check_data(state, supports)
 
 
-def fixed_load_update(system, state, supports, callback):
-    if callback is None:
-        return None
-    declared = input_effects.as_update(callback)
-    if declared.declaration == "explicit" and declared.effects != input_effects.normalize_effects("rhs"):
-        raise ValueError("Only right-hand-side updates are supported by this linear time driver.")
-    fixed = {}
-    for op in (system.M, system.C, system.K):
+def _coefficients(*operators):
+    values = {}
+    for op in operators:
         if op is not None:
             form = op.expression
             for c in (*form.coefficients(), *form.constants()):
-                if id(c) in fixed:
-                    continue
-                data = c.x.array if hasattr(c, "x") else c.value
-                fixed[id(c)] = data, data.copy()
+                values[id(c)] = c.x.array if hasattr(c, "x") else c.value
+    return values
+
+
+@dataclass(frozen=True, kw_only=True)
+class _FixedLoad(input_effects.TimeInputUpdate):
+    """Keep the actual load at the accepted station until the trial succeeds."""
+    fixed: tuple
+    loads: tuple
+
+    @contextmanager
+    def trial(self, t):
+        saved = [(data, data.copy()) for data in self.loads]
+        try:
+            super().__call__(t)
+            yield
+        except BaseException:
+            for data, old in (*self.fixed, *saved):
+                data[...] = old
+            raise
+
+    def __call__(self, t):
+        # Initial state and checkpoint restoration have no corrector.
+        with self.trial(t):
+            pass
+
+
+@contextmanager
+def load_trial(update, t):
+    if isinstance(update, _FixedLoad):
+        with update.trial(t):
+            yield
+    else:
+        if update is not None:
+            update(t)
+        yield
+
+
+def fixed_load_update(system, state, supports, callback):
+    if callback is None:
+        return None
+    plan = input_effects.compose(callback)
+    rhs = input_effects.normalize_effects("rhs")
+    for item in plan.updates:
+        if item.declaration == "explicit" and item.effects != rhs:
+            raise ValueError("Only right-hand-side updates are supported by this linear time driver.")
+    declared = input_effects.as_update(callback)
+    identity = declared.identity
+    if isinstance(callback, input_effects.TimeInputPlan):
+        record = plan.summary()
+        identity = record if record["restart_identity_bound"] else None
+    operators = _coefficients(system.M, system.C, system.K)
+    fixed = tuple((data, data.copy()) for data in operators.values())
+    loads = tuple(data for key, data in _coefficients(system.F).items() if key not in operators)
 
     def local_update(t):
         callback(t)
         if supports:
             _check_data(state, supports)
-        if any(not np.array_equal(data, old) for data, old in fixed.values()):
+        if any(not np.array_equal(data, old) for data, old in fixed):
             raise ValueError("update_load may change F(t) only; M, C and K must remain fixed.")
+        if any(not np.isfinite(data).all() for data in loads):
+            raise ValueError("Expected finite load coefficients.")
 
     def update(t):
-        # Do not enter assembly on any rank if a peer rejected the load.
         collective_call(lambda: local_update(t), comm=state.u.value.function_space.mesh.comm,
                         label="Second-order load")
 
-    return input_effects.update(update, effects="rhs", name=declared.name, identity=declared.identity)
+    return _FixedLoad(update, rhs, name=declared.name, identity=identity, fixed=fixed, loads=loads)
