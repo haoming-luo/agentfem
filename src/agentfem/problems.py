@@ -212,6 +212,10 @@ class LinearSystemProblem:
     last_solve_info: object | None = field(default=None, init=False)
     last_lifecycle_summary: dict[str, object] | None = field(default=None, init=False)
 
+    def _precompiled_forms(self):
+        yield self.system.lhs_form()
+        yield self.system.rhs_form()
+
     @classmethod
     def from_operators(
         cls,
@@ -435,6 +439,15 @@ class NonlinearVariationalProblem:
     procedure: object | None = None
     last_solve_info: object | None = field(default=None, init=False)
     unknown: fields._NamedMixed | None = field(default=None, init=False, repr=False)
+
+    def _precompiled_forms(self):
+        from .backends._newton import automatic_tangent
+
+        yield self.residual_form
+        if self.jacobian_form is not None:
+            yield self.jacobian_form
+        else:
+            yield automatic_tangent(self.residual_form, self.solution)
 
     def solve(self):
         """Solve and return the live DOLFINx solution field."""

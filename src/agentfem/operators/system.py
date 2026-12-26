@@ -173,6 +173,20 @@ class SecondOrderSystem:
     def check(self) -> None:
         self.validate().raise_if_errors()
 
+    def _precompiled_forms(self):
+        """Use the corrector's exact kernels plus the unscaled energy operators."""
+        from ..backends._serial_dynamics import weighted_integrals
+
+        self.check()
+        for op in (self.M, self.C, self.K):
+            if op is not None:
+                for _, kernel in weighted_integrals(_expression(op)):
+                    yield kernel
+        yield _expression(self.M)
+        yield _expression(self.K)
+        if self.F is not None:
+            yield _expression(self.F)
+
     def summary(self) -> dict[str, object]:
         return {
             "name": self.name,

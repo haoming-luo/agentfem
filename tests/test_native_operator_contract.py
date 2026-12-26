@@ -147,6 +147,24 @@ def test_supplement_deduplicates_standard_and_repeated_integrals():
     assert sum(map(len, batches)) == len(standard) + len(groups[runtime.EXTRA])
 
 
+def test_inventory_consumes_forms_without_knowing_the_problem_type():
+    import ufl
+    from agentfem import fields, mesh
+
+    w = fields.scalar_unknown(mesh.rectangle((0., 0.), (1., 1.), (2, 2)))
+    a = w.trial*w.test*ufl.dx
+
+    class IndependentProblem:
+        def _precompiled_forms(self):
+            yield a
+
+    solve, norm, total = builder.problem_integrals(
+        IndependentProblem(), norms=(w.value,), totals=(w.value,))
+    assert solve is a
+    assert norm.signature() == (ufl.inner(w.value, w.value)*ufl.dx).signature()
+    assert total.signature() == (w.value*ufl.dx).signature()
+
+
 def test_reviewed_integrals_reuse_live_data_and_preserve_explicit_tangent():
     import ufl
     from agentfem import problems, fields, mesh
