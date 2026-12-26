@@ -105,6 +105,9 @@ interpolating unsaved damage states.
   integration use `--task "nonlinear transient"`. Test a known solution before
   trusting a new equation. Use `result.verify("release", claims=...).require()`
   to enforce numerical checks; `converged` only describes the solve.
+  For diffusion, distinguish the outward derivative `∇u·n` from outward flux
+  `−k∇u·n`. Reverse the boundary term once: the solve may still converge,
+  but an independent field check should reject the reversed sign.
 - Known task, uncertain route: `agentfem capabilities --task "载荷—位移曲线" --json`.
 - For mass scaling or damage onset: `agentfem capabilities --task "质量缩放" --json`.
   Task search is offline guidance, not proof that a particular combination is

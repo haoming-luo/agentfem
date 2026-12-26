@@ -10,6 +10,7 @@ import ufl
 
 from agentfem import constraints, fields, mesh, operators, problems, results, solvers
 from agentfem.backends import _compiled_forms as pack
+from agentfem.verification import VerificationClaim
 
 
 @pytest.mark.parametrize("nonlinear", [False, True])
@@ -129,6 +130,42 @@ def test_implicit_euler_convergence_and_rejected_step():
     reference = _transient(10)
     reference.run()
     np.testing.assert_allclose(step.current.x.array, reference.current.x.array, atol=1e-12, rtol=0)
+
+
+@pytest.mark.parametrize("sign", [1, -1], ids=["outward-derivative", "reversed"])
+def test_convergence_does_not_certify_boundary_flux(sign):
+    domain = mesh.rectangle((0, 0), (1, 1), (2, 2))
+    field = fields.scalar_unknown(domain, name="u")
+    u, v = field.value, field.test
+    old = u.copy()
+    t = dolfinx.fem.Constant(domain, 0.)
+    # u = t(1+x) is exact for P1 and implicit Euler. Only the boundary sign changes.
+    phi = 1 + ufl.SpatialCoordinate(domain)[0]
+    source = phi + (t*phi)**3
+    normal_derivative = t*ufl.FacetNormal(domain)[0]
+    residual = (((u-old)/0.25 + u**3 - source)*v + ufl.inner(ufl.grad(u), ufl.grad(v)))*ufl.dx
+    residual -= sign*normal_derivative*v*ufl.ds
+
+    def update(time):
+        t.value = time
+
+    step = problems.nonlinear_first_order_transient_run(
+        residual=operators.from_ufl(residual, name="balance", role="residual"),
+        current=u, previous=old, dt=0.25, steps=4, update_load=update, progress=False)
+    result = step.solve_result()
+    result.verify().require()
+    assert step.completed_steps == 4
+    error = results.l2_norm(result.field("u") - phi, measure=ufl.dx(domain=domain))
+    claim = VerificationClaim.compare(
+        name="end_field", observable="L2_error", expected=0., actual=error,
+        absolute_tolerance=1e-8, reference="u(x,1) = 1 + x on the unit square")
+    report = result.verify("release", claims=[claim])
+    if sign == 1:
+        report.require()
+    else:
+        assert error > 0.1
+        with pytest.raises(RuntimeError, match="end_field"):
+            report.require()
 
 
 def test_invalid_mixed_names_and_aliased_history():
