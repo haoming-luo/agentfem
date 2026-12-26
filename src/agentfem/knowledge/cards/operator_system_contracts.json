@@ -102,6 +102,15 @@
     ],
     "tasks": [
       {
+        "id": "vector-scalar",
+        "title": "矢量与标量耦合 / Vector–scalar coupling",
+        "aliases": ["vector scalar", "矢量标量", "矢量标量耦合", "向量标量", "向量标量耦合"],
+        "entrypoints": ["agentfem.fields.mixed_unknown", "agentfem.constraints.fixed", "agentfem.problems.linear_system"],
+        "prerequisites": "Supply domain, vector source f, scalar source g and wall marker. Example: vector diffusion plus gradient of b, scalar reaction-diffusion plus divergence of A, both zero on wall.",
+        "limitations": "Continuous Lagrange blocks, not H(div). For incompressible flow see mixed-flow. Requires JIT or matching installed kernels. Verify each field.",
+        "snippet": "import ufl\nfrom agentfem import fields, constraints, operators, problems\npair = fields.mixed_unknown(domain, degrees={'A': 2, 'b': 1}, vectors=('A',))\nu, p = ufl.split(pair.trial)\nv, q = ufl.split(pair.test)\na = (ufl.inner(ufl.grad(u), ufl.grad(v)) + ufl.dot(ufl.grad(p), v) + ufl.dot(ufl.grad(p), ufl.grad(q)) + (p + ufl.div(u))*q)*ufl.dx\nL = (ufl.dot(f, v) + g*q)*ufl.dx\nbc = [constraints.fixed(pair.value.sub(i), on=wall) for i in (0, 1)]\nresult = problems.linear_system(operators.from_ufl(a, name='K'), operators.from_ufl(L, name='F'), unknown=pair, constraints=bc).solve_result()\nA, b = result.field('A'), result.field('b')\n"
+      },
+      {
         "id": "mixed-transient",
         "title": "耦合非线性瞬态 / Coupled nonlinear transient fields",
         "aliases": ["混合瞬态", "耦合瞬态", "混合场瞬态", "非线性混合场", "mixed transient", "coupled transient", "nonlinear mixed fields"],

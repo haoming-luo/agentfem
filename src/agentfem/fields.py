@@ -244,8 +244,22 @@ class DisplacementPressureUnknown:
         return _standalone_component(self.value, 1, name=name)
 
 
+class _NamedMixed:
+    """Independent snapshots of named components, including vector blocks."""
+
+    def snapshots(self):
+        return {name: _standalone_component(self.value, i, name=name)
+                for i, name in enumerate(self.component_names)}
+
+    def refresh(self, components):
+        self.value.x.scatter_forward()
+        for i, component in enumerate(components):
+            component.interpolate(self.value.sub(i))
+            component.x.scatter_forward()
+
+
 @dataclass(frozen=True)
-class VelocityPressureUnknown:
+class VelocityPressureUnknown(_NamedMixed):
     """Taylor--Hood velocity/pressure unknown for incompressible flow."""
 
     name: str
@@ -258,6 +272,7 @@ class VelocityPressureUnknown:
     velocity_degree: int = 2
     pressure_degree: int = 1
     kind: str = "velocity_pressure"
+    component_names = ("Velocity", "Pressure")
 
     @property
     def function_space(self):
@@ -294,19 +309,8 @@ def _standalone_component(function, component, *, name):
 
 
 @dataclass(frozen=True)
-class _MixedScalars(UnknownField):
+class _MixedFields(_NamedMixed, UnknownField):
     component_names: tuple[str, ...] = ()
-
-    def snapshots(self):
-        return {name: _standalone_component(self.value, i, name=name)
-                for i, name in enumerate(self.component_names)}
-
-    def refresh(self, components):
-        """Reuse independent component spaces between saved frames."""
-        self.value.x.scatter_forward()
-        for i, component in enumerate(components):
-            component.interpolate(self.value.sub(i))
-            component.x.scatter_forward()
 
 
 def mixed_scalar_unknown(domain, *, degrees: dict[str, int]) -> UnknownField:
@@ -317,18 +321,33 @@ def mixed_scalar_unknown(domain, *, degrees: dict[str, int]) -> UnknownField:
     For residuals, split w.value and pass the bundle w as the nonlinear
     solution or transient current. solve_result() returns named snapshots.
     """
+    return mixed_unknown(domain, degrees=degrees)
+
+
+def mixed_unknown(domain, *, degrees: dict[str, int], vectors: tuple[str, ...] = ()) -> UnknownField:
+    """Ordered continuous Lagrange blocks; vector blocks use the mesh dimension.
+
+    For example degrees={"flux": 2, "potential": 1}, vectors=("flux",).
+    Split trial/test with ufl.split, not flat indexing. For incompressible
+    flow prefer velocity_pressure, which checks the Taylor–Hood orders.
+    """
     import basix.ufl
 
     if not isinstance(degrees, dict) or len(degrees) < 2 or any(
         not isinstance(key, str) or not key.strip() or key != key.strip() or "/" in key
         or type(order) is not int or order < 1 for key, order in degrees.items()
     ):
-        raise ValueError("Expected at least two named scalar fields with positive integer degrees.")
+        raise ValueError("Expected at least two named scalar or vector fields with positive integer degrees.")
+    if (not isinstance(vectors, (tuple, list)) or any(not isinstance(k, str) or k not in degrees
+                                                     for k in vectors)
+            or len(set(vectors)) != len(vectors)):
+        raise ValueError("vectors must name distinct blocks in degrees.")
     domain = getattr(domain, "domain", domain)
-    elements = [basix.ufl.element("Lagrange", domain.basix_cell(), order)
-                for order in degrees.values()]
+    elements = [basix.ufl.element("Lagrange", domain.basix_cell(), order,
+                                 shape=(domain.geometry.dim,) if key in vectors else ())
+                for key, order in degrees.items()]
     space = fem.functionspace(domain, basix.ufl.mixed_element(elements))
-    return _MixedScalars(name="Mixed", kind="mixed_scalar", space=space,
+    return _MixedFields(name="Mixed", kind="mixed" if vectors else "mixed_scalar", space=space,
                          component_names=tuple(degrees), value=spaces.named_function(space, "Mixed"),
                          trial=spaces.trial_function(space), test=spaces.test_function(space))
 

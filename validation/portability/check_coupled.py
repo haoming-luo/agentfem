@@ -14,6 +14,7 @@ def run():
     import agentfem
     import dolfinx
     from coupled_fields import model
+    import mixed_equations
 
     case = Path(__file__).with_name("coupled_fields.py")
     assert Path(agentfem.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
@@ -39,9 +40,14 @@ def run():
         else:
             raise AssertionError("Expected missing form diagnostic")
     runpy.run_path(str(case), run_name="__main__")
+    nodal = []
+    Path("mixed.json").write_text(json.dumps(mixed_equations.verify(nodal=nodal), allow_nan=False))
+    np.save("mixed.npy", np.concatenate(nodal))
+    mixed = Path(mixed_equations.__file__)
     Path("target.json").write_text(json.dumps({
         "platform": sys.platform, "petsc": dolfinx.has_petsc, "dolfinx": dolfinx.__version__,
         "version": agentfem.__version__, "case": hashlib.sha256(case.read_text(encoding="utf-8").encode()).hexdigest(),
+        "mixed": hashlib.sha256(mixed.read_text(encoding="utf-8").encode()).hexdigest(),
     }))
 
 
@@ -53,14 +59,21 @@ def compare(root):
         history = np.load(directory / "history.npy", allow_pickle=False)
         assert history.shape == (5, 3, 1089) and np.isfinite(history).all()
         assert set(data) == {"1", "2", "control"}
+        extra = json.loads((directory / "mixed.json").read_text())
+        assert set(extra) == {"coupled", "stokes", "fourth", "shift", "decoupled", "wrong_sign", "wrong_trace"}
+        data.update(extra)
+        nodes = np.load(directory / "mixed.npy", allow_pickle=False)
+        assert nodes.shape == (4*65**2 + 4*33**2,) and np.isfinite(nodes).all()
+        data["nodes"] = nodes
         assert info["platform"] not in targets
         targets[info["platform"]] = (info, data, history)
     assert set(targets) == {"darwin", "linux", "win32"}
     ref, values, fields = targets["darwin"]
     for info, data, history in targets.values():
-        assert all(info[key] == ref[key] for key in ("version", "case", "dolfinx"))
+        assert all(info[key] == ref[key] for key in ("version", "case", "mixed", "dolfinx"))
         for key in values:
             np.testing.assert_allclose(data[key], values[key], rtol=0, atol=1e-9, equal_nan=False)
+            print(info["platform"], key, np.max(np.abs(np.subtract(data[key], values[key]))))
         np.testing.assert_allclose(history, fields, rtol=0, atol=1e-9)
         print(info, "max field difference", np.max(np.abs(history-fields)))
 

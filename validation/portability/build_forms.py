@@ -274,6 +274,30 @@ def plan():
                 yield scope, forms._operator_signature(normalized), normalized
 
 
+def problem_integrals(problem, *, measure=ufl.dx, norms=(), totals=()):
+    """Collect a reviewed problem's solve and scalar checks without solving it.
+
+    Pass a linear system or nonlinear variational problem on a small mesh
+    with the target elements. Use the same expressions as l2_norm/integral.
+    """
+    from agentfem.problems import LinearSystemProblem, NonlinearVariationalProblem
+    from agentfem.backends._newton import automatic_tangent
+
+    if isinstance(problem, LinearSystemProblem):
+        yield problem.system.lhs_form()
+        yield problem.system.rhs_form()
+    elif isinstance(problem, NonlinearVariationalProblem):
+        yield problem.residual_form
+        tangent = problem.jacobian_form
+        yield tangent if tangent is not None else automatic_tangent(problem.residual_form, problem.solution)
+    else:
+        raise TypeError("Expected a linear system or nonlinear variational problem.")
+    for error in norms:
+        yield ufl.inner(error, error)*measure
+    for value in totals:
+        yield value*measure
+
+
 def _planned_integrals(extra):
     """Append reviewed UFL integrals, never a solver or project-specific factory."""
     yield from plan()

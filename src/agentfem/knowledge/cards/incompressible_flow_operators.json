@@ -84,11 +84,11 @@
       {
         "id": "mixed-flow",
         "title": "不可压流动 / Stokes and Navier–Stokes",
-        "aliases": ["stokes", "navier stokes", "斯托克斯", "纳维斯托克斯"],
-        "entrypoints": ["agentfem.fields.velocity_pressure", "agentfem.operators.viscous_flow_operator", "agentfem.operators.pressure_coupling_operator", "agentfem.operators.incompressibility_operator", "agentfem.operators.convective_momentum_operator"],
-        "prerequisites": "Supply domain and viscosity nu. These are the Taylor–Hood Stokes blocks. For Navier–Stokes use the live velocity for transport in a nonlinear residual.",
-        "limitations": "Specify velocity data and a pressure gauge if pressure is undetermined. Check divergence and compare pressure with a common reference. Not a general fluid solver.",
-        "snippet": "from agentfem import fields, operators\nvp = fields.velocity_pressure(domain)\nu, p = vp.trial\nv, q = vp.test\na = (operators.viscous_flow_operator(u, v, nu).expression\n     + operators.pressure_coupling_operator(p, v).expression\n     + operators.incompressibility_operator(u, q).expression)\n"
+        "aliases": ["stokes", "navier stokes", "斯托克斯", "纳维斯托克斯", "不可压流动", "压力参考点", "pressure gauge"],
+        "entrypoints": ["agentfem.fields.velocity_pressure", "agentfem.operators.viscous_flow_operator", "agentfem.operators.pressure_coupling_operator", "agentfem.operators.incompressibility_operator", "agentfem.operators.convective_momentum_operator", "agentfem.constraints.pin", "agentfem.problems.linear_system"],
+        "prerequisites": "Closed Stokes flow: domain, viscosity nu, vector body force f, wall marker and a pressure node xy. Requires MUMPS and JIT or matching installed kernels.",
+        "limitations": "Pin only one free pressure constant. Do not pin a pressure fixed by traction. Check boundary flux, divergence and pressure against an independent reference. Navier–Stokes needs a nonlinear residual.",
+        "snippet": "import ufl\nfrom agentfem import constraints, fields, operators, problems, solvers\nvp = fields.velocity_pressure(domain)\nu, p = vp.trial\nv, q = vp.test\na = (operators.viscous_flow_operator(u, v, nu).expression\n     + operators.pressure_coupling_operator(p, v).expression\n     + operators.incompressibility_operator(u, q).expression)\nbc = [constraints.fixed(vp.velocity, on=wall), constraints.pin(vp.pressure, at=xy)]\nF = operators.from_ufl(ufl.dot(f, v)*ufl.dx, name='load')\nproblem = problems.linear_system(operators.from_ufl(a, name='K'), F, unknown=vp, constraints=bc, solver_options=solvers.direct_solver(package='mumps'))\nresult = problem.solve_result()\nvelocity, pressure = result.field('Velocity'), result.field('Pressure')\n"
       }
     ],
     "minimal_example_language": "text",

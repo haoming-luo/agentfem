@@ -1894,7 +1894,7 @@ def _explicit_inertia_identity(step):
 
 def _mixed_unknown(step):
     unknown = getattr(getattr(step, "problem", None), "unknown", None)
-    return unknown if isinstance(unknown, fields._MixedScalars) else None
+    return unknown if isinstance(unknown, fields._NamedMixed) else None
 
 
 def _save_transient_checkpoint(step, path, state, *, portable: bool = False) -> Path:

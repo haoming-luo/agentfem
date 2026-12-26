@@ -1130,11 +1130,20 @@ def pin(
     tolerance: float = 1.0e-10,
     name: str = "pin",
 ):
-    """Create an explicit point support at one physical coordinate."""
+    """Point support or a single scalar reference, e.g. pin(vp.pressure, at=(x, y)).
+
+    Only use a pressure pin when the pressure is free up to one constant.
+    It does not enforce compatible boundary fluxes.
+    """
 
     coordinate = np.asarray(at, dtype=float).reshape(-1)
-    shape = tuple(getattr(getattr(target, "value", target), "ufl_shape", ()))
-    if len(shape) != 1 or coordinate.size != int(shape[0]):
+    function = getattr(target, "value", target)
+    shape = tuple(function.ufl_shape)
+    space = function.function_space
+    if not shape:
+        if components is not None or coordinate.size != space.mesh.geometry.dim:
+            raise ValueError("Scalar pin requires one mesh coordinate and no components.")
+    elif len(shape) != 1 or coordinate.size != int(shape[0]):
         raise ValueError("pin coordinate must match the displacement dimension.")
     selected_tolerance = float(tolerance)
     if (
@@ -1161,8 +1170,7 @@ def pin(
         name=name,
     )
 
-    function = getattr(target, "value", target)
-    comm = function.function_space.mesh.comm
+    comm = space.mesh.comm
     for index, item in enumerate(support.dirichlet):
         indices, owned = item.bc.dof_indices()
         count = int(comm.allreduce(int(owned), op=MPI.SUM))
@@ -1172,10 +1180,17 @@ def pin(
                 f"degrees of freedom ({item.name}); "
                 "choose a mesh node or adjust the coordinate/tolerance."
             )
-        space = function.function_space
-        points = space.tabulate_dof_coordinates()[
-            np.asarray(indices[:owned]) // space.dofmap.index_map_bs
-        ]
+        if not shape and count != 1:
+            raise ValueError(f"AFM-CONSTRAINT-PIN-AMBIGUOUS: expected one scalar dof, found {count}.")
+        if space.component():
+            collapsed, parent = space.collapse()
+            points = collapsed.tabulate_dof_coordinates()[
+                np.isin(parent, indices[:owned]).reshape(-1, collapsed.dofmap.index_map_bs).any(axis=1)
+            ]
+        else:
+            points = space.tabulate_dof_coordinates()[
+                np.asarray(indices[:owned]) // space.dofmap.index_map_bs
+            ]
         matched = [point[: coordinate.size].tolist() for point in points]
         support.dirichlet[index] = replace(
             item,

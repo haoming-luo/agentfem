@@ -19,11 +19,11 @@ def from_linear_variational_problem(problem, solution, *, name: str):
 
 
 def _solution_result(problem, solution, *, name, metadata, unit=None):
-    """Keep scalar components distinct on every named system route."""
+    """Keep components distinct on every named system route."""
 
-    from ..fields import _MixedScalars
+    from ..fields import _NamedMixed
     unknown = getattr(problem, "unknown", None)
-    if isinstance(unknown, _MixedScalars):
+    if isinstance(unknown, _NamedMixed):
         from .core import SimulationResult
         result = SimulationResult(name=name, metadata=metadata)
         for key, field in unknown.snapshots().items():

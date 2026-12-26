@@ -1796,7 +1796,10 @@
         "stokes",
         "navier stokes",
         "\u65af\u6258\u514b\u65af",
-        "\u7eb3\u7ef4\u65af\u6258\u514b\u65af"
+        "\u7eb3\u7ef4\u65af\u6258\u514b\u65af",
+        "\u4e0d\u53ef\u538b\u6d41\u52a8",
+        "\u538b\u529b\u53c2\u8003\u70b9",
+        "pressure gauge"
       ],
       "card_id": "agentfem.operator.incompressible_flow",
       "card_status": "supported",
@@ -1805,12 +1808,14 @@
         "agentfem.operators.viscous_flow_operator",
         "agentfem.operators.pressure_coupling_operator",
         "agentfem.operators.incompressibility_operator",
-        "agentfem.operators.convective_momentum_operator"
+        "agentfem.operators.convective_momentum_operator",
+        "agentfem.constraints.pin",
+        "agentfem.problems.linear_system"
       ],
       "id": "mixed-flow",
-      "limitations": "Specify velocity data and a pressure gauge if pressure is undetermined. Check divergence and compare pressure with a common reference. Not a general fluid solver.",
-      "prerequisites": "Supply domain and viscosity nu. These are the Taylor\u2013Hood Stokes blocks. For Navier\u2013Stokes use the live velocity for transport in a nonlinear residual.",
-      "snippet": "from agentfem import fields, operators\nvp = fields.velocity_pressure(domain)\nu, p = vp.trial\nv, q = vp.test\na = (operators.viscous_flow_operator(u, v, nu).expression\n     + operators.pressure_coupling_operator(p, v).expression\n     + operators.incompressibility_operator(u, q).expression)\n",
+      "limitations": "Pin only one free pressure constant. Do not pin a pressure fixed by traction. Check boundary flux, divergence and pressure against an independent reference. Navier\u2013Stokes needs a nonlinear residual.",
+      "prerequisites": "Closed Stokes flow: domain, viscosity nu, vector body force f, wall marker and a pressure node xy. Requires MUMPS and JIT or matching installed kernels.",
+      "snippet": "import ufl\nfrom agentfem import constraints, fields, operators, problems, solvers\nvp = fields.velocity_pressure(domain)\nu, p = vp.trial\nv, q = vp.test\na = (operators.viscous_flow_operator(u, v, nu).expression\n     + operators.pressure_coupling_operator(p, v).expression\n     + operators.incompressibility_operator(u, q).expression)\nbc = [constraints.fixed(vp.velocity, on=wall), constraints.pin(vp.pressure, at=xy)]\nF = operators.from_ufl(ufl.dot(f, v)*ufl.dx, name='load')\nproblem = problems.linear_system(operators.from_ufl(a, name='K'), F, unknown=vp, constraints=bc, solver_options=solvers.direct_solver(package='mumps'))\nresult = problem.solve_result()\nvelocity, pressure = result.field('Velocity'), result.field('Pressure')\n",
       "source": "cards/incompressible_flow_operators.json",
       "title": "\u4e0d\u53ef\u538b\u6d41\u52a8 / Stokes and Navier\u2013Stokes"
     },
@@ -2058,18 +2063,22 @@
     {
       "aliases": [
         "\u53cc\u8c03\u548c",
-        "biharmonic"
+        "biharmonic",
+        "\u56db\u9636\u65b9\u7a0b",
+        "fourth order"
       ],
       "card_id": "agentfem.operator.biharmonic_split",
       "card_status": "supported",
       "entrypoints": [
+        "agentfem.fields.mixed_scalar_unknown",
         "agentfem.operators.split_laplacian_operator",
+        "agentfem.constraints.component_dirichlet",
         "agentfem.problems.linear_system"
       ],
       "id": "split-biharmonic",
       "limitations": "Only for this split closure. A clamped edge cannot be replaced by w=0. Verify both fields.",
-      "prerequisites": "Supply a scalar unknown w. Solve \u2212\u0394w=f followed by \u2212\u0394u=w on compatible spaces with independently specified boundary data.",
-      "snippet": "from agentfem import operators\nK = operators.split_laplacian_operator(w.trial, w.test)\n",
+      "prerequisites": "Supply domain, source f and boundary marker wall. Navier closure: u=0 and w=\u2212\u0394u=0 on the boundary. Requires JIT or matching installed kernels.",
+      "snippet": "import ufl\nfrom agentfem import fields, operators, constraints, problems\npair = fields.mixed_scalar_unknown(domain, degrees={'u': 1, 'w': 1})\nu, w = ufl.split(pair.trial)\nv, z = ufl.split(pair.test)\na = (operators.split_laplacian_operator(u, v).expression - w*v*ufl.dx\n     + operators.split_laplacian_operator(w, z).expression)\nbc = [constraints.component_dirichlet(pair, i, wall) for i in (0, 1)]\nK = operators.from_ufl(a, name='K')\nF = operators.from_ufl(f*z*ufl.dx, name='load')\nresult = problems.linear_system(K, F, unknown=pair, constraints=bc).solve_result()\nprimary, auxiliary = result.field('u'), result.field('w')\n",
       "source": "cards/biharmonic_split_operators.json",
       "title": "\u53cc\u8c03\u548c / Split biharmonic equation"
     },
@@ -2151,6 +2160,28 @@
       "source": "cards/thermoelastic_analysis.json",
       "template": "steady-heat",
       "title": "\u7a33\u6001\u5bfc\u70ed / steady heat conduction"
+    },
+    {
+      "aliases": [
+        "vector scalar",
+        "\u77e2\u91cf\u6807\u91cf",
+        "\u77e2\u91cf\u6807\u91cf\u8026\u5408",
+        "\u5411\u91cf\u6807\u91cf",
+        "\u5411\u91cf\u6807\u91cf\u8026\u5408"
+      ],
+      "card_id": "agentfem.operator.system_contracts",
+      "card_status": "supported",
+      "entrypoints": [
+        "agentfem.fields.mixed_unknown",
+        "agentfem.constraints.fixed",
+        "agentfem.problems.linear_system"
+      ],
+      "id": "vector-scalar",
+      "limitations": "Continuous Lagrange blocks, not H(div). For incompressible flow see mixed-flow. Requires JIT or matching installed kernels. Verify each field.",
+      "prerequisites": "Supply domain, vector source f, scalar source g and wall marker. Example: vector diffusion plus gradient of b, scalar reaction-diffusion plus divergence of A, both zero on wall.",
+      "snippet": "import ufl\nfrom agentfem import fields, constraints, operators, problems\npair = fields.mixed_unknown(domain, degrees={'A': 2, 'b': 1}, vectors=('A',))\nu, p = ufl.split(pair.trial)\nv, q = ufl.split(pair.test)\na = (ufl.inner(ufl.grad(u), ufl.grad(v)) + ufl.dot(ufl.grad(p), v) + ufl.dot(ufl.grad(p), ufl.grad(q)) + (p + ufl.div(u))*q)*ufl.dx\nL = (ufl.dot(f, v) + g*q)*ufl.dx\nbc = [constraints.fixed(pair.value.sub(i), on=wall) for i in (0, 1)]\nresult = problems.linear_system(operators.from_ufl(a, name='K'), operators.from_ufl(L, name='F'), unknown=pair, constraints=bc).solve_result()\nA, b = result.field('A'), result.field('b')\n",
+      "source": "cards/operator_system_contracts.json",
+      "title": "\u77e2\u91cf\u4e0e\u6807\u91cf\u8026\u5408 / Vector\u2013scalar coupling"
     },
     {
       "aliases": [

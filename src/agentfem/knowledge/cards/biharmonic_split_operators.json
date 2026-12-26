@@ -77,11 +77,11 @@
       {
         "id": "split-biharmonic",
         "title": "双调和 / Split biharmonic equation",
-        "aliases": ["双调和", "biharmonic"],
-        "entrypoints": ["agentfem.operators.split_laplacian_operator", "agentfem.problems.linear_system"],
-        "prerequisites": "Supply a scalar unknown w. Solve −Δw=f followed by −Δu=w on compatible spaces with independently specified boundary data.",
+        "aliases": ["双调和", "biharmonic", "四阶方程", "fourth order"],
+        "entrypoints": ["agentfem.fields.mixed_scalar_unknown", "agentfem.operators.split_laplacian_operator", "agentfem.constraints.component_dirichlet", "agentfem.problems.linear_system"],
+        "prerequisites": "Supply domain, source f and boundary marker wall. Navier closure: u=0 and w=−Δu=0 on the boundary. Requires JIT or matching installed kernels.",
         "limitations": "Only for this split closure. A clamped edge cannot be replaced by w=0. Verify both fields.",
-        "snippet": "from agentfem import operators\nK = operators.split_laplacian_operator(w.trial, w.test)\n"
+        "snippet": "import ufl\nfrom agentfem import fields, operators, constraints, problems\npair = fields.mixed_scalar_unknown(domain, degrees={'u': 1, 'w': 1})\nu, w = ufl.split(pair.trial)\nv, z = ufl.split(pair.test)\na = (operators.split_laplacian_operator(u, v).expression - w*v*ufl.dx\n     + operators.split_laplacian_operator(w, z).expression)\nbc = [constraints.component_dirichlet(pair, i, wall) for i in (0, 1)]\nK = operators.from_ufl(a, name='K')\nF = operators.from_ufl(f*z*ufl.dx, name='load')\nresult = problems.linear_system(K, F, unknown=pair, constraints=bc).solve_result()\nprimary, auxiliary = result.field('u'), result.field('w')\n"
       }
     ],
     "minimal_example_language": "text",

@@ -229,7 +229,7 @@ class LinearSystemProblem:
 
         from . import operators
 
-        if isinstance(unknown, fields._MixedScalars) and solution is not None and solution is not unknown.value:
+        if isinstance(unknown, fields._NamedMixed) and solution is not None and solution is not unknown.value:
             raise ValueError("Use the mixed unknown's own solution field.")
         strong_bcs, mpc_constraint = _split_linear_constraints(
             constraints=constraints,
@@ -434,7 +434,7 @@ class NonlinearVariationalProblem:
     petsc_options_prefix: str = "agentfem_nonlinear_"
     procedure: object | None = None
     last_solve_info: object | None = field(default=None, init=False)
-    unknown: fields._MixedScalars | None = field(default=None, init=False, repr=False)
+    unknown: fields._NamedMixed | None = field(default=None, init=False, repr=False)
 
     def solve(self):
         """Solve and return the live DOLFINx solution field."""
@@ -750,7 +750,7 @@ def nonlinear(
         petsc_options_prefix=petsc_options_prefix,
         procedure=procedures.nonlinear_static(),
     )
-    if isinstance(solution, fields._MixedScalars):
+    if isinstance(solution, fields._NamedMixed):
         problem.unknown = solution
     return problem
 

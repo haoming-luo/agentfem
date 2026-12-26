@@ -21,7 +21,7 @@ jobs:
           - os: macos-15
             packages: python=3.11 mpich petsc4py c-compiler cxx-compiler yaml<0.2.6
           - os: windows-2025
-            packages: python=3.13
+            packages: python=3.13 python-mumps=0.0.6 mumps-seq=5.8.2
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -56,6 +56,8 @@ jobs:
             target.json
             history.npy
             measurements.json
+            mixed.json
+            mixed.npy
             result-k*.json
             fields.xdmf
             fields.h5

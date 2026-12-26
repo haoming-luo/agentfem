@@ -29,16 +29,56 @@ def test_installed_pde_routes_and_operator_snippets():
         assert route["matches"] and not route["execution_checked"], family
     domain = mesh.rectangle((0, 0), (1, 1), (2, 2), cell_type="triangle")
     w = fields.scalar_unknown(domain)
-    for query in ("poisson", "helmholtz", "wave", "convection_diffusion", "stokes", "biharmonic"):
+    for query in ("poisson", "helmholtz", "wave", "convection_diffusion", "stokes", "biharmonic", "vector scalar"):
         task = task_record(query)["matches"][0]
         data = dict(domain=domain, w=w, k=1., f=1., mu=-2. if query == "helmholtz" else 0.,
                     c=1., beta=(1., 0.), nu=1.)
+        if query in ("stokes", "biharmonic", "vector scalar"):
+            data.update(wall=lambda x: np.any(np.isclose(x[:2], 0.) | np.isclose(x[:2], 1.), axis=0),
+                        xy=(.5, .5), g=1.)
+            if query != "biharmonic":
+                data["f"] = ufl.as_vector((1., 0.))
         exec(task["snippet"], data)
         for key in ("K", "F", "system", "advection", "frozen_burgers"):
             if key in data:
                 data[key].check()
         if query == "stokes":
             assert len(data["a"].arguments()) == 2
+            assert np.max(abs(data["velocity"].x.array)) < 1e-12
+            x = ufl.SpatialCoordinate(domain)
+            assert results.l2_norm(data["pressure"] - (x[0]-.5), measure=ufl.dx(domain=domain)) < 1e-12
+
+
+def test_scalar_reference_matches_exactly_one_pressure_dof():
+    domain = mesh.rectangle((0, 0), (1, 1), (4, 4), cell_type="triangle")
+    vp = fields.velocity_pressure(domain)
+    bc = constraints.pin(vp.pressure, at=(.5, .5), value=2.)
+    point = bc.dirichlet[0].match_evidence
+    assert point["owned_global_dofs"] == 1
+    np.testing.assert_allclose(point["matched_coordinates"], [[.5, .5]])
+    with pytest.raises(ValueError, match="PIN-EMPTY"):
+        constraints.pin(vp.pressure, at=(.1, .1))
+    with pytest.raises(ValueError, match="PIN-AMBIGUOUS"):
+        constraints.pin(vp.pressure, at=(.5, .5), tolerance=.4)
+    with pytest.raises(ValueError, match="Scalar pin"):
+        constraints.pin(vp.pressure, at=(.5,))
+
+
+def test_vector_scalar_snapshots_keep_block_shapes_and_do_not_alias():
+    domain = mesh.rectangle((0, 0), (1, 1), (2, 2))
+    for bad in ("A", ("unknown",), ("A", "A")):
+        with pytest.raises(ValueError, match="distinct blocks"):
+            fields.mixed_unknown(domain, degrees={"q": 1, "A": 2}, vectors=bad)
+    pair = fields.mixed_unknown(domain, degrees={"q": 1, "A": 2}, vectors=("A",))
+    pair.value.sub(1).interpolate(lambda x: np.vstack((x[0], 2*x[1])))
+    fields_out = pair.snapshots()
+    pair.value.x.array[:] = 9
+    assert fields_out["q"].ufl_shape == ()
+    assert fields_out["A"].ufl_shape == (2,)
+    x, y = ufl.SpatialCoordinate(domain)
+    error = fields_out["A"] - ufl.as_vector((x, 2*y))
+    assert results.l2_norm(error, measure=ufl.dx(domain=domain)) < 1e-12
+    np.testing.assert_array_equal(fields_out["q"].x.array, 0.)
 
 
 def test_mixed_transient_guidance_with_spatial_term():
