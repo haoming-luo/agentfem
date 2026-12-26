@@ -284,13 +284,13 @@ def _transient_heat_rejection(model, request: StepRequest) -> str | None:
         return None
     if request.option("Q") is not None and request.option("F") is not None:
         return "Pass Q= or F= for the transient heat source, not both."
-    if request.option("C") is not None or request.option("K") is not None:
-        from ._step_builders_thermal import heat_operator_rejection
+    from ._step_builders_thermal import _uses_enthalpy, heat_operator_rejection
 
-        return heat_operator_rejection(
-            _registered_materials(model, request), C=request.option("C"), K=request.option("K")
-        )
-    return None
+    materials = _registered_materials(model, request)
+    if (request.procedure is not None and request.procedure.algorithm == "implicit_euler"
+            and request.procedure.nonlinear != _uses_enthalpy(materials)):
+        return "Implicit Euler nonlinear flag conflicts with the selected thermal material."
+    return heat_operator_rejection(materials, C=request.option("C"), K=request.option("K"))
 
 
 def _lower_transient_heat(model, request: StepRequest):

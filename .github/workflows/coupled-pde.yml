@@ -9,6 +9,7 @@ on:
       - 'validation/portability/**'
       - 'tests/test_second_order_weak_forms.py'
       - 'tests/test_sprint_mpi.py'
+      - 'tests/test_transient_heat_operator_contract.py'
 permissions:
   contents: read
 
@@ -98,7 +99,9 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 4
         run: |
-          micromamba run -n pde python -I -m pytest -o pythonpath= -q tests/test_second_order_weak_forms.py
+          micromamba run -n pde python -I -m pytest -o pythonpath= -q \
+            tests/test_second_order_weak_forms.py tests/test_transient_heat_operator_contract.py \
+            tests/test_p1_platform.py::test_transient_heat_history_drives_global_arrhenius_creep_component
           micromamba run -n pde mpiexec -n 2 python -I -m pytest -o pythonpath= -q tests/test_sprint_mpi.py
       - uses: actions/upload-artifact@v7
         with:

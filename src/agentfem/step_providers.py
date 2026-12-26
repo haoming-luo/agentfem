@@ -725,12 +725,24 @@ def _resolve_procedure(model, *, analysis: str, options, requested):
     stateful = analysis == "nonlinear_transient" or any(
         _supports_stateful_constitutive(selected) for selected in materials
     )
-    return procedures.resolve(
+    study = getattr(model, "study", None)
+    choice = requested if requested is not None else method
+    procedure = procedures.resolve(
         analysis=analysis,
-        requested=requested if requested is not None else method,
-        preferred=getattr(getattr(model, "study", None), "preferred_procedure", None),
+        requested=choice,
+        preferred=getattr(study, "preferred_procedure", None),
         stateful=stateful,
     )
+    if (analysis == "first_order_transient"
+            and getattr(study, "physics", None) == "heat_transfer"
+            and procedure.algorithm == "implicit_euler"
+            and not isinstance(choice, procedures.SolutionProcedure)):
+        # A method name specifies the integrator, not whether the thermal
+        # residual depends on temperature. Preserve explicit procedure objects.
+        from ._step_builders_thermal import _uses_enthalpy
+
+        return replace(procedure, nonlinear=_uses_enthalpy(materials))
+    return procedure
 
 
 def _policy_value_summary(value):

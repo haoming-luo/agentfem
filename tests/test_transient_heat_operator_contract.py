@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from mpi4py import MPI
 
-from agentfem import constitutive, fields, materials, mesh, models, operators, studies
+from agentfem import constitutive, fields, materials, mesh, models, operators, procedures, studies
 from agentfem.step_providers import StepCapabilityError
 
 
@@ -29,6 +29,33 @@ def _unit_square(*, nonlinear=False):
         specific_heat=2.0, conductivity=conductivity, reference_temperature=300.0,
     ))
     return model, temperature
+
+
+@pytest.mark.parametrize("nonlinear", [False, True])
+@pytest.mark.parametrize("explicit_material", [False, True])
+def test_heat_request_and_execution_agree_on_enthalpy(nonlinear, explicit_material):
+    model, temperature = _unit_square(nonlinear=nonlinear)
+    options = dict(dt=.25, steps=2, progress=False)
+    if explicit_material:
+        options["material"] = model.materials[0].item
+    info = models.step_capability(model, target=temperature, options=options)
+    assert info["ready"] and info["procedure"]["nonlinear"] is nonlinear
+    step = model.step(target=temperature, procedure="backward_euler", **options)
+    assert step.procedure.summary() == info["procedure"]
+    step.run()
+    np.testing.assert_allclose(temperature.value.x.array, 300., atol=1e-10, rtol=0)
+
+
+@pytest.mark.parametrize("nonlinear", [False, True])
+def test_incompatible_explicit_heat_procedure_rejected_before_registration(nonlinear):
+    model, temperature = _unit_square(nonlinear=nonlinear)
+    request = procedures.implicit_euler(nonlinear=not nonlinear)
+    options = dict(dt=.25, steps=1)
+    info = models.step_capability(model, target=temperature, procedure=request, options=options)
+    assert not info["supported"] and info["procedure"] == request.summary()
+    with pytest.raises(StepCapabilityError, match="nonlinear flag"):
+        model.step(target=temperature, procedure=request, **options)
+    assert not model.steps
 
 
 @pytest.mark.parametrize("entry", ["step", "heat_transfer_step"])
