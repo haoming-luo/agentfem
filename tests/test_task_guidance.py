@@ -13,6 +13,8 @@ from agentfem._task_discovery import task_record
 
 @pytest.mark.parametrize("task,words", [
     ("custom-weak-form", ("自定义弱式", "custom PDE", "UFL")),
+    ("mixed-scalars", ("混合场", "mixed fields")),
+    ("nonlinear-transient", ("瞬态非线性", "nonlinear transient")),
     ("modal", ("固有频率", "modal")), ("point-history", ("端点位移随时间", "point")),
     ("load-path", ("载荷—位移曲线", "load displacement")),
     ("mesh-input", ("网格", "mesh import")), ("standard-output", ("云图", "output")),

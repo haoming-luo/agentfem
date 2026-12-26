@@ -9,6 +9,32 @@ A working Python/UFL solver is a reusable numerical asset. Adopt it incrementall
 keep the same mesh, elements, boundary conditions, time scheme and solver first.
 Do not replace a successful numerical method merely to use a named operator.
 
+## Find an installed recipe
+
+Run `agentfem capabilities --task "mixed fields" --json` or
+`agentfem capabilities --task "nonlinear transient" --json`. The snippet
+identifies the forms to supply. Inspect a parameter with
+`agentfem capabilities --api problems.nonlinear_first_order_transient_run --json`.
+
+For a stationary coupled scalar system, list the Lagrange degrees in field
+order. Use the same order when splitting trial and test functions and setting
+component boundaries. The linear solve returns named, independent snapshots.
+Use the original fields for errors; display interpolation is not a reference.
+This route does not infer a stable velocity–pressure pair or fix a nullspace.
+
+For implicit Euler, set the initial condition before copying the previous
+field. Include the storage term **once** in the residual, with the same time
+step passed to the driver. A load callback sets coefficients at an absolute
+time, including the last accepted time after a failed attempt. Do not advance
+history in that callback.
+
+For a known solution, compare each field separately with `results.l2_norm`.
+When halving the mesh spacing or time step, the measured order is
+`log2(error_coarse / error_fine)`. The three-level estimate from
+`convergence_study` instead uses differences between successive observations.
+Use `VerificationClaim.compare` and `result.verify("release", claims=[claim]).require()`
+to enforce the tolerance. A solver can converge to the wrong model.
+
 ## Adopt a weak form
 
 ```python
@@ -106,6 +132,26 @@ must also test the exact runtime version they freeze.
 
 References: [DOLFINx 0.10 mesh API](https://docs.fenicsproject.org/dolfinx/v0.10.0/python/generated/dolfinx.mesh.html)
 and [UFL form language](https://docs.fenicsproject.org/ufl/main/manual/form_language.html).
+
+### First-use verification on an installed package
+
+A fresh agent used the installed task and API help without reading the repository.
+These checks used a unit square, triangular P1 elements and one macOS PETSc rank.
+The agent supplied the weak forms, data and error checks; AgentFEM handled
+assembly, solves, differentiation, time advancement and field output.
+
+- Mixed: prescribe zero boundary values and choose the right-hand sides of
+  `-Δu + u - v` and `-Δv + 2v - u` for `u = sin(πx) sin(πy)`, `v = 2u`.
+  With 8, 16 and 32 subdivisions per side, both L² orders exceeded 1.9.
+  Final errors were 0.001396 and 0.002552 (limits 0.0015 and 0.0027).
+- Transient: solve `u_t - Δu + u³ = 2t + t⁶` with zero initial data and zero
+  flux on an 8 × 8 grid. The exact solution `u = t²` isolates time error.
+  At t = 1, doubling 10 through 160 implicit Euler steps gave L² orders
+  0.896, 0.947, 0.973 and 0.986. The first pair fell short of 0.90;
+  the final error was 0.003802 (limit 0.004).
+
+These results do not establish arbitrary mixed-space stability or availability
+of custom forms on precompiled runtimes.
 
 ## Time-dependent residuals across abstraction levels
 

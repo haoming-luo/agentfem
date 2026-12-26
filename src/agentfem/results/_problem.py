@@ -21,6 +21,16 @@ def from_linear_variational_problem(problem, solution, *, name: str):
 def from_linear_system_problem(problem, solution, *, name: str):
     """Build the result of a direct engineering-operator solve."""
 
+    from ..fields import _MixedScalars
+    if isinstance(problem.unknown, _MixedScalars):
+        from .core import SimulationResult
+        result = SimulationResult(name=name, metadata={"problem": problem.summary()})
+        for key, field in problem.unknown.snapshots().items():
+            result.add_field(key, field, processing={
+                "method": "primary_finite_element_solution", "representation": "finite_element_dofs",
+                "postprocessed": False})
+        return result
+
     return from_solution(
         solution,
         name=name,

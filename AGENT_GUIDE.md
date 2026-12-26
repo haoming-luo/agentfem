@@ -101,6 +101,10 @@ interpolating unsaved damage states.
 - Uncertain parameter: `agentfem capabilities --api MODULE.CALLABLE --json`.
 - No matching physical model: query `agentfem capabilities --task "custom PDE" --json`.
   [Add only the missing weak form](WORKFLOW.md#custom-stationary-equations).
+  For coupled scalar fields use `--task "mixed fields"`; for implicit time
+  integration use `--task "nonlinear transient"`. Test a known solution before
+  trusting a new equation. Use `result.verify("release", claims=...).require()`
+  to enforce numerical checks; `converged` only describes the solve.
 - Known task, uncertain route: `agentfem capabilities --task "载荷—位移曲线" --json`.
 - For mass scaling or damage onset: `agentfem capabilities --task "质量缩放" --json`.
   Task search is offline guidance, not proof that a particular combination is

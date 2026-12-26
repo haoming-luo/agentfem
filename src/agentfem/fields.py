@@ -293,6 +293,38 @@ def _standalone_component(function, component, *, name):
     return result
 
 
+@dataclass(frozen=True)
+class _MixedScalars(UnknownField):
+    component_names: tuple[str, ...] = ()
+
+    def snapshots(self):
+        return {name: _standalone_component(self.value, i, name=name)
+                for i, name in enumerate(self.component_names)}
+
+
+def mixed_scalar_unknown(domain, *, degrees: dict[str, int]) -> UnknownField:
+    """Create ordered continuous scalar fields for a monolithic linear system.
+
+    Pass e.g. degrees={"a": 2, "b": 1}. Use ufl.split on trial and test,
+    component_dirichlet in insertion order, and linear_system(unknown=...).
+    solve_result() returns standalone fields under the supplied names.
+    """
+    import basix.ufl
+
+    if not isinstance(degrees, dict) or len(degrees) < 2 or any(
+        not isinstance(key, str) or not key.strip() or key != key.strip() or "/" in key
+        or type(order) is not int or order < 1 for key, order in degrees.items()
+    ):
+        raise ValueError("Expected at least two named scalar fields with positive integer degrees.")
+    domain = getattr(domain, "domain", domain)
+    elements = [basix.ufl.element("Lagrange", domain.basix_cell(), order)
+                for order in degrees.values()]
+    space = fem.functionspace(domain, basix.ufl.mixed_element(elements))
+    return _MixedScalars(name="Mixed", kind="mixed_scalar", space=space,
+                         component_names=tuple(degrees), value=spaces.named_function(space, "Mixed"),
+                         trial=spaces.trial_function(space), test=spaces.test_function(space))
+
+
 def scalar_unknown(domain, *, name: str = "Unknown", degree: int = 1, value=0.0) -> UnknownField:
     """Create a scalar finite-element unknown."""
 

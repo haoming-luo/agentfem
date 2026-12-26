@@ -1211,6 +1211,9 @@ class FirstOrderTransientStep:
         if self._selected_operator_policy == "refresh_each_step":
             started = perf_counter()
             self.problem.solve()
+            info = getattr(self.problem, "last_solve_info", None)
+            if info is not None and not info.converged:
+                raise RuntimeError("AFM-NEWTON-FAILED: refusing an unconverged transient increment.")
             stage = (
                 "linear_system_solve"
                 if linear_problem is not None

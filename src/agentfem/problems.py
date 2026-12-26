@@ -229,6 +229,8 @@ class LinearSystemProblem:
 
         from . import operators
 
+        if isinstance(unknown, fields._MixedScalars) and solution is not None and solution is not unknown.value:
+            raise ValueError("Use the mixed unknown's own solution field.")
         strong_bcs, mpc_constraint = _split_linear_constraints(
             constraints=constraints,
             bcs=bcs,
@@ -1027,7 +1029,7 @@ def first_order_transient_run(
 def nonlinear_first_order_transient_run(
     *,
     residual,
-    jacobian,
+    jacobian=None,
     current,
     previous,
     dt: float,
@@ -1047,25 +1049,30 @@ def nonlinear_first_order_transient_run(
     name: str = "nonlinear_first_order_transient",
     petsc_options_prefix: str = "agentfem_nonlinear_transient_",
 ) -> FirstOrderTransientStep:
-    """Create a nonlinear implicit-Euler step with the shared lifecycle."""
+    """Advance an integrated implicit-Euler residual, differentiating it if jacobian is omitted.
+
+    Include the storage term in residual, using distinct current and previous
+    functions on the same space. update_load(t) must also accept the last
+    accepted time on rollback. The step copies current to previous on success.
+    """
 
     from . import procedures
 
-    if dt <= 0.0:
+    if not np.isfinite(dt) or dt <= 0.0:
         raise ValueError("nonlinear_first_order_transient_run requires dt > 0.")
-    if steps <= 0:
+    if isinstance(steps, bool) or not isinstance(steps, (int, np.integer)) or steps <= 0:
         raise ValueError("nonlinear_first_order_transient_run requires steps > 0.")
+    if (current.function_space != previous.function_space
+            or np.shares_memory(current.x.array, previous.x.array)):
+        raise ValueError("Use distinct current and previous functions on the same space.")
     procedure = procedures.implicit_euler()
-    problem = NonlinearVariationalProblem(
-        residual_form=residual,
-        jacobian_form=jacobian,
-        solution=current,
-        bcs=_collect_bcs(constraints=constraints, bcs=bcs),
+    problem = nonlinear(
+        residual, current, jacobian=jacobian, constraints=constraints, bcs=bcs,
         solver_options=solver_options,
         name=name,
         petsc_options_prefix=petsc_options_prefix,
-        procedure=procedure,
     )
+    problem.procedure = procedure
     return FirstOrderTransientStep(
         name=name,
         problem=problem,

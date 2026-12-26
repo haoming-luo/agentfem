@@ -1793,6 +1793,28 @@
     },
     {
       "aliases": [
+        "\u6df7\u5408\u573a",
+        "\u6df7\u5408\u6807\u91cf",
+        "mixed fields",
+        "mixed PDE",
+        "coupled scalars"
+      ],
+      "card_id": "agentfem.operator.system_contracts",
+      "card_status": "supported",
+      "entrypoints": [
+        "agentfem.fields.mixed_scalar_unknown",
+        "agentfem.constraints.component_dirichlet",
+        "agentfem.problems.linear_system"
+      ],
+      "id": "mixed-scalars",
+      "limitations": "Continuous Lagrange scalar components, stationary linear problem. Choose a stable pair yourself. Custom kernels need a JIT runtime. Check each field against an independent reference.",
+      "prerequisites": "Supply a mesh domain. Define integrated bilinear a and linear L using the split arguments below. marker is a vectorized coordinate predicate.",
+      "snippet": "import ufl\nfrom agentfem import constraints, fields, operators, problems\nw = fields.mixed_scalar_unknown(domain, degrees={'A': 1, 'B': 1})\nu, v = ufl.split(w.trial)\np, q = ufl.split(w.test)\nbcs = [constraints.component_dirichlet(w.space, i, marker=marker, value=0., name=f'wall{i}') for i in range(2)]\n# Insert a and L here.\nr = problems.linear_system(operators.from_ufl(a, name='K'), operators.from_ufl(L, name='F'), unknown=w, constraints=bcs).solve_result()\nprint(r.field('A').name, r.field('B').name)\n",
+      "source": "cards/operator_system_contracts.json",
+      "title": "\u6df7\u5408\u573a / Mixed scalar fields"
+    },
+    {
+      "aliases": [
         "\u6a21\u6001",
         "\u56fa\u6709\u9891\u7387",
         "modal",
@@ -1810,6 +1832,28 @@
       "snippet": "step = model.step(target=u, modes=3)\nresult = step.solve_result()\nfrequencies_hz = result.quantity(\"frequencies\")\n",
       "source": "cards/solution_procedures.json",
       "title": "\u6a21\u6001\u9891\u7387 / modal frequencies"
+    },
+    {
+      "aliases": [
+        "\u975e\u7ebf\u6027\u77ac\u6001",
+        "\u77ac\u6001\u975e\u7ebf\u6027",
+        "transient nonlinear",
+        "nonlinear transient",
+        "implicit Euler"
+      ],
+      "card_id": "agentfem.operator.system_contracts",
+      "card_status": "supported",
+      "entrypoints": [
+        "agentfem.fields.scalar_unknown",
+        "agentfem.problems.nonlinear_first_order_transient_run",
+        "agentfem.results.l2_norm"
+      ],
+      "id": "nonlinear-transient",
+      "limitations": "Fixed implicit Euler, unit storage in this snippet. Keep old and current distinct. Custom kernels need a JIT runtime. Check time refinement and results.l2_norm(r.field('u') - exact, measure=ufl.dx(domain=domain)).",
+      "prerequisites": "Supply domain, dt, steps and constraints bcs. Set initial data before copying. Add the integrated spatial residual S using u.value and u.test; use update_load(t) to change live coefficients at end-of-step time.",
+      "snippet": "import ufl\nfrom dolfinx import fem\nfrom agentfem import fields, operators, problems\nu = fields.scalar_unknown(domain, name='u')\nold = u.value.copy()\nt = fem.Constant(domain, 0.)\ndef update(now):\n    t.value = now\n# Insert spatial residual S here, using t for time dependence.\nR = (u.value-old)*u.test/dt*ufl.dx + S\nstep = problems.nonlinear_first_order_transient_run(residual=operators.from_ufl(R, name='balance', role='residual'), current=u.value, previous=old, dt=dt, steps=steps, update_load=update, constraints=bcs, progress=False)\nr = step.solve_result()\n",
+      "source": "cards/operator_system_contracts.json",
+      "title": "\u77ac\u6001\u975e\u7ebf\u6027 / Nonlinear transient PDE"
     },
     {
       "aliases": [
