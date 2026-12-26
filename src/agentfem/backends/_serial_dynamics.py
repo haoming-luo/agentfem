@@ -2,17 +2,17 @@
 # SPDX-License-Identifier: Apache-2.0
 """Compose installed linear operators before lifting, never after elimination."""
 
+import numpy as np
 import ufl
 from ufl.constantvalue import ScalarValue, Zero
 
 from ._serial_linear import PreparedSerialLinear, UnsupportedForm, _matrix, _terms
 
 
-def _component_matrix(expression, space, signatures):
+def weighted_integrals(expression):
     # Scalar multiplication of a UFL form scales each integral separately.
     # Factor only an outer numerical weight (e.g. Rayleigh damping). Preserve
     # all tags, material fields and integration metadata on the kernel.
-    matrix = None
     for integral in expression.integrals():
         integrand = integral.integrand()
         if isinstance(integrand, Zero):
@@ -23,7 +23,13 @@ def _component_matrix(expression, space, signatures):
             if isinstance(left, ScalarValue):
                 scale = float(left)
                 integral = integral.reconstruct(integrand=right)
-        bound = _terms(ufl.Form([integral]), space)
+        yield scale, ufl.Form([integral])
+
+
+def _component_matrix(expression, space, signatures):
+    matrix = None
+    for scale, form in weighted_integrals(expression):
+        bound = _terms(form, space)
         signatures.extend(key for _, key in bound)
         part = _matrix(bound) * scale
         matrix = part if matrix is None else matrix + part
@@ -38,7 +44,7 @@ class PreparedEffectiveSystem(PreparedSerialLinear):
     def __init__(self, terms, force, solution, bcs):
         self._set_space(solution, bcs)
         space = solution.function_space
-        self.rhs = _terms(force, space)
+        self.rhs = () if force is None else _terms(force, space)
         self.signatures = [key for _, key in self.rhs]
         self.constants = []
         self.actions = []
@@ -54,7 +60,7 @@ class PreparedEffectiveSystem(PreparedSerialLinear):
         self._factorize(effective, require_support=False)
 
     def _load_vector(self):
-        load = super()._load_vector()
+        load = super()._load_vector() if self.rhs else np.zeros_like(self.solution.x.array)
         for matrix, weight, predictor in self.actions:
             load -= weight * (matrix @ predictor.x.array)
         return load

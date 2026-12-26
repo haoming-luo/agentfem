@@ -95,11 +95,16 @@ def ordered(field, n):
         raise ValueError("Cross-target nodal export requires a single rank.")
     m = n * space.ufl_element().degree
     xy = space.tabulate_dof_coordinates()[:, :2]
+    return field.x.array.reshape(len(xy), -1)[square_order(xy, m)].ravel()
+
+
+def square_order(xy, m):
+    """Validate and match every lattice node by coordinates, never by value."""
     order = np.lexsort(np.rint(xy*m).T)
     grid = np.arange(m+1)/m
     expected = np.column_stack((np.tile(grid, m+1), np.repeat(grid, m+1)))
     np.testing.assert_allclose(xy[order], expected, atol=1e-13, rtol=0)
-    return field.x.array.reshape(len(xy), -1)[order].ravel()
+    return order
 
 
 def measure(factory, n, *, snapshots=None, nodal=None, **options):

@@ -24,9 +24,10 @@ __all__ = ["problem_integrals", "plan", "build", "install"]
 def problem_integrals(problem, *, measure=None, norms=(), totals=()):
     """Collect a reviewed problem's solve and scalar checks without solving it.
 
-    Pass a linear system or nonlinear variational problem on a small mesh
+    Pass a linear problem, SecondOrderSystem or nonlinear problem on a small mesh
     with the target elements. Use the same expressions as l2_norm/integral.
     """
+    from ..operators import SecondOrderSystem
     from ..problems import LinearSystemProblem, NonlinearVariationalProblem
     from ._newton import automatic_tangent
 
@@ -35,12 +36,25 @@ def problem_integrals(problem, *, measure=None, norms=(), totals=()):
     if isinstance(problem, LinearSystemProblem):
         yield problem.system.lhs_form()
         yield problem.system.rhs_form()
+    elif isinstance(problem, SecondOrderSystem):
+        from ._serial_dynamics import weighted_integrals
+
+        problem.check()
+        for op in (problem.M, problem.C, problem.K):
+            if op is not None:
+                for _, kernel in weighted_integrals(op.expression):
+                    yield kernel
+        # Energy diagnostics assemble the original, unweighted-by-time forms.
+        yield problem.M.expression
+        yield problem.K.expression
+        if problem.F is not None:
+            yield problem.F.expression
     elif isinstance(problem, NonlinearVariationalProblem):
         yield problem.residual_form
         tangent = problem.jacobian_form
         yield tangent if tangent is not None else automatic_tangent(problem.residual_form, problem.solution)
     else:
-        raise TypeError("Expected a linear system or nonlinear variational problem.")
+        raise TypeError("Expected a linear system, second-order system or nonlinear variational problem.")
     for error in norms:
         yield ufl.inner(error, error)*measure
     for value in totals:

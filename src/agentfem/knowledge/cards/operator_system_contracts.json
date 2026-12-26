@@ -139,12 +139,12 @@
       },
       {
         "id": "scalar-wave",
-        "title": "标量波动 / Scalar wave",
-        "aliases": ["wave", "波动方程", "scalar wave"],
-        "entrypoints": ["agentfem.operators.mass_operator", "agentfem.operators.diffusion_operator", "agentfem.operators.second_order_system", "agentfem.problems.implicit_dynamics"],
-        "prerequisites": "Supply scalar unknown w and constant speed c for u_tt − c² Δu = f. Set both initial displacement and velocity and a consistent initial acceleration.",
-        "limitations": "These are undamped spatial operators. Supply load and boundary data for the time driver. Check phase error and unforced energy; a first-order heat step is not a wave integrator.",
-        "snippet": "from agentfem import operators\nM = operators.mass_operator(w)\nK = operators.diffusion_operator(w, conductivity=c**2)\nsystem = operators.second_order_system(M, K)\n"
+        "title": "二阶瞬态 / Scalar wave and damped systems",
+        "aliases": ["wave", "波动方程", "scalar wave", "二阶瞬态", "second-order transient", "damped wave", "阻尼波", "newmark"],
+        "entrypoints": ["agentfem.operators.from_ufl", "agentfem.operators.second_order_system", "agentfem.problems.second_order_transient_run", "agentfem.problems.implicit_dynamics"],
+        "prerequisites": "For M u_tt + C u_t + K u = F(t), set w.value.interpolate(u0) on fields.scalar_unknown(domain). Wrap integrated forms using w.trial, w.test and operators.from_ufl(form, name=...). Pass C= and F= to second_order_system. For a changing load use a live fem.Constant in F and update_load(t) at zero and every endpoint. Read step.state.u/v/a.value and check each against an independent solution.",
+        "limitations": "Linear fixed operators, stationary supports and compatible initial data. Initial acceleration is solved, not prescribed. For precompiled targets plan problem_integrals(system) before construction. Check phase and unforced energy separately from convergence.",
+        "snippet": "from agentfem import operators, problems\nM = operators.mass_operator(w)\nK = operators.diffusion_operator(w, conductivity=c**2)\nsystem = operators.second_order_system(M, K)\nstep = problems.second_order_transient_run(system, current=w, initial_velocity=lambda x: x[0], dt=0.01, steps=4, progress=False)\nresult = step.solve_result()\n"
       },
       {
         "id": "mixed-scalars",

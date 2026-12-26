@@ -28,6 +28,31 @@ def check_guidance():
         api = query("--api", name)
         assert api["callable"] == name and api["inspection"] == "installed_source"
     print("Installed preflight APIs:", task["entrypoints"])
+    wave = query("--task", "newmark")["matches"][0]
+    assert wave["id"] == "scalar-wave"
+    name = "agentfem.problems.second_order_transient_run"
+    assert name in wave["entrypoints"] and query("--api", name)["callable"] == name
+
+
+def wave_history(path):
+    """Check the whole trajectory even near a zero crossing of velocity."""
+    from agentfem import results
+    from mixed_equations import square_order
+    from second_order import T, profile, amplitudes
+
+    times = results.inspect_visualization(path)["saved_times"]
+    np.testing.assert_allclose(times, np.linspace(0., T, 101), atol=1.e-13, rtol=0)
+    samples = []
+    for i, t in enumerate(times):
+        frame = results.read_visualization_frame(path, frame=i)
+        xy = frame.points[:, :2]
+        data = np.asarray([frame.point_data[key] for key in ("wave", "wave_t", "wave_tt")])
+        exact = np.outer(amplitudes(t), profile(xy.T))
+        # Use each field's peak modal amplitude, not its instantaneous value.
+        rms = np.sqrt(np.mean((data - exact)**2, axis=1))
+        assert np.all(rms < .005 * np.sqrt(1.09) * np.array([1., 2., 4.])), (t, rms)
+        samples.append(data[:, square_order(xy, 16)])
+    return np.asarray(samples)
 
 
 def run():
@@ -36,6 +61,7 @@ def run():
     import dolfinx
     from coupled_fields import model
     import mixed_equations
+    import second_order
 
     case = Path(__file__).with_name("coupled_fields.py")
     assert Path(agentfem.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
@@ -66,11 +92,15 @@ def run():
     nodal = []
     Path("mixed.json").write_text(json.dumps(mixed_equations.verify(nodal=nodal), allow_nan=False))
     np.save("mixed.npy", np.concatenate(nodal))
+    wave = second_order.verify(output="wave.xdmf")
+    Path("wave.json").write_text(json.dumps(wave, allow_nan=False))
+    np.save("wave.npy", wave_history("wave.xdmf"))
     mixed = Path(mixed_equations.__file__)
     Path("target.json").write_text(json.dumps({
         "platform": sys.platform, "petsc": dolfinx.has_petsc, "dolfinx": dolfinx.__version__,
         "version": agentfem.__version__, "case": hashlib.sha256(case.read_text(encoding="utf-8").encode()).hexdigest(),
         "mixed": hashlib.sha256(mixed.read_text(encoding="utf-8").encode()).hexdigest(),
+        "wave": hashlib.sha256(Path(second_order.__file__).read_text(encoding="utf-8").encode()).hexdigest(),
     }))
 
 
@@ -88,12 +118,23 @@ def compare(root):
         nodes = np.load(directory / "mixed.npy", allow_pickle=False)
         assert nodes.shape == (4*65**2 + 4*33**2,) and np.isfinite(nodes).all()
         data["nodes"] = nodes
+        wave = json.loads((directory / "wave.json").read_text())
+        assert wave["mesh"]["trust"] == wave["time"]["trust"] == "verified"
+        control = wave["wrong_damping"]
+        assert control["converged"] and not control["accepted"]
+        assert control["failed"] == ["final_a", "final_v", "initial_a"]
+        rows = [*wave["mesh"]["samples"], *wave["time"]["samples"], control]
+        assert len(rows) == 7
+        data["wave_errors"] = [[row[k][f] for k in ("initial", "final") for f in "uva"] for row in rows]
+        series = np.load(directory / "wave.npy", allow_pickle=False)
+        assert series.shape == (101, 3, 289) and np.isfinite(series).all()
+        data["wave_series"] = series
         assert info["platform"] not in targets
         targets[info["platform"]] = (info, data, history)
     assert set(targets) == {"darwin", "linux", "win32"}
     ref, values, fields = targets["darwin"]
     for info, data, history in targets.values():
-        assert all(info[key] == ref[key] for key in ("version", "case", "mixed", "dolfinx"))
+        assert all(info[key] == ref[key] for key in ("version", "case", "mixed", "wave", "dolfinx"))
         for key in values:
             np.testing.assert_allclose(data[key], values[key], rtol=0, atol=1e-9, equal_nan=False)
             print(info["platform"], key, np.max(np.abs(np.subtract(data[key], values[key]))))

@@ -11,15 +11,18 @@ from pathlib import Path
 from agentfem.backends import _compiled_forms as pack, precompiled
 from agentfem.backends.precompiled import problem_integrals
 if __package__:
+    from . import second_order
     from .coupled_fields import model
     from . import mixed_equations as mixed
 else:
+    import second_order
     from coupled_fields import model
     import mixed_equations as mixed
 
 
 def integrals():
     # Use the same small mesh to enumerate signatures for every refinement.
+    yield from second_order.terms()
     for k, source in ((1, 1), (2, 2), (0, 1)):
         step, exact, measure = model(2, k, source)
         values = tuple(step.problem.unknown.snapshots().values())

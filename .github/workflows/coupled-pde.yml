@@ -52,7 +52,8 @@ jobs:
         include:
           - os: ubuntu-latest
             packages: python=3.11 mpich petsc4py c-compiler cxx-compiler
-          - os: macos-latest
+          # Keep the PETSc comparison independent of the arm64 runner backlog.
+          - os: macos-15-intel
             packages: python=3.11 mpich petsc4py c-compiler cxx-compiler yaml<0.2.6
           - os: windows-2025
             packages: python=3.13 python-mumps=0.0.6 mumps-seq=5.8.2
@@ -100,6 +101,10 @@ jobs:
             measurements.json
             mixed.json
             mixed.npy
+            wave.json
+            wave.npy
+            wave.xdmf
+            wave.h5
             operators.json
             result-k*.json
             fields.xdmf

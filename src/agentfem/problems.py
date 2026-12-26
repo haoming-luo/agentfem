@@ -1210,6 +1210,76 @@ def modal_analysis(
     )
 
 
+def _effective_problem(terms, force, solution, bcs, options):
+    """Build either initial equilibrium or a Newmark corrector from the same terms."""
+    from dolfinx import has_petsc
+
+    rhs = None if force is None else force.expression
+    if not has_petsc:
+        return _SerialEffectiveProblem(terms, rhs, solution, bcs, options)
+    lhs = sum(weight * form for form, weight, _, _ in terms if weight)
+    for form, _, weight, predictor in terms:
+        if weight:
+            term = weight * ufl.action(form, predictor)
+            rhs = -term if rhs is None else rhs - term
+    return LinearVariationalProblem(
+        fem.form(lhs), fem.form(rhs), solution, bcs, options  # jit-only: PETSc; serial binds each term above
+    )
+
+
+def second_order_transient_run(
+    system, *, current, initial_velocity=None, dt: float, steps: int,
+    constraints=(), bcs=None, update_load=None, solver_options=None,
+    progress=True, save_every=None, checkpoint_policy=None,
+    name: str = "second_order_transient",
+) -> ImplicitDynamicsStep:
+    """Advance M u_tt + C u_t + K u = F(t) by average-acceleration Newmark.
+
+    Pass operators.second_order_system(M, K, C, F) on one scalar or vector
+    space. Set current.value to u(0); initial_velocity is an interpolation
+    callable or same-space function (default zero). Fixed Dirichlet data
+    must match u(0) and have zero velocity. Omit F for free vibration.
+
+    Construction calls update_load(0.) and solves for the initial acceleration.
+    Only the load may vary. step.solve_result() registers the primary field.
+    Read derivatives from step.state.v.value and step.state.a.value, or pass
+    output="wave.xdmf" to solve_result to save all three fields together.
+    Quadratic energies assume symmetric mass and stiffness.
+    """
+    from .state import second_order_state
+    from ._second_order import initialize, fixed_load_update
+
+    if (not np.isfinite(dt) or dt <= 0 or isinstance(steps, bool)
+            or not isinstance(steps, (int, np.integer)) or steps <= 0):
+        raise ValueError("Expected finite dt > 0 and a positive integer number of steps.")
+    system.check()
+    value = fields.unwrap(current)
+    state = second_order_state(
+        value, displacement_name=value.name, velocity_name=f"{value.name}_t",
+        acceleration_name=f"{value.name}_tt",
+    )
+    supports = _collect_bcs(constraints=constraints, bcs=bcs)
+    initialize(system, state, fields.unwrap(initial_velocity), supports)
+    update = fixed_load_update(system, state, supports, update_load)
+    step = implicit_dynamics(
+        state=state, mass=system.M, damping=system.C, stiffness=system.K,
+        force=system.F, dt=dt, steps=steps, bcs=supports, update_load=update,
+        solver_options=solver_options, progress=progress, save_every=save_every,
+        checkpoint_policy=checkpoint_policy, name=name,
+    )
+    if update is not None:
+        update(0.)
+    terms = [(system.M.expression, 1., 0., None)]
+    if system.C is not None:
+        terms.append((system.C.expression, 0., 1., state.v.value))
+    terms.append((system.K.expression, 0., 1., value))
+    _effective_problem(
+        terms, system.F, state.a.value, step.problem.bcs, solver_options
+    ).solve()
+    state.rollback()
+    return step
+
+
 def implicit_dynamics(
     *,
     state,
@@ -1266,20 +1336,9 @@ def implicit_dynamics(
     terms.append((stiffness.expression, (1.0 - af) * beta * dt**2, 1., u_alpha_predictor))
     source_bcs = _collect_bcs(constraints=constraints, bcs=bcs)
     acceleration_bcs = _zero_kinematic_bcs(source_bcs)
-    from dolfinx import has_petsc
-    if has_petsc:
-        lhs = sum(weight * form for form, weight, _, _ in terms)
-        rhs = force.expression
-        for form, _, weight, predictor in terms:
-            if weight:
-                rhs -= weight * ufl.action(form, predictor)
-        problem = LinearVariationalProblem(
-            fem.form(lhs), fem.form(rhs), state.a_next.value, acceleration_bcs, solver_options
-        )
-    else:
-        problem = _SerialEffectiveProblem(
-            terms, force.expression, state.a_next.value, acceleration_bcs, solver_options
-        )
+    problem = _effective_problem(
+        terms, force, state.a_next.value, acceleration_bcs, solver_options
+    )
     return ImplicitDynamicsStep(
         name=name,
         state=state,

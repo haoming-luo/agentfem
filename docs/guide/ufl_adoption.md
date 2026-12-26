@@ -341,6 +341,58 @@ transient values the maximum was below 2.23e-16. The limits were unchanged:
 absolute 1e-9 and zero relative tolerance. These are operator and
 numerical checks, not a clean Windows desktop installation test.
 
+## Second-order transients
+
+Use `agentfem capabilities --task newmark` for linear scalar or vector
+problems of the form **M u″ + C u′ + K u = F(t)**. Use an existing dynamics
+Study when it already represents the physics. Otherwise, wrap just the
+missing integrated forms with `operators.from_ufl`.
+
+```python
+w.value.interpolate(u0)
+system = operators.second_order_system(M, K, C=C, F=F)
+step = problems.second_order_transient_run(
+    system, current=w, initial_velocity=v0, update_load=load_at,
+    dt=dt, steps=steps, save_every=1,
+)
+result = step.solve_result(output="wave.xdmf")
+```
+
+On a precompiled target, plan `pc.problem_integrals(system, ...)` **before**
+constructing the step. Include the error norms. One live reference amplitude
+can serve every time and every derivative on the same space.
+
+The driver calls `load_at(0.)`, solves **M a₀ = F(0) − C v₀ − K u₀**,
+and samples the load at each Newmark endpoint. For free vibration omit F
+and the callback. The mass must be invertible on the free degrees of
+freedom. Keep M, C, K and prescribed boundary values fixed. Set initial
+values to match the supports and zero their velocities. Moving supports
+and nonlinear restoring forces are outside this route.
+
+Without a file, `solve_result()` registers the primary field. Use
+`step.state.v.value` and `step.state.a.value` for the derivatives.
+With the time series above all three fields are saved. Check them
+separately: the displacement can pass while acceleration is wrong.
+Check energy conservation only for the appropriate unforced, undamped
+system with symmetric operators.
+
+**Independent first use.** A fresh agent used the installed task cards,
+API signatures and public docstrings to derive a load and run a variable
+coefficient wave problem. This tests discoverability; reading the source
+is always an option. Run `python validation/portability/second_order.py`.
+On the unit square with zero normal flux the reference field is
+`(1 + 0.2 cos(πx) cos(πy)) (cos(2t) + 0.3 sin(2t))`.
+The mass density is `1+x²`, diffusion coefficient `1+x`, damping 0.35
+and restoring coefficient 2.
+
+Refine Q1 meshes (4, 8, 16 cells per side) at Δt = 0.005, then time
+(2, 4, 8 steps to t = 0.5) on 64 × 64 cells. Require order 2 ± 0.25
+for each field on both refinements, and relative L² errors ≤ 0.5% at
+both endpoints of the finest runs. With the same load but damping 0.70,
+the solve converges and final displacement still passes (0.435%).
+Initial acceleration (4.19%), final velocity (4.20%) and final acceleration
+(10.61%) must fail. This tests a modeling error, not solver failure.
+
 ## Time-dependent residuals across abstraction levels
 
 For a transient nonlinear problem, construct the time derivative before

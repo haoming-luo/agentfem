@@ -21,7 +21,7 @@ from agentfem._task_discovery import task_record
     ("read-frames", ("xdmf", "回读结果")),
     ("scalar-elliptic", ("泊松方程", "helmholtz")),
     ("scalar-transport", ("对流扩散", "反应扩散", "burgers")),
-    ("scalar-wave", ("波动方程", "wave")),
+    ("scalar-wave", ("波动方程", "wave", "newmark", "二阶瞬态", "damped wave")),
     ("mixed-flow", ("斯托克斯", "navier-stokes", "pressure gauge", "压力参考点")),
     ("split-biharmonic", ("双调和", "biharmonic", "四阶方程")),
     ("static-reaction", ("线弹性", "linear elasticity")),

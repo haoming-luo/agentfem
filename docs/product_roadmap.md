@@ -28,8 +28,11 @@ The [mixed-system checks](guide/ufl_adoption.md#mixed-fields-pressure-references
 cover continuous vector–scalar fields, pressure gauges in closed Stokes
 flow and a Navier biharmonic split. The [cross-target workload](guide/ufl_adoption.md#adding-reviewed-weak-forms-on-windows)
 now checks incremental installation on a second Windows runner and
-compares every fine-grid field, not just summary errors. Second-order transient extensions
-remain a separate gate. These checks do not qualify arbitrary mixed
+compares every fine-grid field, not just summary errors. The
+[second-order transient gate](guide/ufl_adoption.md#second-order-transients)
+adds a blind damped-wave case, independent space and time refinement,
+and a wrong damping coefficient that a displacement-only check misses.
+These checks do not qualify arbitrary mixed
 elements, open flow, clamped plates or user-side compilation on Windows.
 Keep the [platform contract](platform_support.md)
 and [portable project checks](portable_projects.md) as regression requirements.
