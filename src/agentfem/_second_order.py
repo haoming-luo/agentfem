@@ -3,9 +3,9 @@
 """Initial data and fixed-operator contract for linear second-order weak forms."""
 
 import numpy as np
-from mpi4py import MPI
 
 from . import input_effects
+from .provenance import collective_call
 
 
 def _check_data(state, supports):
@@ -18,11 +18,19 @@ def _check_data(state, supports):
             indices, _ = bc.dof_indices()
             valid &= np.allclose(u.x.array[indices], prescribed[indices], rtol=0, atol=1e-13)
             valid &= np.allclose(v.x.array[indices], 0., rtol=0, atol=1e-13)
-    if not u.function_space.mesh.comm.allreduce(bool(valid), op=MPI.LAND):
+    if not valid:
         raise ValueError("Expected finite initial data matching fixed supports with zero support velocity.")
 
 
 def initialize(system, state, velocity, supports):
+    comm = state.u.value.function_space.mesh.comm
+    collective_call(lambda: _initialize_local(system, state, velocity, supports),
+                    comm=comm, label="Second-order initial data")
+    state.u.value.x.scatter_forward()
+    state.v.value.x.scatter_forward()
+
+
+def _initialize_local(system, state, velocity, supports):
     space = state.u.value.function_space
     for operator in (system.M, system.C, system.K, system.F):
         if operator is None:
@@ -39,8 +47,6 @@ def initialize(system, state, velocity, supports):
         raise ValueError("Initial velocity must use the current field space.")
     if velocity is not None:
         state.v.value.interpolate(velocity)
-    state.u.value.x.scatter_forward()
-    state.v.value.x.scatter_forward()
     _check_data(state, supports)
 
 
@@ -60,13 +66,16 @@ def fixed_load_update(system, state, supports, callback):
                 data = c.x.array if hasattr(c, "x") else c.value
                 fixed[id(c)] = data, data.copy()
 
-    def update(t):
+    def local_update(t):
         callback(t)
         if supports:
             _check_data(state, supports)
-        if fixed:
-            changed = any(not np.array_equal(data, old) for data, old in fixed.values())
-            if state.u.value.function_space.mesh.comm.allreduce(changed, op=MPI.LOR):
-                raise ValueError("update_load may change F(t) only; M, C and K must remain fixed.")
+        if any(not np.array_equal(data, old) for data, old in fixed.values()):
+            raise ValueError("update_load may change F(t) only; M, C and K must remain fixed.")
+
+    def update(t):
+        # Do not enter assembly on any rank if a peer rejected the load.
+        collective_call(lambda: local_update(t), comm=state.u.value.function_space.mesh.comm,
+                        label="Second-order load")
 
     return input_effects.update(update, effects="rhs", name=declared.name, identity=declared.identity)

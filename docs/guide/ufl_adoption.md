@@ -393,6 +393,14 @@ the solve converges and final displacement still passes (0.435%).
 Initial acceleration (4.19%), final velocity (4.20%) and final acceleration
 (10.61%) must fail. This tests a modeling error, not solver failure.
 
+For MPI use rank-local initial velocity and load callbacks. Before
+assembly, a bad input on one rank stops all ranks at the last accepted
+state. For restart, declare the physical parameters in
+`time.input_update(..., effects="rhs", identity=...)`; a callback name
+alone cannot identify a changed load. A 37/100-step restart on one and
+two Mac PETSc ranks reproduced all three final fields exactly on each
+rank count and rejected a changed declared damping coefficient.
+
 ## Time-dependent residuals across abstraction levels
 
 For a transient nonlinear problem, construct the time derivative before

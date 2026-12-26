@@ -7,6 +7,8 @@ on:
       - '.github/workflows/coupled-pde.yml'
       - 'src/agentfem/**'
       - 'validation/portability/**'
+      - 'tests/test_second_order_weak_forms.py'
+      - 'tests/test_sprint_mpi.py'
 permissions:
   contents: read
 
@@ -51,7 +53,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            packages: python=3.11 mpich petsc4py c-compiler cxx-compiler
+            packages: python=3.11 mpich petsc4py c-compiler cxx-compiler pytest
           # Keep the PETSc comparison independent of the arm64 runner backlog.
           - os: macos-15-intel
             packages: python=3.11 mpich petsc4py c-compiler cxx-compiler yaml<0.2.6
@@ -92,6 +94,12 @@ jobs:
         run: micromamba run -n pde python validation/portability/build_coupled_check.py install transfer
       - name: Run installed case in a new process (forbid Windows JIT)
         run: micromamba run -n pde python validation/portability/check_coupled.py
+      - name: Check installed dynamics, restart and rank-local failures
+        if: runner.os == 'Linux'
+        timeout-minutes: 4
+        run: |
+          micromamba run -n pde python -I -m pytest -o pythonpath= -q tests/test_second_order_weak_forms.py
+          micromamba run -n pde mpiexec -n 2 python -I -m pytest -o pythonpath= -q tests/test_sprint_mpi.py
       - uses: actions/upload-artifact@v7
         with:
           name: pde-${{ matrix.os }}
