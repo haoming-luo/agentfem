@@ -60,6 +60,17 @@ def test_unknown_search_is_not_unsupported_capability(capsys):
     assert json.loads(capsys.readouterr().out)['error']['message']
 
 
+@pytest.mark.parametrize("encoding", ["cp1252", "gbk"])
+def test_bilingual_json_in_legacy_windows_pipes(encoding):
+    result = subprocess.run(
+        [sys.executable, "-m", "agentfem._cli_entry", "capabilities", "--task", "缺失算子", "--json"],
+        capture_output=True, timeout=20, check=True,
+        env={**os.environ, "PYTHONIOENCODING": encoding, "AGENTFEM_TELEMETRY": "off",
+             "PYTHONPATH": str(Path(cli.__file__).resolve().parents[1])})
+    record = json.loads(result.stdout)
+    assert record["query"] == "缺失算子" and record["matches"][0]["id"] == "missing-forms"
+
+
 @pytest.mark.parametrize("query, expected", [
     ("载荷—位移曲线", "load-path"), ("质量缩放", "mass-sensitivity")])
 def test_fresh_task_query_does_not_import_numerics_or_execute_case(tmp_path, query, expected):

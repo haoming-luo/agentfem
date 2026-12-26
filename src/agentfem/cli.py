@@ -59,8 +59,8 @@ class _DeferredMPI:
 MPI = _DeferredMPI()
 
 
-def _json(record) -> str:
-    return json.dumps(record, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False)
+def _json(record, *, ascii_only=False) -> str:
+    return json.dumps(record, indent=2, sort_keys=True, ensure_ascii=ascii_only, allow_nan=False)
 
 
 def _emit(record, *, as_json: bool, human: str | None = None) -> None:
@@ -72,7 +72,11 @@ def _emit(record, *, as_json: bool, human: str | None = None) -> None:
         'OMPI_COMM_WORLD_SIZE', 'PMI_SIZE', 'PMIX_SIZE', 'MV2_COMM_WORLD_SIZE'))
     if (runtime_active or launched) and MPI.COMM_WORLD.rank != 0:
         return
-    print(_json(record) if as_json else (human or _json(record)), flush=True)
+    # Windows pipes can use a legacy code page even with a Unicode console.
+    # JSON escapes preserve every character without changing file exports.
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    ascii_only = encoding.lower().replace("-", "") != "utf8"
+    print(human if human and not as_json else _json(record, ascii_only=ascii_only), flush=True)
 
 
 def _named_paths(values: list[str], *, option: str) -> dict[str, Path]:

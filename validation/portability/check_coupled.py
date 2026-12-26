@@ -14,10 +14,11 @@ import numpy as np
 def check_guidance():
     """Follow the installed task card through each API query before importing FEM."""
     def query(flag, value):
-        output = subprocess.check_output(
+        check = subprocess.run(
             [sys.executable, "-I", "-m", "agentfem._cli_entry", "capabilities", flag, value, "--json"],
-            timeout=30)
-        record = json.loads(output)
+            stdout=subprocess.PIPE, timeout=30)
+        assert check.returncode == 0, check.stdout
+        record = json.loads(check.stdout)
         assert record["case_executed"] is False
         return record
 
