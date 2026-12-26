@@ -1128,7 +1128,12 @@ class FirstOrderTransientStep:
             start_step=self.completed_steps + 1,
             stop_step=stop_step,
         )
-        selected_fields = tuple(fields) or (self.current,)
+        selected_fields = tuple(fields)
+        mixed = _mixed_unknown(self) if output is not None and not selected_fields else None
+        if mixed is not None:
+            selected_fields = tuple(mixed.snapshots().values())
+        elif not selected_fields:
+            selected_fields = (self.current,)
         self.last_output = None if output is None else Path(output)
         self.last_output_frame_times = None
         self.last_output_fields = selected_fields if output is not None else ()
@@ -1193,6 +1198,8 @@ class FirstOrderTransientStep:
                 for info in stepper:
                     advance(info)
                     if info.should_save:
+                        if mixed is not None:
+                            mixed.refresh(selected_fields)
                         xdmf.write_fields(info.time, *selected_fields)
             _emit_transient_completed(reporter, self)
             return self
@@ -1885,6 +1892,11 @@ def _explicit_inertia_identity(step):
     return content_fingerprint(declaration())
 
 
+def _mixed_unknown(step):
+    unknown = getattr(getattr(step, "problem", None), "unknown", None)
+    return unknown if isinstance(unknown, fields._MixedScalars) else None
+
+
 def _save_transient_checkpoint(step, path, state, *, portable: bool = False) -> Path:
     from . import checkpointing
     from .results import CheckpointRecord
@@ -1917,6 +1929,7 @@ def _save_transient_checkpoint(step, path, state, *, portable: bool = False) -> 
         completed_steps=step.completed_steps,
         state=state,
         time_inputs=time.input_summary(step.update_load),
+        component_names=getattr(_mixed_unknown(step), "component_names", ()),
         accepted_times=step.accepted_times,
         execution_events=step.execution_events,
         history_records=step.history_records,
@@ -2012,6 +2025,7 @@ def _load_transient_checkpoint_impl(step, path, state) -> None:
         total_steps=step.steps,
         state=state,
         time_inputs=time.input_summary(step.update_load),
+        component_names=getattr(_mixed_unknown(step), "component_names", ()),
     )
     auxiliary = metadata.get("auxiliary_state")
     if auxiliary is not None and (

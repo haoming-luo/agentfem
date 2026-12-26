@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import ufl
 
-from agentfem import constraints, fields, mesh, operators, problems, results, solvers
+from agentfem import constraints, fields, mesh, operators, problems, results, solvers, time
 from agentfem.backends import _compiled_forms as pack
 from agentfem.verification import VerificationClaim
 
@@ -18,6 +18,41 @@ def test_manufactured_convergence(nonlinear):
     solve = runpy.run_path(str(Path(__file__).parents[1] / "examples/custom_weak_forms.py"))["solve"]
     errors = [solve(n, nonlinear=nonlinear).quantity("L2_error") for n in (8, 16, 32)]
     assert np.all(-np.diff(np.log2(errors)) > 1.9), errors
+
+
+def test_installed_pde_routes_and_operator_snippets():
+    from agentfem._task_discovery import task_record
+    from agentfem.integrations.pdeagent_bench import SUPPORTED_FAMILIES
+
+    for family in SUPPORTED_FAMILIES:
+        route = task_record(family)
+        assert route["matches"] and not route["execution_checked"], family
+    domain = mesh.rectangle((0, 0), (1, 1), (2, 2), cell_type="triangle")
+    w = fields.scalar_unknown(domain)
+    for query in ("poisson", "helmholtz", "wave", "convection_diffusion", "stokes", "biharmonic"):
+        task = task_record(query)["matches"][0]
+        data = dict(domain=domain, w=w, k=1., f=1., mu=-2. if query == "helmholtz" else 0.,
+                    c=1., beta=(1., 0.), nu=1.)
+        exec(task["snippet"], data)
+        for key in ("K", "F", "system", "advection", "frozen_burgers"):
+            if key in data:
+                data[key].check()
+        if query == "stokes":
+            assert len(data["a"].arguments()) == 2
+
+
+def test_mixed_transient_guidance_with_spatial_term():
+    from agentfem._task_discovery import task_record
+
+    task = task_record("mixed transient")["matches"][0]
+    domain = mesh.rectangle((0, 0), (1, 1), (2, 2))
+    data = dict(domain=domain, steps=4, dt=0.25, bcs=[])
+    # Balanced production leaves A-B zero. Each field grows at unit rate.
+    spatial = "S = ((a-b)**3*(p-q) - p - q)*ufl.dx"
+    exec(task["snippet"].replace("# Insert S here.", spatial), data)
+    data["r"].verify().require()
+    for key in ("A", "B"):
+        np.testing.assert_allclose(data[key].x.array, 1., atol=1e-12, rtol=0)
 
 
 def test_named_tangent_and_roles():
@@ -168,6 +203,87 @@ def test_convergence_does_not_certify_boundary_flux(sign):
             report.require()
 
 
+def _coupled_problem(*, transient=True, names=("A", "B")):
+    domain = mesh.rectangle((0, 0), (1, 1), (3, 3), cell_type="triangle")
+    pair = fields.mixed_scalar_unknown(domain, degrees=dict.fromkeys(names, 1))
+    a, b = ufl.split(pair.value)
+    p, q = ufl.split(pair.test)
+    x, y = ufl.SpatialCoordinate(domain)
+    nx, ny = ufl.FacetNormal(domain)
+    t = dolfinx.fem.Constant(domain, 0. if transient else 1.)
+    # A=t*x, B=2*t*y. The exchange cancels in the sum, not in either equation.
+    exchange = (a-b)**3 - t**3*(x-2*y)**3
+    residual = (ufl.inner(ufl.grad(a), ufl.grad(p)) + ufl.inner(ufl.grad(b), ufl.grad(q))
+                + exchange*(p-q) - x*p - 2*y*q)*ufl.dx - t*(nx*p + 2*ny*q)*ufl.ds
+    if not transient:
+        return problems.nonlinear(residual + (a*p + b*q)*ufl.dx, pair)
+
+    old = pair.value.copy()
+    a0, b0 = ufl.split(old)
+    dt = 0.25
+    residual += ((a-a0)*p + (b-b0)*q)/dt*ufl.dx
+
+    update = time.input_update(lambda now: setattr(t, "value", now), effects="rhs",
+                               name="clock", identity={"law": "t"})
+    return problems.nonlinear_first_order_transient_run(
+        residual=operators.from_ufl(residual, name="exchange", role="residual"),
+        current=pair, previous=old, dt=dt, steps=4, update_load=update,
+        save_every=1, progress=False)
+
+
+@pytest.mark.parametrize("transient", [False, True])
+def test_coupled_nonlinear_fields_and_saved_frames(transient, tmp_path):
+    import h5py
+    problem = _coupled_problem(transient=transient)
+    output = tmp_path / "exchange.xdmf"
+    result = problem.solve_result(output=output) if transient else problem.solve_result()
+    result.verify().require()
+    assert set(result.fields) == {"A", "B"}
+    live = problem.current if transient else problem.solution
+    domain = live.function_space.mesh
+    x, y = ufl.SpatialCoordinate(domain)
+    live.x.array[:] = 0.
+    for name, exact in (("A", x), ("B", 2*y)):
+        assert results.l2_norm(result.field(name)-exact, measure=ufl.dx(domain=domain)) < 1e-8
+    if transient:
+        assert result.metadata["step"]["procedure"]["nonlinear"]
+        assert not result.metadata["field_output"]["warp_compatible"]
+        with h5py.File(output.with_suffix(".h5")) as h5:
+            assert len(h5["Frames"]) == 5
+            for i, frame in enumerate(h5["Frames"].values()):
+                t = i/4
+                assert frame.attrs["coordinate"] == t
+                x, y = frame["Geometry"][:, :2].T
+                np.testing.assert_allclose(frame["Point/A"][:], t*x, atol=1e-8)
+                np.testing.assert_allclose(frame["Point/B"][:], 2*t*y, atol=1e-8)
+
+
+def test_coupled_failed_step_and_restart(tmp_path):
+    step = _coupled_problem()
+    step.run(until_step=2)
+    accepted = step.current.x.array.copy()
+    step.problem.solver_options = solvers.newton(maximum_iterations=1, error_if_not_converged=False)
+    with pytest.raises(RuntimeError, match="AFM-NEWTON-FAILED"):
+        step.run()
+    assert step.completed_steps == 2
+    for field in (step.current, step.previous):
+        np.testing.assert_array_equal(field.x.array, accepted)
+    path = step.save_checkpoint(tmp_path / "coupled")
+    swapped = _coupled_problem(names=("B", "A"))
+    with pytest.raises(ValueError, match="component order"):
+        swapped.load_checkpoint(path)
+    assert swapped.completed_steps == 0
+    np.testing.assert_array_equal(swapped.current.x.array, 0.)
+    resumed = _coupled_problem()
+    resumed.load_checkpoint(path)
+    assert resumed.completed_steps == 2
+    result = resumed.solve_result()
+    reference = _coupled_problem().solve_result()
+    for name in ("A", "B"):
+        np.testing.assert_allclose(result.field(name).x.array, reference.field(name).x.array,
+                                   rtol=0, atol=1e-12)
+
+
 def test_invalid_mixed_names_and_aliased_history():
     domain = mesh.rectangle((0, 0), (1, 1), (2, 2))
     for degrees in ({"a": 1}, {"a": 1, "b": 0}, {"a": 1, "b/c": 1}):
@@ -188,7 +304,7 @@ def test_precompiled_missing_kernels_do_not_advance(monkeypatch):
     step = _transient(4)
 
     _deny_jit(monkeypatch)
-    for problem in (mixed, step):
+    for problem in (mixed, step, _coupled_problem(transient=False), _coupled_problem()):
         with pytest.raises(pack.UnsupportedForm, match="AFM-FORM-UNSUPPORTED.*key="):
             problem.solve_result()
     assert step.completed_steps == 0

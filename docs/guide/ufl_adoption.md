@@ -22,6 +22,18 @@ component boundaries. The linear solve returns named, independent snapshots.
 Use the original fields for errors; display interpolation is not a reference.
 This route does not infer a stable velocity–pressure pair or fix a nullspace.
 
+For nonlinear coupling, request `agentfem capabilities --task mixed-transient`.
+Split the live `w.value` for the equations, but pass the **bundle** as
+`problems.nonlinear(R, w)` or `current=w` so the solver retains the field names.
+Use `step.solve_result(output="exchange.xdmf")` for a serial time series
+on compatible nodal spaces. Check each field separately: an exchange term
+with the wrong sign can still conserve the sum. Keep component order fixed
+on restart and use `time.input_update(..., identity=...)` for time-dependent
+inputs. A matching layout does not prove that two weak forms are identical.
+The nonlinear implicit Euler driver now records `nonlinear=True`. Finish
+older runs whose checkpoints recorded a linear procedure with their original
+installation. Do not edit the checkpoint to bypass the identity check.
+
 For implicit Euler, set the initial condition before copying the previous
 field. Include the storage term **once** in the residual, with the same time
 step passed to the driver. A load callback sets coefficients at an absolute
@@ -152,6 +164,23 @@ assembly, solves, differentiation, time advancement and field output.
 
 These results do not establish arbitrary mixed-space stability or availability
 of custom forms on precompiled runtimes.
+
+### Combined check: two nonlinear transient fields
+
+Run `python examples/coupled_weak_form.py` and repeat with `mpiexec -n 2`.
+Zero initial data, insulated boundaries and uniform production give
+`A(t) = 1 − 1/√(1+2rt)` and `B(t) = 2A(t)`. This isolates time integration
+and coupling. The separate spatial regression uses nonzero normal derivatives
+and checks both fields at all five output times.
+
+| Rate r | A error at 80 steps | B error at 80 steps | Orders, 20→40→80 |
+| --- | ---: | ---: | --- |
+| 0.5 | 0.001142 | 0.002284 | 0.983, 0.991 |
+| 1.0 | 0.001968 | 0.003935 | 0.980, 0.990 |
+
+Mac PETSc, installed development wheel, one and two ranks. Acceptance:
+orders above 0.94, final L² errors below 0.003 and 0.006 respectively.
+This is a numerical regression, not a fresh-agent test.
 
 ## Time-dependent residuals across abstraction levels
 

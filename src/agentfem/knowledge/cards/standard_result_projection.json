@@ -124,6 +124,8 @@
         "id": "static-reaction",
         "title": "固支反力与端点位移 / static support reaction and tip displacement",
         "aliases": [
+          "linear elasticity",
+          "线弹性",
           "支座反力",
           "固端反力",
           "固支反力",

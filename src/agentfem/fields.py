@@ -301,13 +301,21 @@ class _MixedScalars(UnknownField):
         return {name: _standalone_component(self.value, i, name=name)
                 for i, name in enumerate(self.component_names)}
 
+    def refresh(self, components):
+        """Reuse independent component spaces between saved frames."""
+        self.value.x.scatter_forward()
+        for i, component in enumerate(components):
+            component.interpolate(self.value.sub(i))
+            component.x.scatter_forward()
+
 
 def mixed_scalar_unknown(domain, *, degrees: dict[str, int]) -> UnknownField:
-    """Create ordered continuous scalar fields for a monolithic linear system.
+    """Create ordered continuous scalar fields for a monolithic system.
 
     Pass e.g. degrees={"a": 2, "b": 1}. Use ufl.split on trial and test,
     component_dirichlet in insertion order, and linear_system(unknown=...).
-    solve_result() returns standalone fields under the supplied names.
+    For residuals, split w.value and pass the bundle w as the nonlinear
+    solution or transient current. solve_result() returns named snapshots.
     """
     import basix.ufl
 

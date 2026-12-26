@@ -73,6 +73,17 @@
     ]
   },
   "usage": {
+    "tasks": [
+      {
+        "id": "split-biharmonic",
+        "title": "双调和 / Split biharmonic equation",
+        "aliases": ["双调和", "biharmonic"],
+        "entrypoints": ["agentfem.operators.split_laplacian_operator", "agentfem.problems.linear_system"],
+        "prerequisites": "Supply a scalar unknown w. Solve −Δw=f followed by −Δu=w on compatible spaces with independently specified boundary data.",
+        "limitations": "Only for this split closure. A clamped edge cannot be replaced by w=0. Verify both fields.",
+        "snippet": "from agentfem import operators\nK = operators.split_laplacian_operator(w.trial, w.test)\n"
+      }
+    ],
     "minimal_example_language": "text",
     "minimal_example": "Define w = -laplacian(u); solve split_laplacian_operator(w, q) = f*q and then split_laplacian_operator(u, v) = w*v with an explicit auxiliary boundary condition.",
     "examples": [

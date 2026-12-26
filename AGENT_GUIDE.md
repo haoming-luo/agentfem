@@ -102,7 +102,8 @@ interpolating unsaved damage states.
 - No matching physical model: query `agentfem capabilities --task "custom PDE" --json`.
   [Add only the missing weak form](WORKFLOW.md#custom-stationary-equations).
   For coupled scalar fields use `--task "mixed fields"`; for implicit time
-  integration use `--task "nonlinear transient"`. Test a known solution before
+  integration use `--task "nonlinear transient"`; for both use
+  `--task mixed-transient`. Test a known solution before
   trusting a new equation. Use `result.verify("release", claims=...).require()`
   to enforce numerical checks; `converged` only describes the solve.
   For diffusion, distinguish the outward derivative `∇u·n` from outward flux

@@ -1,9 +1,30 @@
 # AgentFEM product roadmap
 
-Updated 2026-12-21. This page sets development order. For what works today,
-see [supported platforms](platform_support.md) and [0.5.6 evidence](release_056.md).
+## Next 0.6.x release · verified PDE extensions
 
-## Next: one project from Windows to a workstation
+**Give an agent a new equation, boundary data and a checkable target.**
+It should be able to produce a readable, runnable case using installed help
+alone. Prefer a physical Study, then existing operators. Supply only the
+missing weak terms. Keep the physical assumptions and acceptance criteria
+in the case. Keep assembly, differentiation, state transitions, results
+and verification in the platform. No per-equation solver or new Step family.
+
+| Gate | Deliverable | Acceptance |
+| --- | --- | --- |
+| P0 · Find the right level | [Installed guidance](guide/ufl_adoption.md) for the [eleven benchmark families](pdeagent_bench.md#boundaries-of-the-adapter). | Bilingual queries resolve to a physical workflow or operator recipe. Check imports and execute snippets. Distinguish available building blocks from verified solves. |
+| P0 · Compose fields | Stationary and time-dependent coupled nonlinear scalars on the same interfaces. | Check both fields against independent solutions, read back every saved frame, reject a reversed flux despite convergence. Force a failed increment, compare restart with continuous execution and reject swapped component order. |
+| P0 · Independent first use | A fresh agent receives a new coupled problem and only the installed package. | No repository lookup, custom assembly, time loop or solver. Check field errors and refinement against predeclared tolerances. Repeat with changed data. Publish and reopen the exact run. |
+| P0 · Qualify targets | Test the same case on the frozen installation and retain existing Study regressions. | Compare serial and two-rank results. On native Windows run supported forms and reject missing signatures before state advances. No silent JIT, target switch or changed physics. |
+| P1 · Broaden coverage | Vector–scalar systems, pressure references, second-order transients and split fourth-order problems. | Promote each path only with a reference solution, constraint or balance check and a failing control. Reuse existing flow, dynamics and split operators. |
+
+**Evidence so far.** The [first-use study](guide/ufl_adoption.md#first-use-verification-on-an-installed-package)
+tested a linear pair and a separate nonlinear transient on one Mac.
+The [combined numerical check](guide/ufl_adoption.md#combined-check-two-nonlinear-transient-fields)
+passed on one and two Mac PETSc ranks. Neither certifies a fresh agent on
+the combined problem or other platforms. Keep the [platform contract](platform_support.md)
+and [portable project checks](portable_projects.md) as regression requirements.
+
+## 0.5.6–0.6.0 baseline: one project from Windows to a workstation
 
 **Write the problem once. Choose where to run it. Open the result on either
 machine.** The first user should be able to install on Windows without WSL,

@@ -102,6 +102,33 @@
     ],
     "tasks": [
       {
+        "id": "mixed-transient",
+        "title": "耦合非线性瞬态 / Coupled nonlinear transient fields",
+        "aliases": ["混合瞬态", "耦合瞬态", "混合场瞬态", "非线性混合场", "mixed transient", "coupled transient", "nonlinear mixed fields"],
+        "entrypoints": ["agentfem.fields.mixed_scalar_unknown", "agentfem.problems.nonlinear_first_order_transient_run", "agentfem.time.input_update", "agentfem.results.l2_norm"],
+        "prerequisites": "Supply domain, dt, steps and constraints bcs. Set initial data before copying. Insert the spatial residual S for both equations. For time-dependent sources supply update_load; bind its identity with time.input_update for restart.",
+        "limitations": "Unit storage and implicit Euler shown. Keep the named bundle as current. Verify both fields, not just their sum. Custom forms require JIT or matching installed kernels.",
+        "snippet": "import ufl\nfrom agentfem import fields, problems\nw = fields.mixed_scalar_unknown(domain, degrees={'A': 1, 'B': 1})\nold = w.value.copy()\na, b = ufl.split(w.value)\na0, b0 = ufl.split(old)\np, q = ufl.split(w.test)\n# Insert S here.\nR = ((a-a0)*p + (b-b0)*q)/dt*ufl.dx + S\nstep = problems.nonlinear_first_order_transient_run(residual=R, current=w, previous=old, dt=dt, steps=steps, constraints=bcs, progress=False)\nr = step.solve_result()\nA, B = r.field('A'), r.field('B')\n"
+      },
+      {
+        "id": "scalar-elliptic",
+        "title": "标量椭圆方程 / Poisson and real Helmholtz",
+        "aliases": ["泊松方程", "亥姆霍兹", "poisson", "helmholtz"],
+        "entrypoints": ["agentfem.operators.diffusion_operator", "agentfem.operators.mass_operator", "agentfem.problems.linear_system"],
+        "prerequisites": "Supply a scalar unknown w, source f and conductivity k. Use mu=0 for Poisson; k=1 and mu=−wave_number² for real Helmholtz.",
+        "limitations": "Supply boundary data separately. Check compatibility and the constant mode for pure Neumann Poisson. Helmholtz may be indefinite or resonant.",
+        "snippet": "import ufl\nfrom agentfem import operators\nK = operators.diffusion_operator(w, conductivity=k)\nif mu != 0:\n    K = operators.combine(K, operators.scale(operators.mass_operator(w), mu))\nF = operators.from_ufl(f*w.test*ufl.dx, name='source')\n"
+      },
+      {
+        "id": "scalar-wave",
+        "title": "标量波动 / Scalar wave",
+        "aliases": ["wave", "波动方程", "scalar wave"],
+        "entrypoints": ["agentfem.operators.mass_operator", "agentfem.operators.diffusion_operator", "agentfem.operators.second_order_system", "agentfem.problems.implicit_dynamics"],
+        "prerequisites": "Supply scalar unknown w and constant speed c for u_tt − c² Δu = f. Set both initial displacement and velocity and a consistent initial acceleration.",
+        "limitations": "These are undamped spatial operators. Supply load and boundary data for the time driver. Check phase error and unforced energy; a first-order heat step is not a wave integrator.",
+        "snippet": "from agentfem import operators\nM = operators.mass_operator(w)\nK = operators.diffusion_operator(w, conductivity=c**2)\nsystem = operators.second_order_system(M, K)\n"
+      },
+      {
         "id": "mixed-scalars",
         "title": "混合场 / Mixed scalar fields",
         "aliases": ["混合场", "混合标量", "mixed fields", "mixed PDE", "coupled scalars"],

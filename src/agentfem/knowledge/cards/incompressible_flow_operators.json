@@ -80,6 +80,17 @@
     ]
   },
   "usage": {
+    "tasks": [
+      {
+        "id": "mixed-flow",
+        "title": "不可压流动 / Stokes and Navier–Stokes",
+        "aliases": ["stokes", "navier stokes", "斯托克斯", "纳维斯托克斯"],
+        "entrypoints": ["agentfem.fields.velocity_pressure", "agentfem.operators.viscous_flow_operator", "agentfem.operators.pressure_coupling_operator", "agentfem.operators.incompressibility_operator", "agentfem.operators.convective_momentum_operator"],
+        "prerequisites": "Supply domain and viscosity nu. These are the Taylor–Hood Stokes blocks. For Navier–Stokes use the live velocity for transport in a nonlinear residual.",
+        "limitations": "Specify velocity data and a pressure gauge if pressure is undetermined. Check divergence and compare pressure with a common reference. Not a general fluid solver.",
+        "snippet": "from agentfem import fields, operators\nvp = fields.velocity_pressure(domain)\nu, p = vp.trial\nv, q = vp.test\na = (operators.viscous_flow_operator(u, v, nu).expression\n     + operators.pressure_coupling_operator(p, v).expression\n     + operators.incompressibility_operator(u, q).expression)\n"
+      }
+    ],
     "minimal_example_language": "text",
     "minimal_example": "Create vp = fields.velocity_pressure(domain); compose viscous_flow_operator, pressure_coupling_operator, and incompressibility_operator; add convective_momentum_operator to a Navier--Stokes residual.",
     "examples": [

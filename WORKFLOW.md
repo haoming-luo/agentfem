@@ -499,6 +499,7 @@ The example runs with an installed JIT runtime and writes two XDMF fields.
 | --- | --- |
 | A linear term | Add `operators.from_ufl(a, name="reaction")` to a compatible matrix operator. Use `problems.linear_system(K, F, unknown=u, constraints=...)`. |
 | A nonlinear law | Build the residual with the live `u.value` and `u.test`. Pass `operators.from_ufl(R, name="balance", role="residual")` to `problems.nonlinear(balance, u.value, constraints=...)`. Omit the Jacobian for automatic differentiation. |
+| Coupled scalar laws | Split `w.value` and `w.test` for a named mixed unknown. Pass the bundle to `problems.nonlinear(R, w)`. For time dependence see `agentfem capabilities --task mixed-transient`. |
 | Evidence | Call `problem.solve_result()`, compare the named field with independent data, attach a verification claim and check refinement. Solver convergence alone is insufficient. |
 
 The [eleven benchmark families](docs/pdeagent_bench.md#boundaries-of-the-adapter)

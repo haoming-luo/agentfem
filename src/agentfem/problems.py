@@ -434,6 +434,7 @@ class NonlinearVariationalProblem:
     petsc_options_prefix: str = "agentfem_nonlinear_"
     procedure: object | None = None
     last_solve_info: object | None = field(default=None, init=False)
+    unknown: fields._MixedScalars | None = field(default=None, init=False, repr=False)
 
     def solve(self):
         """Solve and return the live DOLFINx solution field."""
@@ -723,7 +724,11 @@ def nonlinear(
     name: str = "nonlinear",
     petsc_options_prefix: str = "agentfem_nonlinear_",
 ) -> NonlinearVariationalProblem:
-    """Accept raw UFL or named residual and matrix operators; omit J for AD."""
+    """Accept raw UFL or named operators; omit J for automatic differentiation.
+
+    For named mixed scalars, build the residual with w.value and pass w as
+    solution to retain separate field names and independent result snapshots.
+    """
 
     from . import operators, procedures
 
@@ -735,16 +740,19 @@ def nonlinear(
             raise ValueError(f"Expected role={role!r} for {term.name!r}, got {term.role!r}.")
         return term.expression
 
-    return NonlinearVariationalProblem(
+    problem = NonlinearVariationalProblem(
         residual_form=expression(residual, "residual"),
         jacobian_form=expression(jacobian, "matrix"),
-        solution=solution,
+        solution=fields.unwrap(solution),
         bcs=_collect_bcs(constraints=constraints, bcs=bcs),
         solver_options=solver_options,
         name=name,
         petsc_options_prefix=petsc_options_prefix,
         procedure=procedures.nonlinear_static(),
     )
+    if isinstance(solution, fields._MixedScalars):
+        problem.unknown = solution
+    return problem
 
 
 def incremental_nonlinear(
@@ -1054,6 +1062,8 @@ def nonlinear_first_order_transient_run(
     Include the storage term in residual, using distinct current and previous
     functions on the same space. update_load(t) must also accept the last
     accepted time on rollback. The step copies current to previous on success.
+    For mixed scalars pass current=w and previous=w.value.copy(), after
+    setting initial data. Build the residual with ufl.split(w.value).
     """
 
     from . import procedures
@@ -1062,10 +1072,11 @@ def nonlinear_first_order_transient_run(
         raise ValueError("nonlinear_first_order_transient_run requires dt > 0.")
     if isinstance(steps, bool) or not isinstance(steps, (int, np.integer)) or steps <= 0:
         raise ValueError("nonlinear_first_order_transient_run requires steps > 0.")
-    if (current.function_space != previous.function_space
-            or np.shares_memory(current.x.array, previous.x.array)):
+    live, previous = fields.unwrap(current), fields.unwrap(previous)
+    if (live.function_space != previous.function_space
+            or np.shares_memory(live.x.array, previous.x.array)):
         raise ValueError("Use distinct current and previous functions on the same space.")
-    procedure = procedures.implicit_euler()
+    procedure = procedures.implicit_euler(nonlinear=True)
     problem = nonlinear(
         residual, current, jacobian=jacobian, constraints=constraints, bcs=bcs,
         solver_options=solver_options,
@@ -1076,7 +1087,7 @@ def nonlinear_first_order_transient_run(
     return FirstOrderTransientStep(
         name=name,
         problem=problem,
-        current=current,
+        current=live,
         previous=previous,
         dt=float(dt),
         steps=int(steps),

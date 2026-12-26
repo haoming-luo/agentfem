@@ -8,7 +8,7 @@ from __future__ import annotations
 from time import perf_counter
 
 from .. import fields as field_api
-from .core import from_solution
+from ._problem import _solution_result
 from .execution import add_execution_trace
 from .lifecycle import attach_checkpoint_contract, execution_context
 from .performance import attach_performance
@@ -59,7 +59,8 @@ def from_transient_step(
             "source": "SimulationResult.performance",
             "timing_aggregation": "min_mean_max_across_ranks",
         }
-    result = from_solution(
+    result = _solution_result(
+        getattr(step, "problem", None),
         solution,
         name=step.name,
         unit=_declared_units(step)[0],
