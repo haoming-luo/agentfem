@@ -138,7 +138,7 @@ def _signature(node, *, drop_self=False):
 
 def source_callable(module_name, object_name, *, method=None):
     """Return (signature, kind, doc) or None when live inspection is necessary."""
-    path = _module(ROOT/module_name)
+    path = _module(ROOT.joinpath(*module_name.split(".")))
     if path is None:
         return None
     try:

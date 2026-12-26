@@ -21,7 +21,7 @@ from ._form_pack import binding_digest, checked_binary
 __all__ = ["problem_integrals", "plan", "build", "install"]
 
 
-def problem_integrals(problem, *, measure=ufl.dx, norms=(), totals=()):
+def problem_integrals(problem, *, measure=None, norms=(), totals=()):
     """Collect a reviewed problem's solve and scalar checks without solving it.
 
     Pass a linear system or nonlinear variational problem on a small mesh
@@ -30,6 +30,8 @@ def problem_integrals(problem, *, measure=ufl.dx, norms=(), totals=()):
     from ..problems import LinearSystemProblem, NonlinearVariationalProblem
     from ._newton import automatic_tangent
 
+    if measure is None:
+        measure = ufl.dx
     if isinstance(problem, LinearSystemProblem):
         yield problem.system.lhs_form()
         yield problem.system.rhs_form()

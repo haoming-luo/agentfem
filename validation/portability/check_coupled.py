@@ -5,12 +5,32 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 
 import numpy as np
 
 
+def check_guidance():
+    """Follow the installed task card through each API query before importing FEM."""
+    def query(flag, value):
+        output = subprocess.check_output(
+            [sys.executable, "-I", "-m", "agentfem._cli_entry", "capabilities", flag, value, "--json"],
+            timeout=30)
+        record = json.loads(output)
+        assert record["case_executed"] is False
+        return record
+
+    task = query("--task", "缺失算子")["matches"][0]
+    assert task["id"] == "missing-forms"
+    for name in task["entrypoints"]:
+        api = query("--api", name)
+        assert api["callable"] == name and api["inspection"] == "installed_source"
+    print("Installed preflight APIs:", task["entrypoints"])
+
+
 def run():
+    check_guidance()
     import agentfem
     import dolfinx
     from coupled_fields import model

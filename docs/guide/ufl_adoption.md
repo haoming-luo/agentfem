@@ -282,6 +282,8 @@ This checks installed numerical paths, not installation on a clean PC.
 #### Adding reviewed weak forms on Windows
 
 **Before solving**, ask `agentfem capabilities --task missing-forms --json`.
+Inspect any listed function with `agentfem capabilities --api backends.precompiled.plan --json`
+or its corresponding path. Neither lookup runs the case.
 On the precompiled target, use the linear or nonlinear problem
 (`step.problem` for the transient above). Include the actual integrands
 used for L² errors and scalar balances, or empty tuples for unused checks.

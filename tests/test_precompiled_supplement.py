@@ -105,3 +105,18 @@ def test_failed_activation_preserves_coverage_and_can_retry(target):
     (root / next(source.glob("libffcx*")).name).write_bytes(b"x")
     with pytest.raises(RuntimeError, match="INTEGRITY"):
         pc.plan(terms)
+
+
+def test_two_independent_installs_not_lost_or_replaced(target, tmp_path):
+    root, source, pin, terms = target
+    other = [2 * terms[1]]
+    second = pc.plan(other)
+    folder = tmp_path / "second"
+    folder.mkdir()
+    payload = pc._record({other[0].signature(): entry(folder, "c")})
+    (folder / "manifest.json").write_bytes(payload)
+    pc.install(pc.plan(terms), source, manifest_sha256=pin)
+    pc.install(second, folder, manifest_sha256=sha256(payload).hexdigest())
+    assert not pc.plan(terms + other)["missing"]
+    assert runtime.probe(load=False)["kernels"] == 3
+    assert not (root / ".supplement-install").exists()

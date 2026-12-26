@@ -17,8 +17,17 @@ def _contains(text, term):
     return term and re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", text)
 
 
+def _tasks():
+    path = resources.files("agentfem.knowledge").joinpath("catalog.json")
+    return json.loads(path.read_text(encoding="utf-8"))["tasks"]
+
+
+def declares_entrypoint(path):
+    return any(path in task["entrypoints"] for task in _tasks())
+
+
 def task_record(query):
-    tasks = json.loads(resources.files("agentfem.knowledge").joinpath("catalog.json").read_text())["tasks"]
+    tasks = _tasks()
     query = str(query).strip()
     if not query:
         raise ValueError("Task query cannot be empty.")
