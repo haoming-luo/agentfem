@@ -46,11 +46,7 @@ jobs:
         run: micromamba run -n pde python -m pip install --no-index --no-build-isolation --no-deps .
       - name: Build standard and reviewed supplemental forms on the compiler host
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $prefix = micromamba run -n pde python -c "import sys;print(sys.prefix)"
-          if ($LASTEXITCODE -or !$prefix) { throw 'Missing Python prefix' }
-          micromamba run -n pde python validation/portability/build_coupled_check.py "$prefix/share/agentfem/forms-v1" D:/pde-jit
+        run: micromamba run -n pde python validation/portability/build_coupled_check.py D:/pde-jit
       - name: Run installed case in a new process (forbid Windows JIT)
         run: micromamba run -n pde python validation/portability/check_coupled.py
       - uses: actions/upload-artifact@v7

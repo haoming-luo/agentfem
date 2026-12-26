@@ -30,5 +30,5 @@ def integrals():
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]), Path(sys.argv[2]), extra=integrals())
+    build(pack.directory(), Path(sys.argv[1]), extra=integrals())
     print("Target ABI:", pack.identity())
