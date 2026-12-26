@@ -328,6 +328,19 @@ manifest invalidates the supplement; plan again after an upgrade. This
 path covers UFL integrals, not arbitrary expression kernels, new element
 implementations or solver packages.
 
+[Acceptance, a5bbe10d](https://github.com/haoming-luo/agentfem/actions/runs/51981153496):
+a Windows builder produced 27 supplemental integrals in four libraries.
+A separate Windows runner rejected the original missing form before
+advancing, installed 27 additions to the 529 standard kernels, reused
+all 27 on repetition and ran a fresh process with JIT forbidden. The
+Chinese task query and all four API lookups passed, including JSON over
+a redirected Windows pipe. Against the same commit installed on a local
+Mac (PETSc), the absolute differences over 21,256 mixed
+field values were below 1.19e-12 (Windows) and 9.43e-13 (Linux); over 16,335
+transient values the maximum was below 2.23e-16. The limits were unchanged:
+absolute 1e-9 and zero relative tolerance. These are operator and
+numerical checks, not a clean Windows desktop installation test.
+
 ## Time-dependent residuals across abstraction levels
 
 For a transient nonlinear problem, construct the time derivative before

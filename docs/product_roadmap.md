@@ -26,7 +26,8 @@ now exercises a new agent on a coupled nonlinear transient, including
 a changed coefficient and a wrong equation that still conserves the total.
 The [mixed-system checks](guide/ufl_adoption.md#mixed-fields-pressure-references-and-fourth-order-equations)
 cover continuous vector–scalar fields, pressure gauges in closed Stokes
-flow and a Navier biharmonic split. The [cross-target workload](https://github.com/haoming-luo/agentfem/actions/runs/51975338436)
+flow and a Navier biharmonic split. The [cross-target workload](guide/ufl_adoption.md#adding-reviewed-weak-forms-on-windows)
+now checks incremental installation on a second Windows runner and
 compares every fine-grid field, not just summary errors. Second-order transient extensions
 remain a separate gate. These checks do not qualify arbitrary mixed
 elements, open flow, clamped plates or user-side compilation on Windows.
