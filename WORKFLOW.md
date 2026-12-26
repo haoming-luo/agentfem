@@ -489,6 +489,31 @@ input indices. Extract a tagged boundary through
 `interfaces.reference_trace_from_boundary`; explicitly request
 `geometry="bilinear"` for a warped Q1 face, never substitute triangular P1 traces.
 
+## Custom stationary equations
+
+Use a physical Study when it fits. Otherwise keep the unknown, boundary
+conditions and source visible, as in [two manufactured problems](examples/custom_weak_forms.py).
+The example runs with an installed JIT runtime and writes two XDMF fields.
+
+| What is missing? | What to supply |
+| --- | --- |
+| A linear term | Add `operators.from_ufl(a, name="reaction")` to a compatible matrix operator. Use `problems.linear_system(K, F, unknown=u, constraints=...)`. |
+| A nonlinear law | Build the residual with the live `u.value` and `u.test`. Pass `operators.from_ufl(R, name="balance", role="residual")` to `problems.nonlinear(balance, u.value, constraints=...)`. Omit the Jacobian for automatic differentiation. |
+| Evidence | Call `problem.solve_result()`, compare the named field with independent data, attach a verification claim and check refinement. Solver convergence alone is insufficient. |
+
+The [eleven benchmark families](docs/pdeagent_bench.md#boundaries-of-the-adapter)
+describe a fixed adapter, not eleven general Study factories. Heat and linear
+elasticity have physical Studies. Poisson, Helmholtz, convection–diffusion,
+reaction–diffusion, scalar wave and Burgers use scalar operators and appropriate
+time integration. Stokes and Navier–Stokes need mixed spaces and a pressure
+reference where applicable. The biharmonic adapter uses a split formulation;
+its boundary conditions do not represent every fourth-order problem.
+
+On precompiled targets, each integral must match an installed kernel, including
+loads, tangents and diagnostics. A custom law may require a JIT target even if
+the field and mesh are supported. Treat `AFM-FORM-UNSUPPORTED` as a refusal;
+do not change the equation or silently switch targets.
+
 ## Reviewed legacy VUMAT sources
 
 For explicitly reviewed strain-history-only sources, use

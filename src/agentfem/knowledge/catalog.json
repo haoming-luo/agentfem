@@ -978,6 +978,7 @@
       "kind": "operator",
       "public_api": [
         "agentfem.operators.OperatorForm",
+        "agentfem.operators.from_ufl",
         "agentfem.operators.first_order_system",
         "agentfem.operators.second_order_system",
         "agentfem.operators.residual_operator",
@@ -1704,6 +1705,30 @@
   "schema": "agentfem.scientific-function-catalog",
   "schema_version": "0.1.0",
   "tasks": [
+    {
+      "aliases": [
+        "\u81ea\u5b9a\u4e49\u65b9\u7a0b",
+        "\u81ea\u5b9a\u4e49\u5f31\u5f0f",
+        "\u81ea\u5b9a\u4e49PDE",
+        "\u5f31\u5f62\u5f0f",
+        "custom PDE",
+        "weak form",
+        "UFL"
+      ],
+      "card_id": "agentfem.operator.system_contracts",
+      "card_status": "supported",
+      "entrypoints": [
+        "agentfem.operators.from_ufl",
+        "agentfem.problems.linear_system",
+        "agentfem.problems.nonlinear"
+      ],
+      "id": "custom-weak-form",
+      "limitations": "Arbitrary forms need a JIT target. Precompiled targets require matching kernels including tangent and diagnostics. For linear problems pass named matrix and load operators to problems.linear_system. Verify against an independent reference.",
+      "prerequisites": "Prefer a physical Study when available. For a stationary scalar extension supply a mesh domain, essential constraints bcs and integrated UFL residual R built with u.value and u.test from fields.scalar_unknown(domain).",
+      "snippet": "from agentfem import operators, problems\nbalance = operators.from_ufl(R, name='balance', role='residual')\nresult = problems.nonlinear(balance, u.value, constraints=bcs).solve_result()\n",
+      "source": "cards/operator_system_contracts.json",
+      "title": "\u81ea\u5b9a\u4e49\u5f31\u5f0f / Custom PDE weak form"
+    },
     {
       "aliases": [
         "\u8f7d\u8377 \u4f4d\u79fb",

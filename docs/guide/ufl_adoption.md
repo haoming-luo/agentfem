@@ -28,6 +28,21 @@ R = operators.from_ufl(residual_ufl, name="R", role="residual")
 Kt = operators.linearize(R, solution_function)
 ```
 
+With essential boundary conditions in `bcs`, choose the corresponding problem:
+
+```python
+from agentfem import problems
+
+linear = problems.linear_system(A, F, solution=solution_function, bcs=bcs)
+nonlinear = problems.nonlinear(R, solution_function, jacobian=Kt, bcs=bcs)
+# Call solve_result() on the selected problem. Omit jacobian for automatic differentiation.
+```
+
+The [manufactured examples](https://github.com/haoming-luo/agentfem/blob/main/examples/custom_weak_forms.py)
+check both routes against an exact field on three meshes. They require a
+JIT-enabled runtime. On a precompiled runtime, missing integral kernels are
+reported, never compiled on demand.
+
 The original DOLFINx solve can consume `R.expression` and `Kt.expression`.
 This preserves the ordinary Python workflow and supports custom physics before
 it has a named AgentFEM factory. It does not automatically translate arbitrary

@@ -721,13 +721,21 @@ def nonlinear(
     name: str = "nonlinear",
     petsc_options_prefix: str = "agentfem_nonlinear_",
 ) -> NonlinearVariationalProblem:
-    """Create a general nonlinear residual problem."""
+    """Accept raw UFL or named residual and matrix operators; omit J for AD."""
 
-    from . import procedures
+    from . import operators, procedures
+
+    def expression(term, role):
+        if not isinstance(term, operators.OperatorForm):
+            return term
+        term.check()
+        if term.role != role:
+            raise ValueError(f"Expected role={role!r} for {term.name!r}, got {term.role!r}.")
+        return term.expression
 
     return NonlinearVariationalProblem(
-        residual_form=residual,
-        jacobian_form=jacobian,
+        residual_form=expression(residual, "residual"),
+        jacobian_form=expression(jacobian, "matrix"),
         solution=solution,
         bcs=_collect_bcs(constraints=constraints, bcs=bcs),
         solver_options=solver_options,

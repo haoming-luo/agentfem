@@ -8,6 +8,7 @@
   "summary": "Names, composes, validates, and records matrix, vector, residual, scalar, and K/M/C/F system structure while delegating symbolic weak-form execution to UFL and DOLFINx.",
   "public_api": [
     "agentfem.operators.OperatorForm",
+    "agentfem.operators.from_ufl",
     "agentfem.operators.first_order_system",
     "agentfem.operators.second_order_system",
     "agentfem.operators.residual_operator",
@@ -96,12 +97,25 @@
     "minimal_example": "Create C = operators.capacity_operator(T, rho_c), K = operators.conduction_operator(T, k), then system = operators.first_order_system(C, K, Q) and call system.check().",
     "examples": [
       "examples/static_elasticity_2d.py",
-      "examples/transient_heat_2d.py"
+      "examples/transient_heat_2d.py",
+      "examples/custom_weak_forms.py"
+    ],
+    "tasks": [
+      {
+        "id": "custom-weak-form",
+        "title": "自定义弱式 / Custom PDE weak form",
+        "aliases": ["自定义方程", "自定义弱式", "自定义PDE", "弱形式", "custom PDE", "weak form", "UFL"],
+        "entrypoints": ["agentfem.operators.from_ufl", "agentfem.problems.linear_system", "agentfem.problems.nonlinear"],
+        "prerequisites": "Prefer a physical Study when available. For a stationary scalar extension supply a mesh domain, essential constraints bcs and integrated UFL residual R built with u.value and u.test from fields.scalar_unknown(domain).",
+        "limitations": "Arbitrary forms need a JIT target. Precompiled targets require matching kernels including tangent and diagnostics. For linear problems pass named matrix and load operators to problems.linear_system. Verify against an independent reference.",
+        "snippet": "from agentfem import operators, problems\nbalance = operators.from_ufl(R, name='balance', role='residual')\nresult = problems.nonlinear(balance, u.value, constraints=bcs).solve_result()\n"
+      }
     ]
   },
   "verification": {
     "tests": [
-      "tests/test_operators.py"
+      "tests/test_operators.py",
+      "tests/test_custom_weak_forms.py"
     ],
     "benchmarks": [
       "agentfem.benchmark.operator_contracts"

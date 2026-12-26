@@ -99,6 +99,8 @@ interpolating unsaved damage states.
 
 - Ordinary modeling: [workflow](WORKFLOW.md) and the nearest example.
 - Uncertain parameter: `agentfem capabilities --api MODULE.CALLABLE --json`.
+- No matching physical model: query `agentfem capabilities --task "custom PDE" --json`.
+  [Add only the missing weak form](WORKFLOW.md#custom-stationary-equations).
 - Known task, uncertain route: `agentfem capabilities --task "载荷—位移曲线" --json`.
 - For mass scaling or damage onset: `agentfem capabilities --task "质量缩放" --json`.
   Task search is offline guidance, not proof that a particular combination is
