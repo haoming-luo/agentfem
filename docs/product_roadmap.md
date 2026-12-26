@@ -20,8 +20,10 @@ and verification in the platform. No per-equation solver or new Step family.
 **Evidence so far.** The [first-use study](guide/ufl_adoption.md#first-use-verification-on-an-installed-package)
 tested a linear pair and a separate nonlinear transient on one Mac.
 The [combined numerical check](guide/ufl_adoption.md#combined-check-two-nonlinear-transient-fields)
-passed on one and two Mac PETSc ranks. Neither certifies a fresh agent on
-the combined problem or other platforms. Keep the [platform contract](platform_support.md)
+passed on one and two Mac PETSc ranks. A [blind three-field test](guide/ufl_adoption.md#blind-test-three-reacting-fields)
+now exercises a new agent on a coupled nonlinear transient, including
+a changed coefficient and a wrong equation that still conserves the total.
+Keep the [platform contract](platform_support.md)
 and [portable project checks](portable_projects.md) as regression requirements.
 
 ## 0.5.6–0.6.0 baseline: one project from Windows to a workstation

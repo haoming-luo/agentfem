@@ -182,6 +182,55 @@ Mac PETSc, installed development wheel, one and two ranks. Acceptance:
 orders above 0.94, final L² errors below 0.003 and 0.006 respectively.
 This is a numerical regression, not a fresh-agent test.
 
+### Blind test: three reacting fields
+
+A new agent used installed help on macOS without reading the repository.
+It supplied a residual, loads and independent checks. AgentFEM
+handled the mixed space, tangent, nonlinear solve, time loop and output.
+The [reproducible case](https://github.com/haoming-luo/agentfem/blob/4bd50245/validation/portability/coupled_fields.py)
+uses three diffusing fields exchanging material through `R = k(u−v)³`
+and `S = (v−w)³`. The reaction terms sum to zero. Manufactured fields
+are linear in time, so four backward Euler steps isolate spatial error.
+The two-field test above checks time accuracy separately.
+
+| k | Final L² errors (u, v, w) | Minimum order over 8 → 16 → 32 |
+| --- | --- | ---: |
+| 1 | 0.000117, 0.000157, 0.000110 | 1.960 |
+| 2 | 0.000114, 0.000152, 0.000110 | 1.960 |
+
+Limits: each final error below 0.0008, every order above 1.8 and final
+integral of the sum within 1e-7 of 3. Removing R while keeping the k=1
+sources still produced convergence and the correct total. The u and v
+errors rose to 0.002865 and 0.004680. Independent field claims rejected
+the run. File integrity and convergence alone would have missed it.
+
+For nonzero prescribed values, choose a compatible Newton guess without
+overwriting the previous physical state. For example, start a resistive
+strip with the cold voltage profile between its electrodes. Check that
+resistivity stays positive throughout the strip and compare current with
+an independent reference. A power balance alone cannot exclude a
+nonphysical solution.
+
+On macOS, repeating all seven solves on two PETSc ranks changed the
+reported errors and totals by at most 1.83e-14. This comparison concerns
+global quantities, not distributed output files.
+
+[Installed CI, 4bd50245](https://github.com/haoming-luo/agentfem/actions/runs/51968306090)
+used the same case on macOS and Linux (PETSc) and Windows (serial,
+precompiled). Against macOS, both targets differed by at most 2.22e-16
+over five frames × three fields × 1,089 nodes at k=1 (limit 1e-9).
+Check the lattice coordinates before matching nodes: sorting unrounded
+coordinates can shift an entire row. Windows also rejected an absent
+signature before changing either state. The builder and the no-JIT
+consumer ran in separate processes on one Windows runner.
+
+With the branch wheel and PyVista installed, run
+`python /path/to/validation/portability/check_coupled.py` in an empty
+directory. A Windows builder must first prepare the reviewed
+supplement with `build_coupled_check.py CACHE` in a fresh environment.
+The consumer cannot compile missing forms. This test does not extend
+the standard Windows catalog to arbitrary equations.
+
 ## Time-dependent residuals across abstraction levels
 
 For a transient nonlinear problem, construct the time derivative before
