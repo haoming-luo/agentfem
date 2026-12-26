@@ -401,6 +401,20 @@ alone cannot identify a changed load. A 37/100-step restart on one and
 two Mac PETSc ranks reproduced all three final fields exactly on each
 rank count and rejected a changed declared damping coefficient.
 
+[Installed acceptance, 1b71f519](https://github.com/haoming-luo/agentfem/actions/runs/51985921144).
+The Windows consumer used 529 standard kernels plus 32 reviewed integrals
+(five for this problem), reused all 32 on reinstall, then ran without
+JIT. Compare `wave.npy` by frame, field and lattice position:
+101 frames × 3 fields × 289 nodes. Relative tolerance is zero and
+absolute tolerance is 1e-9. Against local Apple silicon PETSc, the
+largest absolute differences were 8.61e-12 for Windows and 9.12e-12 for
+Linux. The independent [Intel Mac comparison](https://github.com/haoming-luo/agentfem/actions/runs/51985921144/job/160738002581)
+measured 9.57e-12 and 1.15e-11 respectively. All five jobs passed.
+Ubuntu also tests restart, collective input failure and retry,
+and the temperature-dependent heat history used by a creep calculation.
+For that last route, method selection and execution must agree on whether
+the selected thermal law needs nonlinear enthalpy integration.
+
 ## Time-dependent residuals across abstraction levels
 
 For a transient nonlinear problem, construct the time derivative before
