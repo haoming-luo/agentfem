@@ -147,6 +147,30 @@ def test_supplement_deduplicates_standard_and_repeated_integrals():
     assert sum(map(len, batches)) == len(standard) + len(groups[runtime.EXTRA])
 
 
+def test_reviewed_integrals_reuse_live_data_and_preserve_explicit_tangent():
+    import ufl
+    from agentfem import problems, fields, mesh
+    from validation.portability import mixed_equations as mixed
+
+    def keys(n, **options):
+        problem, exact, dx = mixed.stokes(n, **options)
+        values = tuple(problem.unknown.snapshots().values())
+        norms, totals = mixed.observables(values, exact, flow=True)
+        return {forms._operator_signature(runtime.signature(ufl.Form([i]))[0])
+                for form in builder.problem_integrals(problem, measure=dx, norms=norms, totals=totals)
+                for i in form.integrals()}
+
+    assert keys(2) == keys(8, gauge=3., sign=-1.)
+    u = fields.scalar_unknown(mesh.rectangle((0., 0.), (1., 1.), (2, 2)))
+    jacobian = 3*u.value**2*u.trial*u.test*ufl.dx
+    residual = u.value**3*u.test*ufl.dx
+    problem = problems.nonlinear(residual, u.value, jacobian=jacobian)
+    lhs, tangent = builder.problem_integrals(problem)
+    assert lhs is residual and tangent is jacobian
+    with pytest.raises(TypeError, match="linear system"):
+        list(builder.problem_integrals(u))
+
+
 def test_batch_plan_keeps_distinct_physics_and_shared_references(monkeypatch):
     """Chunking may change file count, never key ownership, type or order."""
     law, other, third = object(), object(), object()

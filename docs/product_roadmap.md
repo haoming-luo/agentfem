@@ -23,6 +23,12 @@ The [combined numerical check](guide/ufl_adoption.md#combined-check-two-nonlinea
 passed on one and two Mac PETSc ranks. A [blind three-field test](guide/ufl_adoption.md#blind-test-three-reacting-fields)
 now exercises a new agent on a coupled nonlinear transient, including
 a changed coefficient and a wrong equation that still conserves the total.
+The [mixed-system checks](guide/ufl_adoption.md#mixed-fields-pressure-references-and-fourth-order-equations)
+cover continuous vector–scalar fields, pressure gauges in closed Stokes
+flow and a Navier biharmonic split. The [cross-target workload](https://github.com/haoming-luo/agentfem/actions/runs/51975338436)
+compares every fine-grid field, not just summary errors. Second-order transient extensions
+remain a separate gate. These checks do not qualify arbitrary mixed
+elements, open flow, clamped plates or user-side compilation on Windows.
 Keep the [platform contract](platform_support.md)
 and [portable project checks](portable_projects.md) as regression requirements.
 

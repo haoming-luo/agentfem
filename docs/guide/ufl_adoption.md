@@ -231,6 +231,71 @@ supplement with `build_coupled_check.py CACHE` in a fresh environment.
 The consumer cannot compile missing forms. This test does not extend
 the standard Windows catalog to arbitrary equations.
 
+### Mixed fields, pressure references and fourth-order equations
+
+Use `agentfem capabilities --task TASK --json` to get a runnable pattern
+and its required inputs. All three tasks use `problems.linear_system`.
+
+| TASK | Choose when | Independent check |
+| --- | --- | --- |
+| `vector-scalar` | Continuous vector and scalar blocks with separate degrees. Split with `ufl.split`; name vectors explicitly. | Remove gradient/divergence coupling but keep the same sources. Both errors must increase. |
+| `mixed-flow` | A closed Stokes domain with a single free pressure constant. Use Taylor–Hood and an explicit pressure node. | Shift the gauge by 3: velocity stays fixed and pressure rises by 3. Reverse the pressure sign: velocity alone misses this error. |
+| `split-biharmonic` | Navier boundary data for u and w = −Δu. | Changing the auxiliary boundary from 0 to 1 must fail the original reference. This is not a clamped plate. |
+
+Check the pressure reference matches exactly one global degree of freedom.
+Do not add this pin when traction already fixes the pressure. Check the
+continuity residual **including the row removed by the pin**. Taylor–Hood
+imposes weak incompressibility; zero net flux is not zero pointwise divergence.
+Retain native field names when exporting. A vector can be velocity or flux;
+its components alone do not justify a displacement warp.
+
+[Numerical checks](https://github.com/haoming-luo/agentfem/blob/27a51ad9/validation/portability/mixed_equations.py):
+unit square, triangular grids with 8, 16 and 32 subdivisions per side,
+Mac PETSc on one and two ranks. The fine-grid values are absolute L² errors.
+
+| Fields | Fine-grid errors | Required limits | Minimum observed orders |
+| --- | --- | --- | --- |
+| Coupled A, b (P2/P1) | 9.46e-5, 1.28e-3 | 1.2e-4, 1.5e-3 | 2.02, 1.98 |
+| Velocity, pressure (P2/P1) | 5.32e-5, 1.18e-4 | 6e-5, 1.5e-4 | 2.98, 2.79 |
+| Biharmonic u, w (P1/P1) | 2.50e-3, 2.67e-2 | 3e-3, 3e-2 | 1.95, 1.97 |
+
+The velocity divergence norm fell from 0.130 to 0.00869 (limit 0.01);
+absolute integrated divergence and every weak continuity row were below
+1e-11. With the pressure sign reversed, the velocity still passed while
+pressure error reached 0.843. The Stokes check explicitly requests MUMPS.
+The other two use the default direct solver.
+
+The local flux regression prescribes (x, −y) or (x, y) on the unit square
+boundary. Both pinned systems converge. The second has net outward flux 2,
+which also appears as the magnitude of the omitted pressure equation's
+residual. A zero-flux verification claim rejects it.
+
+[Installed targets, 27a51ad9](https://github.com/haoming-luo/agentfem/actions/runs/51975338436):
+the Windows and Linux artifacts were also compared locally to a fresh
+macOS wheel using the same normalized case hashes. For 21,256 fine-grid
+values including P2 edge nodes, maximum absolute differences were
+8.35e-13 (Windows) and 6.82e-13 (Linux), below the 1e-9 limit with zero
+relative tolerance. The five-frame transient check remained within
+2.23e-16. The Windows consumer used the reviewed pack with JIT disabled.
+This checks installed numerical paths, not installation on a clean PC.
+
+#### Adding reviewed weak forms on Windows
+
+On a trusted builder, create the same problem on a small mesh with the
+target element orders, boundary terms and quadrature. Pass
+`problem_integrals(problem, measure=dx, norms=errors, totals=balances)`
+from `validation/portability/build_forms.py` to `build(..., extra=...)`.
+This collects both sides of a linear system or the residual and explicit
+or automatic tangent of a nonlinear problem. Use the actual expressions
+checked by `results.l2_norm` and scalar `results.integral`. Include separate
+signatures for structural changes. Prefer live constants for parameters
+that vary without changing the weak form.
+
+The builder deduplicates against the standard catalog. The runtime only
+loads matching installation-owned binaries. It does not compile arbitrary
+project code or install a binary from a case. If a signature is missing,
+request a reviewed pack or explicitly choose a JIT environment.
+
 ## Time-dependent residuals across abstraction levels
 
 For a transient nonlinear problem, construct the time derivative before

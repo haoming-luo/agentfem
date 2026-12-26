@@ -500,6 +500,9 @@ The example runs with an installed JIT runtime and writes two XDMF fields.
 | A linear term | Add `operators.from_ufl(a, name="reaction")` to a compatible matrix operator. Use `problems.linear_system(K, F, unknown=u, constraints=...)`. |
 | A nonlinear law | Build the residual with the live `u.value` and `u.test`. Pass `operators.from_ufl(R, name="balance", role="residual")` to `problems.nonlinear(balance, u.value, constraints=...)`. Omit the Jacobian for automatic differentiation. |
 | Coupled scalar laws | Split `w.value` and `w.test` for a named mixed unknown. Pass the bundle to `problems.nonlinear(R, w)`. For time dependence see `agentfem capabilities --task mixed-transient`. |
+| Vector and scalar blocks | `fields.mixed_unknown(domain, degrees={"A": 2, "b": 1}, vectors=("A",))`. Split by block with `ufl.split`. Pass the bundle as `unknown` to retain names. |
+| Incompressibility | Use `fields.velocity_pressure`. For closed flow check net flux, pressure reference and local divergence. See `--task mixed-flow`. |
+| Fourth-order equation | Use `--task split-biharmonic` only when both boundary traces are known for the split. |
 | Evidence | Call `problem.solve_result()`, compare the named field with independent data, attach a verification claim and check refinement. Solver convergence alone is insufficient. |
 
 The [eleven benchmark families](docs/pdeagent_bench.md#boundaries-of-the-adapter)

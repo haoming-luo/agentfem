@@ -103,7 +103,9 @@ interpolating unsaved damage states.
   [Add only the missing weak form](WORKFLOW.md#custom-stationary-equations).
   For coupled scalar fields use `--task "mixed fields"`; for implicit time
   integration use `--task "nonlinear transient"`; for both use
-  `--task mixed-transient`. Use `--task verify` for independent field checks
+  `--task mixed-transient`. For vector and scalar blocks use `--task vector-scalar`,
+  for closed Stokes flow `--task mixed-flow`, for a Navier biharmonic split
+  `--task split-biharmonic`. Use `--task verify` for independent field checks
   and `--task xdmf` to reopen the saved frames. Test a known solution before
   trusting a new equation. Use `result.verify("release", claims=...).require()`
   to enforce numerical checks; `converged` only describes the solve.

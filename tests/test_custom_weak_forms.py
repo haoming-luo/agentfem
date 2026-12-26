@@ -96,6 +96,30 @@ def test_scalar_reference_matches_exactly_one_pressure_dof():
         constraints.pin(vp.pressure, at=(.5,))
 
 
+@pytest.mark.parametrize("sign", [-1., 1.])
+def test_pressure_gauge_does_not_prove_compatible_flux(sign):
+    # Boundary trace (x, ±y): the divergence theorem gives flux 1 ± 1.
+    from validation.portability.mixed_equations import stokes, walls
+    reference, _, dx = stokes(8)
+    vp = reference.unknown
+    vp.velocity.value.interpolate(lambda x: np.vstack((x[0], sign*x[1])))
+    vp.value.x.scatter_forward()
+    wall = constraints.hold_current(vp.velocity.value, on=walls)
+    problem = problems.linear_system(
+        operators.from_ufl(reference.system.lhs_form(), name="K"),
+        operators.from_ufl(reference.system.rhs_form(), name="F"),
+        unknown=vp, constraints=[wall, constraints.pin(vp.pressure, at=(.5, .5))],
+        solver_options=reference.solver_options)
+    result = problem.solve_result()
+    assert result.verify().converged
+    flux = results.integral(ufl.div(result.field("Velocity")), measure=dx)
+    residual = problem.reaction_field().sub(1).collapse()
+    np.testing.assert_allclose([flux, max(abs(residual.x.array))], 1+sign, atol=1e-11, rtol=0.)
+    claim = VerificationClaim.compare(name="net_flux", observable="integrated divergence",
+        actual=flux, expected=0., absolute_tolerance=1e-11, reference="closed incompressible flow")
+    assert result.verify("release", claims=[claim]).acceptable == (sign == -1.)
+
+
 def test_vector_scalar_snapshots_keep_block_shapes_and_do_not_alias():
     domain = mesh.rectangle((0, 0), (1, 1), (2, 2))
     for bad in ("A", ("unknown",), ("A", "A")):
