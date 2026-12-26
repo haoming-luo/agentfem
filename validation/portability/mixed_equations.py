@@ -109,6 +109,18 @@ def measure(factory, n, *, snapshots=None, nodal=None, **options):
     values = tuple(result.field(name) for name in problem.unknown.component_names)
     if nodal is not None:
         nodal.extend(ordered(v, n) for v in values)
+        path = factory.__name__ + ".xdmf"
+        artifact = results.write_result_fields(result, path)
+        assert not artifact.warp_compatible and artifact.warp_field is None
+        frame = results.read_visualization_frame(path)
+        assert set(frame.point_data) == set(result.fields)
+        # The primary field defines the visualization grid. Compare its
+        # actual values, including P2 midpoints, without reshaping scalars.
+        order = np.lexsort(np.rint(frame.points[:, :2]*2*n).T)
+        stored = frame.point_data[problem.unknown.component_names[0]][order]
+        if values[0].ufl_shape:
+            stored = stored[:, :2]
+        np.testing.assert_allclose(stored.ravel(), ordered(values[0], n), atol=1e-12, rtol=0)
     if factory is stokes:
         # Include the continuity equation removed by the pressure pin.
         residual = problem.reaction_field().sub(1).collapse()

@@ -20,7 +20,7 @@ def test_manufactured_convergence(nonlinear):
     assert np.all(-np.diff(np.log2(errors)) > 1.9), errors
 
 
-def test_installed_pde_routes_and_operator_snippets():
+def test_installed_pde_routes_and_operator_snippets(tmp_path):
     from agentfem._task_discovery import task_record
     from agentfem.integrations.pdeagent_bench import SUPPORTED_FAMILIES
 
@@ -47,6 +47,38 @@ def test_installed_pde_routes_and_operator_snippets():
             assert np.max(abs(data["velocity"].x.array)) < 1e-12
             x = ufl.SpatialCoordinate(domain)
             assert results.l2_norm(data["pressure"] - (x[0]-.5), measure=ufl.dx(domain=domain)) < 1e-12
+            result = data["result"]
+            output = results.write_result_fields(result, tmp_path / "flow.xdmf")
+            assert not output.warp_compatible and output.warp_field is None
+            import h5py
+            with h5py.File(output.hdf5) as h:
+                assert not h.attrs["warp_compatible"]
+                assert set(h["Frames/0000/Point"]) == {"Velocity", "Pressure"}
+            with pytest.raises(ValueError, match="non-displacement"):
+                results.write_result_fields(result, tmp_path / "bad.xdmf", deformation_scale=1.)
+
+
+def test_mixed_vector_history_is_not_displacement(tmp_path):
+    import h5py
+    d = mesh.rectangle((0., 0.), (1., 1.), (2, 2))
+    pair = fields.mixed_unknown(d, degrees={"A": 1, "b": 1}, vectors=("A",))
+    old = pair.value.copy()
+    a, b = ufl.split(pair.value)
+    a0, b0 = ufl.split(old)
+    v, q = ufl.split(pair.test)
+    residual = (ufl.dot(a-a0-ufl.as_vector((1., 2.)), v) + (b-b0-3)*q)*ufl.dx
+    step = problems.nonlinear_first_order_transient_run(
+        residual=residual, current=pair, previous=old, dt=1., steps=2, save_every=1, progress=False)
+    result = step.solve_result(output=tmp_path / "series.xdmf")
+    assert not result.metadata["field_output"]["warp_compatible"]
+    assert result.metadata["field_output"]["warp_field"] is None
+    with h5py.File(tmp_path / "series.h5") as h:
+        assert not h.attrs["warp_compatible"]
+        for i in range(3):
+            point = h[f"Frames/{i:04d}/Point"]
+            assert set(point) == {"A", "b"}
+            np.testing.assert_allclose(point["A"][:], np.tile([i, 2*i, 0], (9, 1)), atol=1e-12)
+            np.testing.assert_allclose(point["b"][:], 3*i, atol=1e-12)
 
 
 def test_scalar_reference_matches_exactly_one_pressure_dof():

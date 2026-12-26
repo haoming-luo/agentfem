@@ -248,7 +248,7 @@ class _NamedMixed:
     """Independent snapshots of named components, including vector blocks."""
 
     def snapshots(self):
-        return {name: _standalone_component(self.value, i, name=name)
+        return {name: _standalone_component(self.value, i, name=name, warp=False)
                 for i, name in enumerate(self.component_names)}
 
     def refresh(self, components):
@@ -291,7 +291,7 @@ class VelocityPressureUnknown(_NamedMixed):
     def collapsed_velocity(self, *, name: str = "V"):
         """Return a standalone velocity field copied from the mixed state."""
 
-        return _standalone_component(self.value, 0, name=name)
+        return _standalone_component(self.value, 0, name=name, warp=False)
 
     def collapsed_pressure(self, *, name: str = "P"):
         """Return a standalone pressure field copied from the mixed state."""
@@ -299,13 +299,21 @@ class VelocityPressureUnknown(_NamedMixed):
         return _standalone_component(self.value, 1, name=name)
 
 
-def _standalone_component(function, component, *, name):
+def _standalone_component(function, component, *, name, warp=True):
     space = spaces.independent_subspace(function.function_space, component)
     result = fem.Function(space, name=name)
+    if result.ufl_shape and not warp:
+        # A block's vector shape alone does not give it displacement units.
+        result._agentfem_processing = {"warp_compatible": False}
     function.x.scatter_forward()
     result.interpolate(function.sub(component))
     result.x.scatter_forward()
     return result
+
+
+def _warp_vector(field):
+    return (len(getattr(field, "ufl_shape", ())) == 1
+            and getattr(field, "_agentfem_processing", {}).get("warp_compatible", True))
 
 
 @dataclass(frozen=True)

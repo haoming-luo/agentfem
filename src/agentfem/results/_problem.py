@@ -29,7 +29,7 @@ def _solution_result(problem, solution, *, name, metadata, unit=None):
         for key, field in unknown.snapshots().items():
             result.add_field(key, field, processing={
                 "method": "primary_finite_element_solution", "representation": "finite_element_dofs",
-                "postprocessed": False})
+                "postprocessed": False, **getattr(field, "_agentfem_processing", {})})
         return result
     return from_solution(solution, name=name, metadata=metadata, unit=unit)
 

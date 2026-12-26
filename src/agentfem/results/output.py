@@ -579,11 +579,15 @@ class UnifiedXDMFTimeSeries:
                 "Unified XDMF primary fields support scalar or vector fields."
             )
         vector_primary = len(primary_shape) == 1
+        from ..fields import _warp_vector
+        self._warp_primary = _warp_vector(primary)
+        if vector_primary and not self._warp_primary and self.deformation_scale:
+            raise ValueError("Cannot deform geometry with a non-displacement vector field.")
         primary_name = self.primary_name or (
-            "U" if vector_primary else str(getattr(primary, "name", "Primary"))
+            "U" if self._warp_primary else str(getattr(primary, "name", "Primary"))
         )
         primary_semantic_name = self.primary_semantic_name or (
-            "Displacement" if vector_primary else primary_name
+            "Displacement" if self._warp_primary else primary_name
         )
         topology_type = _xdmf_topology_type(
             domain.topology.cell_type.name,
@@ -649,7 +653,7 @@ class UnifiedXDMFTimeSeries:
         self._h5.attrs["primary_storage_components"] = (
             self._geometry_dimension if self._vector_primary else 1
         )
-        self._h5.attrs["warp_compatible"] = bool(self._vector_primary)
+        self._h5.attrs["warp_compatible"] = bool(self._warp_primary)
         self._h5.attrs["geometry_mode"] = (
             "deformed" if self._effective_scale != 0.0 else "reference"
         )
@@ -752,7 +756,7 @@ class UnifiedXDMFTimeSeries:
         component_metadata = {self._primary_name: (
             int(self._primary_shape[0]) if self._vector_primary else 1,
             self._geometry_dimension if self._vector_primary else 1)}
-        if self._vector_primary:
+        if self._warp_primary:
             if self._primary_name == "UMAG":
                 raise ValueError("UMAG is reserved for the generated displacement magnitude.")
             magnitude = np.linalg.norm(primary_values, axis=1)
@@ -1012,6 +1016,10 @@ def write_result_fields(
     domain = solution.function_space.mesh
     physical_shape = tuple(getattr(solution, "ufl_shape", ()))
     vector_solution = len(physical_shape) == 1
+    from ..fields import _warp_vector
+    can_warp = _warp_vector(solution)
+    if vector_solution and not can_warp and deformation_scale:
+        raise ValueError("Cannot deform geometry with a non-displacement vector field.")
     physical_components = int(physical_shape[0]) if vector_solution else None
     geometry_dimension = int(domain.geometry.x.shape[1])
     stored_components = geometry_dimension if vector_solution else None
@@ -1022,7 +1030,7 @@ def write_result_fields(
     if modal_shape:
         storage_name = str(getattr(solution, "name", "") or primary.name)
         warp_semantic = "Mode shape"
-    elif vector_solution:
+    elif can_warp:
         storage_name = "U"
         warp_semantic = "Displacement"
     else:
@@ -1085,14 +1093,14 @@ def write_result_fields(
         backend=backend,
         layout=layout,
         geometry=("deformed" if float(deformation_scale) != 0.0 else "reference"),
-        warp_field=(storage_name if vector_solution else None),
+        warp_field=(storage_name if can_warp else None),
         warp_field_semantic=warp_semantic,
         physical_components=physical_components,
         stored_components=stored_components,
         geometry_dimension=geometry_dimension,
         physical_model_dimension=int(domain.geometry.dim),
         warp_compatible=bool(
-            vector_solution and stored_components == geometry_dimension
+            can_warp and stored_components == geometry_dimension
         ),
         field_names=tuple(item.name for item in writable),
         omitted_fields=tuple(
