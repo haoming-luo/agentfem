@@ -83,7 +83,13 @@ def read_back(path):
         ref = t*np.array([1+.2*X, 1+.3*Y, 1-.1*X*Y])
         data = np.array([frame.point_data[key] for key in NAMES])
         np.testing.assert_allclose(data, ref, atol=.002, rtol=0)
-        order = np.lexsort(frame.points[:, :2].T)
+        # Tiny coordinate noise can reorder a whole row. Verify the full
+        # manufactured grid before matching by lattice index, never field value.
+        grid = np.arange(33) / 32
+        expected = np.column_stack((np.tile(grid, 33), np.repeat(grid, 33)))
+        xy = frame.points[:, :2]
+        order = np.lexsort(np.rint(xy * 32).T)
+        np.testing.assert_allclose(xy[order], expected, atol=1e-13, rtol=0)
         samples.append(data[:, order])
         print(f"XDMF t={t}, {data.shape}, max nodal error={abs(data-ref).max():.6g}")
     np.save("history.npy", samples)

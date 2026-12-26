@@ -53,13 +53,14 @@ def compare(root):
         history = np.load(directory / "history.npy", allow_pickle=False)
         assert history.shape == (5, 3, 1089) and np.isfinite(history).all()
         assert set(data) == {"1", "2", "control"}
+        assert info["platform"] not in targets
         targets[info["platform"]] = (info, data, history)
     assert set(targets) == {"darwin", "linux", "win32"}
     ref, values, fields = targets["darwin"]
     for info, data, history in targets.values():
         assert all(info[key] == ref[key] for key in ("version", "case", "dolfinx"))
         for key in values:
-            np.testing.assert_allclose(data[key], values[key], rtol=0, atol=1e-9)
+            np.testing.assert_allclose(data[key], values[key], rtol=0, atol=1e-9, equal_nan=False)
         np.testing.assert_allclose(history, fields, rtol=0, atol=1e-9)
         print(info, "max field difference", np.max(np.abs(history-fields)))
 
