@@ -168,6 +168,21 @@ def test_exact_motion_window_across_seam_and_after_rebuild():
     np.testing.assert_array_equal(b.closest_points, np.tile(exact.closest_points, (12000, 1)))
 
 
+def test_vertex_cannot_hide_closer_projection_on_an_incident_edge():
+    from agentfem.boundary_models.shell_surface import ToolProjector
+    geometry = bm.triangulated_rigid_surface(
+        vertices=[(0., 0., 0.), (1., 0., 0.), (0., 1., 0.), (-1., 0., 0.)],
+        triangles=[(0, 2, 3), (0, 1, 2)])
+    tool = pair().shell_surface(geometry, name="die", side="bottom", rim="leave")
+    x = np.array([[1.e-8, -1., 3.]])
+    for cached in (True, False):
+        projector = ToolProjector(tool, motion_window=cached)
+        for dx in (0., 1.e-9):
+            hit = projector.search.query(x + [dx, 0., 0.])
+            assert not hit.ambiguous.any()
+            np.testing.assert_allclose(hit.closest_points, [[1.e-8+dx, 0., 0.]], atol=1.e-15)
+
+
 def test_remote_edge_roundoff_does_not_hide_real_ambiguity():
     from agentfem.boundary_models.shell_surface import ToolProjector, AmbiguousProjection
     def project(z, y, h):
@@ -284,3 +299,65 @@ def test_bending_frequency_and_modal_kick():
         np.testing.assert_allclose(shell.state.x.array, v.x.array*np.sin(.06*omega)/omega,
                                    atol=1e-13)
     assert errors[0] > errors[1] > errors[2] and errors[-1] < .02, errors
+
+
+def test_motion_window_matches_fresh_search_on_uneven_tool():
+    from agentfem.boundary_models.shell_surface import ToolProjector
+
+    rng = np.random.default_rng(421)
+    indices = np.arange(12*12).reshape(12, 12)
+    a, b, c, d = (block.ravel() for block in (
+        indices[:-1, :-1], indices[:-1, 1:], indices[1:, 1:], indices[1:, :-1]))
+    vertices = np.column_stack((indices.ravel() % 12, indices.ravel() // 12,
+                                rng.uniform(-.25, .25, indices.size)))
+    geom = bm.triangulated_rigid_surface(
+        vertices=vertices, triangles=np.vstack((np.c_[a, b, c], np.c_[a, c, d])))
+    tool = pair().shell_surface(geom, name="surface", side="bottom", rim="leave")
+    live = ToolProjector(tool, motion_window=True).search
+    exact = ToolProjector(tool).search
+    points = rng.uniform([-1., -1., -.4], [12., 12., 4.], (512, 3))
+    points[::3, 2] += 100.
+    for step in (0., .04, .096, .4):
+        shifted = points + rng.uniform(-.54, .54, points.shape) * step
+        result, expected = live.query(shifted), exact.query(shifted)
+        for key in ("closest_points", "entity_ids", "ambiguous"):
+            np.testing.assert_array_equal(getattr(result, key), getattr(expected, key))
+
+
+def test_installed_press_project_publishes_continuous_and_resumed_histories(tmp_path):
+    import json
+    import shutil
+    from pathlib import Path
+    from agentfem import cli
+    from agentfem._project_records import load_record
+
+    source = Path(__file__).resolve().parents[1] / "examples/explicit_shell_press"
+    for filename in ("case.py", "agentfem.toml"):
+        shutil.copyfile(source/filename, tmp_path/filename)
+
+    def run(name, *args):
+        before = set(tmp_path.rglob("execution.json"))
+        command = ["run", "--project", str(tmp_path), "--name", name, "--json"]
+        assert cli.main(command + (["--", *args] if args else [])) == 0
+        path, = set(tmp_path.rglob("execution.json")) - before
+        record, _ = load_record(path.parent, require_result=True)
+        assert json.loads(path.read_text())["status"] == "completed"
+        tool_path = path.parent / record["artifacts"]["tool_history"]
+        rows = [json.loads(line) for line in tool_path.read_text().splitlines()]
+        histories = {row["name"]: row for row in record["history_records"]}
+        assert set(histories) == {"punch_Fz", "die_Fz"}
+        assert all(h["unit"] == "N" and h["abscissa_unit"] == "s" for h in histories.values())
+        assert {f"equivalent_plastic_strain_SP{i}" for i in range(1, 6)} <= set(record["fields"])
+        return path.parent, record["artifacts"], rows, histories
+
+    _, _, full, forces = run("continuous")
+    directory, artifacts, a, first = run("press", "--until", "200")
+    _, _, b, second = run("release", "--resume", str(directory/artifacts["press_checkpoint"]))
+    assert [row["increment"] for row in full] == list(range(0, 401, 20))
+    assert full == a + b[1:] and a[-1] == b[0]
+    assert full[10]["tools"]["punch"]["translation"][2] == pytest.approx(-.09)
+    assert full[-1]["tools"]["punch"]["translation"][2] == 0.
+    for key, series in forces.items():
+        assert len(series["values"]) == 400
+        for field in ("abscissa", "values"):
+            assert series[field] == first[key][field] + second[key][field]

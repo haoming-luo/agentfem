@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-build = run_path(str(Path(__file__).resolve().parents[2] / "examples/explicit_shell_press.py"))["build"]
+build = run_path(str(Path(__file__).resolve().parents[2] / "examples/explicit_shell_press/case.py"))["build"]
 
 
 def run(steps, grid=4, *, checkpoint=None):

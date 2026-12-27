@@ -320,7 +320,12 @@ def test_raw_shell_archive(tmp_path):
     step = stage(*sandwich("quadrilateral", mu=0.25))
     step.solve()
     result = results.SimulationResult("archive")
-    paths = results.export_accepted_contact_points(step, tmp_path, result=result, vtk_view=True)
+    paths = results.export_accepted_contact_points(
+        step, tmp_path, result=result, units={"pressure": "MPa"}, vtk_view=True
+    )
+    for key, shape in (("normal_pressure", ()), ("friction_traction", (3,))):
+        field = result.fields[f"rigid_contact_{key}_raw"]
+        assert field.unit == "MPa" and field.as_dict()["value_shape"] == shape
     meta = json.loads(paths["contact_point_metadata"].read_text())
     assert meta["accepted_increment"] == 2 and meta["coordinate_value"] == 2.0
     with np.load(paths["contact_points"], allow_pickle=False) as data:

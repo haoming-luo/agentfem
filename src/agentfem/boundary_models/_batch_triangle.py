@@ -49,31 +49,62 @@ def _join(batches):
 
 
 def _resolve_seams(surface, tied, rows, facets, bary, closest, count):
-    """Remove a shared-edge candidate dominated by an interior projection.
+    """Discard only a strictly dominated subfeature, never competing faces.
 
-    At large gaps the two squared distances can round to the same number.
-    For E on the common edge and P inside the adjacent triangle, Pythagoras
-    gives |x-E|² - |x-P|² = |E-P|². Compare this small term directly. Keep
-    vertex stars, true ties and competing interiors for the usual checks.
+    Squared distances can round to the same value at large gaps. If Q is
+    on a subfeature of P's projection simplex, |x-Q|²-|x-P|² = |P-Q|².
+    The test also covers an entire vertex fan tied with an incident edge.
     """
-    counts = np.bincount(rows[tied], minlength=count)
-    doubles = tied[counts[rows[tied]] == 2]
-    if not doubles.size:
-        return tied
-    pairs = doubles[np.argsort(rows[doubles])].reshape(-1, 2)
-    boundary = bary[pairs] <= surface.tolerance/surface.scale
-    edge = boundary.sum(axis=2) == 1
-    interior = ~boundary.any(axis=2)
-    where, side = np.nonzero(edge & interior[:, ::-1])
-    if not len(where):
-        return tied
-    a, b = pairs[where, side], pairs[where, 1-side]
-    neighbor = surface.edge_neighbors[facets[a], boundary[where, side].argmax(axis=1)]
+    first = np.full(count, len(tied))
+    np.minimum.at(first, rows[tied], np.arange(len(tied)))
+    delta = closest[tied] - closest[tied[first[rows[tied]]]]
     margin = surface.ambiguity_tolerance + 4*surface.tolerance
-    farther = (neighbor == facets[b]) & (np.linalg.norm(closest[a]-closest[b], axis=1) > margin)
-    if not farther.any():
+    suspect = np.unique(rows[tied][_dot(delta, delta) > (margin/2)**2])
+    if not len(suspect):
         return tied
-    return tied[~np.isin(tied, a[farther])]
+    candidates = tied[np.isin(rows[tied], suspect)]
+    candidates = candidates[np.argsort(rows[candidates])]
+    cuts = np.flatnonzero(np.diff(rows[candidates])) + 1
+    remove = []
+    for group in np.split(candidates, cuts):
+        supports = [set(surface.triangles[facets[i], bary[i] > 0.]) for i in group]
+        for i, small in zip(group, supports):
+            if len(small) < 3 and any(
+                small < large and np.linalg.norm(closest[i] - closest[j]) > margin
+                for j, large in zip(group, supports)
+            ):
+                remove.append(i)
+    return tied[~np.isin(tied, remove)] if remove else tied
+
+
+def _motion_limit(d2, delta, radius):
+    """Conservative bound for motion by at most R, relative to any witness Q.
+
+    P projects x onto a convex set (box or triangle), Q lies on the mesh.
+    At x+u the squared distance to that set minus the squared distance to Q
+    is at least |x-P|²-|x-Q|²-2R|P-Q|-R². Unlike a distance-only bound this
+    stays tight for a fine mesh separated from x by a large normal gap.
+    """
+    return d2 + radius * (2*np.sqrt(_dot(delta, delta)) + radius)
+
+
+def _compact(groups):
+    """Group sparse leaves into bounded batches without splitting a point."""
+    first = 0
+    size = 0
+    for i, (_, _, rows, _) in enumerate(groups):
+        if size and size + len(rows) > 65536:
+            yield _combine(groups[first:i])
+            first, size = i, 0
+        size += len(rows)
+    yield _combine(groups[first:])
+
+
+def _combine(groups):
+    start = groups[0][0]
+    return (start, groups[-1][1],
+            np.concatenate([rows + (offset-start) for offset, _, rows, _ in groups]),
+            np.concatenate([facets for _, _, _, facets in groups]))
 
 
 class FeatureSearch:
@@ -96,7 +127,7 @@ class FeatureSearch:
         if motion_window:
             # A cost heuristic only; the actual motion determines validity.
             tri = tree._triangle_points
-            self._radius = .01*float(np.median(np.linalg.norm(tri[:, 1]-tri[:, 0], axis=1)))
+            self._radius = .10*float(np.median(np.linalg.norm(tri[:, 1]-tri[:, 0], axis=1)))
 
     def query(self, x, *, leave_rim=False):
         if self._window is not None:
@@ -109,7 +140,7 @@ class FeatureSearch:
         groups = [] if self._radius else None
         result = self._search(x, leave_rim, groups, 0)
         if groups and sum(end-start for start, end, _, _ in groups) == len(x):
-            self._window = x.copy(), groups
+            self._window = x.copy(), list(_compact(groups))
         return result
 
     def _search(self, x, leave_rim, groups, start):
@@ -123,19 +154,22 @@ class FeatureSearch:
             return _empty_candidate_batch(0)
         if not np.isfinite(x).all():
             raise ValueError("Nonfinite triangle search coordinates.")
-        distances = self.vertices.query(x)[0]
+        distances, indices = self.vertices.query(x)
         padding = 64 * np.finfo(float).eps * np.maximum(distances, s.scale)
-        # Both distance to one facet and distance to the nearest are
-        # 1-Lipschitz. Keep the full tie band plus 2R for motion within R.
-        limit = (np.hypot(distances, tol) + padding + 2*self._radius)**2
+        limit = (np.hypot(distances, tol) + padding)**2
+        vertex = self.vertices.data[indices]
         query = np.arange(count)
         node = np.full(count, tree._root)
         visited = np.zeros(count, dtype=int)
         leaves = []
         total = 0
         while len(node):
-            delta = np.maximum(0.0, np.maximum(tree._lower[node] - x[query], x[query] - tree._upper[node]))
-            keep = _dot(delta, delta) <= limit[query]
+            box = np.clip(x[query], tree._lower[node], tree._upper[node])
+            delta = box - x[query]
+            bound = limit[query]
+            if self._radius:
+                bound = _motion_limit(bound, box-vertex[query], self._radius)
+            keep = _dot(delta, delta) <= bound
             query, node = query[keep], node[keep]
             visited += np.bincount(query, minlength=count)
             leaf = tree._facet[node] >= 0
@@ -168,8 +202,12 @@ class FeatureSearch:
         if not np.all(np.isfinite(best)):
             return tree._candidate_evidence(x, None, require_same_normal=False)
         if groups is not None:
-            radius = 2*self._radius + 64*np.finfo(float).eps*np.maximum(np.sqrt(best), s.scale)
-            take = d2 <= ((np.sqrt(best + tol**2) + radius)**2)[rows]
+            winners = np.flatnonzero(d2 == best[rows])
+            witness = np.empty_like(x, dtype=float)
+            witness[rows[winners]] = closest[winners]
+            padding = 64*np.finfo(float).eps*np.maximum(np.sqrt(best), s.scale)
+            limit = (np.sqrt(best+tol**2) + padding)**2
+            take = d2 <= _motion_limit(limit[rows], closest-witness[rows], self._radius)
             if take.sum() <= 64*count:
                 groups.append((start, start+count, rows[take], facets[take]))
         tied = np.flatnonzero(d2 <= np.nextafter(best[rows] + tol**2, np.inf))

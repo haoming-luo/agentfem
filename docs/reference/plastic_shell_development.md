@@ -238,7 +238,7 @@ published result. The XDMF series still spans the full accepted path.
 
 ## Explicit shell dynamics
 
-[Press and release a sheet](https://github.com/haoming-luo/agentfem/blob/c463d05d22567f06f9ec905f0f2a78543f64d4cc/examples/explicit_shell_press.py) with
+Run the editable `examples/explicit_shell_press` project with
 the same plastic section, physical faces and friction law as a static
 model. Specify density in consistent units. Tool translations use elapsed
 time; the amplitude of a registered sheet load uses the step fraction.
@@ -272,6 +272,13 @@ includes all potential contact springs, not future geometric stiffening.
 Check time refinement, energy, penetration and mesh sensitivity. Only
 uniform, budgeted fixed mass scaling is supported. No self-contact,
 force-controlled dies or automatic static handoff.
+
+**Dynamic press check.** At equal physical times, refining the public
+example from 400 to 800 steps changed the final displacement by 0.0372%
+and the upper and lower force histories by 0.0491% and 0.0499% (relative
+L²). Restart at step 200 reproduced the remaining force samples and state.
+Doubling the mesh resolution from 4 to 8 changed peak equivalent plastic
+strain from 0.0727 to 0.0914. This local peak is **not** mesh converged.
 
 ## Four-node plastic strip
 

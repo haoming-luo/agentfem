@@ -346,15 +346,24 @@ class HillPointMaterial(SheetHistory):
         loading still requires the unchanged return and plane-stress solve.
         """
         fp = committed[...,:9].reshape(*committed.shape[:-1],3,3)
-        inv = np.linalg.inv(fp)
-        metric = inv@inv.swapaxes(-2,-1)
         area_vector = np.cross(tangents[...,0],tangents[...,1])
         area = np.linalg.norm(area_vector,axis=-1)
-        g = metric[...,2,2]
         if np.any(area<=0) or not np.isfinite(area).all():
             raise ValueError("Degenerate surface tangent columns.")
         # lambda/(2mu+lambda)=nu/(1-nu).
         ratio = self.poisson/(1-self.poisson)
+        # For a block-diagonal plastic map the last row of Fp^-1 is
+        # (0,0,1/Fp33). No dense 3x3 inverses are needed. Require exact
+        # zeros: even small transverse shear takes the general path.
+        if not (fp[..., :2, 2].any() or fp[..., 2, :2].any()):
+            stretch = fp[..., 2, 2]
+            det = (fp[..., 0, 0]*fp[..., 1, 1] - fp[..., 0, 1]*fp[..., 1, 0])*stretch
+            if (np.all(stretch > 0) and np.all(det > 0) and np.isfinite(det).all()):
+                height = np.exp((1-ratio)*np.log(stretch) - ratio*np.log(area/det))
+                return area_vector*(height/area)[...,None]
+        inv = np.linalg.inv(fp)
+        metric = inv@inv.swapaxes(-2,-1)
+        g = metric[...,2,2]
         height = np.exp(-.5*(1-ratio)*np.log(g)-ratio*np.log(area/np.linalg.det(fp)))
         shear = (tangents@metric[...,:2,2,None])[...,0]/g[...,None]
         return area_vector*(height/area)[...,None]-shear

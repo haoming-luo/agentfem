@@ -104,7 +104,9 @@ class SurfaceSectionQuadrature:
                 raise ValueError("Section reference maps must match visible points and layers.")
             guess = getattr(self.material,"_surface_normal_guess",None)
             if callable(guess) and count:
-                det = np.linalg.det(gradients)
+                # The signed volume of three columns needs no per-point LU.
+                det = np.einsum("...i,...i->...", np.cross(gradients[...,0], gradients[...,1]),
+                                gradients[...,2])
                 if not np.isfinite(det).all() or np.any(det<=0):
                     raise ValueError("Surface trial gradients must be finite and orientation preserving.")
                 gradients = gradients.copy()
@@ -115,7 +117,7 @@ class SurfaceSectionQuadrature:
                 raise ValueError("This plane-stress material requires a flat reference chart.")
             use_arrays = reference_maps is None and (surface_only or
                          callable(getattr(self.material,"update_array_batch",None)))
-            chunk = max(1,512//layer_count) if use_batch or use_arrays else 1
+            chunk = max(1, (2048 if use_arrays else 512)//layer_count) if use_batch or use_arrays else 1
             corrected = np.empty_like(gradients)
             resultants = np.empty((count,12))
             tangents = np.empty((count,12,12))
