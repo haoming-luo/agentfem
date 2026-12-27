@@ -30,6 +30,7 @@ from agentfem._task_discovery import task_record
     ("load-path", ("载荷—位移曲线", "load displacement")),
     ("mesh-input", ("网格", "mesh import")), ("standard-output", ("云图", "output")),
     ("solver-options", ("求解器", "newton")),
+    ("gpu-execution", ("GPU 加速", "GPU 求解器", "cuDSS", "CUDA", "GPU solver")),
     ("static-reaction", ("提取支座反力", "fixed reaction")),
     ("steady-heat", ("对流换热", "steady heat")),
     ("restart", ("中断后怎么续跑", "checkpoint")),
@@ -43,6 +44,17 @@ def test_task_aliases_and_exact_ids(task, words):
     assert exact["matches"][0]["id"] == task
     assert exact["execution_checked"] is False
     assert "/Users/" not in json.dumps(exact)
+
+
+def test_gpu_guidance_offers_policy_without_a_device_or_a_solve():
+    record = task_record("cuDSS")
+    assert not record["execution_checked"] and not record["case_executed"]
+    task = record["matches"][0]
+    assert "doctor --gpu --json" in task["prerequisites"]
+    assert "gpu_probes" in task["prerequisites"]
+    scope = {}
+    exec(task["snippet"], scope)
+    assert scope["policy"].linear_solver.factor_solver_type == "nvidia_cudss"
 
 
 def test_wave_restart_guidance_distinguishes_study_and_weak_form_options():
@@ -82,6 +94,7 @@ def test_bilingual_json_in_legacy_windows_pipes(encoding):
 
 
 @pytest.mark.parametrize("query, expected", [
+    ("GPU", "gpu-execution"),
     ("载荷—位移曲线", "load-path"), ("质量缩放", "mass-sensitivity")])
 def test_fresh_task_query_does_not_import_numerics_or_execute_case(tmp_path, query, expected):
     (tmp_path/'case.py').write_text('raise AssertionError("case must not execute")')
@@ -89,7 +102,7 @@ def test_fresh_task_query_does_not_import_numerics_or_execute_case(tmp_path, que
 import importlib.abc, sys
 class Deny(importlib.abc.MetaPathFinder):
  def find_spec(self, fullname, path=None, target=None):
-  if fullname.split('.')[0] in {'dolfinx','mpi4py','petsc4py'}: raise AssertionError(fullname)
+  if fullname.split('.')[0] in {'dolfinx','mpi4py','petsc4py','torch','nvmath'}: raise AssertionError(fullname)
 sys.meta_path.insert(0,Deny())
 from agentfem.cli import main
 raise SystemExit(main(['capabilities','--task',sys.argv[1],'--json']))

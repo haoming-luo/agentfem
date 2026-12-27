@@ -8,7 +8,7 @@ from dolfinx import fem
 import numpy as np
 import ufl
 
-from ._compiled_forms import UnsupportedForm, bind
+from ._compiled_forms import UnsupportedForm, bind, compile_integral
 
 from ._serial_factor import SingularSystem, algebra, close_factor, direct_options, factorize, residual_norm
 from . import _cudss
@@ -33,7 +33,7 @@ def _set_constraints(bcs, x):
 
 def _terms(expression, space, *, jit=False):
     if jit:
-        return ((fem.form(expression), None),)
+        return ((compile_integral(expression, space), None),)
     # Compose installed kernels, not whole problems. A new sum (C/dt + K,
     # convection, multiple loads) needs no extra compiled binary.
     terms = tuple(bind(ufl.Form([i]), space) for i in expression.integrals())

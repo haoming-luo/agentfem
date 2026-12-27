@@ -6396,6 +6396,7 @@ harmonic = harmonic_model.step(
 
 **Tests**
 
+- `tests/test_gpu_sparse.py`
 - `tests/test_p1_platform.py`
 - `tests/test_transient_restart.py`
 - `tests/test_parallel_transient.py`

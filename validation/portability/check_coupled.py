@@ -28,6 +28,10 @@ def check_guidance():
         api = query("--api", name)
         assert api["callable"] == name and api["inspection"] == "installed_source"
     print("Installed preflight APIs:", task["entrypoints"])
+    gpu = query("--task", "GPU")["matches"][0]
+    assert gpu["id"] == "gpu-execution" and "doctor --gpu" in gpu["prerequisites"]
+    for name in gpu["entrypoints"]:
+        assert query("--api", name)["callable"] == name
     wave = query("--task", "newmark")["matches"][0]
     assert wave["id"] == "scalar-wave"
     name = "agentfem.problems.second_order_transient_run"

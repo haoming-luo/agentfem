@@ -1731,6 +1731,31 @@
     },
     {
       "aliases": [
+        "GPU",
+        "GPU \u6c42\u89e3\u5668",
+        "GPU \u52a0\u901f",
+        "\u663e\u5361\u52a0\u901f",
+        "CUDA",
+        "cuDSS",
+        "nvidia_cudss",
+        "GPU solver"
+      ],
+      "card_id": "agentfem.workflow.solution_procedures",
+      "card_status": "supported",
+      "entrypoints": [
+        "agentfem.solvers.direct_solver",
+        "agentfem.solvers.newton",
+        "agentfem.time.ResidentExecution"
+      ],
+      "id": "gpu-execution",
+      "limitations": "Experimental, opt-in, one rank, FP64. cuDSS solves supported assembled systems; j2_cuda, resident_explicit_cuda and resident_finite_graph are separate probes. Check the actual Step and compare physical observables with a CPU reference.",
+      "prerequisites": "Run agentfem doctor --gpu --json on the compute host. Require execution.gpu_probes[provider].status == 'passed' for the specific operation. solver_ready alone does not qualify CUDA.",
+      "snippet": "from agentfem import solvers\n# Policy only. For compatible implicit problems after the nvidia_cudss probe passes:\nlu = solvers.direct_solver(package='nvidia_cudss')\npolicy = solvers.newton(linear_solver=lu)\n",
+      "source": "cards/solution_procedures.json",
+      "title": "GPU \u52a0\u901f / GPU execution"
+    },
+    {
+      "aliases": [
         "\u8f7d\u8377 \u4f4d\u79fb",
         "\u8f7d\u8377\u2014\u4f4d\u79fb\u66f2\u7ebf",
         "load displacement",

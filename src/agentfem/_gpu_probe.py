@@ -66,7 +66,8 @@ def _finite():
     for strain in (.04, .12, .08):
         table[:, 3, 0] = strain
         result = solid.advance(.0001, 4, motion=table, capture=True)
-    assert solid.storage.stats["graph_hits"] == 1
+    if solid.storage.stats["graph_hits"] != 1:
+        raise RuntimeError("Expected one CUDA graph replay during the finite-strain probe.")
     np.testing.assert_allclose(result["dissipated_energy"], .05, atol=1.e-12)
     p = 30 * (1.08 - 1/1.08 + np.log(1.08)/1.08)
     np.testing.assert_allclose(result["first_piola"][0, 0, 0], p, atol=1.e-12)

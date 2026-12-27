@@ -180,6 +180,15 @@
         "snippet": "step = model.step(target=u, modes=3)\nresult = step.solve_result()\nfrequencies_hz = result.quantity(\"frequencies\")\n"
       },
       {
+        "id": "gpu-execution",
+        "title": "GPU 加速 / GPU execution",
+        "aliases": ["GPU", "GPU 求解器", "GPU 加速", "显卡加速", "CUDA", "cuDSS", "nvidia_cudss", "GPU solver"],
+        "entrypoints": ["agentfem.solvers.direct_solver", "agentfem.solvers.newton", "agentfem.time.ResidentExecution"],
+        "prerequisites": "Run agentfem doctor --gpu --json on the compute host. Require execution.gpu_probes[provider].status == 'passed' for the specific operation. solver_ready alone does not qualify CUDA.",
+        "limitations": "Experimental, opt-in, one rank, FP64. cuDSS solves supported assembled systems; j2_cuda, resident_explicit_cuda and resident_finite_graph are separate probes. Check the actual Step and compare physical observables with a CPU reference.",
+        "snippet": "from agentfem import solvers\n# Policy only. For compatible implicit problems after the nvidia_cudss probe passes:\nlu = solvers.direct_solver(package='nvidia_cudss')\npolicy = solvers.newton(linear_solver=lu)\n"
+      },
+      {
         "id": "solver-options",
         "title": "求解器配置 / solver options",
         "aliases": [
@@ -199,6 +208,7 @@
   },
   "verification": {
     "tests": [
+      "tests/test_gpu_sparse.py",
       "tests/test_p1_platform.py",
       "tests/test_transient_restart.py",
       "tests/test_parallel_transient.py",

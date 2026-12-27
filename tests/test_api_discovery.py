@@ -68,6 +68,25 @@ def test_private_arbitrary_and_unknown_queries_rejected(name):
         callable_record(name)
 
 
+def test_loaded_backend_keeps_declared_lazy_exports_inspectable():
+    pytest.importorskip("petsc4py")
+    from agentfem import backends
+    for name in ("AdditiveTangentMatrix", "create_additive_tangent_matrix",
+                 "FEniCSxTangentAction", "fenicsx_tangent_action"):
+        record = callable_record("backends." + name)
+        assert [p["name"] for p in record["parameters"]] == list(
+            inspect.signature(getattr(backends, name)).parameters)
+    with pytest.raises(ValueError):
+        callable_record("backends._additive")
+
+
+def test_gpu_task_entrypoints_can_be_inspected_without_a_gpu():
+    from agentfem._task_discovery import task_record
+    for path in task_record("GPU")["matches"][0]["entrypoints"]:
+        record = callable_record(path)
+        assert record["callable"] == path and not record["case_executed"]
+
+
 def test_nested_task_entrypoints_are_inspectable_but_imports_are_not():
     from agentfem._task_discovery import task_record
     from agentfem.backends import precompiled

@@ -1047,7 +1047,7 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     doctor = sub.add_parser("doctor", help="Report the numerical runtime and optional integrations.")
     doctor.add_argument("--json", action="store_true")
     doctor.add_argument("--gpu", action="store_true",
-                        help="Also test optional NVIDIA sparse LU and J2 in FP64. Does not enable either.")
+                        help="Probe optional FP64 CUDA solvers, J2, explicit dynamics and graph replay without enabling them.")
 
     workspace = sub.add_parser(
         "workspace",

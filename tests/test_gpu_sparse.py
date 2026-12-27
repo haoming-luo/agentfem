@@ -462,6 +462,17 @@ def test_gpu_probe_independent_of_cpu_readiness_and_of_other_device(drivers, mon
         platforms.runtime_report(probe_gpu=True, initialize_numerics=False)
 
 
+def test_doctor_gpu_rejects_missing_graph_replay(monkeypatch):
+    from agentfem import _gpu_probe
+    from agentfem.mechanics import _resident_solid
+
+    no_replay = SimpleNamespace(storage=SimpleNamespace(stats={"graph_hits": 0}),
+                                advance=lambda *args, **kwargs: {})
+    monkeypatch.setattr(_resident_solid, "ResidentSolid", lambda *args, **kwargs: no_replay)
+    probe = _gpu_probe._check(_gpu_probe._finite)
+    assert probe["status"] == "failed" and "graph replay" in probe["reason"]
+
+
 def test_doctor_gpu_fails_closed_on_bad_solve(drivers, monkeypatch, capsys):
     import json
     from agentfem import cli
