@@ -184,3 +184,41 @@ wedge and its first moment. All nine default samples miss the patch;
 9 × 9 recovers the load and moment to within 1% **on that geometry**.
 No universal contact coverage or accuracy follows. A mixed-rule implicit
 test checks the Cartesian force (3, 4, −20) N, work 0.45 N mm and release.
+
+### Repository checks and installed checks have different scopes
+
+At `cd841f94` (same runtime as `a7c5dac7`), the full single-process
+checkout suite with all four local extensions built in place ran 10,939
+items: 10,630 passed, 309 skipped, no failures. Command in the isolated
+source copy: `python -m pytest -q -p no:cacheprovider --tb=short`.
+That copy initially lacked release tags. After fetching the existing
+`v0.6.1` tag (`3a834ec9`), ran `tests/test_packaging.py`,
+`tests/test_promotion_gate.py` and the Zhang driver checkout-identity
+test together: 66 passed, including the previously skipped version check.
+
+Forcing the **entire checkout suite** to import the external wheel instead
+gave 10,620 passes, 308 skips and 11 rejections: ten promotion checks
+and the Zhang driver require the runtime from that exact source tree.
+Compared all node IDs across both runs. Those 11 checks passed against
+the checkout. No provenance check was disabled. Use the project and
+portability probes above to assess the installed package.
+
+Also ran the distributed groups from `.github/workflows/test.yml` through
+the installed CLI with MPICH. Counts are per test, not sums across ranks.
+
+| Group | Ranks | Passed | Skipped |
+| --- | ---: | ---: | ---: |
+| Field transfer, solver starts, material rollback | 2 | 38 | 0 |
+| Constraints, results and distributed studies | 2 | 320 | 1 |
+| Finite-strain Hex lifecycle | 2 | 29 | 0 |
+| Contact trace and collective explicit contact selections | 2 | 11 | 0 |
+| Lumped mass contract | 2 | 4 | 0 |
+| Composite material MPI selection | 2 | 5 | 0 |
+| Sparse cohesive interface selection | 3 | 2 | 0 |
+
+The two-rank skip is the serial-only CLI display of an older result
+without a model snapshot (`tests/test_model_settings.py`). It passed in
+both single-process environments.
+
+These are local macOS results, not remote CI. They do not establish
+Windows, CUDA or MPI support for the experimental spatial shell.
