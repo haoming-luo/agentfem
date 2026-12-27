@@ -56,8 +56,10 @@ class ExplicitShellStep(_ShellStage):
         self._bind_work(dynamic=True)
         self.inertia = mass = SpatialInertia(shell, self.density, self.bcs, request.option("mass_scaling"))
         self.stability = mass.screen(shell, self.contacts, self.dt, self.density)
-        self._internal = fem.form(shell.residual)
-        self._external = fem.form(self.work) if model.loads or self.contacts else None
+        from .backends._compiled_forms import compile_integral
+        space = shell.state.function_space
+        self._internal = compile_integral(shell.residual, space)
+        self._external = compile_integral(self.work, space) if model.loads or self.contacts else None
         self._revision = shell._revision
         self.state = mass.method.state
         v = self.state.v.x.array

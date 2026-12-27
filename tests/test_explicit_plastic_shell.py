@@ -64,7 +64,7 @@ def test_double_face_oscillator_and_friction():
     for n in (40, 80):
         step = press(n)
         history = []
-        def observe(s, fraction):
+        def observe(s, fraction, step=step, history=history):
             row = step.contact_resultant("punch", about=(.5, 1., 0.))
             z = s.state.x.array[step.inertia.u[:, 2]]
             history.append((s.accepted_time, z.mean(), *row.force, *row.moment))

@@ -80,7 +80,8 @@ class SpatialInertia:
         """
         try:
             shell.refresh(time=dt, dt=dt)
-            stiffness = fem.assemble_matrix(fem.form(shell.jacobian))
+            from ..backends._compiled_forms import compile_integral
+            stiffness = fem.assemble_matrix(compile_integral(shell.jacobian, shell.state.function_space))
             base = _frozen_tangent_screen(stiffness.to_scipy(), self.mass, self.free)
         finally:
             shell.section.rollback()

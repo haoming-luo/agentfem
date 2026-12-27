@@ -11,6 +11,7 @@ from .explicit import central_difference
 
 def _shell_inertia(shell, density):
     """Return mixed-space diagonal and Cartesian DOFs, in scalar space order."""
+    from ..backends._compiled_forms import compile_integral
     W = shell.state.function_space
     h = shell.section.thickness
     mass = np.zeros_like(shell.state.x.array)
@@ -20,7 +21,7 @@ def _shell_inertia(shell, density):
         for axis in range(3):
             V, indices = W.sub(part).sub(axis).collapse()
             ids = np.asarray(indices).ravel()
-            weights = fem.assemble_vector(fem.form(ufl.TestFunction(V)*ufl.dx))
+            weights = fem.assemble_vector(compile_integral(ufl.TestFunction(V)*ufl.dx, V))
             mass[ids] = density*h*factor*weights.array
             axes.append(ids)
         groups.append(np.column_stack(axes))

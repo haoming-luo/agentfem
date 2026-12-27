@@ -238,7 +238,7 @@ published result. The XDMF series still spans the full accepted path.
 
 ## Explicit shell dynamics
 
-[Press and release a sheet](../../examples/explicit_shell_press.py) with
+[Press and release a sheet](https://github.com/haoming-luo/agentfem/blob/c463d05d22567f06f9ec905f0f2a78543f64d4cc/examples/explicit_shell_press.py) with
 the same plastic section, physical faces and friction law as a static
 model. Specify density in consistent units. Tool translations use elapsed
 time; the amplitude of a registered sheet load uses the step fraction.
