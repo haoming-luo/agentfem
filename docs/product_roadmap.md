@@ -36,6 +36,8 @@ The [restart check](guide/ufl_adoption.md#resume-a-second-order-problem)
 compares the actual continuation frames, rejects a changed input and
 reopens the selected result even after a later failure. Track checkpoint
 fidelity separately from errors against the analytic solution.
+The Windows, Linux and macOS installed checks for the joint development
+snapshot are recorded in `evidence/installed_projects/2026-12-27-062-joint.md`.
 These checks do not qualify arbitrary mixed
 elements, open flow, clamped plates or user-side compilation on Windows.
 Keep the [platform contract](platform_support.md)

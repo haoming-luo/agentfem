@@ -32,7 +32,9 @@ without storing a long-lived PyPI API token in repository secrets.
    release contract and release notes together. Keep scientific maturity and
    open evidence gates explicit; a stable package does not promote every
    experimental workflow.
-4. Run the smoke examples in a FEniCSx environment.
+4. Run the smoke examples in a dedicated FEniCSx environment. Install
+   `meshio` there before `--smoke`, as CI does: the periodic-cell check
+   imports an Abaqus mesh. This dependency remains optional for users.
 5. Commit the candidate and build from a clean packaging workspace into fresh
    output directories. Preserve existing artifacts; do not clear a user's
    build/output tree. The release gate rejects runtime-file identity drift.
