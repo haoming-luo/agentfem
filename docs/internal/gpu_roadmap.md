@@ -90,11 +90,63 @@ project's speedup.
 In a separate Mac comparison against `ac41658c`, 64 increments of combined
 triangle and bilinear contact with sliding showed median paired speedups
 of 1.32× on NumPy and 1.36× on tensor CPU. All four observation
-windows matched byte for byte per backend. The repeated-tangent control
-used four factorizations for 24 solves on a CPU test driver. Both J2 cycles
-needed 23 for 24 corrections. Hardware evidence for this change to cuDSS
-remains open. See `evidence/performance/2026-12-27-contact-window.json`
-for the device console summary, scope, source digest and CPU samples.
+windows matched byte for byte per backend. See
+`evidence/performance/2026-12-27-contact-window.json` for the first
+device console summary, scope, source digest and CPU samples.
+
+### Same-device acceptance on Tesla T4
+
+`evidence/performance/2026-12-27-cudss-paired-t4.json` records the second
+run. It compares two Git revisions on one free Colab T4 using FP64.
+All 64 staged inputs matched their local hashes. The sparse path used
+nvmath-python 1.1.0 and NVIDIA cuDSS 1.0.0.35. Each pair alternated order
+after warm-up. Ratios divide the medians, rounded here.
+
+| Control | Pairs | ac41658c | 29d375aa | Old / new |
+| --- | ---: | ---: | ---: | ---: |
+| 3,180 Tet4, sliding on triangles and bilinear faces | 8 | 667.46 ms | 515.80 ms | 1.29× |
+| 37,452 Tet4, triangular contact | 8 | 341.02 ms | 272.92 ms | 1.25× |
+| 9,456 free DOFs, four tangents with six signed loads each | 6 | 321.16 ms | 213.33 ms | 1.51× |
+| 9,456 free DOFs, 24 distinct tangents | 6 | 212.85 ms | 215.42 ms | 0.99× |
+| Linear hardening J2, 24 assembled corrections | 8 | 66.40 ms | 67.74 ms | 0.98× |
+| Tabulated hardening J2, 24 assembled corrections | 8 | 65.82 ms | 66.04 ms | 1.00× |
+
+Contact timings include capture, integration and readback over windows of
+12, 12, 16 and 24 increments. They exclude construction and file I/O. The
+two meshes exercise different interactions. All 16 pairs had identical
+field digests. Peak PyTorch allocation rose by 56 KiB and 263 KiB respectively.
+
+The implicit timer spans free-row reduction through plan release, excluding
+assembly and separate physical checks. Uniform tension at 636, 2,424 and
+9,456 free DOFs passed the analytical displacement, reaction and energy
+gates. Twenty exact hits saved 20 factorizations in each repeated series.
+For changing tangents all 24 factorizations were necessary. Median times
+increased by 1.0–3.2% across the three changing series.
+
+The J2 inputs came from two synthetic CPU runs covering eight increments
+and a rejected trial. Each GPU replay consumed all 24 systems, performed
+23 factorizations and released all three plans. Maximum absolute correction
+difference from SuperLU was 5.21e−18 or less. Relative free residual stayed
+below 7.56e−15. One exact hit provided no stable timing gain. A one-ULP
+change, a new constraint mask and a nonfinite entry each invalidated the
+appropriate state. A blocked package import raised an explicit error.
+These controls leave live nonlinear assembly on this revision and physical
+driver loss open.
+
+Planning took 56.5 and 41.4 ms in two separate diagnostic replays.
+These host timings include plan construction and analysis. They are
+single observations outside the paired timing series. Profile the three
+plan lifetimes first. A rejected trial must still discard unsafe state.
+Do not carry numeric factors across a failed attempt to save setup time.
+
+### Next gates
+
+| Priority | Deliverable | Decision rule |
+| --- | --- | --- |
+| P0 | Installed nonlinear solve on NVIDIA | Run both J2 laws with the four CPU/GPU material and solve combinations. Compare every accepted state, reaction, energy and tangent to the existing independent controls. Include rejection, retry, restart and plan release. Account for every attempted correction. No silent fallback. |
+| P0 | Changing-tangent cost | Measure planning, reduction, operand reset, factorization, solve and readback separately. Preserve exact invalidation. Require at least six alternating pairs per mesh, no more than 5% median slowdown on changing tangents and at least 1.2× on the two larger repeated series. Keep selection explicit. |
+| P1 | Complete explicit projects | Compare against the optimized installed CPU route with identical outputs, checkpoints and contact histories. Require two public workloads with at least 1.2× median job speedup after including setup and output before recommending GPU execution. |
+| P1 | Repeatable delivery | Reuse the same synthetic controls in the installed verifier and exported notebook. Keep the cloud runner optional. Record hardware, versions and source hashes for each supported OS. Native Windows CUDA remains a separate check. |
 
 ## Reuse and device advice
 

@@ -1,0 +1,607 @@
+{
+  "reference": "ac41658cbdaf5d317bca5cf931fb4a6f10a3a4f9",
+  "candidate": "29d375aa44aa797bbc52d3351c82bc1ace75f78e",
+  "date": "2026-12-27",
+  "environment": {
+    "model": "Tesla T4",
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "mpi4py": "4.1.2",
+    "mpich": "5.0.3",
+    "nvmath-python": "1.1.0",
+    "nvidia-cudss-cu13": "1.0.0.35",
+    "scipy": "1.16.3",
+    "numpy": "2.4.6"
+  },
+  "backend": "nvmath.sparse.advanced.direct_solver.DirectSolver",
+  "provenance": {
+    "scope": "One free Colab GPU. Synthetic controls. Each timing series excludes a warm-up and alternates order. Ratios divide the two medians. No customer project or full job timing.",
+    "uploaded_notebook_sha256": "0ca56e366b1cc70fd0bde7d5e409c639ee098a9980d82444c4d0b8e26a35ef96",
+    "original_receipt_sha256": "5547a40f8ded5e6fee02c5f7a93290dd4051038ade7ccbc9ca5712b0b11814ab",
+    "verified_input_count": 64,
+    "verified_revision_files": 51,
+    "source_hashes": {
+      "bench.py": "d5f0153922d891f1551d568b2b2906e3f890cbd7993f29908b4bb23ff9d622a0",
+      "candidate/agentfem/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate/verify_resident_solid.py": "7547c39c6342c47d4aa5aec98122078204b2175a9a50b20eb47e435325a62183",
+      "candidate/verify_gpu_operators.py": "7d502b0f7cf3d1d4c8e9873cdc845d27ee09ab923eb332eadb360a851af7496b",
+      "candidate/window.py": "f91d2c229680d1ff761f987f7140d421af0316bd938d1e45a673906bba19c0f5",
+      "candidate/physical.py": "3b2239ba532789243bf3a3c88b526be02d7318c9297718cf844d937cfd0b0230",
+      "candidate/qualify.py": "fa17b5ab05239c6e2b0720d6fa11d5f701eec57afdeec2eaee335df9f4a99b32",
+      "candidate/replay.py": "61f3b8642348c42fb25c3c381b1c77b868dcc7ddb9f1d3bc60dfdaabe82b8c5e",
+      "reference/agentfem/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reference/window.py": "f91d2c229680d1ff761f987f7140d421af0316bd938d1e45a673906bba19c0f5",
+      "reference/verify_resident_solid.py": "7547c39c6342c47d4aa5aec98122078204b2175a9a50b20eb47e435325a62183",
+      "candidate/synthetic0.npz": "6cfc08fba7377ec9eef47228eca39a576f48853019c686174aade52da6519ee8",
+      "candidate/synthetic1.npz": "24af41bfaa3cc788aa52a9bf8c7442a90803f49215b931491d8040c8ab0e4818"
+    }
+  },
+  "control": {
+    "max_abs_residual": 4.440892098500626e-16,
+    "systems": 6,
+    "missing_driver": "Blocked nvmath.sparse.advanced import was rejected on this host. No test of a physically missing driver.",
+    "invalidation": "RHS change reused. A one-ULP change refactored. A changed free mask rebuilt. Nonfinite data invalidated the plan.",
+    "counts": {
+      "plans": 2,
+      "frees": 2,
+      "factorizations": 3,
+      "numeric_reuses": 1,
+      "solves": 4,
+      "refinements": 0,
+      "max_backward_error": 1.6148698540002275e-16
+    }
+  },
+  "j2": {
+    "scope": "Replayed assembled systems captured on Mac from verify_gpu.cycle with SuperLU as the linear reference. Eight increments and a rejected trial. Three plan lifetimes, 24 solves. No live nonlinear assembly on the T4. Additional same-session timing cell transcribed to 0.0001 ms. Excludes file reading and independent controls. Host component times are from a separate initial diagnostic replay. They are not paired medians or GPU kernel times.",
+    "linear": {
+      "counts": {
+        "plans": 3,
+        "frees": 3,
+        "factorizations": 23,
+        "numeric_reuses": 1,
+        "solves": 24,
+        "refinements": 0,
+        "max_backward_error": 1.7214724544231936e-16
+      },
+      "max_abs_correction_error": 2.6020852139652106e-18,
+      "max_relative_residual": 5.252419936195663e-15,
+      "reference_ms": [
+        82.7412,
+        68.7314,
+        67.1438,
+        66.6278,
+        66.1382,
+        66.1696,
+        65.5655,
+        64.0537
+      ],
+      "candidate_ms": [
+        85.1492,
+        68.8033,
+        67.089,
+        64.7743,
+        64.7962,
+        71.6838,
+        68.3822,
+        64.144
+      ],
+      "medians_ms": [
+        66.39869999999999,
+        67.7356
+      ],
+      "median_ratio": 0.9802629636409803,
+      "paired_wins": 3,
+      "initial_diagnostic_host_ms": {
+        "plan_ms": 56.47381000002838,
+        "factor_ms": 10.565723000098615,
+        "solve_ms": 7.474017000021149,
+        "residual_ms": 4.830907000041407,
+        "prepare_ms": 4.73369000008006,
+        "reset_matrix_ms": 5.152476000006345,
+        "free_ms": 1.3866310000025805
+      }
+    },
+    "tabulated": {
+      "counts": {
+        "plans": 3,
+        "frees": 3,
+        "factorizations": 23,
+        "numeric_reuses": 1,
+        "solves": 24,
+        "refinements": 0,
+        "max_backward_error": 1.5734640154276025e-16
+      },
+      "max_abs_correction_error": 5.204170427930421e-18,
+      "max_relative_residual": 7.552883367192e-15,
+      "reference_ms": [
+        65.5709,
+        65.9935,
+        67.2279,
+        66.3564,
+        65.1219,
+        65.655,
+        66.3307,
+        64.726
+      ],
+      "candidate_ms": [
+        66.108,
+        66.5161,
+        64.4961,
+        72.4751,
+        64.023,
+        66.5818,
+        65.9706,
+        64.7182
+      ],
+      "medians_ms": [
+        65.82425,
+        66.0393
+      ],
+      "median_ratio": 0.9967436057014537,
+      "paired_wins": 4,
+      "initial_diagnostic_host_ms": {
+        "plan_ms": 41.427997999988975,
+        "factor_ms": 8.238730999948984,
+        "solve_ms": 7.499432999964029,
+        "residual_ms": 5.326901000103135,
+        "prepare_ms": 4.9738970000703375,
+        "reset_matrix_ms": 5.659822000012582,
+        "free_ms": 1.703916000025174
+      }
+    }
+  },
+  "tension": {
+    "scope": "Independent plane-stress triangles, length 2 m, height 1 m, thickness 0.01 m, nu=0.3. 24 signed tractions at 20 to 43 MPa. Young modulus starts at 200 GPa and increments by 1 GPa every six loads or every load. From free-row reduction through factor release. Excludes assembly and analytical checks. Error values are from the last candidate pass. All timed and warm-up passes were checked.",
+    "thresholds": {
+      "displacement_m": 1e-12,
+      "relative_reaction": 1e-09,
+      "relative_energy": 1e-09,
+      "relative_free_residual": 1e-09
+    },
+    "measurements": [
+      {
+        "free": 636,
+        "stiffness": "repeat",
+        "counts": {
+          "plans": 1,
+          "frees": 1,
+          "factorizations": 4,
+          "numeric_reuses": 20,
+          "solves": 24,
+          "refinements": 0,
+          "max_backward_error": 1.9065282685914425e-16
+        },
+        "errors": {
+          "displacement_m": 6.963288452788152e-17,
+          "relative_reaction": 4.7563974346433365e-14,
+          "relative_energy": 5.729468600237647e-14,
+          "relative_free_residual": 4.356305247964527e-14
+        },
+        "reference_ms": [
+          82.82191900002545,
+          80.29120200001216,
+          81.46976400001904,
+          85.2647950000005,
+          76.98118100000784,
+          75.84543300001201
+        ],
+        "candidate_ms": [
+          58.1019359999857,
+          65.90230699998756,
+          71.68266000002177,
+          67.12608000000841,
+          59.88297000001808,
+          50.944354000023395
+        ],
+        "medians_ms": [
+          80.8804830000156,
+          62.89263850000282
+        ],
+        "median_ratio": 1.2860087432969118,
+        "paired_wins": 6
+      },
+      {
+        "free": 636,
+        "stiffness": "changing",
+        "counts": {
+          "plans": 1,
+          "frees": 1,
+          "factorizations": 24,
+          "numeric_reuses": 0,
+          "solves": 24,
+          "refinements": 0,
+          "max_backward_error": 2.2858633504558936e-16
+        },
+        "errors": {
+          "displacement_m": 7.672763249408354e-17,
+          "relative_reaction": 6.745240705854751e-14,
+          "relative_energy": 7.576754038988535e-14,
+          "relative_free_residual": 4.4632092886372863e-14
+        },
+        "reference_ms": [
+          76.72637100000657,
+          86.87606899999878,
+          107.3178359999929,
+          117.73332199999231,
+          72.27841699997839,
+          70.6118100000026
+        ],
+        "candidate_ms": [
+          79.43339900000979,
+          81.31801600001154,
+          83.9788330000033,
+          142.83568600001217,
+          84.63145300001429,
+          71.42922399998497
+        ],
+        "medians_ms": [
+          81.80122000000267,
+          82.64842450000742
+        ],
+        "median_ratio": 0.9897492964308754,
+        "paired_wins": 2
+      },
+      {
+        "free": 2424,
+        "stiffness": "repeat",
+        "counts": {
+          "plans": 1,
+          "frees": 1,
+          "factorizations": 4,
+          "numeric_reuses": 20,
+          "solves": 24,
+          "refinements": 0,
+          "max_backward_error": 2.496714538816393e-16
+        },
+        "errors": {
+          "displacement_m": 1.228672111969198e-16,
+          "relative_reaction": 3.077068620107391e-13,
+          "relative_energy": 3.1320625105814136e-13,
+          "relative_free_residual": 1.175688538159855e-13
+        },
+        "reference_ms": [
+          127.77986000000396,
+          132.85482200001297,
+          127.92419499999141,
+          131.47715100001278,
+          139.7325639999849,
+          128.48757499997987
+        ],
+        "candidate_ms": [
+          79.67602200000101,
+          88.36944600000152,
+          81.5851680000037,
+          90.51467699998739,
+          84.59541499999546,
+          73.6755690000166
+        ],
+        "medians_ms": [
+          129.98236299999633,
+          83.09029149999958
+        ],
+        "median_ratio": 1.5643507882024579,
+        "paired_wins": 6
+      },
+      {
+        "free": 2424,
+        "stiffness": "changing",
+        "counts": {
+          "plans": 1,
+          "frees": 1,
+          "factorizations": 24,
+          "numeric_reuses": 0,
+          "solves": 24,
+          "refinements": 0,
+          "max_backward_error": 2.1824083281289023e-16
+        },
+        "errors": {
+          "displacement_m": 3.238918465028884e-16,
+          "relative_reaction": 3.692762487951447e-13,
+          "relative_energy": 3.0976835859949623e-13,
+          "relative_free_residual": 1.201668910557497e-13
+        },
+        "reference_ms": [
+          101.51918900001533,
+          102.31910900000685,
+          90.951667000013,
+          105.71187100001112,
+          107.01576400001045,
+          116.06212199998822
+        ],
+        "candidate_ms": [
+          102.75785700000029,
+          97.80505599999856,
+          92.44848800000227,
+          112.00893500000575,
+          115.8852819999936,
+          113.12480000000846
+        ],
+        "medians_ms": [
+          104.01549000000898,
+          107.38339600000302
+        ],
+        "median_ratio": 0.9686366223694961,
+        "paired_wins": 2
+      },
+      {
+        "free": 9456,
+        "stiffness": "repeat",
+        "counts": {
+          "plans": 1,
+          "frees": 1,
+          "factorizations": 4,
+          "numeric_reuses": 20,
+          "solves": 24,
+          "refinements": 0,
+          "max_backward_error": 2.625786995243467e-16
+        },
+        "errors": {
+          "displacement_m": 6.102906266285124e-16,
+          "relative_reaction": 9.989330115226606e-13,
+          "relative_energy": 1.0682284988545188e-12,
+          "relative_free_residual": 3.3728670428874077e-13
+        },
+        "reference_ms": [
+          319.93104599999356,
+          322.37996300000304,
+          341.7183990000012,
+          327.5248660000045,
+          276.2840320000066,
+          289.46753900001454
+        ],
+        "candidate_ms": [
+          187.56751099999747,
+          267.71709799999144,
+          211.9600670000068,
+          214.70505299998877,
+          287.6778790000003,
+          132.117017000013
+        ],
+        "medians_ms": [
+          321.1555044999983,
+          213.33255999999778
+        ],
+        "median_ratio": 1.505421884498089,
+        "paired_wins": 5
+      },
+      {
+        "free": 9456,
+        "stiffness": "changing",
+        "counts": {
+          "plans": 1,
+          "frees": 1,
+          "factorizations": 24,
+          "numeric_reuses": 0,
+          "solves": 24,
+          "refinements": 0,
+          "max_backward_error": 3.1184299587029852e-16
+        },
+        "errors": {
+          "displacement_m": 1.3278202830606291e-15,
+          "relative_reaction": 1.11316330730915e-12,
+          "relative_energy": 1.3236530094218322e-12,
+          "relative_free_residual": 3.4820395111142326e-13
+        },
+        "reference_ms": [
+          209.4233540000232,
+          212.0512500000018,
+          213.65578500001448,
+          208.4437649999984,
+          254.68055599998252,
+          235.573727000002
+        ],
+        "candidate_ms": [
+          213.82715100000382,
+          205.39613799999756,
+          216.94939999997587,
+          213.88564299999757,
+          221.14030000000184,
+          257.02122699999563
+        ],
+        "medians_ms": [
+          212.85351750000814,
+          215.41752149998672
+        ],
+        "median_ratio": 0.9880975141570425,
+        "paired_wins": 2
+      }
+    ]
+  },
+  "contact": {
+    "scope": "64 Tet4 increments. Four pairs of clean processes, two samples per mesh per process. Windows 12/12/16/24 include capture, two hits, field observation and readback. Construction, setup and file I/O excluded.",
+    "measurements": [
+      {
+        "cells": 3180,
+        "mixed_friction": true,
+        "fields": 64,
+        "field_sha256": "bd81d45c308fcde77e4033373cd135a298d4c798124aac5b5142c4a745134b5c",
+        "peak_peeq": 0.011657295304748669,
+        "friction_work": 0.0002799089622856359,
+        "peak_torch_bytes": [
+          4843008,
+          4900352
+        ],
+        "ms": {
+          "reference_ms": [
+            677.8412430000174,
+            670.5759620000151,
+            664.3526240000313,
+            682.5398510000298,
+            652.1785530000557,
+            650.3876419999983,
+            695.8449019999762,
+            661.0262939999814
+          ],
+          "candidate_ms": [
+            529.5864750000305,
+            669.8471710000149,
+            493.64799500000345,
+            497.10785899992516,
+            504.1303179999943,
+            612.2654180000211,
+            523.324462999966,
+            508.28256699998065
+          ],
+          "medians_ms": [
+            667.4642930000232,
+            515.8035149999733
+          ],
+          "median_ratio": 1.2940281979273787,
+          "paired_wins": 8
+        },
+        "hot_ms": {
+          "reference_ms": [
+            258.93762000001175,
+            260.0456030000089,
+            257.9143050000141,
+            261.20597700000303,
+            258.5985440000229,
+            258.3469349999916,
+            259.13865999999075,
+            259.97910899999965
+          ],
+          "candidate_ms": [
+            204.66208900000993,
+            210.3175569999962,
+            202.42576700002246,
+            201.36043999997355,
+            201.88257999998882,
+            214.5538350000038,
+            202.6790529999971,
+            205.2612009999848
+          ],
+          "medians_ms": [
+            259.03814000000125,
+            203.67057100000352
+          ],
+          "median_ratio": 1.2718486462140708,
+          "paired_wins": 8
+        },
+        "build_ms": {
+          "reference_ms": [
+            35.84868800001573,
+            36.097626000014316,
+            34.26726899999721,
+            36.473225000008824,
+            32.51641200000677,
+            33.031096999991405,
+            33.35527900000557,
+            32.79324000001793
+          ],
+          "candidate_ms": [
+            34.18588400000999,
+            31.821367999981476,
+            33.5610049999957,
+            32.42801299998632,
+            32.16955400000643,
+            32.203401999993275,
+            36.511421000000155,
+            32.205263999998124
+          ],
+          "medians_ms": [
+            33.81127400000139,
+            32.31663849999222
+          ],
+          "median_ratio": 1.0462497205583288,
+          "paired_wins": 7
+        }
+      },
+      {
+        "cells": 37452,
+        "mixed_friction": false,
+        "fields": 48,
+        "field_sha256": "5812fc7c8f9fe89f5241cb959de4bd8cb503be832a370030e3bc3823972f3365",
+        "peak_peeq": 0.011172566554781743,
+        "friction_work": 0.0,
+        "peak_torch_bytes": [
+          55890432,
+          56159744
+        ],
+        "ms": {
+          "reference_ms": [
+            304.68596999998,
+            319.13343900001223,
+            337.32443500002773,
+            374.20975999995676,
+            308.94671399997264,
+            344.71536300000594,
+            351.4431899999977,
+            348.9832740000338
+          ],
+          "candidate_ms": [
+            282.4952469999573,
+            309.2280550000339,
+            261.0543710000286,
+            263.3400640000332,
+            283.799498999997,
+            288.74606600001584,
+            257.0506069999965,
+            259.2652359999761
+          ],
+          "medians_ms": [
+            341.01989900001684,
+            272.91765549999525
+          ],
+          "median_ratio": 1.249534033902115,
+          "paired_wins": 8
+        },
+        "hot_ms": {
+          "reference_ms": [
+            141.35678899998538,
+            144.4922010000198,
+            141.5339499999959,
+            148.85442999997167,
+            141.80579599999987,
+            145.78253700000232,
+            141.63465199999337,
+            149.35425800001667
+          ],
+          "candidate_ms": [
+            126.13724499996692,
+            130.81037899999615,
+            121.96352800000909,
+            125.10514800001715,
+            124.78364199998282,
+            129.4968120000135,
+            123.7485639999818,
+            124.2259029999957
+          ],
+          "medians_ms": [
+            143.14899850000984,
+            124.94439499999999
+          ],
+          "median_ratio": 1.1457016419184698,
+          "paired_wins": 8
+        },
+        "build_ms": {
+          "reference_ms": [
+            107.71153600001071,
+            105.69602600000394,
+            193.2511469999838,
+            200.22228799999198,
+            112.7764020000086,
+            106.2765709999951,
+            187.25859499997455,
+            183.7205780000204
+          ],
+          "candidate_ms": [
+            185.5617630000097,
+            181.26321400001189,
+            109.71896099999867,
+            113.00774899999055,
+            180.51759200000106,
+            183.7600709999947,
+            106.36577100001432,
+            104.63725600001794
+          ],
+          "medians_ms": [
+            148.2484900000145,
+            146.7626704999958
+          ],
+          "median_ratio": 1.0101239606431034,
+          "paired_wins": 4
+        }
+      }
+    ]
+  }
+}

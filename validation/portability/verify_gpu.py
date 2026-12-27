@@ -18,7 +18,10 @@ import numpy as np
 import agentfem
 from agentfem import constitutive, fields, mesh, models, solvers, studies
 from agentfem.backends import _cudss
-from verify_gpu_operators import compare, _check_sparse, check_lu, material, sparse_corrections
+from verify_gpu_operators import (
+    compare, _check_sparse, check_lu, check_factor_invalidation, material,
+    sparse_corrections, sparse_tension,
+)
 import j2
 import nonlinear_verification as reference
 
@@ -323,6 +326,8 @@ def dynamic_controls(cuda):
 
 
 def run(args):
+    if not __debug__:
+        raise RuntimeError("Qualification requires Python assertions. Disable optimized mode.")
     result = {"environment": hardware(args.device)}
     result["weighted_dynamics"] = {"cpu": dynamic_controls(False)}
     result["sparse_controls"] = {"cpu": check_lu(None)}
@@ -330,6 +335,7 @@ def run(args):
         "Host API times and operand payloads, excluding plan placeholders. "
         "Reused index bytes describe shared host CSR arrays, excluding device traffic. "
         "Per-mode counters describe the last complete run, including rejected trials.")
+    result["sparse_tension"] = sparse_tension(args.device, args.repeats)
     result["sparse_corrections"] = sparse_corrections(args.device, args.repeats)
     result["sparse_repeated"] = sparse_corrections(args.device, args.repeats, repeated=True)
     checks = {}
@@ -345,6 +351,7 @@ def run(args):
     if args.device == "cuda":
         result["weighted_dynamics"]["cuda"] = dynamic_controls(True)
         result["sparse_controls"]["cuda"] = check_lu(_cudss.PACKAGE)
+        result["factor_invalidation"] = check_factor_invalidation()
         tasks["cuda"] = lambda: solve("cuda", _cudss.PACKAGE)
     result["linear"] = dict(dofs=3*(args.cells + 1)**3,
                             timing=compare(tasks, args.repeats, check_solid), checks=checks)

@@ -85,25 +85,50 @@ def check_lu(package):
                 **({"cudss": stats} if cuda else {}))
 
 
-def sparse_corrections(device, repeats, *, repeated=False):
-    """Separate changing tangents from six RHS per fixed tangent."""
-    from scipy.sparse import diags
+def check_factor_invalidation():
+    """A changed free coefficient must invalidate numeric reuse, even by one ULP."""
+    from contextlib import closing
+    from scipy.sparse import csr_array
+
+    a = csr_array(np.eye(4) * 5. + 1.)
+    free = np.array([True, False, True, True])
+    plan = _cudss.CudaFactor()
+
+    def solve(scale):
+        b = scale * np.array([1., -3., 2.])
+        plan.refactor(a, free=free, reuse_numeric=True)
+        np.testing.assert_allclose(plan.solve(b), np.linalg.solve(a.toarray()[free][:, free], b),
+                                   rtol=1.e-12, atol=1.e-14)
+
+    with closing(plan), _cudss.measure() as stats:
+        solve(1.)
+        solve(-2.)
+        a.data[1] += 7.  # Changes lifting but not the reduced operator.
+        solve(3.)
+        assert stats["factorizations"] == 1 and stats["numeric_reuses"] == 2
+        a.data[0] = np.nextafter(a.data[0], np.inf)
+        solve(4.)
+        assert stats["factorizations"] == 2 and stats["reuses"] == 1
+        free[1:3] = [True, False]
+        a.data[1] -= 7.  # Same values, new DOF map.
+        solve(5.)
+        assert stats["plans"] == 2 and stats["frees"] == 1
+        a.data[0] = np.nan
+        with np.testing.assert_raises_regex(ValueError, "finite entries"):
+            solve(6.)
+        with np.testing.assert_raises_regex(RuntimeError, "closed"):
+            plan.solve(np.ones(3))
+    assert stats["plans"] == stats["frees"] == 2
+    assert stats["solves"] == 5 and stats["factorizations"] == 3
+    assert stats["reduction_reuses"] == 3 and stats["max_backward_error"] < 1.e-12
+    driver = _cudss.driver()
+    return dict(driver=f"{driver.__module__}.{driver.__name__}", counters=stats)
+
+
+def _compare_systems(device, repeats, systems, free, verify, *, baseline, expected_hits):
+    """Time completed host solves. Keep independent physics checks outside the timer."""
     from agentfem.backends._serial_factor import factorize
 
-    n = 1024
-    stencil = diags([-.5, -1., 6., -.7, -.4], [-32, -1, 0, 1, 32], (n, n), format="csr")
-    free = np.arange(n) % 17 != 0
-    exact = np.sin(np.arange(n) / 11.) * free
-    rows = np.repeat(np.arange(n), np.diff(stencil.indptr))
-    diagonal = rows == stencil.indices
-    systems = []
-    for step in range(24):
-        i = step // 6 if repeated else step
-        a = stencil.copy()
-        a.data[diagonal] += .125 * i
-        a.data[~diagonal & ((rows + i) % 3 == 0)] = 0.
-        scale = (-1.)**step * (1 + step / 32) if repeated else 1.
-        systems.append((a, a @ (scale * exact)))
     counters = {}
 
     def solve(mode):
@@ -126,7 +151,7 @@ def sparse_corrections(device, repeats, *, repeated=False):
         _check_sparse(stats, cuda)
         if cuda:
             expected = len(systems) if mode == "cuda_fresh" else 1
-            hits = 20 if repeated and mode == "cuda" else 0
+            hits = expected_hits if mode == "cuda" else 0
             assert stats["reduction_builds"] == stats["plans"] == expected
             assert stats["numeric_reuses"] == hits
             assert stats["reduction_reuses"] == stats["reuses"] + hits == len(systems) - expected
@@ -134,6 +159,32 @@ def sparse_corrections(device, repeats, *, repeated=False):
             counters[mode] = stats
         return np.stack(solutions)
 
+    modes = ("cpu", baseline, "cuda") if device == "cuda" else ("cpu",)
+    timing = compare({name: lambda name=name: solve(name) for name in modes}, repeats, verify)
+    if device == "cuda":
+        metric = "speedup_vs_symbolic" if baseline == "cuda_symbolic" else "speedup_vs_fresh"
+        timing["cuda"][metric] = timing[baseline]["median_ms"] / timing["cuda"]["median_ms"]
+    return timing, counters
+
+
+def sparse_corrections(device, repeats, *, repeated=False):
+    """Separate changing tangents from six RHS per fixed tangent."""
+    from scipy.sparse import diags
+
+    n = 1024
+    stencil = diags([-.5, -1., 6., -.7, -.4], [-32, -1, 0, 1, 32], (n, n), format="csr")
+    free = np.arange(n) % 17 != 0
+    exact = np.sin(np.arange(n) / 11.) * free
+    rows = np.repeat(np.arange(n), np.diff(stencil.indptr))
+    diagonal = rows == stencil.indices
+    systems = []
+    for step in range(24):
+        i = step // 6 if repeated else step
+        a = stencil.copy()
+        a.data[diagonal] += .125 * i
+        a.data[~diagonal & ((rows + i) % 3 == 0)] = 0.
+        scale = (-1.)**step * (1 + step / 32) if repeated else 1.
+        systems.append((a, a @ (scale * exact)))
     errors = []
     reference = exact[free]
     if repeated:
@@ -145,18 +196,119 @@ def sparse_corrections(device, repeats, *, repeated=False):
         assert errors[-1] <= 1.e-12
         np.testing.assert_allclose(actual, cpu, atol=1.e-12, rtol=0.)
 
-    baseline = "cuda_symbolic" if repeated else "cuda_fresh"
-    modes = ("cpu", baseline, "cuda") if device == "cuda" else ("cpu",)
-    timing = compare({name: lambda name=name: solve(name) for name in modes}, repeats, verify)
-    if device == "cuda":
-        metric = "speedup_vs_symbolic" if repeated else "speedup_vs_fresh"
-        timing["cuda"][metric] = timing[baseline]["median_ms"] / timing["cuda"]["median_ms"]
+    timing, counters = _compare_systems(
+        device, repeats, systems, free, verify, baseline="cuda_symbolic" if repeated else "cuda_fresh",
+        expected_hits=20 if repeated else 0)
     return dict(dofs=n, free_dofs=int(free.sum()), corrections=len(systems),
                 rhs_per_tangent=6 if repeated else 1,
                 max_abs_error=max(errors), timing=timing, counters=counters,
                 scope="Host CSR reduction through release, including operand resets and residual checks. "
                       "Fixed stencil with stored zeros. CPU refactors each system. Counters cover "
                       "the last run. No FEM assembly or material update.")
+
+
+def _tension_patch(n):
+    """Independent constant-strain triangles on a 2 m by 1 m plane-stress coupon."""
+    from scipy.sparse import coo_matrix
+
+    length, height, thickness, nu = 2.0, 1.0, 0.01, 0.3
+    x, y = np.meshgrid(
+        np.linspace(0.0, length, 2 * n + 1), np.linspace(0.0, height, n + 1)
+    )
+    x, y = x.ravel(), y.ravel()
+    origin = np.arange(len(x)).reshape(n + 1, -1)[:-1, :-1].ravel()
+    cells = (
+        origin[:, None, None] + [[0, 1, 2 * n + 2], [2 * n + 2, 2 * n + 1, 0]]
+    ).reshape(-1, 3)
+    d = np.stack((2 * cells, 2 * cells + 1), axis=2).reshape(-1, 6)
+    gradients = np.linalg.inv(
+        np.stack((np.ones_like(x[cells]), x[cells], y[cells]), axis=2)
+    )[:, 1:, :]
+    b = np.zeros((len(cells), 3, 6))
+    b[:, 0, ::2], b[:, 1, 1::2] = gradients[:, 0], gradients[:, 1]
+    b[:, 2, ::2], b[:, 2, 1::2] = gradients[:, 1], gradients[:, 0]
+    c = np.array([[1.0, nu, 0.0], [nu, 1.0, 0.0], [0.0, 0.0, (1.0 - nu) / 2]]) / (
+        1.0 - nu**2
+    )
+    ke = (thickness / (2 * n * n)) * ((b.transpose(0, 2, 1) @ c) @ b)
+    rows, cols = np.broadcast_arrays(d[:, :, None], d[:, None, :])
+    k = coo_matrix(
+        (ke.ravel(), (rows.ravel(), cols.ravel())), shape=(2 * len(x),) * 2
+    ).tocsr()
+    k.sort_indices()
+    free = np.ones(k.shape[0], bool)
+    # Left edge is a roller. One bottom corner removes vertical translation.
+    free[::2] = x != 0.0
+    free[1] = False
+    edge = np.flatnonzero(x == length)
+    f = np.zeros(len(free))
+    # Unit traction on the right edge, half weights at the endpoints.
+    f[2 * edge] = height * thickness / n
+    f[2 * edge[[0, -1]]] *= 0.5
+    ref = np.column_stack((x, -nu * y)).ravel()
+    return k, free, f, ref, length * height * thickness
+
+
+def sparse_tension(device, repeats, *, n=12):
+    """Test reactions, energy and displacement under changing and repeated tangents."""
+    stiffness, free, load, shape, volume = _tension_patch(n)
+
+    def run(span):
+        systems, exact, energies = [], [], []
+        for i in range(24):
+            young = (200.0 + i // span) * 1.0e9
+            stress = (-1.0) ** i * (20 + i) * 1.0e6
+            systems.append((stiffness * young, stress * load))
+            exact.append(shape * (stress / young))
+            energies.append(0.5 * stress**2 / young * volume)
+
+        errors = []
+
+        def verify(actual, cpu):
+            np.testing.assert_allclose(actual, cpu, atol=1.0e-12, rtol=0.0)
+            for (matrix, rhs), answer, target, energy in zip(
+                systems, actual, exact, energies, strict=True
+            ):
+                u = np.zeros_like(rhs)
+                u[free] = answer
+                internal = matrix @ u
+                residual = internal - rhs
+                reaction = residual[::2][~free[::2]].sum()
+                errors.append(
+                    (
+                        np.max(abs(u - target)),
+                        abs(reaction + rhs.sum()) / abs(rhs.sum()),
+                        abs(0.5 * u @ internal - energy) / energy,
+                        np.linalg.norm(residual[free]) / np.linalg.norm(rhs),
+                    )
+                )
+
+        timing, counts = _compare_systems(
+            device,
+            repeats,
+            systems,
+            free,
+            verify,
+            baseline="cuda_symbolic",
+            expected_hits=24 - 24 // span,
+        )
+        maximum = np.max(errors, axis=0)
+        assert (maximum < [1.0e-12, 1.0e-9, 1.0e-9, 1.0e-9]).all(), maximum
+        keys = (
+            "displacement_m",
+            "relative_reaction",
+            "relative_energy",
+            "relative_free_residual",
+        )
+        return dict(
+            timing=timing,
+            counters=counts,
+            max_errors=dict(zip(keys, maximum.tolist(), strict=True)),
+        )
+
+    return dict(
+        free_dofs=int(free.sum()), triangles=4 * n * n, changing=run(1), repeated=run(6)
+    )
 
 
 def material(n, device, repeats, *, tabulated=False, factored=False):
@@ -283,15 +435,19 @@ def _hex_impact(device):
 
 def qualify(device="cuda", *, points=32769, repeats=3):
     """Independent FP64 operators. The full installed Newton gate is verify_gpu.py."""
+    if not __debug__:
+        raise RuntimeError("Qualification requires Python assertions. Disable optimized mode.")
     results = {"device": device, "hex_impact": _hex_impact(device)}
     for table in (False, True):
         key = "tabulated" if table else "linear"
         results[key] = material(points, device, repeats, tabulated=table, factored=True)
     results["cpu_sparse"] = check_lu(None)
+    results["sparse_tension"] = sparse_tension(device, repeats)
     results["sparse_corrections"] = sparse_corrections(device, repeats)
     results["sparse_repeated"] = sparse_corrections(device, repeats, repeated=True)
     if device == "cuda":
         import torch
+        results["factor_invalidation"] = check_factor_invalidation()
         results.update(gpu=torch.cuda.get_device_name(), torch=str(torch.__version__),
                        cuda=torch.version.cuda, cuda_sparse=check_lu(_cudss.PACKAGE))
     return results

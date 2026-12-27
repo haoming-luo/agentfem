@@ -32,7 +32,8 @@ OPERATOR_INTRO = """# AgentFEM | FP64 operators
 Use a fresh single-rank NVIDIA session with CUDA PyTorch, NumPy, SciPy,
 fenics-basix, mpi4py, nvmath-python and the compatible cuDSS runtime.
 Covers two bulk laws, Hex8 assembly, two simultaneous bilinear contacts,
-restored device history, compact J2 tangents and nonsymmetric sparse solves.
+restored device history, compact J2 tangents, nonsymmetric sparse solves,
+plane-stress tension, exact factor reuse and failure invalidation.
 This notebook does not install packages or qualify the full Newton procedure.
 
 AgentFEM contributors, Apache-2.0.
@@ -68,6 +69,8 @@ from pathlib import Path
 from statistics import median
 import torch
 
+if not __debug__:
+    raise RuntimeError("Qualification requires Python assertions. Disable optimized mode.")
 if not torch.version.cuda or not torch.cuda.is_available():
     raise RuntimeError("A CUDA GPU is required. No CPU fallback.")
 if "agentfem" in sys.modules or "${driver}" in sys.modules:

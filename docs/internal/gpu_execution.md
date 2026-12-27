@@ -403,6 +403,19 @@ python validation/portability/verify_gpu.py --device cuda --cells 16 --points 13
   solves, four factorizations and 20 numeric hits. Count corrections as
   `factorizations + numeric_reuses`. The `reuses` counter records symbolic
   hits that performed a numeric factorization. Refinement may require extra solves.
+- `sparse_tension` compares the same two reuse policies on a plane-stress
+  rectangle. A roller supports the left edge and one corner fixes vertical
+  translation. Under signed right traction `s`, compare with
+  `u = (s/E) (x, -nu y)`, axial support resultant `-s A` and strain energy
+  `s² V / (2 E)`. Require displacement error below 1e-12 m, relative force,
+  energy and free residual errors below 1e-9. Both series use 24 loads.
+  The changing series must have zero numeric hits. The repeated series
+  must have 20. The default mesh has 636 free DOFs. Use `n=24` or `n=48`
+  in `verify_gpu_operators.sparse_tension` for larger tests.
+- `factor_invalidation` records the driver class and exercises a changed RHS,
+  an entry outside the free block, a one-ULP change inside it, a changed
+  constraint mask and a failed matrix update. The last test requires the
+  plan to reject a subsequent solve.
 - Compare mixed elastic/plastic points including a prior state, all stress
   and tangent components, plastic strain and increments. Check a synthetic
   energy network against its CPU evaluation and a finite-difference tangent.
@@ -582,6 +595,26 @@ if it is available for free, run all cells, download `agentfem-impact.json`
 and disconnect. The report includes timings and source hashes. No package
 installation, customer data, mounted drive or repository access is needed
 on the host. Missing CUDA stops the test.
+
+For repeated runs, the [official Colab CLI](https://github.com/googlecolab/google-colab-cli)
+can execute this same reviewed notebook, return the JSON and release a
+dedicated session. It is optional developer tooling. Use an authenticated
+CLI and an unused session name. Verify that the T4 is available within
+your free quota before requesting it. Keep the session private and
+download the result before releasing it.
+
+```bash
+colab new -s afm-impact --gpu T4
+colab exec -s afm-impact -f impact.ipynb
+colab download -s afm-impact agentfem-impact.json ./agentfem-impact.json
+colab stop -s afm-impact
+```
+
+For the implicit controls export with `--operators`, provide the matching
+optional runtime libraries listed in the notebook and retrieve
+`agentfem-operators.json`. Inspect the driver, counters, errors and input
+hashes before interpreting timings. The [paired T4 measurements](gpu_roadmap.md#same-device-acceptance-on-tesla-t4)
+used the notebook interface. The CLI procedure has not been tested here.
 
 The `evidence/performance/2026-12-25-explicit-impact-t4.json`
 contains both Colab runs with PyTorch 2.14.1+cu130. Each row gives the median

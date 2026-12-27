@@ -307,38 +307,13 @@ def test_plan_tracks_graph_not_nnz_and_never_reuses_numeric_values(drivers, monk
     assert all(r.plan_count == r.frees == 1 for r in records)
 
 
-def test_exact_reuse_tracks_free_operator_and_rechecks_each_rhs(drivers):
+def test_exact_reuse_tracks_free_operator_and_rechecks_each_rhs(drivers, qualification):
     records, _ = drivers
-    a = csr_array(np.eye(4) * 5. + 1.)
-    free = np.array([True, False, True, True])
-    plan = _cudss.CudaFactor()
-
-    def solve(scale):
-        b = scale * np.array([1., -3., 2.])
-        plan.refactor(a, free=free, reuse_numeric=True)
-        np.testing.assert_allclose(plan.solve(b), np.linalg.solve(a.toarray()[free][:, free], b))
-
-    with _cudss.measure() as stats:
-        solve(1.)
-        solve(-2.)
-        a.data[1] += 7.  # Changes lifting but not the reduced operator.
-        solve(3.)
-        assert records[0].factor_count == 1 and stats["numeric_reuses"] == 2
-        a.data[0] = np.nextafter(a.data[0], np.inf)
-        solve(4.)
-        assert records[0].factor_count == 2 and stats["reuses"] == 1
-        free[1:3] = [True, False]
-        a.data[1] -= 7.  # Same values, new DOF map.
-        solve(5.)
-        assert len(records) == 2 and records[0].frees == 1
-        a.data[0] = np.nan
-        with pytest.raises(ValueError, match="finite entries"):
-            solve(6.)
-        with pytest.raises(RuntimeError, match="closed"):
-            plan.solve(np.ones(3))
-    assert stats["plans"] == stats["frees"] == 2
-    assert stats["solves"] == 5 and stats["factorizations"] == 3
-    assert stats["reduction_reuses"] == 3 and stats["max_backward_error"] < 1.e-12
+    report = qualification.check_factor_invalidation()
+    assert report["driver"].endswith(".Driver")
+    assert report["counters"]["numeric_reuses"] == 2
+    assert [driver.factor_count for driver in records] == [2, 1]
+    assert [driver.frees for driver in records] == [1, 1]
 
 
 def test_reduced_plan_preserves_stored_zeros_and_owns_operands(drivers):
@@ -769,6 +744,28 @@ def test_implicit_qualification_checks_both_time_integrators(drivers, qualificat
             assert checks[method]["peak_residual_N"] < 1.e-10
             assert ("cudss" in checks[method]) == cuda
     assert [record.factor_count for record in drivers[0]] == [1, 1]
+
+
+def test_tension_patch_distinguishes_changing_and_repeated_operators(drivers, qualification):
+    result = qualification.sparse_tension("cuda", repeats=1, n=3)
+    assert result["triangles"] == 36 and result["free_dofs"] == 51
+    for name, hits in (("changing", 0), ("repeated", 20)):
+        group = result[name]
+        before, after = (group["counters"][key] for key in ("cuda_symbolic", "cuda"))
+        assert before["solves"] == after["solves"] == before["factorizations"] == 24
+        assert after["numeric_reuses"] == hits and after["factorizations"] == 24 - hits
+        assert max(group["max_errors"].values()) < 1.e-11
+    assert all(record.frees == 1 for record in drivers[0])
+
+
+def test_tension_patch_rejects_a_consistent_but_incorrect_load(qualification, monkeypatch):
+    # Both solvers could agree on the wrong traction. The analytical oracle must still fail.
+    import verify_gpu_operators as operators
+    stiffness, free, load, shape, volume = operators._tension_patch(2)
+    load *= 2.
+    monkeypatch.setattr(operators, "_tension_patch", lambda n: (stiffness, free, load, shape, volume))
+    with pytest.raises(AssertionError):
+        qualification.sparse_tension("cpu", repeats=1, n=2)
 
 
 def test_repeated_tangent_keeps_all_solves_and_reduces_uploaded_matrices(drivers, qualification):
