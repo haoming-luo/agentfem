@@ -107,8 +107,8 @@ answer, not as the implementation of a new project.
 
 ## Verified high-temperature projects
 
-For the 0.5.1 development line, these folders are ordinary projects: enter the
-folder, then use `agentfem check` and `agentfem run --name reference`.
+Open a project folder and run `agentfem check`, then
+`agentfem run --name reference`.
 
 | Project | What it demonstrates |
 | --- | --- |
