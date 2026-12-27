@@ -2,7 +2,7 @@ name: Coupled PDE acceptance
 on:
   workflow_dispatch:
   push:
-    branches: [feat/general-pde, feat/pde-continuity]
+    branches: [feat/general-pde, feat/pde-continuity, verify/062-pde-gpu]
     paths:
       - '.github/workflows/coupled-pde.yml'
       - 'src/agentfem/**'
@@ -11,6 +11,8 @@ on:
       - 'tests/test_parallel_transient.py'
       - 'tests/test_sprint_mpi.py'
       - 'tests/test_transient_heat_operator_contract.py'
+      - 'tests/test_gpu_sparse.py'
+      - 'tests/test_precompiled_supplement.py'
 permissions:
   contents: read
 
@@ -109,6 +111,12 @@ jobs:
           # Import the verification problem from validation/, not the package in src/.
           micromamba run -n pde mpiexec -n 2 python -I -m pytest -o pythonpath=. -q \
             tests/test_parallel_transient.py::test_distributed_wave_restart_with_declared_cg
+      - name: Check installed operator packs and sparse solver routing (CPU controls only)
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          micromamba run -n pde python -I -m pytest -o pythonpath=. -q \
+            tests/test_precompiled_supplement.py tests/test_gpu_sparse.py
       - uses: actions/upload-artifact@v7
         with:
           name: pde-${{ matrix.os }}

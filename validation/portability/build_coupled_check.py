@@ -73,6 +73,15 @@ def accept(transfer):
         raise AssertionError("Missing integral was not rejected")
     digest = os.environ["DELTA_DIGEST"]
     delta = transfer / "delta"
+    # A mismatched delivery must leave the consumer ready for a clean retry.
+    try:
+        precompiled.install(request, delta, manifest_sha256="0" * 64)
+    except ValueError as exc:
+        assert "AFM-FORM-INTEGRITY" in str(exc)
+    else:
+        raise AssertionError("Untrusted supplement was accepted")
+    assert pack.probe(load=False) == before
+    assert precompiled.plan(integrals())["missing"] == request["missing"]
     first = precompiled.install(request, delta, manifest_sha256=digest)
     again = precompiled.install(request, delta, manifest_sha256=digest)
     assert first == {"installed": count, "reused": 0}
