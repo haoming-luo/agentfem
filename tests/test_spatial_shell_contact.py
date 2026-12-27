@@ -19,14 +19,16 @@ from agentfem import (
 )
 
 
-def blank(kind="triangle", nx=1, ny=1, width=2.0, length=1.0, thickness=0.2):
+def blank(kind="triangle", nx=1, ny=1, width=2.0, length=1.0, thickness=0.2, *, study=None, layers=5):
     domain = mesh.mapped_grid(
         axes=(np.linspace(0, length, nx + 1), np.linspace(0, width, ny + 1)),
         cell_type=kind,
         mapping=lambda xy: np.vstack((xy, np.zeros_like(xy[0]))),
         comm=MPI.COMM_SELF,
     )
-    model = models.create(study=studies.static_solid(dimension=3, assumption="shell"), mesh=domain)
+    if study is None:
+        study = studies.static_solid(dimension=3, assumption="shell")
+    model = models.create(study=study, mesh=domain)
     model.material(
         constitutive.Hill48Plasticity(
             young=1000.0,
@@ -36,7 +38,7 @@ def blank(kind="triangle", nx=1, ny=1, width=2.0, length=1.0, thickness=0.2):
             ratios=(1.0,) * 6,
         )
     )
-    return model, operators.plastic_shell(model, thickness=thickness, layers=5)
+    return model, operators.plastic_shell(model, thickness=thickness, layers=layers)
 
 
 def stage(model, shell, n=2, duration=2.0, **kw):
@@ -58,8 +60,8 @@ def pair(mu=None, k=1000.0):
     )
 
 
-def sandwich(kind, mu=None, k=1000.0, control=None):
-    model, shell = blank(kind)
+def sandwich(kind, mu=None, k=1000.0, control=None, **kwargs):
+    model, shell = blank(kind, **kwargs)
     model.fix(shell.displacement, on=mesh.everywhere(), components=("x", "y"))
     model.fix(shell.rotation, on=mesh.everywhere(), components=("x", "y", "z"))
     bottom = bm.rigid_plane(point=(0.0, 0.0, -0.1), normal=(0.0, 0.0, 1.0))
@@ -706,6 +708,178 @@ def test_ambiguous_trial_requests_cutback_but_preserves_initial_and_fixed_errors
     step.solve(accepted=lambda s, f: accepted.append(s.accepted_time))
     assert accepted == [1.0, 2.0]
     np.testing.assert_allclose(step.contact_resultant("punch").force[2], -20.0, atol=1.0e-7)
+
+
+@pytest.mark.parametrize("supported", [False, True])
+def test_open_tools_screen_free_motion_and_first_contact(supported):
+    model, shell = blank("quadrilateral")
+    model.fix(shell.displacement, on=mesh.everywhere(), components=("x", "y"))
+    model.fix(shell.rotation, on=mesh.everywhere(), components=("x", "y", "z"))
+    if supported:
+        model.fix(shell.displacement, on=mesh.plane("x", 0.), components=("z",))
+    for name, side, sign in (("punch", "top", 1.), ("die", "bottom", -1.)):
+        surface = bm.rigid_plane(point=(0., 0., sign*.11), normal=(0., 0., -sign))
+        motion = (bm.PrescribedRigidMotionSchedule.translation((.06, .08, -.04), end_time=2.)
+                  if sign > 0 else None)
+        model.add_boundary_model(pair(.25).shell_surface(surface, name=name, side=side, motion=motion))
+    probe = stage(model, shell).contact_preflight()
+    assert probe["punch"]["minimum_gap"] == pytest.approx(.01)
+    assert probe["punch"]["first_trial_time"] == 1.
+    assert "first_trial_time" not in probe["die"]
+    assert probe["die"].get("free_translation_axes", []) == ([] if supported else ["z"])
+    assert shell.accepted_increment == 0 and not shell._spatial_states
+    if supported:
+        step = model.step(kind="nonlinear_static", target=shell, duration=2.,
+                          amplitude=amplitudes.constant(1.), incrementation=steps.at(.2, .3, .5, .75, 1.))
+        assert "warnings" not in step.contact_preflight()["punch"]
+        forces = []
+        step.solve(accepted=lambda *_: forces.append(step.contact_resultant("punch").force[2]))
+        assert forces[0] == 0. and forces[1] < 0.
+        assert step.contact_resultant("die").force[2] > 0.
+        assert np.max(step.contact_samples("punch")["dissipation"]) > 0.
+
+
+def test_explicit_shell_scope_agrees_with_preflight():
+    from agentfem.step_providers import StepCapabilityError
+
+    study = studies.dynamic_solid(dimension=3, assumption="shell", method="explicit")
+    model, shell = sandwich("quadrilateral", mu=.25, layers=7, study=study)
+    options = dict(dt=1.e-7, steps=2)
+    report = models.step_capability(model, target=shell, options=options)
+    assert not report["supported"] and not report["ready"]
+    with pytest.raises(StepCapabilityError, match="AFM-SHELL-EXPLICIT-SCOPE") as caught:
+        model.step(target=shell, **options)
+    reasons = caught.value.details()["rejection_reasons"]
+    assert reasons == report["rejection_reasons"]
+    assert any("omits inertia" in r["message"] for r in reasons)
+    assert shell.accepted_increment == 0
+
+
+def _trial_step(policy):
+    model, shell = sandwich("quadrilateral", mu=.25, layers=7)
+    return model.step(kind="nonlinear_static", target=shell, amplitude=amplitudes.constant(1.),
+                      duration=2., incrementation=policy)
+
+
+def test_material_return_cutback_preserves_contacts_and_layers(monkeypatch):
+    from agentfem._trial_failures import MaterialReturnError
+
+    ref = _trial_step(steps.fixed(2))
+    ref.solve()
+    step = _trial_step(steps.automatic(initial=1., maximum=1., minimum=.1, cutback_factor=.5))
+    shell = step.shell
+    material = shell.section.material
+    evaluate = material.update_array_batch
+    trials, frames = [], []
+
+    def reject_after_contact(request):
+        trials.append(request.time_increment)
+        if len(trials) == 2:
+            # The first residual has already evaluated both moving faces.
+            raise MaterialReturnError("synthetic return", {"residual_inf": .03}, point_id=10)
+        return evaluate(request)
+
+    monkeypatch.setattr(material, "update_array_batch", reject_after_contact)
+    step.solve(accepted=lambda s, f: frames.append(s.accepted_time))
+    assert trials[:3] == [2., 2., 1.]
+    assert frames == [1., 2.] and shell.accepted_increment == 2
+    np.testing.assert_allclose(shell.state.x.array, ref.shell.state.x.array, atol=1.e-11, rtol=0.)
+    for key, values in ref.shell.section.snapshot().items():
+        np.testing.assert_allclose(shell.section.snapshot()[key], values, atol=1.e-10, rtol=1.e-11)
+    for name in ("die", "punch"):
+        assert step.contact_work(name) == pytest.approx(ref.contact_work(name), abs=1.e-12)
+        for key, values in ref.contact_samples(name).items():
+            np.testing.assert_allclose(step.contact_samples(name)[key], values, atol=1.e-10, rtol=1.e-11)
+    np.testing.assert_allclose(step.contact_resultant("punch").force, [3., 4., -20.], atol=1.e-8)
+
+
+def test_cutback_from_yielded_shell_preserves_layer_work(monkeypatch):
+    from agentfem._trial_failures import MaterialReturnError
+
+    def tension(policy):
+        model, shell = blank("quadrilateral", layers=7)
+        edges = mesh.partition_boundaries(model.domain, right=lambda x: np.isclose(x[0], 1.))
+        model.fix(shell.displacement, on=mesh.plane("x", 0.), components=("x",))
+        model.fix(shell.displacement, on=mesh.plane("y", 0.), components=("y",))
+        model.fix(shell.displacement, on=mesh.everywhere(), components=("z",))
+        model.fix(shell.rotation, on=mesh.everywhere(), components=("x", "y", "z"))
+        model.traction((6., 0., 0.), on=edges["right"])
+        return model.step(kind="nonlinear_static", target=shell, duration=1.,
+                          amplitude=amplitudes.ramp(0., 1.), incrementation=policy,
+                          solver_options=solvers.NonlinearSolverOptions(atol=1.e-10, rtol=1.e-11))
+
+    step = tension(steps.automatic(initial=.25, maximum=.25, minimum=.01, cutback_factor=.5))
+    law = step.shell.section.material
+    integrate = law.update_array_batch
+    rejected = []
+    def fail_once(request):
+        if request.time == 1. and not rejected:
+            rejected.append(request.state_old.copy())
+            raise MaterialReturnError("return failed", {"residual_inf": .01}, point_id=0)
+        if request.time == .875:
+            np.testing.assert_array_equal(request.state_old, rejected[0])
+        return integrate(request)
+
+    monkeypatch.setattr(law, "update_array_batch", fail_once)
+    times = []
+    step.solve(accepted=lambda s, _: times.append(s.accepted_time))
+    assert times == [.25, .5, .75, .875, 1.]
+    assert len(rejected) == 1 and np.min(rejected[0][:, 9]) > 0.
+    ref = tension(steps.at(*times))
+    ref.solve()
+    np.testing.assert_allclose(step.shell.state.x.array, ref.shell.state.x.array, atol=1.e-10, rtol=0.)
+    for actual, expected in zip(step.shell.section.layers, ref.shell.section.layers, strict=True):
+        a, b = actual.committed_state_vectors(), expected.committed_state_vectors()
+        np.testing.assert_allclose(a, b, atol=1.e-10, rtol=0.)
+        np.testing.assert_allclose(law.plastic_work_density(a[:, 9]),
+                                   law.plastic_work_density(b[:, 9]), atol=1.e-9, rtol=0.)
+
+
+@pytest.mark.parametrize("mode", ["fixed", "exhausted", "invalid", "unrelated"])
+def test_rejected_shell_diagnosis_and_retry_limits(monkeypatch, mode):
+    from agentfem._trial_failures import MaterialReturnError
+    from agentfem.diagnostics import ComputationalFailure
+
+    step = _trial_step(steps.fixed(1) if mode == "fixed" else
+                       steps.automatic(initial=1., maximum=1., minimum=.1, max_cutbacks=1, cutback_factor=.5))
+    shell = step.shell
+    accepted = shell.section.snapshot()
+    trials = []
+
+    def fail(request):
+        trials.append(request.time_increment)
+        if mode == "invalid":
+            raise ValueError("corrupt history")
+        if mode == "unrelated":
+            raise RuntimeError("PETSc error 101: Hill material-point return did not converge")
+        raise MaterialReturnError("synthetic return", {"residual_inf": .02}, point_id=10)
+
+    monkeypatch.setattr(shell.section.material, "update_array_batch", fail)
+    if mode in ("fixed", "exhausted"):
+        with pytest.raises(ComputationalFailure, match="last accepted time=0") as exc:
+            step.solve()
+        data = exc.value.as_dict()
+        from agentfem.cli import _rank_error
+        import json
+        record = _rank_error(exc.value, rank=0)
+        assert record["details"] == data and record["stage"] == "material_update"
+        assert record["code"] == data["code"]
+        json.dumps(record, allow_nan=False)
+        from agentfem.feedback import _support_suggestions
+        assert "last accepted time" in _support_suggestions(record)[0]
+        assert data["code"] == "AF-SHELL-MATERIAL-RETURN"
+        assert data["accepted_increment"] == 0 and data["dt"] == trials[-1]
+        assert data["failures"] == [dict(rank=0, cell=0, original_cell_index=0,
+                                         point=2, section_point=4, replay={"residual_inf": .02})]
+    else:
+        with pytest.raises(RuntimeError, match="corrupt history" if mode == "invalid" else "101"):
+            step.solve()
+    assert trials == ([2., 1.] if mode == "exhausted" else [2.])
+    assert shell.accepted_time == 0 and not shell._spatial_states
+    np.testing.assert_array_equal(shell.state.x.array, 0.)
+    for key, values in accepted.items():
+        np.testing.assert_array_equal(shell.section.transaction.trial[key].values, values)
+        np.testing.assert_array_equal(shell.section.transaction.committed[key].values, values)
 
 
 def test_force_bracket_moves_locally_in_both_directions():

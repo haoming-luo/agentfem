@@ -9,7 +9,9 @@ import ufl
 import json
 from pathlib import Path
 
-from ..constitutive._surface_quadrature import SurfaceSectionQuadrature
+from ..constitutive._surface_quadrature import (
+    SectionReturnFailure, SectionTrialRejected, SurfaceSectionQuadrature,
+)
 from ._finite_shell import rotation_matrix, section_internal_forms, shell_face_position
 from ._linear_shell import _check_nonlinear_shell
 
@@ -357,8 +359,17 @@ class PlasticShellAssembly:
         # 90 degrees. Degenerate layers are rejected collectively by update.
         length = np.linalg.norm(normal, axis=-1, keepdims=True)
         seed = np.divide(normal, length, out=np.zeros_like(normal), where=length>0)
-        self.section.update(np.concatenate((columns, seed[..., None]), axis=-1), time=time, dt=dt,
-                            reference_maps=self.reference_maps)
+        try:
+            self.section.update(np.concatenate((columns, seed[..., None]), axis=-1), time=time, dt=dt,
+                                reference_maps=self.reference_maps)
+        except SectionReturnFailure as exc:
+            from ..diagnostics import ComputationalFailure
+            raise ComputationalFailure(dict(
+                code="AF-SHELL-MATERIAL-RETURN", stage="material_update",
+                time=float(time), dt=float(dt), accepted_time=self.accepted_time,
+                accepted_increment=self.accepted_increment, failures=exc.failures,
+                suggestions=["Reduce the load increment or use steps.automatic; check the material data."],
+            ), f"{exc} Trial time={time:g}, dt={dt:g}; last accepted time={self.accepted_time:g}.") from exc
 
     def solve_increment(self, external_work, bcs, *, time, dt, options, update_faces=None):
         """One transaction for all displacements, rotations and layers."""
@@ -367,9 +378,18 @@ class PlasticShellAssembly:
                 time-self.accepted_time, dt, rtol=1e-12, atol=0.):
             raise ValueError("Increment must start at the accepted physical time.")
         accepted_layers = self.section.snapshot()
+        section_error = None
 
         def update():
-            self.refresh(time=time, dt=dt)
+            nonlocal section_error
+            from ..diagnostics import ComputationalFailure
+            try:
+                self.refresh(time=time, dt=dt)
+            except (SectionTrialRejected, ComputationalFailure) as exc:
+                # A PETSc callback can obscure the original exception. Keep
+                # the actual cause for this attempt only, never infer it from 101.
+                section_error = exc
+                raise
             if update_faces is not None:
                 update_faces()
 
@@ -378,13 +398,15 @@ class PlasticShellAssembly:
             count = solve(external_work, bcs, options, time, update)
             self._accept_current(time)
             return count
-        except Exception:
+        except Exception as error:
             self.state.x.array[:] = self._accepted_state.x.array
             self.state.x.scatter_forward()
             local = self._local_translation
             if local is not None:
                 local.tail.x.array[:] = local.accepted_tail.x.array
             self.section.restore(accepted_layers)
+            if section_error is not None and section_error is not error:
+                raise section_error from error
             raise
 
     def _serial_increment(self, work, bcs, options, time, update):
@@ -560,6 +582,7 @@ class PlasticShellAssembly:
                     self.state.x.scatter_forward()
                 if not (adaptive and isinstance(exc, ComputationalFailure)
                         and exc.diagnostic["code"] in {"AF-SHELL-NONLINEAR-DIVERGENCE",
+                                                       "AF-SHELL-MATERIAL-RETURN",
                                                        "AF-SHELL-AMBIGUOUS-PROJECTION",
                                                        "AF-TOOL-LINE-SEARCH","AF-TOOL-ITERATION-LIMIT",
                                                        "AF-TOOL-SINGULAR","AF-TOOL-PREDICTOR"}):

@@ -4,6 +4,7 @@
 import numpy as np
 
 from ._sheet_history import SheetHistory
+from .._trial_failures import MaterialReturnError
 
 _SHEAR_I, _SHEAR_J = np.triu_indices(3, 1)
 _FLOW_I = np.array([0,1,0,0,1])
@@ -161,14 +162,14 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
                           bounds=([-np.inf]*5+[0.],np.inf),
                           ftol=None, xtol=1e-13, gtol=1e-13, max_nfev=120)
         x = size*solve.x
+    if not converged and not np.isfinite(size * solve.fun).all():
+        raise FloatingPointError("Nonfinite Hill material-point residual.")
     if not converged and (not solve.success or np.max(np.abs(size*solve.fun)) > 1e-10):
-        import json
         replay = dict(F=F.tolist(), Fp_old=old.tolist(), p_old=float(p_old),
                       trial_q=float(trial_q), old_strength=float(sy),
                       status=int(solve.status), nfev=int(solve.nfev),
                       residual_inf=float(np.max(np.abs(size*solve.fun))))
-        raise RuntimeError("Hill material-point return did not converge. Replay: "
-                           + json.dumps(replay, separators=(",", ":")))
+        raise MaterialReturnError("Hill material-point return did not converge.", replay)
     P,fp,_,_ = state(x[:5],F)
     result = (P,fp,p_old+x[5])
     if not tangent:
@@ -323,7 +324,12 @@ class HillPointMaterial(SheetHistory):
                     "deformation_gradient_new", "deformation_gradient_old", "state_old",
                     "temperature", "temperature_increment", "field_variables")
                 if getattr(request,key) is not None})
-            F,P,A,Z = _reference_surface_batch(self, subset, tolerance)
+            try:
+                F,P,A,Z = _reference_surface_batch(self, subset, tolerance)
+            except MaterialReturnError as exc:
+                if exc.point_id is not None:
+                    exc.point_id = int(np.flatnonzero(~ok)[exc.point_id])
+                raise
             f[ok,:,2] = np.cross(f[ok,:,0], f[ok,:,1])*values[ok,52,None]
             f[~ok] = F
             values[~ok,:6] = P.reshape(-1,6)
@@ -376,12 +382,18 @@ class HillPointMaterial(SheetHistory):
         stress,tangent,states = np.empty((count,3,3)),np.empty((count,9,9)),history.copy()
         def insert(i,value):
             stress[i],tangent[i],states[i] = value.cauchy_stress,value.consistent_tangent,value.state_new
+        def scalar(i):
+            try:
+                insert(i,self.update(point(i)))
+            except MaterialReturnError as exc:
+                exc.point_id = int(i)
+                raise
         fp = history[:,:9].reshape(-1,3,3)
         if (np.any(np.linalg.det(F)<=0) or np.any(np.abs(np.linalg.det(fp)-1)>1e-8)
                 or np.any(history[:,9]<0) or not np.isfinite([self.young,self.poisson]).all()
                 or not (self.young>0 and -1<self.poisson<.5)):
             for i in range(count):
-                insert(i,self.update(point(i)))
+                scalar(i)
             return stress,tangent,states
         mu,bulk = self.young/(2*(1+self.poisson)),self.young/(3*(1-2*self.poisson))
         U,s,Vt = np.linalg.svd(F@np.linalg.inv(fp))
@@ -403,7 +415,7 @@ class HillPointMaterial(SheetHistory):
                 insert(i,v)
                 pending[i] = False
         for i in np.flatnonzero(pending):
-            insert(i,self.update(point(i)))
+            scalar(i)
         ids = np.flatnonzero(elastic)
         if len(ids):
             u = U[ids]

@@ -1339,6 +1339,22 @@ def _lower_mixed_neo_hookean(model, request: StepRequest):
     )
 
 
+_EXPLICIT_SHELL_LIMIT = (
+    "AFM-SHELL-EXPLICIT-SCOPE: Explicit dynamics does not support a plastic shell assembly with spatial rotation "
+    "and layer history, with or without contact. For supported quasi-static loading "
+    "use static_solid(dimension=3, assumption='shell') and nonlinear_static. This omits inertia "
+    "and cannot model free flight"
+)
+
+
+def _explicit_dynamics_rejection(model, request):
+    if getattr(getattr(model, "study", None), "assumption", None) == "shell":
+        from .operators._plastic_shell import PlasticShellAssembly
+        if isinstance(request.target, PlasticShellAssembly):
+            return _EXPLICIT_SHELL_LIMIT
+    return None
+
+
 def _accept_explicit_dynamics(model, request: StepRequest) -> bool:
     from .constitutive import hyperelasticity
 
@@ -2240,11 +2256,13 @@ register_step_provider(
         methods=(None, "explicit_dynamics", "central_difference"),
         analyses=("explicit_dynamics", "second_order_dynamics"),
         accepts=_accept_explicit_dynamics,
+        diagnose=_explicit_dynamics_rejection,
         lower=_lower_explicit_dynamics,
         priority=100,
         description=(
             "Central difference with registered elastic materials, or an expert "
-            "residual and mass (lumped operator or inverse diagonal) with numeric dt."
+            "residual and mass (lumped operator or inverse diagonal) with numeric dt. "
+            + _EXPLICIT_SHELL_LIMIT + "."
         ),
         procedure="explicit/central_difference",
         option_contract=_ExplicitDynamicsOptions(

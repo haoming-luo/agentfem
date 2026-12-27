@@ -72,6 +72,40 @@ def test_section_collective_failure_and_checkpoint(tmp_path, law):
         changed.load(path)
 
 
+def test_collective_return_error_keeps_point_and_fatal_rank_wins(monkeypatch):
+    from agentfem import constitutive
+    from agentfem._trial_failures import MaterialReturnError
+    from agentfem.constitutive._surface_quadrature import SectionReturnFailure, SectionTrialRejected
+
+    comm = MPI.COMM_WORLD
+    _, W, _, _ = roof(2, flat=True, comm=comm)
+    material = constitutive.Hill48Plasticity(young=1000., poisson=.3, ratios=(1.,)*6,
+                                            plastic_strain=(0., 1.), yield_stress=(20., 220.))
+    state = SurfaceSectionQuadrature(W.mesh, material, thickness=.1, layers=3)
+    n = state.reference_field.point_count
+    ranks = [i for i, count in enumerate(comm.allgather(n)) if count]
+    F = np.broadcast_to(np.eye(3), (n, 3, 3, 3)).copy()
+    previous = state.snapshot()
+    evaluate = material.update_array_batch
+    def reject(request):
+        if comm.rank == ranks[-1]:
+            raise MaterialReturnError("return failed", {"residual_inf": .01}, point_id=2)
+        return evaluate(request)
+    monkeypatch.setattr(material, "update_array_batch", reject)
+    with pytest.raises(SectionReturnFailure) as caught:
+        state.update(F, time=.1, dt=.1)
+    first, = caught.value.failures
+    assert first["rank"] == ranks[-1] and first["section_point"] == 3
+    if len(ranks) > 1:
+        if comm.rank == ranks[0]:
+            F[:, :, 0, 0] = -1.
+        with pytest.raises(SectionTrialRejected, match="rejected collectively") as fatal:
+            state.update(F, time=.1, dt=.1)
+        assert not isinstance(fatal.value, SectionReturnFailure)
+    for key, values in previous.items():
+        np.testing.assert_array_equal(state.transaction.trial[key].values, values)
+
+
 def test_section_output_distinguishes_gauss_points_from_surfaces():
     _, W, _, _ = roof(2, flat=True, comm=MPI.COMM_WORLD)
     law = FiniteStrainJ2Logarithmic(young=2000., poisson=.3, yield_stress=10., hardening_modulus=100.)

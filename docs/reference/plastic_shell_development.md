@@ -107,6 +107,29 @@ Initial interference fails by default. For intentional seating set
 `initial_penetration_limit` in the model length unit. Check the extents and
 units of imported tools separately. The code cannot infer a unit mismatch.
 
+When all samples are open, `free_translation_axes` lists directions with
+no prescribed displacement. This screen does not certify stability. A
+first-increment warning uses the current normals and a stationary sheet,
+not a predicted contact time. Use `steps.at(..., 1.)` for prescribed stage
+fractions or reduce the initial fraction of `steps.automatic`. Model any
+seating or supports physically. Free flight needs inertia.
+
+If a Hill return fails its convergence test, the implicit shell restores
+the accepted state before an automatic cutback. Fixed steps and exhausted
+retries stop with `AF-SHELL-MATERIAL-RETURN`. Inspect `error.details` in
+`execution.json` for the last accepted time, attempted time and increment,
+and each failing rank's first point. Local cell and original input cell
+indices start at zero; in-plane and thickness points start at one. The
+replay gradient and trial stress describe a rejected iterate, **not** a
+physical solution. Invalid state and unrelated PETSc errors do not
+authorize a cutback. The solver never inserts material substeps.
+
+Check `models.step_capability(model, target=shell, options=...)` before
+choosing dynamics. `AFM-SHELL-EXPLICIT-SCOPE` means the installed explicit
+provider cannot advance a spatial plastic shell. Adding mass alone does
+not supply the rotating section or friction history. Static equilibrium is
+not a substitute for a prescribed dynamic process.
+
 The tool schedule uses cumulative shell time independently of Step load
 amplitude. Land on every reversal by splitting the stages at the turning
 points. A moving tool can release, slide and re-engage. To remove tools and

@@ -123,7 +123,9 @@ class ShellLoadStep:
 
     def contact_preflight(self):
         """Inspect spatial tool gaps without advancing the shell."""
-        return self._faces.preflight()
+        policy = self.incrementation
+        first = policy.initial if policy.automatic else policy.load_factors[0]
+        return self._faces.preflight(self.bcs, self.shell.accepted_time + first * self.duration)
 
     def frozen_contact_load(self,name):
         return self._faces.frozen_contact_load(name)

@@ -330,11 +330,17 @@ def _rank_error(exc: BaseException | None, *, rank: int) -> dict[str, object] | 
     if isinstance(exc, KeyboardInterrupt):
         record.update(code="AFM-RUN-INTERRUPTED", message="Run interrupted before completion.")
         return record
+    from .diagnostics import ComputationalFailure
     from .step_providers import StepCapabilityError, StepOptionError
 
     code = getattr(exc, "agentfem_code", None)
     if isinstance(code, str) and code.startswith("AFM-"):
         record["code"] = code
+
+    if isinstance(exc, ComputationalFailure):
+        details = exc.as_dict()
+        record.update(details=details, code=details.get("code"),
+                      stage=details.get("stage", record["stage"]))
 
     if isinstance(exc, StepCapabilityError):
         record["stage"] = "step_capability"

@@ -11,10 +11,24 @@ from .quadrature import (
     save_portable_quadrature_state, load_portable_quadrature_state,
 )
 from .user_material import MaterialPointInput, _real_material_array
+from .._trial_failures import MaterialReturnError
 
 
 class SectionTrialRejected(RuntimeError):
     """An uncommitted section trial failed and all layers rolled back."""
+
+
+class SectionReturnFailure(SectionTrialRejected):
+    """Every failing rank reported a constitutive convergence failure."""
+
+    def __init__(self, failures):
+        self.failures = failures
+        first = failures[0]
+        super().__init__(
+            f"Material return did not converge on rank {first['rank']}, "
+            f"cell {first['cell']}, in-plane point {first['point']}, "
+            f"layer {first['section_point']} (residual {first['replay']['residual_inf']:.6g})."
+        )
 
 
 class SurfaceSectionQuadrature:
@@ -81,6 +95,7 @@ class SurfaceSectionQuadrature:
         old_F = self.transaction.committed["F"].values
         old_states = [layer.committed_state_vectors() for layer in self.layers]
         problem = None
+        start = 0
         try:
             gradients = _real_material_array(gradients,label="section gradients")
             if gradients.shape != (count, layer_count, 3, 3):
@@ -135,13 +150,29 @@ class SurfaceSectionQuadrature:
                     resultants[p],tangents[p] = section.resultants.ravel(),section.tangent
                     for i,point in enumerate(section.point_responses):
                         corrected[p,i],states[p,i] = point.deformation_gradient,point.material_response.state_new
+        except MaterialReturnError as exc:
+            # Each adapter has undone its own compaction (active lanes,
+            # native fallback). Points and layers are one-based for output.
+            cell = point = layer = original = None
+            if exc.point_id is not None:
+                idx, j = divmod(exc.point_id, layer_count)
+                cell, q = divmod(start + idx, len(self.reference_field.points))
+                point, layer = q + 1, j + 1
+                keys = getattr(self.domain.topology, "original_cell_index", None)
+                if keys is not None and 0 <= cell < len(keys):
+                    original = int(keys[cell])
+            problem = dict(rank=self.domain.comm.rank, cell=cell, original_cell_index=original,
+                           point=point, section_point=layer, replay=exc.replay)
         except Exception as exc:
             problem = f"{type(exc).__name__}: {exc}"
-        failures = self.domain.comm.allgather(problem)
-        if any(failures):
+        failures = [(rank, issue) for rank, issue in enumerate(self.domain.comm.allgather(problem))
+                    if issue is not None]
+        if failures:
             self.rollback()
-            raise SectionTrialRejected("Section update rejected collectively: " +
-                               "; ".join(f"rank {i}: {x}" for i, x in enumerate(failures) if x))
+            fatal = [f"rank {i}: {x}" for i, x in failures if isinstance(x, str)]
+            if fatal:
+                raise SectionTrialRejected("Section update rejected collectively: " + "; ".join(fatal))
+            raise SectionReturnFailure([issue for _, issue in failures])
         for i,layer in enumerate(self.layers):
             layer.assign_trial_state_vectors(states[:,i])
         for name,values in (("F",corrected),("resultants",resultants),("tangent",tangents)):

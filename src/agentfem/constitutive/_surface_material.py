@@ -16,6 +16,7 @@ import numpy as np
 from .user_material import (MaterialTangentConvention, MaterialPointBatchInput,
                             validated_material_batch_update, validated_material_update)
 from .plane_stress import _norm
+from .._trial_failures import MaterialReturnError
 
 _TANGENT = np.array([0, 1, 3, 4, 6, 7])
 _NORMAL = np.array([2, 5, 8])
@@ -101,6 +102,9 @@ def integrate_surface_section(material, requests, *, thickness, offset=0., relat
         try:
             response = (_reduced[j] if _reduced is not None else
                         reduce_surface_material(material, point, relative_tolerance=relative_tolerance))
+        except MaterialReturnError as exc:
+            exc.point_id = j
+            raise
         except RuntimeError as exc:
             raise RuntimeError(f"Section layer {j}: {exc}") from exc
         if maps is not None:
@@ -162,7 +166,12 @@ def _reduce_batch(material, points, tolerance, *, fresh_point=None, gradients=No
 def _finish_surface_lanes(material,active,lanes,out):
     while active:
         batch = MaterialPointBatchInput(tuple(request for _,request in active))
-        values = validated_material_batch_update(material,batch).responses
+        try:
+            values = validated_material_batch_update(material,batch).responses
+        except MaterialReturnError as exc:
+            if exc.point_id is not None:
+                exc.point_id = int(active[exc.point_id][0])
+            raise
         pending = []
         for (i,_),v in zip(active,values,strict=True):
             try:

@@ -115,6 +115,15 @@ def test_mixed_admission_replays_only_ineligible_points(monkeypatch):
     for a,b,tol in zip(actual,ref,(1.e-11,1.e-7,2.e-3,1.e-11)):
         np.testing.assert_allclose(a,b.reshape(a.shape),rtol=1.e-8,atol=tol)
 
+    # The second row in the replay subset is the fourth original row.
+    from agentfem._trial_failures import MaterialReturnError
+    def reject(material, part, tolerance):
+        raise MaterialReturnError("return failed", {"residual_inf": .01}, point_id=1)
+    monkeypatch.setattr(_surface_material, "_reference_surface_batch", reject)
+    with pytest.raises(MaterialReturnError) as caught:
+        law._plane_stress_batch(mixed, 1.e-13)
+    assert caught.value.point_id == 3
+
 
 @pytest.mark.parametrize("exponent", [6, 8])
 def test_installed_sheet_kernel_large_return_and_unload(exponent, monkeypatch):

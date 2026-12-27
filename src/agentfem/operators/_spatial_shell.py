@@ -284,9 +284,37 @@ class SpatialShellEquilibrium:
             previous[name] = row
         return previous
 
-    def preflight(self):
+    def preflight(self, bcs, first_time):
+        """Screen free translations and first approach, without advancing history."""
         previous = self._previous()
-        return {name: f.review(previous[name]) for name, f in self.contacts.items()}
+        report = {name: f.review(previous[name]) for name, f in self.contacts.items()}
+        free = []
+        if all(r["minimum_gap"] is None or r["minimum_gap"] > 0. for r in report.values()):
+            fixed = np.zeros_like(self.shell.state.x.array, dtype=bool)
+            for bc in bcs:
+                fixed[bc.dof_indices()[0]] = True
+            for i, axis in enumerate("xyz"):
+                _, dofs = self.shell.state.function_space.sub(0).sub(i).collapse()
+                if not fixed[dofs].any():
+                    free.append(axis)
+        for name, face in self.contacts.items():
+            row, info = previous[name], report[name]
+            warnings = []
+            if free:
+                info["free_translation_axes"] = list(free)
+                warnings.append("All sampled faces are open. Check rigid translation before "
+                                "static equilibrium; free flight requires dynamics.")
+            if face.pair.force_control is None:
+                # Frozen blank and normals: a screening estimate, not a contact event.
+                motion = face.pair.position(first_time) - row["position"]
+                gap = row["gap"]
+                if np.any(~row["outside"] & (gap > 0.) & (row["normal"] @ motion > gap)):
+                    info["first_trial_time"] = float(first_time)
+                    warnings.append("Prescribed tool motion may cross a gap in the first increment. "
+                                    "Use steps.at near contact or reduce the initial increment.")
+            if warnings:
+                info["warnings"] = warnings
+        return report
 
     def advance(self, work, bcs, *, time, dt, options):
         shell = self.shell

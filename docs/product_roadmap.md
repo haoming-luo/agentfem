@@ -62,6 +62,25 @@ resolve the four public lazy backend exports before inspection. The new
 snapshot uses their declared export map directly. Opaque exception constructors
 are listed separately. This checks signatures, not checkpoint interchangeability.
 
+## Shell forming follow-up · separate from the 0.6.2 candidate
+
+Reuse the [section and tool contracts](reference/plastic_shell_development.md#translating-3d-rigid-tools).
+Keep geometry, motion, contact laws and checks visible in the project.
+Private tool geometry and acceptance data stay outside the library.
+
+| Gate | Pass condition |
+| --- | --- |
+| P0 · Implicit recovery and discovery | Only typed local return failures permit material cutback. Restore the sheet, layers and tool histories; compare against the same accepted path. Reject invalid data, exhausted retries and unsupported explicit shells with actionable diagnostics. Screen first approach without adding constraints. |
+| P1 · Spatial inertia | Reuse the existing Q1 shell and central difference. Check mass, angular momentum, finite multi-axis rigid motion, drilling treatment, converged first bending frequency (within 2% of an independent reference), yielding and unloading. Fixed-axis motion is not this gate. |
+| P1 · Common physical faces | Share projection, friction history and offset moments. At identical states compare force, moment, slip and work for analytical and triangulated tools, including reversal, separation and recontact. Reassess stability on contact; vary step size, mass scaling and mesh separately. |
+| P1 · Public dynamic Step and restart | Initially one rank, flat blanks and translating tools. Require density, stability evidence, translational and rotational inertia, restart with half-step state and accepted-only tool/blank frames. Verify energy and residuals before static handoff. Run the same public model outside the checkout. |
+
+Freeze comparison stations and error norms before each study. For a
+quasi-static control, target at most 1% final displacement and 3% force
+curve relative L² changes under time refinement at equal stroke. Check
+rate and added mass independently. Do not infer process accuracy, S4R
+equivalence or self-contact support from those checks.
+
 ## 0.5.6–0.6.0 baseline: one project from Windows to a workstation
 
 **Write the problem once. Choose where to run it. Open the result on either
