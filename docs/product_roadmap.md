@@ -1,6 +1,6 @@
 # AgentFEM product roadmap
 
-## Next 0.6.x release · verified PDE extensions
+## 0.6.2 candidate · verified PDE extensions and optional GPU execution
 
 **Give an agent a new equation, boundary data and a checkable target.**
 It should be able to produce a readable, runnable case using installed help
@@ -42,6 +42,25 @@ These checks do not qualify arbitrary mixed
 elements, open flow, clamped plates or user-side compilation on Windows.
 Keep the [platform contract](platform_support.md)
 and [portable project checks](portable_projects.md) as regression requirements.
+
+### Candidate gates
+
+| Check | Evidence and remaining decision |
+| --- | --- |
+| Model and verify | [Custom equations](release_062.md) use the shared solver and result paths. Keep field-wise controls and negative tests. Do not certify a new model from solver convergence. |
+| Install and recover | [Windows](https://github.com/haoming-luo/agentfem/actions/runs/52061889328), [Unix](https://github.com/haoming-luo/agentfem/actions/runs/52061884937) and [numerical parity](https://github.com/haoming-luo/agentfem/actions/runs/52061871789) passed on 6100dd62. Repeat relevant checks on the PR head. The upgrade control starts at 0.6.0, not 0.6.1. |
+| Accelerate | [GPU scope](internal/gpu_roadmap.md) separates explicit execution and cuDSS correction replay. Require an installed nonlinear load/unload path on hardware, CPU comparison and rejected-trial recovery for an end-to-end claim. |
+| Freeze | Require API review, documentation and scientific checks, a clean source build, installed serial and MPI suites, and matching candidate artifacts. Keep the development identifier until a separate version freeze. |
+
+**Public API review vs 0.6.1.** Across 58 modules, 1,782 discovered calls
+became 1,793; none were removed. The strict comparison flags eight changes:
+optional component names on save/load, opt-in GPU probing, trailing optional
+friction and slip speed on two contact exports, trailing optional Maxwell
+density, optional nonlinear transient Jacobian and the upgrade report's
+version default. Existing call shapes remain valid. For the old snapshot
+resolve the four public lazy backend exports before inspection. The new
+snapshot uses their declared export map directly. Opaque exception constructors
+are listed separately. This checks signatures, not checkpoint interchangeability.
 
 ## 0.5.6–0.6.0 baseline: one project from Windows to a workstation
 

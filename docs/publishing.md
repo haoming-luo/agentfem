@@ -11,6 +11,18 @@ source, interfaces or accelerators.
 The Unix jobs check native dispatch, rollback and numerical agreement.
 Public channel readiness is checked separately after the feedstock build.
 
+## Release materials
+
+Lead with one new capability a reader can use. Keep examples as evidence.
+Give one installed command, its expected observation and an independent check.
+Identify the revision, hardware, sample size, baseline, units and scope of
+each measurement. Separate operator timings from project timings.
+
+Keep claims as searchable text alongside accessible, downloadable figures.
+Use the AgentFEM name, release status and source. Link the original inputs
+and data. For comparisons cite the other product's own documentation and
+compare like operations; do not imply file compatibility or endorsement.
+
 ## First-Time PyPI Setup
 
 1. Create or log in to the PyPI account that will own `agentfem`.

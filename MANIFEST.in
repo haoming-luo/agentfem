@@ -30,6 +30,9 @@ recursive-include src/agentfem/materials/data *.json
 recursive-include docs *.md
 recursive-include docs/assets/images/release054 *.png
 recursive-include docs/assets/images/release055 *.png
+recursive-include docs/assets/images/release062 *.png *.csv
+include tools/plot_release_062.py
+include evidence/installed_projects/2026-12-27-062-joint.*
 recursive-include src/agentfem/release *.json
 recursive-include skills *.md *.yaml
 recursive-include src/agentfem/templates *.py *.toml *.md

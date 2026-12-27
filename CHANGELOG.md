@@ -6,6 +6,19 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+- Extend a model with a UFL weak form. Use named mixed fields, nonlinear
+  transients and fixed-operator second-order dynamics with the existing
+  result and verification workflow. Find recipes with
+  `agentfem capabilities --task "custom PDE" --json`.
+- On native Windows, inventory missing kernels before solving. Install
+  reviewed additions from a matching builder without a local compiler.
+- Opt in to experimental, single-rank FP64 CUDA execution for supported
+  explicit solids, J2 updates or sparse solves. Check each operation with
+  `agentfem doctor --gpu --json`. CPU remains the default.
+- Finish earlier nonlinear implicit Euler runs with the installation that
+  wrote their checkpoints. The procedure identity now records nonlinearity;
+  mismatched restarts are rejected.
+
 ## [0.6.1]
 
 - Install four native accelerators with AgentFEM on Linux and macOS via

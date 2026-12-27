@@ -35,6 +35,12 @@ project runs without AI. Choose the shortest path that satisfies the request.
   simulation just to answer a result question.
 - **Diagnose or upgrade:** inspect the specific failure or migration findings.
   Use `doctor --json` after environment/version changes or runtime failures.
+- **New equation:** start with `agentfem capabilities --task "custom PDE" --json`.
+  Use a built-in Study when it fits. For a missing term, keep the physical
+  assumptions in the case and follow [weak forms](references/extension_rules.md#new-equations).
+- **GPU request:** query `agentfem capabilities --task GPU --json` first.
+  Check [the requested operation](references/extension_rules.md#gpu-execution)
+  on the compute host. A ready CPU solver does not qualify a GPU.
 - **Extend:** read the relevant ownership, validation and extension references
   before implementing numerical functionality.
 

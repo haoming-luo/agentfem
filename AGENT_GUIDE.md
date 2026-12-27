@@ -9,6 +9,8 @@ an AI service; the agent assists with setup and modeling, not the calculation.
 | User task | Start with | Finish with |
 | --- | --- | --- |
 | Install | The platform route in `agentfem.json` or [INSTALL.md](INSTALL.md) | Version, path and readiness |
+| Add a [weak term](docs/guide/ufl_adoption.md) | `agentfem capabilities --task "custom PDE" --json` | Check each field against an independent reference. |
+| Request GPU execution | `agentfem capabilities --task GPU --json` | Use `doctor --gpu --json` on the target; check the requested probe and actual solver separately. |
 | Run an existing project | Its `AGENTS.md`, `case.py` and `agentfem.toml` | `agentfem run --json` includes preflight. Read status and `result_summary`. |
 | [Remote run or recovery](docs/reference/project_handoff.md#run-a-project-remotely) | Check `remote_commands` in `agentfem capabilities workflow --json` and use the user's configured target | Save the target and ID. After a disconnect use `remote status` and `remote fetch` with that ID. Verify the returned record. |
 | View a result | `agentfem show RUN --summary --json` | Use the run directory or `latest`; no new solve |
