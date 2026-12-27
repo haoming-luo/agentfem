@@ -156,7 +156,10 @@ def tool_frame(step):
             friction_dissipation=float(face.weights @ d["dissipation"]) if "dissipation" in d else 0.0,
             separation_release=float(face.weights @ d["released"]) if "released" in d else 0.0,
         )
-    return dict(time=step.shell.accepted_time, increment=step.shell.accepted_increment, tools=tools)
+    frame = dict(time=step.shell.accepted_time, increment=step.shell.accepted_increment, tools=tools)
+    if hasattr(step, "energy"):
+        frame["energy"] = step.energy
+    return frame
 
 
 def tool_recorder(frames, step, directory, result, *, prefix=""):
@@ -216,6 +219,8 @@ def tool_recorder(frames, step, directory, result, *, prefix=""):
             )
         else:
             data = tool_frame(step)
+        if shell.accepted_increment == 0 and hasattr(step, "energy"):
+            data["energy"] = step.energy
         row = json.dumps(data, allow_nan=False)
         frames(shell, fraction)
         with history.open("a", encoding="utf-8") as stream:

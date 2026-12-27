@@ -125,10 +125,9 @@ physical solution. Invalid state and unrelated PETSc errors do not
 authorize a cutback. The solver never inserts material substeps.
 
 Check `models.step_capability(model, target=shell, options=...)` before
-choosing dynamics. `AFM-SHELL-EXPLICIT-SCOPE` means the installed explicit
-provider cannot advance a spatial plastic shell. Adding mass alone does
-not supply the rotating section or friction history. Static equilibrium is
-not a substitute for a prescribed dynamic process.
+choosing dynamics. `AFM-SHELL-EXPLICIT-SCOPE` identifies an unsupported
+combination or missing input. Static equilibrium is not a substitute for a
+prescribed dynamic process. See [explicit shell dynamics](#explicit-shell-dynamics).
 
 The tool schedule uses cumulative shell time independently of Step load
 amplitude. Land on every reversal by splitting the stages at the turning
@@ -236,6 +235,43 @@ For several stages record each into a fresh directory with its own
 `frames.with_tools(step, directory, result=result, prefix="seat_")`.
 The prefix keeps the definitions and load histories distinct in the
 published result. The XDMF series still spans the full accepted path.
+
+## Explicit shell dynamics
+
+[Press and release a sheet](../../examples/explicit_shell_press.py) with
+the same plastic section, physical faces and friction law as a static
+model. Specify density in consistent units. Tool translations use elapsed
+time; the amplitude of a registered sheet load uses the step fraction.
+
+```python
+study = studies.dynamic_solid(dimension=3, assumption="shell", method="explicit")
+# Build the model, sheet, supports and tools as in the example.
+step = model.step(target=sheet, density=rho, dt=duration / steps, steps=steps)
+step.solve(until=steps // 2)
+step.save(path, path_identity=problem_id)
+# On a fresh, identical step: step.load(path, path_identity=problem_id)
+step.solve()
+```
+
+The step owns velocity, acceleration, force history and work. Save the
+**step**, not only the section. Use the same input identity for restart.
+An accepted callback receives the sheet and step fraction. The existing
+`with_tools` recorder includes energy, forces **on the sheet**, moments
+about the origin, friction dissipation and release. Internal work includes
+plastic work; external work includes contact on the sheet. Do not add
+friction dissipation to that balance again. A released moving sheet is
+not an equilibrated springback shape.
+
+Scope: one PETSc/JIT rank, flat Q1 blanks, fixed nominal offsets,
+translating rigid tools, homogeneous supports. Leave zero, one or three
+rotational axes free per node. Spatial rotations compose on the left;
+the step stops at the rotation-vector branch cut. The lumped rotor uses
+ρh³/12 per unit area, including a numerical drilling component whose
+kinetic energy is reported separately. The initial time-step screen
+includes all potential contact springs, not future geometric stiffening.
+Check time refinement, energy, penetration and mesh sensitivity. Only
+uniform, budgeted fixed mass scaling is supported. No self-contact,
+force-controlled dies or automatic static handoff.
 
 ## Four-node plastic strip
 

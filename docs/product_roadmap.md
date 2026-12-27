@@ -62,11 +62,17 @@ resolve the four public lazy backend exports before inspection. The new
 snapshot uses their declared export map directly. Opaque exception constructors
 are listed separately. This checks signatures, not checkpoint interchangeability.
 
-## Shell forming follow-up · separate from the 0.6.2 candidate
+## Shell forming · 0.6.2 experimental candidate
 
 Reuse the [section and tool contracts](reference/plastic_shell_development.md#translating-3d-rigid-tools).
 Keep geometry, motion, contact laws and checks visible in the project.
 Private tool geometry and acceptance data stay outside the library.
+
+The [explicit shell path](reference/plastic_shell_development.md#explicit-shell-dynamics)
+targets single-rank, initially flat Q1 blanks with translating tools.
+Qualify the integrator, contact equations and restart independently.
+An engineering tolerance check on a particular part is a separate gate.
+Keep that gate open until a full stroke and all required measurements exist.
 
 | Gate | Pass condition |
 | --- | --- |

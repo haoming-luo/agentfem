@@ -736,11 +736,16 @@ class PlasticShellAssembly:
             raise
 
     def save(self, path, *, path_identity):
+        return self._save(path, path_identity=path_identity)
+
+    def _save(self, path, *, path_identity, motion=None):
         from .. import checkpointing as cp
         from .._checkpoint_payloads import SavedState
         path = Path(path)
         comm = self.section.domain.comm
         fields={"shell":self._accepted_state}
+        if motion is not None:
+            fields.update(motion[0])
         if self._local_translation is not None:
             fields["shell_translation_tail"]=self._local_translation.accepted_tail
         bundle = cp.save_portable_state_bundle(path, state=fields)
@@ -765,6 +770,8 @@ class PlasticShellAssembly:
                     record["schema"] = "flat-plastic-shell.spatial.v1"
                 if shear:
                     record["profile_friction"] = shear
+                if motion is not None:
+                    record.update(schema="flat-plastic-shell.explicit.v1", motion=motion[1])
                 cp.atomic_write_text(path, json.dumps(record, allow_nan=False))
                 schema = record["schema"]
             except Exception as exc:
@@ -778,6 +785,9 @@ class PlasticShellAssembly:
         )
 
     def load(self, path, *, path_identity):
+        self._load(path, path_identity=path_identity)
+
+    def _load(self, path, *, path_identity, motion=None):
         from .. import checkpointing as cp
         path = Path(path)
         comm = self.section.domain.comm
@@ -791,6 +801,8 @@ class PlasticShellAssembly:
                     if self._chart_signature is not None or not record["spatial_contact"]:
                         raise ValueError("Invalid spatial shell checkpoint.")
                     schema = "flat-plastic-shell.spatial.v1"
+                if motion is not None:
+                    schema = "flat-plastic-shell.explicit.v1"
                 if (record["schema"] != schema or record.get("chart_signature") != self._chart_signature
                         or record["path_identity"] != path_identity or not np.isfinite(record["time"])):
                     raise ValueError("Incompatible shell checkpoint identity or time.")
@@ -822,6 +834,8 @@ class PlasticShellAssembly:
         restored_contact = self._contact_history.read(path,record.get("profile_friction",{}))
         try:
             fields={"shell":self.state}
+            if motion is not None:
+                fields.update(motion[0])
             if record.get("compensated_translations"):
                 if local is None:
                     raise ValueError("Enable cell-relative gradients to resume this compensated shell.")
@@ -831,6 +845,8 @@ class PlasticShellAssembly:
             cp.load_portable_state_bundle(path, state=fields,
                 record=record["bundle"]["record"], identities=record["bundle"]["identities"])
             self.section.load(path.parent/record["section"]["path"])
+            if motion is not None:
+                motion[1](record, spatial)
             if restored_contact.rows:
                 self._contact_history.previous_state(self._accepted_state)
             self._contact_history.restore(restored_contact)

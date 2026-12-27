@@ -1339,20 +1339,25 @@ def _lower_mixed_neo_hookean(model, request: StepRequest):
     )
 
 
-_EXPLICIT_SHELL_LIMIT = (
-    "AFM-SHELL-EXPLICIT-SCOPE: Explicit dynamics does not support a plastic shell assembly with spatial rotation "
-    "and layer history, with or without contact. For supported quasi-static loading "
-    "use static_solid(dimension=3, assumption='shell') and nonlinear_static. This omits inertia "
-    "and cannot model free flight"
-)
+def _explicit_shell_target(model, request):
+    if getattr(getattr(model, "study", None), "assumption", None) != "shell":
+        return False
+    from .operators._plastic_shell import PlasticShellAssembly
+    return (isinstance(request.target, PlasticShellAssembly)
+            and _procedure_method(model, request) == "central_difference")
 
 
-def _explicit_dynamics_rejection(model, request):
-    if getattr(getattr(model, "study", None), "assumption", None) == "shell":
-        from .operators._plastic_shell import PlasticShellAssembly
-        if isinstance(request.target, PlasticShellAssembly):
-            return _EXPLICIT_SHELL_LIMIT
-    return None
+def _explicit_shell_rejection(model, request):
+    if not _explicit_shell_target(model, request):
+        return None
+    from ._step_explicit_shell import unsupported
+    reason = unsupported(model, request)
+    return "AFM-SHELL-EXPLICIT-SCOPE: " + reason if reason else None
+
+
+def _lower_explicit_shell(model, request):
+    from ._step_explicit_shell import ExplicitShellStep
+    return model.add_step(ExplicitShellStep(model, request))
 
 
 def _accept_explicit_dynamics(model, request: StepRequest) -> bool:
@@ -1577,6 +1582,20 @@ class _ExplicitDynamicsOptions(StepOptionContract):
             },)
         return issues
 
+
+register_step_provider(StepProvider(
+    name="explicit_plastic_shell",
+    analyses=("explicit_dynamics", "second_order_dynamics"),
+    procedure="explicit/central_difference", priority=180,
+    accepts=lambda m, r: _explicit_shell_target(m, r) and not _explicit_shell_rejection(m, r),
+    rejection_reason=_explicit_shell_rejection, lower=_lower_explicit_shell,
+    description="Experimental serial flat Q1 plastic shell with spatial inertia, prescribed "
+                "translating tools and Coulomb friction on either nominal face. Requires JIT.",
+    option_contract=StepOptionContract(
+        accepted=("K", "F", "solver_options", "density", "dt", "steps", "constraints", "name", "output", "amplitude",
+                  "initial_velocity", "mass_scaling", "method"),
+        required=("density", "dt", "steps")),
+))
 
 register_step_provider(StepProvider(
     name="plastic_shell_load",
@@ -2256,13 +2275,11 @@ register_step_provider(
         methods=(None, "explicit_dynamics", "central_difference"),
         analyses=("explicit_dynamics", "second_order_dynamics"),
         accepts=_accept_explicit_dynamics,
-        diagnose=_explicit_dynamics_rejection,
         lower=_lower_explicit_dynamics,
         priority=100,
         description=(
             "Central difference with registered elastic materials, or an expert "
             "residual and mass (lumped operator or inverse diagonal) with numeric dt. "
-            + _EXPLICIT_SHELL_LIMIT + "."
         ),
         procedure="explicit/central_difference",
         option_contract=_ExplicitDynamicsOptions(

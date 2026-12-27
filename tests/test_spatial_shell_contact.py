@@ -751,7 +751,7 @@ def test_explicit_shell_scope_agrees_with_preflight():
         model.step(target=shell, **options)
     reasons = caught.value.details()["rejection_reasons"]
     assert reasons == report["rejection_reasons"]
-    assert any("omits inertia" in r["message"] for r in reasons)
+    assert any("density" in r["message"] for r in reasons)
     assert shell.accepted_increment == 0
 
 

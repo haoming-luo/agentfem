@@ -91,9 +91,9 @@ def _face_identity(inputs, cells, indices, geometry, rule):
 
 
 class _Face(_FaceForms):
-    def __init__(self, shell, pair, test, *, coupled=False):
+    def __init__(self, shell, pair, test, *, coupled=False, explicit=False):
         self.pair = pair
-        self.projector = ToolProjector(pair)
+        self.projector = ToolProjector(pair, motion_window=explicit)
         self.domain = domain = shell.section.domain
         self.offset = shell.section.thickness * (0.5 if pair.side == "top" else -0.5)
         super().__init__(shell, test, self.offset, pair.thickness_mode,
@@ -140,18 +140,19 @@ class _Face(_FaceForms):
             complete[self.index] = values
             field.assign(complete)
 
-    def trial(self, time, old, *, initial=False, travel=None):
+    def trial(self, time, old, *, initial=False, travel=None, tangent=True):
         x = self.evaluate.evaluate()
         if not np.isfinite(x).all():
             raise ValueError(f"{self.pair.name}: degenerate or nonfinite trial shell face.")
         position = self.pair.position(time, travel=travel)
-        state, K = face_response(self.projector, x[self.index], position, old)
+        state, K = face_response(self.projector, x[self.index], position, old, tangent=tangent)
         if not initial:
             if self.travel is not None:
                 self.travel_anchor.value = float(travel)
             self.assign(self.force, state["traction"])
-            self.assign(self.jac, K)
-            self.anchor.assign(x)
+            if tangent:
+                self.assign(self.jac, K)
+                self.anchor.assign(x)
         force = self.weights @ state["traction"]
         work = (
             0.0
@@ -159,7 +160,8 @@ class _Face(_FaceForms):
             else float(old["work"] + _translation_work(old["force"], force, old["position"], position))
         )
         state.update(force=force, work=np.asarray(work), position=position)
-        if not np.isfinite(force).all() or not np.isfinite(work) or not np.isfinite(K).all():
+        if (not np.isfinite(force).all() or not np.isfinite(work)
+                or (tangent and not np.isfinite(K).all())):
             raise ValueError(f"{self.pair.name}: nonfinite trial contact.")
         return state
 
@@ -198,7 +200,7 @@ class SpatialShellEquilibrium:
     spatial = True
     time_controls = ()
 
-    def __init__(self, shell, pairs, test, incrementation):
+    def __init__(self, shell, pairs, test, incrementation, *, explicit=False):
         if shell.section.domain.comm.size != 1 or shell._reference_position is not None:
             raise ValueError("Spatial shell tools require one rank and a flat initial sheet.")
         from ..steps import AutomaticIncrementation
@@ -213,7 +215,8 @@ class SpatialShellEquilibrium:
         self.controlled = controlled[0] if controlled else None
         self._travel_rate = None
         self.shell = shell
-        self.contacts = {b.name: _Face(shell, b, test, coupled=self.adaptive and b is self.controlled) for b in pairs}
+        self.contacts = {b.name: _Face(shell, b, test, coupled=self.adaptive and b is self.controlled,
+                                       explicit=explicit) for b in pairs}
         self.work = sum(f.work for f in self.contacts.values())
         if self.controlled is not None and self.adaptive:
             face = self.contacts[self.controlled.name]
@@ -284,12 +287,13 @@ class SpatialShellEquilibrium:
             previous[name] = row
         return previous
 
-    def preflight(self, bcs, first_time):
+    def preflight(self, bcs, first_time, *, dynamic=False, previous=None):
         """Screen free translations and first approach, without advancing history."""
-        previous = self._previous()
+        if previous is None:
+            previous = self._previous()
         report = {name: f.review(previous[name]) for name, f in self.contacts.items()}
         free = []
-        if all(r["minimum_gap"] is None or r["minimum_gap"] > 0. for r in report.values()):
+        if not dynamic and all(r["minimum_gap"] is None or r["minimum_gap"] > 0. for r in report.values()):
             fixed = np.zeros_like(self.shell.state.x.array, dtype=bool)
             for bc in bcs:
                 fixed[bc.dof_indices()[0]] = True
@@ -311,10 +315,25 @@ class SpatialShellEquilibrium:
                 if np.any(~row["outside"] & (gap > 0.) & (row["normal"] @ motion > gap)):
                     info["first_trial_time"] = float(first_time)
                     warnings.append("Prescribed tool motion may cross a gap in the first increment. "
-                                    "Use steps.at near contact or reduce the initial increment.")
+                                    "Reduce the initial increment to resolve first contact.")
             if warnings:
                 info["warnings"] = warnings
         return report
+
+    def trial(self, time, previous, *, tangent):
+        """Evaluate all pairs at one pose, always from the last accepted history."""
+        pending = {}
+        for name, face in self.contacts.items():
+            travel = float(self.travel.value) if face.pair is self.controlled else None
+            pending[name] = face.identity, face.trial(
+                time, previous[name], travel=travel, tangent=tangent)
+        return pending
+
+    def commit(self, pending):
+        self.shell._spatial_states = pending
+        self.shell._tool_travels.clear()
+        self.shell._contact_history.release_except(())
+        self._revision = self.shell._revision
 
     def advance(self, work, bcs, *, time, dt, options):
         shell = self.shell
@@ -323,12 +342,10 @@ class SpatialShellEquilibrium:
         projection_error = None
 
         def update():
-            nonlocal projection_error
+            nonlocal projection_error, pending
             projection_error = None
             try:
-                for name, face in self.contacts.items():
-                    travel = float(self.travel.value) if face.pair is self.controlled else None
-                    pending[name] = face.identity, face.trial(time, previous[name], travel=travel)
+                pending = self.trial(time, previous, tangent=True)
             except ValueError as exc:
                 projection_error = exc
                 raise
@@ -412,10 +429,7 @@ class SpatialShellEquilibrium:
             if projection_error is not None and projection_error is not exc:
                 raise ValueError(str(projection_error)) from exc
             raise
-        shell._spatial_states = pending
-        shell._tool_travels.clear()
-        shell._contact_history.release_except(())
-        self._revision = shell._revision
+        self.commit(pending)
         return iterations
 
     def _accepted(self, name):
