@@ -395,11 +395,8 @@ Initial acceleration (4.19%), final velocity (4.20%) and final acceleration
 
 For MPI use rank-local initial velocity and load callbacks. Before
 assembly, a bad input on one rank stops all ranks at the last accepted
-state. For restart, declare the physical parameters in
-`time.input_update(..., effects="rhs", identity=...)`; a callback name
-alone cannot identify a changed load. A 37/100-step restart on one and
-two Mac PETSc ranks reproduced all three final fields exactly on each
-rank count and rejected a changed declared damping coefficient.
+state. Checkpoint readback and repeatability of a parallel solve are
+separate checks; see the restart test below.
 
 [Installed acceptance, 1b71f519](https://github.com/haoming-luo/agentfem/actions/runs/51985921144).
 The Windows consumer used 529 standard kernels plus 32 reviewed integrals
@@ -414,6 +411,67 @@ Ubuntu also tests restart, collective input failure and retry,
 and the temperature-dependent heat history used by a creep calculation.
 For that last route, method selection and execution must agree on whether
 the selected thermal law needs nonlinear enthalpy integration.
+
+### Resume a second-order problem
+
+For a changing load, pass a declared update instead of a bare callback:
+
+```python
+from agentfem import time
+
+forcing = time.input_update(load_at, effects="rhs", identity={
+    "law": "pulse-v1", "amplitude": amplitude, "damping": damping,
+})
+```
+
+Pass `update_load=forcing` to the same factory above. Include all parameters
+that must match. For several loads, combine declared updates in order with
+`time.compose_inputs`. An unnamed change to Python code cannot be inferred.
+Set the load from absolute time. Only modify coefficients of F, not the
+solution, supports or operator coefficients. A rejected load or failed
+corrector restores those load coefficients, not external side effects.
+
+Save `path = step.save_checkpoint(...)` after an accepted step. In a new
+process, rebuild the same problem, call `step.load_checkpoint(path)`, then
+solve to the original end time. A new output series starts at the restored
+time. Use the run directory returned by `agentfem run --json` with
+`agentfem show RUN --summary --json` and `agentfem verify RUN --evidence --json`.
+Check the run ID, file integrity and recorded scientific claims separately.
+Do not assume the latest run succeeded or transfer a checkpoint between
+different backends.
+
+**Two distinct tests.** On the 16 × 16 wave grid, restoring step 37 on
+one Apple silicon PETSc rank reproduced all three fields exactly, yet
+the relative velocity error against the analytic solution was 0.637%,
+above the 0.5% limit. At 32 × 32 it fell to 0.160% with the same time
+step. The original 16 × 16 refinement test remains in place. The
+[installed project check](https://github.com/haoming-luo/agentfem/blob/bf6dcc0d/validation/portability/check_wave_project.py)
+uses 32 × 32 for the extra checkpoint check. It compares 64 saved frames
+including the restart station and rejects a change in declared damping
+from 0.35 to 0.70 before selecting the successful run again.
+
+[Three-platform run, bf6dcc0d](https://github.com/haoming-luo/agentfem/actions/runs/52027821157).
+On each target, all 209,088 continuation values (64 × 3 × 1,089) matched
+the uninterrupted run exactly. Maximum absolute differences against Intel
+Mac PETSc were 5.33e-11 for native Windows without JIT and 5.99e-11 for
+Linux PETSc. Against Apple silicon PETSc they were 5.73e-11 and 6.62e-11,
+respectively (absolute limit 1e-9, zero relative tolerance).
+
+**Parallel control (Apple silicon, 32 × 32).** With the default PETSc LU
+route (MUMPS), all three fields matched exactly at checkpoint readback
+on two and four ranks. In one repeat, maximum final acceleration differences
+were 1.45e-11 and 1.53e-11 respectively. Even two uninterrupted runs
+differed by 1.03e-11 and 2.72e-11. These runs did **not** establish
+1e-12 reproducibility for parallel LU. The discrepancy was absent at readback.
+
+For this symmetric positive definite system only, a separate control explicitly
+selects CG with Jacobi (relative tolerance 1e-14, absolute 1e-16).
+Run `mpiexec -n 2 python -m pytest -q tests/test_parallel_transient.py -k distributed_wave_restart`
+and repeat with four ranks. Each test checks exact checkpoint readback and
+six relative errors against the analytic solution (limit 0.5%). It also
+compares the three final fields and 101 energy records to an uninterrupted
+run (absolute tolerance 1e-12, zero relative tolerance).
+It does not change the default solver or compare checkpoint files across ranks.
 
 ## Time-dependent residuals across abstraction levels
 

@@ -31,7 +31,14 @@ def check_guidance():
     wave = query("--task", "newmark")["matches"][0]
     assert wave["id"] == "scalar-wave"
     name = "agentfem.problems.second_order_transient_run"
-    assert name in wave["entrypoints"] and query("--api", name)["callable"] == name
+    api = query("--api", name)
+    assert name in wave["entrypoints"] and api["callable"] == name
+    assert "checkpoint_policy" in {item["name"] for item in api["parameters"]}
+    restart = query("--task", "二阶瞬态怎么断点续算")["matches"]
+    assert {item["id"] for item in restart} == {"scalar-wave", "restart"}
+    for item in restart:
+        advice = item["prerequisites"] + item["limitations"]
+        assert "checkpoint_policy=policy" in advice and "identity=" in advice
 
 
 def wave_history(path, *, cells=16, start=0):

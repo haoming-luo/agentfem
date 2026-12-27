@@ -45,6 +45,16 @@ def test_task_aliases_and_exact_ids(task, words):
     assert "/Users/" not in json.dumps(exact)
 
 
+def test_wave_restart_guidance_distinguishes_study_and_weak_form_options():
+    matches = task_record("二阶瞬态怎么断点续算")["matches"]
+    assert [m["id"] for m in matches] == ["scalar-wave", "restart"]
+    for item in matches:
+        text = item["prerequisites"] + item["limitations"]
+        assert "checkpoint_policy=policy" in text and "identity=" in text
+        assert "agentfem.time.input_update" in item["entrypoints"]
+    assert "checkpoint=policy" in matches[1]["prerequisites"]
+
+
 def test_task_query_does_not_mix_up_checkpoint_and_point(capsys):
     assert [t["id"] for t in task_record("checkpoint")["matches"]] == ["restart"]
     assert not task_record("newtonian")["matches"]

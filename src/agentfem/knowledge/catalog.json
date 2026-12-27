@@ -1988,11 +1988,12 @@
       "card_status": "supported",
       "entrypoints": [
         "agentfem.checkpointing.every",
-        "agentfem.checkpointing.capabilities_of"
+        "agentfem.checkpointing.capabilities_of",
+        "agentfem.time.input_update"
       ],
       "id": "restart",
       "limitations": "Check the payload, model identity and MPI rank policy first. Field files alone are not restart state. Use the case's documented restart option, not a generic CLI flag.",
-      "prerequisites": "Use a procedure with a declared restart contract. Pass policy as checkpoint=policy when constructing a supported step.",
+      "prerequisites": "Use model.step(..., checkpoint=policy) for a supported Study. For problems.second_order_transient_run and the first-order transient factories pass checkpoint_policy=policy. For changing loads declare time.input_update(load_at, effects='rhs', identity=parameters) before the first step. Bind each load separately.",
       "snippet": "from agentfem import checkpointing\npolicy = checkpointing.every(10, directory=run.artifact('checkpoints'), keep_last=2)\n# For a compatible, freshly constructed step, before advancing:\nstep.load_checkpoint(checkpoint_path)",
       "source": "cards/transient_checkpoint_portability.json",
       "title": "\u68c0\u67e5\u70b9\u4e0e\u7eed\u8dd1 / checkpoint and restart"
@@ -2060,10 +2061,11 @@
         "agentfem.operators.from_ufl",
         "agentfem.operators.second_order_system",
         "agentfem.problems.second_order_transient_run",
-        "agentfem.problems.implicit_dynamics"
+        "agentfem.problems.implicit_dynamics",
+        "agentfem.time.input_update"
       ],
       "id": "scalar-wave",
-      "limitations": "Linear fixed operators, stationary supports and compatible initial data. Initial acceleration is solved, not prescribed. For precompiled targets plan problem_integrals(system) before construction. Check phase and unforced energy separately from convergence.",
+      "limitations": "Fixed linear operators and supports. Solve for initial acceleration. Plan problem_integrals(system) before construction on precompiled targets. For restart use checkpoint_policy=policy and time.input_update(load_at, effects='rhs', identity=parameters). Verify the field and both derivatives.",
       "prerequisites": "For M u_tt + C u_t + K u = F(t), set w.value.interpolate(u0) on fields.scalar_unknown(domain). Wrap integrated forms using w.trial, w.test and operators.from_ufl(form, name=...). Pass C= and F= to second_order_system. For a changing load use a live fem.Constant in F and update_load(t) at zero and every endpoint. Read step.state.u/v/a.value and check each against an independent solution.",
       "snippet": "from agentfem import operators, problems\nM = operators.mass_operator(w)\nK = operators.diffusion_operator(w, conductivity=c**2)\nsystem = operators.second_order_system(M, K)\nstep = problems.second_order_transient_run(system, current=w, initial_velocity=lambda x: x[0], dt=0.01, steps=4, progress=False)\nresult = step.solve_result()\n",
       "source": "cards/operator_system_contracts.json",

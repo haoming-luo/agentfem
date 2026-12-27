@@ -105,7 +105,11 @@ interpolating unsaved damage states.
   integration use `--task "nonlinear transient"`; for both use
   `--task mixed-transient`. For vector and scalar blocks use `--task vector-scalar`,
   for closed Stokes flow `--task mixed-flow`, for a Navier biharmonic split
-  `--task split-biharmonic`. Use `--task verify` for independent field checks
+  `--task split-biharmonic`. For second-order systems use `--task newmark`.
+  If restart matters, bind each changing load with
+  `time.input_update(..., effects="rhs", identity=...)` before the first step.
+  Check the field and both time derivatives at restart and at the endpoint.
+  Use `--task verify` for independent field checks
   and `--task xdmf` to reopen the saved frames. Test a known solution before
   trusting a new equation. Use `result.verify("release", claims=...).require()`
   to enforce numerical checks; `converged` only describes the solve.

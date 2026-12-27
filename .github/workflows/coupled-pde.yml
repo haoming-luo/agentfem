@@ -8,6 +8,7 @@ on:
       - 'src/agentfem/**'
       - 'validation/portability/**'
       - 'tests/test_second_order_weak_forms.py'
+      - 'tests/test_parallel_transient.py'
       - 'tests/test_sprint_mpi.py'
       - 'tests/test_transient_heat_operator_contract.py'
 permissions:
@@ -105,6 +106,9 @@ jobs:
             tests/test_second_order_weak_forms.py tests/test_transient_heat_operator_contract.py \
             tests/test_p1_platform.py::test_transient_heat_history_drives_global_arrhenius_creep_component
           micromamba run -n pde mpiexec -n 2 python -I -m pytest -o pythonpath= -q tests/test_sprint_mpi.py
+          # Import the verification problem from validation/, not the package in src/.
+          micromamba run -n pde mpiexec -n 2 python -I -m pytest -o pythonpath=. -q \
+            tests/test_parallel_transient.py::test_distributed_wave_restart_with_declared_cg
       - uses: actions/upload-artifact@v7
         with:
           name: pde-${{ matrix.os }}

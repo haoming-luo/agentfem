@@ -32,6 +32,10 @@ compares every fine-grid field, not just summary errors. The
 [second-order transient gate](guide/ufl_adoption.md#second-order-transients)
 adds a blind damped-wave case, independent space and time refinement,
 and a wrong damping coefficient that a displacement-only check misses.
+The [restart check](guide/ufl_adoption.md#resume-a-second-order-problem)
+compares the actual continuation frames, rejects a changed input and
+reopens the selected result even after a later failure. Track checkpoint
+fidelity separately from errors against the analytic solution.
 These checks do not qualify arbitrary mixed
 elements, open flow, clamped plates or user-side compilation on Windows.
 Keep the [platform contract](platform_support.md)
