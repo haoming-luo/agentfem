@@ -104,3 +104,9 @@ Keep physical assumptions and the measured quantity visible in the project.
 Reuse existing public vocabulary before adding helpers. Do not move case
 policy into Step. Preserve independent reference implementations. Run
 `tests/test_benchmark_public_workflow.py` and the affected numerical checks.
+
+For an editable case, ask a second reader to reconstruct the load path and
+predict the effect of one input change from `case.py` alone. Run both inputs
+from an installed package. Check each run ID, observable, units and independent
+reference; include a deliberately wrong control. See the same review matrix
+for ownership, exceptions and the evidence to retain.

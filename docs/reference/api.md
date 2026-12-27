@@ -612,7 +612,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `probe_visualization(path, *, field, node = None, cell = None, frame = -1)` | Read one saved array tuple. Indices belong to the display mesh of this frame. |
 | function | `deform_visualization_frame(grid, displacement, *, scale = 1.0, reference_geometry = False)` | Explicit display-only warp from a declared reference-geometry frame. |
 | class | `MaterialPointHistoryRequest` | One fixed reference integration point, not a mesh node or a probe. |
-| function | `material_point(name, *, cell, point = 0)` | Select an original input-cell ID and reference quadrature-point index. |
+| function | `material_point(name, *, cell = None, point = None, at = None, tolerance = None, region = None)` | Select by original cell and point, or nearest reference site within tolerance. |
 | function | `join_xdmf_segments(sources, destination, *, expected_times = None, overlap = 'boundary') -> Path` | Publish one temporal index without copying or modifying heavy data. |
 | function | `consolidate_xdmf_fields(source, destination) -> Path` | Group synchronized fields on one grid per time, without copying HDF5. |
 | function | `cell_field_from_values(domain, values, *, name, cell_keys = None)` | Create a detached DG0 field from one scalar/vector/tensor per cell. |
@@ -630,7 +630,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `export_accepted_contact_points(step, directory, *, units = None, result = None, vtk_view = False) -> dict[str, Path]` | Archive accepted quadrature samples without smoothing or advancing State. |
 | class | `CheckpointRecord` | One restart asset with an explicit portability boundary. |
 | class | `FieldResult` | A named live field or an external field artifact. |
-| class | `HistoryResult` | Time, load, or iteration history with a fixed value shape. |
+| class | `HistoryResult` | History with a fixed value shape. Only a time axis defaults to seconds. |
 | class | `ResultQuantity` | One scalar or fixed-shape quantity of interest. |
 | class | `SimulationResult` | Scientific results and artifacts from one simulation. |
 | function | `dof_statistics(field) -> dict[str, float \| int]` | Return global finite dof statistics for a DOLFINx-like field. |

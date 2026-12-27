@@ -74,6 +74,13 @@ connectivity or XDMF in the case. `agentfem verify` checks result provenance;
 numerical acceptance also needs the relevant convergence, balance or reference
 comparison. Match the depth of that check to the user's question.
 
+Before changing a case, identify one observable that should change and
+one that should not. Compare the two reported run directories with
+`agentfem show outputs/001-baseline --summary --json` (use the actual path
+from the run receipt, not just the directory name). Check the load path, location,
+coordinate units and reference assumptions. A successful script can finish
+without publishing a result. Never substitute an earlier run for a missing one.
+
 For a model review, use an existing review snapshot if available. Say what
 it covers and whether the model has changed since it was saved. For a result
 review, use the requested run, field, location and frame. Neither task

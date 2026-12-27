@@ -29,8 +29,9 @@ project runs without AI. Choose the shortest path that satisfies the request.
   On disconnect, use `agentfem remote status TARGET ID --json`, then
   `agentfem remote fetch TARGET ID --json` from the project directory. Verify
   the returned record. A new ID starts a new solve.
-- **View results:** use `agentfem show RUN --summary --json` (run directory or
-  `latest`). Omit `--summary` for details or earlier versions.
+- **View results:** use the run directory printed by the command, for example
+  `agentfem show outputs/001-baseline --summary --json`. Use `latest` only
+  when the most recent run is intended. Omit `--summary` for details.
   For interactive viewing, read `references/viewer.md`. Do not run a new
   simulation just to answer a result question.
 - **Diagnose or upgrade:** inspect the specific failure or migration findings.
@@ -79,6 +80,11 @@ installing the skill; read only what the current task needs.
 - Publish through Result and use its artifact paths; avoid case-owned
   connectivity or XDMF rewrites. `verify` checks provenance, while physical
   acceptance needs relevant reference, balance and convergence evidence.
+- For an editable case, make the loads, units, stages, observed location
+  and reference visible in `case.py`. Before a requested change predict one
+  measurable effect. Check the named run's ID, completed status, published
+  result and actual units. Recheck reference applicability after the edit.
+  For path-dependent state choose a real integration point, not a smoothed field.
 - On WSL, protect project storage once with `agentfem workspace --protect`.
   Recheck custody before replacing/removing a runtime, not before every solve.
 - If permissions or a private password entry are needed, give one concrete

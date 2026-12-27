@@ -8,12 +8,21 @@ For a complete editable project, start with the loading history you need:
 
 | Physical question | Project |
 | --- | --- |
+| What happens as a tool presses, slides and lifts off a thin sheet? | [Dynamic press](explicit_shell_press/README.md): two physical faces, friction, energy and restart. |
 | How does a sheet move under three tools and spring back when they are removed? | [Draw and release](numisheet93_draw_bend/README.md): short run, resume and view five thickness layers. |
 | What stress does a temperature gradient create? | [Hot cylinder](thermal_cylinder/README.md): heat conduction followed by restrained expansion. |
 | How do stresses change under sustained pressure? | [Creep cylinder](nafems_creep_cylinder/README.md): elastic pressure preload followed by a timed hold. |
 
 Edit the model and loading stages in `case.py`. Use the benchmark to check an
 answer, not as the implementation of a new project.
+
+- **Editable project**: open `case.py` beside `agentfem.toml`. For example,
+  [constant traction](norton_constant_load/case.py) shows both the model and
+  the independent creep law. Change the coefficient and predict the strain.
+- **Independent reference**: preserve the documented inputs and comparison.
+  A benchmark driver is a check, not an editable modeling template.
+- **Advanced demonstration**: standalone scripts can expose algorithms and
+  intermediate arrays. They need not publish an AgentFEM project result.
 
 ## Recommended Reading Order
 

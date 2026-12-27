@@ -48,6 +48,7 @@ and [portable project checks](portable_projects.md) as regression requirements.
 | Check | Evidence and remaining decision |
 | --- | --- |
 | Model and verify | [Custom equations](release_062.md) use the shared solver and result paths. Keep field-wise controls and negative tests. Do not certify a new model from solver convergence. |
+| Editable projects | Apply the [case review](reference/benchmark_architecture.md#review-a-new-case-or-a-migration) to changed projects. Verify both the default and a changed physical input from an installed package; check run identity, units and independent evidence. |
 | Install and recover | [Windows](https://github.com/haoming-luo/agentfem/actions/runs/52061889328), [Unix](https://github.com/haoming-luo/agentfem/actions/runs/52061884937) and [numerical parity](https://github.com/haoming-luo/agentfem/actions/runs/52061871789) passed on 6100dd62. Repeat on the PR head. The [8c31c1c3 package](https://github.com/haoming-luo/agentfem/actions/runs/52066794801) also passed a direct upgrade and rollback against 0.6.1 on macOS ARM64, separate from the 0.6.0 migration. |
 | Accelerate | The [installed nonlinear Step](internal/gpu_execution.md#nonlinear-step-on-a-tesla-t4) passed with CPU, CUDA material, cuDSS and both on 8c31c1c3. Preserve the rejected-trial check. The small implicit control was slower on the T4. Keep CPU as default. |
 | Freeze | Require API review, documentation and scientific checks, a clean source build, installed serial and MPI suites, and matching candidate artifacts. Keep the development identifier until a separate version freeze. |
@@ -86,6 +87,11 @@ quasi-static control, target at most 1% final displacement and 3% force
 curve relative L² changes under time refinement at equal stroke. Check
 rate and added mass independently. Do not infer process accuracy, S4R
 equivalence or self-contact support from those checks.
+
+The [dynamic press check](reference/plastic_shell_development.md#explicit-shell-dynamics)
+covers time refinement and restart in an installed serial JIT build. Peak
+plastic strain still changes with mesh refinement. Native Windows support
+and full-stroke validation on a production part remain separate gates.
 
 ## 0.5.6–0.6.0 baseline: one project from Windows to a workstation
 
