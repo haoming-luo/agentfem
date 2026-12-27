@@ -84,6 +84,124 @@ def test_double_face_oscillator_and_friction():
     assert errors[1] < 4e-6 and errors[0]/errors[1] > 3.9
 
 
+def _squeeze(mode="isochoric", *, bottom=None, k=1000., **options):
+    model, shell = blank("quadrilateral", study=study())
+    for name, sign in (("top", 1.), ("bottom", -1.)):
+        plane = bm.rigid_plane(point=(0., 0., sign*.1), normal=(0., 0., -sign))
+        model.add_boundary_model(pair(k=k).shell_surface(
+            plane, side=name, name=name, thickness_mode=mode if sign > 0 else bottom or mode))
+    velocity = fem.Function(shell.state.function_space)
+    velocity.sub(0).interpolate(lambda x: np.vstack((-.2*x[0], 0*x[0], 0*x[0])))
+    return model.step(target=shell, density=1000., initial_velocity=velocity,
+                      dt=.001, steps=4, **options)
+
+
+def test_isochoric_faces_apply_area_work_and_restart(tmp_path):
+    step = _squeeze()
+    step.solve(until=1)
+    # Initial acceleration vanishes. x stretches by a; t/2 = h = .1/a.
+    # Two equal and opposite normal forces do no net vertical work, but
+    # their virtual work for an increment da is -d[2 A k (h-.1)^2 / 2]/da.
+    a = 1. - .2*step.dt
+    h = .1/a
+    load = 2.*1000.*(h-.1)
+    for side, sign in (("top", -1.), ("bottom", 1.)):
+        np.testing.assert_allclose(step.contact_resultant(side).force,
+                                   [0., 0., sign*load], atol=1.e-12)
+    direction = fem.Function(step.shell.state.function_space)
+    direction.sub(0).interpolate(lambda x: np.vstack((x[0], 0*x[0], 0*x[0])))
+    work = step._forces[1] @ direction.x.array
+    assert work == pytest.approx(2.*load*h/a, abs=1.e-12)
+    path = tmp_path / "area.json"
+    step.save(path, path_identity="area")
+    restored = _squeeze()
+    restored.load(path, path_identity="area")
+    for run in (step, restored):
+        run.solve()
+    np.testing.assert_array_equal(restored.state.u.x.array, step.state.u.x.array)
+    assert restored.energy == step.energy
+    fixed = _squeeze("fixed_nominal")
+    fixed.solve(until=1)
+    np.testing.assert_allclose(fixed._forces[1], 0., atol=1.e-12)
+    with pytest.raises(ValueError, match="Incompatible explicit shell history"):
+        _squeeze("fixed_nominal").load(path, path_identity="area")
+    with pytest.raises(NotImplementedError, match="thickness_mode"):
+        _squeeze(bottom="fixed_nominal")
+
+
+def test_isochoric_spring_bound_tracks_the_accepted_area():
+    step = _squeeze()
+    first = step.stability.contributions[1]
+    assert first.method == "isochoric_face_frozen_gram_all_points"
+    assert _squeeze(k=2000.).stability.contributions[1].spectral_radius_upper_bound == (
+        pytest.approx(2*first.spectral_radius_upper_bound))
+    scaled = _squeeze(mass_scaling=time.FixedMassScaling(2., 1.))
+    assert scaled.stability.selected == pytest.approx(np.sqrt(2)*step.stability.selected)
+    step.solve(until=1)
+    current = step.recheck_stability().contributions[1]
+    assert current.spectral_radius_upper_bound > first.spectral_radius_upper_bound
+
+
+def _edge_band(degree, *, width=.1, side="top"):
+    model, shell = blank("quadrilateral", study=study())
+    sign = 1. if side == "top" else -1.
+    normal = np.array([-.1, 0., -sign*np.sqrt(.99)])
+    tool = bm.rigid_plane(point=(1., 0., sign*.1), normal=tuple(normal))
+    motion = bm.PrescribedRigidMotionSchedule.translation(tuple(.1*width*normal), end_time=.001)
+    model.add_boundary_model(pair().shell_surface(
+        tool, side=side, name="tip", motion=motion, quadrature_degree=degree))
+    return model.step(target=shell, density=1000., dt=.001, steps=2)
+
+
+@pytest.mark.parametrize("side,sign", [("top", 1.), ("bottom", -1.)])
+def test_narrow_contact_band_force_and_first_moment(side, sign):
+    # The level initial blank has zero acceleration. At t=dt the tool
+    # penetrates a strip of width b. p = k * .1 * (x - 1 + b)_+.
+    b = .1
+    load = 2.*1000.*.1*b**2/2
+    expected = load*np.array([-.1, 0., -sign*np.sqrt(.99)])
+    arm = np.array([1.-b/3., 0., 0.])
+    for degree in (4, 16):
+        step = _edge_band(degree, width=b, side=side)
+        layers = step.shell.section.layers
+        count = layers[0].committed["equivalent_plastic_strain"].values.size
+        step.solve(until=1)
+        samples = step.contact_samples("tip")
+        assert len(samples["pressure"]) == (degree//2+1)**2
+        assert samples["weight"].sum() == pytest.approx(2.)
+        assert count == 4
+        reaction = step.contact_resultant("tip", about=(0., 1., sign*.1))
+        if degree == 4:
+            # Negative control: even exact projection misses a patch
+            # narrower than the distance to the outermost Gauss point.
+            np.testing.assert_array_equal(reaction.force, 0.)
+        else:
+            np.testing.assert_allclose(reaction.force, expected, rtol=.01, atol=1.e-12)
+            np.testing.assert_allclose(reaction.moment, np.cross(arm, expected),
+                                       rtol=.01, atol=1.e-12)
+            applied = step._forces[1][step.inertia.u].sum(axis=0)
+            np.testing.assert_allclose(applied, reaction.force, rtol=1.e-12, atol=1.e-12)
+
+
+def test_refined_contact_restart_binds_sample_rule(tmp_path):
+    step = _edge_band(8)
+    step.solve(until=1)
+    path = tmp_path / "band.json"
+    step.save(path, path_identity="edge")
+    restored = _edge_band(8)
+    restored.load(path, path_identity="edge")
+    for run in (step, restored):
+        run.solve()
+    np.testing.assert_array_equal(step.state.u.x.array, restored.state.u.x.array)
+    np.testing.assert_array_equal(step.contact_samples("tip")["pressure"],
+                                  restored.contact_samples("tip")["pressure"])
+    with pytest.raises(ValueError, match="Incompatible explicit shell history"):
+        _edge_band(4).load(path, path_identity="edge")
+    for degree in (True, 3, 4.5, 33):
+        with pytest.raises(ValueError, match="quadrature_degree"):
+            _edge_band(degree)
+
+
 def test_shell_screen_scaling_and_open_translation():
     ref = press()
     scaled = press(mass_scaling=time.FixedMassScaling(2., 1.))

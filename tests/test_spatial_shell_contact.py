@@ -60,7 +60,7 @@ def pair(mu=None, k=1000.0):
     )
 
 
-def sandwich(kind, mu=None, k=1000.0, control=None, **kwargs):
+def sandwich(kind, mu=None, k=1000.0, control=None, *, punch_degree=4, **kwargs):
     model, shell = blank(kind, **kwargs)
     model.fix(shell.displacement, on=mesh.everywhere(), components=("x", "y"))
     model.fix(shell.rotation, on=mesh.everywhere(), components=("x", "y", "z"))
@@ -76,6 +76,7 @@ def sandwich(kind, mu=None, k=1000.0, control=None, **kwargs):
             side="top",
             name="punch",
             rim="reject",
+            quadrature_degree=punch_degree,
             force_control=control,
             motion=None if control is not None else translate((0.06, 0.08, -0.02), end_time=2.0),
         )
@@ -96,6 +97,22 @@ def test_sandwich(kind):
     np.testing.assert_allclose(load.contact_resultant("punch").moment, [-20, 10, 0], atol=1.0e-8)
     np.testing.assert_allclose(load.contact_resultant("die").force, [0, 0, 20], atol=1.0e-8)
     assert load.contact_work("punch") == pytest.approx(0.2)
+
+
+def test_independent_tool_quadratures_keep_balance_and_release():
+    model, shell = sandwich("quadrilateral", mu=.25, punch_degree=8)
+    load = stage(model, shell)
+    load.solve()
+    assert len(load.contact_samples("die")["weight"]) == 9
+    assert len(load.contact_samples("punch")["weight"]) == 25
+    np.testing.assert_allclose(load.contact_resultant("die").force, [0, 0, 20], atol=1.e-8)
+    np.testing.assert_allclose(load.contact_resultant("punch").force, [3, 4, -20], atol=1.e-8)
+    # Linear growth in normal and tangential forces under prescribed travel.
+    assert load.contact_work("punch") == pytest.approx(.5*(3*.06+4*.08+20*.02))
+    frozen = load.frozen_contact_load("punch")
+    assert frozen.measure.metadata()["quadrature_degree"] == 8
+    with pytest.raises(NotImplementedError, match="Q1 shell"):
+        stage(*sandwich("triangle", punch_degree=8))
 
 
 def test_vector_slide_and_checkpoint(tmp_path):

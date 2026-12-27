@@ -210,7 +210,12 @@ Use the corresponding public guide when no checkout is available.
   Refine from an earlier checkpoint with `step.halve_time_step()` between
   solves. Read `step.steps` after loading or refining. Compare signed forces
   on the sheet, work and layer plastic increments at equal time. Vary mass
-  separately. Record unsupported self-contact or force control before solving.
+  separately. A narrow contact patch can fall between Gauss points. Check
+  `shell_surface(..., quadrature_degree=8)` against the default 4 on Q1/JIT,
+  then refine the mesh. Compare force and moment, not peak pressure alone.
+  A change to `thickness_mode="isochoric"` on all tools assumes constant
+  volume; justify it physically. Both changes require a fresh trajectory.
+  Record unsupported self-contact or force control before solving.
 - Use `results.region_integral`, `results.region_average`,
   `results.region_measure`,
   `results.boundary_resultant`, and `results.field_extrema` for common

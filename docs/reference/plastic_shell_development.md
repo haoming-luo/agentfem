@@ -263,7 +263,7 @@ plastic work; external work includes contact on the sheet. Do not add
 friction dissipation to that balance again. A released moving sheet is
 not an equilibrated springback shape.
 
-Scope: one PETSc/JIT rank, flat Q1 blanks, fixed nominal offsets,
+Scope: one PETSc/JIT rank, flat Q1 blanks, fixed or isochoric offsets,
 translating rigid tools, homogeneous supports. Leave zero, one or three
 rotational axes free per node. Spatial rotations compose on the left;
 the step stops at the rotation-vector branch cut. The lumped rotor uses
@@ -272,6 +272,25 @@ kinetic energy is reported separately. The initial time-step screen
 includes all potential contact springs, not future geometric stiffening.
 Check time refinement, energy, penetration and mesh sensitivity. There is
 no self-contact, force-controlled die or automatic static handoff.
+
+**Review the faces, not just the time step.** A contact patch confined
+to the edge of an element can miss all nine default Q1 samples. For a
+resolution check, set `quadrature_degree=8` (5 × 5) or `16` (9 × 9) on
+`law.shell_surface(...)`. This changes the integration of contact force,
+moment and work, not the material rule. Choose an integer from 4 to 32.
+The default is 4. Other rules require Q1 and JIT. Compare reactions at the same travel
+and check the mesh. Error need not decrease monotonically. No finite
+rule guarantees detection between samples. Restart only with the same rule.
+
+Use the default nominal gauge unless the physical model justifies the
+constant-volume approximation `thickness_mode="isochoric"` on all tools.
+The face follows the director at half the initial gauge divided by the
+local area stretch. The area derivative contributes to membrane work.
+This is a contact offset, not a measured thickness or a damage law.
+The stability check then assembles the mass-normalized face derivative
+Gram matrix at the current shape and bounds the frozen spring response.
+It does not bound changes of normal, the offset's geometric stiffness
+under existing traction or future distortion.
 
 **Choose the clock first.** For rate-independent Hill48 or logarithmic J2,
 use `dt="auto", duration=duration` instead of a step count. The initial

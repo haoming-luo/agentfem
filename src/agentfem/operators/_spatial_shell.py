@@ -45,22 +45,22 @@ def force_bracket(probe, start, bounds, target):
     )
 
 
-def _field(domain, name, shape):
-    return QuadratureField.create(domain, name=name, degree=4, value_shape=shape)
+def _field(domain, name, shape, degree):
+    return QuadratureField.create(domain, name=name, degree=degree, value_shape=shape)
 
 
 class _FaceForms:
     """Same virtual work for all tools; offset and axis are runtime data."""
 
-    def __init__(self, shell, test, offset, thickness_mode, ctrl=None):
+    def __init__(self, shell, test, offset, thickness_mode, ctrl=None, *, degree=4):
         from dolfinx import fem
         domain = shell.section.domain
         self.face = face = shell.face_position(signed_offset=fem.Constant(domain, float(offset)),
                                                thickness_mode=thickness_mode)
-        self.force = _field(domain, "face_traction", (3,))
-        self.anchor = _field(domain, "face_trial", (3,))
-        self.jac = _field(domain, "face_tangent", (3, 3))
-        self.measure = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 4})
+        self.force = _field(domain, "face_traction", (3,), degree)
+        self.anchor = _field(domain, "face_trial", (3,), degree)
+        self.jac = _field(domain, "face_tangent", (3, 3), degree)
+        self.measure = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": degree})
         # The update is external to UFL. This affine expansion is evaluated at
         # its own anchor. Derivative of the virtual face gives the moment term.
         traction = self.force.function + self.jac.function * (face - self.anchor.function)
@@ -97,7 +97,7 @@ class _Face(_FaceForms):
         self.domain = domain = shell.section.domain
         self.offset = shell.section.thickness * (0.5 if pair.side == "top" else -0.5)
         super().__init__(shell, test, self.offset, pair.thickness_mode,
-                         pair.force_control if coupled else None)
+                         pair.force_control if coupled else None, degree=pair.quadrature_degree)
         self.evaluate = _QuadratureExpressionEvaluator.create(self.face, self.anchor, value_shape=(3,))
         points = len(self.anchor.points)
         cells = np.arange(len(self.anchor.values) // points)
@@ -174,6 +174,7 @@ class _Face(_FaceForms):
             side=self.pair.side,
             offset=self.offset,
             thickness_mode=self.pair.thickness_mode,
+            quadrature_degree=self.pair.quadrature_degree,
             points=len(self.index),
             outside=int(state["outside"].sum()),
             minimum_gap=None if i is None else float(state["gap"][i]),
@@ -209,6 +210,10 @@ class SpatialShellEquilibrium:
 
         if len({pair.thickness_mode for pair in pairs}) > 1:
             raise ValueError("Use one thickness_mode for all tools on a shell.")
+        from ..boundary_models.shell_surface import _quadrature_rejection
+        reason = _quadrature_rejection(shell.section.domain, pairs)
+        if reason:
+            raise ValueError(reason)
         controlled = [pair for pair in pairs if pair.force_control is not None]
         if len(controlled) > 1:
             raise ValueError("Spatial contact supports one force-controlled tool and any number of prescribed tools.")
@@ -455,7 +460,7 @@ class SpatialShellEquilibrium:
 
     def frozen_contact_load(self, name):
         face, data = self._accepted(name)
-        field = _field(face.domain, "released_traction", (3,))
+        field = _field(face.domain, "released_traction", (3,), face.pair.quadrature_degree)
         face.assign(field, data["traction"])
         return loads.shell_face_traction(
             field.function,

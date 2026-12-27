@@ -41,10 +41,13 @@ def unsupported(model, request):
         return "Use one rank and a flat Q1 plastic shell without local_gradients."
     if not has_petsc:
         return "Explicit shell inertia needs a JIT-enabled installation; no precompiled route yet."
+    mode = None
     for pair in model.boundary_models:
-        if (not isinstance(pair, ShellSurfaceContact) or pair.force_control is not None
-                or pair.thickness_mode != "fixed_nominal"):
-            return "Use prescribed translating shell_surface tools with fixed_nominal offsets."
+        if not isinstance(pair, ShellSurfaceContact) or pair.force_control is not None:
+            return "Use prescribed translating shell_surface tools."
+        if mode is not None and pair.thickness_mode != mode:
+            return "Use one thickness_mode for all tools on a shell."
+        mode = pair.thickness_mode
     dt = request.option("dt")
     auto = isinstance(dt, str) and dt == "auto"
     duration = request.option("duration")

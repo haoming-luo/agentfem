@@ -31,3 +31,13 @@ Sliding dissipation should vanish, but normal pressure can still exert a
 horizontal force on a curved face. Do not reuse a checkpoint after changing
 the physics. The independent time-step and restart checks are in
 [`validation/spatial_shell/explicit.py`](../../validation/spatial_shell/explicit.py).
+
+For narrow contact, try `build(contact_degree=8)` (5 × 5 samples per
+face instead of 3 × 3). Start from rest. Each `shell_surface` also
+accepts its own `quadrature_degree`.
+Compare force and moment at the same travel. Refine the mesh separately.
+Contact samples are distinct from the five material layers.
+
+To test loading rate, compare the default with
+`build(duration=8.e-6, steps=800)`. Both take 10 ns steps, but the second
+tool path takes twice as long. The two responses need not agree.

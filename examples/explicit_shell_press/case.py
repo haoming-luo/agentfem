@@ -17,7 +17,8 @@ from agentfem import (
 LAYERS = 5
 
 
-def build(*, n=4, steps=400, thickness=.1, friction=.15):
+def build(*, n=4, steps=400, thickness=.1, friction=.15, duration=4.e-6,
+          contact_degree=4, thickness_mode="fixed_nominal"):
     domain = mesh.mapped_grid(
         axes=(np.linspace(0., 1., n+1), np.linspace(0., .6, n//2+1)),
         mapping=lambda p: np.vstack((p[0], p[1]*(1.-.2*p[0]), 0*p[0])),
@@ -38,12 +39,14 @@ def build(*, n=4, steps=400, thickness=.1, friction=.15):
     punch = bm.rigid_sphere((.78, .19, .81), .75)
     die = bm.rigid_sphere((.47, .31, -.61), .55)
     # Press, slide at full depth, then lift. The die stays fixed.
-    duration = 4.e-6
     t = np.array([0., .45, .65, 1.])*duration
     motion = (amplitudes.tabular(t, [0., .04, -.02, -.02]), amplitudes.constant(0.),
               amplitudes.tabular(t, [0., -.09, -.09, 0.]))
-    model.add_boundary_model(law.shell_surface(punch, name="punch", side="top", translation=motion))
-    model.add_boundary_model(law.shell_surface(die, name="die", side="bottom"))
+    model.add_boundary_model(law.shell_surface(
+        punch, name="punch", side="top", translation=motion,
+        quadrature_degree=contact_degree, thickness_mode=thickness_mode))
+    model.add_boundary_model(law.shell_surface(
+        die, name="die", side="bottom", quadrature_degree=contact_degree, thickness_mode=thickness_mode))
     return model.step(target=sheet, density=1.e-8, dt=duration/steps, steps=steps)
 
 

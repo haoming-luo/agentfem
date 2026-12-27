@@ -133,7 +133,17 @@ class SpatialInertia:
             friction = face.pair.friction
             if friction is not None:
                 k = k*(1 + friction.coefficient) + friction.tangential_penalty
-            self._springs[name] = 4*k/(density*shell.section.thickness)
+            if face.pair.thickness_mode == "isochoric":
+                # B includes the dependence of offset on the area change.
+                # Assemble only for stability review, never per increment.
+                import ufl
+                V = shell.state.function_space
+                test = ufl.derivative(face.face, shell.state, ufl.TestFunction(V))
+                trial = ufl.derivative(face.face, shell.state, ufl.TrialFunction(V))
+                gram = compile_integral(ufl.inner(test, trial)*face.measure, V)
+                self._springs[name] = k, gram
+            else:
+                self._springs[name] = 4*k/(density*shell.section.thickness), None
         terms = self._spring_terms(self.factor)
         if self._policy is None:
             self.mass = self._physical*self.factor
@@ -152,10 +162,26 @@ class SpatialInertia:
                              f"{estimate.selected!r} ({estimate.controller}).")
         return estimate
 
-    def _spring_terms(self, factor):
-        return [ExplicitStabilityContribution.from_spectral_bound(
-            "contact:"+key, bound/factor, method="nominal_face_frozen_normal_all_points")
-            for key, bound in self._springs.items()]
+    def _spring_terms(self, factor, chart=1.):
+        """Screen all possible contact points, including constrained nodes.
+
+        With frozen local response norm <= k, the norm of B^T K B in
+        mass coordinates is bounded by k times that of the surface Gram
+        matrix. Include the chart change for the differentiated offset.
+        """
+        from .stability import _singular_tangent_bound
+
+        terms = []
+        for key, (bound, gram) in self._springs.items():
+            method = "nominal_face_frozen_normal_all_points"
+            if gram is not None:
+                matrix = fem.assemble_matrix(gram)
+                bound *= chart**2 * _singular_tangent_bound(
+                    matrix.to_scipy(), self._physical, np.ones_like(self.free))
+                method = "isochoric_face_frozen_gram_all_points"
+            terms.append(ExplicitStabilityContribution.from_spectral_bound(
+                "contact:"+key, bound/factor, method=method))
+        return terms
 
     def recheck(self, shell, safety):
         """Frozen rotation map and normals. No rate or moving-normal terms."""
@@ -172,7 +198,7 @@ class SpatialInertia:
         chart = 1. / np.sinc(angle/(2*np.pi))
         term = ExplicitStabilityContribution.from_spectral_bound(
             "accepted_shell", body * chart**2, method="frozen_chart_singular_bound")
-        terms = self._spring_terms(float(np.min(self.factor)))
+        terms = self._spring_terms(float(np.min(self.factor)), chart)
         return combine_explicit_stability([term, *terms], safety_factor=safety)
 
     def predict(self, dt):

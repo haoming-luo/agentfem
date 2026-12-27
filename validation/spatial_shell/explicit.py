@@ -10,8 +10,8 @@ import numpy as np
 build = run_path(str(Path(__file__).resolve().parents[2] / "examples/explicit_shell_press/case.py"))["build"]
 
 
-def run(steps, grid=4, *, checkpoint=None, workers=1):
-    step = build(steps=steps, n=grid)
+def run(steps, grid=4, *, checkpoint=None, workers=1, **physics):
+    step = build(steps=steps, n=grid, **physics)
     rows = []
     stations = []
 
@@ -30,7 +30,7 @@ def run(steps, grid=4, *, checkpoint=None, workers=1):
     if checkpoint is not None:
         step.solve(until=steps // 2, accepted=observe, workers=workers)
         step.save(checkpoint, path_identity="press-v1")
-        step = build(steps=steps, n=grid)
+        step = build(steps=steps, n=grid, **physics)
         step.load(checkpoint, path_identity="press-v1")
     step.solve(accepted=observe, workers=workers)
     assert len(stations) == 3
@@ -50,7 +50,7 @@ def run(steps, grid=4, *, checkpoint=None, workers=1):
         assert samples["dissipation"].max() > 0.
     assert peeq.max() > 0. and history["forces"][:, 2].min() < 0.
     assert history["forces"][:, 5].max() > 0.
-    print(steps, grid, "peak PEEQ", peeq.max(), "relative work defect", residual,
+    print(steps, grid, physics, "peak PEEQ", peeq.max(), "relative work defect", residual,
           "upper/lower extrema", history["forces"][:, 2].min(), history["forces"][:, 5].max(),
           flush=True)
     return history, residual
@@ -76,6 +76,16 @@ def check():
         print(key, section, "relative L2", change, flush=True)
         assert change < limit
     run(800, grid=8)  # Sensitivity only; no claim of mesh convergence.
+
+    # Change only one physical or integration assumption at a time. Doubling
+    # duration and count preserves dt, not the force or deformation history.
+    for options in (dict(duration=8.e-6), dict(contact_degree=8),
+                    dict(contact_degree=16), dict(thickness_mode="isochoric")):
+        probe, imbalance = run(800, **options)
+        assert imbalance < .001
+        assert np.isfinite(probe["motion"]).all()
+        assert probe["stations"][-1, 0] == options.get("duration", 4.e-6)
+        assert len(probe["peeq"]) == len(fine["peeq"])
 
 
 if __name__ == "__main__":

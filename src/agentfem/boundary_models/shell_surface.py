@@ -36,12 +36,17 @@ class ShellSurfaceContact:
     translation: tuple | None = None
     force_control: ForceControlledTranslation | None = None
     thickness_mode: str = "fixed_nominal"
+    quadrature_degree: int = 4
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("Name the spatial contact pair.")
         if self.thickness_mode not in ("fixed_nominal", "isochoric"):
             raise ValueError(f"{self.name}: choose thickness_mode='fixed_nominal' or 'isochoric'.")
+        if (not isinstance(self.quadrature_degree, (int, np.integer))
+                or not 4 <= self.quadrature_degree <= 32):
+            raise ValueError(f"{self.name}: contact quadrature_degree must be an integer in [4, 32].")
+        object.__setattr__(self, "quadrature_degree", int(self.quadrature_degree))
         if self.side not in ("top", "bottom"):
             raise ValueError(f"{self.name}: specify shell side 'top' or 'bottom'.")
         if not isinstance(self.body, RigidBody) or self.body.dimension != 3:
@@ -126,11 +131,21 @@ class ShellSurfaceContact:
             initial_penetration_limit=self.initial_penetration_limit,
             area="reference_midsurface",
             thickness=self.thickness_mode,
+            # Preserve the identity of all existing default-rule checkpoints.
+            **({"quadrature_degree": self.quadrature_degree} if self.quadrature_degree != 4 else {}),
             motion="translation",
             gap="positive_separated",
             parallel="serial",
             **({"force_control": self.force_control.summary()} if self.force_control else {}),
         )
+
+
+def _quadrature_rejection(domain, pairs):
+    if any(isinstance(p, ShellSurfaceContact) and p.quadrature_degree != 4 for p in pairs):
+        from dolfinx import has_petsc
+        if not has_petsc or domain.topology.cell_name() != "quadrilateral":
+            return "Refined contact quadrature requires a JIT-enabled Q1 shell."
+    return None
 
 
 class AmbiguousProjection(ValueError):

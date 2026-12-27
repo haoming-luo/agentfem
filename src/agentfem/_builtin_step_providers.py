@@ -45,7 +45,15 @@ def _accept_shell_load(model, request):
     if getattr(getattr(model, "study", None), "assumption", None) != "shell":
         return False
     from .operators._plastic_shell import PlasticShellAssembly
-    return isinstance(request.target, PlasticShellAssembly) and _procedure_method(model, request) == "newton"
+    return (isinstance(request.target, PlasticShellAssembly)
+            and _procedure_method(model, request) == "newton" and not _shell_rule_rejection(model, request))
+
+
+def _shell_rule_rejection(model, request):
+    if getattr(getattr(model, "study", None), "assumption", None) == "shell":
+        from .boundary_models.shell_surface import _quadrature_rejection
+        return _quadrature_rejection(model.domain, model.boundary_models)
+    return None
 
 
 def _lower_shell_load(model, request):
@@ -1602,7 +1610,8 @@ register_step_provider(StepProvider(
     accepts=lambda m, r: _explicit_shell_target(m, r) and not _explicit_shell_rejection(m, r),
     rejection_reason=_explicit_shell_rejection, lower=_lower_explicit_shell,
     description="Experimental serial flat Q1 plastic shell with spatial inertia, prescribed "
-                "translating tools and Coulomb friction on either nominal face. Requires JIT.",
+                "translating tools and Coulomb friction on either face. Supports fixed or isochoric "
+                "offsets and per-tool contact quadrature. Requires JIT.",
     option_contract=_ExplicitDynamicsOptions(
         "density", "dt", "steps", "duration", "amplitude", "initial_velocity", "mass_scaling", "method",
         required=("density", "dt"), exactly_one_of=(("steps", "duration"),)),
@@ -1611,7 +1620,7 @@ register_step_provider(StepProvider(
 register_step_provider(StepProvider(
     name="plastic_shell_load",
     analyses=("nonlinear_static",), procedure="standard/newton",
-    accepts=_accept_shell_load, lower=_lower_shell_load, priority=180,
+    accepts=_accept_shell_load, rejection_reason=_shell_rule_rejection, lower=_lower_shell_load, priority=180,
     description="Finite-rotation plastic shell with reference loads on a flat reference surface. Serial shell_surface pairs support translating 3D analytical or oriented triangle tools with scalar penalty and optional Coulomb friction. Use a separate stage for planar profiles. Optional profile-tangent friction is serial; one force-controlled translation supports serial fixed increments.",
     option_contract=StepOptionContract(
         accepted=("K", "F", "constraints", "solver_options", "name", "amplitude", "incrementation", "duration", "output"),
