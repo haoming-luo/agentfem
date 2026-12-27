@@ -52,8 +52,8 @@ blank pressure entries are not P1 nodes. No zeros were filled in.
 
 ## Can I run the same model on Windows, Linux and macOS?
 
-Yes, for supported operators. In the [installed comparison](https://github.com/haoming-luo/agentfem/actions/runs/52061871789)
-each pair of systems agreed within 5.99 × 10⁻¹¹ across 334,246 values.
+Yes, for supported operators. In the [installed comparison](https://github.com/haoming-luo/agentfem/actions/runs/52066670683)
+each pair of systems agreed within 7.32 × 10⁻¹¹ across 334,246 values.
 After restarting at step 37, all 64 remaining frames matched each
 platform's continuous solution. Agreement tests portability; the reference
 solution tests the physics.

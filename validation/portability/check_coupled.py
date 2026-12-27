@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run the same installed case on each target and compare the complete series."""
 import hashlib
+from itertools import combinations
 import json
 from pathlib import Path
 import runpy
@@ -151,14 +152,18 @@ def compare(root):
         assert info["platform"] not in targets
         targets[info["platform"]] = (info, data, history)
     assert set(targets) == {"darwin", "linux", "win32"}
-    ref, values, fields = targets["darwin"]
-    for info, data, history in targets.values():
+    # Agreement within a tolerance is not transitive. In particular, checking
+    # both targets against macOS alone can miss a Windows/Linux discrepancy.
+    for left, right in combinations(sorted(targets), 2):
+        ref, values, fields = targets[left]
+        info, data, history = targets[right]
         assert all(info[key] == ref[key] for key in ("version", "case", "mixed", "wave", "dolfinx"))
         for key in values:
-            np.testing.assert_allclose(data[key], values[key], rtol=0, atol=1e-9, equal_nan=False)
-            print(info["platform"], key, np.max(np.abs(np.subtract(data[key], values[key]))))
-        np.testing.assert_allclose(history, fields, rtol=0, atol=1e-9)
-        print(info, "max field difference", np.max(np.abs(history-fields)))
+            np.testing.assert_allclose(data[key], values[key], rtol=0, atol=1e-9, equal_nan=False,
+                                       err_msg=f"{left} vs {right}: {key}")
+            print(left, right, key, np.max(np.abs(np.subtract(data[key], values[key]))))
+        np.testing.assert_allclose(history, fields, rtol=0, atol=1e-9, err_msg=f"{left} vs {right}: history")
+        print(left, right, "max field difference", np.max(np.abs(history-fields)))
 
 
 if __name__ == "__main__":
