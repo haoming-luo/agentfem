@@ -586,7 +586,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `ProjectConfig` | Operational metadata for an AgentFEM case directory. |
 | function | `discover(start: str \| Path \| None = None) -> ProjectConfig` | Find the nearest ``agentfem.toml`` from ``start`` upward. |
 | class | `RunContext` | Filesystem and identity contract shared by scripts, CLIs, GUIs, and agents. |
-| function | `current_run(*, project_root: str \| Path \| None = None, project_name: str \| None = None) -> RunContext` | Return the CLI-provided context or create one for direct Python use. |
+| function | `current_run(*, project_root: str \| Path \| None = None, project_name: str \| None = None, comm = None) -> RunContext` | Return the CLI context or allocate one run for a direct Python launch. |
 | function | `station_run(entrypoint, *, unit, description = None, until_help = None, argv = None)` | Open a project and parse optional --until and --resume for a path case. |
 
 ## `agentfem.results`

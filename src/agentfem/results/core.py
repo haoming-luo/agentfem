@@ -299,6 +299,7 @@ class SimulationResult:
     def __post_init__(self) -> None:
         self.name = _name(self.name)
         self.status = _name(self.status, label="status")
+        self._required_artifacts: dict[str, Path] = {}
 
     def add_quantity(
         self,
@@ -413,9 +414,22 @@ class SimulationResult:
             for name, history_values in values.items()
         }
 
-    def add_artifact(self, name: str, path: str | Path) -> Path:
+    def add_artifact(self, name: str, path: str | Path, *, required: bool = False) -> Path:
+        """Register a path. Required exports must be present and keep their key.
+
+        For collective publication, finish writing first and register the
+        same shared file on every rank. Ordinary registrations remain optional.
+        """
+        name = _name(name)
         selected = Path(path)
-        self.artifacts[_name(name)] = selected
+        if required or name in self._required_artifacts:
+            existing = self._required_artifacts.get(name, self.artifacts.get(name))
+            if existing is not None and Path(existing).resolve() != selected.resolve():
+                raise ValueError(f"AFM-ARTIFACT: {name!r} already names {existing}, not {selected}.")
+            if not selected.is_file():
+                raise ValueError(f"AFM-ARTIFACT: missing file for {name!r}: {selected}.")
+            self._required_artifacts[name] = selected.resolve()
+        self.artifacts[name] = selected
         return selected
 
     def add_checkpoint(self, checkpoint: CheckpointRecord) -> CheckpointRecord:
@@ -807,6 +821,7 @@ class SimulationResult:
                         bool(include_histories),
                         bool(relative_artifacts),
                         str(history_storage),
+                        tuple(sorted(self._required_artifacts.items())),
                     )
                 )
             )
@@ -862,6 +877,11 @@ class SimulationResult:
         write_error = None
         if comm is None or comm.rank == 0:
             try:
+                for key, expected in self._required_artifacts.items():
+                    actual = self.artifacts.get(key)
+                    if (actual is None or Path(actual).resolve() != expected
+                            or not expected.is_file() or expected == output.resolve()):
+                        raise ValueError(f"AFM-ARTIFACT: missing or replaced {key!r}: {expected}.")
                 output.parent.mkdir(parents=True, exist_ok=True)
                 if archive_records is not None:
                     from .history_archive import _publish

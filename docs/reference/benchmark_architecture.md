@@ -33,6 +33,19 @@ inputs in the case. Keep run settings in `agentfem.toml`. Promote common
 mechanics or a demonstrated correctness fix to its existing owner; do not
 create another Step, solver, schema or case-specific façade just for brevity.
 
+Use `run.artifact(...)` to choose an output location, and
+`result.add_artifact(key, path, required=True)` for each promised file
+after writing it. This prevents a missing file or a conflicting key from
+passing publication. Register both CSV and metadata from
+`results.write_dynamic_history`; compare clock name, unit and samples
+before combining columns. Keep load or travel curves on their own axes.
+
+For direct MPI launches, use `project.current_run(comm=domain.comm)` so
+each process receives the same run ID and directory. If all ranks hold
+the same complete result, use `run.publish(result, comm=domain.comm)`.
+When the writer gathers the inventory on rank zero, publish once there
+and propagate any error with `provenance.collective_call`.
+
 **Acceptance drill.** Use the installed package outside the source checkout.
 Record a baseline and predict one change before rerunning (e.g. double the
 Norton coefficient at fixed traction). Inspect each named run, not the newest

@@ -25,7 +25,7 @@ def main(*, review=False):
         if domain.comm.rank == 0:
             print(json.dumps(card, ensure_ascii=False, allow_nan=False))
         return card
-    run = project.current_run(project_root=Path(__file__).parent)
+    run = project.current_run(project_root=Path(__file__).parent, comm=MPI.COMM_WORLD)
     settings = provenance.model_settings(model, target=u, source_files=(Path(__file__),))
     step = model.step(target=u)
     result = step.solve_result(field_variables=("S",))

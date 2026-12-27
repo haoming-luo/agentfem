@@ -451,7 +451,8 @@ def test_option_contract_and_unsupported_normal():
         m.step(target=u, dt=0.001, steps=1, progress=False)
 
 
-def test_standard_project_publication(tmp_path, capsys):
+@pytest.mark.parametrize("direct", [False, True], ids=["managed", "direct"])
+def test_standard_project_publication(tmp_path, capsys, direct):
     from pathlib import Path
     import shutil
     import json
@@ -464,13 +465,16 @@ def test_standard_project_publication(tmp_path, capsys):
         for name in ("case.py", "agentfem.toml"):
             shutil.copy2(source / name, tmp_path / name)
     comm.barrier()
-    assert (
-        cli.main(
+    if direct:
+        import runpy
+        runpy.run_path(str(tmp_path / "case.py"), run_name="__main__")
+    else:
+        assert cli.main(
             ["run", "--project", str(tmp_path), "--name", "composite-test", "--json"]
-        )
-        == 0
-    )
+        ) == 0
     capsys.readouterr()
+    comm.barrier()
+    assert len(list((tmp_path / "outputs").glob("*/.agentfem-run-id"))) == 1
     manifests = list((tmp_path / "outputs").rglob("result.json"))
     assert len(manifests) == 1
     record = json.loads(manifests[0].read_text())
@@ -480,7 +484,16 @@ def test_standard_project_publication(tmp_path, capsys):
     )
     assert (manifests[0].parent / "fields.xdmf").exists()
     assert (manifests[0].parent / "fields.h5").exists()
-    assert (manifests[0].parent / "history.csv").exists()
+    folder = manifests[0].parent
+    execution = json.loads((folder / "execution.json").read_text())
+    assert execution["status"] == "completed"
+    assert execution["run_id"] == record["metadata"]["run"]["run_id"]
+    assert execution["run_id"] == (folder / ".agentfem-run-id").read_text().strip()
+    assert record["artifacts"]["history_csv"] == "history.csv"
+    assert record["artifacts"]["history_metadata"] == "history.json"
+    assert all((folder / name).is_file() for name in record["artifacts"].values())
+    data = np.loadtxt(folder / "history.csv", delimiter=",", skiprows=1)
+    np.testing.assert_array_equal(data[:, 0], [0., *record["metadata"]["accepted_times"]])
 
 
 def test_unified_reader_uses_true_subtet_interpolation(tmp_path):

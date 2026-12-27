@@ -888,8 +888,33 @@ def current_run(
     *,
     project_root: str | Path | None = None,
     project_name: str | None = None,
+    comm=None,
 ) -> RunContext:
-    """Return the CLI-provided context or create one for direct Python use."""
+    """Return the CLI context or allocate one run for a direct Python launch.
+
+    For MPI, pass the participating communicator on every rank. Only rank
+    zero reserves a directory. Independent serial callers remain independent.
+    """
+
+    if comm is not None and comm.size > 1:
+        from .provenance import collective_call
+
+        def request():
+            active = RunContext.from_environment()
+            if active is not None:
+                return active
+            return Path(project_root or Path.cwd()).expanduser().resolve(), project_name
+
+        local = collective_call(request, comm=comm, label="Project run request")
+        requests = comm.allgather(local)
+        if any(other != requests[0] for other in requests[1:]):
+            raise ValueError("AFM-RUN: project or active execution differs across MPI ranks.")
+        context = collective_call(
+            lambda: current_run(project_root=project_root, project_name=project_name)
+            if comm.rank == 0 else None,
+            comm=comm, label="Project run preparation",
+        )
+        return comm.bcast(context, root=0)
 
     active = RunContext.from_environment()
     if active is not None:

@@ -13,7 +13,7 @@ from agentfem import constitutive, fields, mesh, models, project, results, studi
 
 
 def main():
-    run = project.current_run(project_root=Path(__file__).resolve().parent)
+    run = project.current_run(project_root=Path(__file__).resolve().parent, comm=MPI.COMM_WORLD)
     study = studies.dynamic_solid(
         dimension=2,
         assumption="plane_stress",

@@ -1907,3 +1907,60 @@ def test_history_only_defaults_seconds_for_time(axis, unit):
     for selected in (None, "h", "1", "mm", "s"):
         custom = result.add_history(f"axis_{selected}", x, y, abscissa_name=axis, abscissa_unit=selected)
         assert custom.abscissa_unit == selected
+
+
+def test_required_history_pair_moves_with_manifest_and_fails_before_publication(tmp_path):
+    result = results.SimulationResult("sensor")
+    result.add_history("u", [0., 1.], [.5, 1.5], unit="mm", abscissa_unit="s")
+    run = tmp_path/"run"
+    csv, meta = results.write_dynamic_history(result, run/"sensor.csv", names=["u"])
+    result.add_artifact("sensor", csv, required=True)
+    result.add_artifact("metadata", meta, required=True)
+    with pytest.raises(ValueError, match="already names"):
+        result.add_artifact("sensor", meta)
+    with pytest.raises(ValueError, match="missing file"):
+        result.add_artifact("missing", run/"absent.csv", required=True)
+    # Optional registration retains its previous last-path-wins semantics.
+    result.add_artifact("other", meta)
+    result.add_artifact("other", csv)
+    manifest = run/"result.json"
+    held = meta.rename(run/"moved.json")
+    with pytest.raises(RuntimeError, match="AFM-ARTIFACT.*metadata"):
+        result.write_manifest(manifest, relative_artifacts=True)
+    assert not manifest.exists()
+    held.rename(meta)
+    result.write_manifest(manifest, relative_artifacts=True)
+    moved = run.rename(tmp_path/"moved")
+    record = json.loads((moved/"result.json").read_text())
+    assert record["artifacts"] == {"sensor":"sensor.csv","metadata":"sensor.json","other":"sensor.csv"}
+    metadata = json.loads((moved/record["artifacts"]["metadata"]).read_text())
+    assert metadata["columns"] == [{"name":"u","unit":"mm"}]
+    assert metadata["time_unit"] == "s" and metadata["samples"] == 2
+    data = np.genfromtxt(moved/record["artifacts"]["sensor"], delimiter=",", names=True)
+    np.testing.assert_array_equal(data["time"], [0.,1.])
+    np.testing.assert_array_equal(data["u"], [.5,1.5])
+
+
+@pytest.mark.parametrize("axis,unit", [("time","h"), ("load",None), ("stroke","mm")])
+def test_dynamic_export_rejects_mismatched_clocks_before_writing(tmp_path, axis, unit):
+    result = results.SimulationResult("motion")
+    result.add_history("u", [0.,1.], [1.,2.], abscissa_unit="s")
+    result.add_history("v", [0.,1.], [3.,4.], abscissa_name=axis, abscissa_unit=unit)
+    path = tmp_path/"history.csv"
+    with pytest.raises(ValueError,match="AFM-HISTORY-EXPORT.*'v'"):
+        results.write_dynamic_history(result, path, names=("u","v"))
+    with pytest.raises(ValueError,match="paths must differ"):
+        results.write_dynamic_history(result, path.with_suffix(".json"), names=("u",))
+    assert not list(tmp_path.iterdir())
+
+
+def test_dynamic_export_keeps_custom_clock_but_rejects_displacement(tmp_path):
+    result = results.SimulationResult("trace")
+    result.add_history("u", [0.,1.], [1.,2.], abscissa_name="hold", abscissa_unit="h")
+    result.add_history("v", [0.,1.], [3.,4.], abscissa_name="stroke", abscissa_unit="mm")
+    path = tmp_path/"history.csv"
+    with pytest.raises(ValueError, match="stroke.*time axis"):
+        results.write_dynamic_history(result, path, names=("v",))
+    _, meta = results.write_dynamic_history(result, path, names=("u",))
+    record = json.loads(meta.read_text())
+    assert record["time_unit"] == "h" and record["time_name"] == "hold"

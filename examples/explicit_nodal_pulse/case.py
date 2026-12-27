@@ -22,6 +22,7 @@ from agentfem import (
     amplitudes,
     results,
     project,
+    provenance,
     units,
 )
 
@@ -67,7 +68,9 @@ def solve_pulse(*, output, element="tet15_nodal"):
         "sensor", at=(40, 2.5, 2.5), length_unit="mm", time_unit="s"
     )
     result = step.solve_result(history=station, output=output / "fields.xdmf")
-    if comm.rank == 0:
+    def write_sensor():
+        if comm.rank != 0:
+            return
         csv, metadata = results.write_dynamic_history(
             result,
             output / "sensor.csv",
@@ -88,18 +91,23 @@ def solve_pulse(*, output, element="tet15_nodal"):
             )
             + "\n"
         )
-        result.add_artifact("sensor_csv", csv)
-        result.add_artifact("sensor_metadata", metadata)
-        result.add_artifact("pulse_summary", output / "run.json")
+        result.add_artifact("sensor_csv", csv, required=True)
+        result.add_artifact("sensor_metadata", metadata, required=True)
+        result.add_artifact("pulse_summary", output / "run.json", required=True)
         print(output.resolve(), flush=True)
 
+    provenance.collective_call(write_sensor, comm=comm, label="Pulse sensor output")
     return result
 
 
 def main(*, element="tet15_nodal"):
-    run = project.current_run(project_root=Path(__file__).parent)
+    comm = MPI.COMM_WORLD
+    run = project.current_run(project_root=Path(__file__).parent, comm=comm)
     result = solve_pulse(output=run.output_directory, element=element)
-    run.publish(result)
+    provenance.collective_call(
+        lambda: run.publish(result) if comm.rank == 0 else None,
+        comm=comm, label="Pulse result publication",
+    )
     return result
 
 

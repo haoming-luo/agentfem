@@ -8,7 +8,7 @@ from agentfem import constitutive, fields, mesh, models, solvers, steps, studies
 
 
 def main():
-    run = project.current_run()
+    run = project.current_run(comm=MPI.COMM_WORLD)
     domain = mesh.cuboid((0., 0., 0.), (1., 1., 1.), (1, 1, 1),
                          comm=MPI.COMM_WORLD, cell_type="tetrahedron")
     model = models.create(study=studies.creep_solid(), mesh=domain, units=units.n_mm_mpa())
