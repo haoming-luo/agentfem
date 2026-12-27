@@ -117,3 +117,70 @@ checks still require hardware. Focused controls include changed clock
 history, partial commit, mixed transverse return times, unequal triangle
 features, genuine projection ambiguity, power balance and mass budget.
 These gates do not qualify distributed or GPU shell forming.
+
+## 2026-12-28 · independent installed review (macOS arm64)
+
+Revision `a7c5dac7` (plus the replay-input metadata below). Compiled a
+wheel from its sdist and installed outside the checkout, CPython 3.11,
+DOLFINx 0.11, JIT. No change to a shared installation or solver defaults.
+
+- Source SHA256 `cd22e3cda771a35200ac56823388d9dbf97367d8e617a13af82ceb17dd831b45`.
+- Wheel SHA256 `f76bdcde01de9cfa5bae694fe64a96358a65e8b14e307a7a8e2dcf1c913fdc95`.
+- The same 7 templates and 17 projects published 24 separate results.
+  Checked the recorded directory, run ID, all attachments, `show` and
+  `verify`. Compared to the earlier local installation, the 153,256
+  numbers in the implicit and explicit default shell HDF5 files matched.
+  A detached reader found the translated tools and the sheet at the same
+  time in both runs without importing DOLFINx. The dynamic test moves the
+  result first. It verifies positions at 2 µs, the restart seam, a wrong
+  prefix and a changed artifact. The static test rejects a one-ULP time
+  mismatch even with an intact manifest.
+- A two-rank direct run of the composite pulse had previously allocated
+  two result directories. Using the existing communicator for allocation
+  now gives one run with four registered files. The saved 12,405 numbers
+  and sensor history matched the run with fields before the fix. This
+  tests collective publication, not parallel plastic shell dynamics.
+
+### Frozen implicit press
+
+The replay check correctly rejected the refactored case. The definition
+now uses one `LAYERS = 5` constant for section integration and output.
+Compared `8031ac1a`'s original case with the current one under the same
+installed solver. For each, replay the union of the original PETSc and
+serial stations using `tools/verify_spatial_path.py` (42 pressing, 96
+retraction), including a fresh restore at the peak. Compared all 38 arrays
+from `probe`, not just the final height: 291,476 entries were byte-identical.
+This includes three tools’ forces, moments and work, plus the two states'
+fields, tangents and five plastic histories. Only then updated the exact
+case digest in `press_stations.json`. The old digest remains as
+`trace_source_case_sha256`. Both time arrays and the rejection test for a
+changed case are unchanged. This is a Mac equivalence check; the original
+Windows experiment still refers to the original inputs.
+
+### Explicit press · separate the questions
+
+Run `python validation/spatial_shell/explicit.py`. Same two-tool plate,
+five layers, physical mass, 800 steps. Values are measured over the
+same 400 output stations, not exact maxima between saved samples.
+
+| Single change | Min punch Fz (N) | Max die Fz (N) | Final peak PEEQ | Relative work defect |
+| --- | ---: | ---: | ---: | ---: |
+| None | −58.9125 | 60.6081 | 0.07270 | 1.40e-5 |
+| Double spatial resolution | −57.3611 | 60.0076 | 0.09136 | 2.09e-5 |
+| Double the duration to 8 µs | −49.8011 | 53.3448 | 0.03733 | 2.26e-5 |
+| Contact rule 5 × 5 | −57.2470 | 64.4865 | 0.07421 | 1.46e-5 |
+| Contact rule 9 × 9 | −55.8794 | 65.0303 | 0.07372 | 1.43e-5 |
+| Constant-volume face offset | −54.4133 | 55.6526 | 0.07963 | 1.26e-5 |
+
+The duration test preserves the 400-step baseline's 10 ns step. Changing
+duration changes the loading rate; it is not a speedup. The offset changes
+the model. Contact integration and mesh resolution are independent
+discretization choices. A small work defect does not establish convergence
+of contact, stress or plastic strain.
+
+An independent analytic edge-strip test on either face in
+`tests/test_explicit_plastic_shell.py` integrates the linear pressure
+wedge and its first moment. All nine default samples miss the patch;
+9 × 9 recovers the load and moment to within 1% **on that geometry**.
+No universal contact coverage or accuracy follows. A mixed-rule implicit
+test checks the Cartesian force (3, 4, −20) N, work 0.45 N mm and release.
