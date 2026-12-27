@@ -1068,3 +1068,76 @@ def test_shell_thickness_policy_restart_and_release(tmp_path):
     other.load(cp, path_identity="check")
     with pytest.raises(ValueError, match="changed"):
         stage(model, other)
+
+
+def test_interrupted_callback_preserves_checkpoint(monkeypatch, tmp_path):
+    """A wrapped interrupt is neither a recoverable trial nor a new generation."""
+    model, shell = sandwich("quadrilateral", mu=.25, layers=7)
+    first = stage(model, shell, n=1, duration=1.)
+    first.solve()
+    before = shell.section.snapshot()
+    u = shell.state.x.array.copy()
+    work = first.contact_work("punch")
+    calls = []
+
+    def interrupt(**kw):
+        calls.append(kw["time"])
+        shell.state.x.array[:] = 1.
+        raise KeyboardInterrupt
+
+    def wrapped(work, bcs, options, time, update):
+        try:
+            update()
+        except KeyboardInterrupt as error:
+            raise RuntimeError("wrapped callback") from error
+
+    monkeypatch.setattr(shell, "refresh", interrupt)
+    for key in ("_snes_increment", "_serial_increment"):
+        monkeypatch.setattr(shell, key, wrapped)
+    with pytest.raises(KeyboardInterrupt):
+        first.solve()
+    assert calls == [2.]
+    assert shell.accepted_increment == 1 and shell.accepted_time == 1.
+    np.testing.assert_array_equal(shell.state.x.array, u)
+    assert first.contact_work("punch") == work
+    for name, values in shell.section.snapshot().items():
+        np.testing.assert_array_equal(values, before[name])
+    shell.save(tmp_path/"accepted.json", path_identity="tool-v1")
+    _, restored = sandwich("quadrilateral", mu=.25, layers=7)
+    restored.load(tmp_path/"accepted.json", path_identity="tool-v1")
+    np.testing.assert_array_equal(restored.state.x.array, u)
+    assert restored.accepted_increment == 1
+
+
+def test_mixed_distance_points_use_bounded_search(monkeypatch):
+    """A few remote points cannot force an entire sheet onto the scalar heap."""
+    from agentfem.boundary_models import _batch_triangle as batch
+    from agentfem.boundary_models.search import triangle_surface_bvh
+
+    axes = np.linspace(-2., 2., 81)
+    x, y = np.meshgrid(axes, axes, indexing="ij")
+
+    def plane(u, v):
+        return np.column_stack((u.ravel(), v.ravel(), (.7*u + .35*v).ravel()))
+
+    tool = bm.triangulated_rigid_surface(vertices=plane(x, y),
+        triangles=mesh.triangle_grid_connectivity(x.shape))
+    tree = triangle_surface_bvh(tool)
+    normal = np.array([-.7, -.35, 1.])
+    normal /= np.linalg.norm(normal)
+    foot = plane(*np.random.default_rng(5).uniform(-.7, .7, (2, 256)))
+    queries = foot + np.where(np.arange(256)[:, None] % 2 == 0, 4., .02)*normal
+
+    def no_scalar(*args, **kwargs):
+        pytest.fail("Whole points fit bounded traversal; scalar fallback was not needed.")
+
+    monkeypatch.setattr(type(tree), "_candidate_evidence", no_scalar)
+    for prefer_native in (True, False):
+        if not prefer_native:
+            monkeypatch.setattr(batch, "_paired_kernel", lambda: None)
+        search = batch.FeatureSearch(tree)
+        result = search.query(queries, leave_rim=True)
+        assert search.diagnostics()["scalar_points"] == 0
+        assert 0 < search.diagnostics()["peak_batch_pairs"] <= 65536
+        np.testing.assert_allclose(result.closest_points, foot, atol=1.e-10, rtol=0.)
+        assert result.has_candidate.all() and not result.ambiguous.any()

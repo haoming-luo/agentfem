@@ -1603,10 +1603,9 @@ register_step_provider(StepProvider(
     rejection_reason=_explicit_shell_rejection, lower=_lower_explicit_shell,
     description="Experimental serial flat Q1 plastic shell with spatial inertia, prescribed "
                 "translating tools and Coulomb friction on either nominal face. Requires JIT.",
-    option_contract=StepOptionContract(
-        accepted=("K", "F", "solver_options", "density", "dt", "steps", "constraints", "name", "output", "amplitude",
-                  "initial_velocity", "mass_scaling", "method"),
-        required=("density", "dt", "steps")),
+    option_contract=_ExplicitDynamicsOptions(
+        "density", "dt", "steps", "duration", "amplitude", "initial_velocity", "mass_scaling", "method",
+        required=("density", "dt"), exactly_one_of=(("steps", "duration"),)),
 ))
 
 register_step_provider(StepProvider(

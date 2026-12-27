@@ -53,11 +53,11 @@ def main():
         until_help="Save after the indicated increment (default: complete the press and release).")
     step = build()
     sheet = step.shell
+    if resume:
+        step.load(resume, path_identity="press-v1")
     end = step.steps if stop is None else int(stop)
     if stop is not None and (end != stop or not 0 < end <= step.steps):
         raise ValueError(f"Choose an integer stop from 1 to {step.steps}.")
-    if resume:
-        step.load(resume, path_identity="press-v1")
     if end <= sheet.accepted_increment:
         raise ValueError("Stop must follow the saved increment.")
 

@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Sparse batched traversal of the existing triangle BVH for unique closest features."""
 
+from functools import lru_cache
+from time import perf_counter
+
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -35,6 +38,43 @@ def _closest(x, triangles):
     return nearest, bary
 
 
+@lru_cache(maxsize=1)
+def _paired_kernel():
+    """Use native arithmetic only when its dot reduction agrees with NumPy.
+
+    SIMD implementations of einsum can differ in both reduction order and
+    contraction. Keep the reference path on unknown combinations.
+    """
+    try:
+        from .._hex_native import _triangle_pairs
+    except ImportError:
+        return None
+    rng = np.random.default_rng(828)
+    x = rng.normal(size=(128, 3))
+    tri = rng.normal(size=(len(x), 3, 3))
+    rows = np.arange(len(x), dtype=np.int64)
+    q, bary = _closest(x, tri)
+    expected = np.column_stack((q, bary, _dot(x-q, x-q)))
+    for order in range(3):
+        data = _triangle_pairs(x, tri, rows, rows, order)
+        if np.array_equal(np.frombuffer(data), expected.ravel()):
+            return _triangle_pairs, order
+    return None
+
+
+def _pairs(x, tri, rows, facets):
+    kernel = _paired_kernel()
+    if (kernel is not None and x.dtype == tri.dtype == np.float64
+            and all(a.flags.c_contiguous and a.flags.aligned for a in (x, tri, rows, facets))
+            and rows.dtype == facets.dtype == np.int64):
+        project, order = kernel
+        data = np.frombuffer(project(x, tri, rows, facets, order)).reshape(-1, 7)
+        return data[:, :3], data[:, 3:6], data[:, 6]
+    points = x[rows]
+    q, bary = _closest(points, tri[facets])
+    return q, bary, _dot(points-q, points-q)
+
+
 def _join(batches):
     """Keep the original point order and the per-point search counters."""
     from itertools import chain
@@ -58,7 +98,10 @@ def _resolve_seams(surface, tied, rows, facets, bary, closest, count):
     first = np.full(count, len(tied))
     np.minimum.at(first, rows[tied], np.arange(len(tied)))
     delta = closest[tied] - closest[tied[first[rows[tied]]]]
-    margin = surface.ambiguity_tolerance + 4*surface.tolerance
+    # Use exactly the distinct-point test below: in the interval between
+    # that tolerance and a padded one an incident edge would look like an
+    # independent minimum, even though it is a subset of the same triangle.
+    margin = surface.ambiguity_tolerance
     suspect = np.unique(rows[tied][_dot(delta, delta) > (margin/2)**2])
     if not len(suspect):
         return tied
@@ -70,7 +113,7 @@ def _resolve_seams(surface, tied, rows, facets, bary, closest, count):
         supports = [set(surface.triangles[facets[i], bary[i] > 0.]) for i in group]
         for i, small in zip(group, supports):
             if len(small) < 3 and any(
-                small < large and np.linalg.norm(closest[i] - closest[j]) > margin
+                small < large and _dot(closest[i] - closest[j], closest[i] - closest[j]) > margin**2
                 for j, large in zip(group, supports)
             ):
                 remove.append(i)
@@ -124,15 +167,35 @@ class FeatureSearch:
         self.vertices = cKDTree(s.vertices[np.unique(s.triangles)])
         self._radius = 0.
         self._window = None
+        self._counts = dict(queries=0, points=0, cached_queries=0, window_builds=0,
+                            scalar_points=0, peak_batch_pairs=0, elapsed_s=0.)
         if motion_window:
             # A cost heuristic only; the actual motion determines validity.
             tri = tree._triangle_points
             self._radius = .10*float(np.median(np.linalg.norm(tri[:, 1]-tri[:, 0], axis=1)))
 
     def query(self, x, *, leave_rim=False):
+        started = perf_counter()
+        self._counts["queries"] += 1
+        self._counts["points"] += len(x)
+        try:
+            return self._query(x, leave_rim)
+        finally:
+            self._counts["elapsed_s"] += perf_counter() - started
+
+    def diagnostics(self):
+        """Search work since construction, including preflights and rejected trials."""
+        return self._counts.copy()
+
+    def _scalar(self, x):
+        self._counts["scalar_points"] += len(x)
+        return self.tree._candidate_evidence(x, None, require_same_normal=False)
+
+    def _query(self, x, leave_rim):
         if self._window is not None:
             reference, groups = self._window
             if reference.shape == x.shape and np.all(np.linalg.norm(x-reference, axis=1) <= self._radius):
+                self._counts["cached_queries"] += 1
                 return _join([self._project(x[start:stop], rows, facets,
                                             np.zeros(stop-start, dtype=int), leave_rim)
                               for start, stop, rows, facets in groups])
@@ -141,7 +204,33 @@ class FeatureSearch:
         result = self._search(x, leave_rim, groups, 0)
         if groups and sum(end-start for start, end, _, _ in groups) == len(x):
             self._window = x.copy(), list(_compact(groups))
+            self._counts["window_builds"] += 1
         return result
+
+    def _bounded_search(self, x, witness, limit, leave_rim, groups, start):
+        """Walk the existing BVH, flush only whole rows within the pair budget."""
+        try:
+            from .._hex_native import _triangle_boxes
+        except ImportError:
+            return None
+        kernel, tree = _paired_kernel(), self.tree
+        if kernel is None or x.dtype != np.float64 or not x.flags.c_contiguous or not x.flags.aligned:
+            return None
+        if not hasattr(self, "_children"):
+            self._children = np.column_stack((tree._left, tree._right, tree._facet))
+        batches, first = [], 0
+        while first < len(x):
+            count, pairs, buf = _triangle_boxes(x[first:], witness[first:], limit[first:],
+                tree._lower, tree._upper, self._children, tree._root, self._radius, kernel[1])
+            if count == 0:
+                batches.append(self._scalar(x[first:first+1]))
+                first += 1
+                continue
+            rows, facets, visited = np.frombuffer(buf, dtype=np.int64).reshape(3, -1)
+            batches.append(self._project(x[first:first+count], rows[:pairs], facets[:pairs],
+                                         visited[:count], leave_rim, groups, start+first))
+            first += count
+        return _join(batches)
 
     def _search(self, x, leave_rim, groups, start):
         tree = self.tree
@@ -158,6 +247,10 @@ class FeatureSearch:
         padding = 64 * np.finfo(float).eps * np.maximum(distances, s.scale)
         limit = (np.hypot(distances, tol) + padding)**2
         vertex = self.vertices.data[indices]
+        if count >= 128:
+            result = self._bounded_search(x, vertex, limit, leave_rim, groups, start)
+            if result is not None:
+                return result
         query = np.arange(count)
         node = np.full(count, tree._root)
         visited = np.zeros(count, dtype=int)
@@ -179,7 +272,7 @@ class FeatureSearch:
             parent = node[~leaf]
             if total + 2 * len(parent) > 65536:
                 if count == 1:
-                    return tree._candidate_evidence(x, None, require_same_normal=False)
+                    return self._scalar(x)
                 # Far points can intersect many boxes even on a regular mesh.
                 # Keep the vectorized exact projection and bound temporary
                 # storage instead of switching every point to Python.
@@ -192,15 +285,15 @@ class FeatureSearch:
         return self._project(x, rows, facets, visited, leave_rim, groups, start)
 
     def _project(self, x, rows, facets, visited, leave_rim, groups=None, start=0):
+        self._counts["peak_batch_pairs"] = max(self._counts["peak_batch_pairs"], len(rows))
         tree = self.tree
         s = tree.surface
         count, tol = len(x), s.ambiguity_tolerance
-        closest, bary = _closest(x[rows], tree._triangle_points[facets])
-        d2 = _dot(x[rows] - closest, x[rows] - closest)
+        closest, bary, d2 = _pairs(x, tree._triangle_points, rows, facets)
         best = np.full(count, np.inf)
         np.minimum.at(best, rows, d2)
         if not np.all(np.isfinite(best)):
-            return tree._candidate_evidence(x, None, require_same_normal=False)
+            return self._scalar(x)
         if groups is not None:
             winners = np.flatnonzero(d2 == best[rows])
             witness = np.empty_like(x, dtype=float)

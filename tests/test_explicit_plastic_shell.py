@@ -163,6 +163,11 @@ def test_exact_motion_window_across_seam_and_after_rebuild():
     a = batch.query(many)
     b = batch.query(many + [.02, 0., 0.])
     assert max(a.visited_node_counts) > 0 and max(b.visited_node_counts) == 0
+    counts = batch.diagnostics()
+    assert counts["queries"] == 2 and counts["points"] == 2 * len(many)
+    assert counts["cached_queries"] == counts["window_builds"] == 1
+    assert counts["scalar_points"] == 0
+    assert 0 < counts["peak_batch_pairs"] <= 65536 and counts["elapsed_s"] > 0.
     exact = full.search.query(x + [.02, 0., 0.])
     np.testing.assert_array_equal(b.entity_ids, np.tile(exact.entity_ids, 12000))
     np.testing.assert_array_equal(b.closest_points, np.tile(exact.closest_points, (12000, 1)))
@@ -192,13 +197,15 @@ def test_remote_edge_roundoff_does_not_hide_real_ambiguity():
         tool = pair().shell_surface(geometry, name="die", side="bottom", rim="leave")
         return ToolProjector(tool, motion_window=True).evaluate(np.array([[0., y, 3.]]))[0]
     # Both distances round to 3; the interior point is strictly nearer.
-    p = project(-.1, 1.e-8, 0.)
-    np.testing.assert_allclose(p.closest_points, [[0., 1.e-8, 0.]], atol=1e-15)
+    for y in (1.e-8, 7.e-12):
+        p = project(-.1, y, 0.)
+        np.testing.assert_allclose(p.closest_points, [[0., y, 0.]], atol=1e-15)
     with pytest.raises(AmbiguousProjection):
         project(.1, 0., .1)
 
 
-def test_contact_failure_recovery_and_restart(tmp_path, monkeypatch):
+@pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt])
+def test_contact_failure_recovery_and_restart(tmp_path, monkeypatch, failure):
     ref, first = press(n=20), press(n=20)
     ref.solve()
     first.solve(until=10)
@@ -206,10 +213,11 @@ def test_contact_failure_recovery_and_restart(tmp_path, monkeypatch):
     journal = first.summary()
     with monkeypatch.context() as mp:
         def fail(**kwargs):
-            raise RuntimeError("after friction")
+            raise failure("after friction")
         mp.setattr(first.shell, "refresh", fail)
-        with pytest.raises(RuntimeError, match="after friction"):
+        with pytest.raises(failure, match="after friction"):
             first.solve()
+    np.testing.assert_array_equal(first.shell.state.x.array, first.state.u.x.array)
     assert first.summary() == journal
     for k, v in first.contact_samples("punch").items():
         np.testing.assert_array_equal(v, before[k])
@@ -234,6 +242,24 @@ def test_contact_failure_recovery_and_restart(tmp_path, monkeypatch):
     assert not different.shell.state.x.array.any()
 
 
+def test_partial_commit_cannot_overwrite_checkpoint(tmp_path, monkeypatch):
+    step = press(n=20)
+    step.solve(until=10)
+    path = tmp_path/"press.json"
+    step.save(path, path_identity="press")
+    record = path.read_bytes()
+
+    def stop():
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(step.shell.section, "commit", stop)
+    with pytest.raises(KeyboardInterrupt):
+        step.solve()
+    with pytest.raises(ValueError, match="accepted"):
+        step.save(path, path_identity="press")
+    assert path.read_bytes() == record
+
+
 def test_tool_history_tracks_dynamic_work(tmp_path):
     import json
     from agentfem import results
@@ -250,7 +276,17 @@ def test_tool_history_tracks_dynamic_work(tmp_path):
     assert rows[0]["energy"]["kinetic"] == 0.
     assert rows[-1]["energy"] == step.energy
     assert step.energy["external_work"] > 0.
-    assert rows[-1]["tools"]["punch"]["friction_dissipation"] > 0.
+    punch = rows[-1]["tools"]["punch"]
+    assert punch["friction_dissipation"] > 0.
+    face, data = step._faces._accepted("punch")
+    active = data["pressure"] > 0
+    assert punch["active_points"] == active.sum() > 0
+    assert punch["normal_elastic_energy"] == pytest.approx(
+        -.5 * face.weights @ (data["gap"] * data["pressure"]))
+    shear2 = np.sum(data["friction"]**2, axis=1)
+    assert punch["tangential_elastic_energy"] == pytest.approx(
+        .5 * face.weights @ shear2 / face.pair.friction.tangential_penalty)
+    assert punch["tangential_elastic_energy"] > 0.
 
 
 def strip(n, thickness, strength):
@@ -301,7 +337,8 @@ def test_bending_frequency_and_modal_kick():
     assert errors[0] > errors[1] > errors[2] and errors[-1] < .02, errors
 
 
-def test_motion_window_matches_fresh_search_on_uneven_tool():
+def test_motion_window_matches_fresh_search_on_uneven_tool(monkeypatch):
+    from agentfem.boundary_models import _batch_triangle
     from agentfem.boundary_models.shell_surface import ToolProjector
 
     rng = np.random.default_rng(421)
@@ -319,9 +356,54 @@ def test_motion_window_matches_fresh_search_on_uneven_tool():
     points[::3, 2] += 100.
     for step in (0., .04, .096, .4):
         shifted = points + rng.uniform(-.54, .54, points.shape) * step
-        result, expected = live.query(shifted), exact.query(shifted)
-        for key in ("closest_points", "entity_ids", "ambiguous"):
+        result = live.query(shifted)
+        with monkeypatch.context() as m:
+            m.setattr(_batch_triangle, "_paired_kernel", lambda: None)
+            expected = exact.query(shifted)
+        for key in ("closest_points", "entity_ids", "ambiguous", "local_coordinates", "normals"):
             np.testing.assert_array_equal(getattr(result, key), getattr(expected, key))
+
+
+def test_native_triangle_input_bounds():
+    from agentfem.boundary_models._batch_triangle import _paired_kernel
+
+    kernel = _paired_kernel()
+    if not kernel:
+        pytest.skip("Native point-triangle arithmetic unavailable.")
+    project, order = kernel
+    x, tri = np.zeros((1, 3)), np.eye(3)[None]
+    index = np.array([0], dtype=np.int64)
+    for row, facet in ((index-1, index), (index, index+1)):
+        with pytest.raises(IndexError):
+            project(x, tri, row, facet, order)
+    with pytest.raises(ValueError):
+        project(x, tri, index, index.astype(np.float32), order)
+    with pytest.raises(ValueError):
+        project(x, tri, index, index[:0], order)
+
+
+def test_explicit_worker_budget():
+    stage = press(n=20)
+    assert stage.summary()["last_step_sections"] is None
+    for workers in (False, 0, 17, 1.5):
+        with pytest.raises(ValueError, match="workers"):
+            stage.solve(workers=workers)
+    assert stage.shell.accepted_increment == 0
+    stage.solve(workers=2)
+    ref = press(n=20)
+    ref.solve()
+    assert stage.summary() == ref.summary()
+    counts = stage.summary()["last_step_sections"]
+    assert counts["standard"] + counts["fused"] == stage.shell.section.reference_field.point_count
+
+
+def test_screen_keeps_adjacent_time_steps_distinguishable():
+    model, sheet = sandwich("quadrilateral", study=study(), mu=.25, k=1000., layers=7)
+    limit = press(n=20).stability.selected
+    above = float(np.nextafter(limit, np.inf))
+    with pytest.raises(ValueError, match="initial screen") as error:
+        model.step(target=sheet, density=1000., dt=above, steps=20)
+    assert str(above) in str(error.value) and str(limit) in str(error.value)
 
 
 def test_installed_press_project_publishes_continuous_and_resumed_histories(tmp_path):
@@ -361,3 +443,157 @@ def test_installed_press_project_publishes_continuous_and_resumed_histories(tmp_
         assert len(series["values"]) == 400
         for field in ("abscissa", "values"):
             assert series[field] == first[key][field] + second[key][field]
+
+
+def test_auto_duration_shares_fixed_clock_and_state():
+    def model():
+        return sandwich("quadrilateral", study=study(), mu=.25, k=1000., layers=7)
+
+    m, sheet = model()
+    options = dict(dt="auto", duration=2., density=1000.)
+    assert models.step_capability(m, target=sheet, options=options)["ready"]
+    for invalid in (dict(duration=-1.), dict(steps=1), dict(dt=.1), dict(dt=False)):
+        assert not models.step_capability(m, target=sheet, options={**options, **invalid})["ready"]
+    timed = m.step(target=sheet, **options)
+    assert timed.dt <= timed.stability.selected
+    assert timed.steps == 1 or 2./(timed.steps-1) > timed.stability.selected
+    ref = press(n=timed.steps)
+    timed.solve()
+    ref.solve()
+    assert sheet.accepted_time == pytest.approx(2.)
+    assert timed.summary() == ref.summary()
+    for name, values in ref.shell.section.snapshot().items():
+        np.testing.assert_array_equal(sheet.section.snapshot()[name], values)
+
+
+def test_mass_target_budget_and_spectral_bound(tmp_path):
+    from scipy.linalg import eigvalsh
+
+    def build(target, budget):
+        m, sheet = sandwich("quadrilateral", study=study(), mu=.25, k=1000., layers=7)
+        policy = time.InitialMassScaling.from_tangent(target_increment=target, maximum_added_mass_ratio=budget)
+        return m.step(target=sheet, dt="auto", duration=2., density=1000., mass_scaling=policy)
+
+    limit = press().stability.selected
+    small = build(.5*limit, 0.)
+    assert small.summary()["inertia"]["added_mass_ratio"] == 0.
+    assert small.dt <= .5*limit
+    with pytest.raises(ValueError, match="BUDGET"):
+        build(1.5*limit, 0.)
+    larger = build(1.5*limit, 10.)
+    inertia = larger.inertia
+    report = larger.summary()["inertia"]
+    assert report["plan"]["scaled_nodes"] > 0
+    assert 0. < report["added_mass_ratio"] <= 10.
+    np.testing.assert_allclose(inertia.mass[inertia.r], inertia.mass[inertia.u]*(.2**2/12))
+    shell = larger.shell
+    shell.refresh(time=.1, dt=.1)
+    try:
+        matrix = fem.assemble_matrix(fem.form(shell.jacobian)).to_scipy().toarray()
+        free = inertia.free
+        spectrum = eigvalsh(matrix[free][:,free], np.diag(inertia.mass[free]))
+        assert spectrum[-1] <= larger.stability.spectral_radius_upper_bound
+    finally:
+        shell.section.rollback()
+    larger.solve(until=1)
+    larger.save(tmp_path/"scaled.json", path_identity="scale")
+    with pytest.raises(ValueError, match="Incompatible"):
+        build(.5*limit, 0.).load(tmp_path/"scaled.json", path_identity="scale")
+
+
+def test_frozen_contact_review_and_nonsymmetric_bound(tmp_path):
+    from scipy.sparse import csr_matrix
+    from agentfem.time.stability import _singular_tangent_bound, _frozen_tangent_screen
+    raw = np.array([[4., 7., 3.], [1., 6., 3.], [0., 2., 3.]])
+    active = np.array([True, True, False])
+    m = np.array([1., 4., 9.])
+    ref = raw[:2, :2]/np.sqrt(np.outer(m[:2], m[:2]))
+    bound = _singular_tangent_bound(csr_matrix(raw), m, active)
+    assert np.linalg.norm(ref, 2) <= bound <= np.linalg.norm(ref, np.inf)
+    with pytest.raises(ValueError, match="symmetric"):
+        _frozen_tangent_screen(csr_matrix(raw), m, active)
+    step = press(n=40)
+    assert step.recheck_stability() is step.stability
+    step.solve(until=3)
+    path = tmp_path / "sliding.json"
+    step.save(path, path_identity="sliding")
+    before = step.summary()
+    limit = step.recheck_stability()
+    assert step.summary() == before
+    assert limit.selected > step.dt
+    assert "contact:punch" in [c.name for c in limit.contributions]
+    fresh = press(n=40)
+    fresh.load(path, path_identity="sliding")
+    assert fresh.recheck_stability().summary() == limit.summary()
+    fresh.solve()
+    step.solve()
+    np.testing.assert_array_equal(step.shell.state.x.array, fresh.shell.state.x.array)
+    fresh.shell.state.x.array[0] += 1.
+    with pytest.raises(ValueError, match="accepted"):
+        fresh.recheck_stability()
+
+
+def test_explicit_refinement_at_restart_keeps_history_and_loading_clock(tmp_path):
+    first = press()
+    path = tmp_path/"step.json"
+    with pytest.raises(ValueError, match="interior"):
+        first.halve_time_step()
+    first.solve(until=20)
+    u = first.shell.state.x.array.copy()
+    v = first.state.v.x.array.copy()
+    first.halve_time_step()
+    assert (first.steps, first.dt) == (180, .01)
+    np.testing.assert_array_equal(first.shell.state.x.array, u)
+    np.testing.assert_array_equal(first.state.v.x.array, v)
+    with pytest.raises(ValueError, match="interior"):
+        first.halve_time_step()
+
+    fractions = []
+    def collect(sheet, fraction):
+        with pytest.raises(ValueError, match="between solves"):
+            first.halve_time_step()
+        assert sheet.accepted_time == pytest.approx(2*fraction)
+        fractions.append(fraction)
+    first.solve(until=60, accepted=collect)
+    assert fractions[-1] == .4
+    first.halve_time_step()
+    first.solve(until=65)
+    first.save(path, path_identity="refine")
+    second = press()
+    second.load(path, path_identity="refine")
+    assert (second.steps, second.dt) == (300, .005)
+    assert second.summary()["halved_after"] == [20,60]
+    first.solve()
+    second.solve()
+    assert second.shell.accepted_time == 2.
+    np.testing.assert_array_equal(first.shell.state.x.array, second.shell.state.x.array)
+    np.testing.assert_array_equal(first.state.v.x.array, second.state.v.x.array)
+    assert first.energy == second.energy
+    with pytest.raises(ValueError, match="interior"):
+        second.halve_time_step()
+    with pytest.raises(ValueError, match="Incompatible"):
+        press(n=200).load(path,path_identity="refine")
+
+
+def test_refinement_rejects_inconsistent_ticks_before_accepting_a_state(tmp_path):
+    import json
+    step = press(n=20)
+    step.solve(until=6)
+    step.halve_time_step()
+    step.solve(until=11)
+    path = tmp_path/"history.json"
+    step.save(path, path_identity="clock")
+    saved = json.loads(path.read_text())
+    fresh = press(n=20)
+    for wrong in ([5], [0], [6, 6], [12], [True], [], [6.]):
+        saved["motion"]["halved_after"] = wrong
+        path.write_text(json.dumps(saved))
+        with pytest.raises(ValueError, match="accepted interior|Incompatible"):
+            fresh.load(path, path_identity="clock")
+        assert fresh.shell.accepted_increment == 0
+        assert not fresh.shell.state.x.array.any()
+        assert fresh.steps == 20
+    saved["motion"]["halved_after"] = [6]
+    path.write_text(json.dumps(saved))
+    fresh.load(path, path_identity="clock")
+    assert fresh.steps == 34 and fresh.shell.accepted_increment == 11

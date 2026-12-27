@@ -344,10 +344,13 @@ class PlasticShellAssembly:
         tangent = ufl.derivative(external_work, self.state, ufl.TrialFunction(self.state.function_space))
         return self.residual-external_work, self.jacobian-tangent
 
-    def refresh(self, *, time, dt, limit_stretch=False):
+    def refresh(self, *, time, dt, limit_stretch=False, _pool=None):
         if self._local_translation is not None:
             self._local_translation.update()
         g = self.evaluate.evaluate().reshape(-1, 2, 3, 2)
+        if (self.reference_maps is None and not limit_stretch
+                and self.section._try_affine(g, time=time, dt=dt, pool=_pool)):
+            return
         columns = g[:, None, 0]+self.z[None, :, None, None]*g[:, None, 1]
         if self.reference_maps is not None:
             columns = columns @ self._inverse_maps
@@ -378,35 +381,35 @@ class PlasticShellAssembly:
                 time-self.accepted_time, dt, rtol=1e-12, atol=0.):
             raise ValueError("Increment must start at the accepted physical time.")
         accepted_layers = self.section.snapshot()
-        section_error = None
+        callback_error = None
 
         def update():
-            nonlocal section_error
+            nonlocal callback_error
             from ..diagnostics import ComputationalFailure
             try:
                 self.refresh(time=time, dt=dt)
-            except (SectionTrialRejected, ComputationalFailure) as exc:
+                if update_faces is not None:
+                    update_faces()
+            except (SectionTrialRejected, ComputationalFailure, KeyboardInterrupt) as exc:
                 # A PETSc callback can obscure the original exception. Keep
                 # the actual cause for this attempt only, never infer it from 101.
-                section_error = exc
+                callback_error = exc
                 raise
-            if update_faces is not None:
-                update_faces()
 
         try:
             solve = self._snes_increment if has_petsc else self._serial_increment
             count = solve(external_work, bcs, options, time, update)
             self._accept_current(time)
             return count
-        except Exception as error:
+        except (Exception, KeyboardInterrupt) as error:
             self.state.x.array[:] = self._accepted_state.x.array
             self.state.x.scatter_forward()
             local = self._local_translation
             if local is not None:
                 local.tail.x.array[:] = local.accepted_tail.x.array
             self.section.restore(accepted_layers)
-            if section_error is not None and section_error is not error:
-                raise section_error from error
+            if callback_error is not None and callback_error is not error and not isinstance(error, KeyboardInterrupt):
+                raise callback_error from error
             raise
 
     def _serial_increment(self, work, bcs, options, time, update):
@@ -573,7 +576,7 @@ class PlasticShellAssembly:
                 solve = self.solve_increment if increment_solver is None else increment_solver
                 iterations = solve(external_work,bcs,time=time,
                                                   dt=time-self.accepted_time,options=options)
-            except Exception as exc:
+            except (Exception, KeyboardInterrupt) as exc:
                 coefficient.value = old_value
                 for c,previous,_ in controls:
                     c.value = previous

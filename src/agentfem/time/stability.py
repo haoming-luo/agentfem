@@ -6,7 +6,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isclose, isfinite, sqrt
+from math import ceil, isclose, isfinite, sqrt
+
+
+def _uniform_increments(duration, limit):
+    """Cover a positive duration without rounding the equal step above its limit."""
+    duration, limit = float(duration), float(limit)
+    if not (0. < duration < float("inf") and 0. < limit < float("inf")
+            and isfinite(duration / limit) and duration / limit < 2**53):
+        raise ValueError("Explicit duration and stable increment require a representable time grid.")
+    steps = max(1, ceil(duration / limit))
+    if steps > 1 and duration / (steps - 1) <= limit:
+        steps -= 1
+    if duration / steps > limit:
+        steps += 1
+    return steps, duration / steps
 
 
 @dataclass(frozen=True)
@@ -220,14 +234,8 @@ __all__ = [
 ]
 
 
-def _frozen_tangent_screen(matrix, mass, free, *, safety_factor=0.8):
-    """Serial sparse screen for a supplied conservative, fixed tangent.
-
-    For B = M^(-1/2) K M^(-1/2), rho(B)^4 <= ||abs(B)^4||_inf.
-    Four sparse matvecs tighten the ordinary absolute row sum without
-    constructing the matrix power or relying on convergence of an eigenpair.
-    This bounds frequencies, not definiteness or future contact states.
-    """
+def _normalized_tangent(matrix, mass, free):
+    """Mass normalize a real tangent on the free coordinates only."""
     import numpy as np
     from scipy.sparse import issparse
 
@@ -246,10 +254,45 @@ def _frozen_tangent_screen(matrix, mass, free, *, safety_factor=0.8):
     scale = np.max(abs(B.data), initial=0.)
     if not np.isfinite(scale) or scale == 0:
         raise ValueError("No finite nonzero free tangent for this screen.")
+    return B, scale
+
+
+def _absolute_tangent(matrix, mass, free):
+    """Scaled absolute tangent for a conservative, symmetric screen."""
+    import numpy as np
+    B, scale = _normalized_tangent(matrix, mass, free)
     if np.max(abs((B-B.T).data), initial=0.) > 1.e-10*scale:
         raise ValueError("The frozen tangent screen requires a symmetric operator.")
     B.data = np.abs(B.data)/scale
-    rows = np.ones(len(inv))
+    return B, scale
+
+
+def _singular_tangent_bound(matrix, mass, free):
+    """Upper bound on the scaled 2-norm, also for nonsymmetric plasticity.
+
+    With A = |M^-1/2 K M^-1/2|, ||A||₂⁴ <= ||(A.T A)²||∞.
+    The product is applied, never assembled.
+    """
+    import numpy as np
+    A, scale = _normalized_tangent(matrix, mass, free)
+    A.data = np.abs(A.data) / scale
+    rows = np.ones(A.shape[0])
+    for _ in range(2):
+        rows = A.T @ (A @ rows)
+    return float(scale * rows.max()**.25)
+
+
+def _frozen_tangent_screen(matrix, mass, free, *, safety_factor=0.8):
+    """Serial sparse screen for a supplied conservative, fixed tangent.
+
+    For B = M^(-1/2) K M^(-1/2), rho(B)^4 <= ||abs(B)^4||_inf.
+    Four sparse matvecs tighten the ordinary absolute row sum without
+    constructing the matrix power or relying on convergence of an eigenpair.
+    This bounds frequencies, not definiteness or future contact states.
+    """
+    import numpy as np
+    B, scale = _absolute_tangent(matrix, mass, free)
+    rows = np.ones(B.shape[0])
     for _ in range(4):
         rows = B @ rows
     bound = scale * rows.max()**.25

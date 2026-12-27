@@ -10,26 +10,37 @@ import numpy as np
 build = run_path(str(Path(__file__).resolve().parents[2] / "examples/explicit_shell_press/case.py"))["build"]
 
 
-def run(steps, grid=4, *, checkpoint=None):
+def run(steps, grid=4, *, checkpoint=None, workers=1):
     step = build(steps=steps, n=grid)
     rows = []
+    stations = []
 
     def observe(sheet, fraction):
         if sheet.accepted_increment % (steps // 400) == 0:
             rows.append(np.concatenate([step.contact_resultant(k).force for k in ("punch", "die")]))
+        if 20 * sheet.accepted_increment in (9 * steps, 13 * steps, 20 * steps):
+            screen = step.recheck_stability()
+            assert step.dt <= screen.selected
+            # Reversal, lift and release, on the accepted physical clock.
+            energy = step.energy
+            stations.append([sheet.accepted_time, screen.selected,
+                             step.contact_work("punch"), step.contact_work("die"),
+                             energy["kinetic"], energy["internal_work"], energy["external_work"]])
 
     if checkpoint is not None:
-        step.solve(until=steps // 2, accepted=observe)
+        step.solve(until=steps // 2, accepted=observe, workers=workers)
         step.save(checkpoint, path_identity="press-v1")
         step = build(steps=steps, n=grid)
         step.load(checkpoint, path_identity="press-v1")
-    step.solve(accepted=observe)
+    step.solve(accepted=observe, workers=workers)
+    assert len(stations) == 3
     en = step.energy
     residual = abs((en["kinetic"] - en["initial_kinetic"] + en["internal_work"]
                     - en["external_work"]) / en["external_work"])
     peeq = np.stack([layer.committed["equivalent_plastic_strain"].values
                      for layer in step.shell.section.layers])
-    history = dict(forces=np.array(rows), peeq=peeq, motion=step.shell.state.x.array.copy(),
+    history = dict(forces=np.array(rows), peeq=peeq, stations=np.array(stations),
+                   motion=step.shell.state.x.array.copy(),
                    velocity=step.state.v.x.array.copy(), acceleration=step.state.a.x.array.copy(),
                    displacement=step.shell.displacement.collapse().x.array.copy())
     for k in ("punch", "die"):
@@ -48,11 +59,15 @@ def run(steps, grid=4, *, checkpoint=None):
 def check():
     coarse, error = run(400)
     with TemporaryDirectory() as root:
-        resumed, replay = run(400, checkpoint=Path(root) / "press.json")
+        resumed, replay = run(400, checkpoint=Path(root) / "press.json", workers=2)
     for key, values in coarse.items():
         np.testing.assert_array_equal(resumed[key], values, err_msg=key)
     assert error == replay
     fine, refined = run(800)
+    np.testing.assert_array_equal(coarse["stations"][:, 0], fine["stations"][:, 0])
+    print("tool work at reversal, lift and release", fine["stations"][:, 2], flush=True)
+    np.testing.assert_array_equal(fine["stations"][:, 3], 0.)
+    np.testing.assert_allclose(coarse["stations"][:, 2], fine["stations"][:, 2], rtol=.01, atol=1.e-9)
     assert refined < error < .001
     for key, section, limit in (("displacement", slice(None), .01),
                                 ("forces", slice(3), .03), ("forces", slice(3, 6), .03)):

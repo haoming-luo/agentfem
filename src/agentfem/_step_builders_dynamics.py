@@ -173,14 +173,8 @@ def explicit_dynamics(
                 )
             dt = stability.selected
             if duration is not None:
-                # An integer number of equal increments, never above the bound.
-                duration = float(duration)
-                steps = max(1, int(np.ceil(duration / dt)))
-                if steps > 1 and duration / (steps - 1) <= dt:
-                    steps -= 1  # The ratio may have rounded just above an integer.
-                if duration / steps > dt:
-                    steps += 1
-                dt = duration / steps
+                from .time.stability import _uniform_increments
+                steps, dt = _uniform_increments(duration, dt)
         elif not np.isfinite(float(dt)) or float(dt) <= 0:
             raise ValueError("Explicit dt must be positive or 'auto'.")
         external = _explicit_external_force(model, target)

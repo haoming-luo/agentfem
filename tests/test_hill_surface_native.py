@@ -143,3 +143,24 @@ def test_installed_sheet_kernel_large_return_and_unload(exponent, monkeypatch):
     fp = result.state_new[:9].reshape(3, 3)
     unloaded = law.plane_stress(fp[:, :2], state_old=result.state_new)
     np.testing.assert_allclose(unloaded.first_piola, 0., atol=1.e-7)
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_transverse_corrections_keep_history_and_individual_stopping_times(mixed):
+    from agentfem.constitutive._surface_material import _batched_surface_return
+
+    law, req = sample()
+    f = np.repeat(np.eye(3)[None], 16, axis=0)
+    history = np.repeat(req.state_old, len(f), axis=0)
+    history[:, 2] = .0002
+    if mixed:
+        f[0, 0, 2] = history[0, 2]  # Already equilibrated; stop this point immediately.
+    frozen = history.copy()
+    group = replace(req, deformation_gradient_new=f, deformation_gradient_old=f.copy(),
+                    state_old=history)
+    ref = _reference_surface_batch(law, group, 1.e-13)
+    common = _batched_surface_return(law, group, 1.e-13)
+    assert common is not None
+    for actual, expected in zip(common, ref, strict=True):
+        np.testing.assert_array_equal(actual, expected)
+    np.testing.assert_array_equal(history, frozen)

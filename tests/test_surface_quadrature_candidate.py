@@ -164,3 +164,68 @@ def test_late_batch_failure_cannot_publish_partial_layers(monkeypatch):
     for name,values in accepted.items():
         np.testing.assert_array_equal(section.transaction.trial[name].values,values)
         np.testing.assert_array_equal(section.snapshot()[name],values)
+
+
+@pytest.mark.parametrize("layers", [3, 7])
+def test_native_sections_match_checked_plane_stress_through_reversal(layers):
+    from concurrent.futures import ThreadPoolExecutor
+    from agentfem import constitutive
+    from agentfem.constitutive._surface_material import _section_rule, _flat_array_sections
+    from agentfem.constitutive.material_array_batch import MaterialPointArrayBatchInput
+
+    native = pytest.importorskip("agentfem._hill_surface")
+    if not hasattr(native, "_section_mask"):
+        pytest.skip("Build has no fused section kernel")
+    law = constitutive.Hill48Plasticity(young=200000., poisson=.31,
+        ratios=(1., 1.04, 1.12, 1.09, 1., 1.), plastic_strain=(0., .002, .1),
+        yield_stress=(220., 290., 480.))
+    z, weights, _ = _section_rule(layers, .3, .015)
+    count = 4096//layers + 3
+    prev = np.broadcast_to(np.eye(3), (count*layers, 3, 3))
+    old = np.zeros((count, layers, 10))
+    old[:, :, [0, 4, 8]] = 1.
+    g = np.zeros((count, 2, 3, 2))
+    g[:, 0, 1, 1] = 1.
+    g[:, 0, 2, 0] = np.linspace(-.011, .023, count)
+    with ThreadPoolExecutor(3) as pool:
+        for i, extension in enumerate((.0002, .003, .001, -.002)):
+            g[:, 0, 0, 0] = 1.+extension
+            g[:, 1, 0, 0] = 2.*extension
+            g[:, 0, 0, 1] = .3*extension
+            f = np.empty((count, layers, 3, 3))
+            f[..., :2] = g[:, None, 0] + z[None, :, None, None]*g[:, None, 1]
+            f[..., 2] = law._surface_normal_guess(f[..., :2], old)
+            req = MaterialPointArrayBatchInput(prev, f.reshape(-1, 3, 3),
+                old.reshape(-1, 10), law.state_schema, i+1., 1.)
+            ref = _flat_array_sections(law, req, layers, .3, .015, 1.e-13)
+            for actual in (law._affine_sections(g, old, z, weights),
+                           law._affine_sections(g, old, z, weights, pool)):
+                assert actual is not None
+                for a, b in zip(actual, ref, strict=True):
+                    np.testing.assert_allclose(a, b, rtol=2e-14, atol=1e-12)
+            old = ref[3].copy()
+            prev = ref[0].reshape(-1, 3, 3)
+    assert old[..., 9].max() > 0.
+    old[-1, -1, 5] = .001
+    old[2, 0, 5] = -.001
+    assert law._affine_sections(g, old, z, weights) is None
+    f[..., 2] = law._surface_normal_guess(f[..., :2], old)
+
+    def reference(ids):
+        req = MaterialPointArrayBatchInput(
+            prev.reshape(count, layers, 3, 3)[ids].reshape(-1, 3, 3),
+            f[ids].reshape(-1, 3, 3), old[ids].reshape(-1, 10),
+            law.state_schema, 5., 1.)
+        return _flat_array_sections(law, req, layers, .3, .015, 1.e-13)
+
+    repaired = []
+
+    def repair(ids):
+        repaired.extend(ids)
+        return reference(ids)
+
+    with ThreadPoolExecutor(3) as pool:
+        mixed = law._affine_sections(g, old, z, weights, pool, repair=repair)
+    assert repaired == [2, count-1]
+    for a, b in zip(mixed, reference(slice(None)), strict=True):
+        np.testing.assert_allclose(a, b, rtol=2e-14, atol=1e-12)

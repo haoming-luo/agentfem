@@ -99,6 +99,15 @@ class _ShellStage:
         """Copy the last accepted spatial contact integration points."""
         return self._faces.samples(name)
 
+    def contact_search_diagnostics(self):
+        """Triangulated search work on this step, not accepted physics or restart state."""
+        diagnostics = {}
+        for name, face in self.contacts.items():
+            search = getattr(getattr(face, "projector", None), "search", None)
+            if search is not None:
+                diagnostics[name] = search.diagnostics()
+        return diagnostics
+
     def frozen_contact_load(self,name):
         return self._faces.frozen_contact_load(name)
 

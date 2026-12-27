@@ -257,7 +257,8 @@ The step owns velocity, acceleration, force history and work. Save the
 **step**, not only the section. Use the same input identity for restart.
 An accepted callback receives the sheet and step fraction. The existing
 `with_tools` recorder includes energy, forces **on the sheet**, moments
-about the origin, friction dissipation and release. Internal work includes
+about the origin, active sample count, normal and tangential spring energy,
+friction dissipation and release. Internal work includes
 plastic work; external work includes contact on the sheet. Do not add
 friction dissipation to that balance again. A released moving sheet is
 not an equilibrated springback shape.
@@ -269,9 +270,52 @@ the step stops at the rotation-vector branch cut. The lumped rotor uses
 ρh³/12 per unit area, including a numerical drilling component whose
 kinetic energy is reported separately. The initial time-step screen
 includes all potential contact springs, not future geometric stiffening.
-Check time refinement, energy, penetration and mesh sensitivity. Only
-uniform, budgeted fixed mass scaling is supported. No self-contact,
-force-controlled dies or automatic static handoff.
+Check time refinement, energy, penetration and mesh sensitivity. There is
+no self-contact, force-controlled die or automatic static handoff.
+
+**Choose the clock first.** For rate-independent Hill48 or logarithmic J2,
+use `dt="auto", duration=duration` instead of a step count. The initial
+tangent and potential contact springs give a ceiling. The loop uses equal
+increments, not a changing time step. Inspect `step.dt`, `step.steps` and
+`step.stability`. After touchdown and at high load, compare
+`step.recheck_stability().selected` against `step.dt`. This reads the
+accepted tangent, freezes the rotation map and surface normals, and budgets
+all potential tool springs. It does not advance time or change mass. It
+cannot certify later contact switches or quasi-static equilibrium.
+
+If the estimate falls below the current increment, repeat a short interval
+from an earlier accepted state. Restore **the original model and clock**,
+call `step.halve_time_step()` between solves, then read `step.steps` again.
+This halves the remaining time step without changing the end time, material,
+mass, velocity or past increments. Compare at equal physical times, including
+the layer plastic increments: similar tool forces can hide a local instability.
+The checkpoint retains the breakpoints (`step.summary()["halved_after"]`).
+Do not halve again when restoring an already refined checkpoint.
+
+Physical mass is the default. For a budgeted uniform factor use
+`time.FixedMassScaling`. For a local estimate, pass
+`mass_scaling=time.InitialMassScaling.from_tangent(target_increment=h,
+maximum_added_mass_ratio=budget)`. The solver uses the assembled, free
+initial tangent and the contact penalties. It computes one factor per
+node for all three translations and rotations. The total added mass divided
+by physical mass must stay within budget. No factor changes during the
+run. Inspect `step.summary()["inertia"]` for the added mass, largest factor
+and number of affected nodes. Controller indices are local, not input labels.
+Compare at fixed dt with and without scaling, then refine time at fixed mass.
+
+For large Hill48 sections, `step.solve(workers=4)` can distribute independent
+blocks to the installed native kernel. The default is one worker. Assembly,
+contact and acceptance stay on the calling thread. An unsupported lane uses
+the checked section route. Read `step.summary()["last_step_sections"]`
+after an increment for the numbers of fused and standard sections on
+that increment. A fresh or just-restored step has no local sample yet.
+Never use worker count to change physics.
+
+For triangulated tools, `step.contact_search_diagnostics()` reports query
+and sample counts, scalar fallbacks, peak candidate pairs per batch,
+motion-window reuse and elapsed seconds per tool. These counters include
+preflight and rejected attempts. They start afresh on a new step, not in
+the mechanical history. Read active points from the accepted tool frames.
 
 **Dynamic press check.** At equal physical times, refining the public
 example from 400 to 800 steps changed the final displacement by 0.0372%

@@ -9,7 +9,7 @@ from ..state import second_order_state
 from ._scaled_inertia import FixedScaledInertia
 from ._shell_dynamics import _shell_inertia
 from .explicit import central_difference
-from .mass_scaling import FixedMassScaling
+from .mass_scaling import FixedMassScaling, _InitialTangentScaling
 from .stability import (
     ExplicitStabilityContribution, _frozen_tangent_screen, combine_explicit_stability,
 )
@@ -60,15 +60,54 @@ class SpatialInertia:
             raise ValueError("An explicit shell needs free degrees of freedom.")
         if scaling is None:
             scaling = FixedMassScaling(1., 0.)
-        if not isinstance(scaling, FixedMassScaling) or scaling.factor.ndim:
-            raise ValueError("Expected uniform time.FixedMassScaling for a shell.")
-        self.factor = float(scaling.factor)
+        self.plan = None
+        self._policy = scaling if isinstance(scaling, _InitialTangentScaling) else None
+        if self._policy is None and (not isinstance(scaling, FixedMassScaling) or scaling.factor.ndim):
+            raise ValueError("Use uniform FixedMassScaling or InitialMassScaling.from_tangent for a shell.")
+        self.factor = 1. if self._policy else float(scaling.factor)
         if self.factor > 1 + scaling.maximum_added_mass_ratio:
             raise ValueError("Shell inertia exceeds the added mass budget.")
-        self.scaled = FixedScaledInertia(physical[self.u].ravel(), factor=self.factor)
-        self.mass = physical*self.factor
-        self.method = central_difference(
-            state=second_order_state(shell.state.function_space), mass=self.free/self.mass)
+        self._physical = physical
+
+    def _plan(self, stiffness, springs, physical, policy):
+        """One factor per node for all translations and spatial inertias.
+
+        For any positive w and symmetric B, 2|xi xj| <= xi² wj/wi +
+        xj² wi/wj proves B <= diag(|B|w / w). Power weights tighten
+        the row bounds without relying on convergence to an eigenvector.
+        """
+        from ._nodal_inertia import plan_nodal_inertia
+        from .stability import _absolute_tangent
+        B, scale = _absolute_tangent(stiffness, physical, self.free)
+        weights = np.ones(B.shape[0])
+        for _ in range(3):
+            weights = np.maximum(B @ weights, np.finfo(float).eps)
+        diagonal = np.zeros_like(physical)
+        diagonal[self.free] = scale * (B @ weights) / weights
+        mass = physical[self.u[:, 0]]
+        # Express rotational bounds in translational units before taking
+        # the maximum over the six degrees of freedom at each node.
+        row = np.maximum(diagonal[self.u], diagonal[self.r])
+        rows = {"initial_shell": mass[:, None]*row}
+        for term in springs:
+            rows[term.name] = np.broadcast_to(
+                mass[:, None]*term.spectral_radius_upper_bound, row.shape)
+        plan = plan_nodal_inertia(mass, stiffness_rows=rows, target_increment=policy.target_increment,
+                                   safety_factor=policy.safety_factor)
+        factors = plan.nodal_factors
+        added = float(mass @ (factors-1.) / mass.sum())
+        if added > policy.maximum_added_mass_ratio:
+            raise ValueError(f"AFM-MASS-BUDGET: initial shell plan needs added mass ratio "
+                             f"{added:g}; allowed {policy.maximum_added_mass_ratio:g}.")
+        bound = (row.max(axis=1)+sum(t.spectral_radius_upper_bound for t in springs))/factors
+        controller = int(np.argmax(bound))
+        self.plan = dict(**policy.summary(), scaled_nodes=int((factors>1.).sum()),
+                         total_nodes=len(mass), controller_node=controller,
+                         max_factor=float(factors.max()), components=list(rows))
+        self.factor = factors
+        term = ExplicitStabilityContribution.from_spectral_bound(
+            "shell_and_tools", float(bound[controller]), method="initial_weighted_row_majorant")
+        return combine_explicit_stability((term,), safety_factor=policy.safety_factor)
 
     def screen(self, shell, contacts, dt, density):
         """Rest tangent plus the full local spring budget, even before touchdown.
@@ -79,26 +118,62 @@ class SpatialInertia:
         Not a bound on future prestress, changing normals or facet switches.
         """
         try:
-            shell.refresh(time=dt, dt=dt)
+            # Only rate-independent laws can request the screen before dt is known.
+            probe = 1. if dt is None else dt
+            if self._policy is None or not shell.section._rest_tangent(probe):
+                shell.refresh(time=probe, dt=probe)
             from ..backends._compiled_forms import compile_integral
             stiffness = fem.assemble_matrix(compile_integral(shell.jacobian, shell.state.function_space))
-            base = _frozen_tangent_screen(stiffness.to_scipy(), self.mass, self.free)
+            matrix = stiffness.to_scipy()
         finally:
             shell.section.rollback()
-        terms = list(base.contributions)
+        self._springs = {}
         for name, face in contacts.items():
             k = face.pair.law.penalty
             friction = face.pair.friction
             if friction is not None:
                 k = k*(1 + friction.coefficient) + friction.tangential_penalty
-            terms.append(ExplicitStabilityContribution.from_spectral_bound(
-                "contact:"+name, 4*k/(density*shell.section.thickness*self.factor),
-                method="nominal_face_frozen_normal_all_points"))
-        estimate = combine_explicit_stability(terms, safety_factor=.8)
-        if dt > estimate.selected:
-            raise ValueError(f"Explicit shell dt={dt:g} exceeds initial screen "
-                             f"{estimate.selected:g} ({estimate.controller}).")
+            self._springs[name] = 4*k/(density*shell.section.thickness)
+        terms = self._spring_terms(self.factor)
+        if self._policy is None:
+            self.mass = self._physical*self.factor
+            base = _frozen_tangent_screen(matrix, self.mass, self.free)
+            estimate = combine_explicit_stability([*base.contributions, *terms], safety_factor=.8)
+        else:
+            estimate = self._plan(matrix, terms, self._physical, self._policy)
+            self.mass = self._physical.copy()
+            self.mass[self.u] *= self.factor[:, None]
+            self.mass[self.r] *= self.factor[:, None]
+        self.scaled = FixedScaledInertia(self._physical[self.u].ravel(), factor=self.factor)
+        self.method = central_difference(
+            state=second_order_state(shell.state.function_space), mass=self.free/self.mass)
+        if dt is not None and dt > estimate.selected:
+            raise ValueError(f"Explicit shell dt={dt!r} exceeds initial screen "
+                             f"{estimate.selected!r} ({estimate.controller}).")
         return estimate
+
+    def _spring_terms(self, factor):
+        return [ExplicitStabilityContribution.from_spectral_bound(
+            "contact:"+key, bound/factor, method="nominal_face_frozen_normal_all_points")
+            for key, bound in self._springs.items()]
+
+    def recheck(self, shell, safety):
+        """Frozen rotation map and normals. No rate or moving-normal terms."""
+        from ..backends._compiled_forms import compile_integral
+        from .stability import _singular_tangent_bound
+
+        space = shell.state.function_space
+        stiffness = fem.assemble_matrix(compile_integral(shell.jacobian, space))
+        body = _singular_tangent_bound(stiffness.to_scipy(), self.mass, self.free)
+        # Congruence by the inverse left Jacobian; inertia is isotropic
+        # within each rotor. Axis-constrained nodes rotate along that axis.
+        theta = shell.state.x.array[self.r]
+        angle = np.linalg.norm(theta, axis=1).max()
+        chart = 1. / np.sinc(angle/(2*np.pi))
+        term = ExplicitStabilityContribution.from_spectral_bound(
+            "accepted_shell", body * chart**2, method="frozen_chart_singular_bound")
+        terms = self._spring_terms(float(np.min(self.factor)))
+        return combine_explicit_stability([term, *terms], safety_factor=safety)
 
     def predict(self, dt):
         s = self.method.state

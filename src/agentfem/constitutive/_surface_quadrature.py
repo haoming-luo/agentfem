@@ -84,6 +84,78 @@ class SurfaceSectionQuadrature:
                 "gradient_convention": "orthonormal_reference_tangent_columns",
             }})
 
+    def _rest_tangent(self, dt):
+        """Use one reference section for an identical, flat, undeformed blank.
+
+        This tangent determines the exact restart identity of an initial mass
+        plan. Do not switch its arithmetic with optional native availability.
+        """
+        from ._hill48 import HillPointMaterial
+        from .finite_strain_plasticity import FiniteStrainJ2Logarithmic
+
+        if type(self.material) not in (HillPointMaterial, FiniteStrainJ2Logarithmic):
+            return False
+        eye = np.eye(3)
+        if not (self.transaction.committed["F"].values == eye).all():
+            return False
+        points = []
+        for layer in self.layers:
+            data = layer.committed_state_vectors()
+            if not len(data) or not (data == data[0]).all():
+                return False
+            points.append(MaterialPointInput(eye, eye, dt, dt, (), data[0],
+                                             state_schema=self.material.state_schema))
+        response = integrate_surface_section(self.material, points, thickness=self.thickness,
+                                             offset=self.offset, relative_tolerance=1.e-13)
+        count = self.reference_field.point_count
+        for name, values in (("resultants", response.resultants.ravel()), ("tangent", response.tangent)):
+            self.transaction.trial[name].assign(np.broadcast_to(values, (count, *values.shape)))
+        return True
+
+    def _try_affine(self, g, *, time, dt, pool=None):
+        """Fast path for a flat chart; rejected points use the regular diagnostics."""
+        integrate = getattr(self.material, "_affine_sections", None)
+        count = self.reference_field.point_count
+        if (not callable(integrate) or self.domain.comm.size != 1 or not count
+                or g.shape != (count, 2, 3, 2) or g.dtype != np.float64
+                or not np.isfinite([time, dt]).all() or dt <= 0.):
+            return False
+        from .._orientation import positive_finite_determinants
+        from ._surface_material import _section_rule
+        old_f = self.transaction.committed["F"].values.reshape(-1, 3, 3)
+        if not positive_finite_determinants(old_f).all():
+            return False
+        old = np.stack([layer.committed_state_vectors() for layer in self.layers], axis=1)
+        z, weights, _ = _section_rule(len(self.layers), self.thickness, self.offset)
+        repaired = 0
+
+        def repair(ids):
+            from .material_array_batch import MaterialPointArrayBatchInput
+            nonlocal repaired
+            repaired = len(ids)
+            # Keep the full thickness rule and its exact layer order.
+            x = g[ids, None, 0] + z[None, :, None, None]*g[ids, None, 1]
+            try:
+                n = self.material._surface_normal_guess(x, old[ids])
+                F = np.concatenate((x, n[..., None]), axis=-1)
+                request = MaterialPointArrayBatchInput(
+                    old_f.reshape(old.shape[:2]+(3, 3))[ids].reshape(-1, 3, 3),
+                    F.reshape(-1, 3, 3), old[ids].reshape(-1, old.shape[-1]),
+                    self.material.state_schema, time, dt, properties=())
+                return _flat_array_sections(self.material, request, len(z),
+                                            self.thickness, self.offset, 1.e-13)
+            except (ValueError, RuntimeError):
+                # Recover the original cell, point and layer via the normal
+                # diagnostic path. No compacted index can reach the user.
+                return None
+
+        response = integrate(g, old, z, weights, pool, repair=repair)
+        if response is None or not all(np.isfinite(a).all() for a in response):
+            return False
+        self._assign_trial(*response)
+        self._fused_points = count - repaired
+        return True
+
     def update(self, gradients, *, time, dt, parameters=(), relative_tolerance=1e-13,
                reference_maps=None):
         """Evaluate every layer before publishing any trial coefficient.
@@ -175,6 +247,10 @@ class SurfaceSectionQuadrature:
             if fatal:
                 raise SectionTrialRejected("Section update rejected collectively: " + "; ".join(fatal))
             raise SectionReturnFailure([issue for _, issue in failures])
+        self._assign_trial(corrected, resultants, tangents, states)
+        self._fused_points = 0
+
+    def _assign_trial(self, corrected, resultants, tangents, states):
         for i,layer in enumerate(self.layers):
             layer.assign_trial_state_vectors(states[:,i])
         for name,values in (("F",corrected),("resultants",resultants),("tangent",tangents)):
