@@ -431,10 +431,32 @@ Set the load from absolute time. Only modify coefficients of F, not the
 solution, supports or operator coefficients. A rejected load or failed
 corrector restores those load coefficients, not external side effects.
 
-Save `path = step.save_checkpoint(...)` after an accepted step. In a new
-process, rebuild the same problem, call `step.load_checkpoint(path)`, then
-solve to the original end time. A new output series starts at the restored
-time. Use the run directory returned by `agentfem run --json` with
+Save `path = step.save_checkpoint(...)` after an accepted step. For periodic
+saves, use `checkpoint_policy=policy` in the weak-form factory
+(`checkpoint=policy` on a supported `model.step`):
+
+```python
+from agentfem import checkpointing
+
+policy = checkpointing.every(8, directory="checkpoints", final=False)
+step = problems.second_order_transient_run(
+    system, current=w, initial_velocity=v0, update_load=forcing,
+    dt=0.6 / 48, steps=48, checkpoint_policy=policy,
+)
+step.run(until_step=24)
+path = step.checkpoints[-1].path  # actual manifest, ending in .checkpoint.json
+```
+
+In a new process, rebuild the same problem and call
+`step.load_checkpoint(path)` before advancing. If only the schedule is
+known, `policy.path(step_name=step.name, increment=24)` returns a **prefix**
+also accepted by `load_checkpoint`. The prefix itself is not a file.
+Keep the manifest and its data files together. Reuse the same step name
+and time grid. The checkpoint compares `dt` exactly: replacing `0.6 / 48`
+with the decimal literal `0.0125` changes the last bit on this grid.
+
+A new output series starts at the restored time. Use the run directory
+returned by `agentfem run --json` with
 `agentfem show RUN --summary --json` and `agentfem verify RUN --evidence --json`.
 Check the run ID, file integrity and recorded scientific claims separately.
 Do not assume the latest run succeeded or transfer a checkpoint between
@@ -456,6 +478,10 @@ the uninterrupted run exactly. Maximum absolute differences against Intel
 Mac PETSc were 5.33e-11 for native Windows without JIT and 5.99e-11 for
 Linux PETSc. Against Apple silicon PETSc they were 5.73e-11 and 6.62e-11,
 respectively (absolute limit 1e-9, zero relative tolerance).
+The [installed guidance and MPI rerun, d3e39daf](https://github.com/haoming-luo/agentfem/actions/runs/52029384930)
+passed all five jobs. Including the local Apple silicon run, the largest
+absolute difference over all six pairs was 7.19e-11 (Linux vs Windows,
+acceleration).
 
 **Parallel control (Apple silicon, 32 × 32).** With the default PETSc LU
 route (MUMPS), all three fields matched exactly at checkpoint readback
@@ -472,6 +498,28 @@ six relative errors against the analytic solution (limit 0.5%). It also
 compares the three final fields and 101 energy records to an uninterrupted
 run (absolute tolerance 1e-12, zero relative tolerance).
 It does not change the default solver or compare checkpoint files across ranks.
+
+For a different rank count on the **same backend**, check the step's
+portability capability first. On the same Mac with portable nodal checkpoints
+(`save_checkpoint(..., portable=True)`), the 1 → 2 → 4 → 1 sequence at steps
+37, 60 and 85 restored all three fields exactly at the corresponding mesh
+nodes. The largest final difference from uninterrupted serial execution was
+2.83e-11 with the direct solver and 2.22e-11 with the specified CG control.
+Node order changes with repartitioning. Match by lattice location, not row
+number. This check covers the wave fields, not arbitrary material history.
+
+**Another first-use check (Mac, serial).** A fresh agent used only installed
+help and public signatures to solve a fixed-edge membrane on the unit square.
+It prescribed `u = 16x(1−x)y(1−y)[cos(3t) + 0.5 sin(3t)]` and derived the
+force independently from `ρ u″ + b u′ − div(k grad u)`, with
+`ρ = 1+x²+y`, `b = 0.4+0.2xy` and `k = 1+x+2y`.
+Q2 represents the spatial polynomial. With 12, 24 and 48 steps to 0.6,
+the last two grids gave time orders 1.9995, 1.9934 and 2.0005 for the
+field, velocity and acceleration. After restart at step 24, all 24 remaining
+states matched the continuous solve. A separate Mac control disabled PETSc
+and JIT, installed four missing integrals and reused all four on reinstall.
+The largest difference from PETSc over 49 frames was 1.37e-12 or less.
+This extra exercise was not run on a Windows host.
 
 ## Time-dependent residuals across abstraction levels
 
