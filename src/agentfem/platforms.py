@@ -200,6 +200,10 @@ class RuntimeReport:
             lines.append(f"  accelerator {name}: {item['status']}")
             if item.get("error"):
                 lines.append(f"    {item['error']['message']}")
+        for name, item in self.execution.get("gpu_probes", {}).items():
+            lines.append(f"  optional GPU {name}: {item['status']}")
+            if item.get("reason"):
+                lines.append(f"    {item['reason']}")
         return "\n".join(lines)
 
 
@@ -284,11 +288,13 @@ def current_support() -> PlatformSupport:
     )
 
 
-def runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = True) -> RuntimeReport:
+def runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = True,
+                   probe_gpu: bool = False) -> RuntimeReport:
     """Return versions and optional integrations useful in issue reports.
 
     Data publication can inspect already loaded modules without starting
     MPI, PETSc or FEniCSx. Explicit readiness checks retain the initializing default.
+    Only probe_gpu requests tiny numerical CUDA checks. They do not affect solver_ready.
     """
 
     # Report the code that is actually executing.  Development checkouts can
@@ -309,7 +315,9 @@ def runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = Tru
         "scipy",
         "packaging",
     )
-    return RuntimeReport(
+    if probe_gpu and not initialize_numerics:
+        raise ValueError("GPU probes require numerical initialization.")
+    report = RuntimeReport(
         platform=current_support(),
         python=_platform.python_version(),
         machine=_platform.machine(),
@@ -361,6 +369,10 @@ def runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = Tru
         workspace=workspace_report().summary(),
         required=_required_runtime(initialize=initialize_numerics, load_kernels=load_kernels),
     )
+    if probe_gpu:
+        from ._gpu_probe import probe
+        report.execution["gpu_probes"] = probe()
+    return report
 
 
 def _required_runtime(*, initialize: bool = True, load_kernels: bool = True) -> dict[str, dict[str, object]]:

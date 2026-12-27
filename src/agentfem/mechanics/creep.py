@@ -977,11 +977,12 @@ class ImplicitCreepStep:
         def correct(evaluation, _iteration):
             nonlocal latest_update
             latest_update = evaluation.payload
-            if self._free is None:
+            if self._free is None and plan is None:
                 direction, reason = self._petsc_direction(evaluation)
             else:
-                direction, reason = _newton._serial_direction(
-                    self.tangent_form, self._free, evaluation.residual, self.solver_options)
+                direction, reason = _newton.correction_direction(
+                    self.tangent_form, self.bcs, evaluation.residual, self.solver_options,
+                    self._free, plan=plan)
             if reason:
                 return NewtonCorrection(False, step_length=0., rejection_reason=reason)
             iterate = self.solution if self._increment_field is None else self._increment_field
@@ -1022,13 +1023,14 @@ class ImplicitCreepStep:
                 ),
             )
 
-        outcome = run_newton_attempt(
-            self.solver_options,
-            evaluate=evaluate,
-            correct=correct,
-            release=_newton.release,
-            on_iteration=report_iteration,
-        )
+        with _newton.correction_plan(self.solver_options) as plan:
+            outcome = run_newton_attempt(
+                self.solver_options,
+                evaluate=evaluate,
+                correct=correct,
+                release=_newton.release,
+                on_iteration=report_iteration,
+            )
         update_info = outcome.payload or default_update_info
         rejection_reason = outcome.rejection_reason
         if rejection_reason == "maximum nonlinear iterations reached":

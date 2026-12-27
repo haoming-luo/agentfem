@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ._contact_path_guard import _norm3
 from ._interface_quadrilateral import BilinearReferenceTrace
 from ._q1_surface_search import Q1SurfaceSearch
 from .boundary_models.contact_response import FrictionlessPenaltyContactLaw
@@ -173,13 +174,14 @@ def _uncertain_queries(selected, query, vertices, hint, radius, pad):
     # Both index sets are sorted subsets of the same candidate list. Keep
     # storage proportional to the projections, not the entire boundary.
     previous, nodes, weights = hint
-    slots = np.minimum(np.searchsorted(previous, selected), len(previous) - 1)
+    same = np.array_equal(previous, selected)
+    slots = slice(None) if same else np.minimum(np.searchsorted(previous, selected), len(previous) - 1)
     # Even after rollback, the old parametric point on a *current* patch
     # is a surface point. The half-radius cube lies inside the search ball.
     with np.errstate(over="ignore", invalid="ignore"):
         witness = np.einsum("ij,ijk->ik", weights[slots], vertices[nodes[slots]])
         near = np.all(np.abs(query[selected] - witness) < limit, axis=1)
-    return selected[~near | (previous[slots] != selected)]
+    return selected[~near] if same else selected[~near | (previous[slots] != selected)]
 
 
 class DeformableQ1Penalty:
@@ -304,7 +306,6 @@ class DeformableQ1Penalty:
             # Outside the complete current solid box is provably outside the
             # solid. Far candidates remain in the domain, with a distance bound
             # rather than a fabricated closest point or a silently missing pair.
-            from ._contact_path_guard import _norm3
             pad = (
                 256
                 * np.finfo(float).eps
@@ -394,16 +395,16 @@ class DeformableQ1Penalty:
             )
         query = query[selected]
         separation = query - found["points"]
-        gaps = found.get(
-            "signed_gaps", np.einsum("ij,ij->i", separation, found["normals"])
-        )
+        gaps = found.get("signed_gaps")
+        if gaps is None:
+            gaps = np.einsum("ij,ij->i", separation, found["normals"])
         tangential = separation - gaps[:, None] * found["normals"]
         scale = max(
             float(np.max(np.abs(xs))), float(np.max(np.abs(xp))), self.search_radius
         )
         if np.any(
             (gaps < 0)
-            & (np.linalg.norm(tangential, axis=1) > 1024 * np.finfo(float).eps * scale)
+            & (_norm3(tangential) > 1024 * np.finfo(float).eps * scale)
         ):
             raise NotImplementedError(
                 "Active off-normal edge/corner contact requires a normal-cone formulation."
@@ -419,10 +420,12 @@ class DeformableQ1Penalty:
             status_codes=np.full(len(query), "ok"),
             method="current_q1_closest_point_reference_nodal_measure",
         )
-        response = self.law.evaluate(projection)
-        point_force = (
-            self.weights[selected, None] * response.structural_residual_tractions
-        )
+        if type(self.law) is FrictionlessPenaltyContactLaw:
+            traction, potential = self.law._assembly_fields(projection)
+        else:
+            response = self.law.evaluate(projection)
+            traction, potential = response.structural_residual_tractions, response.potential_densities
+        point_force = self.weights[selected, None] * traction
         secondary_force = np.zeros_like(xs)
         secondary_force[self.nodes[selected]] = point_force
         nodes = self.primary.quadrilaterals[found["facet_indices"]]
@@ -438,9 +441,9 @@ class DeformableQ1Penalty:
             # Varying the number of certified exterior points must not change
             # the reduction order for the same physical contact patch.
             active = gaps < 0
-            energy = self.weights[selected[active]] @ response.potential_densities[active]
+            energy = self.weights[selected[active]] @ potential[active]
         else:
-            energy = self.weights[selected] @ response.potential_densities
+            energy = self.weights[selected] @ potential
         return DeformableContactResponse(
             secondary_force,
             primary_force,

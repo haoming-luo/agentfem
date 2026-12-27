@@ -179,3 +179,21 @@ def test_penalty_contact_response_arrays_are_immutable():
         response.pressures[0] = 0.0
     with pytest.raises(ValueError):
         response.structural_residual_tractions[0, 1] = 0.0
+
+
+@pytest.mark.parametrize("dim", [2, 3])
+def test_penalty_assembly_fields_match_full_evidence_and_reject_overflow(dim):
+    normal = np.eye(dim)[-1]
+    plane = boundary_models.rigid_plane(point=tuple(np.zeros(dim)), normal=tuple(normal))
+    points = np.random.default_rng(451).normal(size=(1025, dim))
+    points[0] = 0.
+    projection = plane.project(points)
+    for penalty in (19., np.linspace(1., 30., len(points))):
+        law = boundary_models.frictionless_penalty_contact_law(penalty)
+        traction, potential = law._assembly_fields(projection)
+        response = law.evaluate(projection)
+        np.testing.assert_array_equal(traction, response.structural_residual_tractions)
+        np.testing.assert_array_equal(potential, response.potential_densities)
+    law = boundary_models.frictionless_penalty_contact_law(np.finfo(float).max)
+    with np.errstate(over="ignore", invalid="ignore"), pytest.raises(ValueError, match="Nonfinite"):
+        law._assembly_fields(projection)

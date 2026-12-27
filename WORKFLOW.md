@@ -489,6 +489,38 @@ input indices. Extract a tagged boundary through
 `interfaces.reference_trace_from_boundary`; explicitly request
 `geometry="bilinear"` for a warped Q1 face, never substitute triangular P1 traces.
 
+## Custom stationary equations
+
+Use a physical Study when it fits. Otherwise keep the unknown, boundary
+conditions and source visible, as in [two manufactured problems](examples/custom_weak_forms.py).
+The example runs with an installed JIT runtime and writes two XDMF fields.
+
+| What is missing? | What to supply |
+| --- | --- |
+| A linear term | Add `operators.from_ufl(a, name="reaction")` to a compatible matrix operator. Use `problems.linear_system(K, F, unknown=u, constraints=...)`. |
+| A nonlinear law | Build the residual with the live `u.value` and `u.test`. Pass `operators.from_ufl(R, name="balance", role="residual")` to `problems.nonlinear(balance, u.value, constraints=...)`. Omit the Jacobian for automatic differentiation. |
+| Coupled scalar laws | Split `w.value` and `w.test` for a named mixed unknown. Pass the bundle to `problems.nonlinear(R, w)`. For time dependence see `agentfem capabilities --task mixed-transient`. |
+| Vector and scalar blocks | `fields.mixed_unknown(domain, degrees={"A": 2, "b": 1}, vectors=("A",))`. Split by block with `ufl.split`. Pass the bundle as `unknown` to retain names. |
+| Incompressibility | Use `fields.velocity_pressure`. For closed flow check net flux, pressure reference and local divergence. See `--task mixed-flow`. |
+| Fourth-order equation | Use `--task split-biharmonic` only when both boundary traces are known for the split. |
+| Second order in time | Use [Newmark for fixed linear operators](docs/guide/ufl_adoption.md#second-order-transients). Supply initial field and velocity; the driver solves for initial acceleration. |
+| Evidence | Call `problem.solve_result()`, compare the named field with independent data, attach a verification claim and check refinement. Solver convergence alone is insufficient. |
+
+The [eleven benchmark families](docs/pdeagent_bench.md#boundaries-of-the-adapter)
+describe a fixed adapter, not eleven general Study factories. Heat and linear
+elasticity have physical Studies. Poisson, Helmholtz, convection–diffusion,
+reaction–diffusion, scalar wave and Burgers use scalar operators and appropriate
+time integration. Stokes and Navier–Stokes need mixed spaces and a pressure
+reference where applicable. The biharmonic adapter uses a split formulation;
+its boundary conditions do not represent every fourth-order problem.
+
+On precompiled targets, each integral must match an installed kernel, including
+loads, tangents and diagnostics. Use `agentfem capabilities --task missing-forms --json`
+for a read-only preflight. If any are missing, stop and request a
+[reviewed supplement](docs/guide/ufl_adoption.md#adding-reviewed-weak-forms-on-windows)
+or ask to use a JIT target. Never change physics, install unapproved code or
+silently switch targets.
+
 ## Reviewed legacy VUMAT sources
 
 For explicitly reviewed strain-history-only sources, use

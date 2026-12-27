@@ -6,22 +6,14 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from .search import _TriangleCandidateBatch
-
-
-def _dot(a, b):
-    return np.einsum("ij,ij->i", a, b)
+from ._triangle_arrays import dot as _dot, plane_projection
 
 
 def _closest(x, triangles):
     """Project onto the plane if interior, otherwise minimize on the three edges."""
+    bary, _, _ = plane_projection(np, x, triangles)
     a, b, c = triangles.transpose(1, 0, 2)
-    ab, ac = b - a, c - a
-    n = np.cross(ab, ac)
-    den = _dot(n, n)
-    v = _dot(np.cross(x - a, ac), n) / den
-    w = _dot(np.cross(ab, x - a), n) / den
-    bary = np.stack((1.0 - v - w, v, w), axis=1)
-    nearest = a + v[:, None] * ab + w[:, None] * ac
+    nearest = a + bary[:, 1:2] * (b - a) + bary[:, 2:3] * (c - a)
     outside = np.flatnonzero(bary.min(axis=1) < 0.0)
     if len(outside):
         y = x[outside]

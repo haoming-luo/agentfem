@@ -1,0 +1,335 @@
+{
+  "reference": "ac41658cbdaf",
+  "candidate": "9df0392a6fa34c546a14a4b9f5e8cb3649d5404b",
+  "nvidia": {
+    "device": "Tesla T4",
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "scope": "Colab free runtime. Synthetic operator test, not installed project CI. Console summary transcribed from the notebook. No raw device JSON retrieved.",
+    "driver": "validation/portability/export_impact_notebook.py --solid AgentFEM-phase4.ipynb",
+    "notebook_sha256": "cc9a92d7976a4b26645b26a63321939aad4bd7e1d28ae2f749a09a743fa93bc0",
+    "source_files_checked": 23,
+    "printed_status": "AFM_DONE Saved agentfem-solid.json",
+    "timing": "112 steps. Wall time includes construction, search, upload, graph capture where selected, dynamics, contact trace and readback. Median of 3 timed samples after warmup. All routes are candidate code.",
+    "measurements": [
+      {
+        "cells": 3180,
+        "numpy_ms": 528.5596020000298,
+        "cuda_ms": 881.2332319999996,
+        "cuda_graph_ms": 299.4661299999848,
+        "numpy_over_graph": 1.7650062863538414,
+        "max_abs": 4.919675777870225e-15
+      },
+      {
+        "cells": 37452,
+        "numpy_ms": 6426.649965000024,
+        "cuda_ms": 978.4085770000388,
+        "cuda_graph_ms": 541.413365999972,
+        "numpy_over_graph": 11.870135405930034,
+        "max_abs": 1.2052858711086856e-14
+      },
+      {
+        "cells": 96780,
+        "numpy_ms": 15020.952238999997,
+        "cuda_ms": 1227.9042389999972,
+        "cuda_graph_ms": 1015.7248410000079,
+        "numpy_over_graph": 14.788406891980186,
+        "max_abs": 3.089195566019498e-14
+      }
+    ]
+  },
+  "mac": {
+    "machine": "arm64",
+    "os": "26.6.2",
+    "python": "3.11.15",
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "protocol": "Each version runs in a separate interpreter with one CPU thread. Four pairs in alternating order, warm once then measure twice. 64 increments in windows of 12, 12, 16 and 24. Integration and observation including contact traces, excluding construction. hot_ms covers the last 40 increments. Each digest spans all arrays of the four observations in sorted field order. Same-backend equality only.",
+    "cpu": [
+      {
+        "cells": 732,
+        "mixed_sliding": true,
+        "field_arrays": 64,
+        "digest": "327f088d1cc760ad89dbe6b162b1270ba8fa5f78f5da75925957dd1c221ff17d",
+        "active_samples": 2525,
+        "ms": {
+          "reference": [
+            95.808416,
+            94.979625,
+            93.314833,
+            93.978834,
+            92.865584,
+            97.776834,
+            93.703418,
+            93.086666
+          ],
+          "candidate": [
+            72.191125,
+            71.240875,
+            72.691084,
+            73.112417,
+            72.260375,
+            71.904416,
+            70.83225,
+            70.544376
+          ],
+          "median_paired_speedup": 1.3212198360347485
+        },
+        "hot_ms": {
+          "reference": [
+            59.947042,
+            59.114458,
+            57.94175,
+            58.760792,
+            58.25925,
+            60.473917,
+            58.536542,
+            58.390333
+          ],
+          "candidate": [
+            44.931667,
+            44.171875,
+            45.082959,
+            45.617792,
+            45.003125,
+            44.610541,
+            44.234042,
+            43.651959
+          ],
+          "median_paired_speedup": 1.3287597023294544
+        }
+      },
+      {
+        "cells": 3180,
+        "mixed_sliding": false,
+        "field_arrays": 48,
+        "digest": "fb2799b5ebdcf32a3f3d48634b9da0a8132bb983aa863d591bdcb903126ef147",
+        "active_samples": 5811,
+        "ms": {
+          "reference": [
+            86.891418,
+            88.160916,
+            87.081708,
+            86.817876,
+            86.970082,
+            100.36575,
+            85.538125,
+            86.996624
+          ],
+          "candidate": [
+            74.910042,
+            76.131957,
+            79.337625,
+            79.595834,
+            76.920376,
+            77.093168,
+            75.479167,
+            75.258249
+          ],
+          "median_paired_speedup": 1.1446213005758774
+        },
+        "hot_ms": {
+          "reference": [
+            54.076542,
+            53.957625,
+            54.884708,
+            54.602792,
+            53.328708,
+            59.653833,
+            53.284458,
+            54.212791
+          ],
+          "candidate": [
+            46.604583,
+            47.417916,
+            48.975208,
+            48.07125,
+            47.602083,
+            47.9085,
+            47.181542,
+            47.078833
+          ],
+          "median_paired_speedup": 1.1368942609494512
+        }
+      }
+    ],
+    "torch-cpu": [
+      {
+        "cells": 732,
+        "mixed_sliding": true,
+        "field_arrays": 64,
+        "digest": "f24bda0a83682c6cdfdb4dec70c566b2b59fe287eee4e49c3cc01f355d67c76b",
+        "active_samples": 2525,
+        "ms": {
+          "reference": [
+            155.533376,
+            153.440707,
+            148.217709,
+            149.221583,
+            148.94075,
+            147.862667,
+            153.097749,
+            150.935291
+          ],
+          "candidate": [
+            112.071709,
+            111.396501,
+            117.861043,
+            114.715834,
+            111.172542,
+            110.447127,
+            110.643666,
+            109.396167
+          ],
+          "median_paired_speedup": 1.3585772353177392
+        },
+        "hot_ms": {
+          "reference": [
+            95.960584,
+            95.502999,
+            92.607667,
+            93.127708,
+            93.031166,
+            92.179125,
+            95.863957,
+            94.0325
+          ],
+          "candidate": [
+            69.589626,
+            69.906,
+            73.758959,
+            72.0625,
+            68.824291,
+            68.372793,
+            68.812333,
+            67.954292
+          ],
+          "median_paired_speedup": 1.35894152588263
+        }
+      },
+      {
+        "cells": 3180,
+        "mixed_sliding": false,
+        "field_arrays": 48,
+        "digest": "93eeba74dd05de3c8c73566929b01b31456596fd9e831fadcfc418e6e55fff68",
+        "active_samples": 5811,
+        "ms": {
+          "reference": [
+            90.364542,
+            91.815542,
+            87.699043,
+            91.741292,
+            88.054835,
+            86.901708,
+            87.357583,
+            87.646249
+          ],
+          "candidate": [
+            77.562374,
+            76.782624,
+            76.893625,
+            78.03725,
+            75.08221,
+            75.101291,
+            75.982083,
+            75.219833
+          ],
+          "median_paired_speedup": 1.165128873406076
+        },
+        "hot_ms": {
+          "reference": [
+            56.074583,
+            58.104416,
+            54.674543,
+            57.59625,
+            54.303334,
+            54.09575,
+            54.27575,
+            54.275666
+          ],
+          "candidate": [
+            47.823791,
+            47.582874,
+            48.308625,
+            48.850292,
+            46.823209,
+            46.544666,
+            46.665207,
+            46.243125
+          ],
+          "median_paired_speedup": 1.1678065038704308
+        }
+      }
+    ],
+    "input": "verify_resident_solid.model(6, tabulated=True) with the triangle plus bilinear split from verify_composition. Split the penalty evenly. Both pairs use friction=0.2 and slip_speed=1.0. The second case uses model(12) unchanged. Advance each window with DT=0.004, record_contact=True and capture=False."
+  },
+  "implicit": {
+    "backend": "Test driver using SciPy SuperLU, CPU only",
+    "nvidia_verified": false,
+    "change": {
+      "plans": 1,
+      "factorizations": 24,
+      "numeric_reuses": 0,
+      "solves": 24,
+      "max_backward_error": 4.7475050649825e-16,
+      "csr_bytes": 1392864,
+      "frees": 1,
+      "max_abs_error": 5.551115123125783e-16
+    },
+    "repeat": {
+      "plans": 1,
+      "factorizations": 4,
+      "numeric_reuses": 20,
+      "solves": 24,
+      "max_backward_error": 4.871948630359871e-16,
+      "csr_bytes": 232144,
+      "frees": 1,
+      "max_abs_error": 8.881784197001252e-16
+    },
+    "J2_linear": {
+      "plans": 3,
+      "factorizations": 23,
+      "numeric_reuses": 1,
+      "solves": 24,
+      "max_backward_error": 1.8112633599796002e-16,
+      "csr_bytes": 584660,
+      "frees": 3
+    },
+    "J2_table": {
+      "plans": 3,
+      "factorizations": 23,
+      "numeric_reuses": 1,
+      "solves": 24,
+      "max_backward_error": 2.3287671771166297e-16,
+      "csr_bytes": 584660,
+      "frees": 3
+    },
+    "command": "verify_gpu_operators.sparse_corrections with drivers from tests/test_gpu_sparse.py, repeated=False and repeated=True. The J2 cycles use the same driver for the shared serial Newton corrections, with CPU material integration. CSR bytes measure host API arguments."
+  },
+  "cpu_cross_platform": {
+    "fields": 102,
+    "values": 91652,
+    "max_abs": 2.6645352591003757e-15,
+    "field": "step3_a",
+    "rtol": 2e-10,
+    "atol": 2e-12,
+    "input": "Mac arm64 and Linux aarch64 installed wheel without importing PyTorch. Four windows of the 732-cell mixed sliding control, verify_resident_finite.sequence on CPU with windows=16 and size=8, and sliding_impact. Check every returned field."
+  },
+  "checks": {
+    "mac_source": {
+      "passed": 699,
+      "skipped": 28
+    },
+    "mac_wheel": {
+      "passed": 354,
+      "skipped": 13
+    },
+    "mac_wheel_two_ranks": {
+      "passed_per_rank": 54
+    },
+    "linux_wheel_no_torch": {
+      "passed": 259,
+      "skipped": 108
+    }
+  }
+}

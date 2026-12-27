@@ -10,7 +10,8 @@ import ufl
 
 from ._compiled_forms import UnsupportedForm, bind
 
-from ._serial_factor import SingularSystem, algebra, factorize
+from ._serial_factor import SingularSystem, algebra, close_factor, direct_options, factorize, residual_norm
+from . import _cudss
 
 
 def _factor(matrix, free, package=None):
@@ -30,7 +31,9 @@ def _set_constraints(bcs, x):
     return seen
 
 
-def _terms(expression, space):
+def _terms(expression, space, *, jit=False):
+    if jit:
+        return ((fem.form(expression), None),)
     # Compose installed kernels, not whole problems. A new sum (C/dt + K,
     # convection, multiple loads) needs no extra compiled binary.
     terms = tuple(bind(ufl.Form([i]), space) for i in expression.integrals())
@@ -89,13 +92,33 @@ class _DirectInfo:
         return asdict(self)
 
 
+def _direct_package(options, *, periodic=False):
+    """Select only an explicitly supported serial policy before form assembly."""
+    allowed = (None, *direct_options())
+    if periodic:
+        from ..solvers import LinearSolverOptions
+        allowed += (LinearSolverOptions(mpc_assembly="algebraic"),)
+    package = getattr(options, "factor_solver_type", None)
+    if options not in allowed:
+        if package == _cudss.PACKAGE:
+            raise UnsupportedForm("nvidia_cudss supports direct_solver only, without PETSc overrides.")
+        if package:
+            raise UnsupportedForm(f"Explicit solver package {package!r} requires PETSc.")
+        raise UnsupportedForm("Specialized solver options require PETSc.")
+    algebra(package)
+    return package
+
+
+def _jit_forms(package):
+    from dolfinx import has_petsc
+    return has_petsc and package == _cudss.PACKAGE
+
+
 class PreparedSerialLinear:
     """Retain one factorization; reject changes to the prepared operator."""
 
     @classmethod
     def from_system(cls, system, solution, bcs, options, mpc):
-        from ..solvers import LinearSolverOptions, direct_solver
-        allowed = (None, direct_solver(), direct_solver(package="mumps"))
         graph = None
         if mpc is not None:
             from ._serial_periodic import SerialPeriodic
@@ -104,22 +127,16 @@ class PreparedSerialLinear:
                 raise UnsupportedForm("Other MPC types require PETSc.")
             if graph.function_space != solution.function_space:
                 raise ValueError("MPC belongs to another space.")
-            allowed += (LinearSolverOptions(mpc_assembly="algebraic"),)
-        if options not in allowed:
-            package = getattr(options, "factor_solver_type", None)
-            if package:
-                raise UnsupportedForm(f"Explicit solver package {package!r} requires PETSc.")
-            raise UnsupportedForm("Specialized solver options require PETSc.")
-        package = getattr(options, "factor_solver_type", None)
-        algebra(package)
+        package = _direct_package(options, periodic=graph is not None)
         return cls(system.lhs_form(), system.rhs_form(), solution, bcs, graph=graph, package=package)
 
     def __init__(self, lhs, rhs, solution, bcs=(), *, projection=False, graph=None, package=None):
         self._set_space(solution, bcs)
         V = solution.function_space
-        a = _terms(lhs, V)
-        self.rhs = _terms(rhs, V)
-        self.signatures = [key for _, key in a + self.rhs]
+        jit = _jit_forms(package)
+        a = _terms(lhs, V, jit=jit)
+        self.rhs = _terms(rhs, V, jit=jit)
+        self.signatures = [key for _, key in a + self.rhs if key is not None]
         self.constants = [(c, c.value.copy()) for c in lhs.constants()]
         self._factorize(_matrix(a), require_support=solution.ufl_shape and not projection, graph=graph, package=package)
 
@@ -183,8 +200,9 @@ class PreparedSerialLinear:
         # Project before subtracting. Opposite face loads can cancel down
         # to roundoff; test the reduced equation against its own RHS.
         defect = residual[free] if T is None else T.T @ (self.matrix @ correction) - lifted
-        norm = float(np.linalg.norm(defect))
-        relative = norm / max(float(np.linalg.norm(lifted)), np.finfo(float).tiny)
+        norm = residual_norm(defect)
+        scale = max(residual_norm(lifted), np.finfo(float).tiny)
+        relative = norm / scale if np.isfinite(scale) else np.inf
         if not np.isfinite(x).all() or not np.isfinite(residual).all() or not relative <= 1e-9:
             raise RuntimeError("AFM-SERIAL-RESIDUAL: sparse solution failed the free residual check.")
         self.solution.x.array[:] = x
@@ -193,7 +211,8 @@ class PreparedSerialLinear:
         scalar = not self.solution.ufl_shape
         self.last_solve_info = _DirectInfo(
             norm, relative, float(residual[self.fixed].sum()) if scalar else None,
-            kind="mumps_direct" if self.algebra == "mumps.Context" else "scipy_sparse_direct",
+            kind={"mumps.Context": "mumps_direct", _cudss.ALGEBRA: "nvidia_cudss_direct"}.get(
+                self.algebra, "scipy_sparse_direct"),
         )
         return self.solution
 
@@ -207,10 +226,11 @@ class PreparedSerialLinear:
         return {**evidence, "kind": "prepared_serial_linear", "closed": self.closed,
                 "matrix_assembly_count": 1, "rhs_assembly_count": self.solve_count,
                 "solve_count": self.solve_count,
-                "solver": {"kind": self.algebra, "forms": "precompiled",
+                "solver": {"kind": self.algebra, "forms": "precompiled" if self.signatures else "jit",
                            "signatures": self.signatures, "precision": "float64"}}
 
     def close(self):
+        close_factor(self.factor)
         self.factor = self.matrix = self.transform = self.rhs = None
         self.closed = True
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 from time import perf_counter
 
 from .. import fields as field_api
-from .core import from_solution
+from ._problem import _solution_result
 from .execution import add_execution_trace
 from .lifecycle import attach_checkpoint_contract, execution_context
 from .performance import attach_performance
@@ -59,7 +59,8 @@ def from_transient_step(
             "source": "SimulationResult.performance",
             "timing_aggregation": "min_mean_max_across_ranks",
         }
-    result = from_solution(
+    result = _solution_result(
+        getattr(step, "problem", None),
         solution,
         name=step.name,
         unit=_declared_units(step)[0],
@@ -172,18 +173,19 @@ def _attach_field_output(result, step, output_fields) -> None:
     primary = None if not output_fields else field_api.unwrap(output_fields[0])
     primary_shape = () if primary is None else tuple(getattr(primary, "ufl_shape", ()))
     vector_primary = len(primary_shape) == 1
+    can_warp = field_api._warp_vector(primary)
     domain = None if primary is None else primary.function_space.mesh
     backend = getattr(step, "last_output_backend", None)
     storage_name = (
         None
-        if not vector_primary
+        if not can_warp
         else (
             "U"
             if backend in {"agentfem_unified_xdmf", "agentfem_composite_xdmf"}
             else str(getattr(primary, "name", "Displacement"))
         )
     )
-    semantic_name = "Displacement" if vector_primary else None
+    semantic_name = "Displacement" if can_warp else None
     is_paraview = path.suffix.lower() == ".pvd"
     result.metadata["field_output"] = {
         "status": "completed",
@@ -213,7 +215,7 @@ def _attach_field_output(result, step, output_fields) -> None:
         "physical_model_dimension": (
             None if domain is None else int(domain.geometry.dim)
         ),
-        "warp_compatible": bool(vector_primary),
+        "warp_compatible": bool(can_warp),
         "field_aliases": (
             {}
             if storage_name is None or semantic_name is None

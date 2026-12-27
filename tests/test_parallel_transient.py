@@ -20,6 +20,53 @@ from agentfem import (
 )
 
 
+@pytest.mark.skipif(MPI.COMM_WORLD.size < 2, reason="requires distributed state")
+def test_distributed_wave_restart_with_declared_cg(tmp_path):
+    """Separate checkpoint identity from parallel direct factorization order."""
+    from agentfem import problems, solvers
+    from validation.portability import second_order as wave
+
+    comm = MPI.COMM_WORLD
+    root = Path(comm.bcast(str(tmp_path) if not comm.rank else None, root=0))
+
+    def make():
+        system, w, load, profile, measure = wave.build(32)
+        # The effective operator of this particular problem is SPD.
+        solver = solvers.LinearSolverOptions(
+            ksp_type="cg", pc_type="jacobi", rtol=1e-14, atol=1e-16, max_it=200)
+        step = problems.second_order_transient_run(
+            system, current=w, initial_velocity=lambda x: .6*wave.profile(x),
+            dt=wave.T/100, steps=100, solver_options=solver, progress=False,
+            update_load=time.input_update(load, effects="rhs", identity={"damping": .35}))
+        return step, (profile, measure, wave.reference_amplitude(w))
+
+    full, _ = make()
+    full.run(until_step=37)
+    path = full.save_checkpoint(root / "wave")
+    resumed, reference = make()
+    resumed.load_checkpoint(path)
+
+    def maximum_difference():
+        errors = [np.max(np.abs(getattr(full.state, key).value.x.array
+                                - getattr(resumed.state, key).value.x.array), initial=0.)
+                  for key in "uva"]
+        local = float(max(errors)) if np.isfinite(errors).all() else float("inf")
+        return comm.allreduce(local, op=MPI.MAX)
+
+    assert maximum_difference() == 0.
+    restored = wave.errors(resumed.state, 37*full.dt, *reference)
+    full.run()
+    result = resumed.solve_result()
+    end = wave.errors(resumed.state, wave.T, *reference)
+    claims = wave.field_claims(restored, end, first="restored")
+    result.verify("release", claims=claims).require("verified")
+    assert maximum_difference() <= 1e-12
+    assert resumed.accepted_times == full.accepted_times
+    assert len(resumed.history_records) == len(full.history_records) == 101
+    for left, right in zip(full.history_records, resumed.history_records, strict=True):
+        assert left == pytest.approx(right, abs=1e-12, rel=0)
+
+
 def _distributed_state_dependent_heat_step(*, operator_policy="auto"):
     domain = mesh.rectangle(
         (0.0, 0.0),

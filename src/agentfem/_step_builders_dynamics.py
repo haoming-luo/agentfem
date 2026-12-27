@@ -41,6 +41,29 @@ def _explicit_inertia(mass, state):
     )
 
 
+def _explicit_external_force(model, target):
+    """Bind distributed and discrete forces once, preserving their work pairs."""
+    from . import operators
+
+    ordinary = [
+        item for item in model.loads if not isinstance(item, load_api.NodalForce)
+    ]
+    discrete = [
+        item.bind(target)
+        for item in model.loads
+        if isinstance(item, load_api.NodalForce)
+    ]
+    external_parts = (
+        [operators.force_vector(target, ordinary, study=model.study)]
+        if ordinary
+        else []
+    ) + discrete
+    external = (
+        operators.combine(*external_parts, name="F") if external_parts else None
+    )
+    return external
+
+
 def explicit_dynamics(
     model,
     *,
@@ -146,24 +169,7 @@ def explicit_dynamics(
             dt = stability.selected
         elif not np.isfinite(float(dt)) or float(dt) <= 0:
             raise ValueError("Explicit dt must be positive or 'auto'.")
-        from . import operators
-
-        ordinary = [
-            item for item in model.loads if not isinstance(item, load_api.NodalForce)
-        ]
-        discrete = [
-            item.bind(target)
-            for item in model.loads
-            if isinstance(item, load_api.NodalForce)
-        ]
-        external_parts = (
-            [operators.force_vector(target, ordinary, study=model.study)]
-            if ordinary
-            else []
-        ) + discrete
-        external = (
-            operators.combine(*external_parts, name="F") if external_parts else None
-        )
+        external = _explicit_external_force(model, target)
         residual = model.force_balance(
             internal=model.internal_force(selected_state.u),
             external=external,
@@ -201,6 +207,7 @@ def explicit_dynamics(
     if energy_stiffness is not None and any(
         isinstance(item, load_api.NodalForce) for item in model.loads
     ):
+        from . import operators
         from .diagnostics import LinearDynamicWorkMonitor
 
         # This bounded route excludes prescribed support motion: its work

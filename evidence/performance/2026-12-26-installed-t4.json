@@ -1,0 +1,1353 @@
+{
+  "schema": "agentfem.gpu.installed.v1",
+  "gpu": "Tesla T4",
+  "base": "9c358c31ad6b1fc8afbe457e5074f6360bcb6096",
+  "patch_sha256": "33bf35311d28f8b1bf2244294c4a80ef653d6086edff6678cb869418b4c9dc32",
+  "files": {
+    "src/agentfem/_body_pipeline.c": "c12f5ac0dafb8d98b26907d2250a31f5cd5e40581789937a0d17ebfd3f5c2d52",
+    "src/agentfem/_builtin_step_providers.py": "6a5b0619ebb2557739906e38003d22fb2377e3d8be6f65ed0fc83dedebe6d8b7",
+    "src/agentfem/_bulk_columns.h": "0d5294823dd6d75411c0db272f1b02a0cae8d889c1b4144c9f9ca8cb5209853c",
+    "src/agentfem/_closed_q1_surface.py": "c2be63eb76f4b4da62177e4e46e22fa26a9c2331d6e165a3cb4b011211656766",
+    "src/agentfem/_cohesive_arrays.py": "771ca614248a6d704946d3a0d061c34ee995d0c6b0cf5edd25263e42b85645c4",
+    "src/agentfem/_deformable_q1_contact.py": "af3f6ca934c06ebde85dba2e4e147a3d50212918c5eb8a9fc559bbb2662aa6fb",
+    "src/agentfem/_gpu_probe.py": "f5895342c9f4ff7a6b440653628c7d9392f6e858bda3708bf930b7890014236e",
+    "src/agentfem/_hex_auxiliary.h": "14da62d11430b0e07ca893f229baf00236e9c9821d8ba10f143401dba9e9d1c4",
+    "src/agentfem/_hex_cell.h": "54d2a2798d5738610c66edf9d7a05a3ba4786dacc376c60ec06e7a81ce1e3c52",
+    "src/agentfem/_hex_node_gather.h": "9693ee04cab97435a026c5faf6b30ce96a342f938478266730471e6eccbc9ecb",
+    "src/agentfem/_hex_work.h": "89f1892c83cdf0b5cc479b5acbcf2e3c1a6e871033e748c6caa5145d8b6de44e",
+    "src/agentfem/_history_motion.h": "71656c0e8ef2011a2da0d7d3ee1c4d2bc7b98dff1954d4494816589201761b93",
+    "src/agentfem/_history_pair.h": "56648ef1e666a80e171b01ac156f383b2b8026789a7900a15174a1fd39d48e1b",
+    "src/agentfem/_linear_explicit_body.py": "51831203a55840f5b2dad2e7ab45c061f541e8cf06721bf227e7dfec0e2a9f30",
+    "src/agentfem/_native_worker_pool.h": "bc6af4a31711c86c56193609b188418f3efd66af1a3f37dc0c15351d24d9af64",
+    "src/agentfem/_step_builders_dynamics.py": "76925b90a3f6de96276566a3da03957fbb3fee5657b6de2dbcabae1b514d2393",
+    "src/agentfem/_step_resident.py": "e28044b7e67aada974709788362424fda6b761abeb0ebfa71ec1fb8d6b33e3f2",
+    "src/agentfem/_transient_problems.py": "59a44fd9911b3174db40eebc3605177ae2020d7c9928fb7d4435961206aec967",
+    "src/agentfem/backends/_compiled_forms.py": "333d542fa4eba86cc38fedac96edb9b72999404d1277533fe321624d174ff533",
+    "src/agentfem/backends/_cudss.py": "1f2e9bd3fd46adf4d80526db060398c5c9a813dc301439a5e99146096da716f4",
+    "src/agentfem/backends/_form_pack.py": "ba85446171732fce1f9eda5ebc7aa37d30a535154a8e30a22e84b3b3d3f28195",
+    "src/agentfem/backends/_local_lu.py": "bed42a44dbdab46609a4298bfd0b81be47eb4933621d0308e56c908499e16b28",
+    "src/agentfem/backends/_newton.py": "8c31716b85cb2ef1c430115bf95172e5f1a5d81a1e90174ad2c9f883acc828f6",
+    "src/agentfem/backends/_serial_factor.py": "299006be4d8ef66a8654aa0e26d61f3f0f1c122512d4725aa0f811ed83f1a80e",
+    "src/agentfem/backends/_serial_linear.py": "83c90d5affd6f186367b335a0d5e35d6e6ef3f4ca12f74c11863946eeba679ed",
+    "src/agentfem/boundary_models/_batch_triangle.py": "709933cd2c191d20595a5ddc0bde77ce7adb85e2c34b65ac5fa208f2021b4651",
+    "src/agentfem/boundary_models/_native_swept.py": "69aec66dfe5e4bed8d7a849379d3df8c89f73a96ab55cc9ca80688c94c7a2f3a",
+    "src/agentfem/boundary_models/_resident_contact.py": "f90c876f33962e04355d10b25b1fc349bdabb0bcc66bf0a1eaa3e787267c2347",
+    "src/agentfem/boundary_models/_resident_projection.py": "f2e55d0231917780bfb7407d7a2527e229afc44bc03c6530c55bcf8014aa104f",
+    "src/agentfem/boundary_models/_triangle_arrays.py": "d6512cbe1697ac55e0533fce5f9a8b5c6bcd237b93330f22d1f179dab119baf1",
+    "src/agentfem/boundary_models/contact_response.py": "df4419487c50cfb386a5aca82fff560af5bd1dec2336ab23d43878d8197d54ed",
+    "src/agentfem/boundary_models/rigid.py": "e186d70f676e1e1950e08d54ba7b2aaab9f6e82e3abaf3393a0a2b82b08da4c4",
+    "src/agentfem/cli.py": "13fae6d1adf98bfde692f75e3ec954582091a167fc816987a02396575b80ecec",
+    "src/agentfem/constitutive/_device_batch.py": "9de51a654274f39d3b31732c1f4844ccde85d2b1cdd7c58a43d637da619901a2",
+    "src/agentfem/constitutive/_j2_batch.py": "5c25d4aaa3b987fb2bd22ed4c8b48961d68dd27a09bd2d729cad9a8c236a3128",
+    "src/agentfem/constitutive/_resident_material.py": "a1fca9c697d668a8b3f36567f3b244a69ae50bae3c7db3b155e3c51d14006f88",
+    "src/agentfem/constitutive/plasticity.py": "d20ee2690b291437a91ce08fca8008326e50a5044a81ec8cf10be66bf14f6fe9",
+    "src/agentfem/constitutive/quadrature.py": "5e345d6502b468e4d662e8d5f72877c0c68ec3226afd788805fdb4cc236e14e4",
+    "src/agentfem/constitutive/small_strain_explicit.py": "497af071737547b4faace61f1fa0c27ded450acd6971ef1358e298ccf0da4865",
+    "src/agentfem/constitutive/viscoelasticity.py": "7a04c31eb97d704c4ab8dc0f4565b4785fe3bd238a5482c9068b5759e4b0a8c3",
+    "src/agentfem/dependencies.py": "8e8c62ca08b26dd22ba02a9708a267df1f4dbb6a5761af3ebc923ce5a42e9556",
+    "src/agentfem/elements/_composite_material.py": "4f30bd848aa9172410cca1b723cb1a7446c2e9d9358f4441185df6275096d9c6",
+    "src/agentfem/elements/_finite_uniform_hex_dolfinx.py": "5f8f6cfd76f723624fc36a199f5aa1510d905a5091993271921fd0a492074ce8",
+    "src/agentfem/elements/_hex_dolfinx_layout.py": "3dcda9c3b13d79ec7c138c5b97ab7feca1e1b70638fcafe51688dae0fbbda194",
+    "src/agentfem/elements/_local_assembly.py": "dd7312a4bb2442a253285f1023df84323f6ce5c5534981ee20aebe8ef28286f3",
+    "src/agentfem/elements/_resident_elements.py": "bae10806c3392df6fe52f3ec5cee93a24171add0cff61bcb858256d332b90c74",
+    "src/agentfem/elements/explicit_execution.py": "6576101f46c2d25e088ad103d86000aff64ccfd411178dbb9dd12801683bd113",
+    "src/agentfem/forms.py": "dad4b0a95f211a71c6efc04247de11145e668e1d51b7c6e5e47e8659ab958acb",
+    "src/agentfem/interfaces.py": "b83d745bc6470d3af98320a105aaf8e7d9ddc01a5ff9de638033df6c260190d7",
+    "src/agentfem/mechanics/_creep_heat.py": "bb02772366443d87060aab8f13c5b4119d6927b7bda07c5adc4686d5c1545264",
+    "src/agentfem/mechanics/_resident_inputs.py": "97b7cf763cde981e83f69b9d364860fa9d0af2933628a6d5312c7ffd9034fc4e",
+    "src/agentfem/mechanics/_resident_solid.py": "12494d28434815851bd91659c52204b6289f098b9da7a4ea99b6b4a2a082a764",
+    "src/agentfem/mechanics/creep.py": "bf11b2edc590dd420899f6e97ac03a9cd409d8108d723233b1a4dd3ea230bba1",
+    "src/agentfem/mechanics/plasticity.py": "bb970d1ce90fb2b74e256408ebc82034126f7bc0c2d2970e48638ab3720e6efa",
+    "src/agentfem/native/q1_swept_native.c": "efd90ef718a3d0d80ba13157ec33f9eef49785f11c481b615fb7eb52002795ce",
+    "src/agentfem/platforms.py": "102ffe1dfb20a4a51473de8acb57718f051b9b022a011527ed12bf0edd7c79ec",
+    "src/agentfem/problems.py": "19d52c7f857a27761746a3c60aacfc92e8194b9c935bfb3dfb86d789f296af53",
+    "src/agentfem/solvers.py": "22c82bd21a884167de0972c34298176dfc9c55ad33a308a5be9127b46e546494",
+    "src/agentfem/step_providers.py": "f5bb0159a90ecd13ed04ff01efd61424137c03a5ec300c60fa822931da900237",
+    "src/agentfem/time/__init__.py": "adcc237cb97f9228424e387430b87b10b3c466d95fda9fc092ddc1c8eb8e1239",
+    "src/agentfem/time/_cuda_step.py": "bd45675795320cea7edac7d60e8b448d4e0cd73bdc24bf9dafc32644ed1155bc",
+    "src/agentfem/time/_explicit_arrays.py": "f8677bd5459a418e244da7cc03094b9c8024d208d66598838d67c71a58e88b8d",
+    "src/agentfem/time/_resident_policy.py": "c5de3a5ead9e0067b2780556040c9ea6c53ac1e7c874a10eafbea34eb87b99d3",
+    "src/agentfem/time/_resident_state.py": "2f82950950e0eb44ac10febdd7b32cbfcd04d02d9c8aea3ed431c83d379d5e29"
+  },
+  "checks": {
+    "verify_gpu.py": "f05fcba9568293a52294dcafb7759644adcc16b9481f4230caf9c0073847dd0b",
+    "verify_gpu_operators.py": "64c61deb39fadc3e6ce51ea6fd4fa244e6ed10bd3806d5ecff203ea433acc3f2",
+    "verify_resident_project.py": "dadd0559c8ab00f73a40c0eaa31b7786024a02509134b2efffc6b45c5f17e7ef",
+    "j2.py": "bb401659ccc4d9eb14597b21488f292f073cb3bd1ed6bbe13d74c33f2599bc5e",
+    "nonlinear_verification.py": "8796480f19838be9de9a848e56561b7d9ae3f09cc98a2bde5a741a753711f5e4",
+    "solid_verification.py": "4046bb630a5fdd4eba094a61c40731ce1835c0d1e401ec3eb8a7eea60accb26c",
+    "history_verification.py": "9e920b8659e944bb034c5fe6014331802623c324a592439a6fb1bd454b7a04b4",
+    "creep.py": "a2537b19281035f783a060fcf44390a1c4f15b859e39ebe75efbe6032dd8ce50",
+    "neural_material_probe.py": "f435ffe38f6bdaf75a5b06300ee6ac7ff38689fc3f72b1274de3f1f51f29db8a"
+  },
+  "wheel_hash": "68db7c34857f0125851fa694f1af4cbaf86e26ddb1ce44b95a58e5a08573c143",
+  "explicit": {
+    "schema": "agentfem.resident-project.v1",
+    "execution": {
+      "kind": "resident",
+      "precision": "float64",
+      "device": "cuda",
+      "window": 8,
+      "capture": true,
+      "state_budget_bytes": null
+    },
+    "dt_s": 0.005,
+    "steps": 24,
+    "interrupted_after": 13,
+    "timing": "One CPU then target run, model creation through field output in ms",
+    "cases": {
+      "elastic_hex8": {
+        "seal": "sha256:8b465d74e2d107f5f288dc5a6a551a77b0d931d30f17182e01a4d4910e09c541",
+        "restart_exact": true,
+        "max_abs": {
+          "target_vs_cpu": {
+            "u": 3.009265538105056e-36,
+            "v": 9.62964972193618e-35,
+            "a": 2.220446049250313e-16,
+            "stress": 7.703719777548943e-34,
+            "residual": 5.551115123125783e-17,
+            "reaction": 5.551115123125783e-17
+          },
+          "ordinary_vs_discrete": {
+            "u_m": 1.0408340855860843e-17,
+            "v_m_s": 9.71445146547012e-17,
+            "a_m_s2": 5.551115123125783e-16
+          },
+          "target_vs_discrete": {
+            "u_m": 4.336808689942018e-18,
+            "v_m_s": 6.938893903907228e-17,
+            "a_m_s2": 3.885780586188048e-16
+          },
+          "stress_Pa": 2.220446049250313e-16,
+          "reaction_N": 0.0,
+          "force_balance_N": 5.551115123125783e-17,
+          "energy_balance_J": 4.5168031912335566e-18
+        },
+        "physics": {
+          "left_support_N": -0.6377587860204763,
+          "right_support_N": 0.0,
+          "axial_stress_Pa": 0.6377587860204764,
+          "extension_m": 0.006377587860204763,
+          "inertia_N": 0.36224121397952375,
+          "applied_N": 1.0,
+          "kinetic_J": 0.004341191572901663,
+          "stored_J": 0.0020336813457315583,
+          "work_J": 0.006377587860204763
+        },
+        "measurements": {
+          "input_bytes": 3208,
+          "output_bytes": 4608,
+          "input_arrays": 17,
+          "output_arrays": 27,
+          "committed_windows": 3,
+          "rejected_windows": 0,
+          "restored_windows": 0,
+          "graph_windows": 3,
+          "acceptance_checks": 3,
+          "bank_arrays": 6,
+          "state_bank_bytes": 576
+        },
+        "cpu_ms": 676.4695140000185,
+        "target_ms": 2776.934618000041
+      },
+      "j2_tet4": {
+        "seal": "sha256:c3c88e7f78ef1c7886a6d345e66b8b159fb67715d2c02eddf8cd4cc2b465bcbc",
+        "restart_exact": true,
+        "max_abs": {
+          "target_vs_cpu": {
+            "u": 0.0,
+            "v": 0.0,
+            "a": 0.0,
+            "plastic": 3.469446951953614e-18,
+            "peeq": 0.0,
+            "stress": 6.661338147750939e-16,
+            "residual": 2.220446049250313e-16,
+            "reaction": 2.220446049250313e-16
+          },
+          "target_vs_discrete": {
+            "u_m": 3.469446951953614e-18,
+            "v_m_s": 0.0,
+            "a_m_s2": 0.0
+          },
+          "stress_Pa": 4.440892098500626e-16,
+          "reaction_N": 2.220446049250313e-16,
+          "peeq": 3.469446951953614e-18,
+          "imposed_a_m_s2": 3.197442310920451e-13,
+          "split_reaction_N": 3.2507330161024584e-13,
+          "force_balance_N": 3.552713678800501e-15,
+          "energy_balance_J": 3.469446951953614e-18
+        },
+        "physics": {
+          "left_support_N": -1.489430894308943,
+          "right_support_N": 1.489430894308943,
+          "axial_stress_Pa": 1.4894308943089434,
+          "extension_m": 0.02,
+          "split_left_N": -1.1697535000000001,
+          "split_right_N": -7.008996499999675,
+          "split_inertia_N": -8.17874999999968,
+          "stored_J": 0.01356176878841959,
+          "hardening_J": 0.00019432877255601828,
+          "dissipated_J": 0.0022764227642276427,
+          "work_J": 0.016032520325203255
+        },
+        "measurements": {
+          "input_bytes": 16408,
+          "output_bytes": 6096,
+          "input_arrays": 19,
+          "output_arrays": 35,
+          "committed_windows": 3,
+          "rejected_windows": 0,
+          "restored_windows": 0,
+          "graph_windows": 3,
+          "acceptance_checks": 3,
+          "bank_arrays": 10,
+          "state_bank_bytes": 1056
+        },
+        "cpu_ms": 79.81345199993939,
+        "target_ms": 175.36687799997708
+      },
+      "impact_hex8": {
+        "seal": "sha256:ff391b0c307d67a42a16368e6b8c09742124031f3890b499dd83ff1fc5d25ebe",
+        "restart_exact": true,
+        "max_abs": {
+          "target_vs_cpu": {
+            "u": 6.162975822039155e-33,
+            "v": 1.3877787807814457e-17,
+            "a": 3.1554436208840472e-30,
+            "stress": 1.5777218104420236e-30,
+            "gaps": 0.0,
+            "residual": 6.938893903907228e-18,
+            "contact_energy": 0.0,
+            "contact_force": 0.0,
+            "reaction": 6.938893903907228e-18
+          },
+          "face_motion_m": 4.536301889679351e-16,
+          "contact_N": 2.1649348980190553e-15,
+          "contact_J": 8.023096076392733e-18,
+          "moment_Nm": 1.0734468869344482e-14,
+          "reaction_N": 2.1649348980190553e-15,
+          "onset_gap_m": 5.564125549195609e-16,
+          "retry_gap_m": 5.000340419503146e-16,
+          "force_balance_N": 5.551115123125783e-17,
+          "energy_balance_J": 1.1751735110206163e-17
+        },
+        "physics": {
+          "base_support_N": 0.28167638256530314,
+          "top_support_N": 0.14358009607645703,
+          "contact_N": 0.28167638256530314,
+          "inertia_N": 0.42525647864176025,
+          "kinetic_J": 0.000311011761987497,
+          "stored_J": 0.00041230487978649285,
+          "contact_energy_J": 0.0005289438966338335,
+          "initial_J": 0.0012500000000000002
+        },
+        "measurements": {
+          "input_bytes": 6948,
+          "output_bytes": 9696,
+          "input_arrays": 21,
+          "output_arrays": 27,
+          "committed_windows": 3,
+          "rejected_windows": 0,
+          "restored_windows": 0,
+          "graph_windows": 3,
+          "acceptance_checks": 3,
+          "bank_arrays": 6,
+          "state_bank_bytes": 1152
+        },
+        "cpu_ms": 274.83994299996084,
+        "target_ms": 528.1153909999148,
+        "motion_limit_check": {
+          "first_touch_step": 4,
+          "limit_m": 0.005,
+          "rejected_until": 16,
+          "restored_at": 8,
+          "retried_until": 9
+        }
+      }
+    }
+  },
+  "implicit": {
+    "environment": {
+      "device": "cuda",
+      "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+      "agentfem": "0.6.1.dev0",
+      "module": "$WHEEL_TARGET/agentfem/__init__.py",
+      "python": "3.13.18",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "dolfinx": "0.11.0",
+      "petsc": true,
+      "threads": {
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1"
+      },
+      "torch": "2.14.1+cu130",
+      "torch_cpu_threads": 1,
+      "nvmath": "1.1.0",
+      "gpu": "Tesla T4",
+      "memory_bytes": 15637086208,
+      "capability": [
+        7,
+        5
+      ],
+      "cuda": "13.0"
+    },
+    "sparse_controls": {
+      "cpu": {
+        "max_abs_residual": 4.440892098500626e-16,
+        "systems_checked": 6
+      },
+      "cuda": {
+        "max_abs_residual": 4.440892098500626e-16,
+        "systems_checked": 6,
+        "cudss": {
+          "plans": 4,
+          "reuses": 1,
+          "factorizations": 5,
+          "solves": 13,
+          "load_columns": 15,
+          "frees": 4,
+          "csr_bytes": 276,
+          "rhs_bytes": 240,
+          "result_bytes": 240,
+          "plan_ms": 319.3476459999829,
+          "factor_ms": 20.05629899986161,
+          "solve_ms": 12.963773999899786,
+          "residual_ms": 1.9623260000116716,
+          "max_backward_error": 9.868649107779167e-17
+        }
+      }
+    },
+    "sparse_measurement_scope": "Host API times and operand payloads, excluding plan placeholders. Per-mode counters describe the last complete run, including rejected trials.",
+    "linear": {
+      "dofs": 1029,
+      "timing": {
+        "cpu": {
+          "first_ms": 445.33022999996774,
+          "samples_ms": [
+            155.24888699997064,
+            152.09247600000708,
+            145.3929759999255
+          ],
+          "median_ms": 152.09247600000708,
+          "speedup_vs_cpu": 1.0
+        },
+        "cuda": {
+          "first_ms": 175.6212630000391,
+          "samples_ms": [
+            175.98319499995796,
+            193.26162400000158,
+            174.87192300006882
+          ],
+          "median_ms": 175.98319499995796,
+          "speedup_vs_cpu": 0.8642443160555382
+        }
+      },
+      "checks": {
+        "cpu": {
+          "solver_residual_norm": 0.0,
+          "relative_force_balance_error": 5.894648415262951e-15,
+          "work": 0.0004999999999999991,
+          "strain_energy": 0.0004999999999999989,
+          "reaction": [
+            -0.9999999999999952,
+            -3.364166157851255e-16,
+            -1.005267724071332e-16
+          ],
+          "max_displacement_error": 1.0733601507606494e-17
+        },
+        "cuda": {
+          "solver_residual_norm": 5.205937560476174e-16,
+          "relative_force_balance_error": 7.44193317719352e-15,
+          "work": 0.0004999999999999995,
+          "cudss": {
+            "plans": 1,
+            "reuses": 0,
+            "factorizations": 1,
+            "solves": 1,
+            "load_columns": 1,
+            "frees": 1,
+            "csr_bytes": 619180,
+            "rhs_bytes": 7056,
+            "result_bytes": 7056,
+            "plan_ms": 35.82138000001578,
+            "factor_ms": 4.442899000082434,
+            "solve_ms": 0.8776040000384455,
+            "residual_ms": 0.23387900000670925,
+            "max_backward_error": 1.1565121487749024e-16
+          },
+          "strain_energy": 0.0004999999999999999,
+          "reaction": [
+            -0.9999999999999937,
+            -2.0684970883451286e-16,
+            -9.157336676949287e-17
+          ],
+          "max_displacement_error": 8.456776945386935e-18
+        }
+      }
+    },
+    "material": {
+      "points": 32769,
+      "scalar_reference_points": 17,
+      "timing": {
+        "cpu": {
+          "first_ms": 73.93520199991599,
+          "samples_ms": [
+            51.63568900002247,
+            54.20662899996387,
+            52.07705800000895
+          ],
+          "median_ms": 52.07705800000895,
+          "speedup_vs_cpu": 1.0
+        },
+        "cuda": {
+          "first_ms": 215.23575399999118,
+          "samples_ms": [
+            48.45406599997659,
+            41.05451200007337,
+            40.195047999986855
+          ],
+          "median_ms": 41.05451200007337,
+          "speedup_vs_cpu": 1.2684856173644417
+        }
+      },
+      "max_abs": {
+        "S": 1.8189894035458565e-12,
+        "C": 2.0372681319713593e-10,
+        "PE": 1.214306433183765e-17,
+        "PEEQ": 6.938893903907228e-18,
+        "dp": 6.938893903907228e-18
+      },
+      "precision": {
+        "cpu": "float64",
+        "cuda": "float64"
+      }
+    },
+    "tabulated_material": {
+      "points": 32769,
+      "scalar_reference_points": 17,
+      "timing": {
+        "cpu": {
+          "first_ms": 59.21111599991491,
+          "samples_ms": [
+            58.090606999940064,
+            56.652428000006694,
+            61.75080200000593
+          ],
+          "median_ms": 58.090606999940064,
+          "speedup_vs_cpu": 1.0
+        },
+        "cuda": {
+          "first_ms": 101.2595690000353,
+          "samples_ms": [
+            44.25120399992011,
+            42.98908900000242,
+            44.170534999921074
+          ],
+          "median_ms": 44.170534999921074,
+          "speedup_vs_cpu": 1.3151438396669604
+        }
+      },
+      "max_abs": {
+        "S": 1.3642420526593924e-12,
+        "C": 2.0372681319713593e-10,
+        "PE": 8.673617379884035e-18,
+        "PEEQ": 6.938893903907228e-18,
+        "dp": 6.938893903907228e-18
+      },
+      "precision": {
+        "cpu": "float64",
+        "cuda": "float64"
+      }
+    },
+    "factored": {
+      "transfers": {
+        "allocations": 1,
+        "history_hits": 3,
+        "history_uploads": 1,
+        "streamed_trials": 0,
+        "input_bytes": 12058992,
+        "output_bytes": 29361024,
+        "downloads": 8
+      },
+      "torch_peak_bytes": 33589760,
+      "points": 32769,
+      "scalar_reference_points": 17,
+      "timing": {
+        "cpu": {
+          "first_ms": 30.98765800007186,
+          "samples_ms": [
+            37.177873000018735,
+            33.456999999998516,
+            20.736646999921504
+          ],
+          "median_ms": 33.456999999998516,
+          "speedup_vs_cpu": 1.0
+        },
+        "cuda": {
+          "first_ms": 36.672342000088065,
+          "samples_ms": [
+            25.32381699995767,
+            17.71561299995028,
+            17.650811000066824
+          ],
+          "median_ms": 17.71561299995028,
+          "speedup_vs_cpu": 1.8885601079732557
+        }
+      },
+      "max_abs": {
+        "S": 1.8189894035458565e-12,
+        "C": 2.3283064365386963e-10,
+        "PE": 1.214306433183765e-17,
+        "PEEQ": 6.938893903907228e-18,
+        "dp": 6.938893903907228e-18
+      },
+      "precision": {
+        "cpu": "float64",
+        "cuda": "float64"
+      }
+    },
+    "factored_table": {
+      "transfers": {
+        "allocations": 1,
+        "history_hits": 3,
+        "history_uploads": 1,
+        "streamed_trials": 0,
+        "input_bytes": 12058992,
+        "output_bytes": 29361024,
+        "downloads": 8
+      },
+      "torch_peak_bytes": 33330176,
+      "points": 32769,
+      "scalar_reference_points": 17,
+      "timing": {
+        "cpu": {
+          "first_ms": 24.19489200008229,
+          "samples_ms": [
+            23.905969999987065,
+            30.59184500000356,
+            25.395848000016485
+          ],
+          "median_ms": 25.395848000016485,
+          "speedup_vs_cpu": 1.0
+        },
+        "cuda": {
+          "first_ms": 19.968715999993947,
+          "samples_ms": [
+            19.909290999976292,
+            18.636609999930442,
+            20.814305000044442
+          ],
+          "median_ms": 19.909290999976292,
+          "speedup_vs_cpu": 1.275577718967829
+        }
+      },
+      "max_abs": {
+        "S": 1.3642420526593924e-12,
+        "C": 2.0372681319713593e-10,
+        "PE": 8.673617379884035e-18,
+        "PEEQ": 6.938893903907228e-18,
+        "dp": 6.938893903907228e-18
+      },
+      "precision": {
+        "cpu": "float64",
+        "cuda": "float64"
+      }
+    },
+    "neural": {
+      "points": 32768,
+      "precision": "float64",
+      "timing": {
+        "cpu": {
+          "first_ms": 200.53739299999052,
+          "samples_ms": [
+            202.2608099999843,
+            197.12225199998556,
+            196.6617129999122
+          ],
+          "median_ms": 197.12225199998556,
+          "speedup_vs_cpu": 1.0
+        },
+        "cuda": {
+          "first_ms": 59.8770809999678,
+          "samples_ms": [
+            47.40754800002378,
+            45.940705999896636,
+            45.42870399995991
+          ],
+          "median_ms": 45.940705999896636,
+          "speedup_vs_cpu": 4.2907971854074045
+        }
+      }
+    },
+    "j2": {
+      "increments": 8,
+      "rollback": "maximum equivalent plastic-strain increment 0.001 exceeds 0.0002",
+      "timing": {
+        "cpu": {
+          "first_ms": 148.56707400008418,
+          "samples_ms": [
+            126.29646200002753,
+            146.98598300014964,
+            122.47074000015346
+          ],
+          "median_ms": 126.29646200002753,
+          "speedup_vs_cpu": 1.0,
+          "solve_first_ms": 138.82996099994216,
+          "solve_samples_ms": [
+            119.17261000007784,
+            139.3285299998297,
+            116.2345440000081
+          ],
+          "solve_median_ms": 119.17261000007784
+        },
+        "material_only": {
+          "first_ms": 178.4291960000246,
+          "samples_ms": [
+            190.17228999996405,
+            182.38885400000981,
+            169.46158499990815
+          ],
+          "median_ms": 182.38885400000981,
+          "speedup_vs_cpu": 0.6924571278901765,
+          "solve_first_ms": 168.33285699999578,
+          "solve_samples_ms": [
+            182.90196299994932,
+            175.69276900007935,
+            162.56152500000098
+          ],
+          "solve_median_ms": 175.69276900007935
+        },
+        "solve_only": {
+          "first_ms": 454.6189879999929,
+          "samples_ms": [
+            339.0580379999619,
+            330.87266999996245,
+            323.460569999952
+          ],
+          "median_ms": 330.87266999996245,
+          "speedup_vs_cpu": 0.3817071443224424,
+          "solve_first_ms": 447.85889899992526,
+          "solve_samples_ms": [
+            330.41150200006086,
+            324.14260199993805,
+            316.7238969999744
+          ],
+          "solve_median_ms": 324.14260199993805
+        },
+        "combined": {
+          "first_ms": 368.44110099991667,
+          "samples_ms": [
+            526.885902999993,
+            359.6743709999828,
+            369.9612679999973
+          ],
+          "median_ms": 369.9612679999973,
+          "speedup_vs_cpu": 0.34137752495763546,
+          "solve_first_ms": 361.09124999995856,
+          "solve_samples_ms": [
+            519.1383899999664,
+            352.9680509998343,
+            363.1516880000163
+          ],
+          "solve_median_ms": 363.1516880000163
+        }
+      },
+      "timing_scope": "Solve includes specimen creation, eight increments, rejection, recovery, tangent snapshots and host observations. Outer timing also includes analytical and finite-difference checks. Cross-mode comparisons are excluded.",
+      "max_abs": {
+        "U": 3.2526065174565133e-18,
+        "RF": 2.9511284083127975e-08,
+        "S": 2.086162567138672e-06,
+        "PE": 4.875483381627661e-18,
+        "PEEQ": 2.6020852139652106e-18,
+        "energy": 2.7284841053187847e-12
+      },
+      "checks": {
+        "cpu": {
+          "rejected_iterations": 5,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ],
+          "max_free_residual": 2.5770141575977792e-08,
+          "right_reaction_N": [
+            1999999.9999999956,
+            4000000.0000000056,
+            4200000.000000001,
+            5.57738617576675e-10,
+            4200000.000000018,
+            4399999.999999999,
+            2199999.9999999953,
+            -7.323577174721799e-09
+          ],
+          "internal_energy_J": [
+            500.0,
+            2000.0000000000018,
+            6304.999999999995,
+            4099.999999999995,
+            6304.999999999996,
+            10819.999999999989,
+            9004.99999999999,
+            8399.999999999989
+          ],
+          "max_nodal_reaction_error_N": 1.7549609765410423e-08,
+          "directional_increments": [
+            1,
+            3,
+            4,
+            6,
+            7,
+            8
+          ],
+          "max_force_imbalance": 7.275957614183426e-10,
+          "max_energy_balance_error": 3.456079866737127e-11,
+          "tangent_increments": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "max_relative_tangent_error": 7.076754362214282e-16,
+          "max_relative_directional_error": 3.4144665843546674e-11,
+          "algebra": "petsc_ksp",
+          "integration_device": "cpu"
+        },
+        "material_only": {
+          "rejected_iterations": 5,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ],
+          "max_free_residual": 3.42849346358464e-08,
+          "right_reaction_N": [
+            1999999.9999999956,
+            4000000.0000000033,
+            4200000.0,
+            2.6583803267672906e-10,
+            4200000.000000022,
+            4399999.999999999,
+            2199999.999999995,
+            -6.004812032227413e-09
+          ],
+          "internal_energy_J": [
+            500.0,
+            2000.0000000000005,
+            6304.9999999999945,
+            4099.999999999995,
+            6304.999999999994,
+            10819.999999999989,
+            9004.99999999999,
+            8399.999999999989
+          ],
+          "max_nodal_reaction_error_N": 1.9383151084184647e-08,
+          "directional_increments": [
+            1,
+            3,
+            4,
+            6,
+            7,
+            8
+          ],
+          "max_force_imbalance": 9.89530235528946e-10,
+          "max_energy_balance_error": 4.18367562815547e-11,
+          "tangent_increments": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "max_relative_tangent_error": 6.101762390145172e-16,
+          "max_relative_directional_error": 2.3208150517176103e-11,
+          "algebra": "petsc_ksp",
+          "integration_device": "cuda"
+        },
+        "solve_only": {
+          "rejected_iterations": 5,
+          "cudss": {
+            "plans": 15,
+            "reuses": 9,
+            "factorizations": 24,
+            "solves": 24,
+            "load_columns": 24,
+            "frees": 15,
+            "csr_bytes": 606960,
+            "rhs_bytes": 12672,
+            "result_bytes": 12672,
+            "plan_ms": 159.81355700046151,
+            "factor_ms": 6.952977000082683,
+            "solve_ms": 6.3676610000129585,
+            "residual_ms": 2.8675290002411202,
+            "max_backward_error": 4.038790634073833e-17
+          },
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ],
+          "max_free_residual": 3.1186555659809794e-08,
+          "right_reaction_N": [
+            1999999.9999999993,
+            3999999.9999999935,
+            4200000.0,
+            5.368885757981041e-10,
+            4200000.000000004,
+            4400000.0,
+            2200000.000000002,
+            2.1110667300799354e-09
+          ],
+          "internal_energy_J": [
+            499.9999999999995,
+            1999.9999999999993,
+            6304.9999999999945,
+            4099.9999999999945,
+            6304.9999999999945,
+            10819.999999999989,
+            9004.999999999989,
+            8399.999999999989
+          ],
+          "max_nodal_reaction_error_N": 1.9150320440530777e-08,
+          "directional_increments": [
+            1,
+            3,
+            4,
+            6,
+            7,
+            8
+          ],
+          "max_force_imbalance": 1.3969838619232178e-09,
+          "max_energy_balance_error": 9.094947017729282e-12,
+          "tangent_increments": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "max_relative_tangent_error": 9.718464188197241e-16,
+          "max_relative_directional_error": 2.6853580967359546e-11,
+          "algebra": "nvmath.sparse.advanced.DirectSolver",
+          "integration_device": "cpu"
+        },
+        "combined": {
+          "rejected_iterations": 5,
+          "cudss": {
+            "plans": 15,
+            "reuses": 9,
+            "factorizations": 24,
+            "solves": 24,
+            "load_columns": 24,
+            "frees": 15,
+            "csr_bytes": 606828,
+            "rhs_bytes": 12672,
+            "result_bytes": 12672,
+            "plan_ms": 162.0541810002578,
+            "factor_ms": 7.228560999919864,
+            "solve_ms": 6.5108240003155515,
+            "residual_ms": 2.8497349999270227,
+            "max_backward_error": 3.976543103512244e-17
+          },
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ],
+          "max_free_residual": 2.5884687023594208e-08,
+          "right_reaction_N": [
+            1999999.9999999998,
+            3999999.999999988,
+            4199999.999999999,
+            2.5280675656512363e-10,
+            4200000.000000002,
+            4399999.999999999,
+            2200000.000000003,
+            -4.326383669052804e-10
+          ],
+          "internal_energy_J": [
+            499.99999999999943,
+            2000.0000000000027,
+            6304.999999999996,
+            4099.999999999996,
+            6304.999999999996,
+            10819.99999999999,
+            9004.999999999993,
+            8399.99999999999
+          ],
+          "max_nodal_reaction_error_N": 1.5545847992300272e-08,
+          "directional_increments": [
+            1,
+            3,
+            4,
+            6,
+            7,
+            8
+          ],
+          "max_force_imbalance": 7.275957614183426e-10,
+          "max_energy_balance_error": 6.59383658785373e-12,
+          "tangent_increments": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "max_relative_tangent_error": 5.948348180446384e-16,
+          "max_relative_directional_error": 2.0435825892857144e-11,
+          "algebra": "nvmath.sparse.advanced.DirectSolver",
+          "integration_device": "cuda"
+        }
+      },
+      "transfers": {
+        "material_only": {
+          "allocations": 1,
+          "history_hits": 31,
+          "history_uploads": 3,
+          "streamed_trials": 0,
+          "input_bytes": 258048,
+          "output_bytes": 731136,
+          "downloads": 34
+        },
+        "combined": {
+          "allocations": 1,
+          "history_hits": 31,
+          "history_uploads": 3,
+          "streamed_trials": 0,
+          "input_bytes": 258048,
+          "output_bytes": 731136,
+          "downloads": 34
+        }
+      }
+    },
+    "j2_table": {
+      "increments": 8,
+      "rollback": "maximum equivalent plastic-strain increment 0.001 exceeds 0.0002",
+      "timing": {
+        "cpu": {
+          "first_ms": 172.39192200008802,
+          "samples_ms": [
+            137.71466699995472,
+            166.46139300019058,
+            194.37943599996288
+          ],
+          "median_ms": 166.46139300019058,
+          "speedup_vs_cpu": 1.0,
+          "solve_first_ms": 163.7788289999662,
+          "solve_samples_ms": [
+            125.0344509999195,
+            158.60206700017443,
+            184.42516000004616
+          ],
+          "solve_median_ms": 158.60206700017443
+        },
+        "material_only": {
+          "first_ms": 247.6350110000567,
+          "samples_ms": [
+            194.94680800016795,
+            208.64997000012409,
+            285.78205100006926
+          ],
+          "median_ms": 208.64997000012409,
+          "speedup_vs_cpu": 0.7978021420280654,
+          "solve_first_ms": 239.88802899998518,
+          "solve_samples_ms": [
+            187.42148499995892,
+            201.38321000013093,
+            275.7156820000546
+          ],
+          "solve_median_ms": 201.38321000013093
+        },
+        "solve_only": {
+          "first_ms": 338.38457499996366,
+          "samples_ms": [
+            311.3142219999645,
+            396.8913389999216,
+            407.73124999986976
+          ],
+          "median_ms": 396.8913389999216,
+          "speedup_vs_cpu": 0.41941301470482195,
+          "solve_first_ms": 329.7493120001036,
+          "solve_samples_ms": [
+            304.03152999997474,
+            386.8140570000378,
+            395.77356399991004
+          ],
+          "solve_median_ms": 386.8140570000378
+        },
+        "combined": {
+          "first_ms": 387.07860699992125,
+          "samples_ms": [
+            408.78903999987415,
+            497.95865900000535,
+            498.9956730000813
+          ],
+          "median_ms": 497.95865900000535,
+          "speedup_vs_cpu": 0.33428757586920244,
+          "solve_first_ms": 379.7002659998725,
+          "solve_samples_ms": [
+            401.8795189999764,
+            487.6463620000777,
+            488.6792269999205
+          ],
+          "solve_median_ms": 487.6463620000777
+        }
+      },
+      "timing_scope": "Solve includes specimen creation, eight increments, rejection, recovery, tangent snapshots and host observations. Outer timing also includes analytical and finite-difference checks. Cross-mode comparisons are excluded.",
+      "max_abs": {
+        "U": 3.686287386450715e-18,
+        "RF": 2.292365988285851e-08,
+        "S": 2.384185791015625e-06,
+        "PE": 4.7470495874140944e-18,
+        "PEEQ": 2.168404344971009e-18,
+        "energy": 3.637978807091713e-12
+      },
+      "checks": {
+        "cpu": {
+          "rejected_iterations": 5,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ],
+          "max_free_residual": 2.5981610680922076e-08,
+          "right_reaction_N": [
+            1999999.9999999956,
+            4000000.0000000047,
+            4200000.0,
+            1.1623898291551285e-09,
+            4200000.000000023,
+            4399999.999999999,
+            2199999.9999999944,
+            -6.72935098403263e-09
+          ],
+          "internal_energy_J": [
+            500.0,
+            2000.0000000000018,
+            6304.9999999999945,
+            4099.9999999999945,
+            6304.999999999996,
+            10819.999999999989,
+            9004.99999999999,
+            8399.999999999989
+          ],
+          "max_nodal_reaction_error_N": 1.5366822481155396e-08,
+          "directional_increments": [
+            1,
+            3,
+            4,
+            6,
+            7,
+            8
+          ],
+          "max_force_imbalance": 1.6298145055770874e-09,
+          "max_energy_balance_error": 4.18367562815547e-11,
+          "tangent_increments": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "max_relative_tangent_error": 6.604661120296819e-16,
+          "max_relative_directional_error": 3.141522183952733e-11,
+          "algebra": "petsc_ksp",
+          "integration_device": "cpu"
+        },
+        "material_only": {
+          "rejected_iterations": 5,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ],
+          "max_free_residual": 3.313659341205572e-08,
+          "right_reaction_N": [
+            1999999.999999995,
+            4000000.000000002,
+            4200000.000000001,
+            6.124699772454116e-10,
+            4200000.0000000205,
+            4400000.0,
+            2199999.9999999935,
+            -8.527667087434071e-09
+          ],
+          "internal_energy_J": [
+            500.0,
+            1999.9999999999986,
+            6304.9999999999945,
+            4099.9999999999945,
+            6304.999999999995,
+            10819.99999999999,
+            9004.99999999999,
+            8399.99999999999
+          ],
+          "max_nodal_reaction_error_N": 1.9033905118703842e-08,
+          "directional_increments": [
+            1,
+            3,
+            4,
+            6,
+            7,
+            8
+          ],
+          "max_force_imbalance": 4.3655745685100555e-10,
+          "max_energy_balance_error": 3.637978807091713e-11,
+          "tangent_increments": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "max_relative_tangent_error": 7.459847784123358e-16,
+          "max_relative_directional_error": 3.286740639933969e-11,
+          "algebra": "petsc_ksp",
+          "integration_device": "cuda"
+        },
+        "solve_only": {
+          "rejected_iterations": 5,
+          "cudss": {
+            "plans": 15,
+            "reuses": 9,
+            "factorizations": 24,
+            "solves": 24,
+            "load_columns": 24,
+            "frees": 15,
+            "csr_bytes": 606960,
+            "rhs_bytes": 12672,
+            "result_bytes": 12672,
+            "plan_ms": 171.7766929998561,
+            "factor_ms": 7.451470999512821,
+            "solve_ms": 7.310714999448464,
+            "residual_ms": 3.701777001197115,
+            "max_backward_error": 5.14022970297254e-17
+          },
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ],
+          "max_free_residual": 2.4095088693845232e-08,
+          "right_reaction_N": [
+            1999999.9999999993,
+            3999999.9999999925,
+            4200000.0,
+            2.6844428789904995e-10,
+            4200000.000000003,
+            4399999.999999999,
+            2200000.000000002,
+            1.042502088928359e-09
+          ],
+          "internal_energy_J": [
+            499.9999999999995,
+            1999.9999999999998,
+            6304.9999999999945,
+            4099.9999999999945,
+            6304.9999999999945,
+            10819.999999999989,
+            9004.99999999999,
+            8399.99999999999
+          ],
+          "max_nodal_reaction_error_N": 1.3910870876278953e-08,
+          "directional_increments": [
+            1,
+            3,
+            4,
+            6,
+            7,
+            8
+          ],
+          "max_force_imbalance": 1.6880221664905548e-09,
+          "max_energy_balance_error": 5.4569682106375694e-12,
+          "tangent_increments": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "max_relative_tangent_error": 6.538509857359001e-16,
+          "max_relative_directional_error": 3.049901141754299e-11,
+          "algebra": "nvmath.sparse.advanced.DirectSolver",
+          "integration_device": "cpu"
+        },
+        "combined": {
+          "rejected_iterations": 5,
+          "cudss": {
+            "plans": 15,
+            "reuses": 9,
+            "factorizations": 24,
+            "solves": 24,
+            "load_columns": 24,
+            "frees": 15,
+            "csr_bytes": 606912,
+            "rhs_bytes": 12672,
+            "result_bytes": 12672,
+            "plan_ms": 181.66680999956952,
+            "factor_ms": 7.785160000366886,
+            "solve_ms": 7.52746700050011,
+            "residual_ms": 3.680719000612953,
+            "max_backward_error": 3.019227171185221e-17
+          },
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ],
+          "max_free_residual": 2.2002093992730837e-08,
+          "right_reaction_N": [
+            2000000.0000000002,
+            3999999.999999986,
+            4200000.0,
+            4.5870091912847635e-10,
+            4199999.999999995,
+            4399999.999999997,
+            2200000.0000000023,
+            5.94226190689157e-10
+          ],
+          "internal_energy_J": [
+            499.9999999999994,
+            2000.000000000003,
+            6304.999999999995,
+            4099.999999999995,
+            6304.999999999997,
+            10819.999999999989,
+            9004.99999999999,
+            8399.999999999989
+          ],
+          "max_nodal_reaction_error_N": 1.1496013030409813e-08,
+          "directional_increments": [
+            1,
+            3,
+            4,
+            6,
+            7,
+            8
+          ],
+          "max_force_imbalance": 1.1641532182693481e-09,
+          "max_energy_balance_error": 1.000444171950221e-11,
+          "tangent_increments": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "max_relative_tangent_error": 7.331419437410376e-16,
+          "max_relative_directional_error": 2.0435825892857144e-11,
+          "algebra": "nvmath.sparse.advanced.DirectSolver",
+          "integration_device": "cuda"
+        }
+      },
+      "transfers": {
+        "material_only": {
+          "allocations": 1,
+          "history_hits": 31,
+          "history_uploads": 3,
+          "streamed_trials": 0,
+          "input_bytes": 258048,
+          "output_bytes": 731136,
+          "downloads": 34
+        },
+        "combined": {
+          "allocations": 1,
+          "history_hits": 31,
+          "history_uploads": 3,
+          "streamed_trials": 0,
+          "input_bytes": 258048,
+          "output_bytes": 731136,
+          "downloads": 34
+        }
+      }
+    },
+    "thermal_creep": {
+      "increments": 8,
+      "rejected_trials": 2,
+      "maximum_kelvin": 404.87947453969434,
+      "max_abs": {
+        "U": 8.673617379884035e-19,
+        "RF": 6.693881005048752e-09,
+        "S": 3.8263455085021114e-07,
+        "CE": 4.534579566255714e-18,
+        "CEEQ": 8.673617379884035e-19,
+        "energy": 1.3642420526593924e-12,
+        "heat": 2.8421709430404007e-13,
+        "T": 0.0
+      }
+    },
+    "performance_targets_met_on_this_workload": {
+      "linear_2x": false,
+      "material_5x": false,
+      "tabulated_5x": false,
+      "neural_5x": false
+    },
+    "nvidia_verified": true
+  }
+}

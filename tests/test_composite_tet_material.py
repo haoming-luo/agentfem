@@ -362,3 +362,100 @@ def test_j2_mpi_single_rank_failure_rolls_back():
     reference.solve_result()
     np.testing.assert_array_equal(s.state.u.x.array, reference.state.u.x.array)
     assert batch.snapshot() == reference.residual.internal.material_batch.snapshot()
+
+
+@pytest.mark.parametrize("mean", [False, True])
+@pytest.mark.parametrize("mode", ["linear", "table-linear", "table-constant"])
+def test_explicit_batched_j2_matches_scalar_history_and_energy(mean, mode, monkeypatch):
+    from agentfem.constitutive._j2_batch import execution_device
+
+    device = execution_device()
+
+    def wrapped():
+        if mode == "linear":
+            return material()
+        curve = constitutive.TabulatedIsotropicHardening(
+            (0., .001, .004, .01), (.1, .113, .113, .128),
+            extrapolation=mode.split("-")[1],
+        )
+        return constitutive.explicit_small_strain_j2(
+            constitutive.J2TabulatedIsotropicHardening(100., .25, curve), density=1.
+        )
+
+    e = local_element()
+    fast, scalar = (CompositeMaterialBatch([e], wrapped(), mean_dilatation=mean) for _ in range(2))
+    original = scalar.material.provider.update
+    calls = []
+
+    def oracle(point):
+        calls.append(point)
+        return original(point)
+
+    scalar.material.provider.update = oracle
+    direction = np.random.default_rng(119).normal(size=(1, 30))
+    for i, amplitude in enumerate((0., .013, -.009, .003, 0.)):
+        u = amplitude * direction
+        fast.evaluate(u, i + .25)
+        fast.rollback()
+        f = fast.evaluate(u, i + .5)
+        # Keep the independent point oracle on CPU even in NVIDIA qualification.
+        with monkeypatch.context() as reference:
+            reference.setenv("AGENTFEM_J2_DEVICE", "cpu")
+            scalar.evaluate(u, i + .25)
+            scalar.rollback()
+            ref = scalar.evaluate(u, i + .5)
+        np.testing.assert_allclose(f, ref, rtol=1e-11, atol=2e-13)
+        for actual, expected in zip(fast.trial, scalar.trial, strict=True):
+            np.testing.assert_allclose(actual, expected, rtol=1e-11, atol=2e-13)
+        fast.commit()
+        scalar.commit()
+    if device == "cuda":
+        stats = fast._workspace.stats
+        assert stats["allocations"] == 1 and stats["history_hits"] >= 5
+        assert stats["downloads"] == 10
+    assert len(calls) == 10 * fast.points_per_cell
+    assert fast.dissipation.max() > 0
+
+
+def test_explicit_factored_stability_is_the_full_congruence_test():
+    from agentfem.constitutive._j2_batch import expand_tangent
+    from agentfem.constitutive.small_strain_explicit import (
+        _check_isotropic_envelope, _engineering_tangent,
+    )
+
+    m = material()
+    law = m.provider.material
+    inv = np.linalg.inv(np.linalg.cholesky(m.elastic_envelope))
+    rng = np.random.default_rng(451)
+    factors = rng.normal(size=(48, 8))
+    factors[:, 6] = rng.uniform(0, 90, len(factors))
+    factors[:, 7] *= 6
+    for row in factors:
+        # Include nonzero trace, shear, indefinite and over-stiff trials.
+        z = row[None, :]
+        dense = expand_tangent(z, law.bulk_modulus)[0]
+        eig = np.linalg.eigvalsh(inv @ _engineering_tangent(dense) @ inv.T)
+        if eig.min() < -1e-9 or eig.max() > 1 + 1e-9:
+            with pytest.raises(ValueError, match="stability envelope"):
+                _check_isotropic_envelope(z, law)
+        else:
+            _check_isotropic_envelope(z, law)
+
+
+def test_explicit_history_transaction_is_detached_and_cuda_cannot_fall_back(monkeypatch):
+    import sys
+
+    b = CompositeMaterialBatch([local_element()], material())
+    u = np.random.default_rng(304).normal(scale=.002, size=(1, 30))
+    b.evaluate(u, .01)
+    b.commit()
+    saved, disk = b.transaction_snapshot(), b.snapshot()
+    b.states[:] = 0.
+    assert not saved["states"].flags.writeable
+    b.restore(saved)
+    assert b.snapshot() == disk
+    monkeypatch.setenv("AGENTFEM_J2_DEVICE", "cuda")
+    monkeypatch.setitem(sys.modules, "torch", None)
+    with pytest.raises(RuntimeError, match="PyTorch"):
+        b.evaluate(u, .02)
+    assert b.trial is None and b.snapshot() == disk

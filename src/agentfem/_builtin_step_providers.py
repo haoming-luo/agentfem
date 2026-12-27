@@ -284,13 +284,13 @@ def _transient_heat_rejection(model, request: StepRequest) -> str | None:
         return None
     if request.option("Q") is not None and request.option("F") is not None:
         return "Pass Q= or F= for the transient heat source, not both."
-    if request.option("C") is not None or request.option("K") is not None:
-        from ._step_builders_thermal import heat_operator_rejection
+    from ._step_builders_thermal import _uses_enthalpy, heat_operator_rejection
 
-        return heat_operator_rejection(
-            _registered_materials(model, request), C=request.option("C"), K=request.option("K")
-        )
-    return None
+    materials = _registered_materials(model, request)
+    if (request.procedure is not None and request.procedure.algorithm == "implicit_euler"
+            and request.procedure.nonlinear != _uses_enthalpy(materials)):
+        return "Implicit Euler nonlinear flag conflicts with the selected thermal material."
+    return heat_operator_rejection(materials, C=request.option("C"), K=request.option("K"))
 
 
 def _lower_transient_heat(model, request: StepRequest):
@@ -1582,6 +1582,37 @@ register_step_provider(StepProvider(
     procedure="standard/linear_static",
     option_contract=_option_contract("cohesive_force", required=("cohesive_force",)),
 ))
+
+def _accept_resident(model, request):
+    from .time import ResidentExecution
+    return isinstance(request.option("execution_kernel"), ResidentExecution)
+
+
+def _inspect_resident(model, request):
+    from ._step_resident import inspect_execution
+    return inspect_execution(model, request)
+
+
+def _lower_resident(model, request):
+    from ._step_resident import lower
+    return lower(model, request)
+
+
+register_step_provider(_model_material_provider(
+    name="resident_solid_explicit",
+    methods=("central_difference", "explicit_dynamics"),
+    analyses=("explicit_dynamics", "second_order_dynamics"),
+    procedure="explicit/central_difference",
+    accepts=_accept_resident, lower=_lower_resident, priority=185,
+    inspect_execution=_inspect_resident,
+    option_contract=_ExplicitDynamicsOptions(
+        "execution_kernel", "method", "dt", "steps", "progress", "status_file",
+        "history", "history_every", "print_every", "save_every", "checkpoint",
+        "contact_pairs", "contact_motion_limit", "state",
+        required=("execution_kernel", "dt", "steps")),
+    description="Opt-in serial FP64 Tet4 or full-integration Hex8 central difference with a resident execution policy.",
+))
+
 
 for _hex_provider in _explicit_hex_providers(_option_contract):
     register_step_provider(_hex_provider)

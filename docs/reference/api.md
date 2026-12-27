@@ -163,6 +163,8 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `UnknownField` | Finite-element unknown bundle for application-level workflows. |
 | class | `DisplacementPressureUnknown` | Mixed displacement/pressure unknown for hybrid solid mechanics. |
 | class | `VelocityPressureUnknown` | Taylor--Hood velocity/pressure unknown for incompressible flow. |
+| function | `mixed_scalar_unknown(domain, *, degrees: dict[str, int]) -> UnknownField` | Create ordered continuous scalar fields for a monolithic system. |
+| function | `mixed_unknown(domain, *, degrees: dict[str, int], vectors: tuple[str, ...] = ()) -> UnknownField` | Ordered continuous Lagrange blocks; vector blocks use the mesh dimension. |
 | function | `scalar_unknown(domain, *, name: str = 'Unknown', degree: int = 1, value = 0.0) -> UnknownField` | Create a scalar finite-element unknown. |
 | function | `vector_unknown(domain, *, name: str = 'Unknown', degree: int = 1, dim: int \| None = None, value = 0.0) -> UnknownField` | Create a vector finite-element unknown. |
 | function | `shell(domain) -> UnknownField` | Create translation and axial rotation for a linear elastic shell. |
@@ -356,6 +358,10 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `plane_stress_thickness_stretch_value(deformation_gradient, properties: PlaneStressNeoHookeanProperties, *, tolerance: float = 1e-12, maximum_iterations: int = 30) -> float` | Solve the local ``P33=0`` condition for one numerical 2x2 ``F``. |
 | function | `plane_stress_uniaxial_deformation_gradient(axial_stretch: float, properties: PlaneStressNeoHookeanProperties \| MooneyRivlinProperties, *, tolerance: float = 1e-12, maximum_iterations: int = 30) -> np.ndarray` | Return homogeneous uniaxial ``F2`` with traction-free lateral faces. |
 | function | `supports_hyperelastic_study(properties, *, dimension: int, assumption) -> bool` | Return whether one material has a formulation for the declared Study. |
+| class | `FiberDamageProperties` | Compressible Neo-Hookean matrix with independent tensile fibers. |
+| class | `MatrixDamageProperties` | Isotropic degradation driven by the undamaged energy per reference volume. |
+| function | `fiber_damage(*, matrix, directions, stiffness, onset_energy, failure_energy, name = 'tensile fiber damage') -> FiberDamageProperties` | Give one unit reference direction, modulus and two energy densities per family. |
+| function | `matrix_damage(*, matrix, onset_energy, failure_energy, name = 'isotropic matrix damage') -> MatrixDamageProperties` | Specify the onset and total dissipated energy densities of the matrix. |
 | class | `MaterialPointBatchResult` | Responses from one atomic integration-point constitutive update. |
 | class | `MaterialQuadratureResponse` | Quadrature assembly fields sharing one typed state transaction. |
 | class | `SmallStrainMaterialQuadratureResponse` | Rollback-safe local state and fields for a generic small-strain material. |
@@ -476,7 +482,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `fixed_component(target, component: int, *, location = None, on = None, value = 0.0, name: str \| None = None)` | Create a fixed-value constraint for one vector component. |
 | function | `symmetry(target, *, on = None, location = None, normal_axis: int \| str, value = 0.0, name: str \| None = None) -> 'ConstraintSet'` | Apply an axis-aligned solid-mechanics symmetry condition. |
 | function | `roller(target, *, on = None, location = None, normal_axis: int \| str, value = 0.0, name: str \| None = None) -> 'ConstraintSet'` | Alias for an axis-aligned frictionless roller/support condition. |
-| function | `pin(target, *, at, components = None, value = 0.0, tolerance: float = 1e-10, name: str = 'pin')` | Create an explicit point support at one physical coordinate. |
+| function | `pin(target, *, at, components = None, value = 0.0, tolerance: float = 1e-10, name: str = 'pin')` | Point support or a single scalar reference, e.g. pin(vp.pressure, at=(x, y)). |
 | function | `fixed_all(target, *, location = None, on = None, value = 0.0, name: str \| None = None)` | Create a scalar/all-dof fixed-value constraint. |
 | function | `prescribed(target, *, on = None, location = None, value = 0.0, component = None, components = None, name: str \| None = None)` | Create prescribed scalar or vector-component values. |
 | function | `clamped(target, *, on = None, location = None, value = 0.0, name: str \| None = None)` | Fix all translations and, for a shell pair, all rotations on a support. |
@@ -846,7 +852,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `convex_polyhedral_rigid_surface(*, vertices, triangles, facet_ids = None, name = 'convex_polyhedral_rigid_surface') -> ConvexPolyhedralRigidSurface` | Create an explicitly certified closed-convex sharp rigid tool. |
 | function | `convex_polyhedral_rigid_surface_from_mesh(path, *, coordinate_scale: float, input_format: str \| None = None, flip_normals: bool = False, name: str \| None = None, tolerance: float \| None = None, ambiguity_tolerance: float \| None = None) -> ConvexPolyhedralRigidSurface` | Import a reviewed triangle tool, then certify it as closed and convex. |
 | class | `DeformableContactPair` | Public AgentFEM object. |
-| function | `deformable_contact_pair(secondary, primary, **options)` | Public AgentFEM object. |
+| function | `deformable_contact_pair(secondary, primary, **options)` | Declare one-sided Q1 contact. Optional sliding uses μ tanh(speed / slip_speed). |
 | class | `RigidContactTracePolicy` | Public AgentFEM object. |
 | class | `FrictionlessPenaltyContactLaw` | Evaluate a conservative one-sided penalty law on projected points. |
 | class | `FrictionlessPenaltyContactResponse` | Immutable pointwise response to one reviewed surface projection. |
@@ -971,8 +977,8 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `save_harmonic_sweep_checkpoint(path, *, step_name: str, frequencies, records, scientific_inputs, field_identity: dict[str, object], execution_events = (), comm = MPI.COMM_WORLD)` | Atomically publish a partition-independent scalar sweep ledger. |
 | function | `load_harmonic_sweep_checkpoint(path, *, step_name: str, frequencies, scientific_inputs, field_identity: dict[str, object], comm = MPI.COMM_WORLD) -> dict[str, object]` | Validate and load a scalar harmonic sweep ledger without field mutation. |
 | function | `remove_harmonic_sweep_checkpoint(path, *, comm = MPI.COMM_WORLD) -> None` | Collectively remove exactly one typed scalar sweep manifest. |
-| function | `save_transient_checkpoint(path, *, step_kind: str, step_name: str, procedure, dt: float, total_steps: int, completed_steps: int, state: dict[str, object], time_inputs: dict[str, object], accepted_times = (), execution_events = (), history_records = (), auxiliary_state: dict[str, object] \| None = None, portable: bool = False)` | Write a transient restart, optionally with partition-independent state. |
-| function | `load_transient_checkpoint(path, *, step_kind: str, step_name: str, procedure, dt: float, total_steps: int, state: dict[str, object], time_inputs: dict[str, object]) -> dict[str, object]` | Restore a transient state after validating its scientific identity. |
+| function | `save_transient_checkpoint(path, *, step_kind: str, step_name: str, procedure, dt: float, total_steps: int, completed_steps: int, state: dict[str, object], time_inputs: dict[str, object], component_names: tuple[str, ...] = (), accepted_times = (), execution_events = (), history_records = (), auxiliary_state: dict[str, object] \| None = None, portable: bool = False)` | Write a transient restart, optionally with partition-independent state. |
+| function | `load_transient_checkpoint(path, *, step_kind: str, step_name: str, procedure, dt: float, total_steps: int, state: dict[str, object], time_inputs: dict[str, object], component_names: tuple[str, ...] = ()) -> dict[str, object]` | Restore a transient state after validating its scientific identity. |
 | function | `save_portable_state_bundle(path, *, state: dict[str, object]) -> dict[str, object]` | Collectively publish a portable nodal-state bundle. |
 | function | `load_portable_state_bundle(path, *, state: dict[str, object], record: dict[str, object], identities: dict[str, object]) -> None` | Collectively restore a bundle written by :func:`save_portable_state_bundle`. |
 | function | `checkpoint_file_record(path) -> dict[str, object]` | Describe one checkpoint payload by name, size, and digest. |
@@ -1706,6 +1712,8 @@ and evidence remain in the linked guides and scientific function reference.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
+| class | `CudaUnavailable` | An explicitly requested optional CUDA provider cannot be used. |
+| function | `cuda_torch(operation)` | Resolve an explicitly requested device only at the execution boundary. |
 | class | `OptionalDependencyError(*, package: str, extra: str, capability: str)` | Raised when a requested optional capability is not installed. |
 | class | `DependencyStatus` | Inspectable availability record for one optional integration. |
 | function | `require(package: str, *, extra: str, capability: str)` | Import an optional package or raise an installation-specific error. |
@@ -1845,7 +1853,7 @@ This package exposes its public objects through focused submodules.
 | class | `RuntimeReport` | Compact runtime inventory for bug reports and agent inspection. |
 | function | `support_for(system: str, *, wsl: bool = False, wsl_version: int \| None = None) -> PlatformSupport` | Return the first-release support tier for an operating-system route. |
 | function | `current_support() -> PlatformSupport` | Detect the current OS, including Windows Subsystem for Linux. |
-| function | `runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = True) -> RuntimeReport` | Return versions and optional integrations useful in issue reports. |
+| function | `runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = True, probe_gpu: bool = False) -> RuntimeReport` | Return versions and optional integrations useful in issue reports. |
 
 ## `agentfem.problems`
 
@@ -1858,14 +1866,15 @@ This package exposes its public objects through focused submodules.
 | class | `AnalysisStep` | Inspectable analysis step that owns one algebraic solve. |
 | function | `linear_system(K, F, *, unknown = None, solution = None, constraints = None, bcs = None, solver_options: LinearSolverOptions \| None = None, name: str = 'Kx_eq_F') -> LinearSystemProblem` | Create a ``K x = F`` problem without exposing variational boilerplate. |
 | function | `linear_static(K, F, *, study = None, unknown = None, solution = None, constraints = None, bcs = None, solver_options: LinearSolverOptions \| None = None, result_field_factory = None, result_units = None, name: str = 'linear_static') -> AnalysisStep` | Create a linear static analysis step in ``K x = F`` notation. |
-| function | `nonlinear(residual, solution, *, jacobian = None, constraints = None, bcs = None, solver_options: NonlinearSolverOptions \| NewtonSolverOptions \| None = None, name: str = 'nonlinear', petsc_options_prefix: str = 'agentfem_nonlinear_') -> NonlinearVariationalProblem` | Create a general nonlinear residual problem. |
+| function | `nonlinear(residual, solution, *, jacobian = None, constraints = None, bcs = None, solver_options: NonlinearSolverOptions \| NewtonSolverOptions \| None = None, name: str = 'nonlinear', petsc_options_prefix: str = 'agentfem_nonlinear_') -> NonlinearVariationalProblem` | Accept raw UFL or named operators; omit J for automatic differentiation. |
 | function | `incremental_nonlinear(residual, solution, *, factor, value_path, update_load = None, acceptance_check = None, jacobian = None, incrementation = None, constraints = None, constraint_assets = (), bcs = None, solver_options: NonlinearSolverOptions \| NewtonSolverOptions \| None = None, output_every: int \| None = 1, checkpoint_policy = None, checkpoint_identity = None, progress = True, status_file = None, name: str = 'incremental_nonlinear', petsc_options_prefix: str = 'agentfem_incremental_nonlinear_') -> IncrementalNonlinearVariationalProblem` | Create standard-BC nonlinear equilibrium over a normalized load path. |
 | function | `affine_nonlinear(residual, solution, *, jacobian, constraint, load_factors = None, incrementation = None, solver_options: AffineNewtonOptions \| NewtonSolverOptions \| None = None, output_every: int \| None = 1, output_factors = (), state_transaction = None, full_space_operators = (), checkpoint_policy = None, acceptance_check = None, inelastic_increment_measure: str \| None = None, progress = True, status_file = None, name: str = 'affine_nonlinear', procedure = None) -> AffineNonlinearVariationalProblem` | Create a nonlinear problem reduced by an affine constraint map. |
 | function | `first_order_transient(*, capacity, stiffness, history, source = None, dt: float, study = None, unknown = None, solution = None, constraints = None, bcs = None, solver_options: LinearSolverOptions \| None = None, name: str = 'first_order_transient_step', method: str = 'implicit_euler') -> AnalysisStep` | Create a first-order transient step. |
 | function | `first_order_transient_run(*, capacity, stiffness, history, current, previous, dt: float, steps: int, source = None, study = None, constraints = None, bcs = None, solver_options: LinearSolverOptions \| None = None, update_load = None, save_every: int \| None = None, print_every: int \| None = None, progress = True, status_file = None, checkpoint_policy = None, operator_policy: str = 'auto', name: str = 'first_order_transient') -> FirstOrderTransientStep` | Create an executable implicit-Euler time step and loop. |
-| function | `nonlinear_first_order_transient_run(*, residual, jacobian, current, previous, dt: float, steps: int, study = None, constraints = None, bcs = None, solver_options: NonlinearSolverOptions \| NewtonSolverOptions \| None = None, update_load = None, save_every: int \| None = None, print_every: int \| None = None, progress = True, status_file = None, checkpoint_policy = None, operator_policy: str = 'auto', history_monitor = None, name: str = 'nonlinear_first_order_transient', petsc_options_prefix: str = 'agentfem_nonlinear_transient_') -> FirstOrderTransientStep` | Create a nonlinear implicit-Euler step with the shared lifecycle. |
+| function | `nonlinear_first_order_transient_run(*, residual, jacobian = None, current, previous, dt: float, steps: int, study = None, constraints = None, bcs = None, solver_options: NonlinearSolverOptions \| NewtonSolverOptions \| None = None, update_load = None, save_every: int \| None = None, print_every: int \| None = None, progress = True, status_file = None, checkpoint_policy = None, operator_policy: str = 'auto', history_monitor = None, name: str = 'nonlinear_first_order_transient', petsc_options_prefix: str = 'agentfem_nonlinear_transient_') -> FirstOrderTransientStep` | Advance an integrated implicit-Euler residual, differentiating it if jacobian is omitted. |
 | function | `explicit_dynamics(*, state, integrator, residual, stiffness = None, dt: float, steps: int, study = None, prescribed = (), constraints = (), update_load = None, save_every: int \| None = None, print_every: int \| None = None, history_every: int = 1, progress = True, status_file = None, checkpoint_policy = None, history_monitor = None, stability = None, name: str = 'explicit_dynamics') -> ExplicitDynamicsStep` | Create a second-order explicit dynamics step. |
 | function | `modal_analysis(*, target, mass, stiffness, modes: int, study = None, constraints = (), bcs = None, target_frequency: float \| None = None, tolerance: float = 1e-09, maximum_iterations: int = 1000, rigid_mode_tolerance: float = 1e-10, name: str = 'modal_analysis') -> ModalAnalysisStep` | Create an undamped linear structural modal analysis. |
+| function | `second_order_transient_run(system, *, current, initial_velocity = None, dt: float, steps: int, constraints = (), bcs = None, update_load = None, solver_options = None, progress = True, save_every = None, checkpoint_policy = None, name: str = 'second_order_transient') -> ImplicitDynamicsStep` | Advance M u_tt + C u_t + K u = F(t) by average-acceleration Newmark. |
 | function | `implicit_dynamics(*, state, mass, stiffness, force, damping = None, dt: float, steps: int, parameters = None, study = None, constraints = (), bcs = None, solver_options: LinearSolverOptions \| None = None, update_load = None, progress = True, status_file = None, checkpoint_policy = None, save_every: int \| None = None, print_every: int \| None = None, operator_policy: str = 'auto', name: str = 'implicit_dynamics') -> ImplicitDynamicsStep` | Create a linear Newmark or generalized-alpha dynamics step. |
 | class | `PreparedSolve` | One reusable numerical allocation with an explicit terminal lifetime. |
 | class | `AffineNonlinearVariationalProblem` | Nonlinear equilibrium under an exact affine dof reduction. |
@@ -1931,6 +1940,8 @@ This package exposes its public objects through focused submodules.
 | function | `format_duration(seconds: float) -> str` | Format elapsed seconds as ``HH:MM:SS``. |
 | function | `format_quantity(value: float, unit: str = '', *, precision: int = 6) -> str` | Compact terminal display only; never round values stored as evidence. |
 | class | `ExplicitSubstepPolicy` | Public AgentFEM object. |
+| class | `ResidentExecution` | Opt into FP64 central difference with fixed-topology batches. |
+| function | `recommend_resident(cpu, cuda, *, measurements = (), free_bytes = None)` | Advise only, using two step_capability reports for the same workload. |
 | class | `FixedMassScaling` | Explicit uniform/nodal factors; never a stable-increment estimator. |
 | class | `InitialMassScaling` | Generate fixed nodal mass from an explicit reference-stiffness model. |
 | class | `TargetIncrementMassScaling` | Calculate nodal factors from a declared bound provider, not an NPZ. |

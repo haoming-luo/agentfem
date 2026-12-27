@@ -79,9 +79,10 @@
         ],
         "entrypoints": [
           "agentfem.checkpointing.every",
-          "agentfem.checkpointing.capabilities_of"
+          "agentfem.checkpointing.capabilities_of",
+          "agentfem.time.input_update"
         ],
-        "prerequisites": "Use a procedure with a declared restart contract. Pass policy as checkpoint=policy when constructing a supported step.",
+        "prerequisites": "Use model.step(..., checkpoint=policy) for a supported Study. For problems.second_order_transient_run and the first-order transient factories pass checkpoint_policy=policy. For changing loads declare time.input_update(load_at, effects='rhs', identity=parameters) before the first step. Bind each load separately.",
         "limitations": "Check the payload, model identity and MPI rank policy first. Field files alone are not restart state. Use the case's documented restart option, not a generic CLI flag.",
         "snippet": "from agentfem import checkpointing\npolicy = checkpointing.every(10, directory=run.artifact('checkpoints'), keep_last=2)\n# For a compatible, freshly constructed step, before advancing:\nstep.load_checkpoint(checkpoint_path)"
       }

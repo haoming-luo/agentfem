@@ -168,6 +168,7 @@ from .hyperelasticity import (
     plane_stress_uniaxial_deformation_gradient,
     supports_hyperelastic_study,
 )
+from .fiber_damage import FiberDamageProperties, MatrixDamageProperties, fiber_damage, matrix_damage
 from .material_driver import (
     MaterialPointBatchResult,
     MaterialQuadratureResponse,
@@ -345,6 +346,8 @@ __all__ = [
     "J2QuadratureState",
     "FiniteStrainKinematics",
     "FiniteStrainJ2Logarithmic",
+    "FiberDamageProperties",
+    "MatrixDamageProperties",
     "BarlatLianPlasticity",
     "Hill48Plasticity",
     "MixedNeoHookeanProperties",
@@ -471,6 +474,8 @@ __all__ = [
     "damage_from_history",
     "goodman_amplitude",
     "finite_strain_j2_logarithmic",
+    "fiber_damage",
+    "matrix_damage",
     "fit_relaxation_prony",
     "isotropic_generalized_maxwell",
     "miner_damage",

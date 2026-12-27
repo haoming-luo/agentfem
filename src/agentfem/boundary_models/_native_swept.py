@@ -36,7 +36,13 @@ def make_swept():
     if indexed is not None:
         indexed.argtypes = [ctypes.c_int64, integer] + function.argtypes
         indexed.restype = ctypes.c_int64
+    reuse = getattr(library, 'swept_prepared_candidates', None)
+    if indexed is not None and reuse is not None:
+        reuse.argtypes, reuse.restype = indexed.argtypes, indexed.restype
     cache = {}
+    # One optional handoff from the exterior test to the crossing test.
+    # The facet object belongs to a tree keyed by the full ordered topology.
+    recent = None
 
     def prepare(old, new, cells, start, end):
         raw = [np.asarray(a) for a in (old, new, start, end)]
@@ -53,6 +59,8 @@ def make_swept():
         return raw, ids, cache[key]
 
     def separated(old, new, cells, start, end, reference):
+        nonlocal recent
+        previous, recent = recent, None
         prepared = prepare(old, new, cells, start, end)
         if prepared is None:
             return reference(old, new, cells, start, end)
@@ -66,9 +74,15 @@ def make_swept():
         a, b = (np.require(v, dtype=float, requirements=['C', 'A']) for v in raw[2:])
         nn, capacity = (len(facet), max(64, len(a) * 32))
         pairs = np.empty((capacity, 2), dtype=np.int64)
+        if (indexed is not None and previous is not None and previous[0] is facet
+                and np.array_equal(previous[1], x0) and np.array_equal(previous[2], x1)):
+            kernel = reuse
+            _, x0, x1, lo, hi = previous
+        else:
+            lo, hi = np.empty((nn, 3)), np.empty((nn, 3))
         count = kernel(
             *prefix, len(a), nn, capacity, left, right, facet, x0, x1, a, b,
-            np.empty((nn, 3)), np.empty((nn, 3)), np.empty(nn, dtype=np.int64), pairs,
+            lo, hi, np.empty(nn, dtype=np.int64), pairs,
         )
         if count < 0 or count > capacity:
             return reference(old, new, cells, start, end)
@@ -87,6 +101,8 @@ def make_swept():
         region.restype = ctypes.c_int64
 
         def exterior(old, new, cells, start, end, gaps):
+            nonlocal recent
+            recent = None
             prepared = prepare(old, new, cells, start, end)
             if prepared is None:
                 return None
@@ -100,10 +116,19 @@ def make_swept():
             arrays = [np.require(v, dtype=float, requirements=['C', 'A']) for v in raw]
             nn = len(facet)
             lower = np.empty(len(start))
+            lo, hi = np.empty((nn, 3)), np.empty((nn, 3))
+            if reuse is not None:
+                # Retain detached endpoints. The caller can move the same
+                # arrays in-place during a retry or a subsequent increment.
+                arrays[:2] = [a.copy() for a in arrays[:2]]
             code = region(len(old), ids, len(start), nn, left, right, facet, *arrays,
-                          np.empty((nn, 3)), np.empty((nn, 3)), np.empty(nn, dtype=np.int64),
+                          lo, hi, np.empty(nn, dtype=np.int64),
                           np.require(gaps, requirements=['C', 'A']), lower)
-            return lower if code == 0 and np.isfinite(lower).all() else None
+            if code != 0 or not np.isfinite(lower).all():
+                return None
+            if reuse is not None:
+                recent = facet, *arrays[:2], lo, hi
+            return lower
 
         separated._exterior_clearance = exterior
     return separated

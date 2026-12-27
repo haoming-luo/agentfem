@@ -319,17 +319,14 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
             self.residual.initialize_accepted_state(time=0.0)
         _record_transient_history(self, self.completed_steps * self.dt)
 
+        def accept(info, *, checkpoint=True):
+            _accept_transient_increment(
+                self, info, reporter, selected_progress, self.state, selected_comm,
+                checkpoint=checkpoint,
+            )
+
         if output is None:
-            for info in stepper:
-                self._advance_one(info.time)
-                _accept_transient_increment(
-                    self,
-                    info,
-                    reporter,
-                    selected_progress,
-                    self.state,
-                    selected_comm,
-                )
+            self._run_increments(stepper, accept, selected_progress)
             _emit_transient_completed(reporter, self)
             self.performance.add("run_wall", perf_counter() - run_started)
             return self
@@ -348,22 +345,24 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
         with series as xdmf:
             _refresh_transient_output_fields(live_field_sets)
             xdmf.write_fields(self.completed_steps * self.dt, *output_fields)
-            for info in stepper:
-                self._advance_one(info.time)
-                _accept_transient_increment(
-                    self,
-                    info,
-                    reporter,
-                    selected_progress,
-                    self.state,
-                    selected_comm,
-                )
+
+            def write(info):
                 if info.should_save:
                     _refresh_transient_output_fields(live_field_sets)
                     xdmf.write_fields(info.time, *output_fields)
+
+            self._run_increments(stepper, accept, selected_progress, write)
         _emit_transient_completed(reporter, self)
         self.performance.add("run_wall", perf_counter() - run_started)
         return self
+
+    def _run_increments(self, stepper, accept, progress, write=None):
+        """Each procedure may batch arithmetic between required observations."""
+        for info in stepper:
+            self._advance_one(info.time)
+            accept(info)
+            if write is not None:
+                write(info)
 
     def solve(self):
         self.run()
@@ -787,12 +786,15 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
             self.velocity_alpha_predictor,
         ):
             function.x.scatter_forward()
-        if self.update_load is not None:
-            evaluation_time = (1.0 - p.alpha_f) * time_value + p.alpha_f * (
-                time_value - dt
-            )
-            self.update_load(evaluation_time)
-        self._solve_problem()
+        from ._second_order import load_trial
+
+        evaluation_time = (1.0 - p.alpha_f) * time_value + p.alpha_f * (time_value - dt)
+        with load_trial(self.update_load, evaluation_time):
+            try:
+                self._solve_problem()
+            except BaseException:
+                self.state.rollback()
+                raise
         self.state.u_next.value.x.array[:] = (
             u_predictor.x.array + p.beta * dt**2 * self.state.a_next.value.x.array
         )
@@ -1128,7 +1130,12 @@ class FirstOrderTransientStep:
             start_step=self.completed_steps + 1,
             stop_step=stop_step,
         )
-        selected_fields = tuple(fields) or (self.current,)
+        selected_fields = tuple(fields)
+        mixed = _mixed_unknown(self) if output is not None and not selected_fields else None
+        if mixed is not None:
+            selected_fields = tuple(mixed.snapshots().values())
+        elif not selected_fields:
+            selected_fields = (self.current,)
         self.last_output = None if output is None else Path(output)
         self.last_output_frame_times = None
         self.last_output_fields = selected_fields if output is not None else ()
@@ -1147,7 +1154,7 @@ class FirstOrderTransientStep:
             try:
                 if self.update_load is not None:
                     self.update_load(info.time)
-                self._solve_problem()
+                self._solve_problem(solve_attempt)
             except Exception as failure:
                 if self.update_load is not None:
                     try:
@@ -1173,29 +1180,35 @@ class FirstOrderTransientStep:
             )
             self._record_captured_histories(force=self.completed_steps == self.steps)
 
+        from .solvers import _variational_sequence
+
         try:
-            if output is None:
-                for info in stepper:
-                    advance(info)
+            options = getattr(self.problem, "solver_options", None)
+            with _variational_sequence(options) as (solve_attempt, _):
+                if output is None:
+                    for info in stepper:
+                        advance(info)
+                    _emit_transient_completed(reporter, self)
+                    return self
+                domain = self.current.function_space.mesh
+                series, actual_output, backend, layout = _transient_result_series(
+                    self.last_output,
+                    domain,
+                )
+                self.last_output = actual_output
+                self.last_output_backend = backend
+                self.last_output_layout = layout
+                self.last_output_frame_times = series.times
+                with series as xdmf:
+                    xdmf.write_fields(self.completed_steps * self.dt, *selected_fields)
+                    for info in stepper:
+                        advance(info)
+                        if info.should_save:
+                            if mixed is not None:
+                                mixed.refresh(selected_fields)
+                            xdmf.write_fields(info.time, *selected_fields)
                 _emit_transient_completed(reporter, self)
                 return self
-            domain = self.current.function_space.mesh
-            series, actual_output, backend, layout = _transient_result_series(
-                self.last_output,
-                domain,
-            )
-            self.last_output = actual_output
-            self.last_output_backend = backend
-            self.last_output_layout = layout
-            self.last_output_frame_times = series.times
-            with series as xdmf:
-                xdmf.write_fields(self.completed_steps * self.dt, *selected_fields)
-                for info in stepper:
-                    advance(info)
-                    if info.should_save:
-                        xdmf.write_fields(info.time, *selected_fields)
-            _emit_transient_completed(reporter, self)
-            return self
         except BaseException:
             self.close()
             raise
@@ -1204,13 +1217,19 @@ class FirstOrderTransientStep:
             if self.completed_steps >= self.steps:
                 self.close()
 
-    def _solve_problem(self) -> None:
+    def _solve_problem(self, solve_attempt=None) -> None:
         """Solve one first-order increment under the declared lifecycle."""
 
         linear_problem = getattr(self.problem, "problem", None)
         if self._selected_operator_policy == "refresh_each_step":
             started = perf_counter()
-            self.problem.solve()
+            if solve_attempt is None:
+                self.problem.solve()
+            else:
+                self.problem._solve_with(solve_attempt)
+            info = getattr(self.problem, "last_solve_info", None)
+            if info is not None and not info.converged:
+                raise RuntimeError("AFM-NEWTON-FAILED: refusing an unconverged transient increment.")
             stage = (
                 "linear_system_solve"
                 if linear_problem is not None
@@ -1375,6 +1394,17 @@ class FirstOrderTransientStep:
         }
 
 
+def _validate_transient_output(output):
+    if output is not None:
+        from .results import OutputPlan
+
+        if isinstance(output, OutputPlan):
+            raise ValueError(
+                "Declarative OutputPlan currently describes finite-strain "
+                "static output. Pass an XDMF path to a transient Step."
+            )
+
+
 def _solve_transient_result(
     step,
     *,
@@ -1396,14 +1426,7 @@ def _solve_transient_result(
     selected_history = tuple(history)
     if not selected_history and context is not None:
         selected_history = context.configured_history
-    if selected_output is not None:
-        from .results import OutputPlan
-
-        if isinstance(selected_output, OutputPlan):
-            raise ValueError(
-                "Declarative OutputPlan currently describes finite-strain "
-                "static output. Pass an XDMF path to a transient Step."
-            )
+    _validate_transient_output(selected_output)
     _configure_transient_history(step, selected_history)
     if selected_output is not None and step.completed_steps >= step.steps:
         raise RuntimeError(
@@ -1596,8 +1619,10 @@ def _accept_transient_increment(
     selected_progress,
     report_state,
     comm,
+    *,
+    checkpoint=True,
 ) -> None:
-    """Commit one accepted time increment through the shared lifecycle."""
+    """Record acceptance. A transactional batch publishes its own final station."""
 
     step.completed_steps = int(info.index)
     step.accepted_times.append(float(info.time))
@@ -1612,7 +1637,8 @@ def _accept_transient_increment(
         report_state,
         comm,
     )
-    _write_scheduled_checkpoint(step)
+    if checkpoint:
+        _write_scheduled_checkpoint(step)
 
 
 def _write_scheduled_checkpoint(step) -> Path | None:
@@ -1805,6 +1831,14 @@ def _bind_performance_ledger(consumer, ledger, visited=None) -> None:
             _bind_performance_ledger(nested, ledger, selected_visited)
 
 
+def _validate_transient_history(selected):
+    names = [str(getattr(request, "name", "")) for request in selected]
+    if any(not name for name in names):
+        raise ValueError("Every transient history request requires a name.")
+    if len(set(names)) != len(names):
+        raise ValueError("Transient history request names must be unique.")
+
+
 def _configure_transient_history(step, requests) -> None:
     """Bind immutable accepted-increment requests to one transient Step."""
 
@@ -1814,11 +1848,7 @@ def _configure_transient_history(step, requests) -> None:
         selected = tuple(getattr(context, "configured_history", ()))
     if not selected:
         return
-    names = [str(getattr(request, "name", "")) for request in selected]
-    if any(not name for name in names):
-        raise ValueError("Every transient history request requires a name.")
-    if len(set(names)) != len(names):
-        raise ValueError("Transient history request names must be unique.")
+    _validate_transient_history(selected)
     current = tuple(getattr(step, "history_requests", ()))
     if current and current != selected:
         raise RuntimeError(
@@ -1882,6 +1912,11 @@ def _explicit_inertia_identity(step):
     return content_fingerprint(declaration())
 
 
+def _mixed_unknown(step):
+    unknown = getattr(getattr(step, "problem", None), "unknown", None)
+    return unknown if isinstance(unknown, fields._NamedMixed) else None
+
+
 def _save_transient_checkpoint(step, path, state, *, portable: bool = False) -> Path:
     from . import checkpointing
     from .results import CheckpointRecord
@@ -1914,6 +1949,7 @@ def _save_transient_checkpoint(step, path, state, *, portable: bool = False) -> 
         completed_steps=step.completed_steps,
         state=state,
         time_inputs=time.input_summary(step.update_load),
+        component_names=getattr(_mixed_unknown(step), "component_names", ()),
         accepted_times=step.accepted_times,
         execution_events=step.execution_events,
         history_records=step.history_records,
@@ -2009,6 +2045,7 @@ def _load_transient_checkpoint_impl(step, path, state) -> None:
         total_steps=step.steps,
         state=state,
         time_inputs=time.input_summary(step.update_load),
+        component_names=getattr(_mixed_unknown(step), "component_names", ()),
     )
     auxiliary = metadata.get("auxiliary_state")
     if auxiliary is not None and (
@@ -2060,6 +2097,9 @@ def _load_transient_checkpoint_impl(step, path, state) -> None:
             "Checkpoint lacks the accepted endpoint for its path-dependent history monitor."
         )
     def restore_inputs():
+        validate = getattr(residual, "validate_restored_station", None)
+        if validate is not None:
+            validate(step)
         if getattr(step, "update_load", None) is not None:
             step.update_load(restart_time)
         if hasattr(residual, "update_time"):
@@ -2078,6 +2118,12 @@ def _load_transient_checkpoint_impl(step, path, state) -> None:
         comm=fields.unwrap(next(iter(state.values()))).function_space.mesh.comm,
         label="Transient checkpoint time inputs",
     )
+    # Restart never imports a previous output stream. A later solve_result
+    # must not attach files that stop at a different accepted station.
+    if hasattr(step, "last_output"):
+        step.last_output = step.last_output_start_time = step.last_output_frame_times = None
+        step.last_output_backend = step.last_output_layout = None
+        step.last_output_fields = ()
     step.checkpoints.append(
         CheckpointRecord(
             name=f"{step.name}_{step.completed_steps}_restart",

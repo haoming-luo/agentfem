@@ -296,6 +296,13 @@ def _check_source_examples(members: set[str]) -> None:
     required = {workflow["example"] for workflow in contract["workflows"]}
     required.update(path for path, _ in SMOKE_COMMANDS)
     required.add("examples/numisheet93_draw_bend/steel.csv")
+    # The mixed and transient tests share the installed PDE checks, including
+    # the no-JIT guard and the separate-process restart driver.
+    required.update(f"validation/portability/{name}.py" for name in (
+        "audit_dependencies", "build_forms", "verify_catalog", "verify_stiffness",
+        "build_coupled_check", "check_coupled", "check_wave_project",
+        "coupled_fields", "mixed_equations", "second_order", "verify_installed",
+    ))
     # These tests load independent readers by path, outside the package.
     # Check the archive, not whether the developer has a local copy.
     for test, reader in (
@@ -363,6 +370,19 @@ def check_distributions(directory: Path) -> Path:
         "skills/agentfem/references/workflow.md",
         "skills/agentfem/references/scientific_workflows.md",
         "tools/check_installed_projects.py",
+        "validation/portability/verify_gpu.py",
+        "validation/portability/structural_checks.py",
+        "validation/portability/verify_gpu_operators.py",
+        "validation/portability/verify_coupled_explicit.py",
+        "validation/portability/verify_resident_project.py",
+        "validation/portability/verify_resident_wave.py",
+        "validation/portability/verify_resident_solid.py",
+        "validation/portability/verify_resident_finite.py",
+        "validation/portability/verify_matrix_free.py",
+        "validation/portability/verify_matrix_free_mpi.py",
+        "validation/portability/verify_device_energy.py",
+        "validation/portability/verify_material_throughput.py",
+        "validation/portability/export_impact_notebook.py",
         "examples/extensions/reference_material/pyproject.toml",
         "examples/extensions/reference_material/project/agentfem.toml",
         "examples/extensions/reference_material/project/case.py",

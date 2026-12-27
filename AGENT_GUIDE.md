@@ -99,6 +99,26 @@ interpolating unsaved damage states.
 
 - Ordinary modeling: [workflow](WORKFLOW.md) and the nearest example.
 - Uncertain parameter: `agentfem capabilities --api MODULE.CALLABLE --json`.
+- No matching physical model: query `agentfem capabilities --task "custom PDE" --json`.
+  [Add only the missing weak form](WORKFLOW.md#custom-stationary-equations).
+  For coupled scalar fields use `--task "mixed fields"`; for implicit time
+  integration use `--task "nonlinear transient"`; for both use
+  `--task mixed-transient`. For vector and scalar blocks use `--task vector-scalar`,
+  for closed Stokes flow `--task mixed-flow`, for a Navier biharmonic split
+  `--task split-biharmonic`. For second-order systems use `--task newmark`.
+  If restart matters, bind each changing load with
+  `time.input_update(..., effects="rhs", identity=...)` before the first step.
+  Check the field and both time derivatives at restart and at the endpoint.
+  Use `--task verify` for independent field checks
+  and `--task xdmf` to reopen the saved frames. Test a known solution before
+  trusting a new equation. Use `result.verify("release", claims=...).require()`
+  to enforce numerical checks; `converged` only describes the solve.
+  For diffusion, distinguish the outward derivative `∇u·n` from outward flux
+  `−k∇u·n`. Reverse the boundary term once: the solve may still converge,
+  but an independent field check should reject the reversed sign.
+  For nonlinear coupling, start Newton from a boundary-compatible guess
+  without changing physical initial data. Check local material validity
+  as well as global balances.
 - Known task, uncertain route: `agentfem capabilities --task "载荷—位移曲线" --json`.
 - For mass scaling or damage onset: `agentfem capabilities --task "质量缩放" --json`.
   Task search is offline guidance, not proof that a particular combination is

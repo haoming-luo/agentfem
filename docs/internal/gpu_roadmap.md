@@ -1,0 +1,245 @@
+# GPU development roadmap
+
+Development branch · 2026-12-27 · [second-stage qualification](gpu_phase2.md).
+[Execution guide and numerical evidence](gpu_execution.md).
+CPU remains the default. Each new device, operating system and combination
+needs its own acceptance record.
+
+## The product decision
+
+A user describes the physics once. The installed solver selects an eligible
+implementation of each operation, keeps compatible data together, and returns
+one verifiable result. A developer adding a material should implement its
+response and tests without rewriting time integration, contact or output.
+
+A practical test for every proposed feature is whether it still deserves
+a place in the platform if all private projects disappear. Public controls
+must suffice to develop, verify and deliver the feature.
+
+## First installed baseline at `d72edc8c`
+
+The existing public Step now accepts `time.ResidentExecution`. The provider
+uses the same input checks for inspection and execution. Time integration
+owns the accepted window. Materials own history. Elements and interactions
+contribute independently to the ordered node reduction.
+
+| Work | Independent control | Scope still requiring evidence |
+| --- | --- | --- |
+| P0-1 to P0-3 | CPU without PyTorch, three opt-in device probes, rejected window, two banks, imposed motion, scatter-add and replay | Real device memory exhaustion and driver failures outside the simulated fault tests |
+| P0-4 | Installed elastic, plastic and contact projects on macOS arm64, Linux arm64 and Linux x86-64 T4. Each restarts at 13/24 and returns ordinary result files. A separate wave problem checks space and time refinement. | Native Windows CUDA, different rank counts and repartitioned restart |
+| P1-1 and P1-2 | Isotropic elasticity, linear and tabulated J2, unshifted generalized Maxwell, independent region history, Tet4 and full Hex8 | Finite-strain rotation and exceptional-point repair were checked separately on CPU. External damage updates stay on their existing path |
+| P1-3 and P1-5 | Lower-level triangles, bilinear faces, multiple contributors, contact onset and swept crossing. The installed contact control uses open Hex8 pairs. | Friction, general ambiguous features and a public moving rigid-tool adapter |
+| P1-4 | Installed four-way CPU/CUDA implicit comparison, sparse reuse, convergence, tangent, restart and rejection checks | The small implicit runs did not reach the speed targets. Keep provider selection explicit. |
+
+## Joint CPU qualification with the PDE branch
+
+The temporary tree `9560ccd4` combines GPU `b9b20d7c` and PDE `07c45dcf`.
+The receipt `evidence/performance/2026-12-27-gpu-pde-cpu.json` includes
+six alternating timing pairs for each problem. The Mac and Linux arm64
+tests ran on the same host. No new physical CUDA result is claimed.
+
+- **Prescribed motion.** Reuse the DOF map across windows. An imposed
+  strain control with 9,216 Hex8 cells and 65,555 increments copied
+  24.22 MB of logical input instead of 88.84 GB. The original, grouped
+  and restarted CPU runs matched at all 38 stations. Across 531 increments
+  the median paired speedup was 1.33× on this mesh and 1.39× on 2,304 cells.
+  The fixed-support wave stayed within 2% in every pair. Do not infer
+  a speedup for arbitrary fields or a hardware bandwidth from these counts.
+- **Sparse solves.** A large stiffness contrast and an unrelated
+  large unknown require separate controls. Preserve the per-load,
+  per-equation check and the componentwise correction. One driver-double
+  control reused a symbolic plan 19 times across 20 implicit increments,
+  with 20 numerical factorizations. Operator changes and rejected trials
+  still invalidate the plan.
+- **Coupled equations.** A confined poroelastic column tests momentum
+  balance and fluid storage separately. Omitting the volumetric strain term
+  retained an apparently good vertical equilibrium while increasing scaled
+  pressure error from 0.00786% to 12.898%. Require a field-specific reference
+  and a deliberately wrong model for new coupled workflows.
+- **Ownership.** Equation owners provide weak forms, field names and
+  portable integral inventories. Execution providers own device buffers,
+  sparse plans and recovery. Keep the public Step and case independent
+  of the device. Check one case across the boundary before adding a new
+  solver or an execution option.
+
+## Contact windows and implicit corrections
+
+At `9df0392a`, the [execution guide](gpu_execution.md) covers two independent
+reuse rules. A continuous trajectory can reuse its last projected endpoint.
+A Newton correction can reuse numerical factors only for an identical
+constrained operator. Neither changes the time grid or convergence test.
+
+The synthetic impact control ran on a free Colab Tesla T4 with PyTorch
+2.14.1 and CUDA 13.0. Each time below is the median of three runs of 112
+increments, including construction, contact planning, upload, capture where
+selected, contact traces and readback. The CPU reference is NumPy on the
+same host. All columns use the same revision.
+
+| Tet4 cells | NumPy | CUDA eager | CUDA Graph | NumPy / graph |
+| ---: | ---: | ---: | ---: | ---: |
+| 3,180 | 529 ms | 881 ms | 299 ms | 1.77× |
+| 37,452 | 6,427 ms | 978 ms | 541 ms | 11.87× |
+| 96,780 | 15,021 ms | 1,228 ms | 1,016 ms | 14.79× |
+
+The largest absolute difference across compared fields was 3.09e−14.
+The control also checked contact activation, rejected motion and recovery.
+The small mesh ran slower in eager CUDA than in NumPy. These are operator
+measurements. They exclude project file I/O and cannot predict a customer
+project's speedup.
+
+In a separate Mac comparison against `ac41658c`, 64 increments of combined
+triangle and bilinear contact with sliding showed median paired speedups
+of 1.32× on NumPy and 1.36× on tensor CPU. All four observation
+windows matched byte for byte per backend. The repeated-tangent control
+used four factorizations for 24 solves on a CPU test driver. Both J2 cycles
+needed 23 for 24 corrections. Hardware evidence for this change to cuDSS
+remains open. See `evidence/performance/2026-12-27-contact-window.json`
+for the device console summary, scope, source digest and CPU samples.
+
+## Reuse and device advice
+
+GPU `c117cb73` and PDE `07c45dcf` produced temporary tree `51199d79`.
+The [execution guide](gpu_execution.md) explains when a device recommendation
+is admissible. The record `evidence/performance/2026-12-27-resident-reuse.json`
+contains six paired measurements per control against `fa8d19e2`. Each
+measurement includes integration and readback after the first window.
+All saved fields matched byte for byte within each backend.
+
+| Hex8 control | NumPy | PyTorch on CPU |
+| --- | ---: | ---: |
+| 8 cells, three Maxwell branches | 1.18× | 1.22× |
+| 64 cells, contiguous elastic and Maxwell regions | 1.12× | 1.11× |
+| 64 cells, interleaved material points | 1.08× | 1.10× |
+| 512 cells, contiguous regions | 1.05× | 1.03× |
+| 1,000 elastic cells | 1.00× | 1.01× |
+
+The elastic control showed no consistent improvement. The larger tensor
+case also had overlapping timings. The small cases benefit most from
+reusing time-increment coefficients. No time step, material law or
+output schedule changed between the paired runs.
+
+After restart, a single motion allocation covered 94 irregular windows
+of sliding and fiber damage on the tensor CPU path. Rejected motion
+preserved the last accepted state. CPU tests also exercise graph slot
+ownership and retry. A physical device must still check capture, address
+lifetime and throughput. Use the [installed controls](gpu_phase2.md)
+and require matching fields on native Windows with the form supplement.
+Keep CPU-only installation and explicit device selection.
+
+### Joint acceptance and release identity
+
+The original snapshot collected 10,787 distinct tests. Serial execution
+passed 10,168. Rechecking the skipped node IDs against the installed
+wheel confirmed 575 more across native extensions, MPI, MUMPS and
+opt-in numerical controls. These include NAFEMS R0016 Test 5H on three
+meshes and the periodic single-void and multi-void convergence checks.
+Count each MPI test once and only after every rank passes. Keep the
+44 remaining skips separate from successes.
+
+An archive without tags skipped the release identity check. With the
+actual tag history, the combined tree inherited the published `0.6.1`
+identifier and failed that check. Before integration, follow the
+[development handoff](../publishing.md) once at the shared release tag.
+In a disposable checkout the existing tool produced `0.6.2.dev0` and
+changed only four metadata files. The corrected package passed the
+identity check and 366 installed tests, with 12 device checks skipped.
+The offline poroelastic control reused the existing pack unchanged.
+All 5,487 degrees of freedom and 36,375 saved values matched exactly.
+These checks concern the isolated development package only.
+
+### Repeat with tag history
+
+GPU `33562db9`, PDE `07c45dcf` and the metadata handoff produced tree
+`1ef6566d` in an isolated clone with the published tag. See
+`evidence/performance/2026-12-27-gpu-pde-development.json`. The added
+replay test and the release identity check both passed. Of 10,788
+collected tests, 10,170 passed in serial and 575 more passed on the
+installed wheel after matching test IDs. The remaining 43 include
+15 hardware checks. No physical CUDA qualification is implied.
+
+The one warning concerns reduced integration in the quadratic NAFEMS
+R0027 Test 7 control. The shipped degree-six project with full integration
+passed with a maximum component relative L2 stress error of 0.01793%.
+In a separate quadratic sensitivity study, reduced integration passed
+on all four meshes. With full integration the coarsest
+mesh exhausted its increment budget and the other three failed the stress
+check. Preserve the warning and the original acceptance criterion.
+
+## Where each responsibility belongs
+
+| Responsibility | Existing starting point | Required behavior |
+| --- | --- | --- |
+| Eligibility and planning | `src/agentfem/step_providers.py`, `src/agentfem/_gpu_probe.py`, `src/agentfem/platforms.py` | Use the same eligibility decision for preflight and execution. Resolve the actual combination of procedure, operator, material, precision, device, memory and rank count. Report the reason for refusing an unsupported request. |
+| Working memory and history | `src/agentfem/state.py`, `src/agentfem/constitutive/_owned_explicit_state.py` | One accepted owner. Private trial buffers, explicit completion and invalidation. An accepted snapshot survives device failure and rejected contact. Preserve checkpoint identity checks. |
+| Constitutive response | `src/agentfem/constitutive/_j2_batch.py`, `src/agentfem/constitutive/strain_history.py` | Declare measures, frame, component order, units, history layout, energy and stability requirements. Produce only the requested response, including a consistent tangent for procedures that need it. Share formulas where equivalent. |
+| Local calculation and assembly | `src/agentfem/elements/_local_assembly.py`, `src/agentfem/elements/explicit_execution.py` | Elements own kinematics, integration and local forces. Reuse connectivity, signed contributions and stable nodal reduction. Do not expose cell-specific storage to the integrator. |
+| Boundary interaction | `src/agentfem/boundary_models/_resident_contact.py`, `src/agentfem/mechanics/_deformable_contact_explicit.py`, `src/agentfem/_q1_swept_separation.py` | Contact is optional. Compose zero, one or several interactions. Preserve surface geometry, recompute current tractions and route uncertain projections to a declared exact path or reject. |
+| Procedure and observation | `src/agentfem/time/explicit.py`, `src/agentfem/time/_cuda_step.py`, `src/agentfem/backends/_cudss.py` | The procedure owns ordering, constraints, acceptance and observation times. Capture only eligible windows. Preserve independent controls for implicit material and linear solver acceleration. |
+
+These are responsibilities in existing modules. Extract a common interface
+when a second real caller demonstrates what must vary. Keep numerical choices
+out of device dispatch. An explicit accelerator request must never silently
+change the material, accuracy, solver or execution device.
+
+## Original development sequence
+
+| Work | Depends on | Reviewable delivery | Proof of completion |
+| --- | --- | --- | --- |
+| P0-1 · Execution decision | Start | Reconcile the branch with a pinned CPU baseline in an isolated tree. Inventory existing selectors, providers and probes. Reuse the installed workflow to expose requested and effective execution. | A CPU-only installation works without optional packages. A missing device, unsupported combination and deliberately broken provider give distinct results. Preflight and run agree. |
+| P0-2 · State and buffers | P0-1 | Bind reusable device storage to existing state ownership. Define trial, commit, discard, snapshot and restore boundaries. Count allocations, transfers, repairs and synchronization. | Fail a late trial, then retry from the last accepted state. Restore into reused arrays. Repeated fixed-size windows have bounded live storage. Changed mesh, law or device cannot reuse stale data. |
+| P0-3 · Independent operators | P0-1, P0-2 | Separate material update, elemental force, boundary contributions and nodal sum on the existing explicit path. Support a contact-free calculation first. | Swap elastic and J2 response on one mesh. Add and remove contact. Compare shared-node sums with independent scatter-add. No new material or contact branch in the time integrator. |
+| P0-4 · Installed vertical test | P0-3 | An unchanged public project enters through Study, Model and Step, then produces normal results, checks and restart files. Include imposed motion, applied loads and reactions. | Run outside the checkout. Check an analytical control, an independent impact control, an interrupted run and a failed window. Read the exact run without re-execution. No private inputs or bespoke runner. |
+| P1-1 · Material extension | P0-3 | Reuse the same update boundary for a second history family, with independent state per region. Qualify finite-strain rotation and exceptional-point repair separately. | Loading, unloading, reversal and history onset agree with pointwise references. A failed batch publishes nothing. An unsupported external provider stays on its declared CPU route or is refused. |
+| P1-2 · Element extension | P0-3 | Add a second supported element formulation. Start with a compatible law. Connect geometry, internal force, stabilization, mass and stability to the existing reduction. | Check rigid motion, affine patch, distortion, inversion, energy and stable step. No new integrator or public element-specific execution switch. |
+| P1-3 · Interaction extension | P0-3 | Add independent triangle and bilinear surface contributions where supported. Exercise changing nearest features, edges, corners and multiple moving tools. | Small exhaustive controls show no missed crossing or false separation. Check action and reaction, moment, work, path history, failure recovery and exceptional-path cost. |
+| P1-4 · Implicit acceleration | P0-1, independent | Use the existing `validation/portability/verify_gpu.py` for CPU, device material, device solve and both. | Check analytical reactions, residuals, energy, tangent, Newton convergence, new right-hand sides, changed values and changed sparsity. Measure the whole nonlinear solve. |
+| P1-5 · Composition | Relevant P1 rows | Exercise supported combinations through the same public workflow, including multiregion assembly and multiple contributors to one node. | Change one physical choice at a time. Verify the expected observable changes. Reject an invalid combination before advancement. Test joint rollback and disk restart. |
+| P2 · Evidence-led expansion | Independent user demand | Select thermal coupling, shells, friction, learned constitutive models, distributed acceleration or other capabilities according to demonstrated reuse and costs. | Name an independent reference, a second use, ownership and the acceptance test before implementation. |
+
+P0-1 through P0-4 define the first bounded opt-in delivery. Each new
+combination requires explicit qualification. A material check and a separate element
+check do not establish that their combination is supported.
+
+## Acceptance and maintenance
+
+- **Extension test.** A material change stays within material code and its
+  registration and tests. An element change stays within element code and
+  its registration and tests. A new contribution must not require edits to
+  existing materials. Review any exception as an architectural issue.
+- **Numerical equivalence.** Freeze tolerances, units and event alignment
+  before running. Retain the [current 3D criteria](gpu_execution.md#coupled-three-dimensional-impact-on-shared-nodes)
+  for that workload only. Compare analytical or manufactured solutions,
+  point histories, forces, moments, energy, onset events and refinement.
+  Exercise `validation/portability/verify_explicit_gpu.py`
+  separately from full material integration.
+- **Failure safety.** Test invalid geometry, stale buffers, insufficient
+  device memory, capture failure, failed constitutive updates and failed
+  output. Rebuild plans on changed dependencies. Split execution at mandatory
+  checks, callbacks, output and checkpoint boundaries. No partial acceptance,
+  stale history or duplicated output.
+- **Performance.** Compare identical scientific settings and output cadence
+  against optimized installed CPU controls on the same host. Record cold and
+  warm wall time, peak memory, transfers and repairs. Alternate execution order.
+  Separate operator, increment and job timing. Recommend a route only after
+  reproducible benefit on independent public workloads. Keep eager execution
+  available when replay costs more. Speed does not excuse failed physics.
+- **Delivery.** Use [impact-selected CI](../development_testing.md) for CPU
+  reference, failure and MPI regression tests. Verify GPU support on actual
+  hardware for each claimed installation path. Check fresh install, upgrade,
+  missing libraries, CPU-only startup, agent preflight and remote result return.
+  Free Colab can qualify synthetic kernels and assembled runs. An operating
+  system support claim needs an installed test on that system.
+- **Optional field evidence.** Private projects may expose gaps after public
+  verification. Reduce a finding to a reusable failing test before changing
+  the platform. Keep project inputs, timings and business targets in separate
+  reports. Removing any one project must leave development and release gates
+  unchanged.
+
+## Review before extending
+
+Start with a failing public control, an independent result and a second
+consumer. Reuse the provider, state transaction and comparison scripts.
+For new device support, report setup, transfers, observation frequency,
+peak memory and a full wall-clock control including normal output. Keep a
+CPU-only installation in the test matrix. Reuse the optional PyTorch wheel
+job for tensor semantics. Hardware claims require an actual device run.

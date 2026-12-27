@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from agentfem import dependencies
+from .._contact_path_guard import _norm3
 
 
 def _readonly_array(value, *, dtype=float) -> np.ndarray:
@@ -44,6 +45,14 @@ def _finite_nonnegative(value, *, name: str) -> float:
     if not np.isfinite(selected) or selected < 0.0:
         raise ValueError(f"{name} must be finite and non-negative.")
     return selected
+
+
+def _vertex_bounds(vertices):
+    """Reduce three long columns in place of many short rows."""
+    if len(vertices) < 256:
+        return vertices.min(axis=0), vertices.max(axis=0)
+    return (np.array([column.min() for column in vertices.T]),
+            np.array([column.max() for column in vertices.T]))
 
 
 def _sha256_geometry(kind: str, *values) -> str:
@@ -127,22 +136,25 @@ class SurfaceProjection:
                 "Signed gaps, validity flags, and status codes must contain "
                 "one value per point."
             )
-        if np.any(status_codes == ""):
+        all_valid = valid.all()
+        ok = status_codes == "ok"
+        if not ok.all() and np.any(status_codes == ""):
             raise ValueError("Surface projection status codes must be non-empty.")
-        if np.any(valid & (status_codes != "ok")):
+        if np.any(valid & ~ok):
             raise ValueError("Valid surface projections must use status code 'ok'.")
-        if np.any((~valid) & (status_codes == "ok")):
+        if not all_valid and np.any((~valid) & ok):
             raise ValueError("Invalid surface projections require a failure code.")
         if not np.all(np.isfinite(query)):
             raise ValueError("Surface query points must be finite.")
         # Boolean indexing copies even when every query succeeded.
-        rows = slice(None) if valid.all() else valid
-        if np.any(valid):
+        rows = slice(None) if all_valid else valid
+        if count and (all_valid or np.any(valid)):
             directions = normals[rows]
             if not (np.isfinite(closest[rows]).all() and np.isfinite(directions).all()
                     and np.isfinite(gaps[rows]).all()):
                 raise ValueError("Valid surface projection values must be finite.")
-            normal_norms = np.linalg.norm(directions, axis=1)
+            normal_norms = (_norm3(directions) if directions.shape[1] == 3
+                            else np.linalg.norm(directions, axis=1))
             if not np.allclose(normal_norms, 1.0, rtol=0.0, atol=1.0e-12):
                 raise ValueError("Surface projection normals must be unit vectors.")
 
@@ -1351,8 +1363,7 @@ class TriangulatedRigidSurface(RigidSurface):
         # vertex j; -1 denotes an actual free edge.
         edge_neighbors = reviewed_edge_neighbors(triangles)
 
-        lower = np.min(vertices, axis=0)
-        upper = np.max(vertices, axis=0)
+        lower, upper = _vertex_bounds(vertices)
         scale = float(np.linalg.norm(upper - lower))
         if not np.isfinite(scale) or scale <= 0.0:
             raise ValueError("Triangulated surface must have non-zero geometric scale.")

@@ -1,9 +1,47 @@
 # AgentFEM product roadmap
 
-Updated 2026-12-21. This page sets development order. For what works today,
-see [supported platforms](platform_support.md) and [0.5.6 evidence](release_056.md).
+## Next 0.6.x release · verified PDE extensions
 
-## Next: one project from Windows to a workstation
+**Give an agent a new equation, boundary data and a checkable target.**
+It should be able to produce a readable, runnable case using installed help
+alone. Prefer a physical Study, then existing operators. Supply only the
+missing weak terms. Keep the physical assumptions and acceptance criteria
+in the case. Keep assembly, differentiation, state transitions, results
+and verification in the platform. No per-equation solver or new Step family.
+
+| Gate | Deliverable | Acceptance |
+| --- | --- | --- |
+| P0 · Find the right level | [Installed guidance](guide/ufl_adoption.md) for the [eleven benchmark families](pdeagent_bench.md#boundaries-of-the-adapter). | Bilingual queries resolve to a physical workflow or operator recipe. Check imports and execute snippets. Distinguish available building blocks from verified solves. |
+| P0 · Compose fields | Stationary and time-dependent coupled nonlinear scalars on the same interfaces. | Check both fields against independent solutions, read back every saved frame, reject a reversed flux despite convergence. Force a failed increment, compare restart with continuous execution and reject swapped component order. |
+| P0 · Independent first use | A fresh agent receives a new coupled problem and only the installed package. | No repository lookup, custom assembly, time loop or solver. Check field errors and refinement against predeclared tolerances. Repeat with changed data. Publish and reopen the exact run. |
+| P0 · Qualify targets | Test the same case on the frozen installation and retain existing Study regressions. | Compare serial and two-rank results. On native Windows run supported forms and reject missing signatures before state advances. No silent JIT, target switch or changed physics. |
+| P0 · Extend without desktop compilation | [Preflight all reviewed integrals](guide/ufl_adoption.md#adding-reviewed-weak-forms-on-windows), including tangents and checks. | Compile only missing keys on a matching builder. On another Windows runner verify the independent digest, reject conflicts, install once, reuse in a fresh process and compare all fields with both PETSc targets. |
+| P1 · Broaden coverage | Vector–scalar systems, pressure references, second-order transients and split fourth-order problems. | Promote each path only with a reference solution, constraint or balance check and a failing control. Reuse existing flow, dynamics and split operators. |
+
+**Evidence so far.** The [first-use study](guide/ufl_adoption.md#first-use-verification-on-an-installed-package)
+tested a linear pair and a separate nonlinear transient on one Mac.
+The [combined numerical check](guide/ufl_adoption.md#combined-check-two-nonlinear-transient-fields)
+passed on one and two Mac PETSc ranks. A [blind three-field test](guide/ufl_adoption.md#blind-test-three-reacting-fields)
+now exercises a new agent on a coupled nonlinear transient, including
+a changed coefficient and a wrong equation that still conserves the total.
+The [mixed-system checks](guide/ufl_adoption.md#mixed-fields-pressure-references-and-fourth-order-equations)
+cover continuous vector–scalar fields, pressure gauges in closed Stokes
+flow and a Navier biharmonic split. The [cross-target workload](guide/ufl_adoption.md#adding-reviewed-weak-forms-on-windows)
+now checks incremental installation on a second Windows runner and
+compares every fine-grid field, not just summary errors. The
+[second-order transient gate](guide/ufl_adoption.md#second-order-transients)
+adds a blind damped-wave case, independent space and time refinement,
+and a wrong damping coefficient that a displacement-only check misses.
+The [restart check](guide/ufl_adoption.md#resume-a-second-order-problem)
+compares the actual continuation frames, rejects a changed input and
+reopens the selected result even after a later failure. Track checkpoint
+fidelity separately from errors against the analytic solution.
+These checks do not qualify arbitrary mixed
+elements, open flow, clamped plates or user-side compilation on Windows.
+Keep the [platform contract](platform_support.md)
+and [portable project checks](portable_projects.md) as regression requirements.
+
+## 0.5.6–0.6.0 baseline: one project from Windows to a workstation
 
 **Write the problem once. Choose where to run it. Open the result on either
 machine.** The first user should be able to install on Windows without WSL,
@@ -102,6 +140,16 @@ and overlapping validation suites do not increase that count. Review the
 capability matrix beyond this inventory at the
 [0.6.0 decision](https://github.com/haoming-luo/agentfem/issues/242).
 Retain the physics, requested solver, numerical stopping criteria and original case.
+
+## Optional GPU execution · development track
+
+[GPU roadmap](internal/gpu_roadmap.md) · [Current evidence and reproduction](internal/gpu_execution.md).
+The installed explicit Step now composes Tet4 or Hex8 integration,
+elastic, J2 or Maxwell response, and optional contact on one rank.
+Three public controls verify restart, reaction and energy. The separate
+wave control measures the workflow including file output. CPU remains
+the default and MPI retains its existing execution path.
+This track does not assign a release number or change platform support.
 
 ## Earlier plans and evidence
 

@@ -1,0 +1,146 @@
+name: Coupled PDE acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/general-pde, feat/pde-continuity]
+    paths:
+      - '.github/workflows/coupled-pde.yml'
+      - 'src/agentfem/**'
+      - 'validation/portability/**'
+      - 'tests/test_second_order_weak_forms.py'
+      - 'tests/test_parallel_transient.py'
+      - 'tests/test_sprint_mpi.py'
+      - 'tests/test_transient_heat_operator_contract.py'
+permissions:
+  contents: read
+
+jobs:
+  builder:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      base: ${{ steps.pack.outputs.base }}
+      delta: ${{ steps.pack.outputs.delta }}
+    env:
+      PYTHONUTF8: "1"
+      PYTHONNOUSERSITE: "1"
+      AGENTFEM_TELEMETRY: "off"
+      AGENTFEM_BUILD_NATIVE: "0"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          init-shell: none
+          environment-name: pde
+          create-args: >-
+            -c conda-forge python=3.13 python-mumps=0.0.6 mumps-seq=5.8.2
+            fenics-dolfinx=0.11.0 fenics-ffcx=0.11.0 fenics-ufl=2026.1.0
+            mpi4py scipy numpy h5py pyvista>=0.46 packaging pip setuptools>=77 wheel
+      - run: micromamba run -n pde python -m pip install --no-index --no-build-isolation --no-deps .
+      - id: pack
+        run: micromamba run -n pde python validation/portability/build_coupled_check.py D:/pde-jit transfer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: reviewed-forms
+          path: transfer
+          if-no-files-found: error
+          retention-days: 7
+
+  numerical:
+    needs: builder
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            packages: python=3.11 mpich petsc4py c-compiler cxx-compiler pytest
+          # Keep the PETSc comparison independent of the arm64 runner backlog.
+          - os: macos-15-intel
+            packages: python=3.11 mpich petsc4py c-compiler cxx-compiler yaml<0.2.6
+          - os: windows-2025
+            packages: python=3.13 python-mumps=0.0.6 mumps-seq=5.8.2
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONNOUSERSITE: "1"
+      AGENTFEM_TELEMETRY: "off"
+      AGENTFEM_BUILD_NATIVE: "0"
+      UCX_TLS: tcp,sm,self
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          init-shell: none
+          environment-name: pde
+          create-args: >-
+            -c conda-forge ${{ matrix.packages }}
+            fenics-dolfinx=0.11.0 fenics-ffcx=0.11.0 fenics-ufl=2026.1.0
+            mpi4py scipy numpy h5py pyvista>=0.46 packaging pip setuptools>=77 wheel
+      - name: Install branch wheel
+        run: micromamba run -n pde python -m pip install --no-index --no-build-isolation --no-deps .
+      - uses: actions/download-artifact@v8
+        if: runner.os == 'Windows'
+        with:
+          name: reviewed-forms
+          path: transfer
+      - name: Check missing forms, install by trusted job digest and repeat without JIT
+        if: runner.os == 'Windows'
+        env:
+          BASE_DIGEST: ${{ needs.builder.outputs.base }}
+          DELTA_DIGEST: ${{ needs.builder.outputs.delta }}
+        run: micromamba run -n pde python validation/portability/build_coupled_check.py install transfer
+      - name: Run installed case in a new process (forbid Windows JIT)
+        run: micromamba run -n pde python validation/portability/check_coupled.py
+      - name: Pause, resume, reject changed parameters and reopen the exact installed run
+        run: micromamba run -n pde python validation/portability/check_wave_project.py
+      - name: Check installed dynamics, restart and rank-local failures
+        if: runner.os == 'Linux'
+        timeout-minutes: 4
+        run: |
+          micromamba run -n pde python -I -m pytest -o pythonpath= -q \
+            tests/test_second_order_weak_forms.py tests/test_transient_heat_operator_contract.py \
+            tests/test_p1_platform.py::test_transient_heat_history_drives_global_arrhenius_creep_component
+          micromamba run -n pde mpiexec -n 2 python -I -m pytest -o pythonpath= -q tests/test_sprint_mpi.py
+          # Import the verification problem from validation/, not the package in src/.
+          micromamba run -n pde mpiexec -n 2 python -I -m pytest -o pythonpath=. -q \
+            tests/test_parallel_transient.py::test_distributed_wave_restart_with_declared_cg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pde-${{ matrix.os }}
+          path: |
+            target.json
+            history.npy
+            measurements.json
+            mixed.json
+            mixed.npy
+            wave.json
+            wave.npy
+            wave.xdmf
+            wave.h5
+            restart.json
+            resumed.npy
+            operators.json
+            result-k*.json
+            fields.xdmf
+            fields.h5
+          if-no-files-found: error
+          retention-days: 14
+
+  compare:
+    needs: numerical
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: pde-*
+          path: ${{ runner.temp }}/pde-evidence
+      - run: python -m pip install numpy
+      - run: python validation/portability/check_coupled.py "${{ runner.temp }}/pde-evidence"

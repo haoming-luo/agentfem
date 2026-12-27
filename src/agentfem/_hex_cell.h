@@ -6,6 +6,7 @@
 #ifndef AGENTFEM_HEX_CELL_H
 #define AGENTFEM_HEX_CELL_H
 #include <math.h>
+#include <stdint.h>
 
 #if defined(__CUDACC__)
 #define AFM_CELL static __host__ __device__ inline
@@ -90,6 +91,58 @@ AFM_CELL void hex_bulk_cell(const double*c,double det,const double*f,const doubl
   double current=volume[0]*det;
   for(int j=0;j<24;j++)force[j]=current*pressure[0]*grad[j];
   power[0]=current*pressure[0]*rate[0];bound[0]*=current*eta;
+}
+
+AFM_CELL void hex_mean_gradient(const double *uk,const double *gk,double *fk) {
+  /* Keep node order in every dot product. Independent columns can
+   * share the same nodal load without reassociating a sum. */
+  for(int i=0;i<3;i++){
+   double v[3]={0};
+   for(int a=0;a<8;a++)for(int j=0;j<3;j++)v[j]+=uk[3*a+i]*gk[3*a+j];
+   for(int j=0;j<3;j++)fk[3*i+j]=v[j]+(i==j);
+  }
+}
+
+/* Same adjacent-pair tree as the reference, including padding at length 3. */
+AFM_CELL double sum_eight(const double *v) {
+    return ((v[0]+v[1])+(v[2]+v[3]))+((v[4]+v[5])+(v[6]+v[7]));
+}
+
+AFM_CELL double sum_hex_components(const double *v) {
+    return (sum_eight(v)+sum_eight(v+8))+(sum_eight(v+16)+0.);
+}
+
+/* Combine the two force contributions only after measuring the
+ * damping work. Keep the reduction order shared with the CPU reference. */
+AFM_CELL void hex_add_damping(const double *du,const double *damping,double *force,
+                             double *work,double *absolute) {
+    double products[24],magnitudes[24];
+    for(int c=0;c<24;c++) {
+        products[c]=du[c]*damping[c];
+        magnitudes[c]=fabs(products[c]);
+        force[c]+=damping[c];
+    }
+    *work=sum_hex_components(products);
+    *absolute=sum_hex_components(magnitudes);
+}
+
+/* Stable inverse incidence, with one writer per node on host and device.
+ * Traverse in the supplied order, including repeated node contributions. */
+AFM_CELL int hex_node_force(const int32_t *entries,int32_t first,int32_t stop,
+                            int64_t count,const double *force,const double *extra,double *out) {
+    if(first<0 || stop<first || stop>count)return 0;
+    double sum[3]={0};
+    for(int32_t k=first;k<stop;k++) {
+        int64_t p=entries[k];
+        if(p<0 || p>=count)return 0;
+        for(int d=0;d<3;d++) {
+            double a=force[3*p+d];
+            sum[d]+=extra?a+extra[3*p+d]:a;
+        }
+    }
+    if(!isfinite(sum[0]) || !isfinite(sum[1]) || !isfinite(sum[2]))return 0;
+    for(int d=0;d<3;d++)out[d]=sum[d];
+    return 1;
 }
 
 #undef AFM_OUT

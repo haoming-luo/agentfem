@@ -3225,6 +3225,7 @@ Names, composes, validates, and records matrix, vector, residual, scalar, and K/
 ### Public API
 
 - `agentfem.operators.OperatorForm`
+- `agentfem.operators.from_ufl`
 - `agentfem.operators.first_order_system`
 - `agentfem.operators.second_order_system`
 - `agentfem.operators.residual_operator`
@@ -3315,6 +3316,7 @@ Create C = operators.capacity_operator(T, rho_c), K = operators.conduction_opera
 **Tests**
 
 - `tests/test_operators.py`
+- `tests/test_custom_weak_forms.py`
 
 **Benchmarks**
 

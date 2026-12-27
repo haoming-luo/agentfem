@@ -122,19 +122,25 @@ class _Residual:
             _dual.release(vector)
             raise
 
-    def snapshot(self):
+    def _identity_record(self):
         return {
-            "schema": getattr(
-                self.internal, "schema", "agentfem.uniform-hex-elastic.v1"
-            ),
+            "schema": getattr(self.internal, "schema", "agentfem.uniform-hex-elastic.v1"),
             "operator_identity": self.identity,
             "cohesive": None if self.cohesive is None else self.cohesive.snapshot(),
-            **(
-                {"material": self.internal.material_batch.snapshot()}
-                if getattr(self.internal, "material_batch", None) is not None
-                else {}
-            ),
         }
+
+    def _snapshot(self, *, transaction):
+        record = self._identity_record()
+        batch = getattr(self.internal, "material_batch", None)
+        if batch is not None:
+            record["material"] = batch.transaction_snapshot() if transaction else batch.snapshot()
+        return record
+
+    def snapshot(self):
+        return self._snapshot(transaction=False)
+
+    def transaction_snapshot(self):
+        return self._snapshot(transaction=True)
 
     def summary(self):
         return {
@@ -151,14 +157,13 @@ class _Residual:
             self.internal.trial_time = float(time)
 
     def restore(self, record):
-        expected = self.snapshot()
-        if {k: v for k, v in record.items() if k != "material"} != {
-            k: v for k, v in expected.items() if k != "material"
-        } or ("material" in record) != ("material" in expected):
+        batch = getattr(self.internal, "material_batch", None)
+        if ({k: v for k, v in record.items() if k != "material"} != self._identity_record()
+                or ("material" in record) != (batch is not None)):
             raise ValueError("Explicit-body checkpoint operator identity mismatch.")
-        if "material" in expected:
-            self.internal.material_batch.restore(record["material"])
-            self.internal.trial_time = self.internal.material_batch.time
+        if batch is not None:
+            batch.restore(record["material"])
+            self.internal.trial_time = batch.time
         if self.cohesive is not None:
             self.cohesive.rollback()
             self.cohesive.restore(record["cohesive"])

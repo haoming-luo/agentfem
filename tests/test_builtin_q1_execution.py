@@ -364,7 +364,8 @@ def test_regional_sweep_keeps_first_contact_retry_and_crossing_detection():
 def test_regional_sweep_cannot_exclude_an_intersection_with_a_warped_patch():
     pytest.importorskip("agentfem._q1_native")
     from agentfem.boundary_models._native_swept import make_swept
-    kernel = make_swept()._exterior_clearance
+    separate = make_swept()
+    kernel = separate._exterior_clearance
     rng = np.random.default_rng(174)
     a = np.array([[0.,0.,0.], [1.,0.,.1], [1.,1.,-.1], [0.,1.,.1]])
     b = a + rng.uniform(-.15, .15, a.shape)
@@ -376,6 +377,12 @@ def test_regional_sweep_cannot_exclude_an_intersection_with_a_warped_patch():
     end = start + (hit-start) / t[:, None]
     bound = kernel(a, b, np.arange(4)[None], start, end, np.full(len(t), .5))
     np.testing.assert_array_equal(bound, 0.)
+    # Change query order and count after the first pass. The current paths
+    # all hit the moving patch, so no row can be certified as separated.
+    cells = np.arange(4)[None]
+    for query in (slice(None, None, -27), slice(None, None, 31)):
+        actual = separate(a, b, cells, start[query], end[query], separated_q1_paths)
+        np.testing.assert_array_equal(actual, False)
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -494,3 +501,53 @@ def test_winding_disjoint_slices_preserve_query_order_and_fallback(workers):
         np.testing.assert_array_equal(
             runtime.inside(surface, points, surface._inside_batch_reference), expected)
         assert runtime.statistics['winding_fallback'] > 0
+
+
+@pytest.mark.parametrize("size", [1, 255, 256, 4097])
+def test_vertex_bounds_match_strided_and_dense_reductions(size):
+    from agentfem.boundary_models.rigid import _vertex_bounds
+
+    vertices = np.random.default_rng(size).normal(size=(size, 3))
+    for x in (vertices, vertices[::-1], np.asfortranarray(vertices)):
+        lo, hi = _vertex_bounds(x)
+        np.testing.assert_array_equal(lo, x.min(axis=0))
+        np.testing.assert_array_equal(hi, x.max(axis=0))
+
+
+def test_swept_handoff_reuses_boxes_only_for_identical_motion(monkeypatch):
+    from types import SimpleNamespace
+    from agentfem.boundary_models import _native_swept as swept
+
+    pytest.importorskip("agentfem._q1_native")
+    lib = swept.load_library()
+    if not hasattr(lib, "swept_prepared_candidates"):
+        pytest.skip("older native ABI")
+    calls = []
+
+    def prepared(*args):
+        calls.append(len(args))
+        return lib.swept_prepared_candidates(*args)
+
+    # Bind real ctypes signatures through the same factory first.
+    monkeypatch.setattr(swept, "load_library", lambda: lib)
+    swept.make_swept()
+    monkeypatch.setattr(swept, "load_library", lambda: SimpleNamespace(
+        swept_prepared_candidates=prepared, swept_candidates=lib.swept_candidates,
+        swept_indexed_candidates=lib.swept_indexed_candidates,
+        swept_exterior_clearance=lib.swept_exterior_clearance))
+    separate = swept.make_swept()
+    x, cells = solid()
+    old, new = np.vstack([x, x+8.]), np.vstack([x, x+8.])
+    a = np.array([[-.2, .3, .4], [7.8, 8.3, 8.4], [20., 20., 20.]])
+    b = a + [1.4, 0., 0.]
+    for change in ("none", "old", "new", "topology"):
+        assert separate._exterior_clearance(old, new, cells, a[:1], b[:1], np.array([.1])) is not None
+        if change == "old":
+            old[:] += 3.
+        if change == "new":
+            new[:] += 3.
+        if change == "topology":
+            cells = cells + len(x)
+        result = separate(old.copy(), new.copy(), cells, a, b, separated_q1_paths)
+        np.testing.assert_array_equal(result, separated_q1_paths(old, new, cells, a, b))
+    assert len(calls) == 1

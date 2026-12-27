@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from math import isfinite
 from numbers import Real
@@ -133,6 +134,7 @@ class LinearSolverOptions:
         """Return the namespaced PETSc options consumed by linear problems."""
 
         self._require_unmanaged_preconditioner()
+        _require_petsc_package(self)
         values: dict[str, object] = {
             "ksp_type": self.ksp_type,
             "pc_type": self.pc_type,
@@ -150,7 +152,12 @@ class LinearSolverOptions:
 
 
 def direct_solver(*, package: str | None = None) -> LinearSolverOptions:
-    """Create a direct linear-solver policy without PETSc option names."""
+    """Create a direct linear-solver policy without PETSc option names.
+
+    Experimental package="nvidia_cudss" selects single-rank FP64 GPU LU
+    for linear systems and supported Newton corrections. Requires nvmath and
+    cuDSS. Omit the package for the default CPU solver.
+    """
 
     return LinearSolverOptions(
         ksp_type="preonly",
@@ -186,6 +193,7 @@ class NonlinearSolverOptions:
                             max_it=self.ksp_max_it, factor_solver_type=self.factor_solver_type)
 
     def petsc_options(self) -> dict[str, object]:
+        _require_petsc_package(self)
         options: dict[str, object] = {
             "snes_type": self.snes_type,
             "snes_rtol": self.rtol,
@@ -274,6 +282,7 @@ class NewtonSolverOptions:
         """Translate this policy to the DOLFINx/PETSc SNES path."""
 
         self.linear_solver._require_unmanaged_preconditioner()
+        _require_petsc_package(self.linear_solver)
         if self.line_search == "backtracking" and (
             self.line_search_reduction != 0.5 or self.minimum_step_length != 1.0 / 128.0
         ):
@@ -570,9 +579,20 @@ class AffineLoadPathInfo:
         }
 
 
+def _require_petsc_package(options):
+    from .backends._cudss import uses_cuda
+
+    if uses_cuda(options):
+        raise NotImplementedError(
+            "nvidia_cudss requires a supported single-rank assembled system. "
+            "This procedure requests a PETSc KSP."
+        )
+
+
 def create_ksp(comm, options: LinearSolverOptions | None = None):
     """Create and configure a PETSc KSP object."""
 
+    _require_petsc_package(options)
     from petsc4py import PETSc
     options = options or LinearSolverOptions()
     options._require_unmanaged_preconditioner()
@@ -1405,6 +1425,16 @@ def _raise_linear_failure(info: LinearSolveInfo) -> None:
     )
 
 
+def _variational_options(options):
+    """Reserve AgentFEM-native corrections before converting to a SNES policy."""
+    from dolfinx import has_petsc
+    from .backends._cudss import uses_cuda
+
+    if has_petsc and isinstance(options, NewtonSolverOptions) and not uses_cuda(options.linear_solver):
+        return options.for_snes()
+    return options
+
+
 def solve_nonlinear_problem(
     residual_form,
     solution,
@@ -1416,16 +1446,41 @@ def solve_nonlinear_problem(
 ) -> tuple[object, NonlinearSolveInfo | SerialNewtonInfo]:
     """Solve R(u; v) = 0. Only a converged solve may change the live field."""
 
+    return _solve_variational(residual_form, solution, bcs=bcs, jacobian_form=jacobian_form,
+                              options=options, petsc_options_prefix=petsc_options_prefix, plan=None)
+
+
+@contextmanager
+def _variational_sequence(options):
+    """Lend symbolic analysis to one trajectory. Always reassemble and refactor values."""
+    from .backends._cudss import uses_cuda
+
+    if not isinstance(options, NewtonSolverOptions) or not uses_cuda(options.linear_solver):
+        yield None, None
+        return
+
+    from functools import partial
+    from .backends._newton import correction_plan
+
+    with correction_plan(options) as plan:
+        yield partial(_solve_variational, plan=plan), plan.close
+
+
+def _solve_variational(residual_form, solution, *, bcs, jacobian_form, options,
+                       petsc_options_prefix, plan):
     from dolfinx import has_petsc
+
+    options = _variational_options(options)
     original = solution.x.array.copy()
     accepted = False
     try:
-        if has_petsc:
+        if has_petsc and not isinstance(options, NewtonSolverOptions):
             solved, info = _solve_snes(
                 residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix)
         else:
             from .backends._newton import solve_serial
-            solved, info = solve_serial(residual_form, solution, bcs, jacobian_form, options)
+            solved, info = solve_serial(residual_form, solution, bcs, jacobian_form, options,
+                                        shared_plan=plan)
         accepted = info.converged
         return solved, info
     finally:
@@ -1438,8 +1493,6 @@ def _solve_snes(residual_form, solution, bcs, jacobian_form, options, petsc_opti
     from dolfinx.fem.petsc import NonlinearProblem
 
     selected = options or NonlinearSolverOptions()
-    if isinstance(selected, NewtonSolverOptions):
-        selected = selected.for_snes()
     problem = NonlinearProblem(
         residual_form,
         solution,
