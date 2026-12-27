@@ -146,8 +146,8 @@ def test_installed_sheet_kernel_large_return_and_unload(exponent, monkeypatch):
 
 
 @pytest.mark.parametrize("mixed", [False, True])
-def test_transverse_corrections_keep_history_and_individual_stopping_times(mixed):
-    from agentfem.constitutive._surface_material import _batched_surface_return
+def test_transverse_corrections_keep_history_and_individual_stopping_times(mixed, monkeypatch):
+    from agentfem.constitutive import _surface_material
 
     law, req = sample()
     f = np.repeat(np.eye(3)[None], 16, axis=0)
@@ -159,8 +159,10 @@ def test_transverse_corrections_keep_history_and_individual_stopping_times(mixed
     group = replace(req, deformation_gradient_new=f, deformation_gradient_old=f.copy(),
                     state_old=history)
     ref = _reference_surface_batch(law, group, 1.e-13)
-    common = _batched_surface_return(law, group, 1.e-13)
+    monkeypatch.setattr(_surface_material, "_reference_surface_batch",
+                        lambda *_: pytest.fail("All transverse corrections can use arrays"))
+    common = law._plane_stress_batch(group, 1.e-13)
     assert common is not None
     for actual, expected in zip(common, ref, strict=True):
-        np.testing.assert_array_equal(actual, expected)
+        np.testing.assert_array_equal(actual, expected.reshape(actual.shape))
     np.testing.assert_array_equal(history, frozen)

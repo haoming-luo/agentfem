@@ -353,7 +353,7 @@ class HillPointMaterial(SheetHistory):
         _hill_surface.batch(f, request.state_old, self._ep, self._sy, values,
                             self.young, self.poisson, n[0,0], n[1,1], n[0,1], self.law.shear[0])
         ok = values[:,52] > 0
-        if not ok.any():
+        if not ok.any() and request.point_count < 8:
             return None
         if ok.all():
             f[:,:,2] = np.cross(f[:,:,0], f[:,:,1])*values[:,52,None]
