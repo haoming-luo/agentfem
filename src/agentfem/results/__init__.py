@@ -172,7 +172,12 @@ def __getattr__(name: str):
     module_name = _LAZY_EXPORTS.get(name)
     if module_name is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    value = getattr(_import_module(f"{__name__}.{module_name}"), name)
+    module = _import_module(f"{__name__}.{module_name}")
+    # Importing a sibling (e.g. write_dynamic_history) sets a package
+    # attribute for the module. Preserve the same-named public callable.
+    if _LAZY_EXPORTS.get(module_name) == module_name:
+        globals()[module_name] = getattr(module, module_name)
+    value = getattr(module, name)
     globals()[name] = value
     return value
 

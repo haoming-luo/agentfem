@@ -69,7 +69,8 @@ def explicit_dynamics(
     *,
     target,
     dt: float | str,
-    steps: int,
+    steps: int | None = None,
+    duration: float | None = None,
     residual=None,
     state=None,
     mass=None,
@@ -91,12 +92,16 @@ def explicit_dynamics(
     from . import time as time_api
     from .constitutive import hyperelasticity
 
+    if duration is not None and (steps is not None or dt != "auto" or residual is not None):
+        raise ValueError("Use duration only with automatic linear explicit dt, without steps.")
     finite_strain_materials = tuple(
         record.item
         for record in model.materials
         if hyperelasticity.is_finite_strain_hyperelastic(record.item)
     )
     if residual is None and finite_strain_materials:
+        if duration is not None:
+            raise ValueError("Use steps for finite-strain explicit dynamics.")
         if len(finite_strain_materials) != len(model.materials):
             raise TypeError(
                 "Automatic Explicit cannot mix small-strain and finite-strain "
@@ -139,7 +144,7 @@ def explicit_dynamics(
             "residual": residual,
             "method": "central_difference",
             "dt": dt,
-            "steps": steps,
+            **({"steps": steps} if duration is None else {"duration": duration}),
             "constraints": selected_constraints,
         },
     )
@@ -167,6 +172,15 @@ def explicit_dynamics(
                     "Automatic dt requires an explicit mass operator, not a bare inverse diagonal."
                 )
             dt = stability.selected
+            if duration is not None:
+                # An integer number of equal increments, never above the bound.
+                duration = float(duration)
+                steps = max(1, int(np.ceil(duration / dt)))
+                if steps > 1 and duration / (steps - 1) <= dt:
+                    steps -= 1  # The ratio may have rounded just above an integer.
+                if duration / steps > dt:
+                    steps += 1
+                dt = duration / steps
         elif not np.isfinite(float(dt)) or float(dt) <= 0:
             raise ValueError("Explicit dt must be positive or 'auto'.")
         external = _explicit_external_force(model, target)

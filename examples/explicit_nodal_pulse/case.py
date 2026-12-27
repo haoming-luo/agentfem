@@ -22,6 +22,7 @@ from agentfem import (
     amplitudes,
     results,
     project,
+    units,
 )
 
 
@@ -33,7 +34,7 @@ def solve_pulse(*, output, element="tet15_nodal"):
         (0, 0, 0), (50, 5, 5), (8, 2, 2), comm=comm, cell_type="tetrahedron"
     )
     model = models.create(
-        study=studies.dynamic_solid(dimension=3, method="explicit"), mesh=geometry
+        study=studies.dynamic_solid(dimension=3, method="explicit"), mesh=geometry, units=units.n_mm_mpa()
     )
     u = model.field(
         fields.displacement(geometry, degree=2)
@@ -57,20 +58,17 @@ def solve_pulse(*, output, element="tet15_nodal"):
         target=u,
         mass=mass,
         dt="auto",
-        steps=1,
+        duration=50e-6,
         save_every=25,
         history_every=1,
         progress=False,
     )
-    # End precisely at the declared duration without exceeding the automatic limit.
-    step.steps = int(np.ceil(50e-6 / step.dt))
-    step.dt = 50e-6 / step.steps
     station = results.dynamic_history(
         "sensor", at=(40, 2.5, 2.5), length_unit="mm", time_unit="s"
     )
     result = step.solve_result(history=station, output=output / "fields.xdmf")
     if comm.rank == 0:
-        results.write_dynamic_history(
+        csv, metadata = results.write_dynamic_history(
             result,
             output / "sensor.csv",
             metadata={"units": "mm-N-tonne-s", "element": element},
@@ -90,14 +88,17 @@ def solve_pulse(*, output, element="tet15_nodal"):
             )
             + "\n"
         )
+        result.add_artifact("sensor_csv", csv)
+        result.add_artifact("sensor_metadata", metadata)
+        result.add_artifact("pulse_summary", output / "run.json")
         print(output.resolve(), flush=True)
 
     return result
 
 
-def main():
+def main(*, element="tet15_nodal"):
     run = project.current_run(project_root=Path(__file__).parent)
-    result = solve_pulse(output=run.output_directory)
+    result = solve_pulse(output=run.output_directory, element=element)
     run.publish(result)
     return result
 
@@ -109,10 +110,9 @@ if __name__ == "__main__":
         "--element", choices=["tet10_hrz", "tet15_nodal"], default="tet15_nodal"
     )
     args = parser.parse_args()
-    if args.output is None and args.element == "tet15_nodal":
-        main()
+    if args.output is None:
+        main(element=args.element)
+    elif project.RunContext.from_environment() is not None:
+        parser.error("agentfem run owns the output directory. Omit --output or run case.py directly.")
     else:
-        solve_pulse(
-            output=args.output or Path("outputs/explicit_nodal_pulse"),
-            element=args.element,
-        )
+        solve_pulse(output=args.output, element=args.element)

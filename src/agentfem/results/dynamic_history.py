@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 from mpi4py import MPI
 
+from ._field_metadata import _motion_units
+
 
 @dataclass(frozen=True)
 class DynamicHistoryRequest:
@@ -20,6 +22,17 @@ class DynamicHistoryRequest:
     time_unit: str | None = None
     _sampling: dict = field(default_factory=dict, compare=False, repr=False)
     _bindings: dict = field(default_factory=dict, compare=False, repr=False)
+
+    def _validate_model_units(self, units):
+        if units is None:
+            return
+        expected = _motion_units(units.length, units.time)[self.variable]
+        if ((self.time_unit is not None and self.time_unit != units.time)
+                or (self.unit is not None and self.unit != expected)):
+            raise ValueError(
+                f"Dynamic history {self.name!r} conflicts with model units: "
+                f"expected {expected} and {units.time}. Labels do not convert values."
+            )
 
     def summary(self):
         return {
@@ -146,9 +159,7 @@ def dynamic_history(
                     )
                 )
             return tuple(expanded)
-    units = {"U": length_unit, "V": None, "A": None}
-    if length_unit and time_unit:
-        units.update(V=f"{length_unit}/{time_unit}", A=f"{length_unit}/{time_unit}^2")
+    units = _motion_units(length_unit, time_unit)
     result = []
     for v in variables:
         for c in (*range(dimension), "magnitude", "cumulative_max"):

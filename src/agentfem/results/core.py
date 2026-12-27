@@ -103,16 +103,23 @@ class ResultQuantity:
         }
 
 
+class _DefaultAxisUnit(str):
+    """Distinguish omission from an explicit unit (including None)."""
+
+
+_DEFAULT_AXIS_UNIT = _DefaultAxisUnit("s")
+
+
 @dataclass(frozen=True)
 class HistoryResult:
-    """Time, load, or iteration history with a fixed value shape."""
+    """History with a fixed value shape. Only a time axis defaults to seconds."""
 
     name: str
     abscissa: object
     values: object
     unit: str | None = None
     abscissa_name: str = "time"
-    abscissa_unit: str | None = "s"
+    abscissa_unit: str | None = _DEFAULT_AXIS_UNIT
     description: str = ""
 
     def __post_init__(self) -> None:
@@ -122,6 +129,8 @@ class HistoryResult:
             "abscissa_name",
             _name(self.abscissa_name, label="abscissa_name"),
         )
+        if self.abscissa_unit is _DEFAULT_AXIS_UNIT:
+            object.__setattr__(self, "abscissa_unit", "s" if self.abscissa_name == "time" else None)
         x = _finite_array(self.abscissa, label=f"HistoryResult {self.name!r} abscissa")
         y = _finite_array(self.values, label=f"HistoryResult {self.name!r} values")
         if x.ndim != 1:
@@ -362,7 +371,7 @@ class SimulationResult:
         *,
         unit: str | None = None,
         abscissa_name: str = "time",
-        abscissa_unit: str | None = "s",
+        abscissa_unit: str | None = _DEFAULT_AXIS_UNIT,
         description: str = "",
     ) -> HistoryResult:
         item = HistoryResult(
@@ -384,7 +393,7 @@ class SimulationResult:
         *,
         units: Mapping[str, str | None] | None = None,
         abscissa_name: str = "time",
-        abscissa_unit: str | None = "s",
+        abscissa_unit: str | None = _DEFAULT_AXIS_UNIT,
         descriptions: Mapping[str, str] | None = None,
     ) -> dict[str, HistoryResult]:
         """Record histories sharing one time, load, or frequency axis."""

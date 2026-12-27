@@ -372,6 +372,28 @@ def _collect_rank_errors(comm, local_error) -> tuple[dict[str, object], ...]:
 
 
 @contextmanager
+def _case_imports(directory):
+    """Do not let one project's Python helpers supply the next project's physics."""
+    from types import ModuleType
+
+    before = frozenset(sys.modules)
+    try:
+        yield
+    finally:
+        # Preserve the host's modules, native extensions and shared dependencies.
+        # Limit cleanup to new Python files imported from this script directory.
+        for name in sys.modules.copy().keys() - before:
+            module = sys.modules.get(name)
+            filename = vars(module).get("__file__") if isinstance(module, ModuleType) else None
+            if isinstance(filename, str) and filename.endswith(".py"):
+                path = Path(filename)
+                if path.is_relative_to(directory):
+                    relative = path.relative_to(directory)
+                    if relative.parts[0] in {name + ".py", name.partition(".")[0]}:
+                        sys.modules.pop(name, None)
+
+
+@contextmanager
 def _case_streams(context, rank):
     """Keep both Python and native case output out of the CLI JSON document."""
     import ctypes
@@ -534,6 +556,7 @@ def _command_run(args) -> int:
             if output_warning and output_warning not in printed_warnings:
                 print(f"  warning: {output_warning}", flush=True)
         with ExitStack() as stack:
+            stack.enter_context(_case_imports(project.entrypoint.parent))
             if args.json:
                 stack.enter_context(_case_streams(context, MPI.COMM_WORLD.rank))
             runpy.run_path(str(project.entrypoint), run_name="__main__")

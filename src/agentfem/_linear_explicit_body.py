@@ -182,6 +182,12 @@ class _Residual:
 
 
 class _Energy:
+    _energy_channels = (
+        "strain_energy", "hourglass_energy", "kinetic_energy", "total_mechanical_energy",
+        "total_discrete_energy", "accounted_internal_kinetic_energy",
+        "cohesive_stored_energy", "material_dissipation",
+    )
+
     def __init__(self, internal, cohesive=None):
         self.internal = internal
         self.cohesive = cohesive

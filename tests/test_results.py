@@ -1890,3 +1890,20 @@ def test_result_bulk_quantity_and_history_records_share_explicit_axes():
 
     assert result.quantity("energy") == 2.0
     assert result.histories["force"].value_shape == (2,)
+
+
+@pytest.mark.parametrize(("axis", "unit"), [
+    ("time", "s"), ("load_factor", None), ("step", None), ("distance", None)
+])
+def test_history_only_defaults_seconds_for_time(axis, unit):
+    x, y = [0., 1.], [3., 4.]
+    result = results.SimulationResult("axis")
+    direct = results.HistoryResult("direct", x, y, abscissa_name=axis)
+    single = result.add_history("single", x, y, abscissa_name=axis)
+    batch = result.add_histories(x, {"bulk": y}, abscissa_name=axis)
+    for record in (direct, single, batch["bulk"]):
+        assert record.abscissa_unit == unit
+        assert record.as_dict()["abscissa_unit"] == unit
+    for selected in (None, "h", "1", "mm", "s"):
+        custom = result.add_history(f"axis_{selected}", x, y, abscissa_name=axis, abscissa_unit=selected)
+        assert custom.abscissa_unit == selected

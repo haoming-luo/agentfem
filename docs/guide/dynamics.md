@@ -20,6 +20,17 @@ loads, fields, and results.
 | Central difference | Explicit | Wave propagation and short transient events |
 | Direct harmonic | Real-block complex | Steady-state response of linear solids and generalized-Maxwell materials |
 
+## End at a physical time
+
+For a linear solid with a supported lumped mass, use
+`model.step(target=u, mass=mass, dt="auto", duration=50e-6)`.
+This uses equal increments and rounds their count **up** to stay within
+the selected stability bound. Inspect `step.steps`, `step.dt` and
+`step.stability`. Use either `duration` or `steps`, never both.
+With a numeric step size, an expert residual, a finite-strain body or an
+explicit shell, specify the increment count. A stability estimate is not
+a time-refinement check.
+
 ## Heterogeneous explicit solids
 
 Both small-strain and Total-Lagrangian hyperelastic central difference lower a

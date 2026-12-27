@@ -1553,11 +1553,11 @@ def _option_contract(
 class _ExplicitDynamicsOptions(StepOptionContract):
     """Central difference uses a force residual, not a global K/F solve."""
 
-    def __init__(self, *extra, required):
+    def __init__(self, *extra, required, exactly_one_of=()):
         common = tuple(
             key for key in _COMMON_STEP_OPTIONS if key not in {"K", "F", "solver_options"}
         )
-        super().__init__(accepted=(*common, *extra), required=required)
+        super().__init__(accepted=(*common, *extra), required=required, exactly_one_of=exactly_one_of)
 
     def issues(self, options, *, require_required=True):
         # Model.step forwards unset common arguments; keep those defaults
@@ -1568,6 +1568,18 @@ class _ExplicitDynamicsOptions(StepOptionContract):
             if key not in defaults or value is not None
         }
         issues = super().issues(supplied, require_required=require_required)
+        duration = supplied.get("duration")
+        if "duration" in self.accepted and duration is not None and (
+            supplied.get("dt") != "auto" or isinstance(duration, (bool, np.bool_))
+            or not isinstance(duration, (int, float, np.integer, np.floating))
+            or not np.isfinite(duration) or duration <= 0
+        ):
+            issues += ({
+                "code": "AFM-STEP-EXPLICIT-DURATION",
+                "option": "duration",
+                "message": "A finite positive duration requires dt='auto'. For numeric dt supply steps.",
+                "suggestions": (),
+            },)
         if "residual" in self.accepted and supplied.get("dt") == "auto" and (
             supplied.get("residual") is not None or isinstance(supplied.get("mass"), np.ndarray)
         ):
@@ -2285,6 +2297,7 @@ register_step_provider(
         option_contract=_ExplicitDynamicsOptions(
             "dt",
             "steps",
+            "duration",
             "method",
             "residual",
             "state",
@@ -2298,7 +2311,8 @@ register_step_provider(
             "status_file",
             "checkpoint",
             "history",
-            required=("dt", "steps"),
+            required=("dt",),
+            exactly_one_of=(("steps", "duration"),),
         ),
     )
 )

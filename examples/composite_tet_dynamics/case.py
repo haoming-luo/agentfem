@@ -18,6 +18,7 @@ from agentfem import (
     elements,
     loads,
     results,
+    units,
     project,
 )
 
@@ -28,7 +29,7 @@ def main():
         (0, 0, 0), (1, 1, 1), (1, 1, 1), comm=MPI.COMM_WORLD, cell_type="tetrahedron"
     )
     model = models.create(
-        study=studies.dynamic_solid(dimension=3, method="explicit"), mesh=domain
+        study=studies.dynamic_solid(dimension=3, method="explicit"), mesh=domain, units=units.si()
     )
     u = model.field(
         fields.displacement(
@@ -49,7 +50,9 @@ def main():
         ),
     )
     if domain.comm.rank == 0:
-        results.write_dynamic_history(result, run.output_directory / "history.csv")
+        csv, metadata = results.write_dynamic_history(result, run.output_directory / "history.csv")
+        result.add_artifact("history_csv", csv)
+        result.add_artifact("history_metadata", metadata)
     run.publish(result)
     return result
 

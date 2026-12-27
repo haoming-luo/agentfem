@@ -9,14 +9,16 @@ from dolfinx import mesh as dm
 from agentfem import fields, models, studies, constitutive, elements, results
 
 
-def build(comm=MPI.COMM_SELF, steps=5, mean=False):
+def build(comm=MPI.COMM_SELF, steps=5, mean=False, units=None, length_scale=1.):
     mesh = dm.create_unit_cube(comm, 1, 1, 1)
+    mesh.geometry.x[:] *= length_scale
     model = models.create(
-        study=studies.dynamic_solid(dimension=3, method="explicit"), mesh=mesh
+        study=studies.dynamic_solid(dimension=3, method="explicit"), mesh=mesh, units=units
     )
     u = model.field(fields.displacement(mesh, degree=2))
-    model.material(constitutive.isotropic_elastic(young=100, poisson=0.25, density=2))
-    model.nodal_force((1, 0.2, -0.1), at=(1, 1, 1))
+    model.material(constitutive.isotropic_elastic(
+        young=100/length_scale**2, poisson=0.25, density=2/length_scale**4))
+    model.nodal_force((1, 0.2, -0.1), at=(length_scale,) * 3)
     step = model.step(
         target=u,
         element_policy=elements.composite_tet10_policy(mean_dilatation=mean),
@@ -26,6 +28,72 @@ def build(comm=MPI.COMM_SELF, steps=5, mean=False):
         save_every=1,
     )
     return step
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_declared_units_reach_derived_composite_fields(tmp_path, write):
+    from agentfem import units
+
+    system = units.si()
+    step = build(units=system)
+    result = step.solve_result(field_variables=("S", "E", "MISES", "SENER"),
+                               output=tmp_path / "fields.xdmf" if write else None)
+    for name in ("S", "MISES", "SENER"):
+        assert result.fields[name].unit == system.stress
+    assert result.fields["E"].unit == "1"
+    assert result.fields["SENER"].processing["quantity"] == "strain_energy_per_volume"
+    if write:
+        assert {"m", "m/s", "m/s^2"} <= {f.unit for f in result.fields.values()}
+
+
+@pytest.mark.parametrize(("length", "time"), [("mm", "s"), ("m", "h")])
+def test_dynamic_history_unit_conflict_precedes_advance(length, time):
+    from agentfem import units
+
+    step = build(units=units.si())
+    probe = results.dynamic_history("station", at=(.8, .8, .8), length_unit=length, time_unit=time)
+    with pytest.raises(ValueError, match="conflicts with model units"):
+        step.solve_result(history=probe)
+    assert step.completed_steps == 0
+
+
+def test_composite_tet_same_physics_in_two_unit_systems():
+    from agentfem import units
+
+    def solve(system, length):
+        probe = results.dynamic_history("station", at=(.8*length,) * 3, length_unit=system.length,
+                                        time_unit=system.time)
+        result = build(units=system, length_scale=length).solve_result(
+            field_variables=("S", "E", "MISES", "SENER"), history=probe)
+        assert result.histories["kinetic_energy"].unit == system.energy
+        assert result.histories["station.VMAG"].unit == f"{system.length}/{system.time}"
+        return result
+
+    si, mm = solve(units.si(), 1.), solve(units.n_mm_mpa(), 1000.)
+    for name in ("station.UMAG", "station.VMAG", "station.AMAG", "kinetic_energy", "external_work"):
+        np.testing.assert_allclose(mm.histories[name].values / 1000, si.histories[name].values,
+                                   rtol=1.e-10, atol=1.e-14)
+    for name in ("S", "E", "MISES", "SENER"):
+        scale = 1 if name == "E" else 1.e6
+        np.testing.assert_allclose(mm.fields[name].field.x.array*scale, si.fields[name].field.x.array,
+                                   rtol=1.e-10, atol=1.e-14)
+
+
+def test_transient_units_do_not_infer_stress_by_name_or_overwrite_conflicts():
+    from agentfem import units
+    from agentfem.results._transient_step import _output_unit
+
+    step = build(units=units.si())
+    displacement = step.state.u.value
+    unrelated = displacement.copy()
+    unrelated.name = "S"
+    result = results.SimulationResult("check")
+    assert _output_unit(result, step, unrelated) is None
+    result.add_field("S", unrelated, unit="K")
+    assert _output_unit(result, step, unrelated) == "K"
+    result.add_field(displacement.name, displacement, unit="mm")
+    with pytest.raises(ValueError, match="registered unit 'mm'.*model/provider unit 'm'"):
+        _output_unit(result, step, displacement)
 
 
 def test_public_step_output_history(tmp_path):
@@ -40,6 +108,7 @@ def test_public_step_output_history(tmp_path):
         history=h,
     )
     assert s.completed_steps == 5
+    assert result.fields["S"].unit is None
     assert result.metadata["field_output"]["warp_field"] == "U"
     assert (
         result.fields["Displacement"].processing["interpolation"]

@@ -12,7 +12,7 @@ from ._problem import _solution_result
 from .execution import add_execution_trace
 from .lifecycle import attach_checkpoint_contract, execution_context
 from .performance import attach_performance
-from ._field_metadata import field_location
+from ._field_metadata import field_location, _motion_units
 
 
 def _declared_units(step):
@@ -27,6 +27,37 @@ def _declared_units(step):
     elif getattr(study, "is_solid_mechanics", False):
         primary = getattr(units, "length", None)
     return primary, getattr(units, "time", None)
+
+
+def _field_unit(step, function):
+    """Use field identity and provider metadata, never a user-chosen label."""
+    context = execution_context(step)
+    units = getattr(context.model, "unit_system", None) if context else None
+    if units is None:
+        return None
+    quantity = getattr(function, "_agentfem_processing", {}).get("quantity")
+    if quantity == "strain":
+        return "1"
+    if quantity in ("stress", "strain_energy_per_volume"):
+        return units.stress
+    if getattr(context.model.study, "is_solid_mechanics", False):
+        motion = _motion_units(units.length, units.time)
+        for variable, unit in motion.items():
+            state_field = getattr(getattr(step, "state", None), variable.lower(), None)
+            if getattr(state_field, "value", state_field) is function:
+                return unit
+    return None
+
+
+def _output_unit(result, step, function):
+    name = getattr(function, "name", type(function).__name__)
+    registered = result.fields.get(name)
+    declared = registered.unit if registered is not None else None
+    supplied = _field_unit(step, function)
+    if declared is not None and supplied is not None and declared != supplied:
+        raise ValueError(f"Field {name!r}: registered unit {declared!r} conflicts "
+                         f"with model/provider unit {supplied!r}.")
+    return declared if declared is not None else supplied
 
 
 def _time_unit(step):
@@ -126,6 +157,7 @@ def _attach_transient_output(result, step, output_fields) -> None:
                 result.add_field(
                     function.name,
                     function,
+                    unit=_output_unit(result, step, function),
                     location=field_location(function),
                     processing=processing,
                     description="Derived field evaluated from the final accepted state; see processing metadata.",
@@ -235,7 +267,7 @@ def _attach_field_output(result, step, output_fields) -> None:
         result.add_field(
             name,
             function,
-            unit=result.fields[name].unit if name in result.fields else None,
+            unit=_output_unit(result, step, function),
             location=field_location(function),
             processing=dict(getattr(function, "_agentfem_processing", {})),
             artifact=path,

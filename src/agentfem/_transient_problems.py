@@ -1849,6 +1849,11 @@ def _configure_transient_history(step, requests) -> None:
     if not selected:
         return
     _validate_transient_history(selected)
+    model = getattr(getattr(step, "execution_context", None), "model", None)
+    for request in selected:
+        validate = getattr(request, "_validate_model_units", None)
+        if validate is not None:
+            validate(getattr(model, "unit_system", None))
     current = tuple(getattr(step, "history_requests", ()))
     if current and current != selected:
         raise RuntimeError(
