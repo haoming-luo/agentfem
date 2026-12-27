@@ -1,4 +1,8 @@
-"""Reference problem for a trusted serial workstation, independent of the surrogate."""
+"""Insulated 1 m × 0.2 m slab with 300 K at the left end.
+
+Right end: 450 K by default (300 < T ≤ 600 K). Compare five midline probes
+at x = 0.1, 0.3, 0.5, 0.7 and 0.9 m with the independent linear profile.
+"""
 
 import argparse
 import numpy as np
@@ -11,6 +15,7 @@ from agentfem import (
     results,
     studies,
     verification,
+    units,
 )
 from problem import DEFAULT_HOT, exact, request, signature, stations
 
@@ -22,7 +27,7 @@ def main():
     identity = signature.request_id(request(hot))
     run = project.current_run()
     domain = mesh.rectangle((0.0, 0.0), (1.0, 0.2), (20, 4), cell_type="quadrilateral")
-    heat = models.create(study=studies.steady_heat_transfer(dimension=2), mesh=domain)
+    heat = models.create(study=studies.steady_heat_transfer(dimension=2), mesh=domain, units=units.si())
     temperature = heat.field(fields.temperature(domain, value=300.0))
     heat.material(
         constitutive.thermoelastic(

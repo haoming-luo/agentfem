@@ -176,3 +176,21 @@ def test_station_archive_keeps_all_six_results_and_original_intervals(monkeypatc
     pairs[0]["directional"]["draw_in_mm"]["Dx"]["value"] = 35.
     with pytest.raises(ValueError, match="clip"):
         render(pairs, tmp_path/"bad.png")
+
+
+@pytest.mark.parametrize("station", [12., 15.])
+def test_editable_cup_station_controls_both_sides_of_restart(station, monkeypatch):
+    case = Path(__file__).resolve().parents[1] / "examples/numisheet93_square_cup/case.py"
+    stages = runpy.run_path(str(case))["loading_stages"]
+    monkeypatch.setitem(stages.__globals__, "STATION_MM", station)
+    before = stages(station, None)
+    after = stages(None, Path("saved.json"))
+    assert before + after == stages(None, None)
+    assert before[-1][0] == f"draw{station:g}"
+    assert sum(s[1] for s in before) == 1. + station
+    assert sum(s[1] for s in after) == 40. - station
+    with pytest.raises(ValueError, match="Stop at"):
+        stages(station, Path("saved.json"))
+    if station != 15.:
+        with pytest.raises(ValueError, match="Stop at"):
+            stages(15., None)

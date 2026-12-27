@@ -459,7 +459,7 @@ class FiniteStrainMaterialStep:
         if not all(isinstance(item, MaterialPointHistoryRequest) for item in self.material_points):
             raise TypeError("material_points must contain results.material_point(...) requests.")
         return {"material_points": [
-            {"name": item.name, "cell": item.cell, "point": item.point}
+            item.selection()
             for item in self.material_points
         ], "point_history_units": None if self.unit_system is None else self.unit_system.summary()}
 

@@ -25,9 +25,16 @@ temperature history and coupled creep/plastic state.
 `cell` is the original input-cell ID, not the node ID or the current partition's
 local cell index. `point` is the zero-based index in the actual reference
 quadrature rule. Use the existing raw integration-point archive to inspect
-`cell_keys` and quadrature coordinates; a physical coordinate probe would
-instead need an explicit ambiguity/interpolation policy. Unknown IDs, duplicate
-names and changed reference geometry/rules fail explicitly.
+`cell_keys` and quadrature coordinates.
+
+For a location in the undeformed mesh, request an **actual** integration
+point: `results.material_point("hot_spot", at=(1., .2, .2), tolerance=.05, region="steel")`.
+Use mesh units. Omit `region` for a homogeneous material. On a partitioned
+material specify its name. Inspect `result.metadata["material_point_history"]["points"]`
+for the requested and selected positions, distance, cell and point. The serial
+recorder rejects ties, out-of-tolerance sites and changed restart identities.
+It never interpolates damage across an interface. For continuous fields use
+`results.probe` instead.
 
 ## Scope and scientific identity
 

@@ -406,6 +406,7 @@ class ImplicitCreepStep:
                 channels["TEMP"] = {"shape": [], "unit": "K", "measure": "absolute temperature at the same integration point"}
             self._point_history = _MaterialPointRecorder(
                 self.material_points, self.state.stress, channels=channels, time_unit=self.time_unit,
+                regions=self.material if isinstance(self.material, QuadratureMaterialMap) else None,
                 scientific_identity={"step": self._portable_checkpoint_identity(),
                                      "units": None if self.unit_system is None else self.unit_system.summary()},
             )
@@ -441,7 +442,7 @@ class ImplicitCreepStep:
         # whose accepted point histories they cannot preserve.
         if not self.material_points:
             return {}
-        return {"material_points": [{"name": item.name, "cell": item.cell, "point": item.point}
+        return {"material_points": [item.selection()
                                     for item in self.material_points],
                 "point_history_units": None if self.unit_system is None else self.unit_system.summary()}
 

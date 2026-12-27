@@ -145,3 +145,22 @@ def test_public_structure_matches_uniaxial_equilibrium(extension):
     np.testing.assert_allclose(stress[:, 1:, 1:], 0., atol=1.e-8)
     np.testing.assert_allclose(step.state.equivalent_plastic_strain.values, p, rtol=1.e-8)
     assert "PEEQ_CELL" in result.fields
+
+
+@pytest.mark.parametrize("strain", [.0005, .002, .008, .015])
+def test_editable_tension_tracks_elastic_hardening_and_plateau(strain, tmp_path, monkeypatch):
+    from pathlib import Path
+    import runpy
+
+    main = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                              "examples/tabulated_j2/case.py"))["main"]
+    monkeypatch.chdir(tmp_path)
+    result = main(strain=strain)
+    reference = result.metadata["numerical_reference"]
+    # Independent equilibrium in plastic strain, not inversion of the total-strain knots.
+    def stress(p):
+        return np.interp(p, [0., .002, .01], [200.e6, 240.e6, 280.e6])
+    p = (0. if strain*210.e9 <= stress(0.) else
+         brentq(lambda p: 210.e9*(strain-p)-stress(p), 0., strain))
+    assert reference["equivalent_plastic_strain"] == pytest.approx(p, abs=1.e-12)
+    assert reference["stress_pa"] == pytest.approx(210.e9*(strain-p), rel=1.e-8)

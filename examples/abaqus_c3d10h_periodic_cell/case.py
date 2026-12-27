@@ -44,12 +44,6 @@ def run(
     comm = MPI.COMM_WORLD
     print_on_root(comm, "[JOB] periodic_neo_hookean_cell")
     if comm.size > 1:
-        print_on_root(
-            comm,
-            f"[MPI] {comm.size} ranks | distributed equations via dolfinx_mpc",
-        )
-
-    if comm.size > 1:
         raise NotImplementedError(
             "This mixed macro-control periodic route is currently serial. "
             "Fully prescribed displacement periodicity remains available "

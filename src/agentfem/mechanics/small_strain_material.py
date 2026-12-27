@@ -313,7 +313,7 @@ class SmallStrainMaterialStep:
             )
         return {
             "material_points": [
-                {"name": item.name, "cell": item.cell, "point": item.point}
+                item.selection()
                 for item in self.material_points
             ],
             "point_history_units": None

@@ -53,3 +53,35 @@ def test_stvk_arch_crosses_limit_point():
     assert np.any(np.diff(load) < 0)
     assert -displacement[-1] > 0.3
     assert np.max(result.quantity("equilibrium_residuals")) < 1e-6
+
+
+def test_editable_beam_height_reaches_loaded_edge_and_reference(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from dolfinx.mesh import entities_to_geometry
+    from agentfem import mesh, project
+
+    original = mesh.boundary
+    measured = {}
+    def read_edge(domain, *args, **kwargs):
+        edge = original(domain, *args, **kwargs)
+        if edge.name in ("free_end", "compression"):
+            nodes = entities_to_geometry(domain, 1, edge.facets)
+            xy = domain.geometry.x[nodes, :2]
+            measured[edge.name] = (np.min(xy[:, :, 1]), np.max(xy[:, :, 1]),
+                                   np.linalg.norm(xy[:, 0] - xy[:, 1], axis=1).sum())
+        return edge
+
+    monkeypatch.setattr(mesh, "boundary", read_edge)
+    monkeypatch.setattr(project, "current_run", lambda **kw: SimpleNamespace(
+        artifact=lambda name: tmp_path/name, publish=lambda result: None))
+    height = 1.6
+    solve = runpy.run_path(str(ROOT / "examples/geometric_elastic_cantilever/case.py"))
+    _, curve = solve["solve_cantilever"](nx=16, ny=2, height=height, alpha=.15, increment=.25)
+    column = runpy.run_path(str(ROOT / "examples/linear_buckling_column/case.py"))
+    result = column["main"](height=height)
+    for edge in ("free_end", "compression"):
+        np.testing.assert_allclose(measured[edge], [-.8, .8, 1.6], rtol=1e-12)
+    np.testing.assert_allclose(abs(curve["support_reaction_per_thickness"][-1]),
+                               .15*1e6*height**3/(12*100**2), rtol=1e-7)
+    np.testing.assert_allclose(result.quantity("euler_reference_stress"),
+                               np.pi**2*1000*height**2/(48*20**2))
