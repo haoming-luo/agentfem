@@ -32,6 +32,7 @@ class DeviceBatch:
         self._accepted = None
         self._input = None
         self.stats = dict(allocations=0, history_hits=0, history_uploads=0,
+                          history_promotions=0, promoted_bytes=0,
                           streamed_trials=0, input_bytes=0, output_bytes=0, downloads=0,
                           strain_hits=0, strain_uploads=0, history_field_uploads=0)
 
@@ -41,7 +42,7 @@ class DeviceBatch:
                self.tile, self.history_bytes)
         if self._key == key:
             return
-        self._key = self._accepted = self._input = None
+        self._key = self._accepted = self._input = self._trial = None
         self.constants = self.x = self.history = self.result = None
         size = min(n, self.tile)
         history_size = sum(h.nbytes for h in history)
@@ -49,6 +50,7 @@ class DeviceBatch:
         # Reuse only a complete strain already in the staging buffer. Bound
         # the host mirror by the unused history allowance, with no extra VRAM.
         self._retain_input = size == n and history_size + x.nbytes <= self.history_bytes
+        self._retain_trial = self._retain_input and 2 * history_size + x.nbytes <= self.history_bytes
         length = n if self.resident else size
 
         def allocate(*shape):
@@ -68,7 +70,7 @@ class DeviceBatch:
             self.stats["history_field_uploads"] += 1
         self.stats["history_uploads"] += 1
 
-    def _refresh(self, torch, history):
+    def _refresh(self, torch, history, trial):
         previous = self._accepted
         if previous is None:
             self._upload(torch, self.history, history)
@@ -82,8 +84,16 @@ class DeviceBatch:
         # Invalidate before modifying any device or host field. A retry
         # after a partial transfer must refresh the entire accepted state.
         self._accepted = None
-        self._upload(torch, tuple(self.history[i] for i in changed),
-                     tuple(history[i] for i in changed))
+        # Ownership stays with the caller. Only promote the last validated
+        # packet if *every* requested history field agrees bit for bit.
+        if trial is not None and all(_same(a, b) for a, b in zip(trial[0], history, strict=True)):
+            for i in changed:
+                self.history[i].copy_(trial[1][i])
+                self.stats["promoted_bytes"] += history[i].nbytes
+            self.stats["history_promotions"] += 1
+        else:
+            self._upload(torch, tuple(self.history[i] for i in changed),
+                         tuple(history[i] for i in changed))
         for i in changed:
             np.copyto(previous[i], history[i])
         self._accepted = previous
@@ -104,14 +114,16 @@ class DeviceBatch:
                 np.copyto(previous, field)
             self._input = previous
 
-    def evaluate(self, torch, device, law, constants, kernel, x, history, width, *, check=None):
+    def evaluate(self, torch, device, law, constants, kernel, x, history, width, *,
+                 check=None, trial_fields=None):
         if any(len(a) != len(x) or a.dtype != np.float64 for a in (x, *history)):
             raise ValueError("Expected matching FP64 device batch inputs.")
         self._prepare(torch, device, law, constants, x, history, width)
+        trial, self._trial = self._trial, None
         if not self.resident:
             self.stats["streamed_trials"] += 1
         else:
-            self._refresh(torch, history)
+            self._refresh(torch, history, trial)
 
         # Caller owns the returned data even after a failed subsequent trial.
         host = np.empty((len(x), width))
@@ -138,4 +150,12 @@ class DeviceBatch:
                     raise FloatingPointError("Invalid material batch result.")
                 if check is not None:
                     check(rows)
+        if self._retain_trial and trial_fields is not None:
+            # Never borrow a view of the published host result. Reuse the
+            # device packet until (and only until) the next kernel writes it.
+            fields = trial_fields(host)
+            mirror = trial[0] if trial is not None else tuple(np.empty_like(h) for h in history)
+            for dest, field in zip(mirror, fields, strict=True):
+                np.copyto(dest, field)
+            self._trial = mirror, trial_fields(self.result)
         return host

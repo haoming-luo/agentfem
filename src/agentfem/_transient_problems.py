@@ -27,6 +27,7 @@ from . import time
 from .diagnostics import PerformanceLedger
 from .events import SolveEvent
 from ._operator_lifecycle import OperatorLifecycleLedger, boundary_dof_identity
+from ._solver_lifecycle import _solve_refreshed
 from .solvers import LinearSolverOptions
 
 
@@ -709,10 +710,10 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
             except BaseException:
                 self.close()
                 raise
+            if self.completed_steps >= self.steps or self._selected_operator_policy == "refresh_each_step":
+                self.close()
             _emit_transient_completed(reporter, self)
             self.performance.add("run_wall", perf_counter() - run_started)
-            if self.completed_steps >= self.steps:
-                self.close()
             return self
         domain = self.state.u.function_space.mesh
         series, actual_output, backend, layout = _transient_result_series(
@@ -742,10 +743,10 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
         except BaseException:
             self.close()
             raise
+        if self.completed_steps >= self.steps or self._selected_operator_policy == "refresh_each_step":
+            self.close()
         _emit_transient_completed(reporter, self)
         self.performance.add("run_wall", perf_counter() - run_started)
-        if self.completed_steps >= self.steps:
-            self.close()
         return self
 
     def solve(self):
@@ -810,7 +811,7 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
 
         if self._selected_operator_policy == "refresh_each_step":
             started = perf_counter()
-            self.problem.solve()
+            self._prepared_problem = _solve_refreshed(self.problem, self._prepared_problem)
             self.performance.add("linear_system_solve", perf_counter() - started)
             self._record_lifecycle(
                 self.problem.last_lifecycle_summary,
@@ -1214,7 +1215,7 @@ class FirstOrderTransientStep:
             raise
         finally:
             self.performance.add("run_wall", perf_counter() - run_started)
-            if self.completed_steps >= self.steps:
+            if self.completed_steps >= self.steps or self._selected_operator_policy == "refresh_each_step":
                 self.close()
 
     def _solve_problem(self, solve_attempt=None) -> None:
@@ -1223,7 +1224,9 @@ class FirstOrderTransientStep:
         linear_problem = getattr(self.problem, "problem", None)
         if self._selected_operator_policy == "refresh_each_step":
             started = perf_counter()
-            if solve_attempt is None:
+            if solve_attempt is None and linear_problem is not None:
+                self._prepared_problem = _solve_refreshed(self.problem, self._prepared_problem)
+            elif solve_attempt is None:
                 self.problem.solve()
             else:
                 self.problem._solve_with(solve_attempt)

@@ -473,7 +473,10 @@ class ImplicitCreepStep:
         self._mechanical_solver_options = None
         self._mechanical_matrix = None
         try:
-            return self._solve_path(until=until)
+            # Thermal corrections have their own operator. Share only the
+            # mechanical analysis across the coupled iterations of this run.
+            with _newton.correction_plan(self.solver_options) as plan:
+                return self._solve_path(until=until, plan=plan)
         finally:
             if self._mechanical_ksp is not None:
                 self._mechanical_ksp.destroy()
@@ -487,7 +490,7 @@ class ImplicitCreepStep:
             finally:
                 self._mechanical_solve_active = False
 
-    def _solve_path(self, *, until: float | None = None):
+    def _solve_path(self, *, until: float | None = None, plan=None):
 
         self._validate_point_history()
         selected_until = self.duration if until is None else float(until)
@@ -600,6 +603,7 @@ class ImplicitCreepStep:
                 info = self._solve_increment(
                     increment=increment,
                     attempt=attempt,
+                    shared_plan=plan,
                     start_factor=accepted_factor,
                     target_factor=target_factor,
                     start_time=start_time,
@@ -734,6 +738,8 @@ class ImplicitCreepStep:
                 continue
 
             restore_trial()
+            if plan is not None:
+                plan.close()
             if not isinstance(self.incrementation, step_controls.AutomaticIncrementation):
                 reason = info.rejection_reason or "global Newton did not converge"
                 self._fail(reporter, info,
@@ -913,6 +919,7 @@ class ImplicitCreepStep:
         start_time: float,
         end_time: float,
         reporter,
+        shared_plan=None,
     ) -> CreepIncrementInfo:
         # Search on the affine space of this increment's prescribed values.
         # Otherwise the lifted RHS at an old (inadmissible) displacement can
@@ -1024,7 +1031,7 @@ class ImplicitCreepStep:
                 ),
             )
 
-        with _newton.correction_plan(self.solver_options) as plan:
+        with _newton.correction_plan(self.solver_options, shared_plan) as plan:
             outcome = run_newton_attempt(
                 self.solver_options,
                 evaluate=evaluate,

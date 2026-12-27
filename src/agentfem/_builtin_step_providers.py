@@ -1655,6 +1655,7 @@ def _lower_resident(model, request):
 
 register_step_provider(_model_material_provider(
     name="resident_solid_explicit",
+    compute_backend="resident",
     methods=("central_difference", "explicit_dynamics"),
     analyses=("explicit_dynamics", "second_order_dynamics"),
     procedure="explicit/central_difference",
@@ -1856,6 +1857,7 @@ register_step_provider(
 register_step_provider(
     StepProvider(
         name="implicit_power_law_creep",
+        compute_backend="newton",
         analyses=("nonlinear_transient",),
         accepts=_accept_implicit_creep,
         rejection_reason=_implicit_creep_boundary_rejection,
@@ -2001,6 +2003,7 @@ register_step_provider(
 register_step_provider(
     StepProvider(
         name="implicit_euler_heat_transfer",
+        compute_backend="direct",
         analyses=("first_order_transient",),
         accepts=_accept_transient_heat,
         rejection_reason=_transient_heat_rejection,
@@ -2031,6 +2034,7 @@ register_step_provider(
 register_step_provider(
     _model_material_provider(
         name="linear_static_operators",
+        compute_backend="direct",
         diagnose=_linear_static_rejection,
         analyses=("linear_static",),
         accepts=_accept_linear_static,
@@ -2126,6 +2130,7 @@ register_step_provider(
 register_step_provider(
     StepProvider(
         name="j2_small_strain_static",
+        compute_backend="newton",
         analyses=("nonlinear_static",),
         accepts=_accept_j2,
         rejection_reason=_j2_boundary_rejection,
@@ -2262,6 +2267,7 @@ register_step_provider(
 register_step_provider(
     _model_material_provider(
         name="implicit_structural_dynamics",
+        compute_backend="direct",
         methods=("newmark", "generalized_alpha"),
         analyses=("second_order_dynamics",),
         accepts=_accept_implicit_dynamics,

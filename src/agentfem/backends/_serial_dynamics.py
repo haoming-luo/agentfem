@@ -43,25 +43,25 @@ def _component_matrix(expression, space, signatures, *, jit):
 class PreparedEffectiveSystem(PreparedSerialLinear):
     """Factor once and apply the unrestrained operators to live predictors."""
 
-    def __init__(self, terms, force, solution, bcs, options=None):
+    def __init__(self, terms, force, solution, bcs, options=None, *, plan=None):
         package = _direct_package(options)
         jit = _jit_forms(package)
         self._set_space(solution, bcs)
         space = solution.function_space
         self.rhs = () if force is None else _terms(force, space, jit=jit)
         self.signatures = [key for _, key in self.rhs if key is not None]
-        self.constants = []
+        terms = tuple(terms)
+        self._remember_operator(form for form, *_ in terms)
         self.actions = []
         effective = None
         for form, weight, multiplier, predictor in terms:
-            self.constants.extend((c, c.value.copy()) for c in form.constants())
             matrix = _component_matrix(form, space, self.signatures, jit=jit)
             part = weight * matrix
             effective = part if effective is None else effective + part
             if multiplier:
                 self.actions.append((matrix, multiplier, predictor))
         # Positive inertia regularizes rigid motion in a free body.
-        self._factorize(effective, require_support=False, package=package)
+        self._factorize(effective, require_support=False, package=package, plan=plan)
 
     def _load_vector(self):
         load = super()._load_vector() if self.rhs else np.zeros_like(self.solution.x.array)

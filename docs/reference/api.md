@@ -1858,6 +1858,8 @@ This package exposes its public objects through focused submodules.
 | class | `RuntimeReport` | Compact runtime inventory for bug reports and agent inspection. |
 | function | `support_for(system: str, *, wsl: bool = False, wsl_version: int \| None = None) -> PlatformSupport` | Return the first-release support tier for an operating-system route. |
 | function | `current_support() -> PlatformSupport` | Detect the current OS, including Windows Subsystem for Linux. |
+| function | `compute_report(*, probe_gpu = False)` | Inspect local capacity. No project is executed. |
+| function | `calibrate_compute(build, *, observe, repeats = 3)` | Time fresh CPU/GPU Steps. See docs/internal/gpu_execution.md. |
 | function | `runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = True, probe_gpu: bool = False) -> RuntimeReport` | Return versions and optional integrations useful in issue reports. |
 
 ## `agentfem.problems`

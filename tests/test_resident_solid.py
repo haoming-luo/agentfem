@@ -48,10 +48,10 @@ def test_reject_whole_window_then_continue(solid, device):
         np.testing.assert_array_equal(trial[k], reference[k])
 
 
-@pytest.mark.parametrize("fault", ["capture", "replay", "device_change"])
+@pytest.mark.parametrize("fault", ["capture", "end", "replay", "device_change"])
 def test_graph_fault_leaves_last_accepted_window_reusable(solid, monkeypatch, fault):
     """Inject driver faults on real CPU tensors. This is never hardware evidence."""
-    from contextlib import nullcontext
+    from contextlib import contextmanager, nullcontext
     from types import SimpleNamespace
 
     torch = pytest.importorskip("torch")
@@ -67,6 +67,14 @@ def test_graph_fault_leaves_last_accepted_window_reusable(solid, monkeypatch, fa
         log.append(fault)
         raise RuntimeError("Injected graph failure")
 
+    @contextmanager
+    def recording(*args, **kwargs):
+        if fault == "capture":
+            reject()
+        yield
+        if fault == "end":
+            reject()
+
     stream = SimpleNamespace(wait_stream=lambda _: log.append("wait"),
                              synchronize=lambda: log.append("sync"))
     with monkeypatch.context() as patch:
@@ -78,8 +86,7 @@ def test_graph_fault_leaves_last_accepted_window_reusable(solid, monkeypatch, fa
         patch.setattr(torch.cuda, "current_stream", lambda: object())
         patch.setattr(torch.cuda, "stream", lambda _: nullcontext())
         patch.setattr(torch.cuda, "CUDAGraph", lambda: SimpleNamespace(replay=reject))
-        patch.setattr(torch.cuda, "graph", lambda *a, **kw:
-                      reject() if fault == "capture" else nullcontext())
+        patch.setattr(torch.cuda, "graph", recording)
         with pytest.raises(RuntimeError, match="Active CUDA device changed|Injected graph failure"):
             body.advance(solid.DT, 9, capture=True)
     assert log == ([] if fault == "device_change" else ["wait", fault, "sync"])
@@ -239,3 +246,17 @@ def test_installed_control_cuda_graph_fixed_and_moving(tmp_path):
 
     cases = qualify(tmp_path / "cuda", device="cuda", capture=True)["cases"]
     assert all(item["measurements"]["graph_windows"] > 0 for item in cases.values())
+
+
+def test_readback_owns_final_storage_for_strided_empty_and_scalar_fields():
+    torch = pytest.importorskip("torch")
+    from agentfem.time._resident_state import WindowStorage
+    store = WindowStorage("torch-cpu")
+    field = torch.arange(12, dtype=torch.float64).reshape(3, 4).T
+    arrays = store.read_fields(dict(values=field, zero=field[:0], scalar=field[1, 0], flags=field > 3))
+    assert all(a.flags.owndata and a.flags.c_contiguous for a in arrays.values())
+    assert arrays["zero"].shape == (0, 3) and arrays["scalar"].shape == ()
+    field.fill_(-1.)
+    np.testing.assert_array_equal(arrays["values"], np.arange(12).reshape(3, 4).T)
+    assert arrays["scalar"] == 1. and arrays["flags"].dtype == np.bool_
+    assert store.stats["output_bytes"] == sum(a.nbytes for a in arrays.values())

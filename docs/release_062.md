@@ -65,8 +65,16 @@ For unsupported forms, use a compatible builder or a JIT-capable environment.
 
 ## Which operations can use an NVIDIA GPU?
 
-CPU is the default. Check optional single-rank, double-precision paths
-separately on the intended machine:
+![One physical model, implicit sparse corrections, explicit device-resident steps and common result checks](assets/images/release062/AgentFEM-architecture.png)
+
+Model steps default to `compute="auto"` in the candidate. A new profile
+starts on CPU. Eligible requests can try CUDA on subsequent solves, record
+local timings and check results before selecting a device for future runs.
+Each request solves once. The device stays fixed during the solve. See the
+[selection rules](internal/gpu_execution.md#learning-from-ordinary-solves)
+for supported workloads and the meaning of `compute="cpu"` and `compute="gpu"`.
+
+Check optional single-rank, double-precision paths on the intended machine.
 
 ```bash
 agentfem capabilities --task GPU --json
@@ -83,6 +91,24 @@ The [Tesla T4 comparison](internal/gpu_execution.md#nonlinear-step-on-a-tesla-t4
 checked loading, unloading and recovery after a rejected trial. All four
 execution modes agreed within the numerical limits. On this small model
 the CPU was faster.
+
+Two larger [Linux T4 controls](internal/gpu_roadmap.md)
+used the same 4,096-element mesh. Static tension took 6.32 s on CPU and
+2.23 s with cuDSS. A separate 128-step axial wave took 1.64 s on CPU and
+0.51 s with CUDA Graphs. These are warm medians of three runs per device,
+from model creation through result return. They exclude first use and the
+subsequent automatic choice. Native Windows CUDA remains unqualified.
+
+## How do I resume a dynamic forming example?
+
+The [explicit shell example](reference/plastic_shell_development.md#explicit-shell-dynamics)
+in `examples/explicit_shell_press` uses a flat Q1 sheet and two spherical tools. The upper tool
+presses, slides and lifts while the lower one stays fixed. Compare the last
+200 increments with a restart at step 200. The tool and sheet share the
+same physical clock. This is a dynamic release on one JIT-enabled CPU
+rank. It does not establish a static springback angle.
+
+## Stokes data and figures
 
 **Reuse the figures:** [Field map](assets/images/release062/AgentFEM-fields.png) ·
 [Verification table](assets/images/release062/AgentFEM-checks.png) ·

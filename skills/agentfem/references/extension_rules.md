@@ -69,6 +69,13 @@ Do not change device, solver or precision without agreement.
 - `resident_explicit_cuda`: supported explicit solids. Check
   `resident_finite_graph` separately for finite-strain graph replay.
 
-These are opt-in, single-rank FP64 routes. Inspect actual run metadata and
+Model steps default to `compute="auto"`. For eligible workloads, ordinary
+solves establish CPU reference timings before trying the optional device.
+Check `result.metadata["execution_context"]["compute"]` for the operation,
+device and reason. The implicit policy selects only the sparse solver.
+Resident explicit solids require `time.ResidentExecution()`. The experimental
+explicit plastic shell requires a single CPU rank with JIT.
+
+CUDA routes use one rank and FP64. Inspect actual run metadata and
 compare fields, reactions, energy and relevant histories with the CPU path.
 Probe success alone establishes neither physical accuracy nor speedup.

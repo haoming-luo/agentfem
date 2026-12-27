@@ -9,6 +9,7 @@ from time import perf_counter
 import numpy as np
 
 from . import checkpointing, operators, procedures, state, time
+from ._compute_learning import observed
 from ._transient_problems import (
     ExplicitDynamicsStep, _transient_checkpoint_capabilities, _validate_transient_output,
     _validate_transient_history, _write_scheduled_checkpoint,
@@ -303,6 +304,7 @@ class _ResidentStep(ExplicitDynamicsStep):
             if hasattr(item, "update"):
                 item.update(t)
 
+    @observed
     def solve_result(self, **options):
         self._check_state()
         result = super().solve_result(**options)

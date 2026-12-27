@@ -59,10 +59,14 @@ def assembled_load(expression, space=None):
     return _assemble(_terms(expression, _space(expression, 1) if space is None else space))
 
 
-def _matrix(terms):
+def _matrix(terms, *, keep_blocks=False):
     matrix = None
     for form, _ in terms:
         native = fem.assemble_matrix(form)
+        # A single assembled term can lend its block structure to a Newton
+        # correction. Multi-term sums still use the original scalar order.
+        if keep_blocks and len(terms) == 1:
+            return native.to_scipy()
         term = native.to_scipy().tocsr(copy=True)
         matrix = term if matrix is None else matrix + term
     return matrix
@@ -118,7 +122,7 @@ class PreparedSerialLinear:
     """Retain one factorization; reject changes to the prepared operator."""
 
     @classmethod
-    def from_system(cls, system, solution, bcs, options, mpc):
+    def from_system(cls, system, solution, bcs, options, mpc, *, plan=None):
         graph = None
         if mpc is not None:
             from ._serial_periodic import SerialPeriodic
@@ -128,17 +132,20 @@ class PreparedSerialLinear:
             if graph.function_space != solution.function_space:
                 raise ValueError("MPC belongs to another space.")
         package = _direct_package(options, periodic=graph is not None)
-        return cls(system.lhs_form(), system.rhs_form(), solution, bcs, graph=graph, package=package)
+        return cls(system.lhs_form(), system.rhs_form(), solution, bcs,
+                   graph=graph, package=package, plan=plan)
 
-    def __init__(self, lhs, rhs, solution, bcs=(), *, projection=False, graph=None, package=None):
+    def __init__(self, lhs, rhs, solution, bcs=(), *, projection=False, graph=None, package=None, plan=None):
         self._set_space(solution, bcs)
         V = solution.function_space
         jit = _jit_forms(package)
         a = _terms(lhs, V, jit=jit)
         self.rhs = _terms(rhs, V, jit=jit)
         self.signatures = [key for _, key in a + self.rhs if key is not None]
-        self.constants = [(c, c.value.copy()) for c in lhs.constants()]
-        self._factorize(_matrix(a), require_support=solution.ufl_shape and not projection, graph=graph, package=package)
+        self._remember_operator((lhs,))
+        self._factorize(_matrix(a, keep_blocks=plan is not None),
+                        require_support=solution.ufl_shape and not projection,
+                        graph=graph, package=package, plan=plan)
 
     def _set_space(self, solution, bcs):
         V = solution.function_space
@@ -148,7 +155,19 @@ class PreparedSerialLinear:
             raise ValueError("AFM-SERIAL-LINEAR: constraint belongs to another space.")
         self.solution, self.bcs = solution, tuple(bcs)
 
-    def _factorize(self, matrix, *, require_support, graph=None, package=None):
+    def _remember_operator(self, forms):
+        # A coefficient may occur in mass, stiffness and damping. Keep one
+        # snapshot per field. Live loads and prescribed values are RHS data.
+        constants, fields = {}, {}
+        for form in forms:
+            constants.update((id(c), c) for c in form.constants())
+            fields.update((id(c), c) for c in form.coefficients())
+        self.constants = [(c, c.value.copy()) for c in constants.values()]
+        coords = self.solution.function_space.mesh.geometry.x
+        self._matrix_inputs = [(c.x.array, c.x.array.copy(), "coefficient field") for c in fields.values()]
+        self._matrix_inputs.append((coords, coords.copy(), "mesh coordinates"))
+
+    def _factorize(self, matrix, *, require_support, graph=None, package=None, plan=None):
         self.algebra = algebra(package)
         self.matrix = matrix
         self.fixed = np.zeros(self.matrix.shape[0], dtype=bool)
@@ -160,7 +179,13 @@ class PreparedSerialLinear:
             raise SingularSystem("Check the constrained and free degrees of freedom.")
         self.graph = graph
         self.transform = None
-        if graph is None:
+        self._owns_factor = plan is None
+        if plan is not None:
+            if package != _cudss.PACKAGE or graph is not None:
+                raise UnsupportedForm("A retained cuDSS plan requires direct Dirichlet reduction.")
+            plan.refactor(self.matrix, free=free, reuse_numeric=True)
+            self.factor = plan
+        elif graph is None:
             self.factor = _factor(self.matrix, free, package)
         else:
             self.transform = T = graph.reduction(self.fixed)
@@ -180,6 +205,9 @@ class PreparedSerialLinear:
         self.last_solve_info = None
         if any(not np.array_equal(c.value, old) for c, old in self.constants):
             raise ValueError("AFM-SERIAL-LINEAR: matrix constants changed; prepare again.")
+        for current, old, label in self._matrix_inputs:
+            if not np.array_equal(current, old):
+                raise ValueError(f"AFM-SERIAL-LINEAR: {label} changed; prepare again.")
         b = self._load_vector()
         x = np.zeros_like(b)
         if not np.array_equal(_set_constraints(self.bcs, x), self.fixed):
@@ -230,8 +258,10 @@ class PreparedSerialLinear:
                            "signatures": self.signatures, "precision": "float64"}}
 
     def close(self):
-        close_factor(self.factor)
+        if self._owns_factor:
+            close_factor(self.factor)
         self.factor = self.matrix = self.transform = self.rhs = None
+        self._matrix_inputs = self.constants = None
         self.closed = True
 
     def __enter__(self):

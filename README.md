@@ -24,6 +24,9 @@ checks in a separate directory.
 The solver and viewer run without WSL or a compiler. Use the same project
 on Linux and macOS. [Run on a workstation and bring back the results](docs/release_060.md).
 
+**[Inside 0.6.2 · development preview](docs/release_062.md)** · Add a custom
+equation, check each field and see how CPU and GPU work together in one model.
+
 [Install with an agent](#install-with-an-ai-agent) · [Manual setup](#install) · [First model](#run-your-first-model) · [Examples](#release-examples) · [Documentation](https://haoming-luo.github.io/agentfem/) · [中文快速入门](docs/get_started/zh.md)
 
 **Explore before installing** · [Replay steel springback](https://lab.haoming-luo.com/springback/?frame=71) · [Browser demos and datasets](https://lab.haoming-luo.com/open-science/) · [AI in finite element analysis](https://lab.haoming-luo.com/ai-finite-element/)

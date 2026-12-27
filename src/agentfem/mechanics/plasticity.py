@@ -15,6 +15,7 @@ from dolfinx import fem
 from dolfinx import default_scalar_type, has_petsc
 
 from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
+from .._compute_learning import observed
 from .. import _axisymmetric
 from .. import checkpointing
 from .. import procedures
@@ -872,6 +873,7 @@ class J2PlasticityStep:
             ),
         }
 
+    @observed
     def solve_result(
         self,
         *,

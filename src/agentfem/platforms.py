@@ -200,6 +200,13 @@ class RuntimeReport:
             lines.append(f"  accelerator {name}: {item['status']}")
             if item.get("error"):
                 lines.append(f"    {item['error']['message']}")
+        compute = self.execution.get("compute")
+        if compute and "gpu_probes" in self.execution:
+            gpu = compute["gpu"]
+            lines.append(f"  compute default: {compute['default']} ({compute['visible_cpus']} visible CPUs)")
+            if gpu["status"] == "visible":
+                lines.append(f"  CUDA {gpu['device']}: {gpu['name']} "
+                             f"({gpu['free_bytes'] / 2**30:.2f} GiB free)")
         for name, item in self.execution.get("gpu_probes", {}).items():
             lines.append(f"  optional GPU {name}: {item['status']}")
             if item.get("reason"):
@@ -288,6 +295,23 @@ def current_support() -> PlatformSupport:
     )
 
 
+def compute_report(*, probe_gpu=False):
+    """Inspect local capacity. No project is executed."""
+    from ._compute_profile import hardware
+    return hardware(probe_gpu=probe_gpu)
+
+
+def calibrate_compute(build, *, observe, repeats=3):
+    """Time fresh CPU/GPU Steps. See docs/internal/gpu_execution.md.
+
+    build(device) returns a new model Step for the same workload. observe(result)
+    checks the physics and returns named numeric arrays for cross-device checks.
+    This explicit operation runs one warm-up and at least three timed pairs.
+    """
+    from ._compute_profile import calibrate
+    return calibrate(build, observe=observe, repeats=repeats)
+
+
 def runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = True,
                    probe_gpu: bool = False) -> RuntimeReport:
     """Return versions and optional integrations useful in issue reports.
@@ -369,6 +393,7 @@ def runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = Tru
         workspace=workspace_report().summary(),
         required=_required_runtime(initialize=initialize_numerics, load_kernels=load_kernels),
     )
+    report.execution["compute"] = compute_report(probe_gpu=probe_gpu)
     if probe_gpu:
         from ._gpu_probe import probe
         report.execution["gpu_probes"] = probe()

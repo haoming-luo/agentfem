@@ -41,7 +41,8 @@ project runs without AI. Choose the shortest path that satisfies the request.
   assumptions in the case and follow [weak forms](references/extension_rules.md#new-equations).
 - **GPU request:** query `agentfem capabilities --task GPU --json` first.
   Check [the requested operation](references/extension_rules.md#gpu-execution)
-  on the compute host. A ready CPU solver does not qualify a GPU.
+  on the compute host. Report the actual device and operation. A ready
+  CPU solver or an `auto` request alone cannot establish GPU use.
 - **Extend:** read the relevant ownership, validation and extension references
   before implementing numerical functionality.
 

@@ -63,16 +63,12 @@ def reject(step, time, *, exhaust=False):
     np.testing.assert_equal(snapshot(step), before)
 
 
-def history(factory, name, *, retry):
+def history(factory, name, *, retry, continuous=False):
     step = factory()
     frames = []
-    for i, time in enumerate(TIMES):
-        if retry and i == 2 and name in COUPLED:
-            reject(step, time, exhaust=True)
-        if retry and i == 5:
-            reject(step, time)
-        step.solve(until=time)
-        assert step.accepted_time == time
+
+    def capture():
+        assert step.accepted_time == TIMES[len(frames)]
         state, row = step.state, step.energy_history[-1]
         values = {"U": step.solution.x.array.reshape(-1, 3),
                   "RF": step.reaction_field().x.array.reshape(-1, 3), "S": state.stress.values}
@@ -92,6 +88,24 @@ def history(factory, name, *, retry):
             values.update(state.state.snapshot())
             values["energy"] = [row.stored_energy, row.viscous_dissipation, row.material_work]
         frames.append({k: np.array(v, copy=True) for k, v in values.items()})
+
+    if continuous:
+        if retry:
+            raise ValueError("Fault injection requires explicit solve boundaries.")
+        def observe(event):
+            if event.kind == "increment_converged":
+                capture()
+        step.progress = observe
+        step.solve()
+    else:
+        for i, time in enumerate(TIMES):
+            if retry and i == 2 and name in COUPLED:
+                reject(step, time, exhaust=True)
+            if retry and i == 5:
+                reject(step, time)
+            step.solve(until=time)
+            capture()
+    assert len(frames) == len(TIMES)
     assert step.last_solve_info.completed_step and len(step.accepted_increments) == len(step.energy_history) == 8
     data = {key: np.stack([frame[key] for frame in frames]) for key in frames[0]}
     data["nodes"] = step.solution.function_space.tabulate_dof_coordinates().copy()
@@ -245,20 +259,25 @@ def check(project, mode):
             "rollback": ["energy_commit"] + (["coupling_exhaustion"] if name in COUPLED else [])}
 
 
+def compare_fields(ref, other):
+    assert set(ref) == set(other)
+    errors = {}
+    for key, values in ref.items():
+        if key in KINDS:
+            errors[key] = max(difference(KINDS[key], x, y)
+                              for x, y in zip(other[key], values, strict=True))
+        else:
+            np.testing.assert_allclose(other[key], values, rtol=0, atol=1.e-8 if key == "T" else 1.e-12)
+            if key == "T":
+                errors[key] = float(np.max(np.abs(other[key] - values)))
+    return errors
+
+
 def compare(reference, candidate):
     for name in PROJECTS:
         digest = hashlib.sha256(source(name).encode()).hexdigest()
         for root in (reference, candidate):
             assert hashlib.sha256((root / name / "case.py").read_bytes()).hexdigest() == digest
         ref, other = load(reference, name), load(candidate, name)
-        assert set(ref) == set(other)
-        errors = {}
-        for key, values in ref.items():
-            if key in KINDS:
-                errors[key] = max(difference(KINDS[key], x, y)
-                                  for x, y in zip(other[key], values, strict=True))
-            else:
-                np.testing.assert_allclose(other[key], values, rtol=0, atol=1.e-8 if key == "T" else 1.e-12)
-                if key == "T":
-                    errors[key] = float(np.max(np.abs(other[key] - values)))
+        errors = compare_fields(ref, other)
         print(json.dumps({"project": name, "sha256": digest, "max_absolute_errors": errors}))

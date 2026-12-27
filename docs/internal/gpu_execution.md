@@ -1,8 +1,9 @@
 # GPU execution and qualification
 
-GPU execution is experimental, opt-in and single-rank. The normal CPU
-installation has no new dependency. CPU and CUDA share the J2 update,
-the assembled weak form and the accepted-state transaction.
+The public `model.step(...)` default is `compute="auto"`. A new installation
+uses the existing solver. CUDA remains experimental and single-rank. The
+normal installation has no new dependency. CPU and CUDA share the J2
+update, the assembled weak form and the accepted-state transaction.
 
 The [GPU roadmap](gpu_roadmap.md) tracks remaining work and promotion
 criteria separately from the measurements below.
@@ -23,6 +24,175 @@ These are median solve times over three warm runs, including rollback
 and recovery. See `evidence/installed_projects/2026-12-27-062-candidate.md`
 for the procedure and `evidence/performance/2026-12-27-062-implicit-t4.json`
 for the [PR #257](https://github.com/haoming-luo/agentfem/pull/257) data.
+
+## What runs on this machine?
+
+Use `platforms.compute_report()` for CPU affinity, quota, memory and thread
+settings. It does not initialize CUDA. Use `probe_gpu=True` to request the
+active CUDA device and free memory. Device visibility alone never authorizes
+acceleration. The same inventory appears in the doctor's `execution.compute`.
+
+For a model with primary field `u`, inspect the plan before running it.
+
+```python
+from agentfem import step_providers
+
+plan = step_providers.step_capability(model, target=u)
+print(plan["compute"])
+result = model.step(target=u).solve_result()
+print(result.metadata["execution_context"]["compute"])
+```
+
+The plan records the requested policy, selected device, operation and reason.
+In implicit steps the choice covers the sparse solve only. Assembly, material
+updates and outputs retain their existing settings. The built-in providers
+participating today are linear statics, backward Euler heat, implicit structural
+dynamics, J2 plasticity and implicit power-law creep. Explicit solid dynamics
+uses the resident path only when a `time.ResidentExecution()` kernel is supplied.
+That kernel also defaults to `device="auto"`. Capture is CUDA-only.
+
+Use `compute="cpu"` for a fixed CPU reference or `compute="gpu"` to require
+the accelerated operation. Explicit solver packages and pinned kernel devices
+take precedence over auto. A conflicting request fails. Other providers keep
+their original implementation. No switch occurs during iteration, no automatic
+retry masks a failed solve, and MPI keeps its distributed path.
+
+## Learning from ordinary solves
+
+Use `model.step(...).solve_result()` or a standalone
+`problems.linear_system(...).solve_result()`. On a machine with an eligible
+NVIDIA stack each request still solves the problem once. No calibration,
+downloads or background solves occur. The first two matching requests run
+on CPU. The first may include form compilation. Only the repeat sets the
+cold-start budget. If eight repeats would total less than one second, auto
+keeps using CPU while the optional library is cold (`cold_start_budget`).
+Another job loading that library makes the trial eligible again. This
+latency policy neither predicts a speedup nor sets a mesh-size cutoff.
+A first CUDA trial can still take seconds for a substantial workload.
+
+| Eligible serial FP64 workload | Operation timed on the GPU route | Additional checks |
+| --- | --- | --- |
+| 3D linear elastic solid | cuDSS direct solve | Displacement, resultant reaction and strain energy |
+| 3D small-strain J2, supported batch law | cuDSS Newton corrections, CPU assembly and material update by default | Stress, reaction, plastic strain, PEEQ, increment sequence, iterations and energy history |
+| Resident explicit solid, elastic or built-in J2 | Device-resident windows including material update | Displacement, stress, velocity, acceleration, reactions and available state fields |
+| Resident Q1 deformable contact with optional regularized sliding | Contact in the same explicit windows | Opening, contact force, tangential force, slip and friction work when present |
+| Standalone linear UFL K/F, including mixed unknowns | cuDSS solve of the assembled system | All components of the solution, live form coefficients and prescribed values in the identity |
+
+Step sampling requires a fresh model, one homogeneous material, inspectable
+constraints and loads, and default `solve_result()`. Arbitrary callbacks,
+restarts, explicit solver settings, exact MPC and multiple ranks stay out.
+Independent K/F systems require a complete operator identity. The selected
+solver lives on a temporary copy. Original solver options remain unchanged.
+
+A process can remember up to 128 linear operator families. A new load on
+the same mesh, operator and constrained DOFs starts with its own CPU answer.
+A verified fast sibling can save two warm-ups (`reused_schedule`). The new
+load must still pass all three independent pairs. If the fastest GPU time
+exceeds the slowest CPU time by more than 25%, the sibling can instead
+suppress exploration (`similar_cpu_gain`). No fields, factors, contact
+states or plastic histories transfer. A new process does not inherit warm
+libraries. Exact records remain available on disk.
+
+In a full sequence, the first CPU and first GPU observations warm each route. For the other
+three pairs the order alternates. Timing includes Step selection, lowering,
+the solve and result assembly. It excludes model creation, caller delays
+and profile bookkeeping. As soon as the slowest measured GPU time times
+1.05 reaches the fastest CPU time, exploration stops in favor of CPU.
+Otherwise the ninth matching Step (seventh with warm-up reuse) can select
+CUDA using all three pairs. A successful auto probe is reused within the
+process for that device signature. Every planned GPU use checks the
+active device and available memory. A manual probe still runs in full.
+Two consecutive subsequent solves that lose the timing margin retire that
+preference until the record expires or is cleared. A single slow run
+followed by a fast one keeps the preference.
+This is a local decision. There is no fixed model-size threshold.
+
+Two staggered quantizations of each FP64 field allow a
+compact consistency check. A bin boundary can conservatively disqualify
+an otherwise valid speedup. The record contains digests and timings, no
+field arrays or project paths. These checks compare implementations and
+do not establish the physical correctness of a model.
+
+Inspect `result.metadata["execution_context"]["compute"]` for the selection
+and `result.metadata.get("compute_observation")` for the sample status.
+A failed solve propagates. Rejected samples block further trials for
+that record. Records are local to `compute/observed/` under the AgentFEM
+state directory, expire after 30 days and occupy at most 4,096 slots.
+Set `AGENTFEM_AUTO_LEARN=0` to ignore these records and stop sampling.
+A manual Step profile still takes precedence. Use `compute="cpu"` to pin
+a Step, or supply explicit solver options on an independent K/F problem.
+
+## Optional paired calibration
+
+Use explicit calibration for additional providers or custom checks. Build a fresh, equivalent
+Step for each call, without a pinned solver. Avoid external side effects and
+use separate output locations. In this example `make_elastic_model()` is the
+user's normal factory for a model and its displacement field.
+
+```python
+from agentfem import platforms
+
+def build(device):
+    model, u = make_elastic_model()
+    return model.step(target=u, compute=device)
+
+def observe(result):
+    return {
+        "u": result.field("Displacement").x.array,
+        "reaction": result.quantity("reaction_force_resultant"),
+        "energy": result.quantity("strain_energy"),
+    }
+
+record = platforms.calibrate_compute(build, observe=observe, repeats=3)
+print(record["cpu_ms"], record["gpu_ms"], record["selected"])
+```
+
+The default calibration executes **eight** fresh solves. It discards one
+warm-up pair from timing and alternates CPU/GPU order for three pairs.
+Wall time covers construction through `solve_result()`. The caller supplies
+the observables and any independent physics checks. All runs must agree on
+every observed array (FP64, relative tolerance 1e-9, absolute 1e-10). Choose
+observables with appropriate scales and include histories for path-dependent
+materials. Timing data cannot validate unobserved fields.
+
+Each model registers its Steps. Each Step keeps a reference to the model
+through its execution context. Calibration collects finished trials outside
+the timed interval, before checking free memory for the next trial. The
+factory and observer should return independent data and release references
+to these temporary models. Ordinary solves do not run this collection.
+
+The platform writes a local record atomically only after the checks pass.
+It contains timings, fingerprints and memory evidence, without fields, mesh
+coordinates or project paths. Records live under the AgentFEM state directory
+in `compute/`. Set `AGENTFEM_STATE_HOME` to isolate them. A record expires
+after 30 days. Delete it to return to uncalibrated behavior.
+
+Auto prefers the GPU after verification when the slowest GPU
+sample times 1.05 is below the fastest CPU sample. A changed mesh, a changed
+runtime, less free GPU memory than during calibration or a failed device probe
+keeps the CPU route. Timings from another computer or a published crossover
+are never installed as defaults. Recalibrate if external callbacks, hidden
+operator data or output overrides change the cost of the run.
+
+## Native Windows CUDA acceptance
+
+On a Windows x64 NVIDIA host, use a separate native installation with
+the optional CUDA, cuDSS, nvmath-python and CUDA-enabled PyTorch stack.
+Run this from the repository root with the target environment's Python.
+Use a new output file. The check never installs packages or allocates a VM.
+
+```powershell
+python -E -s validation/portability/verify_gpu_transient.py --native-windows --output windows-cuda.json
+```
+
+The check requires the installed serial package and loads its precompiled
+forms. It rejects WSL, PETSc and CPU-only execution. It checks three static
+sizes against SciPy or MUMPS and a 128-increment explicit wave against the
+resident CPU path. A pass requires actual cuDSS calls, balanced plan lifetimes,
+CUDA Graph replays, independent displacement checks, CPU field agreement
+and decisions consistent with the measured timings. A CPU win is valid.
+Only synthetic data is used. Recheck the returned JSON on another machine
+with `validation.portability.run_colab_gpu.check_windows(report)`.
 
 ## Check the four probes independently
 
@@ -389,6 +559,194 @@ mirror before copying begins. Shape, law and device changes require new
 buffers. There is no global device cache. The counters in `device_transfers`
 cover array payloads, excluding setup constants, temporary allocations
 and driver traffic.
+
+For a batch that fits in one tile and within the same host budget, the
+workspace keeps a private copy of the last checked trial history. If every
+field requested by the next call matches it bit for bit, changed fields
+move directly from the result packet into the device history. The host
+still chooses the accepted history. A changed value, including a signed
+zero, prevents promotion. Partial or failed updates cannot promote a trial.
+
+For a sparse correction the free-DOF mask and the full CSR stencil must
+match before reusing the reduction. This also proves the reduced index
+order. Only owned canonical FP64 operands with the planned layout use
+the nvmath fast reset. Drivers without it keep the checked reset. Changed
+coefficients require refactorization. Singular pivots, nonfinite values
+and residual failures retain the same rejection rules.
+
+Explicit FP64 readback writes directly into the final independent NumPy
+array. The transfer completes before validation or publication. This removes
+one host copy per FP64 field without retaining pinned memory. Device-to-host
+payload and the observation schedule are unchanged.
+
+## Reproduce the installed Step comparison on Colab
+
+Use a separate developer environment with the
+[official Colab CLI](https://github.com/googlecolab/google-colab-cli)
+(`google-colab-cli==0.8.1` for this run). Check `colab usage` after signing
+in. The normal AgentFEM installation needs none of these tools. The worker
+targets a free Linux T4 with CUDA 13 PyTorch. It builds a wheel from a fixed
+public revision, verifies the installed import and runs the existing
+qualification programs. All dependencies go into a temporary directory.
+
+```bash
+V=validation/portability
+REV=1701e27df560f3f9278a488e47b0fcf99be3aac3
+curl -fL "https://codeload.github.com/haoming-luo/agentfem/tar.gz/$REV" -o base.tar.gz
+python "$V/run_colab_gpu.py" --revision "$REV" --archive base.tar.gz --output preview
+```
+
+Review `preview/qualify.py`. This default preview is local. The generated
+worker includes the synthetic `verify_gpu_restart.py` control. To reproduce
+the four-operator comparison in Bash, prepare a second preview.
+
+```bash
+comparison=(
+  --compare src/agentfem/backends/_cudss.py
+  --compare src/agentfem/constitutive/_device_batch.py
+  --compare src/agentfem/constitutive/_j2_batch.py
+  --compare src/agentfem/time/_resident_state.py
+)
+python "$V/run_colab_gpu.py" --revision "$REV" --archive base.tar.gz \
+  "${comparison[@]}" --output paired-preview
+```
+
+The worker checks the original installed files before applying those
+sources to a separate copy. Only the generated worker and explicitly
+supplied Python sources leave the checkout. The worker fetches the public
+archive independently and checks its SHA-256. Omit the comparison flags
+for an unchanged release candidate by setting `comparison=()`.
+
+```bash
+python "$V/run_colab_gpu.py" --revision "$REV" --archive base.tar.gz \
+  "${comparison[@]}" --output receipt --run
+```
+
+Use `--dispatch-only --learn` on a revision containing automatic sampling
+to run just the four serial controls. With an older comparison base,
+apply the reviewed sources with `--compare` and add `--candidate-only`.
+The controller checks the full device sequence, including warm-up,
+the first point of timing overlap and the independent decision.
+Add `--extended` to include the nonlinear, mixed, plastic, sliding and
+changed-load controls before the four size controls. If a cold library
+would be deferred, the harness records that CPU solve, explicitly probes
+the library, and checks the warm path independently. The probe duration
+appears in `qualification_probe_ms` and earns no timed sample. Only the
+acceptance harness forces such a probe.
+
+The restart control runs two processes in the same temporary installation.
+The first writes a checkpoint after increment five and a rejected trial,
+then completes the calculation. The second reopens it, checks the saved
+station and finishes the three remaining increments with new factors.
+Every restored station is checked against displacement, nodal reactions,
+stress, both plastic strain fields and internal energy. To run this part
+alone, use an unused directory and replace `cpu` with `cuda` for the T4.
+
+```bash
+python "$V/verify_gpu_restart.py" write --device cpu --directory restart
+python "$V/verify_gpu_restart.py" read --device cpu --directory restart
+```
+
+`--run` uses one `colab run` invocation only when the CLI reports zero
+balance, zero usage rate and no active assignment. A changed usage format
+stops the request. The controller disables assignment retries. It never
+takes over an existing notebook. `--implicit-only` skips the explicit runs.
+For a failed or interrupted comparison, `--candidate-only` requires the
+reviewed source flags, keeps each CPU control and skips the unmodified
+wheel run. Its receipt cannot be used as a paired timing.
+Keep the generated worker, log and `report.json` together. A partial log
+does not qualify a revision. Require a successful exit, complete digest,
+matching sources, actual devices, accepted and rejected iterations and
+verified wave timings. No simulation inputs or account credentials belong
+in a checked-in receipt.
+
+For a build with automatic dispatch, `--dispatch-only` runs three elastic
+cubes and a 128-increment wave. Use it on its own or with an audited
+`--candidate-only` overlay. It skips unrelated restart, scaling and PDE
+controls. Each line beginning with `AFM_DISPATCH` records one completed
+workload. The controller checks the final receipt against the actual sparse
+solver and plan lifetime or the explicit windows and graph replays. A valid
+CPU decision can pass the numerical checks. Claim GPU acceptance only for
+rows with a verified GPU decision and device calls.
+
+The [T4 evidence](../../evidence/performance/2026-12-27-colab-step-t4.json)
+uses separate kernels on the existing test VM through the CLI runtime
+client. The installed comparisons record the implicit changes and two
+rejected explicit variants. See `explicit_contact.direct` for the final
+readback comparison. The separate restart run lost its connection after
+the baseline. A new single-candidate request returned HTTP 503 before
+allocation. Neither counts as a completed candidate run.
+
+### Scaling and plan lifetime
+
+Run the same controls locally from the installed package. Use a single
+rank and record the BLAS thread count. The graph probe takes four assembled
+J2 tangents from each mesh and compares 24 reductions, with two warm-up
+pairs and eight timed pairs. It requires matching offsets, columns and
+values byte for byte. The scale probe includes assembly and solution.
+
+```bash
+python "$V/verify_gpu_graph.py" --output host-graph.json
+python "$V/verify_gpu_scale.py" --device cpu --output cpu.json
+```
+
+On a CUDA machine, use `--device cuda` to measure all paths in the same
+process for each physics family. The linear control includes model creation
+through result extraction. Cyclic J2 includes all eight load stations and
+history extraction. The explicit wave includes 128 increments and output.
+Nonlinear checks also compare seven continuous material histories against
+eight separate CPU solves per history.
+
+For one disposable T4, add `--scale` to the reviewed preview and execution
+commands. The worker receives the synthetic validation files in
+`SCALE_FILES`. It emits the full qualification receipt before the three
+optional sweeps. Each sweep uses the candidate if a comparison is supplied.
+The controller checks the job, wheel and validation source hashes, devices,
+mesh sizes and repeat counts. `--candidate-only` still compares CPU and
+GPU on that candidate. Comparing two revisions requires both runs.
+
+The [Linux T4 record](gpu_roadmap.md#which-problems-pay-for-the-gpu-setup)
+includes all 294 runs across the three families, including warm-ups.
+For cyclic plasticity, time CPU material plus cuDSS separately from
+CUDA material plus cuDSS. At 5,214 free DOFs the combined path was
+faster by median time. At 8,801 the solve-only path was faster.
+Changing the material provider and the linear solver together can hide
+this difference.
+
+Read `brackets` in `wave.json`, `implicit.json` and `linear.json`.
+After the warm-up a winner must lead by more than 5% in all six pairs.
+The two sizes bound an observed reversal. Intermediate mixed results stay
+in the raw samples. An empty list establishes no transition. Keep
+solve-only and combined material plus solver results separate. Use
+`setup_ms` and `analysis_ms` as parts of `plan_ms`, and `reset_rhs_ms`
+as part of `solve_ms`. The byte counters measure host operands.
+Only a device trace can establish actual interconnect traffic.
+
+### Changing operators and joint PDE controls
+
+With `refresh_each_step`, linear first-order and implicit dynamic problems
+assemble the operator, constraints and load at each increment. A single
+run may retain a cuDSS analysis. A new reduced graph triggers planning.
+Only identical FP64 entries on a matching graph allow numeric reuse.
+A failed run, a partial return or completion releases the borrowed plan.
+With `reuse`, changing a coefficient field or moving mesh coordinates
+invalidates a prepared serial matrix. Changing the RHS alone remains valid.
+
+Run `python "$V/verify_gpu_transient.py" --output refreshed.json` on an
+installed CUDA build with PETSc/MUMPS as the independent CPU reference.
+Euler, Newmark and generalized alpha each use eight loads and four
+successive operators. Compare with the uniform-field ODE and require
+one analysis, four factorizations and four exact hits per method.
+
+Add `--pde` on the joint 0.6.2 build to reuse the PDE suite's mixed
+diffusion, split fourth-order, Stokes, damped wave and nonlinear
+three-field controls. The last control rejects a trial, checks both
+accepted fields, saves, recreates the model and resumes. Check the
+integral of the three fields and every component against the continuous
+CPU run. The Colab runner accepts the same flag with `--implicit-only`
+to avoid repeating the explicit sweep. Keep the three public PDE control
+files from the selected base revision. Include both teams' changes in
+the staged source tree before preparing comparison overlays.
 
 ## Run on a borrowed NVIDIA workstation
 

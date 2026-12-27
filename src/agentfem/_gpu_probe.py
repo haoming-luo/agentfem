@@ -88,6 +88,7 @@ def _check(probe):
     return {"status": "passed"}
 
 
-def probe():
-    return {"nvidia_cudss": _check(_sparse), "j2_cuda": _check(_j2),
-            "resident_explicit_cuda": _check(_explicit), "resident_finite_graph": _check(_finite)}
+def probe(*names):
+    checks = {"nvidia_cudss": _sparse, "j2_cuda": _j2,
+              "resident_explicit_cuda": _explicit, "resident_finite_graph": _finite}
+    return {name: _check(checks[name]) for name in names or checks}

@@ -12,9 +12,17 @@ experimental formulation to a validated one.
   `agentfem capabilities --task "custom PDE" --json`.
 - On native Windows, inventory missing kernels before solving. Install
   reviewed additions from a matching builder without a local compiler.
-- Opt in to experimental, single-rank FP64 CUDA execution for supported
-  explicit solids, J2 updates or sparse solves. Check each operation with
-  `agentfem doctor --gpu --json`. CPU remains the default.
+- Model steps default to `compute="auto"`. Eligible workloads start on CPU
+  and can learn a device preference from separate, checked solves. For a
+  fixed CPU reference use `compute="cpu"`. CUDA remains optional and
+  experimental on one rank in FP64. Inspect `agentfem doctor --gpu --json`.
+- Reuse sparse analysis across compatible implicit corrections. Keep material
+  state, contact and nodal updates on the device in supported explicit solid
+  steps. CUDA J2 updates can be requested independently of cuDSS.
+- Press a flat Q1 plastic shell between translating tools with two-sided
+  frictional contact on a single JIT-enabled CPU rank. Check the stable time
+  step under load, refine from an accepted state and resume the tool motion
+  and sheet together. Physical mass is the default.
 - Finish earlier nonlinear implicit Euler runs with the installation that
   wrote their checkpoints. The procedure identity now records nonlinearity;
   mismatched restarts are rejected.

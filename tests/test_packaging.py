@@ -138,6 +138,15 @@ def test_release_gate_ignores_source_archive_directory_records(tmp_path):
     "validation/portability/mixed_equations.py",
     "validation/portability/verify_catalog.py",
     "validation/portability/verify_installed.py",
+    "validation/portability/heat_verification.py",
+    "validation/portability/tension.py",
+    "validation/portability/transient.py",
+    "validation/portability/reaction.py",
+    "validation/portability/_colab_worker.py",
+    "validation/portability/verify_gpu_transient.py",
+    "validation/spatial_shell/explicit.py",
+    "examples/explicit_shell_press/case.py",
+    "examples/explicit_shell_press/agentfem.toml",
 ])
 def test_checkout_cannot_mask_missing_source_distribution_inputs(missing):
     inputs = {

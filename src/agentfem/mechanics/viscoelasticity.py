@@ -1261,9 +1261,12 @@ class QuasistaticViscoelasticStep:
 
         if self.checkpoint_policy is not None:
             checkpointing.validate_policy(self, self.checkpoint_policy)
-        if isinstance(self.incrementation, step_controls.AutomaticIncrementation):
-            return self._solve_adaptive(until=until)
+        with _newton.correction_plan(self.solver_options) as plan:
+            if isinstance(self.incrementation, step_controls.AutomaticIncrementation):
+                return self._solve_adaptive(until=until, plan=plan)
+            return self._solve_fixed(until=until, plan=plan)
 
+    def _solve_fixed(self, *, until, plan):
         selected_until = self.duration if until is None else float(until)
         grid = np.asarray(self.time_points, dtype=float)
         candidates = np.flatnonzero(grid > self.accepted_time + 1.0e-12)
@@ -1311,6 +1314,7 @@ class QuasistaticViscoelasticStep:
                 info = self._solve_increment(
                     increment=increment,
                     attempt=1,
+                    plan=plan,
                     start_time=start_time,
                     end_time=end_time,
                     reporter=reporter,
@@ -1378,7 +1382,7 @@ class QuasistaticViscoelasticStep:
         )
         return self.solution
 
-    def _solve_adaptive(self, *, until: float | None = None):
+    def _solve_adaptive(self, *, until: float | None = None, plan=None):
         """Advance with atomic cutback and optional step-doubling control."""
 
         selected_until = self.duration if until is None else float(until)
@@ -1436,6 +1440,7 @@ class QuasistaticViscoelasticStep:
                 info, work_increment = self._attempt_adaptive_increment(
                     increment=increment,
                     attempt=attempt,
+                    plan=plan,
                     start_time=start_time,
                     end_time=end_time,
                 )
@@ -1482,6 +1487,8 @@ class QuasistaticViscoelasticStep:
                 self._finalize_scheduled_checkpoint(boundary)
                 continue
 
+            if plan is not None:
+                plan.close()
             consecutive_cutbacks += 1
             proposed_size = control.after_failure(target_factor - start_factor)
             self.next_increment_size = proposed_size
@@ -1548,7 +1555,7 @@ class QuasistaticViscoelasticStep:
         return self.solution
 
     def _attempt_adaptive_increment(
-        self, *, increment: int, attempt: int, start_time: float, end_time: float
+        self, *, increment: int, attempt: int, start_time: float, end_time: float, plan=None
     ) -> tuple[ViscoelasticIncrementInfo, float]:
         """Try one interval and leave only an accepted fine trial in memory."""
 
@@ -1558,6 +1565,7 @@ class QuasistaticViscoelasticStep:
         coarse = self._solve_increment(
             increment=increment,
             attempt=attempt,
+            plan=plan,
             start_time=start_time,
             end_time=end_time,
             reporter=None,
@@ -1580,6 +1588,7 @@ class QuasistaticViscoelasticStep:
         first = self._solve_increment(
             increment=increment,
             attempt=attempt,
+            plan=plan,
             start_time=start_time,
             end_time=midpoint,
             reporter=None,
@@ -1598,6 +1607,7 @@ class QuasistaticViscoelasticStep:
         second = self._solve_increment(
             increment=increment,
             attempt=attempt,
+            plan=plan,
             start_time=midpoint,
             end_time=end_time,
             reporter=None,
@@ -1685,7 +1695,7 @@ class QuasistaticViscoelasticStep:
             incrementation=self.incrementation,
         )
 
-    def _solve_increment(self, *, increment, attempt, start_time, end_time, reporter):
+    def _solve_increment(self, *, increment, attempt, start_time, end_time, reporter, plan=None):
         def update():
             self.state.update(
                 self.state.evaluate_strain(self._strain_evaluator),
@@ -1714,7 +1724,7 @@ class QuasistaticViscoelasticStep:
 
         outcome = _newton.attempt(
             self.solution, self.residual_form, self.tangent_form, self.bcs,
-            self.solver_options, update=update, report=report_iteration,
+            self.solver_options, update=update, report=report_iteration, shared_plan=plan,
         )
         return ViscoelasticIncrementInfo(
             increment=increment,

@@ -167,6 +167,36 @@ def test_unrelated_large_unknown_cannot_hide_a_lost_field(drivers, monkeypatch, 
     assert records[0].frees == records[0].factor_count == records[0].plan_count == 1
 
 
+@pytest.mark.skipif(not dolfinx.has_petsc, reason="JIT reference")
+@pytest.mark.parametrize("mutation", ["coefficient field", "mesh coordinates"])
+def test_prepared_matrix_rejects_stale_inputs_but_rhs_remains_live(drivers, mutation):
+    from dolfinx import fem, mesh
+    from mpi4py import MPI
+    import ufl
+    from agentfem.backends._serial_linear import PreparedSerialLinear
+
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 3, 2)
+    V = fem.functionspace(domain, ("Lagrange", 1))
+    u, k, f = (fem.Function(V) for _ in range(3))
+    k.x.array[:] = 2.
+    p, q = ufl.TrialFunction(V), ufl.TestFunction(V)
+    with PreparedSerialLinear(k*p*q*ufl.dx, f*q*ufl.dx, u, package=_cudss.PACKAGE) as system:
+        for load in (2., 4.):
+            f.x.array[:] = load
+            np.testing.assert_allclose(system.solve().x.array, load / 2., atol=1.e-13)
+        old = u.x.array.copy()
+        if mutation == "coefficient field":
+            k.x.array[-1] = 3.
+        else:
+            domain.geometry.x[0, 0] += .02
+        with pytest.raises(ValueError, match=mutation):
+            system.solve()
+        np.testing.assert_array_equal(old, u.x.array)
+        assert system.last_solve_info is None
+    assert len(drivers[0]) == 1 and drivers[0][0].solves == 2
+    assert drivers[0][0].frees == 1
+
+
 def test_public_elastic_solve_and_reuse(drivers):
     from mpi4py import MPI
     from agentfem import constitutive, fields, mesh, models, studies
@@ -350,6 +380,30 @@ def test_reduced_plan_preserves_stored_zeros_and_owns_operands(drivers):
     assert stats["reused_index_bytes"] == first.indices.nbytes + first.indptr.nbytes
 
 
+def test_block_map_handles_component_constraints_and_changed_storage(drivers):
+    from scipy.sparse import bsr_array
+
+    free = np.array([False, True, True, True, False, True])
+    dense = np.eye(6)*12. + np.arange(36).reshape(6, 6)/36.
+    b = np.arange(4, dtype=float)
+    plan = _cudss.CudaFactor()
+    block = bsr_array(dense, blocksize=(3, 3))
+    with _cudss.measure() as stats:
+        for a in (block, block, block, block.tocsr(), bsr_array(dense, blocksize=(2, 2))):
+            if stats["solves"] == 2:
+                a.data[0, 1, 2] = 0.
+            plan.refactor(a, free=free, reuse_numeric=True)
+            reduced = a.toarray()[free][:, free]
+            np.testing.assert_array_equal(drivers[0][-1].a.toarray(), reduced)
+            np.testing.assert_allclose(plan.solve(b), np.linalg.solve(reduced, b))
+        plan.close()
+    assert stats["plans"] == stats["frees"] == 3
+    assert stats["blocked_reuses"] == 2 and stats["numeric_reuses"] == 1
+    assert stats["factorizations"] == 4
+    assert stats["setup_ms"] + stats["analysis_ms"] == pytest.approx(stats["plan_ms"])
+    assert 0. <= stats["reset_rhs_ms"] <= stats["solve_ms"]
+
+
 def test_reduction_invalidates_on_source_graph_mask_and_index_width(drivers):
     records, _ = drivers
     a = csr_array([[4., 1., 0., 0.], [1., 5., 0., 0.],
@@ -500,7 +554,7 @@ def test_thermal_creep_uses_shared_sparse_policy_for_both_fields(drivers):
     candidate = make_step(2, 8, factor_solver=_cudss.PACKAGE)
     candidate.solve()
     records, _ = drivers
-    assert len({r.a.shape for r in records}) == 2
+    assert len(records) == len({r.a.shape for r in records}) == 2
     assert all(r.frees == 1 for r in records)
     assert candidate.accepted_time == control.accepted_time
     for actual, expected in (
@@ -512,6 +566,46 @@ def test_thermal_creep_uses_shared_sparse_policy_for_both_fields(drivers):
         np.testing.assert_allclose(actual, expected, rtol=1.e-10, atol=1.e-12)
     np.testing.assert_allclose(candidate.state.stress.values, control.state.stress.values,
                                rtol=1.e-10, atol=1.e-5)
+
+
+@pytest.mark.parametrize("adaptive", [False, True])
+def test_maxwell_shares_symbolic_plan_until_a_rejection(drivers, qualification, adaptive):
+    from dataclasses import replace
+    from agentfem import amplitudes, steps
+    import maxwell
+
+    def build():
+        step = maxwell.specimen()
+        if not adaptive:
+            return step
+        return replace(
+            step, steps=None, time_points=None,
+            amplitude=amplitudes.Amplitude(name="quadratic", value=lambda t: (t/2.)**2,
+                                           serializable=False),
+            incrementation=steps.automatic(initial=1., minimum=1./256, maximum=1.,
+                                           max_increments=256, max_cutbacks=10),
+            time_error_tolerance=.002,
+        )
+
+    control, actual = build(), build()
+    actual.solver_options = replace(actual.solver_options,
+                                    linear_solver=solvers.direct_solver(package=_cudss.PACKAGE))
+    control.solve()
+    with _cudss.measure() as stats:
+        actual.solve()
+    accepted = actual.accepted_increments
+    rejected = len(actual.attempted_increments) - len(accepted)
+    assert bool(rejected) == adaptive
+    assert len(accepted) == len(control.accepted_increments)
+    assert stats["plans"] == stats["frees"] == len(drivers[0]) == rejected + 1
+    assert all(r.frees == 1 for r in drivers[0])
+    assert stats["numeric_reuses"] > 0
+    if not adaptive:
+        assert stats["factorizations"] == 1
+    np.testing.assert_allclose(actual.solution.x.array, control.solution.x.array, atol=1.e-12)
+    np.testing.assert_allclose(actual.state.stress.values, control.state.stress.values, atol=1.e-5)
+    np.testing.assert_allclose(actual.reaction_field().x.array, control.reaction_field().x.array,
+                               atol=1.e-7)
 
 
 def test_dynamics_validates_requested_lu_before_assembly(monkeypatch):
@@ -564,6 +658,50 @@ def test_weighted_dynamics_keeps_fixed_factors_and_live_loads(drivers, policy):
         1 if policy == "reuse" else count)
     assert stats["solves"] == count
     assert all(d.frees == 1 for d in drivers[0])
+
+
+@pytest.mark.skipif(not dolfinx.has_petsc, reason="JIT form control")
+@pytest.mark.parametrize("method", ["euler", "newmark", "generalized_alpha"])
+def test_refreshed_transient_retains_only_valid_analysis(drivers, monkeypatch, method):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "validation/portability"))
+    import verify_gpu_transient as transient
+
+    transient.check(method)
+    step = transient.specimen(method, _cudss.PACKAGE)
+    driver = drivers[1]
+    factorize = driver.factorize
+
+    def reject(factor):
+        if factor.solves == 2:
+            raise RuntimeError("interrupted")
+        return factorize(factor)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(driver, "factorize", reject)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            step.run()
+    assert step.completed_steps == 2 and step._prepared_problem is None
+    assert all(driver.frees == 1 for driver in drivers[0])
+    step.run()
+    for actual, expected in zip(*transient.response(step), strict=True):
+        np.testing.assert_allclose(actual, expected, rtol=0., atol=2.e-12)
+    assert len(drivers[0]) == 3 and all(driver.frees == 1 for driver in drivers[0])
+
+
+@pytest.mark.skipif(not dolfinx.has_petsc, reason="JIT form control")
+@pytest.mark.parametrize("name", ["coupled", "fourth", "wave", "exchange", "stokes"])
+def test_joint_pde_controls_reach_the_sparse_backend(drivers, monkeypatch, name):
+    from pathlib import Path
+    from agentfem import problems
+
+    if not hasattr(problems, "second_order_transient_run"):
+        pytest.skip("Joint 0.6.2 PDE controls require the PDE branch")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "validation/portability"))
+    import verify_gpu_transient as transient
+
+    transient.check_pde(name)
+    assert drivers[0] and all(d.frees == 1 for d in drivers[0])
 
 
 @pytest.mark.skipif(not dolfinx.has_petsc, reason="JIT form control")
@@ -746,6 +884,16 @@ def qualification(monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "validation/portability"))
     import verify_gpu
     return verify_gpu
+
+
+def test_continuous_material_trajectories_match_segmented_reference(drivers, qualification):
+    import verify_gpu_scale as sweep
+
+    for name in sweep.histories.PROJECTS:
+        result = sweep.trajectory(name, True)
+        assert result["increments"] == 8
+        assert {"U", "RF", "S", "energy"} <= result["max_abs"].keys()
+    assert all(r.frees == 1 for r in drivers[0])
 
 
 def test_implicit_qualification_checks_both_time_integrators(drivers, qualification):
@@ -960,6 +1108,14 @@ def test_four_way_j2_qualification_emulated_on_cpu(drivers, monkeypatch, table, 
 
     from agentfem.constitutive import _j2_batch
     monkeypatch.setattr(_j2_batch, "_cuda", TensorCPU)
+    if not table:
+        import verify_gpu_scale as sweep
+
+        _, cpu = sweep.cycle(1, "cpu")
+        for name in ("solve_only", "combined"):
+            row, values = sweep.cycle(1, name)
+            sweep.compare_cycle(values, cpu)
+            assert row["sparse"]["blocked_reuses"] > 0
     report = qualification.cycle_matrix("cuda", table, 1)
     assert "maximum equivalent plastic" in report["rollback"]
     assert set(report["checks"]) == {"cpu", "material_only", "solve_only", "combined"}
@@ -1169,3 +1325,471 @@ def test_missing_optional_stack_never_qualifies_or_publishes(monkeypatch, tmp_pa
     with pytest.raises(RuntimeError, match="nvmath-python"):
         qualification.main()
     assert not output.exists()
+
+
+def test_validated_reset_owns_operand_and_still_refactors_on_changed_values(drivers, monkeypatch):
+    a = csr_array([[5., 2., 0.], [3., 4., 2.], [0., 3., 8.]])
+    free = np.array([True, True, False])
+    b = np.array([2., 3.])[::-1]
+    b.flags.writeable = False
+    with _cudss.measure() as counters:
+        factor = _cudss.CudaFactor()
+        factor.refactor(a, free=free)
+        solver, = drivers[0]
+        monkeypatch.setattr(solver, "reset_operands_unchecked", solver.reset_operands, raising=False)
+        monkeypatch.setattr(solver, "reset_operands", lambda **kw: pytest.fail("Duplicate reset"))
+        for delta in (0., .1):
+            a.data[0] += delta
+            factor.refactor(a, free=free, reuse_numeric=True)
+            np.testing.assert_allclose(factor.solve(b), np.linalg.solve(a.toarray()[:2, :2], b))
+        assert counters["validated_resets"] == 3
+        assert counters["numeric_reuses"] == 1 and counters["factorizations"] == 2
+        assert counters["plans"] == 1
+        with pytest.raises(ValueError, match="finite"):
+            factor.solve(np.array([1., np.nan]))
+        a.data[0] = np.nan
+        with pytest.raises(ValueError, match="finite"):
+            factor.refactor(a, free=free)
+        assert counters["validated_resets"] == 3 and solver.frees == 1
+
+
+def _cube(compute="auto", *, n=2, load=1., **options):
+    from agentfem import constitutive, fields, mesh, models, studies
+    domain = mesh.cuboid((0.,)*3, (1.,)*3, (n,)*3, cell_type="hexahedron")
+    model = models.create(study=studies.static_solid(dimension=3), mesh=domain)
+    u = model.field(fields.displacement(domain))
+    model.material(constitutive.isotropic_elastic(young=1000., poisson=0., density=1.))
+    model.fix(u, on=mesh.face(domain, axis="x", value=0., tag=1))
+    model.traction((load, 0., 0.), on=mesh.face(domain, axis="x", value=1., tag=2))
+    return model.step(target=u, compute=compute, **options)
+
+
+def _observable(result):
+    return dict(displacement=result.field("Displacement").x.array, energy=result.quantity("strain_energy"),
+                reaction=result.quantity("reaction_force_resultant"))
+
+
+@pytest.fixture
+def local_device(monkeypatch, tmp_path, drivers):
+    from agentfem import _compute_profile as profile
+    info = dict(status="visible", name="test", device=0, total_bytes=4000, free_bytes=3000)
+    monkeypatch.setenv("AGENTFEM_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr(profile, "_accelerator", lambda: info.copy())
+    monkeypatch.setattr("agentfem._compute_learning._runtime_loaded", lambda resident: True)
+    # Controlled clock for policy tests only. The numerical solves still run.
+    clock = iter([0., .01, 0., .002, 0., .002, 0., .01] * 2)
+    monkeypatch.setattr(profile, "perf_counter", lambda: next(clock))
+    return info
+
+
+def test_local_dispatch_and_invalidation(local_device, monkeypatch):
+    from agentfem import _compute_profile as profile, _gpu_probe, platforms, step_providers
+    row = platforms.calibrate_compute(_cube, observe=_observable)
+    assert row["selected"] == "gpu"
+    step = _cube()
+    choice = step.execution_context.compute
+    assert choice["selected"] == "gpu" and choice["pairs"] == 3
+    context = step.execution_context
+    assert step_providers.step_capability(context.model, target=context.target)["compute"] == choice
+    with _cudss.measure() as stats:
+        result = step.solve_result()
+    assert stats["solves"] == stats["frees"] == 1
+    assert result.metadata["execution_context"]["compute"] == choice
+    assert _observable(result)["energy"] == pytest.approx(.0005)
+    for job in (_cube("cpu"), _cube(n=3), _cube(load=2.), _cube(solver_options=solvers.direct_solver())):
+        assert job.execution_context.compute["selected"] == "cpu"
+    local_device["free_bytes"] = 500
+    assert _cube().execution_context.compute["reason"] == "less_free_memory"
+    local_device["free_bytes"] = 3000
+    monkeypatch.setattr(_gpu_probe, "_sparse", lambda: (_ for _ in ()).throw(OSError("missing DLL")))
+    assert _cube().execution_context.compute["reason"] == "device_probe_unavailable"
+    with pytest.raises(RuntimeError, match="missing DLL"):
+        _cube("gpu")
+    local_device["name"] = "new-card"
+    assert _cube().execution_context.compute["reason"] == "hardware_changed"
+    path = profile._root() / (row["workload"] + ".json")
+    import json
+    path.write_text(json.dumps(dict(row, created=0)))
+    assert _cube().execution_context.compute["reason"] == "stale_calibration"
+    path.write_text(json.dumps(dict(row, verified=False)))
+    assert _cube().execution_context.compute["reason"] == "stale_calibration"
+    path.write_text("bad cache")
+    assert _cube().execution_context.compute["reason"] == "invalid_calibration"
+
+
+def test_calibration_does_not_keep_trial_steps_between_solves(local_device):
+    import weakref
+    from agentfem import platforms
+
+    retained = _cube("cpu")
+    trials = []
+
+    def fresh(device):
+        assert all(ref() is None for ref in trials)
+        step = _cube(device)
+        trials.append(weakref.ref(step))
+        return step
+
+    platforms.calibrate_compute(fresh, observe=_observable)
+    assert len(trials) == 8 and all(ref() is None for ref in trials)
+    assert retained.execution_context.model.steps[-1] is retained
+    assert _observable(retained.solve_result())["energy"] == pytest.approx(.0005)
+
+
+def test_mismatched_observations_never_persist(local_device):
+    from agentfem import _compute_profile, platforms
+    observations = iter([1., 2.])
+    with pytest.raises(AssertionError):
+        platforms.calibrate_compute(_cube, observe=lambda result: dict(energy=next(observations)))
+    assert not _compute_profile._root().exists()
+
+
+def test_default_never_probes_gpu_without_evidence(monkeypatch, tmp_path):
+    from agentfem import _compute_profile, _gpu_probe
+    monkeypatch.setenv("AGENTFEM_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr(_gpu_probe, "probe", lambda *a: pytest.fail("Unexpected CUDA probe"))
+    monkeypatch.setattr(_compute_profile, "_accelerator", lambda: pytest.fail("Unexpected CUDA init"))
+    assert _cube().execution_context.compute["reason"] == "uncalibrated"
+    with pytest.raises(ValueError, match="AFM-COMPUTE"):
+        _cube("bad")
+    with pytest.raises(ValueError, match="explicit_solver"):
+        _cube("gpu", solver_options=solvers.direct_solver())
+    assert not _compute_profile._root().exists()
+
+
+@pytest.fixture
+def learning(local_device, monkeypatch):
+    from agentfem import _compute_learning as auto, step_providers
+
+    monkeypatch.setattr(auto, "available", lambda resident: True)
+    # The sparse driver is a CPU test double. Isolate policy from CI timing.
+    monkeypatch.setattr(step_providers, "perf_counter", lambda: 0.)
+    def timing(milliseconds):
+        clock = iter(v for t in milliseconds for v in (0., t / 1000.))
+        monkeypatch.setattr(auto, "perf_counter", lambda: next(clock))
+    timing([40., 18., 25., 3., 4., 17., 19., 4., 4., 4.])
+    return local_device, timing
+
+
+def test_learning_uses_requested_solves_only_and_preserves_overrides(learning):
+    from agentfem import _compute_profile, step_providers
+    info, _ = learning
+    for i, expected in enumerate(["cpu", "cpu", "gpu", "gpu", "gpu", "cpu", "cpu", "gpu", "gpu"]):
+        step = _cube()
+        context = step.execution_context
+        choice = context.compute
+        assert choice["requested"] == "auto" and choice["selected"] == expected
+        assert choice["observations"] == i
+        assert step_providers.step_capability(context.model, target=context.target)["compute"] == choice
+        with _cudss.measure() as stats:
+            result = step.solve_result()
+        assert stats["solves"] == int(expected == "gpu")
+        assert _observable(result)["energy"] == pytest.approx(.0005)
+        assert result.metadata["compute_observation"]["status"] == ("confirmed" if i == 8 else "recorded")
+        assert "learning" not in result.metadata["execution_context"]["compute"]
+    assert choice["reason"] == "verified_local_gain" and choice["pairs"] == 3
+    assert choice["cpu_ms"] == 18. and choice["gpu_ms"] == 4.
+    assert _cube("cpu").execution_context.compute["selected"] == "cpu"
+    assert _cube("gpu").execution_context.compute["selected"] == "gpu"
+    assert _cube(load=2.).execution_context.compute["observations"] == 0
+    info["free_bytes"] = 800
+    assert _cube().execution_context.compute["reason"] == "less_free_memory"
+    info["free_bytes"] = 3000
+    info["name"] = "new GPU"
+    assert _cube().execution_context.compute["reason"] == "hardware_changed"
+    path, = (_compute_profile._root() / "observed").glob("*.json")
+    import json
+    data = json.loads(path.read_text())
+    assert len(data["reference"]) == 2 and all(len(token) == 64 for token in data["reference"])
+    data["times"][0] = .01
+    path.write_text(json.dumps(data))
+    assert _cube().execution_context.compute["observations"] == 0
+
+
+def test_learned_gain_is_monitored_and_memory_checked_during_trials(learning):
+    info, timing = learning
+    timing([40., 18., 25., 3., 4., 17., 19., 4., 30., 4., 21., 20.])
+    for _ in range(4):
+        _cube().solve_result()
+    info["free_bytes"] = 1
+    assert _cube().execution_context.compute["reason"] == "less_free_memory"
+    info["free_bytes"] = 3000
+    for _ in range(4):
+        _cube().solve_result()
+    for status in ("slow", "confirmed", "slow", "gain_lost"):
+        assert _cube().solve_result().metadata["compute_observation"]["status"] == status
+    decision = _cube().execution_context.compute
+    assert decision["reason"] == "gain_lost" and decision["selected"] == "cpu"
+
+
+def test_no_gain_stops_trials_and_duplicate_steps_do_not_count(learning):
+    _, timing = learning
+    timing([100., 100., 10., 20., 12.])
+    first, second = _cube(), _cube()
+    first.solve_result()
+    assert second.solve_result().metadata["compute_observation"]["status"] == "superseded"
+    for _ in range(3):
+        _cube().solve_result()
+    choice = _cube().execution_context.compute
+    assert choice["selected"] == "cpu" and choice["reason"] == "no_stable_gain"
+    assert choice["observations"] == 4
+
+
+def test_failed_trial_never_promotes_and_does_not_retry(learning, monkeypatch):
+    from agentfem import _compute_learning
+    _cube().solve_result()
+    _cube().solve_result()
+    step = _cube()
+    assert step.execution_context.compute["selected"] == "gpu"
+    calls = []
+    def fail():
+        calls.append(1)
+        raise RuntimeError("interrupted")
+    monkeypatch.setattr(step.problem, "solve", fail)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        step.solve_result()
+    assert calls == [1] and _cube().execution_context.compute["reason"] == "observation_rejected"
+    assert not set(_compute_learning._signatures(([1., 2.],))).intersection(
+        _compute_learning._signatures(([2., 1.],)))
+
+
+def test_learning_comparison_and_unwritable_cache(learning, monkeypatch):
+    from agentfem import _atomic_text, _compute_learning as auto
+    with monkeypatch.context() as patch:
+        def deny(*args):
+            raise PermissionError("read only")
+        patch.setattr(_atomic_text, "atomic_write_text", deny)
+        result = _cube().solve_result()
+        assert result.status == "completed" and result.metadata["compute_observation"]["status"] == "unavailable"
+    _cube().solve_result()
+    _cube().solve_result()
+    monkeypatch.setattr(auto, "_observables", lambda *args: ([1., 2.],))
+    assert _cube().solve_result().metadata["compute_observation"]["status"] == "rejected"
+    assert _cube().execution_context.compute["reason"] == "observation_rejected"
+
+
+def test_auto_opt_out_without_importing_a_device(monkeypatch):
+    from agentfem import _compute_learning as auto
+    monkeypatch.setenv("AGENTFEM_AUTO_LEARN", "0")
+    monkeypatch.setattr(auto, "find_spec", lambda _: pytest.fail("Unexpected CUDA discovery"))
+    assert not auto.available(False) and not auto.available(True)
+
+
+@pytest.mark.skipif(not dolfinx.has_petsc, reason="Residual-checked PETSc start")
+def test_short_jobs_wait_for_a_warm_runtime_before_device_discovery(learning, monkeypatch):
+    from agentfem import _compute_learning as auto, _compute_profile as profile
+    _, timing = learning
+    timing([5000., 20., 70.])
+    for _ in range(2):
+        _cube().solve_result()
+    with monkeypatch.context() as m:
+        m.setattr(auto, "_runtime_loaded", lambda resident: False)
+        m.setattr(profile, "_accelerator", lambda: pytest.fail("cold CUDA startup"))
+        for _ in range(2):
+            step = _cube()
+            assert step.execution_context.compute["reason"] == "cold_start_budget"
+            assert "compute_observation" not in step.solve_result().metadata
+    assert _cube().execution_context.compute["reason"] == "observing_gpu"
+    # A substantial CPU run still opens the device without a manual warm-up.
+    timing([5000., 500., 70.])
+    monkeypatch.setattr(auto, "_runtime_loaded", lambda resident: False)
+    for _ in range(2):
+        _cube(n=3).solve_result()
+    assert _cube(n=3).execution_context.compute["selected"] == "gpu"
+
+
+def test_learning_load_family_reuses_schedule_only(learning, monkeypatch):
+    from agentfem import _gpu_probe
+    from agentfem._compute_learning import _recent
+
+    _, timing = learning
+    checks = []
+    original = _gpu_probe.probe
+
+    def tracked(name):
+        checks.append(name)
+        return original(name)
+
+    monkeypatch.setattr(_gpu_probe, "probe", tracked)
+    for _ in range(8):
+        _cube().solve_result()
+    assert checks == ["nvidia_cudss"]
+    assert _recent
+    # Neither a changed mesh nor a new process can inherit warm-up.
+    assert "reused_schedule" not in _cube(n=3).execution_context.compute
+    timing([18., 3., 4., 18., 17., 4., 4., 18.])
+    for i, expected in enumerate(("cpu", "gpu", "gpu", "cpu", "cpu", "gpu", "gpu")):
+        step = _cube(load=2.)
+        decision = step.execution_context.compute
+        assert decision["observations"] == i and decision["reused_schedule"]
+        assert decision["selected"] == expected
+        assert _observable(step.solve_result())["energy"] == pytest.approx(.002)
+    assert decision["reason"] == "verified_local_gain"
+    assert checks == ["nvidia_cudss"]
+    # A manual check never relies on process-local auto evidence.
+    _cube("gpu")
+    assert len(checks) == 2
+    monkeypatch.setattr("agentfem._compute_learning._recent", {})
+    assert "reused_schedule" not in _cube(load=3.).execution_context.compute
+
+
+def test_learning_avoids_slow_family_and_ignores_close_races(learning):
+    _, timing = learning
+    for n, gpu, expected in [(2, 13., "similar_cpu_gain"), (3, 11., "uncalibrated")]:
+        timing([60., 10., 100., gpu])
+        for _ in range(4):
+            _cube(n=n).solve_result()
+        step = _cube(n=n, load=2.)
+        assert step.execution_context.compute["reason"] == expected
+        assert step.execution_context.compute["selected"] == "cpu"
+
+
+def test_learning_default_pde_preserves_options_and_checks_load(local_device, monkeypatch):
+    from pathlib import Path
+    from agentfem import _compute_learning as auto
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "validation/portability"))
+    import verify_gpu_transient as control
+
+    monkeypatch.setattr(auto, "available", lambda resident: True)
+    for i, expected in enumerate(("cpu", "cpu", "gpu")):
+        problem = control.scalar_source(1.)
+        with _cudss.measure() as stats:
+            result = problem.solve_result(name="response")
+        choice = result.metadata["execution_context"]["compute"]
+        assert choice["observations"] == i and choice["selected"] == expected
+        assert stats["solves"] == int(expected == "gpu")
+        assert result.metadata["compute_observation"]["status"] == "recorded"
+        assert problem.solver_options is None and problem.last_solve_info.converged
+        np.testing.assert_allclose(problem._solution().x.array, 1.)
+    problem = control.scalar_source(2.)
+    assert problem.solve_result().metadata["execution_context"]["compute"]["observations"] == 0
+    problem.solver_options = solvers.direct_solver()
+    assert "compute_observation" not in problem.solve_result().metadata
+
+
+def test_learning_nonlinear_cycle_covers_history_and_reactions(learning, monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "validation/portability"))
+    import verify_gpu_transient as control
+    for device in ("cpu", "cpu", "gpu"):
+        step = control.plastic_cycle()
+        assert step.execution_context.compute["selected"] == device
+        with _cudss.measure() as stats:
+            result = step.solve_result()
+        assert (stats["solves"] > 0) == (device == "gpu")
+        assert result.metadata["compute_observation"]["status"] == "recorded"
+        control._checks("newton", step, result)
+
+
+def test_learning_respects_checked_start(learning):
+    for _ in range(2):
+        _cube().solve_result()
+    assert _cube().execution_context.compute["selected"] == "gpu"
+    step = _cube(solver_options=solvers.LinearSolverOptions(
+        ksp_type="cg", pc_type="jacobi", rtol=1e-10, atol=1e-12, max_it=1000
+    ))
+    with _cudss.measure() as stats:
+        result = step.solve_result(start=solvers.LinearStart())
+    assert result.status == "completed" and stats["solves"] == 0
+    assert result.metadata["execution_context"]["compute"]["reason"] == "explicit_solver"
+    assert _cube().execution_context.compute["observations"] == 2
+
+
+def test_device_hint_requires_driver_and_correct_optional_module(tmp_path, monkeypatch):
+    from agentfem import _compute_learning as auto
+    monkeypatch.setattr(auto, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setenv("SystemRoot", str(tmp_path))
+    monkeypatch.delenv("AGENTFEM_AUTO_LEARN", raising=False)
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    monkeypatch.setattr(auto, "find_spec", lambda name: object() if name == "nvmath" else None)
+    assert not auto.available(False)
+    (tmp_path / "System32").mkdir()
+    (tmp_path / "System32" / "nvcuda.dll").touch()
+    assert auto.available(False) and not auto.available(True)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+    assert not auto.available(False)
+
+
+def test_stale_observations_and_failed_probe_cannot_promote(learning, monkeypatch):
+    from agentfem import _compute_learning as auto, _gpu_probe
+    for _ in range(2):
+        _cube().solve_result()
+    monkeypatch.setattr(_gpu_probe, "probe", lambda name: {name: {"status": "failed"}})
+    with _cudss.measure() as stats:
+        result = _cube().solve_result()
+    assert stats["solves"] == 0
+    assert result.metadata["execution_context"]["compute"]["reason"] == "device_probe_failed"
+    assert "compute_observation" not in result.metadata
+    now = auto.time()
+    monkeypatch.setattr(auto, "time", lambda: now + 31 * 86400)
+    assert _cube().execution_context.compute["observations"] == 0
+
+
+def test_profile_timing_rejects_ties_noise_and_invalid_values():
+    from agentfem import _compute_profile as p
+    assert p._winner([10, 11, 12], [9, 8, 9]) == "gpu"
+    assert p._winner([10, 11, 12], [9, 8, 9.6]) == "cpu"
+    assert p._winner([10, 11, 12], [9, 8, 15]) == "cpu"
+    for bad in ([], [0]*3, [True]*3, [2, 2, np.nan], [2, 2, np.inf], [1.]*4):
+        with pytest.raises(ValueError):
+            p._winner([1., 2., 3.], bad)
+
+
+@pytest.mark.skipif(not dolfinx.has_petsc, reason="JIT reference")
+def test_profile_newton_and_capability_preserve_physics(local_device):
+    from test_p1_platform import _j2_nonuniform_bending_patch
+    from agentfem import steps
+
+    def run(device):
+        original, u = _j2_nonuniform_bending_patch()
+        model = original.execution_context.model
+        step = model.step(target=u, incrementation=steps.fixed(8),
+                          progress=False, compute=device)
+        with _cudss.measure() as stats:
+            result = step.solve_result()
+        assert step.execution_context.compute["selected"] == device
+        assert bool(stats["solves"]) == (device == "gpu")
+        assert stats["plans"] == stats["frees"]
+        return (step.state.stress.values.copy(), result.histories["generalized_reaction"].values,
+                result.histories["internal_energy"].values)
+
+    for cpu, gpu in zip(run("cpu"), run("gpu"), strict=True):
+        np.testing.assert_allclose(cpu, gpu, rtol=1.e-9, atol=1.e-8)
+
+
+def test_profile_rejects_changed_mesh_before_comparison(local_device):
+    from agentfem import _compute_profile, platforms
+    with pytest.raises(ValueError, match="workload changed"):
+        platforms.calibrate_compute(lambda d: _cube(d, n=2 if d == "cpu" else 3), observe=_observable)
+    assert not _compute_profile._root().exists()
+
+
+def test_profile_rejects_incomplete_solve(local_device, monkeypatch):
+    from agentfem import _compute_profile, platforms
+    klass = type(_cube("cpu"))
+    solve = klass.solve_result
+
+    def interrupted(step):
+        result = solve(step)
+        result.status = "interrupted"
+        return result
+
+    monkeypatch.setattr(klass, "solve_result", interrupted)
+    with pytest.raises(ValueError, match="completed"):
+        platforms.calibrate_compute(_cube, observe=_observable)
+    assert not _compute_profile._root().exists()
+
+
+def test_compute_uses_distributed_path_on_multiple_ranks(tmp_path, monkeypatch):
+    from mpi4py import MPI
+    from agentfem import _compute_profile, _gpu_probe
+    if MPI.COMM_WORLD.size < 2:
+        pytest.skip("requires multiple ranks")
+    monkeypatch.setenv("AGENTFEM_STATE_HOME", str(tmp_path))
+    _compute_profile._root().mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(_gpu_probe, "probe", lambda *a: pytest.fail("Unexpected CUDA probe"))
+    step = _cube()
+    assert step.execution_context.compute["reason"] == "multiple_ranks"
+    assert step.solve_result().quantity("strain_energy") == pytest.approx(.0005)
+    with pytest.raises(ValueError, match="multiple_ranks"):
+        _cube("gpu")

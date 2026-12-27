@@ -105,10 +105,10 @@ def _serial_direction(tangent, free, rhs, options, plan=None):
     from ._serial_factor import close_factor
     from ._serial_linear import _factor, _matrix, SingularSystem
 
-    matrix = _matrix(tangent)
     direction = np.zeros_like(rhs)
     if not free.any():
         return direction, None
+    matrix = _matrix(tangent, keep_blocks=plan is not None)
     factor = None
     try:
         if plan is not None:
@@ -131,7 +131,7 @@ def _refined_direction(factor, matrix, free, rhs, direction):
         # Slender structures: keep the small correction separate until the
         # refined equation has passed the same residual gate. The actual
         # rounded displacement must still pass the nonlinear equilibrium test.
-        defect = _accurate_defect(matrix, direction, rhs)[free]
+        defect = _accurate_defect(matrix.tocsr(), direction, rhs)[free]
         low = np.zeros_like(direction)
         low[free] = factor.solve(defect)
         error = residual_norm(defect - (matrix @ low)[free])

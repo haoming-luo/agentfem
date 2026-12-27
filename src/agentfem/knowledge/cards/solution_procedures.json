@@ -185,7 +185,7 @@
         "aliases": ["GPU", "GPU 求解器", "GPU 加速", "显卡加速", "CUDA", "cuDSS", "nvidia_cudss", "GPU solver"],
         "entrypoints": ["agentfem.solvers.direct_solver", "agentfem.solvers.newton", "agentfem.time.ResidentExecution"],
         "prerequisites": "Run agentfem doctor --gpu --json on the compute host. Require execution.gpu_probes[provider].status == 'passed' for the specific operation. solver_ready alone does not qualify CUDA.",
-        "limitations": "Experimental, opt-in, one rank, FP64. cuDSS solves supported assembled systems; j2_cuda, resident_explicit_cuda and resident_finite_graph are separate probes. Check the actual Step and compare physical observables with a CPU reference.",
+        "limitations": "Experimental CUDA, one rank, FP64. Model steps default to compute='auto'. Fresh profiles start on CPU. For implicit steps auto selects only the sparse solver. Check the actual device and compare fields with a CPU reference. j2_cuda, resident_explicit_cuda and resident_finite_graph require separate probes. The explicit plastic shell requires CPU and JIT.",
         "snippet": "from agentfem import solvers\n# Policy only. For compatible implicit problems after the nvidia_cudss probe passes:\nlu = solvers.direct_solver(package='nvidia_cudss')\npolicy = solvers.newton(linear_solver=lu)\n"
       },
       {

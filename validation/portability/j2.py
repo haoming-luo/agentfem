@@ -9,8 +9,8 @@ CELL = "hexahedron"
 CONTROL = "extension"
 
 
-def specimen():
-    domain = mesh.cuboid((0., 0., 0.), (1., .2, .1), (3, 2, 2), cell_type=CELL)
+def specimen(*, divisions=(3, 2, 2)):
+    domain = mesh.cuboid((0., 0., 0.), (1., .2, .1), divisions, cell_type=CELL)
     study = studies.static_solid(dimension=3, nonlinear=True)
     model = models.create(study=study, mesh=domain, units=units.si())
     u = model.field(fields.displacement(domain))

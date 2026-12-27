@@ -244,3 +244,41 @@ def test_newton_history_borrow_is_local_and_never_mutates_accepted_state(permute
     assert borrowed == [(not permuted, not permuted)] * 3
     if not permuted:
         assert all(f._array_indices_cache is None for f in (*fields, state.tangent.factors))
+
+
+@pytest.mark.parametrize("law", tuple(laws()))
+def test_only_exact_validated_trial_can_become_history(law, monkeypatch):
+    torch = pytest.importorskip("torch")
+    work = DeviceBatch()
+    x = strains(37)
+    zero = (np.zeros_like(x), np.zeros(len(x)))
+
+    def trial(e, history):
+        fields = batch._factored_batch(work, torch, torch.device("cpu"), law, e, *history)
+        for actual, expected in zip(fields, batch.integrate(law, e, *history, device="cpu",
+                                                          factored=True), strict=True):
+            np.testing.assert_allclose(actual, expected, rtol=2.e-11, atol=2.e-11)
+        return fields[2:4]
+
+    updated = trial(x, zero)
+    accepted = tuple(h.copy() for h in updated)
+    updated[1][2] += .001  # user edits must not alter the snapshot
+    second = trial(-x, accepted)
+    assert work.stats["history_promotions"] == 1
+    assert work.stats["promoted_bytes"] == sum(h.nbytes for h in accepted)
+    assert work.stats["input_bytes"] == 2*x.nbytes + sum(h.nbytes for h in zero)
+    second[0][0, 1, 1] = -0.
+    trial(x, second)
+    trial(x, zero)  # rolled back, no accidental acceptance
+    assert work.stats["history_promotions"] == 1
+    with monkeypatch.context() as patch:
+        def invalid(packet):
+            raise FloatingPointError("invalid trial")
+        patch.setattr(batch, "_check_packet", invalid)
+        with pytest.raises(FloatingPointError, match="invalid trial"):
+            trial(x, zero)
+    trial(x, accepted)
+    assert work.stats["history_promotions"] == 1
+    work.history_bytes = sum(h.nbytes for h in zero) + x.nbytes
+    trial(-x, trial(x, zero))
+    assert work._trial is None and work.stats["history_promotions"] == 1

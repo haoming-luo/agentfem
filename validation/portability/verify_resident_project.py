@@ -301,7 +301,7 @@ def _control(root, case, kernel, reference, baseline_dir):
 
     folder = root / case
     folder.mkdir()
-    cpu, _, cpu_ms = _run(case, time.ResidentExecution(window=kernel.window), folder / "cpu.xdmf")
+    cpu, _, cpu_ms = _run(case, time.ResidentExecution(device="cpu", window=kernel.window), folder / "cpu.xdmf")
     step, result, target_ms = _run(case, kernel, folder / "fields.xdmf")
     latest = step.residual.latest
     checks = {"target_vs_cpu": {name: _compare(latest[name], value)

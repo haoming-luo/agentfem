@@ -16,6 +16,9 @@ from agentfem import constitutive, fields, mesh, models, state, studies, time
 
 def axial_mode(n, steps, policy, *, transverse=1, output=None):
     """Fixed-free longitudinal mode. E=rho=1, nu=0, unit length and wave speed."""
+    if policy is not None and policy.device == "auto":
+        from dataclasses import replace
+        policy = replace(policy, device="cpu")
     extra = {}
     if policy is not None and policy.device == "cuda":
         import torch

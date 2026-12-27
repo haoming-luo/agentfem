@@ -47,7 +47,7 @@ def test_only_source_location_differs_between_candidate_and_feedstock(tmp_path):
     assert dest.strip().startswith("url: https://pypi.org/packages/source/")
     assert sha256(archive.read_bytes()).hexdigest() in public
     assert f'version: "{PROJECT["version"]}"' in public
-    assert "include validation/portability/*forms.py" in (ROOT / "MANIFEST.in").read_text()
+    assert "include validation/portability/*.py" in (ROOT / "MANIFEST.in").read_text().splitlines()
     with pytest.raises(KeyError, match="finite_history_forms"):
         STAGE(_source(tmp_path, omit="finite_history_forms.py"))
     with pytest.raises(ValueError, match="version"):

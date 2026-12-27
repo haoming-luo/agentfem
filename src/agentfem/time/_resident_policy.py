@@ -28,25 +28,25 @@ class ResidentExecution:
 
     Pass as execution_kernel on an explicit solid Step. Window is the maximum
     number of increments between host observations. Output, checks and restart
-    may shorten it. CUDA and graph capture are never selected implicitly.
+    may shorten it. Use device="auto" for calibrated model-level selection.
     state_budget_bytes limits the two accepted/trial banks, not temporary or
     total device memory. With adaptive_search, rebuild contact candidates at
     observation stations once a node moves half the prescribed search budget.
     Individual windows must remain within the budget.
     """
 
-    device: str = "cpu"
+    device: str = "auto"
     window: int = 64
     capture: bool = False
     state_budget_bytes: int | None = None
     adaptive_search: bool = False
 
     def __post_init__(self):
-        if self.device not in ("cpu", "cuda"):
-            raise ValueError("Resident execution requires cpu or cuda.")
+        if self.device not in ("cpu", "cuda", "auto"):
+            raise ValueError("Resident execution requires cpu, cuda or auto.")
         if type(self.window) is not int or self.window < 1:
             raise ValueError("Window must be a positive integer.")
-        if type(self.capture) is not bool or (self.capture and self.device != "cuda"):
+        if type(self.capture) is not bool or (self.capture and self.device == "cpu"):
             raise ValueError("Graph capture requires CUDA and a boolean request.")
         if type(self.adaptive_search) is not bool:
             raise TypeError("adaptive_search must be a boolean.")

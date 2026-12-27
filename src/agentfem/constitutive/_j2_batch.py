@@ -232,9 +232,13 @@ def _check_packet(packed):
     _check_response(stress, plastic)
 
 
+def _trial_fields(packet):
+    return _unpack(packet)[2:4]
+
+
 def _factored_batch(workspace, torch, device, material, strain, pe, peeq):
     packed = workspace.evaluate(torch, device, material, _device_constants, _factored_tile,
-                                strain, (pe, peeq), 28, check=_check_packet)
+                                strain, (pe, peeq), 28, check=_check_packet, trial_fields=_trial_fields)
     return _unpack(packed)
 
 

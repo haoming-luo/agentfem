@@ -19,6 +19,8 @@ from mpi4py import MPI
 from ._model_support import describe_record as _describe_asset
 from . import assembly
 from . import fields
+from ._compute_learning import observed as _observed
+from ._compute_learning import observed_system as _observed_system
 from . import time
 from ._solver_lifecycle import PreparedSolve
 from .dynamics import ModalSolveInfo
@@ -189,10 +191,13 @@ class _SerialEffectiveProblem(LinearVariationalProblem):
     """Prepare the weighted operator terms of an implicit dynamic step."""
 
     def prepare(self) -> PreparedSolve:
+        return self._prepare_serial(None)
+
+    def _prepare_serial(self, plan):
         from .backends._serial_dynamics import PreparedEffectiveSystem
 
         return PreparedEffectiveSystem(
-            self.bilinear_form, self.linear_form, self.solution, self.bcs, self.solver_options
+            self.bilinear_form, self.linear_form, self.solution, self.bcs, self.solver_options, plan=plan
         )
 
 
@@ -269,17 +274,20 @@ class LinearSystemProblem:
             if callable(close):
                 close()
 
+    def _prepare_serial(self, plan):
+        from .backends._serial_linear import PreparedSerialLinear
+        return PreparedSerialLinear.from_system(
+            self.system, self._solution(), self.bcs, self.solver_options, self.mpc_constraint, plan=plan
+        )
+
     def prepare(self) -> PreparedSolve:
         """Prepare the constant linear operator for one or more solves."""
 
-        solution = self._solution()
         from dolfinx import has_petsc
         from .backends._cudss import uses_cuda
         if not has_petsc or uses_cuda(self.solver_options):
-            from .backends._serial_linear import PreparedSerialLinear
-            return PreparedSerialLinear.from_system(
-                self.system, solution, self.bcs, self.solver_options, self.mpc_constraint
-            )
+            return self._prepare_serial(None)
+        solution = self._solution()
         if self.mpc_constraint is None:
             return prepare_linear_problem(
                 fem.form(self.system.lhs_form()),
@@ -323,6 +331,7 @@ class LinearSystemProblem:
         self.last_lifecycle_summary = dict(prepared.summary())
         return solution
 
+    @_observed_system
     def solve_result(self, *, name: str | None = None, start: LinearStart | None = None):
         """Solve and return a :class:`SimulationResult`."""
 
@@ -578,6 +587,7 @@ class AnalysisStep:
             raise NotImplementedError("Strong-constraint reaction_field does not represent affine/MPC constraint duals.")
         return self.problem.reaction_field(name=name)
 
+    @_observed
     def solve_result(
         self,
         *,

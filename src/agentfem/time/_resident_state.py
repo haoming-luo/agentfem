@@ -105,10 +105,18 @@ class WindowStorage:
         return table, cursor
 
     def read(self, value):
-        host = value if isinstance(value, np.ndarray) else value.cpu().numpy()
+        if isinstance(value, np.ndarray):
+            host = value.copy()
+        elif value.dtype == self.xp.float64:
+            # Publish into the final array. A blocking copy is required
+            # before the caller can validate or reuse the device bank.
+            host = np.empty(tuple(value.shape), dtype=np.float64)
+            self.xp.from_numpy(host).copy_(value)
+        else:
+            host = value.cpu().numpy().copy()
         self.stats["output_bytes"] += host.nbytes
         self.stats["output_arrays"] += 1
-        return host.copy()
+        return host
 
     def read_fields(self, fields, *, immediate=None, deferred=None):
         """Validate every field. Retain private outputs only until the next acceptance."""

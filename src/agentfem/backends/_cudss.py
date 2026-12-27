@@ -31,7 +31,8 @@ def measure():
                  csr_bytes=0, rhs_bytes=0, result_bytes=0, plan_ms=0., factor_ms=0.,
                  solve_ms=0., residual_ms=0., max_backward_error=0.,
                  reduction_builds=0, reduction_reuses=0, reused_index_bytes=0, numeric_reuses=0,
-                 prepare_ms=0., reset_matrix_ms=0., free_ms=0.)
+                 prepare_ms=0., reset_matrix_ms=0., free_ms=0., validated_resets=0,
+                 blocked_reuses=0, setup_ms=0., analysis_ms=0., reset_rhs_ms=0.)
     token = _measurements.set(stats)
     try:
         yield stats
@@ -79,7 +80,7 @@ def _canonical(matrix):
 
 
 class _FreeRows:
-    """One exact map from the assembled CSR to the free Newton equations.
+    """One exact map from the assembled CSR or BSR to the free Newton equations.
 
     Keep stored locations even when a tangent entry happens to vanish.
     The only operand gathered each correction is a new array of values.
@@ -87,20 +88,26 @@ class _FreeRows:
     """
 
     def __init__(self, matrix, free):
-        from scipy.sparse import csr_matrix
+        from scipy.sparse import bsr_matrix, csr_matrix
 
         self.free = free.copy()
+        self.layout = matrix.data.shape[1:]
         self.indptr, self.indices = matrix.indptr.copy(), matrix.indices.copy()
         # Slice entry numbers once. Construct from raw arrays so stale SciPy
         # canonicality flags cannot hide reordered columns or duplicates.
-        positions = np.arange(matrix.data.size, dtype=self.indptr.dtype)
-        marker = csr_matrix((positions, self.indices, self.indptr), shape=matrix.shape)
+        dtype = np.int64 if matrix.data.size > np.iinfo(np.int32).max else np.int32
+        positions = np.arange(matrix.data.size, dtype=dtype).reshape(matrix.data.shape)
+        constructor = bsr_matrix if self.layout else csr_matrix
+        marker = constructor((positions, self.indices, self.indptr), shape=matrix.shape)
         marker.check_format(full_check=True)
-        self.entries = marker[free][:, free]
+        # Expand block offsets only on a cache miss. The map can remove
+        # individual displacement components inside a block.
+        self.entries = marker.tocsr()[free][:, free]
         self.entries.sort_indices()
 
     def matches(self, matrix, free):
-        return (self.indptr.dtype == matrix.indptr.dtype and self.indices.dtype == matrix.indices.dtype
+        return (self.layout == matrix.data.shape[1:]
+                and self.indptr.dtype == matrix.indptr.dtype and self.indices.dtype == matrix.indices.dtype
                 and np.array_equal(self.free, free) and np.array_equal(self.indptr, matrix.indptr)
                 and np.array_equal(self.indices, matrix.indices))
 
@@ -108,7 +115,7 @@ class _FreeRows:
         from scipy.sparse import csr_matrix
 
         entries = self.entries
-        values = matrix.data[entries.data]
+        values = matrix.data.ravel()[entries.data]
         # A canonical stencil can share its offsets and column indices.
         # Duplicates must be summed on a private graph, never on the map.
         a = csr_matrix((values, entries.indices, entries.indptr), shape=entries.shape)
@@ -178,13 +185,27 @@ class CudaFactor:
 
     def _free_rows(self, matrix, free):
         _check_matrix(matrix)
-        if (getattr(matrix, "format", None) != "csr" or not isinstance(free, np.ndarray)
+        fmt = getattr(matrix, "format", None)
+        if (fmt not in ("csr", "bsr") or not isinstance(free, np.ndarray)
                 or free.dtype != bool or free.shape != (matrix.shape[0],) or not free.any()
-                or matrix.data.shape != matrix.indices.shape):
-            raise ValueError("Expected an assembled CSR matrix and a nonempty free-DOF mask.")
+                or matrix.data.ndim != (1 if fmt == "csr" else 3)
+                or matrix.data.shape[:1] != matrix.indices.shape):
+            raise ValueError("Expected an assembled CSR or BSR matrix and a nonempty free-DOF mask.")
         if self._reduction is not None and self._reduction.matches(matrix, free):
             return self._reduction
         return _FreeRows(matrix, free)
+
+    def _reset(self, **operand):
+        # nvmath's fast replacement requires identical type, layout and graph.
+        # The only inputs here are our own checked FP64 CSR and Fortran loads.
+        reset = getattr(self._solver, "reset_operands_unchecked", None)
+        if reset is None:
+            self._solver.reset_operands(**operand)
+        else:
+            reset(**operand)
+            stats = _measurements.get()
+            if stats is not None:
+                stats["validated_resets"] += 1
 
     def refactor(self, matrix, *, free=None, reuse_numeric=False):
         """Prepare an owned CSR. Opt in to exact reuse for successive corrections."""
@@ -197,7 +218,12 @@ class CudaFactor:
             a = _canonical(matrix) if reduction is None else reduction.gather(matrix)
             # A different free set or full stencil can produce the very same
             # reduced graph. Compare the *owned* last successful operand only.
-            reuse = reduction is self._reduction and self._matches(a)
+            # A retained map has already matched the storage layout, every
+            # index and mask bit. Its reduction (including duplicate coalescing)
+            # is deterministic even for entries whose values cross zero.
+            reuse = reduction is self._reduction and (reduction is not None or self._matches(a))
+            if stats is not None and reuse and reduction is not None and reduction.layout:
+                stats["blocked_reuses"] += 1
             if reuse and reuse_numeric and np.array_equal(
                     a.data.view(np.uint64), self._matrix.data.view(np.uint64)):
                 # The row norms, pivots and finite checks still apply exactly.
@@ -226,7 +252,7 @@ class CudaFactor:
                         stats["reused_index_bytes"] += a.indptr.nbytes + a.indices.nbytes
             if reuse:
                 start = perf_counter()
-                self._solver.reset_operands(a=a)
+                self._reset(a=a)
                 if stats is not None:
                     stats["reset_matrix_ms"] += 1000 * (perf_counter() - start)
                     stats["reuses"] += 1
@@ -236,10 +262,14 @@ class CudaFactor:
                 self._size = a.shape[0]
                 shape = (self._size, self._columns) if self._columns > 1 else (self._size,)
                 self._solver = driver()(a, np.zeros(shape, order="F"), execution="cuda")
+                constructed = perf_counter()
                 self._solver.plan()
                 if stats is not None:
                     stats["plans"] += 1
-                    stats["plan_ms"] += 1000 * (perf_counter() - start)
+                    planned = perf_counter()
+                    stats["setup_ms"] += 1000 * (constructed - start)
+                    stats["analysis_ms"] += 1000 * (planned - constructed)
+                    stats["plan_ms"] += 1000 * (planned - start)
             # A matching graph says nothing about the new tangent values.
             start = perf_counter()
             info = self._solver.factorize()
@@ -293,7 +323,8 @@ class CudaFactor:
         # nvmath fixes both shape and strides at plan time. Own the operand,
         # even when a caller passes a read-only or reversed view.
         start = perf_counter()
-        self._solver.reset_operands(b=values.copy(order="F"))
+        self._reset(b=values.copy(order="F"))
+        ready = perf_counter()
         x = self._solver.solve()
         solved = perf_counter()
         if self._solver.factorization_info.info:
@@ -309,6 +340,7 @@ class CudaFactor:
         if stats is not None:
             stats["residual_ms"] += 1000 * (perf_counter() - solved)
             stats["solve_ms"] += 1000 * (solved - start)
+            stats["reset_rhs_ms"] += 1000 * (ready - start)
             stats["max_backward_error"] = max(stats["max_backward_error"], error)
             stats["solves"] += 1
             stats["refinements"] += int(correction is not None)

@@ -296,6 +296,15 @@ def _check_source_examples(members: set[str]) -> None:
     required = {workflow["example"] for workflow in contract["workflows"]}
     required.update(path for path, _ in SMOKE_COMMANDS)
     required.add("examples/numisheet93_draw_bend/steel.csv")
+    # Drivers also load sibling scripts as data (e.g. transient.py) and import
+    # verifier modules lazily. Match the whole source set before extraction.
+    required.update(
+        file.relative_to(ROOT).as_posix()
+        for file in (ROOT / "validation/portability").glob("*.py")
+    )
+    required.update(("validation/spatial_shell/explicit.py",
+                     "examples/explicit_shell_press/agentfem.toml",
+                     "examples/explicit_shell_press/case.py"))
     # The mixed and transient tests share the installed PDE checks, including
     # the no-JIT guard and the separate-process restart driver.
     required.update(f"validation/portability/{name}.py" for name in (

@@ -38,6 +38,105 @@ def _step(**changes):
     return model.step(target=u, **(_options() | changes))
 
 
+def test_auto_resident_cold_stays_on_cpu(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENTFEM_STATE_HOME", str(tmp_path))
+    model, u = _cube()
+    options = _options(capture=True)
+    check = step_providers.step_capability(model, target=u, options=options)
+    assert check["ready"] and check["compute"]["selected"] == "cpu"
+    assert not check["execution"]["requested"]["capture"]
+    step = model.step(target=u, **options)
+    assert step.execution_context.compute == check["compute"]
+    assert step.solve_result().metadata["resident_execution"]["executed_device"] == "cpu"
+    assert options["execution_kernel"].device == "auto" and options["execution_kernel"].capture
+    with pytest.raises(ValueError, match="explicit_kernel"):
+        _step(compute="gpu", execution_kernel=time.ResidentExecution(device="cpu"))
+
+
+def test_ordinary_resident_evidence_is_specific_to_the_wave_and_cadence(tmp_path, monkeypatch):
+    from agentfem import _compute_learning, _compute_profile
+    monkeypatch.setenv("AGENTFEM_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr(_compute_learning, "available", lambda resident: resident)
+    monkeypatch.setattr(_compute_learning, "_runtime_loaded", lambda resident: True)
+    monkeypatch.setattr(_compute_profile, "_accelerator", lambda: {"status": "unavailable"})
+
+    def build(speed=.001, **options):
+        model, u = _cube(law=constitutive.isotropic_elastic(young=1., poisson=0., density=1.))
+        model.loads.clear()
+        initial = state.second_order_state(u)
+        initial.v.x.array[::3] = speed * initial.v.function_space.tabulate_dof_coordinates()[:, 0]
+        return model.step(target=u, state=initial, **_options(capture=True), **options)
+
+    for i in range(2):
+        step = build()
+        assert step.execution_context.compute["observations"] == i
+        result = step.solve_result()
+        assert result.metadata["compute_observation"]["status"] == "recorded"
+        assert result.metadata["resident_execution"]["completed"] == 23
+    assert build().execution_context.compute["reason"] == "device_unavailable"
+    assert build(.002).execution_context.compute["observations"] == 0
+    changed = build(save_every=6)
+    assert changed.execution_context.compute["observations"] == 0
+    assert changed.solve_result().metadata["compute_observation"]["status"] == "recorded"
+    assert build(save_every=6).execution_context.compute["observations"] == 1
+    assert build().execution_context.compute["observations"] == 2
+    assert "observations" not in _step().execution_context.compute
+
+
+@pytest.mark.parametrize("contact", [True, False])
+def test_resident_learning_checks_friction_and_material_history(tmp_path, monkeypatch, contact):
+    from pathlib import Path
+    from agentfem import _compute_learning as auto, _compute_profile as profile
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "validation/portability"))
+    import verify_resident_project as rp
+    monkeypatch.setenv("AGENTFEM_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr(auto, "available", lambda resident: resident)
+    monkeypatch.setattr(profile, "_accelerator", lambda: {"status": "unavailable"})
+
+    def build(sliding=True):
+        kernel = time.ResidentExecution(capture=True)
+        return rp._impact_step(kernel, sliding=sliding) if contact else rp._step(rp.J2, kernel)
+
+    first = build().solve_result()
+    assert first.metadata["compute_observation"]["status"] == "recorded"
+    if contact:
+        assert build(False).execution_context.compute["observations"] == 0
+        assert np.sum(first.field("CFRIC_WORK")) > 0.
+    else:
+        np.testing.assert_allclose(first.field("STATE_PEEQ"), rp._reference(rp.J2)[2], atol=1.e-12)
+    step = build()
+    assert step.execution_context.compute["observations"] == 1
+    collect = auto._observables
+
+    def corrupt(step, result, *args):
+        key = "CFRIC_WORK" if contact else "STATE_PEEQ"
+        return [x + 1. if x is result.field(key) else x for x in collect(step, result, *args)]
+
+    monkeypatch.setattr(auto, "_observables", corrupt)
+    assert step.solve_result().metadata["compute_observation"]["status"] == "rejected"
+    assert build().execution_context.compute["reason"] == "observation_rejected"
+
+
+def test_resident_profile_depends_on_initial_state_and_output_cadence():
+    from agentfem import _compute_profile as profile
+
+    def signature(velocity, cadence):
+        model, u = _cube()
+        initial = state.second_order_state(u)
+        initial.v.x.array[::3] = velocity * initial.v.function_space.tabulate_dof_coordinates()[:, 0]
+        token = profile._measuring.set(True)
+        try:
+            step = model.step(target=u, state=initial, compute="cpu", save_every=cadence, **_options())
+        finally:
+            profile._measuring.reset(token)
+        return step.execution_context.compute["workload"]
+
+    key = signature(.001, 6)
+    assert key == signature(.001, 6)
+    assert key != signature(.002, 6)
+    assert key != signature(.001, 12)
+
+
 def _match(a, b):
     assert a.completed_steps == b.completed_steps
     assert a.accepted_times == b.accepted_times
