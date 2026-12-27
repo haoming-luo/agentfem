@@ -23,6 +23,16 @@ Use the AgentFEM name, release status and source. Link the original inputs
 and data. For comparisons cite the other product's own documentation and
 compare like operations; do not imply file compatibility or endorsement.
 
+Use one visual system for release art. Set the AgentFEM name and version
+in the image itself. Use Helvetica Neue (semibold headings), PingFang SC
+or Hiragino Sans GB for Chinese, with a sans-serif fallback. Use ink
+`#06090E` on paper `#F5F8FC`, or reverse them for the lead figure. On ink,
+use mist `#ABBACB` for supporting text, cyan `#61DAFF` for emphasis and
+amber `#FFAD73` sparingly. Scientific scales take precedence over brand
+colors. Pair a 2400 × 1260 figure with descriptive alt text, units, a
+machine-readable table and a reproducible plot command. Show pass and
+fail in words, not by color alone.
+
 ## First-Time PyPI Setup
 
 1. Create or log in to the PyPI account that will own `agentfem`.

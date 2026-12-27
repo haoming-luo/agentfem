@@ -1,0 +1,451 @@
+{
+  "schema": "agentfem.t4.step.v1",
+  "job": {
+    "revision": "8c31c1c39648c8eccd865b41ddb3eada008834e3",
+    "digest": "58a5b3e33253d6aaac155ee6d694f64014fe8bac8c02c5e6ce107547b6e5fae3",
+    "files": {},
+    "implicit_only": true
+  },
+  "wheel_sha256": "561fc1590fba718f9d568b8c084358f40fb6e9e170cdb28ea06d59141ff91912",
+  "raw_report_sha256": "63366c3b3c8ad275b41afd8c8b6dd1dfb95bbfc21e425b3130085b1fb128e6b6",
+  "runs": {
+    "base": {
+      "environment": {
+        "device": "cuda",
+        "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+        "agentfem": "0.6.2.dev0",
+        "python": "3.13.18",
+        "numpy": "2.5.5",
+        "scipy": "1.18.1",
+        "dolfinx": "0.11.0",
+        "petsc": true,
+        "threads": {
+          "OPENBLAS_NUM_THREADS": "1",
+          "OMP_NUM_THREADS": "1",
+          "MKL_NUM_THREADS": "1"
+        },
+        "torch": "2.14.1+cu130",
+        "torch_cpu_threads": 1,
+        "nvmath": "1.1.0",
+        "gpu": "Tesla T4",
+        "memory_bytes": 15637086208,
+        "capability": [
+          7,
+          5
+        ],
+        "cuda": "13.0"
+      },
+      "nvidia_verified": true,
+      "j2": {
+        "increments": 8,
+        "rejection": "maximum equivalent plastic-strain increment 0.001 exceeds 0.0002",
+        "max_abs": {
+          "U": 3.469446951953614e-18,
+          "RF": 3.314926289021969e-08,
+          "S": 2.086162567138672e-06,
+          "PE": 4.875483381627661e-18,
+          "PEEQ": 1.734723475976807e-18,
+          "energy": 4.092726157978177e-12
+        },
+        "checks": {
+          "cpu": {
+            "rejected_iterations": 5,
+            "iterations": [
+              2,
+              1,
+              5,
+              3,
+              1,
+              5,
+              1,
+              1
+            ],
+            "max_free_residual": 2.5770141575977792e-08,
+            "right_reaction_N": [
+              1999999.9999999956,
+              4000000.0000000056,
+              4200000.000000001,
+              5.57738617576675e-10,
+              4200000.000000018,
+              4399999.999999999,
+              2199999.9999999953,
+              -7.323577174721799e-09
+            ],
+            "internal_energy_J": [
+              500.0,
+              2000.0000000000018,
+              6304.999999999995,
+              4099.999999999995,
+              6304.999999999996,
+              10819.999999999989,
+              9004.99999999999,
+              8399.999999999989
+            ],
+            "max_nodal_reaction_error_N": 1.7549609765410423e-08,
+            "directional_increments": [
+              1,
+              3,
+              4,
+              6,
+              7,
+              8
+            ],
+            "max_force_imbalance": 7.275957614183426e-10,
+            "max_energy_balance_error": 3.456079866737127e-11,
+            "tangent_increments": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ],
+            "max_relative_tangent_error": 7.076754362214282e-16,
+            "max_relative_directional_error": 3.4144665843546674e-11,
+            "algebra": "petsc_ksp",
+            "integration_device": "cpu"
+          },
+          "combined": {
+            "rejected_iterations": 5,
+            "cudss": {
+              "plans": 3,
+              "reuses": 20,
+              "factorizations": 23,
+              "solves": 24,
+              "refinements": 0,
+              "load_columns": 24,
+              "frees": 3,
+              "csr_bytes": 584660,
+              "rhs_bytes": 12672,
+              "result_bytes": 12672,
+              "plan_ms": 74.71204699959344,
+              "factor_ms": 14.018733999819233,
+              "solve_ms": 9.008432999053184,
+              "residual_ms": 4.943154999182298,
+              "max_backward_error": 2.6650692459697143e-16,
+              "reduction_builds": 3,
+              "reduction_reuses": 21,
+              "reused_index_bytes": 173040,
+              "numeric_reuses": 1,
+              "prepare_ms": 4.179343000487279,
+              "reset_matrix_ms": 5.88325300032011,
+              "free_ms": 1.4717770000061137
+            },
+            "iterations": [
+              2,
+              1,
+              5,
+              3,
+              1,
+              5,
+              1,
+              1
+            ],
+            "max_free_residual": 2.238000637317698e-08,
+            "right_reaction_N": [
+              1999999.999999997,
+              3999999.9999999944,
+              4199999.999999999,
+              -7.818765666966956e-12,
+              4199999.9999999935,
+              4400000.0,
+              2199999.9999999944,
+              -2.939855890778013e-09
+            ],
+            "internal_energy_J": [
+              500.0,
+              1999.9999999999998,
+              6304.999999999995,
+              4099.999999999995,
+              6304.999999999996,
+              10819.999999999987,
+              9004.999999999989,
+              8399.999999999987
+            ],
+            "max_nodal_reaction_error_N": 1.8364517018198967e-08,
+            "directional_increments": [
+              1,
+              3,
+              4,
+              6,
+              7,
+              8
+            ],
+            "max_force_imbalance": 2.5029294192790985e-09,
+            "max_energy_balance_error": 4.547473508864641e-12,
+            "tangent_increments": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ],
+            "max_relative_tangent_error": 9.482640495961754e-16,
+            "max_relative_directional_error": 2.047885583037025e-11,
+            "algebra": "nvmath.sparse.advanced.DirectSolver",
+            "integration_device": "cuda"
+          }
+        },
+        "solve_medians_ms": {
+          "cpu": 130.1471550000315,
+          "material_only": 169.77780299976075,
+          "solve_only": 258.98411199978,
+          "combined": 287.348793000092
+        },
+        "combined_samples_ms": [
+          292.19987000033143,
+          287.348793000092,
+          284.34833700021045
+        ],
+        "transfers": {
+          "allocations": 1,
+          "history_hits": 31,
+          "history_uploads": 3,
+          "streamed_trials": 0,
+          "input_bytes": 258048,
+          "output_bytes": 731136,
+          "downloads": 34,
+          "strain_hits": 0,
+          "strain_uploads": 34,
+          "history_field_uploads": 6
+        }
+      },
+      "j2_table": {
+        "increments": 8,
+        "rejection": "maximum equivalent plastic-strain increment 0.001 exceeds 0.0002",
+        "max_abs": {
+          "U": 3.903127820947816e-18,
+          "RF": 2.1012965589761734e-08,
+          "S": 2.5033950805664062e-06,
+          "PE": 4.6020423236359335e-18,
+          "PEEQ": 2.168404344971009e-18,
+          "energy": 3.637978807091713e-12
+        },
+        "checks": {
+          "cpu": {
+            "rejected_iterations": 5,
+            "iterations": [
+              2,
+              1,
+              5,
+              3,
+              1,
+              5,
+              1,
+              1
+            ],
+            "max_free_residual": 2.5981610680922076e-08,
+            "right_reaction_N": [
+              1999999.9999999956,
+              4000000.0000000047,
+              4200000.0,
+              1.1623898291551285e-09,
+              4200000.000000023,
+              4399999.999999999,
+              2199999.9999999944,
+              -6.72935098403263e-09
+            ],
+            "internal_energy_J": [
+              500.0,
+              2000.0000000000018,
+              6304.9999999999945,
+              4099.9999999999945,
+              6304.999999999996,
+              10819.999999999989,
+              9004.99999999999,
+              8399.999999999989
+            ],
+            "max_nodal_reaction_error_N": 1.5366822481155396e-08,
+            "directional_increments": [
+              1,
+              3,
+              4,
+              6,
+              7,
+              8
+            ],
+            "max_force_imbalance": 1.6298145055770874e-09,
+            "max_energy_balance_error": 4.18367562815547e-11,
+            "tangent_increments": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ],
+            "max_relative_tangent_error": 6.604661120296819e-16,
+            "max_relative_directional_error": 3.141522183952733e-11,
+            "algebra": "petsc_ksp",
+            "integration_device": "cpu"
+          },
+          "combined": {
+            "rejected_iterations": 5,
+            "cudss": {
+              "plans": 3,
+              "reuses": 20,
+              "factorizations": 23,
+              "solves": 24,
+              "refinements": 0,
+              "load_columns": 24,
+              "frees": 3,
+              "csr_bytes": 584660,
+              "rhs_bytes": 12672,
+              "result_bytes": 12672,
+              "plan_ms": 78.82759799986161,
+              "factor_ms": 14.745916999345354,
+              "solve_ms": 11.692742999912298,
+              "residual_ms": 9.633233000840846,
+              "max_backward_error": 2.9398186527707147e-16,
+              "reduction_builds": 3,
+              "reduction_reuses": 21,
+              "reused_index_bytes": 173040,
+              "numeric_reuses": 1,
+              "prepare_ms": 6.737237999914214,
+              "reset_matrix_ms": 9.799206000479899,
+              "free_ms": 1.824983999995311
+            },
+            "iterations": [
+              2,
+              1,
+              5,
+              3,
+              1,
+              5,
+              1,
+              1
+            ],
+            "max_free_residual": 2.2704985053161603e-08,
+            "right_reaction_N": [
+              1999999.9999999967,
+              3999999.999999991,
+              4199999.999999999,
+              -4.1359030627651384e-24,
+              4199999.999999989,
+              4399999.999999999,
+              2200000.000000006,
+              3.320369153236844e-09
+            ],
+            "internal_energy_J": [
+              500.00000000000006,
+              2000.0000000000014,
+              6304.9999999999945,
+              4099.9999999999945,
+              6304.9999999999945,
+              10819.999999999993,
+              9004.999999999993,
+              8399.999999999993
+            ],
+            "max_nodal_reaction_error_N": 9.022187441587448e-09,
+            "directional_increments": [
+              1,
+              3,
+              4,
+              6,
+              7,
+              8
+            ],
+            "max_force_imbalance": 1.1641532182693481e-10,
+            "max_energy_balance_error": 1.8189894035458565e-11,
+            "tangent_increments": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ],
+            "max_relative_tangent_error": 5.444837350987604e-16,
+            "max_relative_directional_error": 2.6853580967359546e-11,
+            "algebra": "nvmath.sparse.advanced.DirectSolver",
+            "integration_device": "cuda"
+          }
+        },
+        "solve_medians_ms": {
+          "cpu": 144.73287500004517,
+          "material_only": 191.97640599986698,
+          "solve_only": 248.92286700014665,
+          "combined": 309.0142010000818
+        },
+        "combined_samples_ms": [
+          308.3078630002092,
+          309.0142010000818,
+          444.4345849997262
+        ],
+        "transfers": {
+          "allocations": 1,
+          "history_hits": 31,
+          "history_uploads": 3,
+          "streamed_trials": 0,
+          "input_bytes": 258048,
+          "output_bytes": 731136,
+          "downloads": 34,
+          "strain_hits": 0,
+          "strain_uploads": 34,
+          "history_field_uploads": 6
+        }
+      },
+      "thermal_creep": {
+        "increments": 8,
+        "rejected_trials": 2,
+        "maximum_kelvin": 404.87947453969434,
+        "max_abs": {
+          "U": 4.336808689942018e-19,
+          "RF": 4.3655745685100555e-09,
+          "S": 2.384185791015625e-07,
+          "CE": 1.1722308828500973e-18,
+          "CEEQ": 8.673617379884035e-19,
+          "energy": 9.094947017729282e-13,
+          "heat": 3.979039320256561e-13,
+          "T": 0.0
+        }
+      },
+      "sparse_corrections": {
+        "cpu": 132.4334840001029,
+        "cuda_fresh": 554.6893929999896,
+        "cuda": 65.79254899997977
+      },
+      "sparse_repeated": {
+        "cpu": 133.24810999984038,
+        "cuda_symbolic": 70.91283699992346,
+        "cuda": 50.688963000084186
+      },
+      "factor_invalidation": {
+        "driver": "nvmath.sparse.advanced.direct_solver.DirectSolver",
+        "counters": {
+          "plans": 2,
+          "reuses": 1,
+          "factorizations": 3,
+          "solves": 5,
+          "refinements": 0,
+          "load_columns": 5,
+          "frees": 2,
+          "csr_bytes": 372,
+          "rhs_bytes": 120,
+          "result_bytes": 120,
+          "plan_ms": 38.305835999835836,
+          "factor_ms": 0.35137300028509344,
+          "solve_ms": 1.2780389997715247,
+          "residual_ms": 0.786740000876307,
+          "max_backward_error": 2.7755575615628904e-16,
+          "reduction_builds": 2,
+          "reduction_reuses": 3,
+          "reused_index_bytes": 52,
+          "numeric_reuses": 2,
+          "prepare_ms": 1.0383729991190194,
+          "reset_matrix_ms": 0.28213199993842863,
+          "free_ms": 0.8807479994175083
+        }
+      }
+    }
+  }
+}

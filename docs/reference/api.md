@@ -1580,6 +1580,10 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `get_backend(name: str \| None = None) -> BackendAdapter` | Return a lazily constructed backend adapter. |
 | function | `register_backend(name: str, factory: BackendFactory, *, overwrite: bool = False) -> None` | Register a lazy backend factory. |
 | function | `set_default_backend(name: str) -> None` | Select the process-local default backend by registered name. |
+| class | `AdditiveTangentMatrix` | Owned shell operator paired with its assembled preconditioner matrix. |
+| function | `create_additive_tangent_matrix(local_matrix: PETSc.Mat, actions: Iterable[TangentAction] = (), *, preconditioner_matrix: PETSc.Mat \| None = None, constrained_local_dofs: Iterable[int] = ()) -> AdditiveTangentMatrix` | Create ``A = A_local + sum(A_nonlocal)`` with an assembled ``P``. |
+| class | `FEniCSxTangentAction` | Bind a nonlinear contribution and state to a PETSc tangent callback. |
+| function | `fenicsx_tangent_action(contribution, state) -> FEniCSxTangentAction` | Create a reusable PETSc callback for one FEniCSx primary field. |
 
 ## `agentfem.benchmarks`
 

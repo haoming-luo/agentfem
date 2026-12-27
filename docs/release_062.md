@@ -45,7 +45,8 @@ the 0.00015 limit. Both solves converged.
 ![In the pressure sign control, velocity passes both times but pressure fails its independent absolute L2 error check](assets/images/release062/AgentFEM-checks.png)
 
 [Inspect the control](guide/ufl_adoption.md#mixed-fields-pressure-references-and-fourth-order-equations)
-or [download the original model's nodal values](assets/images/release062/stokes.csv).
+or download the [nodal values](assets/images/release062/stokes.csv) and
+[field errors and limits](assets/images/release062/stokes-errors.csv).
 The CSV uses a dimensionless unit square. Velocity is sampled on the P2 nodes;
 blank pressure entries are not P1 nodes. No zeros were filled in.
 
@@ -76,10 +77,22 @@ Check the relevant entry in `execution.gpu_probes`. Supported explicit
 solid steps can retain state on the device. J2 material updates and
 [NVIDIA cuDSS](https://docs.nvidia.com/cuda/cudss/latest/index.html)
 sparse solves can be selected independently. A sparse solve does not move
-assembly or reaction checks to the GPU. See [scope and measurements](internal/gpu_execution.md).
+assembly or reaction checks to the GPU.
+
+The [Tesla T4 comparison](internal/gpu_execution.md#nonlinear-step-on-a-tesla-t4)
+checked loading, unloading and recovery after a rejected trial. All four
+execution modes agreed within the numerical limits. On this small model
+the CPU was faster.
 
 **Reuse the figures:** [Field map](assets/images/release062/AgentFEM-fields.png) ·
 [Verification table](assets/images/release062/AgentFEM-checks.png) ·
 [Input and reference](https://github.com/haoming-luo/agentfem/blob/6100dd62/validation/portability/mixed_equations.py).
 Source: AgentFEM 0.6.2 preview, commit `6100dd62`, Windows artifact
 `pde-windows-2025`. Figures and table data: Apache-2.0.
+
+To reproduce both figures offline, use NumPy and Matplotlib with the two
+CSVs in the source distribution. No finite element solver is needed.
+
+```bash
+python tools/plot_release_062.py docs/assets/images/release062 figures
+```

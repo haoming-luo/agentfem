@@ -1917,7 +1917,7 @@ because the package version is stable.
   platform with readable study, model, step, result, campaign, and evidence
   contracts.
 
-[Unreleased]: https://github.com/haoming-luo/agentfem/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/haoming-luo/agentfem/compare/v0.6.1...HEAD
 [0.4.3]: https://github.com/haoming-luo/agentfem/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/haoming-luo/agentfem/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/haoming-luo/agentfem/compare/v0.4.0...v0.4.1

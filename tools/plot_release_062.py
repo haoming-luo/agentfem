@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Render the release figures from the original Windows field export (no solver)."""
+"""Render the release figures from either the CI artifact or the published CSVs."""
 from pathlib import Path
 import argparse
 import csv
@@ -14,6 +14,17 @@ import numpy as np
 
 
 def load(root):
+    if (root / "stokes.csv").is_file():
+        # Git may check the tables out with CRLF on Windows.
+        for name, digest in (
+            ("stokes.csv", "79f44383f7deeb234c7ca1d096fbf97665aceee5de47c6b6a33c628f80d1da12"),
+            ("stokes-errors.csv", "6dfc03fd786fdde3dc9104ea606e6aed7c0e2fe80ce2109e5c306aee6f9aeb8b"),
+        ):
+            if sha256((root / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() != digest:
+                raise ValueError(f"Unexpected release table: {name}")
+        nodes = np.genfromtxt(root / "stokes.csv", delimiter=",", skip_header=1).reshape(65, 65, 5)
+        errors = np.loadtxt(root / "stokes-errors.csv", delimiter=",", skiprows=1, usecols=(1, 2))
+        return nodes[:, :, 2:4], nodes[::2, ::2, 4], errors.T
     # The mixed validation also exports other fields. Pin the order and the actual samples.
     for name, digest in (
         ("mixed.npy", "09e722188ef90ad27cb69e17c7771d94f18e916637e0b6655458f6a0a953c372"),
@@ -88,7 +99,7 @@ def checks(errors, dest):
         for i, limit in enumerate((6.e-5,1.5e-4)):
             value = limit if j == 2 else errors[j,i]
             y = 330 + i*94
-            c = ink if j == 2 else accent if value <= limit else warn
+            c = ink if j == 2 else accent if value < limit else warn
             number = f"{value:.3g}"
             if value < .01:
                 base, exp = f"{value:.2e}".split("e")
@@ -96,7 +107,7 @@ def checks(errors, dest):
                     str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
             label(x, y, number, 22, c, True)
             if j < 2:
-                label(x, y+31, "PASS" if value <= limit else "FAIL", 11, c, True)
+                label(x, y+31, "PASS" if value < limit else "FAIL", 11, c, True)
     for y in (283, 391, 485):
         fig.add_artist(plt.Line2D([.045,.947],[1-y/630]*2, color="#CAD6E0", lw=.8))
     label(55, 528, "Unit square  /  32 × 32 triangular grid  /  Manufactured solution  /  Dimensionless", 13, ink)
@@ -110,6 +121,8 @@ if __name__ == "__main__":
     parser.add_argument("artifact", type=Path)
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
+    if args.artifact.resolve() == args.destination.resolve():
+        parser.error("Choose an output directory separate from the inputs.")
     if any(f.name == "Helvetica Neue" for f in font_manager.fontManager.ttflist):
         plt.rcParams["font.family"] = "Helvetica Neue"
     args.destination.mkdir(exist_ok=True, parents=True)

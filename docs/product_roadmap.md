@@ -48,8 +48,8 @@ and [portable project checks](portable_projects.md) as regression requirements.
 | Check | Evidence and remaining decision |
 | --- | --- |
 | Model and verify | [Custom equations](release_062.md) use the shared solver and result paths. Keep field-wise controls and negative tests. Do not certify a new model from solver convergence. |
-| Install and recover | [Windows](https://github.com/haoming-luo/agentfem/actions/runs/52061889328), [Unix](https://github.com/haoming-luo/agentfem/actions/runs/52061884937) and [numerical parity](https://github.com/haoming-luo/agentfem/actions/runs/52061871789) passed on 6100dd62. Repeat relevant checks on the PR head. The upgrade control starts at 0.6.0, not 0.6.1. |
-| Accelerate | [GPU scope](internal/gpu_roadmap.md) separates explicit execution and cuDSS correction replay. Require an installed nonlinear load/unload path on hardware, CPU comparison and rejected-trial recovery for an end-to-end claim. |
+| Install and recover | [Windows](https://github.com/haoming-luo/agentfem/actions/runs/52061889328), [Unix](https://github.com/haoming-luo/agentfem/actions/runs/52061884937) and [numerical parity](https://github.com/haoming-luo/agentfem/actions/runs/52061871789) passed on 6100dd62. Repeat on the PR head. The [8c31c1c3 package](https://github.com/haoming-luo/agentfem/actions/runs/52066794801) also passed a direct upgrade and rollback against 0.6.1 on macOS ARM64, separate from the 0.6.0 migration. |
+| Accelerate | The [installed nonlinear Step](internal/gpu_execution.md#nonlinear-step-on-a-tesla-t4) passed with CPU, CUDA material, cuDSS and both on 8c31c1c3. Preserve the rejected-trial check. The small implicit control was slower on the T4. Keep CPU as default. |
 | Freeze | Require API review, documentation and scientific checks, a clean source build, installed serial and MPI suites, and matching candidate artifacts. Keep the development identifier until a separate version freeze. |
 
 **Public API review vs 0.6.1.** Across 58 modules, 1,782 discovered calls

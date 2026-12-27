@@ -7,6 +7,23 @@ the assembled weak form and the accepted-state transaction.
 The [GPU roadmap](gpu_roadmap.md) tracks remaining work and promotion
 criteria separately from the measurements below.
 
+## Nonlinear Step on a Tesla T4
+
+On Linux, the installed wheel at `8c31c1c3` ran two J2 load–unload
+cycles with CPU, CUDA material updates, cuDSS solves and both together.
+All four modes reproduced the eight accepted increments and the rejected
+trial in each cycle. The largest difference in nodal reaction was below
+3.32 × 10⁻⁸ N. Assembly, convergence decisions and state commits remained
+on the CPU. This verifies the complete implicit workflow with selected
+GPU operations, not a GPU-only solver.
+
+For this 12-element control the CPU was faster: 130 versus 287 ms with
+both GPU operations, and 145 versus 309 ms for the tabulated law.
+These are median solve times over three warm runs, including rollback
+and recovery. See `evidence/installed_projects/2026-12-27-062-candidate.md`
+for the procedure and `evidence/performance/2026-12-27-062-implicit-t4.json`
+for the [PR #257](https://github.com/haoming-luo/agentfem/pull/257) data.
+
 ## Check the four probes independently
 
 Run `agentfem doctor --gpu --json` or

@@ -167,6 +167,15 @@ def test_feedstock_matrix_requires_both_arm_targets_and_tested_python(tmp_path):
         check(tmp_path)
 
 
+def test_unix_acceptance_rejects_an_upgrade_to_the_same_build(monkeypatch):
+    script = ROOT / "packaging/conda/verify_unix.py"
+    monkeypatch.setattr("sys.argv", [str(script), "--channel", "conda-forge",
+                                     "--upgrade-from", PROJECT["version"], "--output", "."])
+    with pytest.raises(SystemExit) as error:
+        runpy.run_path(str(script), run_name="__main__")
+    assert error.value.code == 2
+
+
 def test_unix_acceptance_cannot_pass_with_a_stale_or_unverified_install(tmp_path):
     verify = runpy.run_path(str(ROOT / "packaging/conda/verify_unix.py"))
     version = PROJECT["version"]
