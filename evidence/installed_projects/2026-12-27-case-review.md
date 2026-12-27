@@ -81,3 +81,39 @@ that the inputs take effect, not a reference for another mesh.
 Only the frictionless run had zero accumulated slip dissipation on both
 faces. Neither a zero tangential force component in world axes nor a given
 ordering of vertical forces is implied by zero friction.
+
+
+## Follow-up · db095ba0
+
+Built a fresh source distribution, then its native wheel, and installed
+the wheel into an empty target outside the checkout. No site-package
+overlay or project-specific extension. CPython 3.11 / macOS arm64 wheel
+SHA256 `5bddae2c3e468481c5835159ba025bcd6fd384526ef327db2188fe8515ea5247`.
+All 7 templates and 17 projects listed above published 24 distinct runs.
+All attachments existed. Both show and verify passed for each explicit run
+directory. Compared with the first installed review, 2,681 dynamic and
+150,575 static shell field/geometry values were identical.
+
+A separate reader with only the public dynamic press case identified a
+4 μs press, slide reversal at increment 180, lift from 260, moving punch,
+fixed die and no body force. Their predicted frictionless control was zero
+tangential traction and zero friction dissipation, not zero lateral force
+on a sloping tool. The installed edit check above confirmed zero friction
+work. This is an input-readability test, not experimental validation.
+
+Run `python validation/spatial_shell/explicit.py` against the installation.
+The public two-tool example completed 400 steps, the same path split at
+200 with two material workers, and 800 steps on the original mesh. At the
+same times, 400 vs 800 steps gave relative L² differences of 0.0372% in
+final displacement and 0.0491% / 0.0499% in the force histories (gates 1%
+and 3%). The relative work defect fell from 5.69e-5 to 1.40e-5. The frozen
+tangent screen passed at reversal, lift and end. The peak layer strain at
+800 steps changed from 0.07270 to 0.09136 on doubling spatial resolution;
+local peak convergence is not established.
+
+The installed review covered 52 test files: 1,118 passed and five skipped.
+The three multi-rank checks passed separately on two ranks. The two NVIDIA
+checks still require hardware. Focused controls include changed clock
+history, partial commit, mixed transverse return times, unequal triangle
+features, genuine projection ambiguity, power balance and mass budget.
+These gates do not qualify distributed or GPU shell forming.
