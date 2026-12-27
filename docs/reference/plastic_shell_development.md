@@ -263,6 +263,25 @@ plastic work; external work includes contact on the sheet. Do not add
 friction dissipation to that balance again. A released moving sheet is
 not an equilibrated springback shape.
 
+Read one frame from a trusted, sealed output directory, even after moving
+the entire run. The optional PyVista reader needs no solver:
+
+```python
+from agentfem import results
+
+scene = results.read_shell_scene("outputs/001-press", frame=-1)
+sheet = scene["sheet"]  # physical coordinates, not a second warp
+tools = scene["surfaces"]  # current analytic geometry or vertices and facet IDs
+print(scene["run_id"], scene["history"]["time"], scene["history"]["tools"])
+```
+
+For staged output pass the same `prefix` as `frames.with_tools`. Choose a
+sheet frame recorded in that stage. The reader checks the manifest and
+matches accepted times exactly. No tool force is inferred if the initial
+record contains only a translation. The surface coordinates already
+include that translation. History contains contact resultants and area,
+not a reconstructed pressure field between saved samples.
+
 Scope: one PETSc/JIT rank, flat Q1 blanks, fixed or isochoric offsets,
 translating rigid tools, homogeneous supports. Leave zero, one or three
 rotational axes free per node. Spatial rotations compose on the left;

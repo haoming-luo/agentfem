@@ -25,6 +25,9 @@ Read positive Z upward. `punch_Fz` and `die_Fz` are forces on the sheet in N
 after each accepted increment. `sheet.xdmf` records displacements, rotations
 and five plastic strain layers. `tools/history.jsonl` contains tool motion,
 forces, moments and the work ledger at field times. Energy is in N mm.
+With PyVista installed, `results.read_shell_scene("outputs/003-continuous", frame=10)`
+returns the physical sheet, both spheres and the recorded state at 2 µs.
+The sheet includes the displacement once. Do not warp it again.
 
 For a check, set friction to zero in `build` and run a **new** trajectory.
 Sliding dissipation should vanish, but normal pressure can still exert a

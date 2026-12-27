@@ -608,6 +608,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `reaction_force_moment(problem, *, on = None, about, name = 'RF')` | Sum residual nodal forces and (X-about) cross force, without smoothing. |
 | function | `accepted_snapshot(step, *, index = None, at = None, coordinate = None, tolerance = 1e-10)` | Select one retained accepted frame by stored index or nearby coordinate. |
 | function | `read_visualization_frame(path, *, frame = -1)` | Read one saved frame as a detached PyVista dataset, without solving. |
+| function | `read_shell_scene(run, *, frame = -1, prefix = '')` | Read one accepted shell frame and the matching tool state from a trusted run. |
 | function | `inspect_visualization(path, *, frame = -1)` | Describe saved times and selected-frame arrays without loading all frames. |
 | function | `probe_visualization(path, *, field, node = None, cell = None, frame = -1)` | Read one saved array tuple. Indices belong to the display mesh of this frame. |
 | function | `deform_visualization_frame(grid, displacement, *, scale = 1.0, reference_geometry = False)` | Explicit display-only warp from a declared reference-geometry frame. |

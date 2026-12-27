@@ -115,6 +115,36 @@ def test_independent_tool_quadratures_keep_balance_and_release():
         stage(*sandwich("triangle", punch_degree=8))
 
 
+def test_read_static_scene_and_reject_misaligned_record(tmp_path):
+    pytest.importorskip("pyvista")
+    import json
+    from agentfem import results
+
+    root = tmp_path/"source"
+    root.mkdir()
+    model, shell = sandwich("quadrilateral", mu=.25, punch_degree=8)
+    step = stage(model, shell)
+    result = results.SimulationResult("Supported coupon")
+    with results.AcceptedFields.shell_series(result, root/"plate.xdmf", length_unit="mm") as frames:
+        step.solve(accepted=frames.with_tools(step, root/"tools", result=result, prefix="press_"))
+    manifest = root/"result.json"
+    result.write_manifest(manifest)
+    scene = results.read_shell_scene(manifest, prefix="press_")
+    np.testing.assert_allclose(scene["surfaces"]["punch"]["vertices"][0], [-1.94, -1.92, .08])
+    np.testing.assert_allclose(scene["surfaces"]["die"]["point"], [0., 0., -.1])
+    np.testing.assert_allclose(scene["history"]["tools"]["punch"]["resultant"]["force"],
+                               [3., 4., -20.], atol=1.e-8)
+    assert scene["history"]["time"] == 2.
+    history = root/"tools/history.jsonl"
+    rows = [json.loads(line) for line in history.read_text().splitlines()]
+    rows[-1]["time"] = np.nextafter(2., 3.)
+    history.write_text("".join(json.dumps(row)+"\n" for row in rows))
+    # A fresh valid seal cannot excuse a mismatch in the stored clocks.
+    result.write_manifest(manifest)
+    with pytest.raises(ValueError, match="sheet clock"):
+        results.read_shell_scene(manifest, prefix="press_")
+
+
 def test_vector_slide_and_checkpoint(tmp_path):
     model, shell = sandwich("triangle", mu=0.25)
     load = stage(model, shell, n=1, duration=1.0)

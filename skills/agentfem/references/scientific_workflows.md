@@ -216,6 +216,10 @@ Use the corresponding public guide when no checkout is available.
   A change to `thickness_mode="isochoric"` on all tools assumes constant
   volume; justify it physically. Both changes require a fresh trajectory.
   Record unsupported self-contact or force control before solving.
+  For saved `shell_series` with tools, call
+  `results.read_shell_scene(run_dir, frame=-1)` on the trusted run.
+  Sheet and tools are already in their physical positions. Check the
+  returned run ID and time; a missing force is not a zero force.
 - Use `results.region_integral`, `results.region_average`,
   `results.region_measure`,
   `results.boundary_resultant`, and `results.field_extrema` for common

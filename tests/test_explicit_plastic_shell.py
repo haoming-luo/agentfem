@@ -550,9 +550,9 @@ def test_installed_press_project_publishes_continuous_and_resumed_histories(tmp_
         assert {f"equivalent_plastic_strain_SP{i}" for i in range(1, 6)} <= set(record["fields"])
         return path.parent, record["artifacts"], rows, histories
 
-    _, _, full, forces = run("continuous")
+    whole, _, full, forces = run("continuous")
     directory, artifacts, a, first = run("press", "--until", "200")
-    _, _, b, second = run("release", "--resume", str(directory/artifacts["press_checkpoint"]))
+    restored, _, b, second = run("release", "--resume", str(directory/artifacts["press_checkpoint"]))
     assert [row["increment"] for row in full] == list(range(0, 401, 20))
     assert full == a + b[1:] and a[-1] == b[0]
     assert full[10]["tools"]["punch"]["translation"][2] == pytest.approx(-.09)
@@ -561,6 +561,28 @@ def test_installed_press_project_publishes_continuous_and_resumed_histories(tmp_
         assert len(series["values"]) == 400
         for field in ("abscissa", "values"):
             assert series[field] == first[key][field] + second[key][field]
+
+    # Moving an output must not re-run the case or apply U a second time.
+    from importlib.util import find_spec
+    if find_spec("pyvista") is not None:
+        from agentfem import results
+        moved = tmp_path/"moved results"
+        whole.rename(moved)
+        scene = results.read_shell_scene(moved, frame=10)
+        raw = results.read_visualization_frame(moved/"sheet.xdmf", frame=10)
+        np.testing.assert_array_equal(scene["sheet"].points, raw.points + raw["U"])
+        assert scene["force_on"] == "shell" and scene["history"] == full[10]
+        np.testing.assert_allclose(scene["surfaces"]["punch"]["center"], [.805, .19, .72])
+        np.testing.assert_allclose(scene["surfaces"]["die"]["center"], [.47, .31, -.61])
+        entry = results.read_shell_scene(restored/"result.json", frame=0)
+        assert scene["history"] == entry["history"]
+        np.testing.assert_array_equal(scene["sheet"].points, entry["sheet"].points)
+        with pytest.raises(ValueError, match="tool_definitions"):
+            results.read_shell_scene(moved, prefix="unknown_")
+        with (moved/"tools/history.jsonl").open("a") as stream:
+            stream.write("\n")
+        with pytest.raises(ValueError, match="verified manifest"):
+            results.read_shell_scene(moved)
 
 
 def test_auto_duration_shares_fixed_clock_and_state():
