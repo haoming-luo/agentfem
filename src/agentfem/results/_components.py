@@ -24,25 +24,98 @@ def component_declarations(mapping):
     return result
 
 
-def result_component_declarations(result, writable, primary, primary_name, storage_components):
-    """Use explicit field labels or the declared axisymmetric Study basis."""
+def _component_labels(shape, study):
+    assumption = (study.get("assumption") if isinstance(study, Mapping)
+                  else getattr(study, "assumption", None))
+    if assumption == "axisymmetric":
+        if shape == (2,):
+            return ("R", "Z")
+        if shape == (3, 3):
+            return tuple(a + b for a in ("R", "θ", "Z") for b in ("R", "θ", "Z"))
+    return ()
+
+
+def attach_component_metadata(result, items, *, study=None):
+    """Keep physical axes on live fields, including integration points without XDMF."""
     step = result.metadata.get("step") or {}
     step = step if isinstance(step, Mapping) else {}
-    study = step.get("study") or result.metadata.get("study") or {}
-    study = study if isinstance(study, Mapping) else {}
-    axisymmetric = study.get("assumption") == "axisymmetric"
+    study = study or step.get("study") or result.metadata.get("study")
+    for item in items:
+        if "component_names" not in item.processing:
+            function = getattr(item.field, "value", item.field)
+            names = _component_labels(tuple(getattr(function, "ufl_shape", ())), study)
+            if names:
+                item.processing["component_names"] = list(names)
+
+
+def component_index(field, selector, *, study=None):
+    """Resolve an explicit field label or a shape-checked numerical index."""
+    from numbers import Integral
+    from math import prod
+
+    raw = getattr(field, "field", field)
+    raw = getattr(raw, "value", raw)
+    shape = tuple(getattr(raw, "ufl_shape", getattr(raw, "value_shape", ())))
+    if not shape:
+        raise ValueError("Component selection requires a live vector or tensor field.")
+    if isinstance(selector, tuple):
+        if len(selector) != len(shape) or not all(
+                isinstance(i, Integral) and not isinstance(i, bool) and 0 <= i < n
+                for i, n in zip(selector, shape)):
+            raise ValueError(f"Invalid component {selector!r} for shape {shape}.")
+        return tuple(map(int, selector))
+    if isinstance(selector, str):
+        names = getattr(field, "processing", {}).get("component_names")
+        if names is None:
+            names = _component_labels(shape, study)
+        if len(names) != prod(shape):
+            raise ValueError("Named component requires matching component_names or an axisymmetric study.")
+        if selector in names:
+            selector = names.index(selector)
+        else:
+            def key(s):
+                return s.casefold().replace("theta", "θ")
+            matches = [i for i, name in enumerate(names) if key(selector) == key(name)]
+            if len(matches) != 1:
+                raise ValueError(f"Unknown or ambiguous component {selector!r}; available: {tuple(names)}.")
+            selector = matches[0]
+    if not isinstance(selector, Integral) or isinstance(selector, bool) or not 0 <= selector < prod(shape):
+        raise ValueError(f"Invalid component {selector!r} for shape {shape}.")
+    index = []
+    for n in reversed(shape):
+        selector, j = divmod(int(selector), n)
+        index.append(j)
+    return tuple(reversed(index))
+
+
+def component(field, selector, *, study=None):
+    """Take a named component of a live field, UFL expression or quadrature state.
+
+    With an axisymmetric Study, displacements are (R, Z) and material tensors
+    (R, θ, Z). For example, component(result.fields["S"], "ZZ") returns
+    rank-owned stress samples. Regular fields and UFL expressions return a
+    scalar expression for integration or evaluation. Raw expressions require
+    study=... for physical labels; explicit field labels always take priority.
+    """
+    index = component_index(field, selector, study=study)
+    source = getattr(field, "sampling", None)
+    if source is None and hasattr(field, "value_shape") and hasattr(field, "function"):
+        source = field
+    if source is not None:
+        return source.owned_values[(slice(None), *index)]
+    raw = getattr(field, "field", field)
+    return getattr(raw, "value", raw)[index]
+
+
+def result_component_declarations(result, writable, primary, primary_name, storage_components):
+    """Use explicit field labels or the declared axisymmetric Study basis."""
+    writable = tuple(writable)
+    attach_component_metadata(result, writable)
     declarations = {}
     for item in writable:
         function = getattr(item.field, "value", item.field)
         shape = tuple(getattr(function, "ufl_shape", ()))
         names = item.processing.get("component_names")
-        if names is None and axisymmetric:
-            if shape == (2,):
-                names = ("R", "Z")
-            elif shape == (3, 3):
-                names = tuple(a+b for a in ("R", "θ", "Z") for b in ("R", "θ", "Z"))
-            if names is not None:
-                item.processing["component_names"] = list(names)
         if names is None:
             continue
         name = primary_name if item is primary else str(getattr(function, "name", item.name))

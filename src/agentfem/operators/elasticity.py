@@ -42,12 +42,58 @@ def stiffness_operator(
 
 
 def elastic_stiffness(
-    displacement, properties, *, study=None, temperature=None, measure=ufl.dx
+    displacement, properties, *, study=None, temperature=None, measure=ufl.dx,
+    mean_dilatation: bool = False,
 ) -> OperatorForm:
-    """Create an elastic stiffness operator ``K`` from a displacement unknown."""
+    """Elastic stiffness, optionally with cell-mean volumetric strain.
 
+    Opt in for isotropic plane-strain Quad4 or 3-D Hex8 on a fixed mesh.
+    Recover mean stress from the cell mean of bulk modulus times div(u),
+    not extrema of the unconstrained pointwise divergence.
+    """
+    if not isinstance(mean_dilatation, bool):
+        raise TypeError("mean_dilatation must be boolean.")
+    if mean_dilatation:
+        if temperature is not None or measure is not ufl.dx:
+            raise ValueError("Mean dilatation requires an unweighted mechanical domain.")
+        if study is None or study.analysis != "linear_static":
+            raise ValueError("Mean dilatation requires a linear static solid study.")
+        study.require(physics="solid_mechanics")
+        if study.dimension == 3:
+            from ._selective_hex import selective_stiffness
+            return selective_stiffness(displacement, properties)
+        if study.assumption != "plane_strain":
+            raise ValueError("Mean dilatation requires plane_strain or 3D kinematics.")
+        return _mean_dilatation_quad(displacement, properties)
     return stiffness_operator(
         displacement, properties, study=study, temperature=temperature, measure=measure
+    )
+
+
+def _mean_dilatation_quad(displacement, material):
+    """Condense one constant pressure per bilinear quadrilateral."""
+    from agentfem.materials.properties import ElasticIsotropicProperties
+
+    mesh = displacement.space.mesh
+    el = displacement.space.ufl_element()
+    if (mesh.topology.cell_name() != "quadrilateral" or mesh.geometry.dim != 2
+            or mesh.ufl_domain().ufl_coordinate_element().embedded_superdegree != 1
+            or el.family_name != "P" or el.embedded_superdegree != 1
+            or el.discontinuous or el.reference_value_shape != (2,)):
+        raise ValueError("Mean dilatation requires continuous vector Q1 on Quad4.")
+    if type(material) is not ElasticIsotropicProperties:
+        raise TypeError("Mean dilatation requires constant isotropic elasticity.")
+    u, v = displacement.trial, displacement.test
+    volume = ufl.div(u)*ufl.div(v)
+    # The plane-strain deviator uses one third, not one half of the trace.
+    shear = ufl.inner(elasticity.strain(u), elasticity.strain(v)) - volume/3
+    bulk = material.lambda_ + 2*material.mu/3
+    # det(J) and div(u)*det(J) are affine on the reference Quad4, so the
+    # centre rule computes the exact product of cell means times cell area.
+    return OperatorForm(
+        name="K", kind="elastic_stiffness_operator", family="elasticity", role="matrix",
+        expression=(2*material.mu*shear*ufl.dx(degree=2) + bulk*volume*ufl.dx(degree=1)),
+        metadata={"volumetric_strain": "cell_mean", "deviatoric_rule": "2x2"},
     )
 
 

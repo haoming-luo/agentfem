@@ -33,9 +33,61 @@ six rotated, graded-mesh force/moment channels on two and four ranks;
 support force/moment errors are below 1e-8, without counting ghost reactions
 twice. This is bounded static evidence, not a scalability claim.
 
+## Modal analysis and uniform axial buckling
+
+Both straight beam theories use the same six global nodal components. With
+`u = model.field(fields.vector_unknown(line, name="beam", dim=6))`, use
+the existing modal study, constrain the supported DOFs, then supply the
+matching operators:
+
+```python
+K = operators.euler_bernoulli_beam_operator(
+    u.trial, u.test, frame=frame, rigidities=(E*A, G*J, E*I1, E*I2))
+M = operators.euler_bernoulli_mass_operator(
+    u.trial, u.test, frame=frame, line_density=rho*A, polar_inertia=rho*(I1+I2))
+step = model.step(target=u, K=K, M=M, modes=2)
+result = step.solve_result(output="modes.xdmf", strict_output=True)
+```
+
+The Euler–Bernoulli pair uses exact cubic Hermite bending, linear extension
+and torsion, without transverse rotary inertia. Use work-equivalent nodal
+forces and moments; the stored P1 field represents nodal values only. For
+the shear-flexible stiffness above use `operators.timoshenko_mass_operator`
+with `line_density=rho*A` and `rotary_inertias=(rho*(I1+I2), rho*I1, rho*I2)`
+instead of `polar_inertia`. Modal XDMF stores translations and rotations
+separately. In static results a single beam plus auxiliary stiffness (e.g.
+foundation springs) retains the original section frame and rigidities;
+use explicit section properties, not numerical scaling of a beam operator.
+
+For a separate `studies.buckling_solid(dimension=3)` model with the same
+beam stiffness and homogeneous perturbation supports, specify
+`model.step(target=u, K=K, reference_axial_force=-1., reference_name="compression", modes=1)`.
+The load factor multiplies the reference force (negative in compression).
+Only a constant axial force, straight geometry and conservative loads are
+covered; it is not an equilibrium or post-buckling solve.
+
+For two **supported** components with one common node, set the exterior
+supports but keep the joining point unconstrained in both modal steps.
+`dynamics.ModalComponent.from_step(step, interface_point=marker, interface="fixed")`
+uses the step's retained count; `interface="free"` releases the matching
+end for the local modes and adds its static attachment. Use
+`dynamics.solve_component_modes([part1, part2], modes=1)` to impose equal
+traces. Match axes, units and point location explicitly. The serial dense
+reduction defaults to at most 2048 free DOFs per extracted component.
+Reported residuals refer to the reduced system. Check convergence with
+retention and against the full-system solution; unsupported floating
+components and distributed sparse reduction are not covered.
+
 ## Sources and independent references
 
-Reviewed 2026-12-02:
+- [Duke, Structural Element Stiffness, Mass, and Damping Matrices](https://people.duke.edu/~hpgavin/StructuralDynamics/StructuralElements.pdf):
+  independent check on consistent mass terms.
+- [TU Delft, Euler–Bernoulli beam](https://interactivetextbooks.citg.tudelft.nl/computational-modelling/structural_linear/euler_bernouilli.html):
+  Hermite interpolation and bending stiffness.
+- [Bleyer, Beam buckling](https://comet-fenics.readthedocs.io/en/latest/demo/beam_buckling/beam_buckling.html):
+  geometric stiffness and the linear stability eigenproblem.
+- [NASA, component mode synthesis](https://ntrs.nasa.gov/citations/19900013756):
+  comparison of interface choices.
 
 - [Bleyer, Elastic 3D beam structures](https://bleyerj.github.io/comet-fenicsx/tours/beams/beams_3D/beams_3D.html):
   frame-based Timoshenko theory and selective shear quadrature. Used as a

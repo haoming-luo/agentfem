@@ -82,6 +82,8 @@ class OperatorForm:
     parts: tuple[object, ...] = ()
     operation: str = "primitive"
     metadata: dict[str, object] = field(default_factory=dict)
+    # Runtime-only weak form; summaries carry the kind and composition tree.
+    support_form: object | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         for attribute in ("name", "kind", "family"):
@@ -107,6 +109,10 @@ class OperatorForm:
         object.__setattr__(self, "operation", operation)
         object.__setattr__(self, "parts", tuple(self.parts))
         object.__setattr__(self, "metadata", dict(self.metadata))
+        if self.kind == "elastic_support" and operation == "primitive":
+            if role != "matrix":
+                raise ValueError("An elastic support must be a bilinear stiffness.")
+            object.__setattr__(self, "support_form", self.expression)
 
     def __add__(self, other):
         """Combine compatible operator forms by adding their expressions."""
@@ -255,6 +261,9 @@ def from_ufl(expression, *, name: str, kind: str = "custom_operator",
 
     Infer scalar/vector/matrix from form arity. Use role="residual" explicitly
     for a nonlinear residual: arity alone cannot distinguish it from a load.
+    A stiffness with kind="elastic_support" registers a fixed elastic backing:
+    its force -K_support u is part of the support resultant. Use kind="projection"
+    for a standalone projection matrix without mechanical equilibrium diagnostics.
     This is an incremental migration seam, not a translator for Python solvers.
     """
     if not isinstance(expression, ufl.Form):
@@ -285,7 +294,11 @@ def combine(*operators, name: str = "combined_operator", kind: str = "combined_o
     role = None
     families = []
     parts = []
+    backing = None
     for operator in operators:
+        support = getattr(operator, "support_form", None)
+        if support is not None:
+            backing = support if backing is None else backing + support
         expr = _expression(operator)
         expression = expr if expression is None else expression + expr
         if isinstance(operator, OperatorForm):
@@ -311,6 +324,7 @@ def combine(*operators, name: str = "combined_operator", kind: str = "combined_o
         parts=tuple(parts),
         operation="sum",
         metadata={"operand_count": len(operators)},
+        support_form=backing,
     )
 
 
@@ -336,6 +350,7 @@ def scale(operator, factor, *, name: str | None = None, kind: str | None = None)
             ),
             operation="scale",
             metadata={"source_name": operator.name},
+            support_form=(None if operator.support_form is None else factor * operator.support_form),
         )
     return OperatorForm(
         name=name or "scaled_operator",
@@ -924,7 +939,7 @@ def force_vector(target, loads=None, *, load=None, study=None) -> OperatorForm:
     expression = None
     if (getattr(study, "analysis", None) == "linear_static"
             and study.physics == "solid_mechanics"
-            and study.assumption in (None, "three_dimensional", "plane_stress", "plane_strain")):
+            and study.assumption in (None, "three_dimensional", "plane_stress", "plane_strain", "shell")):
         from ..loads import NodalForce
         nodal = tuple(item for item in selected if isinstance(item, NodalForce))
         if nodal:

@@ -32,7 +32,13 @@ def surface_domain(cell):
 
 
 def surface_forms(domain, degree):
-    field = fields.shell(domain)
+    yield from _elastic_surface(domain, None)
+    if domain.ufl_cell().cellname == "triangle":
+        yield from _elastic_surface(domain, "DKT")
+
+
+def _elastic_surface(domain, interpolation):
+    field = fields.shell(domain, interpolation=interpolation)
     op = operators.linear_shell_operator(field.trial, field.test, young=1., poisson=.25,
                                          thickness=1.)
     yield op.expression

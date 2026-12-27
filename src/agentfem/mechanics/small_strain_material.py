@@ -244,7 +244,7 @@ class SmallStrainMaterialStep:
             raise NotImplementedError(
                 "Material-point histories require a physical duration."
             )
-        expression = elasticity.strain(self.solution, study=self.study)
+        expression = elasticity.embedded_strain(self.solution, study=self.study)
         self._strain_evaluator = self.response.state.compile_expression(
             expression, value_shape=(3, 3)
         )
@@ -1386,6 +1386,8 @@ class SmallStrainMaterialStep:
                     ],
                 },
             }
+        if getattr(self.material, "reduced_kinematics", None) is not None:
+            physical["reduced_kinematics"] = self.material.reduced_kinematics
         if self._temperature_input is not None:
             physical["temperature"] = self._temperature_input.summary()
         return {
@@ -1513,10 +1515,23 @@ def small_strain_material_step(
             raise NotImplementedError(
                 "Displacement-dependent loads require a verified external tangent."
             )
-    if domain.geometry.dim != 3:
+    from ..constitutive.small_strain_user_material import _matches_small_strain_kinematics
+    if not _matches_small_strain_kinematics(
+        material, domain.geometry.dim, getattr(study, "assumption", None)
+    ):
         raise NotImplementedError(
-            "The first generic small-strain material Step supports 3D solids; reduced kinematics require an explicit provider contract."
+            "The generic small-strain Step requires a 3D material or a matching "
+            "reduced_kinematics provider with its own planar tangent."
         )
+    if domain.geometry.dim == 2:
+        from dolfinx import has_petsc
+        if not has_petsc:
+            from ..backends._compiled_forms import UnsupportedForm
+            raise UnsupportedForm("Reduced small-strain providers require the DOLFINx PETSc backend.")
+        if duration is not None or temperature is not None or material_points:
+            raise NotImplementedError(
+                "Reduced small-strain materials currently support rate-independent mechanical steps only."
+            )
     stored = bool(getattr(material, "provides_stored_energy_density", False))
     dissipation = bool(
         getattr(material, "provides_dissipation_density_increment", False)
@@ -1540,8 +1555,8 @@ def small_strain_material_step(
     if not np.isclose(selected_amplitude(0.0), 0.0):
         raise ValueError("A material Step load amplitude must start at zero.")
     load_factor = fem.Constant(domain, default_scalar_type(0.0))
-    strain_test = elasticity.strain(displacement.test, study=study)
-    strain_trial = elasticity.strain(displacement.trial, study=study)
+    strain_test = elasticity.embedded_strain(displacement.test, study=study)
+    strain_trial = elasticity.embedded_strain(displacement.trial, study=study)
     residual, jacobian = _material_equilibrium(
         response.cauchy_stress.function, response.tangent.function,
         strain_test, strain_trial, response.measure,

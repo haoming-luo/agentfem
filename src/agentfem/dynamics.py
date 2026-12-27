@@ -18,6 +18,8 @@ from typing import Mapping, Sequence
 
 import numpy as np
 
+from ._component_modes import ModalComponent, solve_component_modes
+
 from ._modal import (
     EigenvalueCluster,
     ModalBasisComparison,
@@ -670,6 +672,8 @@ __all__ = [
     "EigenvalueCluster",
     "FrequencyResponse",
     "ModalBasis",
+    "ModalComponent",
+    "solve_component_modes",
     "ModalBasisComparison",
     "ModalClusterComparison",
     "ModalSolveInfo",

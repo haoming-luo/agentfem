@@ -9,7 +9,29 @@ import ufl
 from .core import OperatorForm
 
 
-def _strains(argument, domain, xi=None, *, warped=False):
+def _dkt_curvature(domain, xi, u, director_change, normal):
+    """Discrete Kirchhoff interpolation (Batoz, Bathe & Ho, 1980).
+
+    Along an edge the normal slope is linear. The tangential slope
+    follows a cubic Hermite trace of transverse displacement. Correct
+    only its midpoint; 4*l_i*l_j is the quadratic midpoint basis.
+    """
+    J = ufl.Jacobian(domain)
+    l = (1.-xi[0]-xi[1], xi[0], xi[1])
+    corners = ((0., 0.), (1., 0.), (0., 1.))
+    gradient = ufl.grad(director_change)
+    for i,j in ((0,1), (1,2), (2,0)):
+        a, b = ufl.as_vector(corners[i]), ufl.as_vector(corners[j])
+        edge = J*(b-a)
+        t = edge/ufl.sqrt(ufl.dot(edge, edge))
+        midpoint = director_change + ufl.grad(director_change)*(J*((a+b)/2-xi))
+        mismatch = ufl.dot(t, midpoint + ufl.grad(u).T*normal)
+        gradient -= 6*mismatch*ufl.outer(t, ufl.grad(l[i]*l[j]))
+    P = ufl.Identity(3)-ufl.outer(normal, normal)
+    return ufl.sym(P*gradient*P)
+
+
+def _strains(argument, domain, xi=None, *, warped=False, dkt=False):
     normal = ufl.CellNormal(domain)
     tangent = ufl.Identity(3) - ufl.outer(normal, normal)
     u, rotation = ufl.split(argument)
@@ -29,6 +51,12 @@ def _strains(argument, domain, xi=None, *, warped=False):
             shear = warped_shear(domain, u, rotation, xi)
         else:
             shear = tied_shear(domain, u, rotation, normal, xi)
+    elif dkt:
+        if xi is None:
+            from ._mitc4 import reference_coordinates
+            xi = reference_coordinates(argument.ufl_function_space().mesh)
+        curvature = _dkt_curvature(domain, xi, u, director_change, normal)
+        shear = ufl.zero(3)
     else:
         shear = tangent * (ufl.grad(u).T * normal + director_change)
     drilling = ufl.dot(rotation - .5*ufl.curl(u), normal)
@@ -36,15 +64,22 @@ def _strains(argument, domain, xi=None, *, warped=False):
 
 
 def linear_shell_operator(trial, test, *, young, poisson, thickness,
-                          shear_correction=5/6, drilling_scale=1., name="K_shell"):
+                          shear_correction=5/6, drilling_scale=None, name="K_shell"):
     """Small-rotation, isotropic shell on a 3D midsurface.
 
     Use fields.shell(domain) for global translation and axial rotation.
-    Affine triangles use P2/CR1. Four-node facets use MITC4 shear with
+    Affine triangles use P2/CR1 or optional CST+DKT (no transverse shear).
+    Four-node facets use MITC4 shear with
     MITC4+ membrane tying on warped meshes. The section is homogeneous
     and symmetric about its reference midsurface.
     The drilling term is numerical, not an extra material modulus.
+    DKT uses a weak regularization of the unused facet-normal rotation.
     """
+    if drilling_scale is None:
+        children = trial.ufl_function_space().ufl_element().sub_elements
+        dkt = (ufl.domain.extract_unique_domain(trial).ufl_cell().cellname == "triangle"
+               and len(children) == 2 and children[0].embedded_superdegree == 1)
+        drilling_scale = 1.e-6 if dkt else 1.
     if ufl.domain.extract_unique_domain(trial).ufl_cell().cellname == "quadrilateral":
         return _mitc4_plus_operator(trial, test, young=young, poisson=poisson,
                                     thickness=thickness, shear_correction=shear_correction,
@@ -97,10 +132,23 @@ def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
         from ._mitc4 import check_space, reference_coordinates
         warped = check_space(domain, trial, test, allow_warp=allow_warp)
         xi = reference_coordinates(trial.ufl_function_space().mesh)
-    else:
-        _check_triangle(domain, mesh, trial.ufl_function_space(), test.ufl_function_space())
-    e, b, g, d = _strains(trial, domain, xi, warped=warped)
-    ev, bv, gv, dv = _strains(test, domain, xi, warped=warped)
+    dkt = False
+    if not quadrilateral:
+        import basix.ufl
+        p = basix.ufl.element("P", "triangle", 1, shape=(3,))
+        pair = basix.ufl.mixed_element([p, p])
+        dkt = all(a.ufl_function_space().ufl_element() == pair for a in (trial, test))
+        if dkt:
+            if mesh.geometry.dim != 3 or domain.ufl_coordinate_element().embedded_superdegree != 1:
+                raise ValueError("DKT requires affine triangular facets embedded in 3D.")
+            if shear_correction != 5/6:
+                raise ValueError("DKT has no shear correction.")
+            from ._mitc4 import reference_coordinates
+            xi = reference_coordinates(trial.ufl_function_space().mesh)
+        else:
+            _check_triangle(domain, mesh, trial.ufl_function_space(), test.ufl_function_space())
+    e, b, g, d = _strains(trial, domain, xi, warped=warped, dkt=dkt)
+    ev, bv, gv, dv = _strains(test, domain, xi, warped=warped, dkt=dkt)
 
     from ..backends._coefficients import live_scalars
     parameters = E, nu, t, k, drill
@@ -120,7 +168,7 @@ def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
         metadata={"young": E, "poisson": nu, "thickness": t,
                   "shear_correction": k, "drilling_scale": drill,
                   "kinematics": "small_rotation",
-                  "interpolation": ("MITC4_PLUS_Q1_Q1" if warped else
+                  "interpolation": ("DKT" if dkt else "MITC4_PLUS_Q1_Q1" if warped else
                                     "MITC4_Q1_Q1" if quadrilateral else "P2_CR1"),
                   "scope": ("experimental_bilinear_normal_director" if warped else
                             "experimental_faceted_isotropic_midsurface")})

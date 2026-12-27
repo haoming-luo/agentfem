@@ -174,6 +174,7 @@ from .material_driver import (
     SmallStrainMaterialQuadratureResponse,
     update_material_points,
 )
+from .drucker_prager import PlaneStressDruckerPrager
 from .plasticity import (
     ChabocheCombinedHardening,
     ChabocheState,
@@ -338,6 +339,7 @@ __all__ = [
     "IsotropicElasticMaterial",
     "J2LinearIsotropicHardening",
     "J2TabulatedIsotropicHardening",
+    "PlaneStressDruckerPrager",
     "J2PlasticState",
     "J2Update",
     "PlasticEnergyIncrement",

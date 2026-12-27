@@ -28,6 +28,7 @@ from .properties import (
     ThermoElasticIsotropicProperties,
     TemperatureDependentThermoElasticProperties,
     TemperaturePropertyTable,
+    ThermalConductivity,
     temperature_property,
 )
 from .orientations import (
@@ -68,6 +69,7 @@ __all__ = [
     "ThermoElasticIsotropicProperties",
     "TemperatureDependentThermoElasticProperties",
     "TemperaturePropertyTable",
+    "ThermalConductivity",
     "FiberFrame",
     "MaterialFrame",
     "OrientedMaterial",

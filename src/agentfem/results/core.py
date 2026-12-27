@@ -483,8 +483,11 @@ class SimulationResult:
             require_nonempty=True,
         )
 
-    def add_verification(self, report):
-        """Attach scientific trust evidence without changing solver status.
+    def add_verification(self, report, *, replace: bool = False):
+        """Accumulate verification evidence without changing solver status.
+
+        Use replace=True only to intentionally discard the previous assessment.
+        Conflicting claims with the same name are rejected before mutation.
 
         ``status='completed'`` describes execution.  The verification report
         separately distinguishes computed, converged, verified, and validated
@@ -496,6 +499,25 @@ class SimulationResult:
 
         if not isinstance(report, VerificationReport):
             raise TypeError("add_verification requires a VerificationReport.")
+        previous = self.verification
+        if previous is not None and not replace:
+            from dataclasses import replace as updated
+            from ..verification import _unique_claims
+
+            if previous.scope != report.scope or (
+                previous.quality_policy and report.quality_policy
+                and previous.quality_policy != report.quality_policy
+            ):
+                raise ValueError("Incompatible verification scopes or policies; use replace=True explicitly.")
+            from ..verification import trust_rank
+            levels = (previous.minimum_trust_level, report.minimum_trust_level)
+            report = updated(
+                report, claims=_unique_claims((*previous.claims, *report.claims)),
+                computed=previous.computed and report.computed,
+                converged=previous.converged and report.converged,
+                quality_policy=previous.quality_policy or report.quality_policy,
+                minimum_trust_level=max(filter(None, levels), key=trust_rank, default=None),
+            )
         self.verification = report
         return report
 

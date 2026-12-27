@@ -78,6 +78,9 @@ def complete_result(
         from copy import deepcopy
         result.metadata["engineering_step"] = deepcopy(engineering)
     attach_checkpoint_contract(step, result)
+    from ._components import attach_component_metadata
+    study = getattr(getattr(context, "model", None), "study", None)
+    attach_component_metadata(result, result.fields.values(), study=study or getattr(step, "study", None))
     if selected_output is None:
         return result
 

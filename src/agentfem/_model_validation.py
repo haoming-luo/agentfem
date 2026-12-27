@@ -105,6 +105,33 @@ def validate_model(model, *, target=None, step_options=None):
                     )
                 )
 
+    if (getattr(study, "analysis", None) == "linear_static"
+            and getattr(study, "physics", None) == "solid_mechanics"
+            and study.assumption in ("plane_strain", "axisymmetric", "three_dimensional", None)
+            and (not step_options or step_options.get("K") is None)):
+        from .materials.properties import ElasticIsotropicProperties
+
+        for unknown in (model.fields if target is None else (target,)):
+            if getattr(unknown, "kind", None) != "displacement":
+                continue
+            degree = unknown.space.ufl_element().degree
+            for index, assignment in enumerate(model.materials):
+                law = assignment.item
+                if not isinstance(law, ElasticIsotropicProperties):
+                    continue
+                nu = float(law.poisson)
+                if .49 <= nu < .5:
+                    ratio = 2 * (1 + nu) / (3 * (1 - 2 * nu))
+                    issues.append(issue(
+                        "AFM-ELASTIC-LOCKING", f"model.materials[{index}]",
+                        f"Displacement degree {degree}, K/G={ratio:.4g}: near-incompressibility "
+                        "can cause volumetric locking or oscillatory mean stress.",
+                        severity="warning",
+                        hint="Compare displacement and integration-point pressure on refined "
+                             "meshes or with a stable displacement-pressure formulation. "
+                             "Force balance alone does not establish accuracy.",
+                        poisson=nu, bulk_to_shear=ratio, degree=degree, assumption=study.assumption,
+                    ))
     selected_material = None if step_options is None else step_options.get("material")
     analysis = None if study is None else getattr(study, "analysis", None)
     required_operators = {
@@ -115,6 +142,12 @@ def validate_model(model, *, target=None, step_options=None):
     # loads supply F after preflight; the provider checks their work pairs.
     if (analysis == "linear_static" and model.loads and step_options
             and getattr(step_options.get("K"), "kind", None) == "linear_shell"):
+        required_operators = ("K",)
+    if (analysis == "linear_buckling" and step_options
+            and step_options.get("reference_axial_force") is not None):
+        required_operators = ("K",)
+    if analysis == "linear_static" and getattr(study, "is_heat_transfer", False):
+        # A registered flux, source, convection or homogeneous RHS is lowered later.
         required_operators = ("K",)
     # Explicit and implicit procedures share a Study. The resolved algorithm
     # (including a Step override) determines what a complete system means.
@@ -357,7 +390,7 @@ def _validate_mesh_study(issues, *, model, study, mesh_domain, issue) -> None:
             )
         )
         return
-    if minimum_radius > tolerance:
+    if minimum_radius > tolerance or getattr(study, "is_heat_transfer", False):
         return
 
     names = {

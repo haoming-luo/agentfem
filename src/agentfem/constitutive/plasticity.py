@@ -11,7 +11,7 @@ independent of the global DOLFINx driver. Integration-point storage lives in
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import isfinite, sqrt
 from typing import ClassVar, Iterable, Literal
 
@@ -1499,6 +1499,37 @@ class UniaxialPlasticState:
 
     plastic_strain: float = 0.0
     equivalent_plastic_strain: float = 0.0
+
+
+def _plane_stress_update(material, strain, old):
+    """Enforce sigma_zz=0 by local Newton iteration on the 3-D return map.
+
+    Isotropic J2 starting from planar states preserves zero transverse shear.
+    Each trial uses the *same* committed state. Only the converged history
+    and Schur-complement tangent reach the global problem.
+    """
+    eps = np.array(strain, dtype=float, copy=True)
+    pe = old.plastic_strain
+    nu = material.poisson
+    eps[2, 2] = pe[2, 2] - nu/(1.-nu)*(eps[0, 0]-pe[0, 0]+eps[1, 1]-pe[1, 1])
+    for _ in range(25):
+        response = material.update(eps, old)
+        tangent = response.algorithmic_tangent
+        pivot = float(tangent[2, 2, 2, 2])
+        if not isfinite(pivot) or pivot <= 0.:
+            raise RuntimeError("Plane-stress J2: non-positive thickness tangent.")
+        residual = float(response.stress[2, 2])
+        scale = max(material.yield_stress, float(np.max(np.abs(response.stress))))
+        if abs(residual) <= 1.e-11 * scale:
+            condensed = tangent - np.einsum(
+                "ij,kl->ijkl", tangent[:, :, 2, 2], tangent[2, 2]/pivot
+            )
+            # There are no transverse shear DOFs in the reduced constitutive law.
+            condensed[2, :, :, :] = condensed[:, 2, :, :] = 0.
+            condensed[:, :, 2, :] = condensed[:, :, :, 2] = 0.
+            return replace(response, algorithmic_tangent=condensed)
+        eps[2, 2] -= residual / pivot
+    raise RuntimeError(f"Plane-stress J2: thickness iteration failed (sigma_zz={residual:g}).")
 
 
 def update_uniaxial(

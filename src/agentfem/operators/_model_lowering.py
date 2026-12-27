@@ -146,6 +146,7 @@ def lower_mass(
 def lower_conduction(
     temperature,
     *,
+    study=None,
     assignments: Sequence[_MaterialAssignment],
     selected: _MaterialAssignment | None = None,
     measure=None,
@@ -171,10 +172,16 @@ def lower_conduction(
             raise ValueError(
                 "Multiple-material conduction requires a region for every material."
             )
+        k = record.item.conductivity
+        if getattr(study, "analysis", None) == "nonlinear_static":
+            if hasattr(record.item, "conductivity_at"):
+                k = record.item.conductivity_at(temperature.value)
+        if getattr(study, "assumption", None) == "axisymmetric":
+            k = k * _axisymmetric.integration_weight(temperature, study)
         parts.append(
             core.conduction_operator(
                 temperature,
-                record.item.conductivity,
+                k,
                 measure=_measure(record, explicit=measure),
             ).renamed(
                 name

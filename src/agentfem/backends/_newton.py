@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
 import dolfinx
-from dolfinx import fem
+
 import ufl
 
 from ..kernel._incremental_runtime import (
@@ -28,7 +28,8 @@ def _check_options(options):
 def prepare(residual, tangent, solution, bcs, options):
     """Bind once. Coefficients, state and tangent values stay live."""
     if dolfinx.has_petsc:
-        return fem.form(residual), fem.form(tangent)
+        from ..assembly import make_form
+        return make_form(residual), make_form(tangent)
     from ._serial_linear import _terms, UnsupportedForm
 
     V = solution.function_space

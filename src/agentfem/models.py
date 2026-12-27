@@ -195,6 +195,26 @@ class Model:
         selected_value = (
             self._amplitude_by_name(value) if isinstance(value, str) else value
         )
+        if name is None and self.constraints:
+            # Two anonymous selectors often pin the same component at
+            # different points. Keep the first public name stable and never
+            # silently rename explicit labels used for reaction evidence.
+            region = location if location is not None else on
+            prefix = "time_dependent_fixed" if _is_amplitude_like(selected_value) else "fixed"
+            base = f"{prefix}_{getattr(region, 'name', 'location')}"
+            used = {item.name for item in constraint_api.dirichlet_constraints(self.constraints)}
+            suffixes = ("",)
+            if components is not None and not isinstance(components, Integral):
+                components = tuple(components)
+            ids = _all_components_or_none(target) if components is None else components
+            if ids is not None:
+                ids = (ids,) if isinstance(ids, Integral) else ids
+                suffixes = tuple(f"_component_{i}" for i in ids)
+            label, index = base, 1
+            while any(label + suffix in used for suffix in suffixes):
+                index += 1
+                label = f"{base}_{index}"
+            name = label
         if _is_amplitude_like(selected_value):
             created = _time_dependent_fix(
                 target,
@@ -938,6 +958,7 @@ class Model:
 
         return _model_lowering.lower_conduction(
             temperature,
+            study=self.study,
             assignments=tuple(self.materials),
             selected=(
                 self._material_record(material) if material is not None else None

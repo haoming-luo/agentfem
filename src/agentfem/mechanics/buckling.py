@@ -50,6 +50,8 @@ class LinearBucklingStep:
             "equation": "(K + KG_base + lambda KG_reference) phi = 0",
             "scope": "small_displacement_linear_elastic_conservative_loads",
             "modes": self.modes,
+            **({"beam": self.stiffness.summary(), "reference": self.geometric.summary()}
+               if self.geometric.kind == "beam_geometric" else {}),
             "solve": getattr(self, "info", None),
         }
 
@@ -67,20 +69,30 @@ class LinearBucklingStep:
             kind="buckling",
         )
         for i, (_, mode, _) in enumerate(self.pairs, 1):
+            if self.geometric.kind == "beam_geometric":
+                from ..results._thin_structure import beam_vectors
+                mode, rotation = beam_vectors(mode)
+                mode.name = f"Buckling_mode_{i}"
+                rotation.name = f"Buckling_mode_{i}_UR"
             result.add_field(
                 f"Buckling_mode_{i}",
                 mode,
                 description="Relative buckling shape, not a physical displacement or imperfection amplitude.",
+                processing={"method": "buckling_eigenproblem"} if self.geometric.kind == "beam_geometric" else None,
             )
+            if self.geometric.kind == "beam_geometric":
+                result.add_field(rotation.name, rotation, description="Relative buckling rotation.")
         return complete_result(self, result, output=output, strict_output=strict_output)
 
 
 def lower_buckling(model, request):
     """Build K and KG from registered regions and supplied equilibrium fields."""
     opts = dict(request.options)
-    if any(opts.get(key) is not None for key in ("K", "F", "solver_options")):
+    beam = opts.get("reference_axial_force") is not None
+    if any(opts.get(key) is not None for key in ("F", "solver_options")) or (not beam and opts.get("K") is not None):
         raise ValueError(
-            "AFM-BUCKLING-010: custom K/F and linear solver options are not supported by this provider."
+            "AFM-BUCKLING-010: custom K/F and linear solver options are not supported "
+            "except for the declared straight beam stiffness on the beam route."
         )
     target = request.target
     u = target.value
@@ -111,7 +123,7 @@ def lower_buckling(model, request):
         raise ValueError(
             "AFM-BUCKLING-007: positive integer mode/iteration counts and positive finite tolerance required."
         )
-    K = model.stiffness(target)
+    K = opts["K"] if beam else model.stiffness(target)
 
     def geometric(displacement, name):
         value = getattr(displacement, "value", displacement)
@@ -135,8 +147,15 @@ def lower_buckling(model, request):
             )
         return operators.combine(*parts, name=name)
 
-    reference = opts["reference_displacement"]
-    KG = geometric(reference, "KG_reference")
+    if beam:
+        if (study.dimension != 3 or K.operation != "primitive"
+                or K.expression.arguments() != (target.test, target.trial)):
+            raise ValueError("AFM-BUCKLING-011: use a straight beam stiffness on the 3D target space.")
+        KG = operators.beam_geometric_stiffness(
+            target.trial, target.test, frame=K.metadata["frame"],
+            axial_force=opts["reference_axial_force"], theory=K.kind.removesuffix("_beam"))
+    else:
+        KG = geometric(opts["reference_displacement"], "KG_reference")
     base = opts.get("base_displacement")
     if base is not None:
         K = operators.combine(K, geometric(base, "KG_base"), name="K_base")

@@ -94,7 +94,10 @@ def from_analysis_step(
         and getattr(step.study, "is_solid_mechanics", False)
         and len(tuple(getattr(solution, "ufl_shape", ()))) == 1
     )
-    if is_static_solid:
+    if is_static_solid and getattr(step.system.stiffness, "kind", None) == "projection":
+        result.metadata["static_equilibrium"] = {
+            "status": "not_applicable", "reason": "Projection, not force equilibrium."}
+    elif is_static_solid:
         _add_static_balance_evidence(step, result)
     elif physical_fields is not None:
         # Work pairs all generalized DOFs with their conjugate loads; do not
@@ -113,6 +116,8 @@ def from_analysis_step(
             "kinematics": "small_rotation",
             "generalized_state_unchanged": True,
         }
+        from ._thin_structure import add_beam_balance
+        add_beam_balance(step, solution, result)
     return complete_result(
         step,
         result,
@@ -161,6 +166,7 @@ def _add_static_balance_evidence(step, result) -> None:
     try:
         equilibrium = static_force_balance(
             step.problem,
+            axisymmetric=getattr(step.study, "assumption", None) == "axisymmetric",
             cartesian_moment=(getattr(step.study, "analysis", None) == "linear_static" and
                               getattr(step.study, "assumption", None) in (None, "plane_strain", "plane_stress")),
             constraints=step.constraint_assets,
@@ -190,6 +196,10 @@ def _add_static_balance_evidence(step, result) -> None:
             {
                 "external_force_resultant": equilibrium.external,
                 "reaction_force_resultant": equilibrium.reaction,
+                **({"elastic_support_force_resultant": equilibrium.elastic_support,
+                    "strong_reaction_force_resultant": (equilibrium.reaction
+                        - equilibrium.elastic_support - equilibrium.provider_reaction)}
+                   if equilibrium.elastic_support is not None else {}),
                 "provider_reaction_force_resultant": equilibrium.provider_reaction,
                 "force_balance_residual": equilibrium.residual,
                 "relative_force_balance_error": equilibrium.relative_error,
@@ -208,7 +218,9 @@ def _add_static_balance_evidence(step, result) -> None:
                     "Physical-space resultant supplied by MPC, weak, or "
                     "contact providers."
                 ),
-                "force_balance_residual": ("Reaction plus external-force resultant."),
+                "force_balance_residual": (
+                    "Axial reaction plus external axial force; radial variation is not rigid."
+                    if equilibrium.axial_only else "Reaction plus external-force resultant."),
                 "relative_force_balance_error": (
                     "Norm of the global force-balance residual divided by the "
                     "largest assembled load/reaction magnitude before cancellation. "

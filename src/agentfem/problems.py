@@ -431,6 +431,7 @@ class NonlinearVariationalProblem:
     name: str = "nonlinear_problem"
     petsc_options_prefix: str = "agentfem_nonlinear_"
     procedure: object | None = None
+    solution_unit: str | None = None
     last_solve_info: object | None = field(default=None, init=False)
 
     def solve(self):
@@ -447,7 +448,7 @@ class NonlinearVariationalProblem:
         self.last_solve_info = info
         return solution
 
-    def solve_result(self):
+    def solve_result(self, *, output=None, strict_output: bool = False):
         """Solve and return a result with nonlinear convergence evidence."""
 
         from .results._problem import from_nonlinear_variational_problem
@@ -462,6 +463,8 @@ class NonlinearVariationalProblem:
         result = from_nonlinear_variational_problem(
             self,
             solution,
+            output=output,
+            strict_output=strict_output,
         )
         return attach_performance(
             result,

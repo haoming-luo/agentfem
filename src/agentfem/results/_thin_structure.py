@@ -12,11 +12,48 @@ import ufl
 from dolfinx import fem
 
 _SHELL_POINTS = {"S_SP1": -1., "S_SP2": 0., "S_SP3": 1.}
+_BEAMS = {"timoshenko_beam", "euler_bernoulli_beam"}
+
+
+def beam_section(operator):
+    """Identify a unique physical beam in a sum without mutating operator identity."""
+    if getattr(operator, "operation", None) not in {"sum", "scale"}:
+        return operator.metadata if getattr(operator, "kind", None) in _BEAMS else None
+
+    def sources(record, scaled=False):
+        if record.get("operation") in {"sum", "scale"}:
+            for part in record["parts"]:
+                yield from sources(part["operator"], scaled or record["operation"] == "scale")
+        elif record.get("kind") in _BEAMS:
+            if scaled:
+                raise ValueError("For beam resultants specify physical rigidities directly, "
+                                 "not a scaled beam operator.")
+            yield record["metadata"]
+
+    candidates = list(sources(operator.summary()))
+    if len(candidates) > 1:
+        raise ValueError("Multiple beam stiffnesses have ambiguous section resultants; "
+                         "supply one physical beam plus auxiliary contributions.")
+    return candidates[0] if candidates else None
+
+
+def beam_vectors(solution):
+    """Extract nodal translations and rotations from a blocked six-DOF field."""
+    mesh = solution.function_space.mesh
+    space = fem.functionspace(mesh, ("P", 1, (3,)))
+    displacement, rotation = fem.Function(space), fem.Function(space)
+    for target, offset in ((displacement, 0), (rotation, 3)):
+        target.interpolate(fem.Expression(
+            ufl.as_vector([solution[i + offset] for i in range(3)]),
+            space.element.interpolation_points))
+        target.x.scatter_forward()
+    return displacement, rotation
 
 
 def primary_fields(step, solution):
-    kind = getattr(getattr(step.system, "stiffness", None), "kind", None)
-    if kind not in {"timoshenko_beam", "reissner_mindlin_plate", "linear_shell"}:
+    stiffness = getattr(step.system, "stiffness", None)
+    kind = getattr(stiffness, "kind", None)
+    if kind not in {"reissner_mindlin_plate", "linear_shell"} and beam_section(stiffness) is None:
         return None
     mesh = solution.function_space.mesh
     if kind == "linear_shell":
@@ -30,12 +67,7 @@ def primary_fields(step, solution):
             ufl.as_vector((0., 0., w)), space.element.interpolation_points))
         rotation = solution.sub(1).collapse()
     else:
-        space = fem.functionspace(mesh, ("P", 1, (3,)))
-        displacement, rotation = fem.Function(space), fem.Function(space)
-        for target, offset in ((displacement, 0), (rotation, 3)):
-            target.interpolate(fem.Expression(
-                ufl.as_vector([solution[i + offset] for i in range(3)]),
-                space.element.interpolation_points))
+        displacement, rotation = beam_vectors(solution)
     displacement.name = "U"
     rotation.name = "SLOPE" if kind == "reissner_mindlin_plate" else "UR"
     displacement.x.scatter_forward()
@@ -47,7 +79,8 @@ def _shell_expressions(solution, data, *, warped=False):
     from ..backends._coefficients import live_scalars
     domain = solution.function_space.mesh
     from ..operators._linear_shell import _strains
-    e, b, g, _ = _strains(solution, domain, warped=warped)
+    dkt = data.get("interpolation") == "DKT"
+    e, b, g, _ = _strains(solution, domain, warped=warped, dkt=dkt)
     n = ufl.CellNormal(domain)
     P = ufl.Identity(3)-ufl.outer(n, n)
     E, nu, t, k = live_scalars(solution, data["young"], data["poisson"],
@@ -59,6 +92,8 @@ def _shell_expressions(solution, data, *, warped=False):
     expressions = {"SF": E*t/(1-nu**2)*elastic(e),
                    "SM": E*t**3/(12*(1-nu**2))*elastic(b),
                    "SQ": k*E*t/(2*(1+nu))*g}
+    if dkt:
+        del expressions["SQ"]  # not an independent shear constitutive law
     return expressions, t
 
 
@@ -68,6 +103,11 @@ def section_fields(step, solution, requested=None):
     from ._field_metadata import projected_field_processing
     operator = step.system.stiffness
     kind, data = operator.kind, operator.metadata
+    section = beam_section(operator)
+    if section is not None:
+        data = section
+        kind = ("euler_bernoulli_beam" if data.get("interpolation") == "cubic_hermite"
+                else "timoshenko_beam")
     domain = solution.function_space.mesh
     basis = "global_cartesian"
     warped = kind == "linear_shell" and data.get("interpolation") == "MITC4_PLUS_Q1_Q1"
@@ -86,6 +126,10 @@ def section_fields(step, solution, requested=None):
         dr = ufl.grad(rotation)*tangent
         shear = du-ufl.cross(rotation, tangent)
         a = data["rigidities"]
+        if kind == "euler_bernoulli_beam":
+            # Cell-mean force and moment of a two-node Hermite beam.
+            h2 = ufl.CellDiameter(domain)**2
+            a = (a[0], 12*a[3]/h2, 12*a[2]/h2, *a[1:])
         expressions = {"SF": ufl.as_vector((a[0]*ufl.dot(du, tangent),
                                              a[1]*ufl.dot(shear, axis1), a[2]*ufl.dot(shear, axis2))),
                        "SM": ufl.as_vector((a[3]*ufl.dot(dr, tangent),
@@ -114,7 +158,7 @@ def section_fields(step, solution, requested=None):
             **projected_field_processing(field), "quantity": "section_resultant",
             "basis": basis, "operator": kind,
             "measure": "force" if name != "SM" else "moment",
-            "per_unit_width": kind != "timoshenko_beam",
+            "per_unit_width": kind not in _BEAMS,
         }
         if kind == "linear_shell" and data.get("interpolation"):
             field._agentfem_processing["interpolation"] = data["interpolation"]
@@ -127,12 +171,100 @@ def section_fields(step, solution, requested=None):
                 variable="S", section_point=int(xi)+2, section_points=3, rule="simpson",
                 xi=xi, reference_offset=.5*t*xi, normal="oriented_cell_normal",
                 recovery="linear_elastic_cell_average")
-        if kind == "timoshenko_beam":
+        if kind in _BEAMS:
             field._agentfem_processing.update({"frame": data["frame"],
                 "component_names": ["Axial", "Shear 1", "Shear 2"] if name == "SF"
                 else ["Torsion", "Bending 1", "Bending 2"]})
         result.append(field)
     return tuple(result)
+
+
+def add_beam_balance(step, solution, result):
+    """Sum nodal forces and X cross force + nodal couple, counting owners once."""
+    import numpy as np
+    from mpi4py import MPI
+    from ..kernel import dofs
+    from .quantities import _owned_loads, StaticForceBalance
+
+    K = step.system.stiffness
+    if beam_section(K) is None:
+        return
+
+    def admitted(record):
+        if record["operation"] == "sum":
+            if len(record["parts"]) != record["metadata"]["operand_count"]:
+                return False
+        elif record["operation"] != "scale":
+            return record["kind"] in _BEAMS or record["kind"] == "elastic_support"
+        return all(admitted(part["operator"]) for part in record["parts"])
+
+    V = solution.function_space
+    support = getattr(K, "support_form", None)
+    if (V.dofmap.index_map_bs != 6 or step.constraint_dual_provider is not None
+            or step.problem.mpc_constraint is not None or not admitted(K.summary())
+            or (K.operation == "sum" and support is None)):
+        result.metadata["static_equilibrium"] = {
+            "status": "unavailable",
+            "reason": "Beam balance requires strong supports and declared elastic_support stiffness only.",
+        }
+        return
+
+    loads = _owned_loads(step.system.rhs_form(), V).reshape(-1, 6)
+    # Retain reactions only on prescribed DOFs. Free residuals must be
+    # allowed to show up as a nonzero equilibrium error.
+    residual = dofs.owned_array(step.reaction_field())
+    fixed = np.zeros_like(residual)
+    for bc in step.bcs:
+        indices, owned = bc.dof_indices()
+        fixed[indices[:owned]] = residual[indices[:owned]]
+    springs = np.zeros_like(loads)
+    if support is not None:
+        springs = -_owned_loads(ufl.action(support, solution), V).reshape(-1, 6)
+
+    xyz = V.tabulate_dof_coordinates()[:len(loads), :3]
+    channels = np.stack((loads, fixed.reshape(-1, 6), springs))
+    forces, couples = channels[:, :, :3], channels[:, :, 3:]
+    arms = np.cross(xyz, forces)
+    local = np.concatenate((forces, arms+couples, np.abs(forces), np.abs(arms)+np.abs(couples)), axis=2)
+    totals = np.empty((3, 12), dtype=local.dtype)
+    V.mesh.comm.Allreduce(local.sum(axis=1), totals, op=MPI.SUM)
+    evidence = {"reaction_scope": "strong_dirichlet_and_declared_elastic_supports",
+                "operator": "beam", "configuration": "reference"}
+    quantities, units = {}, {}
+    for offset, key, unit in ((0, "force", field_unit(step, "SF")),
+                              (3, "moment", field_unit(step, "SM"))):
+        external, strong, elastic = totals[:, offset:offset+3]
+        reaction = strong + elastic
+        error = reaction + external
+        scale = float(np.max(totals[:, offset+6:offset+9].sum(axis=1)))
+        absolute = float(np.linalg.norm(error))
+        data = {"external": external.tolist(), "reaction": reaction.tolist(),
+                "strong_reaction": strong.tolist(), "elastic_support": elastic.tolist(),
+                "residual": error.tolist(), "absolute_error": absolute,
+                "normalization_"+key: scale, "relative_error": absolute/scale if scale else None}
+        if key == "moment":
+            data.update(origin=[0.]*3, includes_nodal_couples=True, unit=unit)
+            evidence["moment_about_origin"] = data
+        else:
+            evidence.update(StaticForceBalance(
+                external=external, reaction=reaction, residual=error, absolute_error=absolute,
+                relative_error=absolute/scale if scale else 0., provider_reaction=np.zeros(3),
+                reaction_scope=evidence["reaction_scope"], elastic_support=elastic,
+                normalization_force=scale, resultant_normalization_force=max(
+                    float(np.linalg.norm(v)) for v in (external, strong, elastic, reaction))
+            ).as_dict())
+            evidence["normalization"] = "max(external, strong reaction, elastic support) nodal force L1"
+        for label in ("external", "reaction", "strong_reaction", "elastic_support"):
+            name = f"{label}_{key}_resultant"
+            quantities[name] = data[label]
+            units[name] = unit
+        quantities[key+"_balance_residual"] = data["residual"]
+        units[key+"_balance_residual"] = unit
+        if scale:
+            quantities[f"relative_{key}_balance_error"] = data["relative_error"]
+            units[f"relative_{key}_balance_error"] = "1"
+    result.add_quantities(quantities, units=units, kind="diagnostic")
+    result.metadata["static_equilibrium"] = evidence
 
 
 def field_unit(step, name):
@@ -146,7 +278,7 @@ def field_unit(step, name):
         return None
     if name in _SHELL_POINTS:
         return step.result_units.get("S") or f"({force})/({length})^2"
-    if step.system.stiffness.kind == "timoshenko_beam":
+    if beam_section(step.system.stiffness) is not None:
         return f"({force})*{length}" if name == "SM" else force
     return force if name == "SM" else f"({force})/{length}"
 

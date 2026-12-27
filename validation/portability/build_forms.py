@@ -62,6 +62,12 @@ def elasticity_forms(domain, degree):
     yield forms.body_load_form(load, v)
     yield forms.mass_form(fem.Constant(domain, 1.), u, v)
     material = elasticity.isotropic_elastic(young=1., poisson=.25, density=1.)
+    if (degree == 1 and domain.topology.cell_name() == "quadrilateral"
+            and domain.ufl_domain().ufl_coordinate_element().embedded_superdegree == 1):
+        from agentfem import fields
+        yield operators.elastic_stiffness(
+            fields.displacement(domain), material, mean_dilatation=True,
+            study=studies.static_solid(dimension=2, assumption="plane_strain")).expression
     for assumption in (("plane_strain", "plane_stress") if dim == 2 else (None,)):
         study = studies.static_solid(dimension=dim, assumption=assumption)
         yield stiffness_operator(u, v, material, study=study).expression

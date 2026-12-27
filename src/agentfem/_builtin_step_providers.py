@@ -126,6 +126,9 @@ def _model_material_provider(*, accepts, description, methods=(), diagnose=None,
 
 
 def _linear_static_rejection(model, request):
+    if getattr(model.study, "physics", None) == "heat_transfer":
+        from ._step_builders_thermal import steady_heat_rejection
+        return steady_heat_rejection(model, K=request.options.get("K"), F=request.options.get("F"))
     if getattr(request.target, "kind", None) != "shell":
         from .loads import NodalForce
         if any(isinstance(load, NodalForce) for load in model.loads):
@@ -159,7 +162,12 @@ def _linear_static_rejection(model, request):
         return None
     if not model.loads:
         return "Apply a shell edge moment, edge traction or force per midsurface area."
+    from .loads import NodalForce
     for load in model.loads:
+        if isinstance(load, NodalForce):
+            if len(load.value) != 3:
+                return "Linear shell nodal forces require three global force components."
+            continue
         reason = _shell_load_rejection(load, model.domain)
         if reason:
             return reason
@@ -187,7 +195,7 @@ def _accept_linear_static(model, request: StepRequest) -> bool:
         )
     if physics == "heat_transfer":
         return _is_scalar_target(request.target) and (
-            _has_complete_linear_system(request)
+            request.options.get("K") is not None
             or _all_materials_support(model, request, _supports_conduction)
         )
     return False
@@ -266,6 +274,30 @@ def _accept_coupled_thermoelastic(model, request: StepRequest) -> bool:
 def _lower_coupled_thermoelastic(model, request):
     from ._step_builders_coupled import thermoelastic
     return thermoelastic(model, request)
+
+
+def _steady_nonlinear_heat_rejection(model, request):
+    if getattr(model.study, "physics", None) == "heat_transfer":
+        if request.options.get("K") is not None or request.options.get("F") is not None:
+            return "Nonlinear steady heat uses registered conductivity and thermal loads, not explicit K/F."
+    return None
+
+
+def _accept_steady_nonlinear_heat(model, request):
+    return (getattr(model.study, "physics", None) == "heat_transfer"
+            and request.target is not None and _is_scalar_target(request.target)
+            and not _steady_nonlinear_heat_rejection(model, request)
+            and _all_materials_support(model, request, _supports_conduction))
+
+
+def _lower_steady_nonlinear_heat(model, request):
+    from ._step_builders_thermal import nonlinear_steady_heat
+
+    return nonlinear_steady_heat(
+        model, target=request.target, constraints=request.options.get("constraints"),
+        name=request.options.get("name") or "steady_heat_transfer",
+        solver_options=request.options.get("solver_options"),
+    )
 
 
 def _accept_transient_heat(model, request: StepRequest) -> bool:
@@ -385,7 +417,7 @@ def _j2_preconditions(model, request: StepRequest) -> bool:
             getattr(study, "dimension", None) == 3
             or (
                 getattr(study, "dimension", None) == 2
-                and getattr(study, "assumption", None) == "axisymmetric"
+                and getattr(study, "assumption", None) in ("axisymmetric", "plane_strain", "plane_stress")
             )
         )
         and _all_materials_support(
@@ -404,14 +436,18 @@ def _accept_j2(model, request: StepRequest) -> bool:
 
 
 def _small_strain_material_preconditions(model, request: StepRequest) -> bool:
-    from .constitutive.small_strain_user_material import SmallStrainUserMaterial
+    from .constitutive.small_strain_user_material import (
+        SmallStrainUserMaterial, _matches_small_strain_kinematics,
+    )
 
     study = getattr(model, "study", None)
     material = _selected_material(model, request)
     return (
         getattr(study, "analysis", None) == "nonlinear_static"
         and getattr(study, "physics", None) == "solid_mechanics"
-        and getattr(study, "dimension", None) == 3
+        and _matches_small_strain_kinematics(
+            material, getattr(study, "dimension", None), getattr(study, "assumption", None)
+        )
         and _is_vector_target(request.target)
         and isinstance(material, SmallStrainUserMaterial)
     )
@@ -1027,7 +1063,7 @@ def _implicit_creep_preconditions(model, request: StepRequest) -> bool:
             getattr(study, "dimension", None) == 3
             or (
                 getattr(study, "dimension", None) == 2
-                and getattr(study, "assumption", None) == "axisymmetric"
+                and getattr(study, "assumption", None) in {"axisymmetric", "plane_strain"}
             )
         )
         and _is_vector_target(request.target)
@@ -1485,7 +1521,8 @@ def _accept_modal(model, request: StepRequest) -> bool:
     complete_system = all(request.options.get(item) is not None for item in ("M", "K"))
     return (
         request.target is not None
-        and _is_vector_target(request.target)
+        and (_is_vector_target(request.target)
+             or (complete_system and getattr(request.target, "kind", None) == "scalar_unknown"))
         and getattr(getattr(model, "study", None), "physics", None) == "solid_mechanics"
         and getattr(getattr(model, "study", None), "analysis", None) == "modal"
         and (
@@ -1499,6 +1536,12 @@ def _lower_modal(model, request: StepRequest):
     from . import _step_builders
 
     options = dict(request.options)
+    if getattr(request.target, "kind", None) == "scalar_unknown":
+        expected = (request.target.test, request.target.trial)
+        for key in ("M", "K"):
+            form = getattr(options[key], "expression", options[key])
+            if not callable(getattr(form, "arguments", None)) or form.arguments() != expected:
+                raise ValueError(f"AFM-MODAL-SPACE: {key} must be bilinear on the scalar target space.")
     for key in (
         "material",
         "F",
@@ -1944,6 +1987,19 @@ register_step_provider(
 )
 register_step_provider(
     _model_material_provider(
+        name="nonlinear_steady_heat",
+        analyses=("nonlinear_static",),
+        diagnose=_steady_nonlinear_heat_rejection,
+        accepts=_accept_steady_nonlinear_heat,
+        lower=_lower_steady_nonlinear_heat,
+        priority=100,
+        description="Newton equilibrium for steady conduction with k(T), sources, flux and convection.",
+        procedure="standard/newton",
+        option_contract=_option_contract(),
+    )
+)
+register_step_provider(
+    _model_material_provider(
         name="linear_static_operators",
         diagnose=_linear_static_rejection,
         analyses=("linear_static",),
@@ -2046,8 +2102,8 @@ register_step_provider(
         lower=_lower_j2,
         priority=110,
         description=(
-            "Lower J2 plasticity to quadrature-state Newton equilibrium "
-            "with algorithmic tangent and cutback."
+            "Small-strain J2 in 3D, axisymmetry or unit-thickness plane strain/stress "
+            "(planar: PETSc). Newton equilibrium with consistent tangent and cutback."
         ),
         procedure="standard/newton/stateful",
         option_contract=_option_contract(
@@ -2240,6 +2296,7 @@ register_step_provider(
 
 def _accept_buckling(model, request):
     return (_is_vector_target(request.target)
+            and request.option("reference_axial_force") is None
             and getattr(model.study, "physics", None) == "solid_mechanics"
             and _all_materials_support(model, request, _supports_elasticity))
 
@@ -2247,6 +2304,27 @@ def _accept_buckling(model, request):
 def _lower_buckling(model, request):
     from .mechanics.buckling import lower_buckling
     return lower_buckling(model, request)
+
+
+def _accept_beam_buckling(model, request):
+    return (_is_vector_target(request.target)
+            and getattr(model.study, "physics", None) == "solid_mechanics"
+            and getattr(request.option("K"), "kind", None) in
+            {"timoshenko_beam", "euler_bernoulli_beam"})
+
+
+register_step_provider(StepProvider(
+    name="linear_beam_buckling", analyses=("linear_buckling",),
+    accepts=_accept_beam_buckling, lower=_lower_buckling, priority=115,
+    description="Straight beam stability under a uniform signed axial force (negative compression).",
+    procedure="standard/generalized_nonhermitian_eigenproblem",
+    option_contract=StepOptionContract(
+        # model.step forwards F=None and solver_options=None even when
+        # omitted. lower_buckling rejects actual force or solver overrides.
+        accepted=("K", "F", "solver_options", "reference_axial_force", "reference_name", "constraints", "modes",
+                  "tolerance", "maximum_iterations", "name", "output"),
+        required=("K", "reference_axial_force", "reference_name")),
+))
 
 
 register_step_provider(StepProvider(

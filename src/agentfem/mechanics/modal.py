@@ -190,6 +190,7 @@ class ModalAnalysisStep:
     eigenvalues: np.ndarray | None = field(default=None, init=False)
     mode_shapes: tuple[object, ...] = field(default=(), init=False)
     last_solve_info: ModalSolveInfo | None = field(default=None, init=False)
+    last_attempt_info: ModalSolveInfo | None = field(default=None, init=False)
     _executed_identity: dict[str, object] | None = field(
         default=None,
         init=False,
@@ -222,6 +223,8 @@ class ModalAnalysisStep:
     def solve(self):
         """Execute the distributed eigensolve and retain modal evidence."""
 
+        # Trial evidence is separate from the last atomically accepted basis.
+        self.last_attempt_info = None
         solution = getattr(self.target, "value", self.target)
         selected_bcs = _collect_modal_bcs_collectively(
             solution,
@@ -248,14 +251,12 @@ class ModalAnalysisStep:
             tolerance=float(self.tolerance),
             rigid_mode_tolerance=float(self.rigid_mode_tolerance),
         )
+        self.last_attempt_info = solve_info
         if not solve_info.converged:
-            raise RuntimeError(
-                f"Modal solve accepted {solve_info.accepted_modes} of "
-                f"{solve_info.requested_modes} requested modes."
-            )
+            raise _modal_failure(solve_info, self.tolerance)
+        self.last_solve_info = solve_info
         self.eigenvalues = eigenvalues
         self.mode_shapes = mode_shapes
-        self.last_solve_info = solve_info
         self._executed_identity = executable_identity
         self._executed_request_manifest = request_manifest
         return self.mode_shapes
@@ -407,6 +408,40 @@ class ModalAnalysisStep:
                 else self.last_solve_info.as_dict()
             ),
         }
+
+
+def _modal_failure(info, tolerance):
+    """Explain every failed quality gate. Keep truncation evidence separate."""
+    from ..diagnostics import ComputationalFailure
+
+    failures = []
+
+    def check(metric, value, limit, **context):
+        if not np.isfinite(value) or value > limit:
+            failures.append({"metric": metric, "limit": float(limit),
+                             "value": float(value) if np.isfinite(value) else None, **context})
+
+    if info.accepted_modes < info.requested_modes:
+        failures.append({"metric": "mode_count", "value": info.accepted_modes,
+                         "minimum": info.requested_modes})
+    if len(info.residual_norms) != info.accepted_modes:
+        failures.append({"metric": "residual_count", "value": len(info.residual_norms),
+                         "expected": info.accepted_modes})
+    for index, value in enumerate(info.residual_norms, 1):
+        check("relative_residual", value, info.residual_tolerance, mode=index)
+    for metric in ("mass_orthogonality_error", "stiffness_diagonalization_error"):
+        check(metric, getattr(info, metric), info.orthogonality_tolerance)
+    for metric in ("mass_symmetric", "stiffness_symmetric"):
+        if not getattr(info, metric):
+            failures.append({"metric": metric, "value": False})
+    message = ", ".join(dict.fromkeys(f["metric"] for f in failures))
+    return ComputationalFailure({
+        "code": "AFM-MODAL-QUALITY", "stage": "modal_quality",
+        "selected_modes": info.accepted_modes, "requested_modes": info.requested_modes,
+        "solver_tolerance": float(tolerance), "failures": failures,
+        "selected_clusters_complete": info.selected_clusters_complete,
+        "suggestions": ["Check constraints, spectral target, matrix scaling and conditioning."],
+    }, f"Modal solve rejected {info.accepted_modes}/{info.requested_modes} candidates: {message}.")
 
 
 def _select_modal_solution(

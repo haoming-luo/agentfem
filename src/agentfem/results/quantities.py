@@ -123,6 +123,8 @@ class StaticForceBalance:
     normalization_force: float = 0.0
     resultant_normalization_force: float = 0.0
     moment: dict | None = None
+    axial_only: bool = False
+    elastic_support: object | None = None
 
     def as_dict(self) -> dict[str, object]:
         def value(item):
@@ -134,10 +136,20 @@ class StaticForceBalance:
             "external_force_resultant": value(self.external),
             "reaction_force_resultant": value(self.reaction),
             "provider_reaction_force_resultant": value(self.provider_reaction),
+            **({"elastic_support_force_resultant": value(self.elastic_support),
+                "strong_reaction_force_resultant": value(
+                    self.reaction - self.elastic_support - self.provider_reaction)}
+               if self.elastic_support is not None else {}),
             "force_balance_residual": value(self.residual),
             "absolute_error": float(self.absolute_error),
             "relative_error": float(self.relative_error),
-            "definition": "reaction + assembled external force",
+            "definition": ("axial (z) component of reaction + assembled external force"
+                           if self.axial_only else "reaction + assembled external force"),
+            **({"checked_components": ["z"],
+                "excluded_radial_generalized_force": float(
+                    np.asarray(self.external)[0] + np.asarray(self.reaction)[0]),
+                "reason": "Uniform radial variation produces hoop strain, not rigid translation."}
+               if self.axial_only else {}),
             "reaction_scope": self.reaction_scope,
             "normalization_force": float(self.normalization_force),
             "normalization": "max(load dof L1, strong-reaction dof L1, sum of provider resultant norms)",
@@ -685,7 +697,7 @@ def _owned_loads(expression, space):
         vector.destroy()
 
 
-def _cartesian_moment(reaction, nodal_loads):
+def _cartesian_moment(reaction, nodal_loads, support_loads=None):
     """Sum owned nodal forces about X=0. Valid only for Cartesian nodal solids."""
     space = reaction.function_space
     dim = space.mesh.geometry.dim
@@ -694,6 +706,8 @@ def _cartesian_moment(reaction, nodal_loads):
             or not getattr(space.element, "interpolation_ident", False)):
         return None
     forces = dofs.owned_array(reaction).reshape(-1, dim)
+    if support_loads is not None:
+        forces = forces + support_loads.reshape(-1, dim)
     external = nodal_loads[0].reshape(-1, dim) if nodal_loads else np.zeros_like(forces)
     positions = space.tabulate_dof_coordinates()[:len(forces), :dim]
 
@@ -727,9 +741,12 @@ def static_force_balance(
     constraints=(),
     provider_duals=(),
     cartesian_moment=False,
+    axisymmetric=False,
 ) -> StaticForceBalance:
     """Evaluate ``R + F = 0`` for a converged static solid.
 
+    For axisymmetric solids the resultants retain both generalized components,
+    but only z is a rigid translation. The residual is then a scalar, in z.
     Request cartesian_moment only for linear Cartesian displacement solids.
     The moment is unavailable for provider duals and non-nodal fields.
     Strong-Dirichlet reactions come from the unconstrained residual. Affine
@@ -773,7 +790,25 @@ def static_force_balance(
         )
         provider_magnitude += float(np.linalg.norm(selected.reshape(-1)))
     reaction = strong_reaction + provider_reaction
+    stiffness = getattr(getattr(problem, "system", None), "stiffness", None)
+    support_form = getattr(stiffness, "support_form", None)
+    backing = backing_loads = None
+    if support_form is not None:
+        import ufl
+        space = reaction_field.function_space
+        if reaction.ndim != 1 or reaction.size != space.dofmap.index_map_bs:
+            raise NotImplementedError("Elastic backing requires a blocked displacement field.")
+        backing_loads = -_owned_loads(ufl.action(support_form, problem._solution()), space)
+        local = backing_loads.reshape(-1, reaction.size).sum(axis=0)
+        backing = np.empty_like(local)
+        space.mesh.comm.Allreduce(local, backing, op=MPI.SUM)
+        reaction_magnitude += space.mesh.comm.allreduce(float(np.abs(backing_loads).sum()), op=MPI.SUM)
+        reaction = reaction + backing
     residual = np.asarray(external) + np.asarray(reaction)
+    if axisymmetric:
+        if residual.shape != (2,) or cartesian_moment:
+            raise ValueError("Axisymmetric balance requires (r,z) and no Cartesian moment.")
+        residual = np.asarray(residual[1])
     absolute = float(np.linalg.norm(np.atleast_1d(residual)))
     resultant_scale = max(
         float(np.linalg.norm(np.atleast_1d(external))),
@@ -798,8 +833,11 @@ def static_force_balance(
         ),
         reaction_scope=str(contract["reaction_scope"]),
         normalization_force=scale,
+        axial_only=axisymmetric,
         resultant_normalization_force=resultant_scale,
-        moment=_cartesian_moment(reaction_field, nodal_loads) if nodal_loads is not None else None,
+        elastic_support=backing,
+        moment=(_cartesian_moment(reaction_field, nodal_loads, backing_loads)
+                if nodal_loads is not None else None),
     )
 
 
@@ -950,6 +988,8 @@ def sample_points(
     padding: float = 1.0e-10,
     missing: str = "raise",
     return_info: bool = False,
+    component=None,
+    study=None,
 ) -> np.ndarray | PointSample:
     """Evaluate a finite-element field at common physical points under MPI.
 
@@ -958,12 +998,19 @@ def sample_points(
     are shared collectively.  For discontinuous fields, a point exactly on an
     interelement boundary uses the lowest-rank, lowest-local-cell candidate;
     sample inside the intended cell when a one-sided value is required.
+    Use component="ZZ" with an axisymmetric FieldResult or supply study=...
+    for a raw field. Integer and tuple component indices are also accepted.
     """
 
-    function = field_api.unwrap(field)
+    from .core import FieldResult
+    from ._components import component_index
+    function = field_api.unwrap(field.field if isinstance(field, FieldResult) else field)
     domain = function.function_space.mesh
     comm = domain.comm
     try:
+        selection = None if component is None else component_index(field, component, study=study)
+        if isinstance(field, FieldResult) and field.location == "quadrature_points":
+            raise ValueError("Quadrature fields require explicit recovery before spatial sampling.")
         selected_padding = float(padding)
         if not np.isfinite(selected_padding) or selected_padding < 0.0:
             raise ValueError("sample_points padding must be finite and non-negative.")
@@ -979,14 +1026,14 @@ def sample_points(
         raise ValueError("sample_points: " + "; ".join(
             f"rank {rank}: {error}" for rank, error in enumerate(coordinate_errors)
             if error is not None))
-    contract = (selected_missing, selected_padding, tuple(function.ufl_shape), function.x.array.dtype.str)
+    contract = (selected_missing, selected_padding, tuple(function.ufl_shape), function.x.array.dtype.str, selection)
     contracts = _mpi_collectives.object_allgather(comm, contract)
     if any(item != contracts[0] for item in contracts):
-        raise ValueError("AFM-POINT-CONTRACT: missing policy, padding, field shape and scalar dtype must agree on every rank.")
+        raise ValueError("AFM-POINT-CONTRACT: missing policy, padding, field shape, scalar dtype and component must agree on every rank.")
     _require_collective_points(coordinates, comm)
     point_count = int(coordinates.shape[0])
     if point_count == 0:
-        shape = tuple(getattr(function, "ufl_shape", ()))
+        shape = () if selection is not None else tuple(getattr(function, "ufl_shape", ()))
         empty = np.empty((0, *shape), dtype=function.x.array.dtype)
         return PointSample(coordinates, empty, np.empty(0, dtype=bool), np.empty(0, dtype=bool)) if return_info else empty
 
@@ -1054,9 +1101,11 @@ def sample_points(
     if missing_indices.size:
         values[missing_indices] = np.nan
     shaped = values.reshape((point_count, *value_shape)) if value_shape else values[:, 0]
+    if selection is not None:
+        shaped = shaped[(slice(None), *selection)]
     if return_info:
         return PointSample(coordinates, shaped, owner < comm.size,
-                           np.all(np.isfinite(values), axis=1))
+                           np.all(np.isfinite(shaped.reshape(point_count, -1)), axis=1))
     return shaped
 
 

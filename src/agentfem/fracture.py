@@ -59,6 +59,9 @@ from .fracture_integrals import (
     interaction_integral_report,
 )
 from .fracture_fem import (
+    dolfinx_j_integral_paths,
+    dolfinx_front_j_integral,
+    JIntegralPath,
     dolfinx_interaction_integral,
     dolfinx_interaction_integral_report,
     dolfinx_interaction_integral_samples,
@@ -5105,6 +5108,9 @@ __all__ = [
     "cohesive_front_ensemble",
     "crack_set",
     "infinite_plate_stress_intensity",
+    "JIntegralPath",
+    "dolfinx_j_integral_paths",
+    "dolfinx_front_j_integral",
     "dolfinx_interaction_integral",
     "dolfinx_interaction_integral_report",
     "dolfinx_interaction_integral_samples",

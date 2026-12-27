@@ -340,14 +340,27 @@ class _ShellUnknown(UnknownField):
         return self.value.sub(1)
 
 
-def shell(domain) -> UnknownField:
+def shell(domain, *, interpolation=None) -> UnknownField:
     """Create translation and axial rotation for a linear elastic shell.
 
     Use a 3D midsurface: P2/CR1 on triangles or MITC4-type Q1/Q1 on
-    quadrilaterals. Clamp the pair or prescribe its displacement and
+    quadrilaterals. Set interpolation="DKT" for a thin faceted triangle
+    (linear membrane, discrete Kirchhoff bending, no shear strain).
+    Clamp the pair or prescribe its displacement and
     rotation separately. Use operators.linear_shell_operator for stiffness.
     """
-    space = spaces._shell_space(domain)
+    if interpolation == "DKT":
+        # Faceted displacement and rotation are both vertex fields.
+        import basix.ufl
+        if (domain.topology.cell_type.name != "triangle" or domain.geometry.dim != 3
+                or domain.ufl_domain().ufl_coordinate_element().embedded_superdegree != 1):
+            raise ValueError("DKT requires affine triangular facets embedded in 3D.")
+        p = basix.ufl.element("P", "triangle", 1, shape=(3,))
+        space = fem.functionspace(domain, basix.ufl.mixed_element([p, p]))
+    elif interpolation is None:
+        space = spaces._shell_space(domain)
+    else:
+        raise ValueError("Use the default shell interpolation or 'DKT'.")
     return _ShellUnknown(name="Shell", kind="shell", space=space,
                          value=spaces.named_function(space, "Shell"),
                          trial=spaces.trial_function(space), test=spaces.test_function(space))

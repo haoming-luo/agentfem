@@ -1,11 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Small-rotation straight Timoshenko beam contribution on a 3D line mesh.
-
-This operator supplies stiffness, not a separate solver or a shell formulation.
-Section stiffnesses are supplied explicitly in a right-handed principal frame.
-"""
+"""Small-rotation straight beams on affine 3D line meshes."""
 
 from __future__ import annotations
 
@@ -32,39 +28,11 @@ def timoshenko_beam_operator(
     Shear alone uses one-point integration. Other terms use exact integration.
     Constant principal-section properties and affine straight cells are required.
     """
-    basis = np.asarray(frame, dtype=float)
+    basis, domain = _beam_basis(trial, test, frame)
     stiffness = np.asarray(rigidities, dtype=float)
-    if (basis.shape != (3, 3) or not np.isfinite(basis).all()
-            or not np.allclose(basis @ basis.T, np.eye(3), rtol=0, atol=1e-12)
-            or np.linalg.det(basis) < 0):
-        raise ValueError("Beam frame must be a right-handed orthonormal 3x3 matrix.")
     if (stiffness.shape != (6,) or not np.isfinite(stiffness).all()
             or np.any(stiffness <= 0)):
         raise ValueError("Beam rigidities (EA, GA1, GA2, GJ, EI1, EI2) must be positive.")
-    domain = ufl.domain.extract_unique_domain(trial)
-    if ufl.domain.extract_unique_domain(test) != domain or trial.ufl_shape != (6,) or test.ufl_shape != (6,):
-        raise ValueError("Beam trial/test require six components on the same mesh.")
-    mesh = domain.ufl_cargo()
-    if mesh.topology.dim != 1 or mesh.geometry.dim != 3:
-        raise ValueError("Beam operator requires a line mesh embedded in 3D.")
-    for argument in (trial, test):
-        element = argument.ufl_function_space().ufl_element()
-        if (element.embedded_superdegree != 1 or element.discontinuous
-                or element.family_name != "P"):
-            raise ValueError("Reduced beam shear requires the admitted P1/P1 interpolation.")
-    if domain.ufl_coordinate_element().embedded_superdegree != 1:
-        raise ValueError("Beam operator requires affine geometry.")
-    # Check every owned cell before admitting the fixed material frame. The
-    # orientation of connectivity is immaterial; physical tangent is declared.
-    n = mesh.topology.index_map(1).size_local
-    geometry = mesh.geometry.x[mesh.geometry.dofmaps[0][:n]]
-    chords = geometry[:, 1] - geometry[:, 0]
-    lengths = np.linalg.norm(chords, axis=1)
-    valid = np.all(lengths > 0) and np.all(
-        np.linalg.norm(np.cross(chords, basis[0]), axis=1) <= 1e-12 * lengths)
-    if not all(mesh.comm.allgather(bool(valid))):
-        raise ValueError("All beam cells must be parallel to the declared tangent.")
-
     tangent, axis1, axis2 = tuple(ufl.as_vector(row) for row in basis)
 
     def measures(field):
@@ -92,4 +60,159 @@ def timoshenko_beam_operator(
     )
 
 
-__all__ = ["timoshenko_beam_operator"]
+def _beam_basis(trial, test, frame):
+    basis = np.asarray(frame, dtype=float)
+    if (basis.shape != (3, 3) or not np.isfinite(basis).all()
+            or not np.allclose(basis @ basis.T, np.eye(3), rtol=0, atol=1e-12)
+            or np.linalg.det(basis) < 0):
+        raise ValueError("Beam frame must be a right-handed orthonormal 3x3 matrix.")
+    domain = ufl.domain.extract_unique_domain(trial)
+    if ufl.domain.extract_unique_domain(test) != domain or trial.ufl_shape != (6,) or test.ufl_shape != (6,):
+        raise ValueError("Beam trial/test require six components on the same mesh.")
+    mesh = domain.ufl_cargo()
+    if mesh.topology.dim != 1 or mesh.geometry.dim != 3:
+        raise ValueError("Beam operator requires a line mesh embedded in 3D.")
+    for argument in (trial, test):
+        element = argument.ufl_function_space().ufl_element()
+        if (element.embedded_superdegree != 1 or element.discontinuous
+                or element.family_name != "P"):
+            raise ValueError("Straight beams require the admitted P1/P1 interpolation.")
+    if domain.ufl_coordinate_element().embedded_superdegree != 1:
+        raise ValueError("Beam operator requires affine geometry.")
+    # Check every owned cell before admitting the fixed material frame. The
+    # orientation of connectivity is immaterial; physical tangent is declared.
+    n = mesh.topology.index_map(1).size_local
+    geometry = mesh.geometry.x[mesh.geometry.dofmaps[0][:n]]
+    chords = geometry[:, 1] - geometry[:, 0]
+    lengths = np.linalg.norm(chords, axis=1)
+    valid = np.all(lengths > 0) and np.all(
+        np.linalg.norm(np.cross(chords, basis[0]), axis=1) <= 1e-12 * lengths)
+    if not all(mesh.comm.allgather(bool(valid))):
+        raise ValueError("All beam cells must be parallel to the declared tangent.")
+
+    return basis, domain
+
+
+def timoshenko_mass_operator(trial, test, *, frame, line_density, rotary_inertias, name="M_beam"):
+    """Consistent mass for the six-DOF Timoshenko beam.
+
+    Supply mass per length and three principal *mass* moments per length
+    about the tangent and both section axes. For a homogeneous section these
+    are rho*(I1+I2, I1, I2); Saint-Venant J is not a polar moment.
+    """
+    basis, domain = _beam_basis(trial, test, frame)
+    rho = float(line_density)
+    inertias = np.asarray(rotary_inertias, dtype=float)
+    if (not np.isfinite(rho) or rho <= 0 or inertias.shape != (3,)
+            or not np.isfinite(inertias).all() or np.any(inertias <= 0)):
+        raise ValueError("Positive line density and three positive rotary mass inertias required.")
+    u, v = (ufl.as_vector([arg[i] for i in range(3, 6)]) for arg in (trial, test))
+    linear = rho * sum(trial[i]*test[i] for i in range(3))
+    rotary = ufl.dot(u, ufl.dot(ufl.as_matrix(basis.T @ np.diag(inertias) @ basis), v))
+    dx = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 2})
+    return OperatorForm(name=name, expression=(linear + rotary)*dx, kind="timoshenko_mass",
+                        role="matrix", family="elastic_beam",
+                        metadata={"frame": basis.tolist(), "line_density": rho,
+                                  "rotary_inertias": inertias.tolist(), "mass": "consistent"})
+
+
+def euler_bernoulli_beam_operator(trial, test, *, frame, rigidities, name="K_beam"):
+    """Cubic Hermite bending with linear axial displacement and twist.
+
+    The nodal layout is the same as for the straight Timoshenko beam. Supply
+    (EA, GJ, EI1, EI2) about the declared principal axes. Hermite interpolation
+    is internal to the element; load terms must be work-equivalent nodal forces
+    and moments. The P1 storage field represents *nodal* data only.
+    """
+    basis, domain = _beam_basis(trial, test, frame)
+    values = np.asarray(rigidities, dtype=float)
+    if values.shape != (4,) or not np.isfinite(values).all() or np.any(values <= 0):
+        raise ValueError("Positive finite rigidities (EA, GJ, EI1, EI2) required.")
+    a, b = (_hermite_modes(arg, basis) for arg in (trial, test))
+    # Exact integrated curvature products: orthogonal Legendre coefficients.
+    form = values[0]*a[0]*b[0] + values[1]*a[1]*b[1]
+    h = ufl.CellDiameter(domain)
+    for i, rigidity in enumerate(values[2:]):
+        du, dv = a[2][i], b[2][i]
+        form += rigidity*(du[1]*dv[1] + (12./h**2)*du[2]*dv[2])
+    midpoint = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 0})
+    return OperatorForm(name=name, expression=form*midpoint, kind="euler_bernoulli_beam",
+                        role="matrix", family="elastic_beam",
+                        metadata={"frame": basis.tolist(), "rigidities": values.tolist(),
+                                  "interpolation": "cubic_hermite", "scope": "straight"})
+
+
+def _hermite_modes(arg, basis):
+    """Cell midpoint data: axial/twist gradients and two transverse channels.
+
+    For s in [-1,1], each transverse slope is d + h*r'/2 P1(s) + (r-d) P2(s),
+    with d the chord slope and r the mean of the nodal slopes. Pj are Legendre
+    polynomials. The midpoint measure only extracts nodal averages; the
+    physical energy integrals use the full polynomial, not reduced quadrature.
+    """
+    tangent, e1, e2 = (ufl.as_vector(row) for row in basis)
+    u, omega = (ufl.as_vector([arg[i+j] for j in range(3)]) for i in (0, 3))
+    derivative = ufl.dot(ufl.grad(u), tangent)
+    kappa = ufl.dot(ufl.grad(omega), tangent)
+    # Bending about axis e produces displacement along e cross tangent.
+    modes = []
+    for axis in (e1, e2):
+        d = ufl.dot(derivative, ufl.cross(axis, tangent))
+        modes.append((d, ufl.dot(kappa, axis), ufl.dot(omega, axis)-d))
+    return ufl.dot(derivative, tangent), ufl.dot(kappa, tangent), modes
+
+
+def euler_bernoulli_mass_operator(trial, test, *, frame, line_density, polar_inertia,
+                                  name="M_beam"):
+    """Consistent Hermite mass; torsional inertia per length, no bending rotary inertia."""
+    basis, domain = _beam_basis(trial, test, frame)
+    rho, polar = float(line_density), float(polar_inertia)
+    if not np.isfinite([rho, polar]).all() or min(rho, polar) <= 0:
+        raise ValueError("Positive finite line density and polar mass moment required.")
+    tangent, e1, e2 = (ufl.as_vector(row) for row in basis)
+    h = ufl.CellDiameter(domain)
+
+    def coefficients(field):
+        # Exact Legendre expansion of the cubic interpolant, using the
+        # midpoint to extract nodal averages (not a lumped mass quadrature).
+        u, omega = (ufl.as_vector([field[i+j] for j in range(3)]) for i in (0, 3))
+        du, twist, modes = _hermite_modes(field, basis)
+        yield rho, ufl.dot(u, tangent)
+        yield rho/3, h*du/2
+        yield polar, ufl.dot(omega, tangent)
+        yield polar/3, h*twist/2
+        for axis, (d, dr, diff) in zip((e1,e2), modes):
+            mid = ufl.dot(u, ufl.cross(axis, tangent))
+            yield rho, mid - h**2*dr/12
+            yield rho/3, h*(d/2 - diff/10)
+            yield rho/5, h**2*dr/12
+            yield rho/7, h*diff/10
+
+    mass = sum(weight*u*v for (weight,u), (_,v) in zip(coefficients(trial), coefficients(test)))
+    midpoint = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 0})
+    return OperatorForm(name=name, expression=mass*midpoint, kind="euler_bernoulli_mass",
+                        role="matrix", family="elastic_beam",
+                        metadata={"frame": basis.tolist(), "line_density": rho,
+                                  "polar_inertia": polar, "mass": "consistent"})
+
+
+def beam_geometric_stiffness(trial, test, *, frame, axial_force, theory, name="KG_beam"):
+    """Conservative transverse initial-stress stiffness; compression is negative."""
+    basis, domain = _beam_basis(trial, test, frame)
+    force = float(axial_force)
+    if not np.isfinite(force) or force == 0. or theory not in ("timoshenko", "euler_bernoulli"):
+        raise ValueError("Specify nonzero signed axial force and timoshenko or euler_bernoulli.")
+    a, b = (_hermite_modes(arg, basis)[2] for arg in (trial, test))
+    h = ufl.CellDiameter(domain)
+    work = sum(u[0]*v[0] for u, v in zip(a,b))
+    if theory == "euler_bernoulli":
+        work += sum(h**2/12*u[1]*v[1] + u[2]*v[2]/5 for u,v in zip(a,b))
+    midpoint = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 0})
+    return OperatorForm(name=name, expression=force*work*midpoint, kind="beam_geometric",
+                        role="matrix", family="elastic_beam",
+                        metadata={"frame": basis.tolist(), "axial_force": force, "theory": theory})
+
+
+__all__ = ["timoshenko_beam_operator", "timoshenko_mass_operator",
+           "euler_bernoulli_beam_operator", "euler_bernoulli_mass_operator",
+           "beam_geometric_stiffness"]

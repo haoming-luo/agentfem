@@ -188,7 +188,7 @@ class J2EnergyFrame:
 
 @dataclass
 class J2PlasticityStep:
-    """Incremental global equilibrium for 3D small-strain J2 plasticity."""
+    """Incremental global equilibrium using a 3D small-strain J2 material."""
 
     name: str
     solution: object
@@ -230,7 +230,7 @@ class J2PlasticityStep:
 
     def __post_init__(self) -> None:
         self._strain_evaluator = self.state.compile_strain(
-            elasticity.strain(self.solution, study=self.study)
+            elasticity.embedded_strain(self.solution, study=self.study)
         )
         if not has_petsc:
             # Refuse a missing diagnostic kernel before any trial or state commit.
@@ -315,8 +315,12 @@ class J2PlasticityStep:
                     len(accepted)
                     >= self.incrementation.max_increments
                 ):
+                    self.last_solve_info = J2LoadPathInfo(
+                        tuple(accepted), tuple(attempts), self.incrementation
+                    )
                     raise RuntimeError(
-                        "J2 load path reached max_increments before load factor 1."
+                        f"J2 load path reached max_increments={len(accepted)}; "
+                        f"last accepted={accepted_factor:g}, target={selected_until:g}."
                     )
                 target = min(selected_until, accepted_factor + proposed_size)
             else:
@@ -704,10 +708,7 @@ class J2PlasticityStep:
                 tuple(self.attempted_increments),
                 self.incrementation,
             )
-            self.state.update(
-                self.state.evaluate_strain(self._strain_evaluator),
-                self.material,
-            )
+            self._update_response()
 
     def _save_portable_checkpoint(self, path) -> Path:
         from ..checkpointing import (
@@ -814,14 +815,24 @@ class J2PlasticityStep:
             tuple(self.attempted_increments),
             self.incrementation,
         )
-        self.state.update(
-            self.state.evaluate_strain(self._strain_evaluator), self.material
-        )
+        self._update_response()
+
+    def _update_response(self):
+        strain = self.state.evaluate_strain(self._strain_evaluator)
+        if getattr(self.study, "assumption", None) == "plane_stress":
+            return self.state.update(strain, self.material, plane_stress=True)
+        return self.state.update(strain, self.material)
+
+    def _planar_identity(self):
+        # Preserve the existing 3D/axisymmetric checkpoint signatures.
+        assumption = getattr(self.study, "assumption", None)
+        return {"assumption": assumption} if assumption in ("plane_strain", "plane_stress") else {}
 
     def _portable_checkpoint_identity(self) -> dict[str, object]:
         from ..checkpointing import function_portable_identity
 
         return {
+            **self._planar_identity(),
             **({"units": self.unit_system.summary()} if self.unit_system is not None else {}),
             "step_name": self.name,
             "procedure": self.procedure.summary(),
@@ -838,6 +849,7 @@ class J2PlasticityStep:
         from ..checkpointing import function_partition_identity
 
         return {
+            **self._planar_identity(),
             **({"units": self.unit_system.summary()} if self.unit_system is not None else {}),
             "step_name": self.name,
             "procedure": self.procedure.summary(),
@@ -856,6 +868,7 @@ class J2PlasticityStep:
         from ..checkpointing import function_partition_identity
 
         return {
+            **self._planar_identity(),
             **({"units": self.unit_system.summary()} if self.unit_system is not None else {}),
             "step_name": self.name,
             "procedure": self.procedure.summary(),
@@ -1271,7 +1284,7 @@ class J2PlasticityStep:
 
         if self._energy_forms:
             return
-        strain = elasticity.strain(self.solution, study=self.study)
+        strain = elasticity.embedded_strain(self.solution, study=self.study)
         weight = _axisymmetric.integration_weight(self.solution, self.study)
         plastic_strain = self.state.plastic_strain.function
         stress = self.state.stress.function
@@ -1505,11 +1518,6 @@ class J2PlasticityStep:
         target_factor: float,
         reporter,
     ) -> J2IncrementInfo:
-        def update():
-            return self.state.update(
-                self.state.evaluate_strain(self._strain_evaluator), self.material
-            )
-
         def report_iteration(iteration_number, residual_norm, step_length):
             self._emit(
                 reporter,
@@ -1529,7 +1537,7 @@ class J2PlasticityStep:
 
         outcome = _newton.attempt(
             self.solution, self.residual_form, self.tangent_form, self.bcs,
-            self.solver_options, update=update, report=report_iteration,
+            self.solver_options, update=self._update_response, report=report_iteration,
         )
         update_info = outcome.payload or {
             "plastic_points": 0,
@@ -1673,7 +1681,12 @@ class J2PlasticityStep:
             self.incrementation,
         )
         if self.solver_options.error_if_not_converged:
-            raise RuntimeError(f"{self.name}: {message}.")
+            detail = f"; {info.rejection_reason}" if info.rejection_reason else ""
+            raise RuntimeError(
+                f"{self.name}: {message}. Increment {info.increment}, attempt {info.attempt}, "
+                f"last accepted={info.start_load_factor:g}, target={info.load_factor:g}, "
+                f"iterations={info.iterations}, residual={info.residual_norm:g}{detail}."
+            )
 
 
 def j2_plasticity_step(
@@ -1693,7 +1706,7 @@ def j2_plasticity_step(
     name: str = "j2_plasticity",
     _experimental_distributed: bool = False,
 ) -> J2PlasticityStep:
-    """Build a global 3D or axisymmetric J2 step."""
+    """Build a 3D, axisymmetric, or unit-thickness planar J2 step."""
 
     if not isinstance(
         material,
@@ -1707,13 +1720,17 @@ def j2_plasticity_step(
     if not has_petsc and not isinstance(material, _J2IsotropicHardening):
         from ..backends._compiled_forms import UnsupportedForm
         raise UnsupportedForm("Installed J2 kernels require one isotropic hardening law.")
-    axisymmetric = _axisymmetric.is_axisymmetric(study)
+    planar = getattr(study, "assumption", None) in ("plane_stress", "plane_strain")
+    if planar and domain.geometry.dim != 2:
+        raise ValueError("A planar J2 study requires a two-dimensional mesh.")
+    if planar and not has_petsc:
+        from ..backends._compiled_forms import UnsupportedForm
+        raise UnsupportedForm("Planar small-strain J2 needs the DOLFINx PETSc backend.")
     if domain.geometry.dim != 3 and not (
-        domain.geometry.dim == 2 and axisymmetric
+        domain.geometry.dim == 2 and (planar or _axisymmetric.is_axisymmetric(study))
     ):
         raise NotImplementedError(
-            "Global J2 supports 3D or 2D axisymmetric small-strain solids. "
-            "Plane stress needs a separate local return-map constraint."
+            "Global J2 requires 3D, axisymmetry, plane strain or plane stress."
         )
     if isinstance(material, QuadratureMaterialMap) and material.domain is not domain:
         raise ValueError("J2 quadrature material map belongs to a different mesh.")
@@ -1729,8 +1746,8 @@ def j2_plasticity_step(
     if not np.isclose(selected_amplitude(0.0), 0.0):
         raise ValueError("A J2 load amplitude must start at zero.")
     load_factor = fem.Constant(domain, default_scalar_type(0.0))
-    strain_test = elasticity.strain(displacement.test, study=study)
-    strain_trial = elasticity.strain(displacement.trial, study=study)
+    strain_test = elasticity.embedded_strain(displacement.test, study=study)
+    strain_trial = elasticity.embedded_strain(displacement.trial, study=study)
     stress = state.stress.function
     tangent = state.tangent.function
     weight = _axisymmetric.integration_weight(displacement.value, study)

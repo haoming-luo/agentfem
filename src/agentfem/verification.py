@@ -626,7 +626,12 @@ def assess(
                 "verification.assess requires a SimulationResult-like object "
                 "with add_verification()."
             )
-        add(selected_report)
+        # A reassessment already includes previous scientific claims and
+        # replaces the old runtime checks (notably after artifact creation).
+        if isinstance(existing, VerificationReport):
+            add(selected_report, replace=True)
+        else:
+            add(selected_report)
     return selected_report
 
 
@@ -1313,6 +1318,8 @@ def _unique_claims(claims: Iterable[VerificationClaim]) -> tuple[VerificationCla
     for claim in claims:
         if not isinstance(claim, VerificationClaim):
             raise TypeError("Scientific claims must be VerificationClaim objects.")
+        if claim.name in selected and selected[claim.name].as_dict() != claim.as_dict():
+            raise ValueError(f"Conflicting verification claims named {claim.name!r}; use distinct names.")
         selected[claim.name] = claim
     return tuple(selected.values())
 

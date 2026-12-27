@@ -180,7 +180,12 @@ class BoundaryRegion:
 
     @property
     def measure(self):
-        """Boundary integration measure restricted to this region."""
+        """The selected UFL measure. Use ``v * face.measure``, without parentheses.
+
+        UFL interprets the additional call ``face.measure()`` as a request
+        for the entire exterior. Pass a custom measure to
+        ``face.audit(measure=ds, strict=True)`` before using it in a load.
+        """
 
         return self.ds(self.tag)
 
@@ -192,10 +197,10 @@ class BoundaryRegion:
             return np.empty(0, dtype=np.int32)
         return np.asarray(self.facet_tags.find(self.tag), dtype=np.int32)
 
-    def audit(self, *, strict: bool = False) -> dict[str, object]:
-        """Return geometric/tag evidence and optionally require consistency."""
+    def audit(self, *, strict: bool = False, measure=None, traction=None) -> dict[str, object]:
+        """Audit tags and optionally a UFL measure and constant Cartesian traction."""
 
-        return audit_boundary_region(self, strict=strict)
+        return audit_boundary_region(self, strict=strict, measure=measure, traction=traction)
 
     def summary(self) -> dict[str, object]:
         """Return a compact region summary."""
@@ -897,12 +902,18 @@ def audit_boundary_region(
     region: BoundaryRegion,
     *,
     strict: bool = False,
+    measure=None,
+    traction=None,
 ) -> dict[str, object]:
     """Inspect a boundary's identity, size, orientation, and tag/marker agreement.
 
     Imported physical tags are the canonical identity for tagged and hybrid
     regions. A marker attached to a hybrid region is independent audit evidence,
-    never a second silently competing definition.
+    never a second silently competing definition. Supply the actual UFL
+    measure used in a custom load form to check its selection. The optional
+    uniform Cartesian traction gives the intended resultant on the selected
+    reference geometry, per unit depth in a planar 2D mesh. No amplitude,
+    shell thickness or axisymmetric weighting is inferred.
     """
 
     domain = region.domain
@@ -976,6 +987,35 @@ def audit_boundary_region(
     )
 
     problems = []
+    if comm.size > 1:
+        measure_mode = (measure is not None, isinstance(measure, ufl.Measure))
+        modes = _mpi_collectives.object_allgather(comm, measure_mode)
+        if any(mode != measure_mode for mode in modes):
+            raise ValueError("Boundary audit requires the same measure mode on every rank.")
+    if measure is not None:
+        if not isinstance(measure, ufl.Measure):
+            raise TypeError("measure must be a UFL Measure, e.g. face.measure.")
+        expected = region.measure
+        selected_id = measure.subdomain_id()
+        matches = (
+            measure.integral_type() == expected.integral_type()
+            and selected_id == expected.subdomain_id()
+            and measure.ufl_domain() == expected.ufl_domain()
+            and measure.subdomain_data() is expected.subdomain_data()
+        )
+        evidence["measure_tag"] = selected_id
+        evidence["measure_matches_region"] = bool(comm.allreduce(matches, op=MPI.LAND))
+        if not evidence["measure_matches_region"]:
+            problems.append(
+                f"measure does not match boundary tag {region.tag}; use face.measure, "
+                "not face.measure() (UFL resets the selection to the entire exterior)"
+            )
+    if traction is not None:
+        vector = np.asarray(traction, dtype=float)
+        if vector.shape != (domain.geometry.dim,) or not np.isfinite(vector).all():
+            raise ValueError("traction must contain one finite value per spatial dimension.")
+        evidence["reference_traction"] = tuple(vector.tolist())
+        evidence["selected_region_resultant"] = tuple((vector * evidence["measure"]).tolist())
     if global_tagged == 0:
         problems.append("selects no facets")
     if evidence.get("consistent") is False:
@@ -1285,7 +1325,7 @@ def _coordinate_tolerance(domain) -> float:
 
 
 def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
-                geometry_degree=1, comm=None, partitioner=None):
+                geometry_degree=1, comm=None, partitioner=None, ghost_mode=None):
     """Create a DOLFINx mesh through explicit topology/geometry keywords.
 
     Coordinates and cell connectivity follow DOLFINx conventions, including
@@ -1293,10 +1333,22 @@ def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
     coordinate element or declare cell_type and geometry_degree (1 or 2).
     Connectivity always uses Basix ordering; no VTK reordering is inferred.
     Return the ordinary DOLFINx mesh used by AgentFEM's field/region workflow.
+
+    For distributed manifold meshes, ghost_mode="shared_facet" includes
+    neighbouring cells across process boundaries. Use it when integrating
+    over the exterior of distributed line meshes. Omitting ghost_mode keeps
+    the backend default; a custom partitioner controls its own ghosting.
     """
     selected_comm = MPI.COMM_WORLD if comm is None else comm
     error = None
     try:
+        if ghost_mode is not None:
+            if partitioner is not None:
+                raise ValueError("Choose either ghost_mode or a custom partitioner.")
+            if not isinstance(ghost_mode, str) or ghost_mode not in ("none", "shared_facet"):
+                raise ValueError("ghost_mode must be 'none' or 'shared_facet'.")
+            if selected_comm.size > 1:
+                partitioner = mesh.create_cell_partitioner(getattr(mesh.GhostMode, ghost_mode), 2)
         topology = np.asarray(cells)
         points = np.asarray(coordinates)
         if topology.ndim != 2 or topology.dtype.kind not in "iu":
@@ -1338,10 +1390,13 @@ def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
     except (TypeError, ValueError) as exc:
         error = str(exc)
     # Fail collectively before entering collective DOLFINx mesh construction.
-    errors = _mpi_collectives.object_allgather(selected_comm, error)
+    reports = _mpi_collectives.object_allgather(selected_comm, (error, str(ghost_mode)))
+    errors = [item[0] for item in reports]
     if any(message is not None for message in errors):
         detail = "; ".join(f"rank {rank}: {message}" for rank, message in enumerate(errors) if message is not None)
         raise ValueError(f"mesh.from_arrays: {detail}")
+    if len({item[1] for item in reports}) != 1:
+        raise ValueError("mesh.from_arrays: ghost_mode differs across MPI ranks.")
     return mesh.create_mesh(comm=selected_comm,
                             cells=np.ascontiguousarray(topology, dtype=np.int64),
                             e=coordinate_element,

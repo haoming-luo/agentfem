@@ -1017,11 +1017,11 @@ def write_result_fields(
     stored_components = geometry_dimension if vector_solution else None
     primary_method = str(primary.processing.get("method", ""))
     modal_shape = (
-        vector_solution and primary_method == "generalized_hermitian_eigenproblem"
+        vector_solution and primary_method in {"generalized_hermitian_eigenproblem", "buckling_eigenproblem"}
     )
     if modal_shape:
         storage_name = str(getattr(solution, "name", "") or primary.name)
-        warp_semantic = "Mode shape"
+        warp_semantic = "Buckling mode" if primary_method == "buckling_eigenproblem" else "Mode shape"
     elif vector_solution:
         storage_name = "U"
         warp_semantic = "Displacement"
@@ -1185,6 +1185,14 @@ def _discontinuous_visualization_recoveries(result) -> dict[str, str]:
         if not _is_discontinuous(function):
             continue
         if _element_degree(function.function_space) == 0:
+            continue
+        # A primary nodal DG1 field has its own cell-local point grid.
+        # DOLFINx vtk_mesh(space) preserves both traces at a shared facet.
+        space = function.function_space
+        if (item.processing.get("method") == "primary_finite_element_solution"
+                and space.mesh.comm.size == 1 and _element_degree(space) == 1
+                and space.element.basix_element.family.name == "P"
+                and space.element.basix_element.interpolation_is_identity):
             continue
         recovered[item.name] = f"{item.name}_CELL"
     return recovered

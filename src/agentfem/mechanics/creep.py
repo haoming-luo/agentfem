@@ -353,12 +353,15 @@ class ImplicitCreepStep:
                 "temperature=... was supplied to an isothermal creep material."
             )
         self._strain_evaluator = self.state.compile_strain(
-            elasticity.strain(self.solution, study=self.study)
+            elasticity.embedded_strain(self.solution, study=self.study)
         )
         if self.external_force is not None:
             expr = self.external_force.expression
             if has_petsc:
-                self._load_form = fem.form(expr)
+                # Reuse the same per-facet integration table as equilibrium,
+                # including independently tagged and overlapping loads.
+                from ..assembly import make_form
+                self._load_form = make_form(expr)
             else:
                 from ..backends._serial_linear import _terms
                 self._load_form = _terms(expr, self.solution.function_space)
@@ -375,7 +378,7 @@ class ImplicitCreepStep:
                 and not self.material.requires_temperature and not reduced_tensor_rule):
             self._increment_field = fem.Function(self.solution.function_space)
             self._increment_strain_evaluator = self.state.compile_strain(
-                elasticity.strain(self._increment_field, study=self.study)
+                elasticity.embedded_strain(self._increment_field, study=self.study)
             )
         self.material_points = tuple(self.material_points)
         if self.heat_fraction is not None:
@@ -805,9 +808,10 @@ class ImplicitCreepStep:
     ) -> float:
         """Return the maximum endpoint-rate integration error indicator.
 
-        The measure follows the standard creep time-integration control
-        ``abs(rate_end - rate_start) * dt``.  It controls temporal accuracy;
-        it is deliberately independent of Newton residual convergence.
+        The default is ``abs(rate_end - rate_start) * dt``. For analytically
+        weighted power laws, compare the two stress/temperature states at
+        the same clock and integrate the temporal weight exactly. This
+        removes the artificial singularity of a negative power at t=0.
         """
 
         old = np.asarray(stress_start, dtype=float).reshape((-1, 3, 3))
@@ -853,6 +857,11 @@ class ImplicitCreepStep:
             if active_duration == 0.0:
                 continue
             rate_start_time = max(time_start, creep_material.activation_time)
+            if creep_material.time_integration == "integrated":
+                active_duration = creep_material._flow_duration(
+                    creep_material.creep, time_start, time_end
+                )
+                rate_start_time = time_end
             start_temperature = (
                 None
                 if start_temperatures is None
@@ -1717,10 +1726,18 @@ class ImplicitCreepStep:
             temperature_values=self._temperature_values(),
         )
 
+    def _kinematic_identity(self):
+        # Earlier checkpoints were either 3D or axisymmetric. Preserve
+        # those identities while distinguishing a 2D plane with the same DOFs.
+        if getattr(self.study, "assumption", None) == "plane_strain":
+            return {"assumption": "plane_strain"}
+        return {}
+
     def _portable_checkpoint_identity(self) -> dict[str, object]:
         from ..checkpointing import function_portable_identity
 
         return {
+            **self._kinematic_identity(),
             **({} if self.time_unit is None else {"physical_time_unit": self.time_unit}),
             **self._point_selection_identity(),
             "step_name": self.name,
@@ -1761,6 +1778,7 @@ class ImplicitCreepStep:
         from ..checkpointing import function_partition_identity
 
         return {
+            **self._kinematic_identity(),
             **({} if self.time_unit is None else {"physical_time_unit": self.time_unit}),
             **self._point_selection_identity(),
             "step_name": self.name,
@@ -2210,7 +2228,7 @@ def implicit_creep_step(
     name: str = "implicit_creep",
     _experimental_distributed: bool = False,
 ) -> ImplicitCreepStep:
-    """Build global 3D or axisymmetric implicit power-law creep."""
+    """Build 3D, axisymmetric or unit-thickness plane-strain implicit creep."""
 
     if not isinstance(
         material, (IsotropicCreepMaterial, CreepPlasticityMaterial, QuadratureMaterialMap)
@@ -2253,10 +2271,10 @@ def implicit_creep_step(
             stacklevel=2,
         )
     if domain.geometry.dim != 3 and not (
-        domain.geometry.dim == 2 and axisymmetric
+        domain.geometry.dim == 2 and (axisymmetric or getattr(study, "assumption", None) == "plane_strain")
     ):
         raise NotImplementedError(
-            "Global creep supports 3D or 2D axisymmetric small-strain solids."
+            "Global creep supports 3D or 2D axisymmetric/plane-strain small-strain solids."
         )
     if isinstance(material, QuadratureMaterialMap) and any(
         isinstance(item, CreepPlasticityMaterial) for item in material.materials.values()
@@ -2265,7 +2283,7 @@ def implicit_creep_step(
     if isinstance(material, CreepPlasticityMaterial):
         from ..constitutive._creep_plasticity_quadrature import CreepPlasticityQuadratureState
 
-        if domain.comm.size != 1 or axisymmetric:
+        if domain.comm.size != 1 or domain.geometry.dim != 3:
             raise NotImplementedError("Coupled creep/plasticity currently admits serial 3D only.")
         state = CreepPlasticityQuadratureState.create(domain, material=material, degree=quadrature_degree)
     else:
@@ -2276,8 +2294,8 @@ def implicit_creep_step(
         else amplitudes.as_amplitude(amplitude, name="creep_load_amplitude")
     )
     load_factor = fem.Constant(domain, default_scalar_type(selected_amplitude(0.0)))
-    strain_test = elasticity.strain(displacement.test, study=study)
-    strain_trial = elasticity.strain(displacement.trial, study=study)
+    strain_test = elasticity.embedded_strain(displacement.test, study=study)
+    strain_trial = elasticity.embedded_strain(displacement.trial, study=study)
     stress = state.stress.function
     tangent = state.tangent.function
     weight = _axisymmetric.integration_weight(displacement.value, study)

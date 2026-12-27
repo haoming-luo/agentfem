@@ -135,8 +135,6 @@ class CreepPlasticityMaterial:
                 raise ValueError("Plastic state does not match Chaboche branch.")
         elif not isinstance(old.plastic, J2PlasticState):
             raise ValueError("Plastic state does not match J2 branch.")
-        dt = (max(0.0, end - max(start, self.creep.activation_time))
-              if self.creep.activation_time else end - start)
         # Also performs common temperature/rate validation. This predictor does
         # not commit either branch and uses the old plastic strain only.
         predictor = self.creep.update(
@@ -145,6 +143,7 @@ class CreepPlasticityMaterial:
         )
         law = (self.creep.creep if self.creep.temperature_dependence is None
                else self.creep.temperature_dependence.at_temperature(temperature))
+        dt = self.creep._flow_duration(law, start, end)
         mechanical = strain - self.creep.thermal_strain(temperature)
         stress = _vector(predictor.stress)
         # Only these built-in isotropic yield surfaces have the proven coaxial

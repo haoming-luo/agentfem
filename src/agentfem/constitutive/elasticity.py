@@ -65,6 +65,25 @@ def strain(displacement, *, study=None):
     return ufl.sym(ufl.grad(displacement))
 
 
+def embedded_strain(displacement, *, study=None):
+    """Three-dimensional input and virtual strain for a 3-D material law.
+
+    The planar 33 entry is zero for plane strain. For plane stress this is
+    the *in-plane part only*: the material driver solves its local 33 constraint.
+    Cartesian 3D and revolved (r, theta, z) tensors are already complete.
+    """
+    eps = strain(displacement, study=study)
+    if eps.ufl_shape == (3, 3):
+        return eps
+    if eps.ufl_shape != (2, 2) or getattr(study, "assumption", None) not in (
+        "plane_strain", "plane_stress"
+    ):
+        raise ValueError("Embedding requires 3D, axisymmetry or an explicit planar assumption.")
+    return ufl.as_tensor(((eps[0, 0], eps[0, 1], 0.),
+                          (eps[1, 0], eps[1, 1], 0.),
+                          (0., 0., 0.)))
+
+
 def engineering_strain_voigt_2d(displacement):
     """2D engineering-strain Voigt vector: [eps_xx, eps_yy, gamma_xy]."""
 

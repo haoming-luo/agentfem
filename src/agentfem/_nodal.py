@@ -134,7 +134,11 @@ def _static_vertex_form(target, loads):
     import ufl
     from dolfinx import fem
 
-    space = fields.unwrap(target).function_space
+    # The force lives on translational nodes, not on rotation DOFs. Bind
+    # in the collapsed space, but test against the original mixed field.
+    shell = getattr(target, "kind", None) == "shell"
+    displacement = target.displacement.collapse() if shell else target
+    space = fields.unwrap(displacement).function_space
     element = space.ufl_element()
     if (element.family_name != "P" or element.discontinuous
             or space.dofmap.index_map_bs != space.mesh.geometry.dim):
@@ -147,7 +151,7 @@ def _static_vertex_form(target, loads):
     force = fem.Function(space)
     values = force.x.array.reshape(-1, space.dofmap.index_map_bs)
     for load in loads:
-        bound = load.bind(target)
+        bound = load.bind(displacement)
         owned = np.asarray([i for i in bound.indices if i >= 0], dtype=np.int32)
         if space.mesh.comm.allreduce(not np.isin(owned, vertex_dofs).all(), op=MPI.LOR):
             raise ValueError("AFM-NODAL-FORCE: linear static forces require mesh vertices.")
@@ -155,7 +159,8 @@ def _static_vertex_form(target, loads):
         # load interval before lowering. The vector snapshots that state.
         np.add.at(values, owned, np.asarray(load.value) * load._scale)
     force.x.scatter_forward()
-    return ufl.inner(force, target.test) * ufl.dP(domain=space.mesh)
+    test = ufl.split(target.test)[0] if shell else target.test
+    return ufl.inner(force, test) * ufl.dP(domain=space.mesh)
 
 
 def nodal_selection(*, labels=(), source=None, at=None, tolerance=1e-10):

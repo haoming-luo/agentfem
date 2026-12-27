@@ -332,6 +332,12 @@ def _rank_error(exc: BaseException | None, *, rank: int) -> dict[str, object] | 
     if isinstance(code, str) and code.startswith("AFM-"):
         record["code"] = code
 
+    from .diagnostics import ComputationalFailure
+    if isinstance(exc, ComputationalFailure):
+        details = exc.as_dict()
+        record.update(code=details.get("code"), stage=details.get("stage", record["stage"]),
+                      details=details)
+
     if isinstance(exc, StepCapabilityError):
         record["stage"] = "step_capability"
         record["details"] = exc.details()

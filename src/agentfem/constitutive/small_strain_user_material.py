@@ -604,6 +604,14 @@ class SmallStrainUserMaterial(Protocol):
         """Advance one point from committed old state to trial new state."""
 
 
+def _matches_small_strain_kinematics(material, dimension, assumption):
+    """Keep the default 3-D contract. A reduced provider owns its condensation."""
+    declared = getattr(material, "reduced_kinematics", None)
+    if dimension == 3:
+        return declared is None
+    return dimension == 2 and assumption in ("plane_stress", "plane_strain") and declared == assumption
+
+
 def validated_small_strain_update(
     material: SmallStrainUserMaterial,
     point: SmallStrainMaterialPointInput,

@@ -22,6 +22,7 @@ from .plasticity import (
     ChabocheCombinedHardening,
     ChabocheState,
     _J2IsotropicHardening,
+    _plane_stress_update,
     J2PlasticState,
 )
 from .creep import ImplicitCreepState, IsotropicCreepMaterial, IsotropicPowerLawCreepMaterial
@@ -1357,6 +1358,8 @@ class J2QuadratureState(_StressQuadratureOperations):
         self,
         strain_values,
         material: _J2IsotropicHardening | QuadratureMaterialMap,
+        *,
+        plane_stress: bool = False,
     ) -> dict[str, float | int]:
         """Update trial stress/state from the last committed state."""
 
@@ -1387,7 +1390,8 @@ class J2QuadratureState(_StressQuadratureOperations):
                 else material
             )
             try:
-                update = selected_material.update(strain, old)
+                update = (_plane_stress_update(selected_material, strain, old)
+                          if plane_stress else selected_material.update(strain, old))
             except Exception as exc:
                 local_problem = (
                     f"J2 material update failed at local quadrature point {index}: "
@@ -1582,6 +1586,8 @@ class ChabocheQuadratureState(_StressQuadratureOperations):
         self,
         strain_values,
         material: ChabocheCombinedHardening | QuadratureMaterialMap,
+        *,
+        plane_stress: bool = False,
     ) -> dict[str, float | int]:
         strains = np.asarray(strain_values, dtype=float).reshape((-1, 3, 3))
         committed_pe = self.plastic_strain.values
@@ -1612,7 +1618,7 @@ class ChabocheQuadratureState(_StressQuadratureOperations):
         points_per_cell = len(self.stress.points)
         cell_map = self.domain.topology.index_map(self.domain.topology.dim)
         owned_points = int(cell_map.size_local) * points_per_cell
-        if isinstance(material, ChabocheCombinedHardening):
+        if isinstance(material, ChabocheCombinedHardening) and not plane_stress:
             try:
                 batch = material._update_batch(
                     strains,
@@ -1686,7 +1692,8 @@ class ChabocheQuadratureState(_StressQuadratureOperations):
                 committed_backstress[index],
             )
             try:
-                update = selected_material.update(strain, old)
+                update = (_plane_stress_update(selected_material, strain, old)
+                          if plane_stress else selected_material.update(strain, old))
             except Exception as exc:
                 local_problem = (
                     "Chaboche material update failed at local quadrature point "
