@@ -104,8 +104,10 @@ vibration, stick/slip, separation, rollback, thread-count and restart
 checks. Compare actual installation-to-result timings at the same settings.
 A complete stroke does not establish manufacturing tolerances.
 The in-plane bending patch and paired contact controls are recorded in
-`evidence/contact/2026-12-28-q4-membrane.md`. Passing a part-height check
-does not validate tool forces, local strain or a mesh-dependent envelope.
+`evidence/contact/2026-12-28-q4-membrane.md`. For the subsequent change to
+nodal areas, the force comparison and outstanding checks, see
+`evidence/contact/2026-12-28-q4-tributary-area.md`. Passing a part-height
+check does not validate local strain or a mesh-dependent envelope.
 
 ## 0.5.6–0.6.0 baseline: one project from Windows to a workstation
 

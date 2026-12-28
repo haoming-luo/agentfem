@@ -346,9 +346,15 @@ def test_positive_centre_area_does_not_hide_a_folded_corner():
     assert sheet.increment == 0
 
 
-@pytest.mark.parametrize("aspect, shear", [(40., .83), (2., 20.), (1., .65)])
-def test_initial_dt_covers_the_discrete_shear_and_twist_modes(aspect, shear):
-    sheet = _shell(RECT*[aspect/2, 1., 1.], shear_factor=shear)
+@pytest.mark.parametrize("x, shear, stabilization", [
+    (RECT*[20., 1., 1.], .83, "uniform"),
+    (RECT, 20., "uniform"),
+    (RECT*[.5, 1., 1.], .65, "uniform"),
+    (SKEW, .83, "uniform"),
+    (SKEW, .83, "enhanced"),
+])
+def test_initial_dt_covers_the_discrete_shear_and_twist_modes(x, shear, stabilization):
+    sheet = _shell(x, shear_factor=shear, membrane_stabilization=stabilization)
     basis = np.zeros((20, 4, 6))
     basis[:, :, :5] = np.eye(20).reshape(20, 4, 5)
     k = _linearization(sheet, basis)
