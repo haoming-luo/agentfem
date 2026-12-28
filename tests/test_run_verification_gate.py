@@ -64,3 +64,26 @@ if mode == "lost-file":
         assert cli.main([*args, "--run-id", "incomplete", "--require-claim", "peak",
                          "--require-claim", "flux"]) == 3
         assert json.loads(capsys.readouterr().out)["verification_gate"]["missing_claims"] == ["flux"]
+
+
+def test_strict_run_cannot_inherit_an_earlier_verified_result(tmp_path, capsys):
+    (tmp_path/"agentfem.toml").write_text("[project]\nname='gate'\nentrypoint='case.py'\n")
+    case = tmp_path/"case.py"
+    case.write_text("""
+from agentfem import project, results, verification
+out = results.SimulationResult("first")
+out.add_quantity("peak", 2.)
+out.add_verification(verification.report(verification.VerificationClaim.compare(
+    name="peak", observable="peak", actual=2., expected=2., reference="analytic")))
+project.current_run().publish(out)
+""")
+    args = ["run", "--project", str(tmp_path), "--run-id", "used", "--json"]
+    assert cli.main(args) == 0
+    capsys.readouterr()
+    before = {p: p.read_bytes() for p in (tmp_path/"outputs").rglob("*") if p.is_file()}
+    case.write_text("raise AssertionError('must not run')\n")
+    for option in (["--require-claim", "peak"], ["--require-verified"]):
+        assert cli.main([*args, *option]) == 3
+        gate = json.loads(capsys.readouterr().out)["verification_gate"]
+        assert gate == {"passed": False, "code": "AFM-RUN-REUSED"}
+    assert before and all(p.read_bytes() == data for p, data in before.items())

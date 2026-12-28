@@ -177,7 +177,9 @@ For automated runs use `agentfem run --require-verified --json`.
 Use `--require-claim temperature --require-claim flux` when both observations
 are required. Each name must match one scientific claim. This implies
 `--require-verified`: a paused or failed result, missing run identity, duplicate
-claim names or an incomplete or modified seal cannot pass. A missing heat
+claim names or an incomplete or modified seal cannot pass. Use a fresh run
+ID and output directory for each attempt; strict runs reject existing results
+before executing the case (`AFM-RUN-REUSED`). A missing heat
 load may leave the temperature inside tolerance; check the signed heat flow
 independently. For a published strict error limit, use
 `VerificationClaim.compare(..., strict=True)`; the default includes equality.

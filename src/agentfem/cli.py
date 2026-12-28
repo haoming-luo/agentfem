@@ -556,10 +556,24 @@ def _command_run(args) -> int:
     environment_error = None
     if MPI.COMM_WORLD.rank == 0:
         try:
-            atomic_write_text(context.artifact('execution-environment.json'), _json(execution) + '\n')
+            path = context.artifact('execution-environment.json')
+            if args.require_verified or args.require_claim:
+                # The supervisor and MPI ranks share a directory. Only the
+                # executing root can claim a fresh attempt, before case I/O.
+                if context.execution_path.exists() or context.manifest_path.exists():
+                    raise FileExistsError(context.run_id)
+                path.touch(exist_ok=False)
+            atomic_write_text(path, _json(execution) + '\n')
+        except FileExistsError:
+            environment_error = "AFM-RUN-REUSED: choose a new run ID and output directory."
         except Exception as error:
             environment_error = f"AFM-RUN-ENVIRONMENT: {error}"
     environment_error = MPI.COMM_WORLD.bcast(environment_error, root=0)
+    if environment_error and environment_error.startswith("AFM-RUN-REUSED:"):
+        _emit({"status": "rejected", "run_id": context.run_id,
+               "verification_gate": {"passed": False, "code": "AFM-RUN-REUSED"},
+               "message": environment_error}, as_json=args.json, human=environment_error)
+        return 3
     if environment_error is not None:
         raise RuntimeError(environment_error)
     output_storage = context.summary()["output_storage"]
