@@ -135,6 +135,60 @@ def test_petsc_reference_patches():
     assert {"tet15-force", "tet15-stiffness", "triangle-1-mass_form", "PK1-0.01"} <= measurements.keys()
 
 
+def test_supplement_deduplicates_standard_and_repeated_integrals():
+    from validation.portability.build_coupled_check import integrals
+    extra = list(integrals())
+    groups = {scope: set() for scope in runtime.SCOPES}
+    standard_form = next(expr for _, _, expr in builder.plan() if not isinstance(expr, tuple))
+    batches = list(builder._batches(groups, 8, [standard_form, *extra, *extra]))
+    assert groups[runtime.EXTRA]
+    standard = set().union(*(groups[s] for s in runtime.SCOPES))
+    assert standard.isdisjoint(groups[runtime.EXTRA])
+    assert sum(map(len, batches)) == len(standard) + len(groups[runtime.EXTRA])
+
+
+def test_inventory_consumes_forms_without_knowing_the_problem_type():
+    import ufl
+    from agentfem import fields, mesh
+
+    w = fields.scalar_unknown(mesh.rectangle((0., 0.), (1., 1.), (2, 2)))
+    a = w.trial*w.test*ufl.dx
+
+    class IndependentProblem:
+        def _precompiled_forms(self):
+            yield a
+
+    solve, norm, total = builder.problem_integrals(
+        IndependentProblem(), norms=(w.value,), totals=(w.value,))
+    assert solve is a
+    assert norm.signature() == (ufl.inner(w.value, w.value)*ufl.dx).signature()
+    assert total.signature() == (w.value*ufl.dx).signature()
+
+
+def test_reviewed_integrals_reuse_live_data_and_preserve_explicit_tangent():
+    import ufl
+    from agentfem import problems, fields, mesh
+    from validation.portability import mixed_equations as mixed
+
+    def keys(n, **options):
+        problem, exact, dx = mixed.stokes(n, **options)
+        values = tuple(problem.unknown.snapshots().values())
+        norms, totals = mixed.observables(values, exact, flow=True)
+        return {forms._operator_signature(runtime.signature(ufl.Form([i]))[0])
+                for form in builder.problem_integrals(problem, measure=dx, norms=norms, totals=totals)
+                for i in form.integrals()}
+
+    assert keys(2) == keys(8, gauge=3., sign=-1.)
+    u = fields.scalar_unknown(mesh.rectangle((0., 0.), (1., 1.), (2, 2)))
+    jacobian = 3*u.value**2*u.trial*u.test*ufl.dx
+    residual = u.value**3*u.test*ufl.dx
+    problem = problems.nonlinear(residual, u.value, jacobian=jacobian)
+    lhs, tangent = builder.problem_integrals(problem)
+    assert lhs is residual and tangent is jacobian
+    with pytest.raises(TypeError, match="linear system"):
+        list(builder.problem_integrals(u))
+
+
 def test_batch_plan_keeps_distinct_physics_and_shared_references(monkeypatch):
     """Chunking may change file count, never key ownership, type or order."""
     law, other, third = object(), object(), object()

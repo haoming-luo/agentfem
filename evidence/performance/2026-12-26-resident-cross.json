@@ -1,0 +1,455 @@
+{
+  "schema": "agentfem.gpu.cross-qualification.v1",
+  "date": "2026-12-26",
+  "revision": "d72edc8ced0c7f3b68038ce3f71e2ce415c8894f",
+  "scripts": {
+    "verify_resident_wave.py": "e338ecd42ca6211396a56bc317c672501f55b2843a1182840ea0bf43f7551d3f",
+    "verify_resident_project.py": "dadd0559c8ab00f73a40c0eaa31b7786024a02509134b2efffc6b45c5f17e7ef",
+    "verify_gpu.py": "f05fcba9568293a52294dcafb7759644adcc16b9481f4230caf9c0073847dd0b"
+  },
+  "cpu_hosts": {
+    "macos_arm64": {
+      "name": "agentfem-0.6.1.dev0-cp311-cp311-macosx_11_0_arm64.whl",
+      "wheel_sha256": "a7b68ffd738ce39eb0b960e31034d6091665f0830785b621a698360a746a5fa1",
+      "environment": {
+        "device": "cpu",
+        "platform": "macOS-26.6.2-arm64-arm-64bit",
+        "agentfem": "0.6.1.dev0",
+        "python": "3.11.15",
+        "numpy": "2.4.6",
+        "scipy": "1.17.1",
+        "dolfinx": "0.11.0",
+        "petsc": true,
+        "threads": {
+          "OPENBLAS_NUM_THREADS": "1",
+          "OMP_NUM_THREADS": "1",
+          "MKL_NUM_THREADS": null
+        }
+      }
+    },
+    "linux_arm64": {
+      "name": "agentfem-0.6.1.dev0-cp311-cp311-linux_aarch64.whl",
+      "wheel_sha256": "5c974be6fecd957793be54df233656bdfc3f992c72910699528036ae53f6b21f",
+      "environment": {
+        "device": "cpu",
+        "platform": "Linux-6.12.76-linuxkit-aarch64-with-glibc2.41",
+        "agentfem": "0.6.1.dev0",
+        "python": "3.11.18",
+        "numpy": "2.4.6",
+        "scipy": "1.17.1",
+        "dolfinx": "0.11.0",
+        "petsc": true,
+        "threads": {
+          "OPENBLAS_NUM_THREADS": "1",
+          "OMP_NUM_THREADS": "1",
+          "MKL_NUM_THREADS": null
+        }
+      }
+    }
+  },
+  "nvidia": {
+    "receipt": "2026-12-26-installed-t4.json",
+    "digest": "c5475bd2ab7c1a521389c29c7405a9eda56c9a5eab6f55cc4669db0fde5dce9c"
+  },
+  "explicit": {
+    "reference": "macOS arm64, resident NumPy, installed direct FE control",
+    "comparisons": [
+      "Linux arm64 direct",
+      "macOS arm64, no-JIT emulation with macOS reference",
+      "Linux arm64, macOS reference",
+      "macOS arm64, Linux reference"
+    ],
+    "scope": "4 frames x 4 point fields per project per comparison, matched by coordinates and connectivity. GPU receipts compared by physical observable only. Linux arm64 ran in a local container.",
+    "routes_vs_reference": {
+      "elastic_hex8": {
+        "fields_checked": 64,
+        "field_max_abs": {
+          "Acceleration": 0.0,
+          "U": 0.0,
+          "UMAG": 0.0,
+          "Velocity": 0.0
+        },
+        "observable_max_abs": {
+          "left_support_N": 0.0,
+          "right_support_N": 0.0,
+          "axial_stress_Pa": 0.0,
+          "extension_m": 0.0,
+          "inertia_N": 0.0,
+          "applied_N": 0.0,
+          "kinetic_J": 0.0,
+          "stored_J": 0.0,
+          "work_J": 0.0
+        }
+      },
+      "j2_tet4": {
+        "fields_checked": 64,
+        "field_max_abs": {
+          "Acceleration": 0.0,
+          "U": 0.0,
+          "UMAG": 0.0,
+          "Velocity": 0.0
+        },
+        "observable_max_abs": {
+          "left_support_N": 0.0,
+          "right_support_N": 0.0,
+          "axial_stress_Pa": 0.0,
+          "extension_m": 0.0,
+          "split_left_N": 0.0,
+          "split_right_N": 0.0,
+          "split_inertia_N": 0.0,
+          "stored_J": 0.0,
+          "hardening_J": 0.0,
+          "dissipated_J": 0.0,
+          "work_J": 0.0
+        }
+      },
+      "impact_hex8": {
+        "fields_checked": 64,
+        "field_max_abs": {
+          "Acceleration": 0.0,
+          "U": 0.0,
+          "UMAG": 0.0,
+          "Velocity": 0.0
+        },
+        "observable_max_abs": {
+          "base_support_N": 0.0,
+          "top_support_N": 0.0,
+          "contact_N": 0.0,
+          "inertia_N": 0.0,
+          "kinetic_J": 0.0,
+          "stored_J": 0.0,
+          "contact_energy_J": 0.0,
+          "initial_J": 0.0
+        }
+      }
+    },
+    "t4_observable_max_abs": {
+      "elastic_hex8": {
+        "left_support_N": 0.0,
+        "right_support_N": 0.0,
+        "axial_stress_Pa": 0.0,
+        "extension_m": 0.0,
+        "inertia_N": 5.551115123125783e-17,
+        "applied_N": 0.0,
+        "kinetic_J": 8.673617379884035e-19,
+        "stored_J": 0.0,
+        "work_J": 0.0
+      },
+      "j2_tet4": {
+        "left_support_N": 4.440892098500626e-16,
+        "right_support_N": 4.440892098500626e-16,
+        "axial_stress_Pa": 0.0,
+        "extension_m": 0.0,
+        "split_left_N": 2.220446049250313e-16,
+        "split_right_N": 1.7763568394002505e-15,
+        "split_inertia_N": 0.0,
+        "stored_J": 3.469446951953614e-18,
+        "hardening_J": 0.0,
+        "dissipated_J": 0.0,
+        "work_J": 0.0
+      },
+      "impact_hex8": {
+        "base_support_N": 2.1094237467877974e-15,
+        "top_support_N": 1.3600232051658168e-15,
+        "contact_N": 2.1094237467877974e-15,
+        "inertia_N": 6.106226635438361e-16,
+        "kinetic_J": 9.64939933512099e-18,
+        "stored_J": 7.752045533271357e-18,
+        "contact_energy_J": 7.914675859144182e-18,
+        "initial_J": 0.0
+      }
+    },
+    "t4_observable_count": 28
+  },
+  "implicit": {
+    "reference": "macOS arm64 PETSc CPU",
+    "checks": "maximum absolute difference over 8 increments; tolerance 1e-6 N and 1e-8 J; Newton counts must match",
+    "histories": {
+      "j2": {
+        "linux_arm64": {
+          "right_reaction_N": 1.955777406692505e-08,
+          "internal_energy_J": 1.8189894035458565e-12,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ]
+        },
+        "linux_x86_64_cpu": {
+          "right_reaction_N": 3.3527612686157227e-08,
+          "internal_energy_J": 3.637978807091713e-12,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ]
+        },
+        "linux_x86_64_material_only": {
+          "right_reaction_N": 3.818422555923462e-08,
+          "internal_energy_J": 3.637978807091713e-12,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ]
+        },
+        "linux_x86_64_solve_only": {
+          "right_reaction_N": 1.955777406692505e-08,
+          "internal_energy_J": 3.637978807091713e-12,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ]
+        },
+        "linux_x86_64_combined": {
+          "right_reaction_N": 2.2351741790771484e-08,
+          "internal_energy_J": 2.0463630789890885e-12,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ]
+        }
+      },
+      "j2_table": {
+        "linux_arm64": {
+          "right_reaction_N": 2.421438694000244e-08,
+          "internal_energy_J": 9.094947017729282e-13,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ]
+        },
+        "linux_x86_64_cpu": {
+          "right_reaction_N": 3.91155481338501e-08,
+          "internal_energy_J": 3.637978807091713e-12,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ]
+        },
+        "linux_x86_64_material_only": {
+          "right_reaction_N": 3.632158041000366e-08,
+          "internal_energy_J": 2.0463630789890885e-12,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ]
+        },
+        "linux_x86_64_solve_only": {
+          "right_reaction_N": 1.862645149230957e-08,
+          "internal_energy_J": 3.637978807091713e-12,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ]
+        },
+        "linux_x86_64_combined": {
+          "right_reaction_N": 2.421438694000244e-08,
+          "internal_energy_J": 3.637978807091713e-12,
+          "iterations": [
+            2,
+            1,
+            5,
+            3,
+            1,
+            5,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    "thermal_creep": {
+      "maximum_kelvin": 404.87947453969434,
+      "rejected_trials": 2,
+      "stations": 8
+    }
+  },
+  "ordinary_wave": {
+    "description": "Installed 128 and 8192 Hex8 controls on macOS. Three frames, four fields. Temporary merge tree with 3a834ec9 tested in isolation.",
+    "results": [
+      {
+        "revision": "3ab896b1",
+        "source_tree": "4bbfae7a46aaea3b223dd81b1fdd093a7af4a269",
+        "modules_checked": 610,
+        "runs": [
+          {
+            "cells": 128,
+            "method": "ordinary",
+            "difference": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            },
+            "discrete_error": 6.776263578034403e-20
+          },
+          {
+            "cells": 8192,
+            "method": "ordinary",
+            "difference": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            },
+            "discrete_error": 1.1858461261560205e-19
+          }
+        ]
+      },
+      {
+        "revision": "d72edc8c",
+        "source_tree": "4ddcd1b44dadc21ed6bf8c57e8f9a9fda3362064",
+        "modules_checked": 617,
+        "runs": [
+          {
+            "cells": 128,
+            "method": "ordinary",
+            "difference": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            },
+            "discrete_error": 6.776263578034403e-20
+          },
+          {
+            "cells": 128,
+            "method": "resident",
+            "difference": {
+              "U": 7.453889935837843e-20,
+              "UMAG": 7.453889935837843e-20,
+              "Velocity": 4.0604641909003023e-19,
+              "Acceleration": 3.876022766635678e-18
+            },
+            "discrete_error": 8.131516293641283e-20
+          },
+          {
+            "cells": 8192,
+            "method": "ordinary",
+            "difference": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            },
+            "discrete_error": 1.1858461261560205e-19
+          },
+          {
+            "cells": 8192,
+            "method": "resident",
+            "difference": {
+              "U": 1.3552527156068805e-19,
+              "UMAG": 1.3552527156068805e-19,
+              "Velocity": 4.165072759886208e-18,
+              "Acceleration": 1.9079247730313664e-16
+            },
+            "discrete_error": 8.809142651444724e-20
+          }
+        ]
+      },
+      {
+        "revision": "89e0aec633493e621100e956d3f33206abd10460",
+        "source_tree": "1749ace9b682d3928f0ca5524a17f77718d3d8f3",
+        "modules_checked": 618,
+        "runs": [
+          {
+            "cells": 128,
+            "method": "ordinary",
+            "difference": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            },
+            "discrete_error": 6.776263578034403e-20
+          },
+          {
+            "cells": 128,
+            "method": "resident",
+            "difference": {
+              "U": 7.453889935837843e-20,
+              "UMAG": 7.453889935837843e-20,
+              "Velocity": 4.0604641909003023e-19,
+              "Acceleration": 3.876022766635678e-18
+            },
+            "discrete_error": 8.131516293641283e-20
+          },
+          {
+            "cells": 8192,
+            "method": "ordinary",
+            "difference": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            },
+            "discrete_error": 1.1858461261560205e-19
+          },
+          {
+            "cells": 8192,
+            "method": "resident",
+            "difference": {
+              "U": 1.3552527156068805e-19,
+              "UMAG": 1.3552527156068805e-19,
+              "Velocity": 4.165072759886208e-18,
+              "Acceleration": 1.9079247730313664e-16
+            },
+            "discrete_error": 8.809142651444724e-20
+          }
+        ]
+      }
+    ]
+  }
+}

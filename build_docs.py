@@ -647,6 +647,8 @@ def render_llms_entry() -> str:
         "- [Human quick start](get_started/)",
         "- [AI agent quick start](agents/)",
         "- [Engineering guides](guide/)",
+        "- [Custom PDEs and coupled fields](guide/ufl_adoption/)",
+        "- [Optional GPU execution and its verification limits](internal/gpu_execution/)",
         "- [Examples](examples/)",
         "- [Python API](reference/api/)",
         "- [Machine manifest](agentfem.json)",

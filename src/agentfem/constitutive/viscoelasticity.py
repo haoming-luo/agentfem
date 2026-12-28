@@ -671,11 +671,19 @@ class IsotropicGeneralizedMaxwell:
     shift: WLFShift | ArrheniusShift | None = None
     name: str = "isotropic_generalized_maxwell"
 
+    density: float | None = None
+
     # Public procedure dispatch uses this structural declaration rather than
     # importing every built-in material class into the model layer.
     stateful_constitutive = True
 
     def __post_init__(self) -> None:
+        if self.density is not None:
+            if (isinstance(self.density, (bool, np.bool_)) or not np.isscalar(self.density)
+                    or not np.isrealobj(self.density) or not np.isfinite(self.density)
+                    or self.density <= 0.):
+                raise ValueError("Mass density must be positive and finite.")
+            object.__setattr__(self, "density", float(self.density))
         bulk = float(self.equilibrium_bulk_modulus)
         shear = float(self.equilibrium_shear_modulus)
         times = _positive_vector(self.relaxation_times, name="relaxation_times")
@@ -714,6 +722,7 @@ class IsotropicGeneralizedMaxwell:
         bulk_relaxation_ratios=None,
         shift: WLFShift | ArrheniusShift | None = None,
         name: str = "isotropic_generalized_maxwell",
+        density: float | None = None,
     ) -> "IsotropicGeneralizedMaxwell":
         """Build from instantaneous elasticity and normalized Prony ratios."""
 
@@ -746,6 +755,7 @@ class IsotropicGeneralizedMaxwell:
             relaxation_times=times,
             shift=shift,
             name=name,
+            density=density,
         )
 
     @property
@@ -1071,6 +1081,7 @@ class IsotropicGeneralizedMaxwell:
         return {
             "name": self.name,
             "model": "isotropic_generalized_maxwell",
+            **({"density": self.density} if self.density is not None else {}),
             "instantaneous_bulk_modulus": self.instantaneous_bulk_modulus,
             "instantaneous_shear_modulus": self.instantaneous_shear_modulus,
             "equilibrium_bulk_modulus": self.equilibrium_bulk_modulus,

@@ -431,11 +431,19 @@ before drawing a physical conclusion from a faster computation.
 
 ## Verification and performance
 
+The optional [resident explicit Step](internal/gpu_execution.md#installed-explicit-dynamics)
+has a separate small-strain qualification. It uses the same public model,
+result and checkpoint interfaces. Compare the three installed controls
+and the axial mode before choosing a device. Finite-strain and external
+damage providers retain their existing execution paths.
+
 `tools/check_hex_cell.cu` is a standalone double-precision check for the
 Hex8 force and hourglass arithmetic. Its header gives CPU and CUDA commands.
 The CPU build checks an identity case and rejection of an inverted cell;
 the CUDA build also compares results against the host on the same inputs.
-It is not a GPU solver. Neither installation nor simulation requires CUDA.
+For a shared-node batch, see the [explicit Hex8 qualification procedure](internal/gpu_execution.md#explicit-hex8-qualification).
+The check uses prescribed stresses. Neither installation nor simulation
+requires CUDA.
 
 `examples/elastic_bar_wave.py` is a public free-bar standing-wave example with
 an independent small-amplitude analytical reference, XDMF output and elapsed
@@ -484,6 +492,13 @@ orientation. The same near-identity test applies even on a margin hit;
 unresolved matrices still go to LU. The result belongs only to that batch
 of immutable gradients. A positive mean determinant never replaces the
 cell validity check.
+
+With the built-in bulk law, the native pool can prepare current density
+and characteristic length together from the admitted Jacobians. The
+ordinary policy handles custom laws, small batches and exceptional inputs.
+After an exact material repair the workers share the ordered rejected
+point IDs. They recheck the updated state and forces at those points,
+preserving failures from the original pass. No trial is committed early.
 
 For large batches (at least 8192 cells), a stable node-to-cell table lets
 workers assemble different nodes without concurrent writes. The additions

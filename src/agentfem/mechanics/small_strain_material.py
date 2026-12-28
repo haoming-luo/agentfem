@@ -313,7 +313,7 @@ class SmallStrainMaterialStep:
             )
         return {
             "material_points": [
-                {"name": item.name, "cell": item.cell, "point": item.point}
+                item.selection()
                 for item in self.material_points
             ],
             "point_history_units": None
@@ -434,6 +434,10 @@ class SmallStrainMaterialStep:
         return self._trial_result
 
     def solve(self, *, until: float = 1.0):
+        with _newton.correction_plan(self.solver_options) as plan:
+            return self._solve_path(until, plan)
+
+    def _solve_path(self, until, plan):
         self._check_physical_identity()
         selected_until = float(until)
         if not self.accepted_load_factor < selected_until <= 1.0:
@@ -523,6 +527,7 @@ class SmallStrainMaterialStep:
                     start_factor=accepted_factor,
                     target_factor=target,
                     reporter=reporter,
+                    plan=plan,
                 )
             except RuntimeError as exc:
                 info = SmallStrainMaterialIncrementInfo(
@@ -610,6 +615,8 @@ class SmallStrainMaterialStep:
             self.response.restore(state)
             self._accepted_strain = old_strain
             self._apply_loading(accepted_factor)
+            if plan is not None:
+                plan.close()
             if old_response is not None:
                 self._restore_response(old_response)
             else:
@@ -675,7 +682,7 @@ class SmallStrainMaterialStep:
         return self.solution
 
     def _solve_increment(
-        self, *, increment, attempt, start_factor, target_factor, reporter
+        self, *, increment, attempt, start_factor, target_factor, reporter, plan=None
     ):
         # Preserve PETSc lifting. The serial path restricts corrections to free rows.
         if not has_petsc:
@@ -691,7 +698,8 @@ class SmallStrainMaterialStep:
 
         def correct(evaluation, _iteration):
             direction, reason = _newton.correction_direction(
-                self.tangent_form, self.bcs, evaluation.residual, self.solver_options, self._free
+                self.tangent_form, self.bcs, evaluation.residual, self.solver_options, self._free,
+                plan=plan,
             )
             if reason:
                 return NewtonCorrection(False, rejection_reason=reason)

@@ -1814,7 +1814,7 @@ A declared creep_strain_error_tolerance may reject an otherwise converged increm
 
 | Name | Type | Unit role | Meaning |
 | --- | --- | --- | --- |
-| selected co-located material-point histories | accepted tensor/state/temperature HistoryResult channels | declared model stress/time units, tensor strain, kelvin | Opt-in material_points selects original cell IDs and reference quadrature indices in the serial Cartesian 3D Step. Stress, total strain, internal variables and accepted temperature share one identity and restart ledger; no initial equilibrium sample is fabricated. |
+| selected co-located material-point histories | accepted tensor/state/temperature HistoryResult channels | declared model stress/time units, tensor strain, kelvin | For serial Cartesian 3D, use results.material_point(name, cell=..., point=...) or at=(...), tolerance=... in mesh units. Specify region for partitioned materials. Check the actual reference position and distance. Stress, total strain, internal variables and temperature use one accepted integration point; no interpolation or invented initial sample. |
 | S and MISES | quadrature tensor and scalar fields | stress | Accepted constitutive stress and its von Mises invariant. |
 | CE and CEEQ | committed quadrature state | strain | Creep strain tensor and accumulated equivalent creep strain. |
 | time, Newton, local-update, integration-error, work and energy histories | structured histories and execution events | time, iterations, strain, and energy | Accepted times, maximum creep increment, endpoint creep-rate error estimate, local/global iterations, elastic energy, creep dissipation, natural-load work, prescribed-motion work, internal energy and mechanical residual. |
@@ -3225,6 +3225,7 @@ Names, composes, validates, and records matrix, vector, residual, scalar, and K/
 ### Public API
 
 - `agentfem.operators.OperatorForm`
+- `agentfem.operators.from_ufl`
 - `agentfem.operators.first_order_system`
 - `agentfem.operators.second_order_system`
 - `agentfem.operators.residual_operator`
@@ -3315,6 +3316,7 @@ Create C = operators.capacity_operator(T, rho_c), K = operators.conduction_opera
 **Tests**
 
 - `tests/test_operators.py`
+- `tests/test_custom_weak_forms.py`
 
 **Benchmarks**
 
@@ -6394,6 +6396,7 @@ harmonic = harmonic_model.step(
 
 **Tests**
 
+- `tests/test_gpu_sparse.py`
 - `tests/test_p1_platform.py`
 - `tests/test_transient_restart.py`
 - `tests/test_parallel_transient.py`

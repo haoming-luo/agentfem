@@ -1,8 +1,8 @@
 # Off-centre press and springback
 
-Use an installed 0.5.5 development build with the nonlinear shell backend.
-From a fresh copy of this directory, run `agentfem run --project . --name checked`.
-Use one process. The project uses only public AgentFEM calls and NumPy.
+Use one process with the nonlinear shell backend. From a fresh copy of
+this directory, run `agentfem run --project . --name checked`.
+The project uses public AgentFEM calls and NumPy.
 
 The 120 × 80 × 1 mm blank is clamped at both x ends. Its y edges are
 free. A triangulated ellipsoidal punch is offset by 8 mm along y.

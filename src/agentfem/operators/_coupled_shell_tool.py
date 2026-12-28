@@ -7,7 +7,12 @@ from time import perf_counter
 import ufl
 from dolfinx import fem
 from ..backends._local_lu import solve_columns
+from ..constitutive._surface_quadrature import SectionTrialRejected
 from ._bordered_step import bordered_step
+
+
+class _StretchLimit(SectionTrialRejected):
+    """The spatial tool corrector may shorten this provisional step."""
 
 
 def check_stretch(previous, trial):
@@ -17,13 +22,12 @@ def check_stretch(previous, trial):
     two 2x2 Gram matrices A and B, check exp(-2t) A <= B <= exp(2t) A
     by principal minors. This bound ignores finite rigid rotations.
     """
-    from ..constitutive._surface_quadrature import SectionTrialRejected
     a = previous.swapaxes(-1, -2) @ previous
     b = trial.swapaxes(-1, -2) @ trial
     for m in (np.exp(.024)*a-b, b-np.exp(-.024)*a):
         if not np.isfinite(m).all() or ((m[...,0,0]<0) | (m[...,1,1]<0) |
             (m[...,0,0]*m[...,1,1]<m[...,0,1]**2)).any():
-            raise SectionTrialRejected("Spatial tool trial exceeds the layer stretch increment bound.")
+            raise _StretchLimit("Spatial tool trial exceeds the layer stretch increment bound.")
 
 
 def _coupling_forms(state, work, travel, reaction):
@@ -100,7 +104,6 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
     their coupling derivatives is assumed (e.g. in the presence of friction).
     Neither material history nor tool travel is committed during line search.
     """
-    from ..constitutive._surface_quadrature import SectionTrialRejected
     state = shell.state
     if state.function_space.mesh.comm.size != 1:
         raise ValueError("Joint shell/tool equilibrium currently supports one MPI rank.")
@@ -160,7 +163,7 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
         travel.value = initial_h
         try:
             r,g = evaluate()
-        except SectionTrialRejected as exc:
+        except _StretchLimit as exc:
             if update_faces is None:
                 raise
             raise rejected(str(exc),"AF-TOOL-PREDICTOR",0,np.nan,np.nan) from exc
@@ -216,7 +219,7 @@ def coupled_tool_increment(shell,work,bcs,*,travel,reaction,target,bracket,predi
                 evaluations += 1
                 try:
                     rt,gt = evaluate()
-                except SectionTrialRejected:
+                except _StretchLimit:
                     if update_faces is None:
                         raise
                     # Trial coefficients have rolled back. The next iterate

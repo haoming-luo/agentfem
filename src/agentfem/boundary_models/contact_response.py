@@ -34,6 +34,12 @@ def _penalty_values(value, point_count: int) -> np.ndarray:
     return selected
 
 
+def _normal_response(gap, penalty):
+    """Positive exterior gap, positive compressive pressure, energy per area."""
+    penetration = (-gap).clip(0., None)
+    return penetration, penalty * penetration, 0.5 * penalty * penetration**2
+
+
 def _normal_traction(projection, pressures):
     if projection.all_valid:
         return pressures[:, None] * projection.normals
@@ -221,12 +227,7 @@ class FrictionlessPenaltyContactLaw:
         """Recoverable energy per reference area for the scalar weak form."""
         return .5 * self.pressure(gap)**2 / self.penalty
 
-    def evaluate(
-        self,
-        projection: SurfaceProjection,
-    ) -> FrictionlessPenaltyContactResponse:
-        """Return the local conservative response for exact projection evidence."""
-
+    def _point_fields(self, projection):
         if not isinstance(projection, SurfaceProjection):
             raise TypeError("Contact law requires SurfaceProjection evidence.")
         if self.invalid_policy == "reject" and not projection.all_valid:
@@ -236,19 +237,30 @@ class FrictionlessPenaltyContactLaw:
             )
 
         penalties = _penalty_values(self.penalty, projection.point_count)
-        valid = np.asarray(projection.valid, dtype=bool)
-        gaps = np.asarray(projection.signed_gaps, dtype=float)
-        if projection.all_valid:
-            penetration = np.maximum(-gaps, 0.0)
-        else:
-            penetration = np.zeros(projection.point_count, dtype=float)
-            penetration[valid] = np.maximum(-gaps[valid], 0.0)
-        active = valid & (penetration > 0.0)
-        pressures = penalties * penetration
-        potential_densities = 0.5 * penalties * penetration**2
-        surface_generalized = _normal_traction(projection, pressures)
-        structural_residual = -surface_generalized
+        gaps = projection.signed_gaps
+        if not projection.all_valid:
+            gaps = np.where(projection.valid, gaps, 0.)
+        penetration, pressures, potential = _normal_response(gaps, penalties)
+        return penalties, penetration, pressures, potential, _normal_traction(projection, pressures)
 
+    def _assembly_fields(self, projection):
+        """Consume only the structural traction and energy on a validated projection."""
+        _, _, _, potential, surface = self._point_fields(projection)
+        if not (np.isfinite(potential).all() and np.isfinite(surface).all()):
+            raise ValueError("Nonfinite contact energy or traction.")
+        return -surface, potential
+
+    def evaluate(
+        self,
+        projection: SurfaceProjection,
+    ) -> FrictionlessPenaltyContactResponse:
+        """Return the local conservative response for exact projection evidence."""
+
+        penalties, penetration, pressures, potential_densities, surface_generalized = (
+            self._point_fields(projection)
+        )
+        active = projection.valid & (penetration > 0.0)
+        structural_residual = -surface_generalized
         return FrictionlessPenaltyContactResponse(
             projection=projection,
             penalties=penalties,

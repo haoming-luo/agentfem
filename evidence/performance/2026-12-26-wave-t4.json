@@ -1,0 +1,355 @@
+{
+  "device": "cuda",
+  "increments": 128,
+  "save_every": 64,
+  "rows": [
+    {
+      "cells": 128,
+      "median_ms": {
+        "ordinary": 374.26523699991776,
+        "resident": 148.28823600009855,
+        "cuda": 166.4707710001494
+      },
+      "runs": {
+        "ordinary": [
+          {
+            "wall_ms": 3842.0233669999106,
+            "setup_ms": 2886.592219000022,
+            "continuum_error": 0.0010337580042926175,
+            "temporal_error": 1.1981026639795722e-05,
+            "discrete_error": 9.486769009248164e-20,
+            "frame_errors": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            }
+          },
+          {
+            "wall_ms": 384.85376800008453,
+            "setup_ms": 33.46334299999398,
+            "continuum_error": 0.0010337580042926175,
+            "temporal_error": 1.1981026639795722e-05,
+            "discrete_error": 9.486769009248164e-20,
+            "frame_errors": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            }
+          },
+          {
+            "wall_ms": 374.26523699991776,
+            "setup_ms": 34.94921199990131,
+            "continuum_error": 0.0010337580042926175,
+            "temporal_error": 1.1981026639795722e-05,
+            "discrete_error": 9.486769009248164e-20,
+            "frame_errors": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            }
+          },
+          {
+            "wall_ms": 372.7019279999695,
+            "setup_ms": 34.23025200004304,
+            "continuum_error": 0.0010337580042926175,
+            "temporal_error": 1.1981026639795722e-05,
+            "discrete_error": 9.486769009248164e-20,
+            "frame_errors": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            }
+          }
+        ],
+        "resident": [
+          {
+            "wall_ms": 158.18646699995043,
+            "setup_ms": 30.190669999910824,
+            "continuum_error": 0.0010337580042926175,
+            "temporal_error": 1.1981026639795722e-05,
+            "discrete_error": 6.776263578034403e-20,
+            "frame_errors": {
+              "U": 7.453889935837843e-20,
+              "UMAG": 7.453889935837843e-20,
+              "Velocity": 2.8597949881673315e-19,
+              "Acceleration": 4.133520782600986e-18
+            }
+          },
+          {
+            "wall_ms": 148.28823600009855,
+            "setup_ms": 25.59001999998145,
+            "continuum_error": 0.0010337580042926175,
+            "temporal_error": 1.1981026639795722e-05,
+            "discrete_error": 6.776263578034403e-20,
+            "frame_errors": {
+              "U": 7.453889935837843e-20,
+              "UMAG": 7.453889935837843e-20,
+              "Velocity": 2.8597949881673315e-19,
+              "Acceleration": 4.133520782600986e-18
+            }
+          },
+          {
+            "wall_ms": 166.17034299997613,
+            "setup_ms": 37.7493080000022,
+            "continuum_error": 0.0010337580042926175,
+            "temporal_error": 1.1981026639795722e-05,
+            "discrete_error": 6.776263578034403e-20,
+            "frame_errors": {
+              "U": 7.453889935837843e-20,
+              "UMAG": 7.453889935837843e-20,
+              "Velocity": 2.8597949881673315e-19,
+              "Acceleration": 4.133520782600986e-18
+            }
+          },
+          {
+            "wall_ms": 144.64227200005553,
+            "setup_ms": 24.024198000006436,
+            "continuum_error": 0.0010337580042926175,
+            "temporal_error": 1.1981026639795722e-05,
+            "discrete_error": 6.776263578034403e-20,
+            "frame_errors": {
+              "U": 7.453889935837843e-20,
+              "UMAG": 7.453889935837843e-20,
+              "Velocity": 2.8597949881673315e-19,
+              "Acceleration": 4.133520782600986e-18
+            }
+          }
+        ],
+        "cuda": [
+          {
+            "wall_ms": 1918.7906660001772,
+            "setup_ms": 1604.432781000014,
+            "continuum_error": 0.0010337580042927286,
+            "temporal_error": 1.1981026639906744e-05,
+            "discrete_error": 7.453889935837843e-20,
+            "frame_errors": {
+              "U": 7.453889935837843e-20,
+              "UMAG": 7.453889935837843e-20,
+              "Velocity": 2.9614389418378476e-19,
+              "Acceleration": 4.119968255444917e-18
+            }
+          },
+          {
+            "wall_ms": 258.9695639999263,
+            "setup_ms": 126.68610600007923,
+            "continuum_error": 0.0010337580042927286,
+            "temporal_error": 1.1981026639906744e-05,
+            "discrete_error": 7.453889935837843e-20,
+            "frame_errors": {
+              "U": 7.453889935837843e-20,
+              "UMAG": 7.453889935837843e-20,
+              "Velocity": 2.9614389418378476e-19,
+              "Acceleration": 4.119968255444917e-18
+            }
+          },
+          {
+            "wall_ms": 162.59979100004784,
+            "setup_ms": 25.811346999944362,
+            "continuum_error": 0.0010337580042927286,
+            "temporal_error": 1.1981026639906744e-05,
+            "discrete_error": 7.453889935837843e-20,
+            "frame_errors": {
+              "U": 7.453889935837843e-20,
+              "UMAG": 7.453889935837843e-20,
+              "Velocity": 2.9614389418378476e-19,
+              "Acceleration": 4.119968255444917e-18
+            }
+          },
+          {
+            "wall_ms": 166.4707710001494,
+            "setup_ms": 29.222553999943557,
+            "continuum_error": 0.0010337580042927286,
+            "temporal_error": 1.1981026639906744e-05,
+            "discrete_error": 7.453889935837843e-20,
+            "frame_errors": {
+              "U": 7.453889935837843e-20,
+              "UMAG": 7.453889935837843e-20,
+              "Velocity": 2.9614389418378476e-19,
+              "Acceleration": 4.119968255444917e-18
+            }
+          }
+        ]
+      }
+    },
+    {
+      "cells": 8192,
+      "median_ms": {
+        "ordinary": 8086.2330350000775,
+        "resident": 3874.4601050000256,
+        "cuda": 1025.753596000186
+      },
+      "runs": {
+        "ordinary": [
+          {
+            "wall_ms": 8136.011367000037,
+            "setup_ms": 739.6640560000378,
+            "continuum_error": 7.58967597227489e-05,
+            "temporal_error": 1.1984318390889648e-05,
+            "discrete_error": 1.0842021724855044e-19,
+            "frame_errors": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            }
+          },
+          {
+            "wall_ms": 7277.330428000141,
+            "setup_ms": 1200.436499000034,
+            "continuum_error": 7.58967597227489e-05,
+            "temporal_error": 1.1984318390889648e-05,
+            "discrete_error": 1.0842021724855044e-19,
+            "frame_errors": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            }
+          },
+          {
+            "wall_ms": 8107.622279999987,
+            "setup_ms": 734.7598460000881,
+            "continuum_error": 7.58967597227489e-05,
+            "temporal_error": 1.1984318390889648e-05,
+            "discrete_error": 1.0842021724855044e-19,
+            "frame_errors": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            }
+          },
+          {
+            "wall_ms": 8086.2330350000775,
+            "setup_ms": 1188.5074030001306,
+            "continuum_error": 7.58967597227489e-05,
+            "temporal_error": 1.1984318390889648e-05,
+            "discrete_error": 1.0842021724855044e-19,
+            "frame_errors": {
+              "U": 0.0,
+              "UMAG": 0.0,
+              "Velocity": 0.0,
+              "Acceleration": 0.0
+            }
+          }
+        ],
+        "resident": [
+          {
+            "wall_ms": 3850.4454649998934,
+            "setup_ms": 305.90299999994386,
+            "continuum_error": 7.589675972230481e-05,
+            "temporal_error": 1.1984318390445559e-05,
+            "discrete_error": 8.131516293641283e-20,
+            "frame_errors": {
+              "U": 1.2197274440461925e-19,
+              "UMAG": 1.2197274440461925e-19,
+              "Velocity": 3.6481709038242716e-18,
+              "Acceleration": 1.669129244541434e-16
+            }
+          },
+          {
+            "wall_ms": 4502.2197470000265,
+            "setup_ms": 278.3227160000479,
+            "continuum_error": 7.589675972230481e-05,
+            "temporal_error": 1.1984318390445559e-05,
+            "discrete_error": 8.131516293641283e-20,
+            "frame_errors": {
+              "U": 1.2197274440461925e-19,
+              "UMAG": 1.2197274440461925e-19,
+              "Velocity": 3.6481709038242716e-18,
+              "Acceleration": 1.669129244541434e-16
+            }
+          },
+          {
+            "wall_ms": 3815.559486999973,
+            "setup_ms": 273.36631799994393,
+            "continuum_error": 7.589675972230481e-05,
+            "temporal_error": 1.1984318390445559e-05,
+            "discrete_error": 8.131516293641283e-20,
+            "frame_errors": {
+              "U": 1.2197274440461925e-19,
+              "UMAG": 1.2197274440461925e-19,
+              "Velocity": 3.6481709038242716e-18,
+              "Acceleration": 1.669129244541434e-16
+            }
+          },
+          {
+            "wall_ms": 3874.4601050000256,
+            "setup_ms": 271.96398399996724,
+            "continuum_error": 7.589675972230481e-05,
+            "temporal_error": 1.1984318390445559e-05,
+            "discrete_error": 8.131516293641283e-20,
+            "frame_errors": {
+              "U": 1.2197274440461925e-19,
+              "UMAG": 1.2197274440461925e-19,
+              "Velocity": 3.6481709038242716e-18,
+              "Acceleration": 1.669129244541434e-16
+            }
+          }
+        ],
+        "cuda": [
+          {
+            "wall_ms": 1272.3104560000138,
+            "setup_ms": 274.5209029999387,
+            "continuum_error": 7.589675972230481e-05,
+            "temporal_error": 1.1984318390445559e-05,
+            "discrete_error": 9.486769009248164e-20,
+            "frame_errors": {
+              "U": 1.2197274440461925e-19,
+              "UMAG": 1.2197274440461925e-19,
+              "Velocity": 4.286198471343573e-18,
+              "Acceleration": 1.7580338226852454e-16
+            }
+          },
+          {
+            "wall_ms": 1025.753596000186,
+            "setup_ms": 312.9403780001212,
+            "continuum_error": 7.589675972230481e-05,
+            "temporal_error": 1.1984318390445559e-05,
+            "discrete_error": 9.486769009248164e-20,
+            "frame_errors": {
+              "U": 1.2197274440461925e-19,
+              "UMAG": 1.2197274440461925e-19,
+              "Velocity": 4.286198471343573e-18,
+              "Acceleration": 1.7580338226852454e-16
+            }
+          },
+          {
+            "wall_ms": 1098.1333009999616,
+            "setup_ms": 277.7166539999598,
+            "continuum_error": 7.589675972230481e-05,
+            "temporal_error": 1.1984318390445559e-05,
+            "discrete_error": 9.486769009248164e-20,
+            "frame_errors": {
+              "U": 1.2197274440461925e-19,
+              "UMAG": 1.2197274440461925e-19,
+              "Velocity": 4.286198471343573e-18,
+              "Acceleration": 1.7580338226852454e-16
+            }
+          },
+          {
+            "wall_ms": 958.6453169999913,
+            "setup_ms": 277.9524049999509,
+            "continuum_error": 7.589675972230481e-05,
+            "temporal_error": 1.1984318390445559e-05,
+            "discrete_error": 9.486769009248164e-20,
+            "frame_errors": {
+              "U": 1.2197274440461925e-19,
+              "UMAG": 1.2197274440461925e-19,
+              "Velocity": 4.286198471343573e-18,
+              "Acceleration": 1.7580338226852454e-16
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "wheel_hash": "68db7c34857f0125851fa694f1af4cbaf86e26ddb1ce44b95a58e5a08573c143",
+  "gpu": "Tesla T4",
+  "driver": "e338ecd42ca6211396a56bc317c672501f55b2843a1182840ea0bf43f7551d3f",
+  "reference": "dadd0559c8ab00f73a40c0eaa31b7786024a02509134b2efffc6b45c5f17e7ef"
+}

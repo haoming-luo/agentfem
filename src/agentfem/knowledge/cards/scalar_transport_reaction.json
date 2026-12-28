@@ -94,6 +94,17 @@
     ]
   },
   "usage": {
+    "tasks": [
+      {
+        "id": "scalar-transport",
+        "title": "标量输运 / Scalar transport and reaction",
+        "aliases": ["convection diffusion", "advection diffusion", "对流扩散", "反应扩散", "reaction diffusion", "burgers", "伯格斯"],
+        "entrypoints": ["agentfem.operators.advection_operator", "agentfem.operators.reaction_expression", "agentfem.operators.burgers_convection_operator", "agentfem.operators.transient_transport_forms"],
+        "prerequisites": "Supply scalar unknown w. Choose only the applicable term: prescribed velocity beta, cubic reaction, or scalar Burgers self-advection.",
+        "limitations": "Alternatives, not one equation. Specify inflow, reaction sign and initial data. For advection dominance check stabilization and refinement.",
+        "snippet": "import ufl\nfrom agentfem import operators\nadvection = operators.advection_operator(w.trial, w.test, beta)\nreaction = operators.reaction_expression(w.value, 'cubic') * w.test * ufl.dx\nfrozen_burgers = operators.burgers_convection_operator(w.value, w.trial, w.test)\n"
+      }
+    ],
     "minimal_example_language": "text",
     "minimal_example": "Create A = operators.advection_operator(u, v, beta); add operators.streamline_upwind_operator(R, v, beta, domain=domain) when the declared transport policy requires SUPG.",
     "examples": [

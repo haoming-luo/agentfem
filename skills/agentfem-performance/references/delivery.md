@@ -31,6 +31,11 @@ reader: volume topology, complete displacement, field association and Warp
 coordinates. Preserve unwarped source coordinates and scientific arrays.
 
 Freeze the selected installed candidate for acceptance, not development forever.
+For optional CUDA, read the operation-specific result of
+`agentfem doctor --gpu --json` on the compute host. Preserve device, precision,
+driver and actual provider metadata. Separate matrix replay, material update,
+device-resident increments and full installed project timings. Report what
+remained on the CPU. Never quote one operator's speedup for a simulation.
 Never replace the runtime loaded by a running reference. Independent lightweight
 work may continue; record material resource interference. Compare relevant
 scientific histories and lifecycle behavior, not only the final picture.

@@ -34,7 +34,9 @@ offers a first example without automatically creating or running it.
 - interpret structured failures and simulation results;
 - preserve the distinction between execution and scientific verification;
 - route reusable finite-element functionality to the correct module;
-- upgrade older projects without silently rewriting scientific intent.
+- extend a [weak form](../guide/ufl_adoption.md) and test each field independently;
+- check [GPU operations](../internal/gpu_execution.md) separately from CPU readiness;
+- upgrade older projects without silently rewriting scientific intent;
 - freeze runtime and scientific-input evidence, run safe local ensembles, and
   build traceable convergence/loading/response experiments;
 - inspect declared private extensions without automatically executing or

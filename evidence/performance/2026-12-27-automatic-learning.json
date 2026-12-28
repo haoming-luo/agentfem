@@ -1,0 +1,958 @@
+{
+  "scope": "0.6.2.dev0, ordinary repeated model.step(...).solve_result() calls. Two free Linux T4 sessions and installed macOS arm64. No native Windows CUDA result.",
+  "reproduction": [
+    "Start with t4.job.revision. Apply the GPU diff from 29d375aa through this evidence commit under src/, excluding backends/_serial_linear.py. Take that file directly from this commit to preserve the joint compile_integral change.",
+    "Verify the 23 t4.job.files SHA-256 entries. Mac includes these files at wheel build time. Colab verifies the public archive and installed package, then substitutes the listed sources in an isolated copy.",
+    "Use validation/portability/run_colab_gpu.py --candidate-only --dispatch-only --learn with the base archive and --compare once for each of the 23 entries. Recheck with check_results(t4, t4['job'])."
+  ],
+  "protocol": {
+    "controls": "Unit Q1 cube, clamp x=0. Static: E=1000, nu=0, unit traction on x=1, ux=x/1000, energy=.0005, reaction=(-1,0,0). Wave: E=rho=1, nu=0, vx=1e-4 sin(pi*x/2), 128 increments at dt=1/128, compare exact discrete mode.",
+    "comparison": "Each solve vs first CPU fields, rtol=1e-9 atol=1e-10. Static displacement, reaction and strain energy. Wave displacement, stress and reaction. The on-device choice additionally checks local velocity and acceleration signatures. GPU uses CPU assembly and cuDSS for statics, CUDA Graph for dynamics.",
+    "time": "auto_ms is public model creation through returned result. observation.elapsed_ms is Step selection/lowering plus solve_result, excluding cache write and user delays. Warm first use on each route. Three timed pairs alternate order. Last run is separate. Stop sampling on first overlap, retaining all runs. No manual calibration. Each synthetic control starts with an empty state directory. The harness queries device memory before each request and collects discarded models outside timing.",
+    "mac": "One warm-up per mode followed by three timed pairs, alternating order. Same synthetic inputs. No PyTorch import or GPU simulation."
+  },
+  "t4": {
+    "job": {
+      "revision": "8c31c1c39648c8eccd865b41ddb3eada008834e3",
+      "digest": "58a5b3e33253d6aaac155ee6d694f64014fe8bac8c02c5e6ce107547b6e5fae3",
+      "files": {
+        "src/agentfem/_builtin_step_providers.py": "78deeac878f7e67206b9e1d699ff45b81abe3be2780939d96e56088fe2f45c54",
+        "src/agentfem/_compute_learning.py": "1ab6d2de74c77af4e4bae4b7e4d93180e810a350868a41fabdf884cdb141f1e1",
+        "src/agentfem/_compute_policy.py": "38d8c67994cce30935a88a1544ccc5708d11f567a6de6f41a41f4a106fdc7c83",
+        "src/agentfem/_compute_profile.py": "a14eeb7be763fcd360c94e9e6bbd992af35e9a95b20b50724e2a732f9de128f7",
+        "src/agentfem/_execution_environment.py": "deaf26838c5c38c3632d2c4c8c4744485e81b3872625387b01a5d606927388db",
+        "src/agentfem/_gpu_probe.py": "2c3ac8d7a8baddea8d9da3e764157473f838469292e8b8943437606c4502b2fe",
+        "src/agentfem/_solver_lifecycle.py": "d478b1a9dad7da9c158d8eec56a279e68bb40264193632f2ea6bbabc9084c5e1",
+        "src/agentfem/_step_resident.py": "27bb9d41b7bc5868b8fa61fdd26a51e45699f893c6ade16fa55719a35ad2dfa3",
+        "src/agentfem/_transient_problems.py": "1554ce95374c4d63edfe0084e9dc5167d049bf1f323d8a2e003aad20463b3eb9",
+        "src/agentfem/backends/_cudss.py": "19b1ebf64b0a3bd0803edab0394db9a0934fe63f388a5e73e12df30c47ad4927",
+        "src/agentfem/backends/_newton.py": "85a0de8cccfe33afab0be3a2415ee44f3731183de064e63c247f7b151f8b609c",
+        "src/agentfem/backends/_serial_dynamics.py": "3780e43709a516fa20e4718491bf80fd8f17636a0d2a33bc76e9beb3961e7a21",
+        "src/agentfem/backends/_serial_linear.py": "09ff3a043269a1cfe861445ecdde94b7be6748b30a4107df53e2211451230f97",
+        "src/agentfem/constitutive/_device_batch.py": "82bb5cf91efeecc23ca80ff35f9fc0bd37cdd05589fb650a421c7c8b9c2053bf",
+        "src/agentfem/constitutive/_j2_batch.py": "48ca04a2ee8698f478cd093dc87b6422f5c6a55c4a79739893f94b2109c15eff",
+        "src/agentfem/mechanics/creep.py": "42dfd9ce50e9807e03c56f1bcc106bcde8626d1bca58f476822f7369cee1326b",
+        "src/agentfem/mechanics/viscoelasticity.py": "5018db559aa04ffcaf056437b0a9c775b52cc3dc8dac8ea208dd31792b9402b2",
+        "src/agentfem/models.py": "4b3bc89a150a2de44ed3300254b11e7d5d9e9c7de5bb1df106a848b079bddfd5",
+        "src/agentfem/platforms.py": "53a4a36925b44417600d93a2f2fa1e70ae28678203b29977b62ddff2b9d89026",
+        "src/agentfem/problems.py": "6e1599bfece94f22f5dcc27d269d91e3699178b586fa18e5870589f2c1b4f906",
+        "src/agentfem/step_providers.py": "cb5d69e2c48fc1565b141b36a052c48cad8d345780d143fa5caadfe8620540ed",
+        "src/agentfem/time/_resident_policy.py": "63b0ba3222b0d717974ecab09e1c4a0dcf64519a399498255f81dacbc168b538",
+        "src/agentfem/time/_resident_state.py": "d6a97c2c7a7121f4b59a83714c6ff0be245e2d316d7c6c6003d172597beca6e7"
+      },
+      "restart_sha256": "8c39d80795939c707086524c2e453e8a508bfb4f9624aeb6e6aaf42cad0bd78c",
+      "candidate_only": true,
+      "dispatch_only": true,
+      "learn": true,
+      "pde_sha256": "6491a8dcad01113e981f14a65d780fa890d4d5992fe1a329dbe512fb253fefb8"
+    },
+    "wheel": "9ff56df1b6021be70898170562c7177dd2ae3eed173b5654588fb70cd74a9bff",
+    "runs": {
+      "candidate": {
+        "dispatch": [
+          {
+            "history": [
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 5475.055556000029,
+                "actual": {
+                  "solver": "linear_solve_info",
+                  "backend": "petsc",
+                  "plans": 0,
+                  "frees": 0,
+                  "backward_error": 0.0
+                },
+                "calls": 0,
+                "free_before_auto": 15527116800,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 5449.662159000013
+                },
+                "index": 0
+              },
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 76.87182199998688,
+                "actual": {
+                  "solver": "linear_solve_info",
+                  "backend": "petsc",
+                  "plans": 0,
+                  "frees": 0,
+                  "backward_error": 0.0
+                },
+                "calls": 0,
+                "free_before_auto": 15527116800,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 55.25132000002486
+                },
+                "index": 1
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 854.5796969999628,
+                "actual": {
+                  "solver": "nvidia_cudss_direct",
+                  "backend": null,
+                  "plans": 1,
+                  "frees": 1,
+                  "backward_error": 1.1832640130873375e-16
+                },
+                "calls": 1,
+                "free_before_auto": 15527116800,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 831.5149999999676
+                },
+                "index": 2
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 142.62173100001974,
+                "actual": {
+                  "solver": "nvidia_cudss_direct",
+                  "backend": null,
+                  "plans": 1,
+                  "frees": 1,
+                  "backward_error": 1.1628629094134184e-16
+                },
+                "calls": 1,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 119.80909900000825
+                },
+                "index": 3
+              },
+              {
+                "selected": "cpu",
+                "reason": "no_stable_gain",
+                "auto_ms": 67.38335299996834,
+                "actual": {
+                  "solver": "linear_solve_info",
+                  "backend": "petsc",
+                  "plans": 0,
+                  "frees": 0,
+                  "backward_error": 0.0
+                },
+                "calls": 0,
+                "free_before_auto": 15483076608,
+                "observation": null,
+                "index": 4
+              }
+            ],
+            "dofs": 192,
+            "operation": "sparse_solve",
+            "max_error": 3.686287386450715e-18,
+            "checked": 5,
+            "max_vs_cpu": {
+              "displacement": 1.4718604125799686e-18,
+              "reaction": 1.1102230246251565e-16,
+              "energy": 2.168404344971009e-19
+            }
+          },
+          {
+            "history": [
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 1628.5035329999573,
+                "actual": {
+                  "solver": "linear_solve_info",
+                  "backend": "petsc",
+                  "plans": 0,
+                  "frees": 0,
+                  "backward_error": 0.0
+                },
+                "calls": 0,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 1591.6323810000677
+                },
+                "index": 0
+              },
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 2610.027790999993,
+                "actual": {
+                  "solver": "linear_solve_info",
+                  "backend": "petsc",
+                  "plans": 0,
+                  "frees": 0,
+                  "backward_error": 0.0
+                },
+                "calls": 0,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 2577.946079999947
+                },
+                "index": 1
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 1412.5487560000352,
+                "actual": {
+                  "solver": "nvidia_cudss_direct",
+                  "backend": null,
+                  "plans": 1,
+                  "frees": 1,
+                  "backward_error": 2.582547124833823e-16
+                },
+                "calls": 1,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 1363.5987679999744
+                },
+                "index": 2
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 998.3986640000353,
+                "actual": {
+                  "solver": "nvidia_cudss_direct",
+                  "backend": null,
+                  "plans": 1,
+                  "frees": 1,
+                  "backward_error": 2.8832713728345543e-16
+                },
+                "calls": 1,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 966.1399109999707
+                },
+                "index": 3
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 995.9621529999936,
+                "actual": {
+                  "solver": "nvidia_cudss_direct",
+                  "backend": null,
+                  "plans": 1,
+                  "frees": 1,
+                  "backward_error": 2.684283560149347e-16
+                },
+                "calls": 1,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 961.1140539999496
+                },
+                "index": 4
+              },
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 1604.0099020000298,
+                "actual": {
+                  "solver": "linear_solve_info",
+                  "backend": "petsc",
+                  "plans": 0,
+                  "frees": 0,
+                  "backward_error": 0.0
+                },
+                "calls": 0,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 1571.1185180000484
+                },
+                "index": 5
+              },
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 1578.8954209999702,
+                "actual": {
+                  "solver": "linear_solve_info",
+                  "backend": "petsc",
+                  "plans": 0,
+                  "frees": 0,
+                  "backward_error": 0.0
+                },
+                "calls": 0,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 1542.2560409999733
+                },
+                "index": 6
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 1132.6590830000214,
+                "actual": {
+                  "solver": "nvidia_cudss_direct",
+                  "backend": null,
+                  "plans": 1,
+                  "frees": 1,
+                  "backward_error": 2.652489595951477e-16
+                },
+                "calls": 1,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 1101.1568559999887
+                },
+                "index": 7
+              },
+              {
+                "selected": "gpu",
+                "reason": "verified_local_gain",
+                "auto_ms": 984.756286999982,
+                "actual": {
+                  "solver": "nvidia_cudss_direct",
+                  "backend": null,
+                  "plans": 1,
+                  "frees": 1,
+                  "backward_error": 2.513629377478227e-16
+                },
+                "calls": 1,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "confirmed",
+                  "elapsed_ms": 954.5770779999998
+                },
+                "index": 8
+              }
+            ],
+            "dofs": 6591,
+            "operation": "sparse_solve",
+            "max_error": 3.2959746043559335e-17,
+            "checked": 9,
+            "max_vs_cpu": {
+              "displacement": 1.8648277366750676e-17,
+              "reaction": 9.992007221626409e-16,
+              "energy": 7.914675859144182e-18
+            }
+          },
+          {
+            "history": [
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 7921.039532000009,
+                "actual": {
+                  "solver": "linear_solve_info",
+                  "backend": "petsc",
+                  "plans": 0,
+                  "frees": 0,
+                  "backward_error": 0.0
+                },
+                "calls": 0,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 7829.405387999997
+                },
+                "index": 0
+              },
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 5990.776991999951,
+                "actual": {
+                  "solver": "linear_solve_info",
+                  "backend": "petsc",
+                  "plans": 0,
+                  "frees": 0,
+                  "backward_error": 0.0
+                },
+                "calls": 0,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 5939.794881000012
+                },
+                "index": 1
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 2691.743668000015,
+                "actual": {
+                  "solver": "nvidia_cudss_direct",
+                  "backend": null,
+                  "plans": 1,
+                  "frees": 1,
+                  "backward_error": 3.6177957181750443e-16
+                },
+                "calls": 1,
+                "free_before_auto": 15483076608,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 2639.3365609999933
+                },
+                "index": 2
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 3068.0644930000085,
+                "actual": {
+                  "solver": "nvidia_cudss_direct",
+                  "backend": null,
+                  "plans": 1,
+                  "frees": 1,
+                  "backward_error": 3.230174748370575e-16
+                },
+                "calls": 1,
+                "free_before_auto": 15480979456,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 2997.6843410000242
+                },
+                "index": 3
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 2211.2351560000434,
+                "actual": {
+                  "solver": "nvidia_cudss_direct",
+                  "backend": null,
+                  "plans": 1,
+                  "frees": 1,
+                  "backward_error": 3.7039337114649245e-16
+                },
+                "calls": 1,
+                "free_before_auto": 15480979456,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 2165.1497999999947
+                },
+                "index": 4
+              },
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 5997.994404999986,
+                "actual": {
+                  "solver": "linear_solve_info",
+                  "backend": "petsc",
+                  "plans": 0,
+                  "frees": 0,
+                  "backward_error": 0.0
+                },
+                "calls": 0,
+                "free_before_auto": 15480979456,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 5951.699711999992
+                },
+                "index": 5
+              },
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 7794.2293199999995,
+                "actual": {
+                  "solver": "linear_solve_info",
+                  "backend": "petsc",
+                  "plans": 0,
+                  "frees": 0,
+                  "backward_error": 0.0
+                },
+                "calls": 0,
+                "free_before_auto": 15480979456,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 7749.674972000037
+                },
+                "index": 6
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 2224.6204559999683,
+                "actual": {
+                  "solver": "nvidia_cudss_direct",
+                  "backend": null,
+                  "plans": 1,
+                  "frees": 1,
+                  "backward_error": 3.531657724885162e-16
+                },
+                "calls": 1,
+                "free_before_auto": 15480979456,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 2176.534881000009
+                },
+                "index": 7
+              },
+              {
+                "selected": "gpu",
+                "reason": "verified_local_gain",
+                "auto_ms": 2195.39196300002,
+                "actual": {
+                  "solver": "nvidia_cudss_direct",
+                  "backend": null,
+                  "plans": 1,
+                  "frees": 1,
+                  "backward_error": 3.574726721530103e-16
+                },
+                "calls": 1,
+                "free_before_auto": 15480979456,
+                "observation": {
+                  "status": "confirmed",
+                  "elapsed_ms": 2153.9376040000207
+                },
+                "index": 8
+              }
+            ],
+            "dofs": 14739,
+            "operation": "sparse_solve",
+            "max_error": 1.1058862159352145e-17,
+            "checked": 9,
+            "max_vs_cpu": {
+              "displacement": 9.540979117872439e-18,
+              "reaction": 1.2212453270876722e-15,
+              "energy": 2.2768245622195593e-18
+            }
+          },
+          {
+            "history": [
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 1444.1732459999912,
+                "actual": {
+                  "device": "cpu",
+                  "completed": 128,
+                  "windows": 2,
+                  "graph_windows": 0,
+                  "rejected": 0,
+                  "captures": 0
+                },
+                "calls": 0,
+                "free_before_auto": 15480979456,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 1373.1896060000395
+                },
+                "index": 0
+              },
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 1863.5729430000083,
+                "actual": {
+                  "device": "cpu",
+                  "completed": 128,
+                  "windows": 2,
+                  "graph_windows": 0,
+                  "rejected": 0,
+                  "captures": 0
+                },
+                "calls": 0,
+                "free_before_auto": 15480979456,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 1782.4161760000266
+                },
+                "index": 1
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 8366.785453999966,
+                "actual": {
+                  "device": "cuda",
+                  "completed": 128,
+                  "windows": 2,
+                  "graph_windows": 2,
+                  "rejected": 0,
+                  "captures": 2
+                },
+                "calls": 122,
+                "free_before_auto": 15480979456,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 8266.494706000003
+                },
+                "index": 2
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 575.3763539999568,
+                "actual": {
+                  "device": "cuda",
+                  "completed": 128,
+                  "windows": 2,
+                  "graph_windows": 2,
+                  "rejected": 0,
+                  "captures": 2
+                },
+                "calls": 122,
+                "free_before_auto": 15327887360,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 507.60857800003123
+                },
+                "index": 3
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 552.6607390000322,
+                "actual": {
+                  "device": "cuda",
+                  "completed": 128,
+                  "windows": 2,
+                  "graph_windows": 2,
+                  "rejected": 0,
+                  "captures": 2
+                },
+                "calls": 122,
+                "free_before_auto": 15327887360,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 484.7438759999818
+                },
+                "index": 4
+              },
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 1435.5272990000003,
+                "actual": {
+                  "device": "cpu",
+                  "completed": 128,
+                  "windows": 2,
+                  "graph_windows": 0,
+                  "rejected": 0,
+                  "captures": 0
+                },
+                "calls": 0,
+                "free_before_auto": 15327887360,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 1366.1327150000488
+                },
+                "index": 5
+              },
+              {
+                "selected": "cpu",
+                "reason": "uncalibrated",
+                "auto_ms": 1701.8279069999949,
+                "actual": {
+                  "device": "cpu",
+                  "completed": 128,
+                  "windows": 2,
+                  "graph_windows": 0,
+                  "rejected": 0,
+                  "captures": 0
+                },
+                "calls": 0,
+                "free_before_auto": 15327887360,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 1623.616319000007
+                },
+                "index": 6
+              },
+              {
+                "selected": "gpu",
+                "reason": "observing_gpu",
+                "auto_ms": 886.1407440000448,
+                "actual": {
+                  "device": "cuda",
+                  "completed": 128,
+                  "windows": 2,
+                  "graph_windows": 2,
+                  "rejected": 0,
+                  "captures": 2
+                },
+                "calls": 122,
+                "free_before_auto": 15327887360,
+                "observation": {
+                  "status": "recorded",
+                  "elapsed_ms": 782.851069000003
+                },
+                "index": 7
+              },
+              {
+                "selected": "gpu",
+                "reason": "verified_local_gain",
+                "auto_ms": 707.4927900000034,
+                "actual": {
+                  "device": "cuda",
+                  "completed": 128,
+                  "windows": 2,
+                  "graph_windows": 2,
+                  "rejected": 0,
+                  "captures": 2
+                },
+                "calls": 122,
+                "free_before_auto": 15327887360,
+                "observation": {
+                  "status": "confirmed",
+                  "elapsed_ms": 607.2718259999874
+                },
+                "index": 8
+              }
+            ],
+            "dofs": 14739,
+            "operation": "resident_dynamics",
+            "max_error": 8.131516293641283e-20,
+            "checked": 9,
+            "max_vs_cpu": {
+              "displacement": 6.776263578034403e-20,
+              "reaction": 3.1763735522036263e-22,
+              "stress": 1.1443415117405598e-18
+            }
+          }
+        ],
+        "environment": {
+          "device": "Tesla T4",
+          "cuda": "13.0",
+          "agentfem": "0.6.2.dev0",
+          "nvmath": "1.1.0",
+          "torch": "2.14.1+cu130",
+          "module": "comparison/agentfem/__init__.py",
+          "python": "3.13.18",
+          "dolfinx": "0.11.0",
+          "numpy": "2.5.5",
+          "scipy": "1.18.1",
+          "threads": 1
+        }
+      }
+    }
+  },
+  "mac": {
+    "version": "0.6.2.dev0",
+    "os": "Darwin",
+    "arch": "arm64",
+    "python": "3.11.15",
+    "dolfinx": "0.11.0",
+    "numpy": "2.4.6",
+    "wheel": "c140bdbaa4e1d78de27980ea4770005e2b3e296c2de0c39424b13e152a02c419",
+    "rows": [
+      {
+        "dofs": 192,
+        "wave": false,
+        "auto": [
+          130.50537498202175,
+          128.63287492655218,
+          139.40345798619092
+        ],
+        "cpu": [
+          135.98533405456692,
+          125.62487507238984,
+          132.04583409242332
+        ],
+        "max_error": 2.8189256484623115e-18,
+        "max_vs_cpu": {
+          "displacement": 0.0,
+          "reaction": 0.0,
+          "energy": 0.0
+        }
+      },
+      {
+        "dofs": 6591,
+        "wave": false,
+        "auto": [
+          690.2405410073698,
+          690.0277499807999,
+          660.9478329773992
+        ],
+        "cpu": [
+          705.8139169821516,
+          641.5769580053166,
+          669.9585419846699
+        ],
+        "max_error": 2.8406096919120216e-17,
+        "max_vs_cpu": {
+          "displacement": 0.0,
+          "reaction": 0.0,
+          "energy": 0.0
+        }
+      },
+      {
+        "dofs": 14739,
+        "wave": false,
+        "auto": [
+          2267.789916950278,
+          2504.078333033249,
+          2370.5299589782953
+        ],
+        "cpu": [
+          2448.7516249064356,
+          3044.5820830063894,
+          2398.16137496382
+        ],
+        "max_error": 1.474514954580286e-17,
+        "max_vs_cpu": {
+          "displacement": 0.0,
+          "reaction": 0.0,
+          "energy": 0.0
+        }
+      },
+      {
+        "dofs": 14739,
+        "wave": true,
+        "auto": [
+          627.8342499863356,
+          672.0904160756618,
+          679.6894579892978
+        ],
+        "cpu": [
+          612.5925419619307,
+          653.9254999952391,
+          839.5116670290008
+        ],
+        "max_error": 1.0842021724855044e-19,
+        "max_vs_cpu": {
+          "displacement": 0.0,
+          "reaction": 0.0,
+          "stress": 0.0
+        }
+      }
+    ],
+    "torch_imported": false
+  },
+  "earlier_session": {
+    "note": "Before adding memory checks during sampling and sustained slowdown retirement. Same controls. No pooling of paired timings across sessions.",
+    "receipt_sha256": "9aef193a536234061f6234fc70caec90c0ce95b074b08ee75a05120fbfb7f483",
+    "changed_digests": {
+      "src/agentfem/_compute_learning.py": "86f58f703f11f95a52ba7378f946cf8b59efc5ba22829b4424d3ff8e5f998792",
+      "src/agentfem/_compute_policy.py": "b3559d4683e6a422ca816ee3697aa9ad052cdc81856b1f6e60c328e8f25bb0d6",
+      "src/agentfem/_compute_profile.py": "6b7a9ebc378c13302689b9ef0a7ed9a60cea0f68e00273d0b44e82c728662b9d"
+    },
+    "control_sha256": "0883ec4f23fa6f42e6bdecbdbfa1c835c1348c9c61b6f09b01e34712f69d5b3d",
+    "rows": [
+      {
+        "dofs": 192,
+        "operation": "sparse_solve",
+        "runs": 5,
+        "final": "cpu",
+        "reason": "no_stable_gain",
+        "max_error": 3.686287386450715e-18,
+        "max_vs_cpu": {
+          "displacement": 1.3776799822307232e-18,
+          "reaction": 1.1102230246251565e-16,
+          "energy": 2.168404344971009e-19
+        },
+        "cpu_ms": [
+          50.125770000022385
+        ],
+        "gpu_ms": [
+          119.95515100005605
+        ]
+      },
+      {
+        "dofs": 6591,
+        "operation": "sparse_solve",
+        "runs": 8,
+        "final": "cpu",
+        "reason": "no_stable_gain",
+        "max_error": 3.2959746043559335e-17,
+        "max_vs_cpu": {
+          "displacement": 1.8431436932253575e-17,
+          "reaction": 4.440892098500626e-16,
+          "energy": 7.914675859144182e-18
+        },
+        "cpu_ms": [
+          1552.7572080000027,
+          1683.941237000056,
+          1520.5092840000134
+        ],
+        "gpu_ms": [
+          1463.9421649999917,
+          1365.562811000018
+        ]
+      },
+      {
+        "dofs": 14739,
+        "operation": "sparse_solve",
+        "runs": 9,
+        "final": "gpu",
+        "reason": "verified_local_gain",
+        "max_error": 1.1058862159352145e-17,
+        "max_vs_cpu": {
+          "displacement": 9.540979117872439e-18,
+          "reaction": 8.881784197001252e-16,
+          "energy": 2.3852447794681098e-18
+        },
+        "cpu_ms": [
+          6810.4179130000375,
+          6408.0131919999985,
+          6435.131141999989
+        ],
+        "gpu_ms": [
+          2127.2071459999893,
+          3098.3455510000226,
+          2715.6148819999544
+        ]
+      },
+      {
+        "dofs": 14739,
+        "operation": "resident_dynamics",
+        "runs": 9,
+        "final": "gpu",
+        "reason": "verified_local_gain",
+        "max_error": 8.131516293641283e-20,
+        "max_vs_cpu": {
+          "displacement": 6.776263578034403e-20,
+          "reaction": 3.1763735522036263e-22,
+          "stress": 1.1443415117405598e-18
+        },
+        "cpu_ms": [
+          1521.1998089999952,
+          1436.1448539999628,
+          1432.6812059999838
+        ],
+        "gpu_ms": [
+          486.8300329999897,
+          479.0631970000163,
+          644.9042599999757
+        ]
+      }
+    ]
+  },
+  "windows": {
+    "status": "not_executed",
+    "target": "native win-amd64 CPython 3.13",
+    "note": "Only PyPI wheel availability. No installation, DLL loading, CUDA-enabled torch or hardware qualification is implied.",
+    "pypi_wheels": {
+      "nvmath-python": [
+        {
+          "file": "nvmath_python-1.1.0-cp313-cp313-win_amd64.whl",
+          "sha256": "e3493ea9637487188f9ff51e3d940354d6a27c03bc5de47be9f1eebd588e0113"
+        }
+      ],
+      "nvidia-cudss-cu13": [
+        {
+          "file": "nvidia_cudss_cu13-1.0.0.35-py3-none-win_amd64.whl",
+          "sha256": "32a3b13b0b7b1840ef7978d4aada3227848940c5e1bd900deb65836ad448fb98"
+        }
+      ],
+      "torch": [
+        {
+          "file": "torch-2.14.1-cp313-cp313-win_amd64.whl",
+          "sha256": "711713391d26a1ce5e9fbc6c996d954a8c12e8825374cc77b809a6af29539b8c"
+        }
+      ],
+      "cuda-bindings": [
+        {
+          "file": "cuda_bindings-13.3.1-cp313-cp313-win_amd64.whl",
+          "sha256": "18c8c167c8907b8f02531ca810534315c458dabef31f7965095619bf647b9202"
+        }
+      ]
+    }
+  }
+}

@@ -6,6 +6,9 @@ from agentfem import (amplitudes, boundary_models as bm, constitutive, interacti
                       mesh, models, operators, project, results, solvers, steps, studies)
 
 
+LAYERS = 5
+
+
 def punch_surface(e, subdivisions, frame):
     # Lower cap of an ellipsoid. Reverse the winding with the mirror.
     axis = np.linspace(-10.,10.,subdivisions+1)
@@ -30,7 +33,7 @@ def build(*, eccentricity=8., subdivisions=40, friction=.12, stiffness=100000.,
     model = models.create(study=studies.static_solid(dimension=3,assumption="shell"),mesh=domain)
     model.material(constitutive.Hill48Plasticity(young=210000.,poisson=.3,
         plastic_strain=(0.,.2),yield_stress=(250.,450.),ratios=(1.,)*6))
-    shell = operators.plastic_shell(model,thickness=1.,layers=5)
+    shell = operators.plastic_shell(model,thickness=1.,layers=LAYERS)
     axis = "y" if quarter_turn else "x"
     ends = mesh.plane(axis,-60.) | mesh.plane(axis,60.)
     model.fix(shell.displacement,on=ends,components=("x","y","z"))
@@ -39,6 +42,7 @@ def build(*, eccentricity=8., subdivisions=40, friction=.12, stiffness=100000.,
     law = interactions.ContactProperty(normal=bm.frictionless_penalty_contact_law(stiffness),
         friction=bm.penalty_coulomb_friction_law(friction,500.) if friction else None)
     zero=amplitudes.constant(0.)
+    # Quasi-static path: 0→1 press with support fixed; 1→2 retract both tools.
     if punch_control is None:
         punch_z=amplitudes.tabular([0.,1.,2.],[0.,-stroke,0.])
         drive=dict(translation=(zero,zero,punch_z))
@@ -74,7 +78,7 @@ def main():
     result=results.SimulationResult("Off-centre draw and springback")
     result.metadata["initial_contact"]=draw.contact_preflight()
     with results.AcceptedFields.shell_series(result,run.artifact("results.xdmf"),
-            length_unit="mm",section_fields={"equivalent_plastic_strain":range(1,6)}) as frames:
+            length_unit="mm",section_fields={"equivalent_plastic_strain":range(1,LAYERS+1)}) as frames:
         record=frames.with_tools(draw,run.artifact("tools"),result=result)
         record(shell)
         draw.solve(accepted=record)

@@ -1,0 +1,243 @@
+{
+  "gpu": "33562db91e3dbf28ead7c6c7397b6964318b1ea1",
+  "pde": "07c45dcf1ab62bfaf21d17c4a552cc964d6d0a90",
+  "tag": "3a834ec9d3180e69ae0397ac41d56f94484a1b13",
+  "joint_tree": "1ef6566d9a6af37da8494f891e0a7f2efa0b4043",
+  "artifacts": {
+    "revision": "762f8fb17bb5143f32d88df13bc866859f81bc2b",
+    "wheel_sha256": "1c414b0b6fbc8d85dd2af2e03a5276e9ff752a167c84ae96c0ad35dd37006aff",
+    "source_sha256": "104595eda3199f55de8888408ed403e2081835ce13b4c02c1ae209699baefda0"
+  },
+  "metadata_only_changes": [
+    "docs/agentfem.json",
+    "pyproject.toml",
+    "src/agentfem/__init__.py",
+    "src/agentfem/release/0.6.2.dev0.json"
+  ],
+  "version": "0.6.2.dev0",
+  "platform": "macOS arm64, CPU. Local Git history. No Windows or NVIDIA qualification.",
+  "separate_from": "2026-12-27-resident-reuse.json covers the first frozen snapshot and its metadata-only transition.",
+  "serial": {
+    "total": 10788,
+    "passed": 10170,
+    "skipped": 618,
+    "failed": 0,
+    "tag_identity_passed": true,
+    "shards": {
+      "first": {
+        "passed": 3741,
+        "skipped": 218,
+        "pytest_warnings": 0
+      },
+      "second": {
+        "passed": 3452,
+        "skipped": 290,
+        "pytest_warnings": 1
+      },
+      "solver": {
+        "passed": 2977,
+        "skipped": 110,
+        "pytest_warnings": 0
+      }
+    }
+  },
+  "additional_checks": {
+    "native": {
+      "ranks": 1,
+      "all_ranks_passed": 426,
+      "additional_confirmed": 314
+    },
+    "mumps": {
+      "ranks": 1,
+      "all_ranks_passed": 5,
+      "additional_confirmed": 3
+    },
+    "mpi2": {
+      "ranks": 2,
+      "all_ranks_passed": 292,
+      "additional_confirmed": 253
+    },
+    "mpi3": {
+      "ranks": 3,
+      "all_ranks_passed": 2,
+      "additional_confirmed": 0
+    },
+    "refine": {
+      "ranks": 1,
+      "all_ranks_passed": 5,
+      "additional_confirmed": 5
+    }
+  },
+  "original_collection": {
+    "confirmed": 10745,
+    "skipped": 43,
+    "failed": 0
+  },
+  "additional_outside_original_collection": 33,
+  "projects": {
+    "elastic_hex8": 0.0,
+    "j2_tet4": 0.0,
+    "impact_hex8": 0.0
+  },
+  "unchanged_after_development_transition": {
+    "pack_files": 71,
+    "displacements": 4850,
+    "pressure": 637,
+    "saved_values": 36375,
+    "decimal": true,
+    "cpu_replay_protocol": true
+  },
+  "quadrature_followup": {
+    "source": "tests/test_external_inelastic_benchmark.py::test_axisymmetric_nafems_creep_reaches_subpercent_stress_error",
+    "reduced_integration_no_hourglass_stabilization": true,
+    "formal_example_accepted": true,
+    "formal_example_max_stress_relative_l2": 0.00017931016227960503,
+    "outside_regression": "Eight additional Q2 runs. Reduced integration passed for 4, 8, 16 and 32 radial elements. Full integration at degree 4 exhausted the 300-increment budget with 4 elements. Runs with 8, 16 and 32 elements finished but failed the analytical stress check.",
+    "creep_project": {
+      "case_sha256": "d2901712658dda8337e0ceaec384a0d17b60eca7dd1c106f22944065f097865c",
+      "benchmark": {
+        "name": "nafems_r0027_test_7_secondary_creep",
+        "mpi_ranks": 1,
+        "acceptable": true,
+        "quantities": {
+          "radial_stress_relative_l2": 0.00015659733683715338,
+          "hoop_stress_relative_l2": 6.82733916070778e-05,
+          "axial_stress_relative_l2": 0.00017931016227960503,
+          "maximum_equivalent_creep_strain": 59.54686399712157,
+          "final_residual_norm": 0.0005479457109377072,
+          "final_relative_residual": 1.1696387225298577e-09,
+          "accepted_increment_count": 207.0,
+          "attempt_count": 210.0,
+          "maximum_creep_strain_error_estimate": 0.0004155377170495039,
+          "formulation_axisymmetric": 1.0,
+          "displacement_degree": 6.0,
+          "quadrature_degree": 12.0,
+          "minimum_increment_hours": 0.0005
+        },
+        "tolerances": {
+          "radial_stress_relative_l2": 0.005,
+          "hoop_stress_relative_l2": 0.005,
+          "axial_stress_relative_l2": 0.005,
+          "final_relative_residual": 2e-08,
+          "maximum_creep_strain_error_estimate": 0.0005
+        }
+      }
+    },
+    "creep_check": [
+      {
+        "radial_cells": 4,
+        "quadrature_degree": 2,
+        "accepted": true,
+        "hourglass_warning": true,
+        "relative_stress_l2": {
+          "radial": 0.00014123282357178483,
+          "hoop": 0.00014460425154116659,
+          "axial": 0.00026826640837226447
+        },
+        "hours": 1000.0,
+        "stations": 225,
+        "energy": 138401.85486004635,
+        "dissipation": 6521005304.775206
+      },
+      {
+        "radial_cells": 4,
+        "quadrature_degree": 4,
+        "accepted": false,
+        "reason": "Implicit creep reached max_increments before the step end.",
+        "hourglass_warning": false,
+        "hours": 524.1587500000012,
+        "accepted_steps": 300
+      },
+      {
+        "radial_cells": 8,
+        "quadrature_degree": 2,
+        "accepted": true,
+        "hourglass_warning": true,
+        "relative_stress_l2": {
+          "radial": 1.7507893515892565e-05,
+          "hoop": 1.8371181251362945e-05,
+          "axial": 3.406530704026595e-05
+        },
+        "hours": 1000.0,
+        "stations": 210,
+        "energy": 138407.17619485332,
+        "dissipation": 6521482436.166375
+      },
+      {
+        "radial_cells": 8,
+        "quadrature_degree": 4,
+        "accepted": false,
+        "hourglass_warning": false,
+        "relative_stress_l2": {
+          "radial": 90.05794252069873,
+          "hoop": 39.26342613000547,
+          "axial": 103.11940222306121
+        },
+        "hours": 1000.0,
+        "stations": 275,
+        "energy": 190601555.34552377,
+        "dissipation": 5220209288.251463
+      },
+      {
+        "radial_cells": 16,
+        "quadrature_degree": 2,
+        "accepted": true,
+        "hourglass_warning": true,
+        "relative_stress_l2": {
+          "radial": 2.183154687412841e-06,
+          "hoop": 2.3062419986513172e-06,
+          "axial": 4.275756317021606e-06
+        },
+        "hours": 1000.0,
+        "stations": 207,
+        "energy": 138407.519925056,
+        "dissipation": 6521513288.553029
+      },
+      {
+        "radial_cells": 16,
+        "quadrature_degree": 4,
+        "accepted": false,
+        "hourglass_warning": false,
+        "relative_stress_l2": {
+          "radial": 26.979490663468265,
+          "hoop": 11.762524375644421,
+          "axial": 30.892522438270586
+        },
+        "hours": 1000.0,
+        "stations": 207,
+        "energy": 17232434.344597656,
+        "dissipation": 6417491846.762457
+      },
+      {
+        "radial_cells": 32,
+        "quadrature_degree": 2,
+        "accepted": true,
+        "hourglass_warning": true,
+        "relative_stress_l2": {
+          "radial": 2.728474551032985e-07,
+          "hoop": 2.886403320971391e-07,
+          "axial": 5.351450598939665e-07
+        },
+        "hours": 1000.0,
+        "stations": 207,
+        "energy": 138407.54160070446,
+        "dissipation": 6521515234.18549
+      },
+      {
+        "radial_cells": 32,
+        "quadrature_degree": 4,
+        "accepted": false,
+        "hourglass_warning": false,
+        "relative_stress_l2": {
+          "radial": 6.84356956568623,
+          "hoop": 2.9836612840795937,
+          "axial": 7.836143878955624
+        },
+        "hours": 1000.0,
+        "stations": 207,
+        "energy": 1238281.529642726,
+        "dissipation": 6514877936.041069
+      }
+    ]
+  }
+}

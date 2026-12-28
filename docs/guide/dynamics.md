@@ -20,6 +20,18 @@ loads, fields, and results.
 | Central difference | Explicit | Wave propagation and short transient events |
 | Direct harmonic | Real-block complex | Steady-state response of linear solids and generalized-Maxwell materials |
 
+## End at a physical time
+
+For a linear solid with a supported lumped mass, use
+`model.step(target=u, mass=mass, dt="auto", duration=50e-6)`.
+This uses equal increments and rounds their count **up** to stay within
+the selected stability bound. Inspect `step.steps`, `step.dt` and
+`step.stability`. Use either `duration` or `steps`, never both.
+The same time grid is available for a [flat explicit shell](../reference/plastic_shell_development.md#explicit-shell-dynamics)
+with Hill48 or logarithmic J2. With a numeric step size, an expert
+residual or a finite-strain solid, specify the increment count. An initial
+stability estimate is not a time-refinement check.
+
 ## Heterogeneous explicit solids
 
 Both small-strain and Total-Lagrangian hyperelastic central difference lower a
@@ -99,7 +111,8 @@ Standard P2 tetrahedral interpolation can be traced, including curved
 coordinate geometry, but is rejected by the Explicit mass gate because its
 row-sum lumping is non-positive. This route does not imply
 deformable-to-deformable contact, self-contact, a consistent implicit tangent,
-shell forming, or arbitrary high-order Explicit elements.
+or arbitrary high-order Explicit elements. For a flat plastic blank use
+the separate [explicit shell step](../reference/plastic_shell_development.md#explicit-shell-dynamics).
 
 Higher-order tetrahedral Explicit support therefore requires a dedicated
 positive mass-lumped element, not a tolerance around the standard P2 row sum.

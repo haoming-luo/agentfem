@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 
-def oscillator(method, alpha, beta):
+def oscillator(method, alpha, beta, *, solver_options=None):
     """Unit square, nu=0. Symmetry reduces the FE equations to m=rho/3, k=E."""
     from agentfem import constitutive, fields, mesh, models, operators, studies
     from mpi4py import MPI
@@ -28,7 +28,7 @@ def oscillator(method, alpha, beta):
     damping = operators.rayleigh_damping(mass, stiffness, mass_coefficient=alpha,
                                          stiffness_coefficient=beta)
     step = model.step(target=u, M=mass, C=damping, K=stiffness, dt=dt,
-                      method=method, steps=5, progress=False)
+                      method=method, steps=5, progress=False, solver_options=solver_options)
     p = step.parameters
     m, k = rho / 3., young
     c = alpha * m + beta * k

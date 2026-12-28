@@ -76,7 +76,7 @@ class ShellLoadPath:
                 solve = self.solve_increment if increment_solver is None else increment_solver
                 iterations = solve(external_work,bcs,time=time,
                                                   dt=time-self.accepted_time,options=options)
-            except Exception as exc:
+            except (Exception, KeyboardInterrupt) as exc:
                 coefficient.value = old_value
                 for c,previous,_ in controls:
                     c.value = previous
@@ -85,6 +85,7 @@ class ShellLoadPath:
                     self.state.x.scatter_forward()
                 if not (adaptive and isinstance(exc, ComputationalFailure)
                         and exc.diagnostic["code"] in {"AF-SHELL-NONLINEAR-DIVERGENCE",
+                                                       "AF-SHELL-MATERIAL-RETURN",
                                                        "AF-SHELL-AMBIGUOUS-PROJECTION",
                                                        "AF-TOOL-LINE-SEARCH","AF-TOOL-ITERATION-LIMIT",
                                                        "AF-TOOL-SINGULAR","AF-TOOL-PREDICTOR"}):

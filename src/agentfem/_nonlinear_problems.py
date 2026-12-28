@@ -30,6 +30,8 @@ from .solvers import (
     NewtonSolverOptions,
     NonlinearSolverOptions,
     _set_affine_operator_factor,
+    _variational_options,
+    _variational_sequence,
     solve_affine_nonlinear_path,
     solve_nonlinear_problem,
 )
@@ -234,6 +236,11 @@ class IncrementalNonlinearVariationalProblem:
     def solve(self, *, until: float = 1.0):
         """Advance to one accepted load factor without discarding prior history."""
 
+        options = self.solver_options if self._attempt_solver is None else None
+        with _variational_sequence(options) as (solver, discard):
+            return self._advance(until, solver or solve_nonlinear_problem, discard)
+
+    def _advance(self, until, solve_attempt, discard):
         from dolfinx import has_petsc
         solve_errors = (RuntimeError, ValueError)
         if has_petsc:
@@ -265,12 +272,7 @@ class IncrementalNonlinearVariationalProblem:
             raise TypeError("_attempt_solver must be callable when provided.")
         control = step_controls.normalize(self.incrementation)
         selected_options = self.solver_options or NewtonSolverOptions()
-        snes_options = (
-            selected_options.for_snes()
-            if has_petsc and isinstance(selected_options, NewtonSolverOptions)
-            else selected_options
-        )
-        attempt_options = replace(snes_options, error_if_not_converged=False)
+        attempt_options = replace(_variational_options(selected_options), error_if_not_converged=False)
         if isinstance(control, step_controls.FixedIncrementation) and not any(
             abs(selected_until - factor) <= 1.0e-12 for factor in control.load_factors
         ):
@@ -411,7 +413,7 @@ class IncrementalNonlinearVariationalProblem:
             message = ""
             try:
                 if self._attempt_solver is None:
-                    _, solve_info = solve_nonlinear_problem(
+                    _, solve_info = solve_attempt(
                         self.residual_form,
                         self.solution,
                         bcs=self.bcs,
@@ -428,7 +430,7 @@ class IncrementalNonlinearVariationalProblem:
                     np.all(np.isfinite(self.solution.x.array))
                 )
             except solve_errors as exc:
-                if getattr(exc, "agentfem_code", None) == "AFM-FORM-UNSUPPORTED":
+                if getattr(exc, "agentfem_code", None) in {"AFM-FORM-UNSUPPORTED", "AFM-CUDA-UNAVAILABLE"}:
                     self.solution.x.array[:] = rollback
                     self._update_factor(accepted_factor)
                     raise
@@ -558,6 +560,8 @@ class IncrementalNonlinearVariationalProblem:
             self.solution.x.array[:] = rollback
             self.solution.x.scatter_forward()
             self._update_factor(accepted_factor)
+            if discard is not None:
+                discard()
             if (
                 self.constraint_dual_history.records
                 and self.constraint_dual_history.records[-1]["load_factor"]

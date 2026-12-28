@@ -322,7 +322,7 @@ class ShellFaceEquilibrium:
     def samples(self,name):
         raise ValueError("Use contact_resultant for profile contact.")
 
-    def preflight(self):
+    def preflight(self, bcs, first_time):
         raise ValueError("Contact gap preflight requires spatial tools.")
 
     def contact_work(self,name):

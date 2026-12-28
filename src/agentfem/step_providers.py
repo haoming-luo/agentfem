@@ -10,7 +10,8 @@ keeps case-specific choices out of user scripts and out of ``Model.step``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from time import perf_counter
 from copy import deepcopy
 from difflib import get_close_matches
 from os import PathLike
@@ -245,10 +246,12 @@ class StepRequest:
     target: object
     options: Mapping[str, object]
     procedure: object | None = None
+    compute: str = "auto"
 
     def __post_init__(self) -> None:
         normalized = _normalize(self.analysis)
         selected = dict(self.options)
+        object.__setattr__(self, "compute", selected.pop("compute", self.compute))
         if any(not isinstance(key, str) or not key for key in selected):
             raise TypeError("StepRequest option names must be non-empty strings.")
         object.__setattr__(self, "analysis", normalized)
@@ -325,6 +328,8 @@ class StepExecutionContext:
     material: object | None = None
     policy: StepExecutionPolicy = StepExecutionPolicy()
     checkpoint_contract: Mapping[str, object] | None = None
+    compute: Mapping[str, object] | None = None
+    _observation: Mapping[str, object] | None = field(default=None, repr=False, compare=False)
 
     @property
     def configured_output(self):
@@ -349,6 +354,7 @@ class StepExecutionContext:
     def summary(self) -> dict[str, object]:
         declared = self.policy.summary()
         return {
+            "compute": dict(self.compute or {}),
             "model": getattr(self.model, "name", type(self.model).__name__),
             "target": _target_summary(self.target),
             "material": (
@@ -387,6 +393,8 @@ class StepProvider:
     procedure: str | None = None
     option_contract: StepOptionContract | None = None
     rejection_reason: Callable[[object, StepRequest], str | None] | None = None
+    inspect_execution: Callable[[object, StepRequest], dict] | None = None
+    compute_backend: str | None = None
 
     def __post_init__(self) -> None:
         normalized = tuple(_normalize(item) for item in self.analyses)
@@ -437,24 +445,35 @@ class StepProviderRegistry(ProviderSelectionRegistry):
 
     def lower(self, model, request: StepRequest):
         from . import checkpointing
+        from ._compute_policy import resolve
 
         provider = self.resolve(model, request)
         execution_policy = request.execution_policy
         checkpointing.validate_policy_argument(execution_policy.checkpoint)
+        started = perf_counter()
+        request, decision = resolve(model, request, provider)
+        trial = decision.pop("learning", None)
         registered_steps = getattr(model, "steps", None)
         previous_steps = (
             tuple(registered_steps) if isinstance(registered_steps, list) else None
         )
         try:
             created = provider.lower(model, request)
+            if trial:
+                trial["build_seconds"] = perf_counter() - started
             return _bind_execution_context(
                 model,
                 request,
                 provider,
                 created,
                 execution_policy=execution_policy,
+                compute=decision,
+                observation=trial,
             )
         except Exception:
+            if trial:
+                from ._compute_learning import reject
+                reject(trial)
             # Provider lowering may register one or more cooperating Step
             # objects before the common checkpoint preflight runs.  Never
             # leave those partial objects in the engineering Model.
@@ -577,9 +596,29 @@ def step_capability(
             if isinstance(provider, _ModelMaterialProvider):
                 selected_options = provider.assembly_request(request).options
             break
+    execution = {}
+    inspect = getattr(provider, "inspect_execution", None)
+    if provider is not None and not readiness_issues:
+        from ._compute_policy import resolve
+        option = "compute"
+        try:
+            request, execution["compute"] = resolve(model, request, provider)
+            execution["compute"].pop("learning", None)
+            if inspect is not None:
+                option = "execution_kernel"
+                execution["execution"] = inspect(model, request)
+        except (ValueError, TypeError, RuntimeError, ImportError, OSError, MemoryError) as exc:
+            readiness_issues = ({
+                "code": getattr(exc, "agentfem_code", "AFM-STEP-EXECUTION"),
+                "option": option,
+                "message": str(exc),
+                "suggestions": (),
+            },)
+            option_issues = readiness_issues
     from ._physical_semantics import model_physics
     from . import __version__
     return {
+        **execution,
         "agentfem_version": __version__,
         "physical_semantics": model_physics(model, options=selected_options),
         "analysis": selected_analysis,
@@ -632,6 +671,8 @@ def _bind_execution_context(
     created,
     *,
     execution_policy=None,
+    compute=None,
+    observation=None,
 ):
     """Bind common workflow context after provider-owned scientific lowering."""
 
@@ -661,7 +702,9 @@ def _bind_execution_context(
         target=request.target,
         material=context_material,
         policy=selected_policy,
+        compute=compute,
         checkpoint_contract=checkpoint_contract,
+        _observation=observation,
     )
     try:
         created.execution_context = context
@@ -725,12 +768,24 @@ def _resolve_procedure(model, *, analysis: str, options, requested):
     stateful = analysis == "nonlinear_transient" or any(
         _supports_stateful_constitutive(selected) for selected in materials
     )
-    return procedures.resolve(
+    study = getattr(model, "study", None)
+    choice = requested if requested is not None else method
+    procedure = procedures.resolve(
         analysis=analysis,
-        requested=requested if requested is not None else method,
-        preferred=getattr(getattr(model, "study", None), "preferred_procedure", None),
+        requested=choice,
+        preferred=getattr(study, "preferred_procedure", None),
         stateful=stateful,
     )
+    if (analysis == "first_order_transient"
+            and getattr(study, "physics", None) == "heat_transfer"
+            and procedure.algorithm == "implicit_euler"
+            and not isinstance(choice, procedures.SolutionProcedure)):
+        # A method name specifies the integrator, not whether the thermal
+        # residual depends on temperature. Preserve explicit procedure objects.
+        from ._step_builders_thermal import _uses_enthalpy
+
+        return replace(procedure, nonlinear=_uses_enthalpy(materials))
+    return procedure
 
 
 def _policy_value_summary(value):

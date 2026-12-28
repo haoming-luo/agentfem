@@ -59,8 +59,8 @@ class _DeferredMPI:
 MPI = _DeferredMPI()
 
 
-def _json(record) -> str:
-    return json.dumps(record, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False)
+def _json(record, *, ascii_only=False) -> str:
+    return json.dumps(record, indent=2, sort_keys=True, ensure_ascii=ascii_only, allow_nan=False)
 
 
 def _emit(record, *, as_json: bool, human: str | None = None) -> None:
@@ -72,7 +72,11 @@ def _emit(record, *, as_json: bool, human: str | None = None) -> None:
         'OMPI_COMM_WORLD_SIZE', 'PMI_SIZE', 'PMIX_SIZE', 'MV2_COMM_WORLD_SIZE'))
     if (runtime_active or launched) and MPI.COMM_WORLD.rank != 0:
         return
-    print(_json(record) if as_json else (human or _json(record)), flush=True)
+    # Windows pipes can use a legacy code page even with a Unicode console.
+    # JSON escapes preserve every character without changing file exports.
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    ascii_only = encoding.lower().replace("-", "") != "utf8"
+    print(human if human and not as_json else _json(record, ascii_only=ascii_only), flush=True)
 
 
 def _named_paths(values: list[str], *, option: str) -> dict[str, Path]:
@@ -326,17 +330,17 @@ def _rank_error(exc: BaseException | None, *, rank: int) -> dict[str, object] | 
     if isinstance(exc, KeyboardInterrupt):
         record.update(code="AFM-RUN-INTERRUPTED", message="Run interrupted before completion.")
         return record
+    from .diagnostics import ComputationalFailure
     from .step_providers import StepCapabilityError, StepOptionError
 
     code = getattr(exc, "agentfem_code", None)
     if isinstance(code, str) and code.startswith("AFM-"):
         record["code"] = code
 
-    from .diagnostics import ComputationalFailure
     if isinstance(exc, ComputationalFailure):
         details = exc.as_dict()
-        record.update(code=details.get("code"), stage=details.get("stage", record["stage"]),
-                      details=details)
+        record.update(details=details, code=details.get("code"),
+                      stage=details.get("stage", record["stage"]))
 
     if isinstance(exc, StepCapabilityError):
         record["stage"] = "step_capability"
@@ -365,6 +369,28 @@ def _collect_rank_errors(comm, local_error) -> tuple[dict[str, object], ...]:
     """Collect per-rank failures before any rank can report completion."""
 
     return tuple(item for item in comm.allgather(local_error) if item is not None)
+
+
+@contextmanager
+def _case_imports(directory):
+    """Do not let one project's Python helpers supply the next project's physics."""
+    from types import ModuleType
+
+    before = frozenset(sys.modules)
+    try:
+        yield
+    finally:
+        # Preserve the host's modules, native extensions and shared dependencies.
+        # Limit cleanup to new Python files imported from this script directory.
+        for name in sys.modules.copy().keys() - before:
+            module = sys.modules.get(name)
+            filename = vars(module).get("__file__") if isinstance(module, ModuleType) else None
+            if isinstance(filename, str) and filename.endswith(".py"):
+                path = Path(filename)
+                if path.is_relative_to(directory):
+                    relative = path.relative_to(directory)
+                    if relative.parts[0] in {name + ".py", name.partition(".")[0]}:
+                        sys.modules.pop(name, None)
 
 
 @contextmanager
@@ -530,6 +556,7 @@ def _command_run(args) -> int:
             if output_warning and output_warning not in printed_warnings:
                 print(f"  warning: {output_warning}", flush=True)
         with ExitStack() as stack:
+            stack.enter_context(_case_imports(project.entrypoint.parent))
             if args.json:
                 stack.enter_context(_case_streams(context, MPI.COMM_WORLD.rank))
             runpy.run_path(str(project.entrypoint), run_name="__main__")
@@ -1048,6 +1075,8 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
 
     doctor = sub.add_parser("doctor", help="Report the numerical runtime and optional integrations.")
     doctor.add_argument("--json", action="store_true")
+    doctor.add_argument("--gpu", action="store_true",
+                        help="Probe optional FP64 CUDA solvers, J2, explicit dynamics and graph replay without enabling them.")
 
     workspace = sub.add_parser(
         "workspace",
@@ -1338,7 +1367,7 @@ def _dispatch(argv: list[str] | None = None, *, parsed=None) -> int:
         if args.command == "doctor":
             from . import community
 
-            report = platforms.runtime_report()
+            report = platforms.runtime_report(probe_gpu=args.gpu)
             record = report.summary()
             support = community.status(
                 version=__version__,

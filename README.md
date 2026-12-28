@@ -24,6 +24,9 @@ checks in a separate directory.
 The solver and viewer run without WSL or a compiler. Use the same project
 on Linux and macOS. [Run on a workstation and bring back the results](docs/release_060.md).
 
+**[Inside 0.6.2 · From Material Points to GPU Solvers](docs/release_062.md)** · Add a custom
+equation, check each field and see how CPU and GPU work together in one model.
+
 [Install with an agent](#install-with-an-ai-agent) · [Manual setup](#install) · [First model](#run-your-first-model) · [Examples](#release-examples) · [Documentation](https://haoming-luo.github.io/agentfem/) · [中文快速入门](docs/get_started/zh.md)
 
 **Explore before installing** · [Replay steel springback](https://lab.haoming-luo.com/springback/?frame=71) · [Browser demos and datasets](https://lab.haoming-luo.com/open-science/) · [AI in finite element analysis](https://lab.haoming-luo.com/ai-finite-element/)
@@ -247,7 +250,7 @@ run.publish(result, comm=domain.comm)
 | --- | --- |
 | Solid mechanics | [Static elasticity](examples/static_elasticity_2d.py) · [NAFEMS LE10](examples/nafems_le10_3d.py) · [Abaqus C3D10H periodic cell](examples/abaqus_c3d10h_periodic_cell/) |
 | Materials | [J2 plasticity](examples/j2_plasticity_3d.py) · [Creep and relaxation](examples/implicit_creep_relaxation_3d.py) |
-| Forming and fracture | [NUMISHEET ’93 draw-bend and springback](examples/numisheet93_draw_bend/) · [Square cup](examples/numisheet93_square_cup/) · [Mode I center crack](examples/lefm_center_crack_2d.py) |
+| Forming and fracture | [NUMISHEET ’93 draw-bend and springback](examples/numisheet93_draw_bend/) · [Square cup](examples/numisheet93_square_cup/) · [Explicit shell forming (experimental)](examples/explicit_shell_press/) · [Mode I center crack](examples/lefm_center_crack_2d.py) |
 | Heat transfer | [Transient conduction](examples/transient_heat_2d.py) |
 | Dynamics | [Natural frequencies](examples/modal_cantilever_2d.py) · [Harmonic response](docs/release_0.3.3.md#nafems-r0016-test-5h-evidence) · [Wave propagation](examples/wave_packet_inclusion_2d.py) |
 | Scientific learning | [From simulation to a surrogate model](examples/static_elasticity_surrogate_campaign.py) |
@@ -273,15 +276,15 @@ Cite the [software version you used](CITATION.cff). For the methods, also cite t
 ([DOI](https://doi.org/10.5281/zenodo.22847132)).
 
 <details>
-<summary>BibTeX · AgentFEM 0.6.1 and technical report</summary>
+<summary>BibTeX · AgentFEM 0.6.2 and technical report</summary>
 
 ```bibtex
-@software{luo2026agentfem060,
+@software{luo2026agentfem062,
   author  = {Luo, Haoming},
   title   = {AgentFEM},
   year    = {2026},
-  version = {0.6.1},
-  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.6.1}
+  version = {0.6.2},
+  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.6.2}
 }
 ```
 

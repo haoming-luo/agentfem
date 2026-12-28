@@ -1,5 +1,6 @@
 {
-  "case_sha256": "f0833e2f5f29637b463ca8c7344962e65a065731bd4f4dba59376b4085bea233",
+  "trace_source_case_sha256": "f0833e2f5f29637b463ca8c7344962e65a065731bd4f4dba59376b4085bea233",
+  "case_sha256": "fdd609b3c12dfede017e9ff1dad5337a1090d1c5a32a984437d4bd36bc07e7fd",
   "petsc": {
     "peak": [
       0.025,

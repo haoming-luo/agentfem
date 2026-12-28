@@ -1,7 +1,11 @@
 # Explicit nodal half-sine pulse
 
 Run `agentfem run` inside this folder for the standard project/result manifest.
-Alternatively, in the tested AgentFEM/FEniCSx environment:
+Use `agentfem run --name hrz -- --element tet10_hrz` for the other inertia rule.
+Both runs include the CSV, its unit metadata and the time-step record.
+The automatic stability bound determines how many equal steps fit 50 μs.
+
+For a standalone export (outside a managed run) use:
 
 ```sh
 python examples/explicit_nodal_pulse/case.py --output outputs/pulse --element tet15_nodal

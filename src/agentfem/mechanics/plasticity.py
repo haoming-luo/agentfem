@@ -15,6 +15,7 @@ from dolfinx import fem
 from dolfinx import default_scalar_type, has_petsc
 
 from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
+from .._compute_learning import observed
 from .. import _axisymmetric
 from .. import checkpointing
 from .. import procedures
@@ -23,7 +24,6 @@ from .._mpi_collectives import object_allgather
 from .. import steps as step_controls
 from .._problem_fields import compiled_reaction_field
 from ..backends import _newton
-from ..forms import _material_equilibrium
 from ..constitutive import elasticity
 from ..constitutive.plasticity import (
     ChabocheCombinedHardening,
@@ -36,7 +36,7 @@ from ..constitutive.quadrature import (
     J2QuadratureState,
     QuadratureField,
     QuadratureMaterialMap,
-    j2_quadrature_state,
+    _j2_solver_state,
 )
 from ..diagnostics import _step_reporter
 from ..events import SolveEvent
@@ -311,14 +311,15 @@ class J2PlasticityStep:
     def solve(self, *, until: float = 1.0):
         """Advance the load path, optionally stopping at a checkpoint factor."""
         try:
-            return self._solve_path(until=until)
+            with _newton.correction_plan(self.solver_options) as plan:
+                return self._solve_path(until=until, plan=plan)
         finally:
             self.last_solve_info = J2LoadPathInfo(
                 tuple(self.accepted_increments), tuple(self.attempted_increments),
                 self.incrementation,
             )
 
-    def _solve_path(self, *, until: float):
+    def _solve_path(self, *, until: float, plan=None):
 
         selected_until = float(until)
         if not self.accepted_load_factor < selected_until <= 1.0:
@@ -390,7 +391,7 @@ class J2PlasticityStep:
             )
             displacement_snapshot = self.solution.x.array.copy()
             state_snapshot = self.state.snapshot()
-            response_snapshot = (self.state.stress.values.copy(), self.state.tangent.values.copy())
+            response_snapshot = self.state._response_snapshot()
 
             def restore_trial(displacement_snapshot=displacement_snapshot,
                               state_snapshot=state_snapshot,
@@ -399,8 +400,7 @@ class J2PlasticityStep:
                 self.solution.x.array[:] = displacement_snapshot
                 self.solution.x.scatter_forward()
                 self.state.restore(state_snapshot)
-                self.state.stress.assign(response_snapshot[0])
-                self.state.tangent.assign(response_snapshot[1])
+                self.state._set_response(*response_snapshot)
                 self._apply_loading(accepted_factor)
 
             try:
@@ -411,6 +411,7 @@ class J2PlasticityStep:
                     start_factor=accepted_factor,
                     target_factor=target,
                     reporter=reporter,
+                    plan=plan,
                 )
             except BaseException:
                 restore_trial()
@@ -488,6 +489,8 @@ class J2PlasticityStep:
             # Re-integrating the accepted state can replace the loading tangent
             # at yield with an unloading tangent. Restore the actual response.
             restore_trial()
+            if plan is not None:
+                plan.close()
             if not isinstance(
                 self.incrementation,
                 step_controls.AutomaticIncrementation,
@@ -925,6 +928,7 @@ class J2PlasticityStep:
             ),
         }
 
+    @observed
     def solve_result(
         self,
         *,
@@ -1416,14 +1420,7 @@ class J2PlasticityStep:
                 material = self.material
                 yield_values.fill(material.yield_stress)
                 if material.isotropic_hardening is not None:
-                    isotropic_values[:] = np.fromiter(
-                        (
-                            material.isotropic_hardening.hardening_storage(value)
-                            for value in peeq_values
-                        ),
-                        dtype=float,
-                        count=len(peeq_values),
-                    )
+                    isotropic_values[:] = material.isotropic_hardening._storage_many(peeq_values)
                 elif material.isotropic_rate > 0.0:
                     isotropic_values[:] = material.isotropic_saturation * (
                         peeq_values
@@ -1560,6 +1557,7 @@ class J2PlasticityStep:
         start_factor: float,
         target_factor: float,
         reporter,
+        plan=None,
     ) -> J2IncrementInfo:
         def report_iteration(iteration_number, residual_norm, step_length):
             self._emit(
@@ -1581,6 +1579,7 @@ class J2PlasticityStep:
         outcome = _newton.attempt(
             self.solution, self.residual_form, self.tangent_form, self.bcs,
             self.solver_options, update=self._update_response, report=report_iteration,
+            shared_plan=plan,
         )
         update_info = outcome.payload or {
             "plastic_points": 0,
@@ -1787,7 +1786,8 @@ def j2_plasticity_step(
     # compatibility with development cases. Distributed equilibrium is now
     # public after partition-interface, cross-rank restart, and external
     # thick-cylinder structural acceptance.
-    state = j2_quadrature_state(domain, material, degree=quadrature_degree)
+    state = _j2_solver_state(domain, material, degree=quadrature_degree,
+                             plane_stress=getattr(study, "assumption", None) == "plane_stress")
     selected_amplitude = amplitudes.ramp() if amplitude is None else amplitudes.as_amplitude(
         amplitude,
         name="j2_load_amplitude",
@@ -1797,11 +1797,8 @@ def j2_plasticity_step(
     load_factor = fem.Constant(domain, default_scalar_type(0.0))
     strain_test = elasticity.embedded_strain(displacement.test, study=study)
     strain_trial = elasticity.embedded_strain(displacement.trial, study=study)
-    stress = state.stress.function
-    tangent = state.tangent.function
     weight = _axisymmetric.integration_weight(displacement.value, study)
-    residual, jacobian = _material_equilibrium(
-        stress, tangent, strain_test, strain_trial, state.measure, weight)
+    residual, jacobian = state._equilibrium(strain_test, strain_trial, weight)
     if external_force is not None:
         residual -= load_factor * external_force.expression
     selected_bcs = []

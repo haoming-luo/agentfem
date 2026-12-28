@@ -1,0 +1,166 @@
+{
+  "date": "2026-12-27",
+  "package": "0.6.2.dev0",
+  "tested": "6100dd620ad0a50932138b459a6e90bf14d1e7a4",
+  "inputs": {
+    "pde": "26ab6598",
+    "gpu": "29d375aa"
+  },
+  "cases_sha256": {
+    "case": "80481328c1ae6f541977e43c426eff043ef65fd41576a9856c73577a98e8f146",
+    "mixed": "0b05946d7174dc05c94904d151caca4bbe4fbf1f8fb253110cbf07ba867d1e80",
+    "wave": "5280ce6fe9bb028fa6fbfd7bc7b868a47a6dfce2d2a3d6d14860d7f784743fd6"
+  },
+  "readback": {
+    "counts": {
+      "history": 16335,
+      "mixed": 21256,
+      "wave": 87567,
+      "resumed": 209088
+    },
+    "atol": 1e-9,
+    "rtol": 0,
+    "max_abs": {
+      "darwin:linux": {
+        "history": 2.220446049250313e-16,
+        "mixed": 1.7157247844679091e-12,
+        "wave": 1.148725559119157e-11,
+        "resumed": 5.986144913094904e-11
+      },
+      "darwin:win32": {
+        "history": 2.220446049250313e-16,
+        "mixed": 9.981876436526704e-13,
+        "wave": 1.2284839812082282e-11,
+        "resumed": 5.772982092366874e-11
+      },
+      "linux:win32": {
+        "history": 2.220446049250313e-16,
+        "mixed": 1.1121659149182506e-12,
+        "wave": 9.766853992232427e-12,
+        "resumed": 5.4712678831947414e-11
+      }
+    },
+    "restart": {
+      "step": 37,
+      "frames": 64,
+      "atol": 1e-12,
+      "max_abs_vs_uninterrupted": {
+        "linux": 0,
+        "darwin": 0,
+        "win32": 0
+      }
+    }
+  },
+  "windows_delta": {
+    "before": {
+      "kernels": 531,
+      "modules": 67
+    },
+    "after": {
+      "kernels": 563,
+      "modules": 71
+    },
+    "first": {
+      "installed": 32,
+      "reused": 0
+    },
+    "again": {
+      "installed": 0,
+      "reused": 32
+    },
+    "manifest_sha256": "b99c53ba48620ba1037d07556f0351367b9696d0e3cf2c5d366b53cc2d9dd52f"
+  },
+  "windows_servercore": {
+    "jobs": {
+      "conda-forge": 160978905821,
+      "tuna": 160978905837
+    },
+    "templates_verified_each": 7,
+    "peak_dynamic_residual_N": 1.3322676295501878e-15,
+    "peak_neo_hookean_difference_N": 1.7935235518962145e-9
+  },
+  "operators": {
+    "common": 66,
+    "atol": 1e-12,
+    "rtol": 1e-11,
+    "windows_max_abs": {
+      "linux": 3.183231456205249e-12,
+      "darwin": 4.092726157978177e-12
+    }
+  },
+  "local_arm64": {
+    "sdist_sha256": "d92cd41ea6555f8b6f4c216aa293721dc6b1da27068372ed9274f1dd9bc341a3",
+    "wheel_sha256": {
+      "macos": "bee4188b356a88b6235cadba4c386150b4eb50f3e94493d0d885481c0cb2f42d",
+      "linux": "a9f986303105b5dcd0a4ffc43511392c57bba629abd987594c46deb48b10f49d"
+    }
+  },
+  "gpu_peer": {
+    "revision": "29d375aa",
+    "receipt": "AgentFEM-t4-receipt.json",
+    "sha256": "5547a40f8ded5e6fee02c5f7a93290dd4051038ade7ccbc9ca5712b0b11814ab",
+    "scope": "T4 cuDSS replay of assembled J2 corrections, not the complete nonlinear step",
+    "peak_absolute_difference": 5.204170427930421e-18,
+    "peak_relative_residual": 7.552883367192e-15
+  },
+  "actions_artifacts_by_run": {
+    "52061871789": {
+      "pde-macos-15-intel": {
+        "artifact": 17957132760,
+        "digest": "sha256:8ab9f1890c47a4d1ce405b658f56e68c460d17a52f135ce98dbee3df6e987998"
+      },
+      "pde-ubuntu-latest": {
+        "artifact": 17957515780,
+        "digest": "sha256:e5e2f06d1bf35b606ba18b0b9ddca2d0c11882b9bd7cb20248d7e6362ac18ccd"
+      },
+      "pde-windows-2025": {
+        "artifact": 17956853216,
+        "digest": "sha256:6f507f2ec4d97bc188c358ab4edba3b1423c9d26ed57515dd1811d7f6f92955e"
+      },
+      "reviewed-forms": {
+        "artifact": 17956946651,
+        "digest": "sha256:42b0fe0d5f83104d230ba1e42f42938bd1d09f0bb06963a0deca609cb2f5f326"
+      }
+    },
+    "52061889328": {
+      "conda-evidence-conda-forge": {
+        "artifact": 17956768439,
+        "digest": "sha256:1b0eb2ccc889aa31a2b06464e7d3d03d7088915bce0e22f8df0ebae6aea4ba94"
+      },
+      "conda-evidence-tuna": {
+        "artifact": 17956689738,
+        "digest": "sha256:9e5743f15f1b755e7d8ebe4e4b14c4877dd7974fe281c60a6a14a5f9a00b8b56"
+      },
+      "native-conda-channel": {
+        "artifact": 17957206549,
+        "digest": "sha256:a36314e2e3a2c6bee6fb0e07894d4bb1e83ebbc8009bf6715b1d4f179da7aadc"
+      }
+    },
+    "52061884937": {
+      "unix-channel-macos-15": {
+        "artifact": 17956771545,
+        "digest": "sha256:b59dbc220d9737915e99a5a289f4ce1f3ba068cefbd9ea4a6a4754d75d5070aa"
+      },
+      "unix-channel-ubuntu-latest": {
+        "artifact": 17956583595,
+        "digest": "sha256:993e2f46f2e61093ec7c0e96ceb60af9015b687e9e1db7cb9114bab3042b73a5"
+      },
+      "unix-verified-macos-15-conda-forge": {
+        "artifact": 17956417949,
+        "digest": "sha256:c15eda7c6b4d9d7d8b5b0a16816dda52650e0e4ebf0b4127fc47268faa65d8d2"
+      },
+      "unix-verified-macos-15-tuna": {
+        "artifact": 17955989289,
+        "digest": "sha256:4f0c26c871d3882ddfa66c290f7cb38ebbaaa2b11bb0ea1c4b3037ac6f39e12b"
+      },
+      "unix-verified-ubuntu-latest-conda-forge": {
+        "artifact": 17956951826,
+        "digest": "sha256:b72dbfd390b7da126ced03229c07c002f6cf687c8b282762d84389a2514552ce"
+      },
+      "unix-verified-ubuntu-latest-tuna": {
+        "artifact": 17955989165,
+        "digest": "sha256:a5a5f8e8a9926c5470404799964c5cfde487b72e51062c42530774772d1dc028"
+      }
+    }
+  }
+}

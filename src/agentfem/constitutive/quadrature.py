@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from typing import Mapping
 
@@ -25,6 +26,7 @@ from .plasticity import (
     _plane_stress_update,
     J2PlasticState,
 )
+from ._j2_batch import execution_device, supports_batch as _supports_j2_batch
 from .creep import ImplicitCreepState, IsotropicCreepMaterial, IsotropicPowerLawCreepMaterial
 from ..materials.properties import TemperatureDependentThermoElasticProperties
 
@@ -539,6 +541,13 @@ def _state_value_snapshot(selected) -> np.ndarray:
     return values if type(selected) is QuadratureField else values.copy()
 
 
+def _integration_input(selected, *, borrow):
+    """Only synchronous built-in readers may borrow. Never cache a live view."""
+    if borrow and type(selected) is QuadratureField and selected._in_cell_order():
+        return selected.function.x.array.reshape((-1, *selected.value_shape))
+    return selected.values
+
+
 def _disjoint_serial_state_views(source, target):
     """Borrow identity-layout sources only for a synchronous disjoint transfer.
 
@@ -564,12 +573,9 @@ def _disjoint_serial_state_views(source, target):
         return None
     views = {}
     for name, item in source.items():
-        indices = item._array_indices()
-        if not item._identity_layout_cache:
+        if not item._in_cell_order():
             return None
-        views[name] = item.function.x.array[:indices.size].reshape(
-            (-1, *item.value_shape)
-        )
+        views[name] = item.function.x.array.reshape((-1, *item.value_shape))
     return views
 
 
@@ -681,6 +687,12 @@ class QuadratureTransaction:
         }
 
 
+def _quadrature_space(domain, shape, points, weights):
+    element = basix.ufl.quadrature_element(
+        domain.basix_cell(), value_shape=shape, points=points, weights=weights)
+    return fem.functionspace(domain, element)
+
+
 @dataclass
 class QuadratureField:
     """A DOLFINx quadrature function with an explicit NumPy point view."""
@@ -721,13 +733,7 @@ class QuadratureField:
             int(degree),
             rule=getattr(basix.QuadratureType, scheme),
         )
-        element = basix.ufl.quadrature_element(
-            domain.basix_cell(),
-            value_shape=shape,
-            points=points,
-            weights=weights,
-        )
-        space = fem.functionspace(domain, element)
+        space = _quadrature_space(domain, shape, points, weights)
         return cls(
             function=fem.Function(space, name=name),
             points=np.asarray(points),
@@ -754,14 +760,9 @@ class QuadratureField:
         many serial meshes.
         """
 
-        indices = self._array_indices()
         source = self.function.x.array
-        if self._identity_layout_cache:
-            flat = source[: indices.size].copy()
-        else:
-            flat = np.take(source, indices)
-        trailing = self.value_shape if self.value_shape else ()
-        return flat.reshape((-1, *trailing))
+        flat = source.copy() if self._in_cell_order() else np.take(source, self._array_indices())
+        return flat.reshape((-1, *self.value_shape))
 
     @property
     def owned_values(self) -> np.ndarray:
@@ -912,47 +913,54 @@ class QuadratureField:
                 f"{self.function.name} requires {expected} cell-point values, "
                 f"got {selected.size}."
             )
-        indices = self._array_indices()
-        flat = selected.reshape(-1)
-        if self._identity_layout_cache:
-            self.function.x.array[: indices.size] = flat
+        self._write_cell_prefix(selected)
+
+    def _write_cell_prefix(self, selected: np.ndarray) -> None:
+        """Write all or just owned cells in cell order, then refresh ghosts."""
+        array = self.function.x.array
+        if self._in_cell_order():
+            # A downloaded field can be a strided column of a wider packet.
+            # Reshape the contiguous destination, never flatten-copy the packet.
+            array[:selected.size].reshape(selected.shape)[...] = selected
         else:
-            self.function.x.array[indices] = flat
+            source = selected.reshape(-1)
+            if np.shares_memory(array, source):
+                source = source.copy()
+            array[self._array_indices()[:source.size]] = source
         self.function.x.scatter_forward()
 
-    def _array_indices(self) -> np.ndarray:
-        """Return the cached cell-point-to-local-array permutation.
+    def _in_cell_order(self) -> bool:
+        """Check the backend point numbering once, including ghost cells.
 
-        DOLFINx does not promise that quadrature dofs follow cell order, so a
-        plain reshape is not a portable contract.  The ordering is fixed for
-        the lifetime of a function space, however.  Building the permutation
-        once preserves the distributed-mesh semantics while removing Python
-        loops from every constitutive update and energy evaluation.
+        A block's components are contiguous by construction. Checking one
+        index per point suffices. Avoid a persistent scalar permutation on
+        identity layouts, especially for fourth-order tensor fields.
         """
-
-        if self._array_indices_cache is not None:
-            return self._array_indices_cache
-        V = self.function.function_space
-        points_per_cell = len(self.points)
-        block_size = int(V.dofmap.bs)
-        # The backend already owns this cell-local adjacency table, including
-        # ghosts. Read it in bulk instead of rebuilding it with one Python/C++
-        # call per cell (costly for every new history field on large meshes).
-        cell_dofs = np.asarray(V.dofmap.list, dtype=np.int64)
-        if cell_dofs.shape != (self._cell_count(), points_per_cell):
-            raise RuntimeError(
-                "Quadrature dof count does not match the selected rule."
+        if self._identity_layout_cache is None:
+            dofmap = self.function.function_space.dofmap
+            points = np.asarray(dofmap.list)
+            if points.shape != (self._cell_count(), len(self.points)):
+                raise RuntimeError("Quadrature dof count does not match the selected rule.")
+            self._identity_layout_cache = bool(
+                int(dofmap.bs) == self.component_count
+                and points.size * int(dofmap.bs) == self.function.x.array.size
+                and np.array_equal(points.ravel(), np.arange(points.size, dtype=np.int64))
             )
-        indices = (
-            cell_dofs[..., None] * block_size
-            + np.arange(block_size, dtype=np.int64)
-        ).reshape(-1)
-        indices.setflags(write=False)
-        self._array_indices_cache = indices
-        self._identity_layout_cache = bool(
-            np.array_equal(indices, np.arange(indices.size, dtype=np.int64))
-        )
-        return indices
+        return self._identity_layout_cache
+
+    def _array_indices(self) -> np.ndarray:
+        """Materialize scalar indices only for a permutation or an explicit gather."""
+        if self._array_indices_cache is None:
+            if self._in_cell_order():
+                indices = np.arange(self.function.x.array.size, dtype=np.int64)
+            else:
+                dofmap = self.function.function_space.dofmap
+                block = int(dofmap.bs)
+                points = np.asarray(dofmap.list, dtype=np.int64)
+                indices = (points[..., None] * block + np.arange(block, dtype=np.int64)).reshape(-1)
+            indices.setflags(write=False)
+            self._array_indices_cache = indices
+        return self._array_indices_cache
 
     def cell_average(self, *, name: str | None = None):
         """Recover quadrature values as physical-measure DG0 cell averages.
@@ -1295,8 +1303,132 @@ class MaterialQuadratureState(_QuadratureOperations):
         }
 
 
+class _FactoredJ2Tangent(QuadratureField):
+    """Eight live coefficients for assembly, dense DDSDDE only on explicit read."""
+
+    def __init__(self, domain, *, degree, scheme):
+        if domain.comm.size != 1:
+            raise ValueError("On-demand quadrature functions require a single rank.")
+        self.factors = QuadratureField.create(
+            domain, name="J2_factors", degree=degree, scheme=scheme, value_shape=(8,))
+        self.bulk = fem.Constant(domain, 0.)
+        self.points, self.weights = self.factors.points, self.factors.weights
+        self.value_shape = (3, 3, 3, 3)
+        self._function = None
+
+    def __repr__(self):
+        return f"FactoredJ2Tangent(points={self.point_count})"
+
+    def _cell_count(self):
+        return self.factors._cell_count()
+
+    def _expand(self):
+        from ._j2_batch import expand_tangent
+        return expand_tangent(self.factors.values, self.bulk.value)
+
+    @property
+    def values(self):
+        return self._expand() if self._function is None else super().values
+
+    @property
+    def function(self):
+        # An explicitly requested Function is a live public coefficient.
+        # Ordinary assembly, checkpointing and .values retain no such field.
+        if self._function is None:
+            domain = self.factors.function.function_space.mesh
+            space = _quadrature_space(domain, self.value_shape, self.points, self.weights)
+            self._function = fem.Function(space, name="DDSDDE")
+            super().assign(self._expand())
+        return self._function
+
+    def set_factors(self, factors, bulk):
+        self.factors.assign(factors)
+        self.bulk.value = float(bulk)
+        if self._function is not None:
+            super().assign(self._expand())
+
+
+class _J2Operations(_StressQuadratureOperations):
+    """Share response storage between the J2 procedures and failed attempts."""
+
+    def _equilibrium(self, test, trial, weight):
+        from .. import forms
+        stress, tangent = self.stress.function, self.tangent
+        if isinstance(tangent, _FactoredJ2Tangent):
+            from dolfinx import has_petsc
+            from ..backends._compiled_forms import has_kernel
+            jacobian = forms._j2_tangent_form(tangent.factors.function, tangent.bulk,
+                                              test, trial, self.measure, weight)
+            if has_petsc or has_kernel(jacobian):
+                return weight * ufl.inner(stress, test) * self.measure, jacobian
+            # Older compatible packs can still bind their original dense form.
+            # Never catch ABI, integrity or load failures as a missing optimization.
+            self.tangent = QuadratureField.create(self.domain, name="DDSDDE", degree=self.degree,
+                                                  value_shape=tangent.value_shape, scheme=self.scheme)
+        return forms._material_equilibrium(stress, self.tangent.function, test, trial, self.measure, weight)
+
+    def _response_snapshot(self):
+        # QuadratureField.values already owns a copy in cell-point order.
+        tangent = self.tangent
+        if isinstance(tangent, _FactoredJ2Tangent):
+            return self.stress.values, tangent.factors.values, float(tangent.bulk.value)
+        return self.stress.values, tangent.values, None
+
+    def _set_response(self, stress, tangent, bulk=None):
+        self.stress.assign(stress)
+        if isinstance(self.tangent, _FactoredJ2Tangent):
+            self.tangent.set_factors(tangent, bulk)
+        else:
+            self.tangent.assign(tangent)
+
+
+def _j2_trial(material, points_per_cell, strain, pe, peeq, device, *, factored=False,
+              workspace=None, plane_stress=False):
+    """Group by material without changing cell order or touching accepted state."""
+    from ._j2_batch import integrate
+
+    if plane_stress and device != "cpu":
+        raise ValueError("Plane-stress J2 currently requires AGENTFEM_J2_DEVICE=cpu.")
+    if not plane_stress and _supports_j2_batch(material):
+        return integrate(material, strain, pe, peeq, device=device,
+                         factored=factored, workspace=workspace)
+    if factored:
+        raise ValueError("A different J2 law family requires rebuilding the material step.")
+    n = len(strain)
+    target = (np.empty_like(strain), np.empty((n, 3, 3, 3, 3)), np.empty_like(pe),
+              np.empty_like(peeq), np.empty_like(peeq))
+    if isinstance(material, QuadratureMaterialMap):
+        regions = np.repeat(material.cell_regions, points_per_cell)
+        if len(regions) != n:
+            raise ValueError("Material regions do not match the integration points.")
+        for tag, law in material.materials.items():
+            rows = np.flatnonzero(regions == tag)
+            if rows.size:
+                result = _j2_trial(law, points_per_cell, strain[rows], pe[rows], peeq[rows],
+                                   device, plane_stress=plane_stress)
+                for column, values in zip(target, result, strict=True):
+                    column[rows] = values
+        return target
+    if device != "cpu":
+        raise ValueError("CUDA J2 requires linear or tabulated isotropic hardening in every region.")
+    stress, tangent, trial_pe, trial_peeq, increments = target
+    for index, value in enumerate(strain):
+        try:
+            old = J2PlasticState(pe[index], peeq[index])
+            update = (_plane_stress_update(material, value, old)
+                      if plane_stress else material.update(value, old))
+        except Exception as exc:
+            raise RuntimeError(f"local quadrature point {index}: {exc}") from exc
+        stress[index] = update.stress
+        tangent[index] = update.algorithmic_tangent
+        trial_pe[index] = update.state.plastic_strain
+        trial_peeq[index] = update.state.equivalent_plastic_strain
+        increments[index] = update.plastic_multiplier_increment
+    return target
+
+
 @dataclass
-class J2QuadratureState(_StressQuadratureOperations):
+class J2QuadratureState(_J2Operations):
     """Committed/trial integration-point state for 3D small-strain J2."""
 
     plastic_strain: QuadratureField
@@ -1310,6 +1442,7 @@ class J2QuadratureState(_StressQuadratureOperations):
     transaction: QuadratureTransaction = field(init=False)
 
     def __post_init__(self) -> None:
+        self._device_batch = None
         self.transaction = QuadratureTransaction(
             committed={
                 "plastic_strain": self.plastic_strain,
@@ -1330,6 +1463,10 @@ class J2QuadratureState(_StressQuadratureOperations):
 
     @classmethod
     def create(cls, domain, *, degree: int = 2, scheme: str = "default"):
+        return cls._create(domain, degree=degree, scheme=scheme, factored=False)
+
+    @classmethod
+    def _create(cls, domain, *, degree, scheme, factored):
         common = {"degree": degree, "scheme": scheme}
         return cls(
             plastic_strain=QuadratureField.create(
@@ -1347,9 +1484,8 @@ class J2QuadratureState(_StressQuadratureOperations):
             stress=QuadratureField.create(
                 domain, name="S", value_shape=(3, 3), **common
             ),
-            tangent=QuadratureField.create(
-                domain, name="DDSDDE", value_shape=(3, 3, 3, 3), **common
-            ),
+            tangent=(_FactoredJ2Tangent(domain, **common) if factored else
+                     QuadratureField.create(domain, name="DDSDDE", value_shape=(3, 3, 3, 3), **common)),
             degree=int(degree),
             scheme=scheme,
         )
@@ -1363,61 +1499,45 @@ class J2QuadratureState(_StressQuadratureOperations):
     ) -> dict[str, float | int]:
         """Update trial stress/state from the last committed state."""
 
-        strains = np.asarray(strain_values, dtype=float).reshape((-1, 3, 3))
-        committed_pe = self.plastic_strain.values
-        committed_peeq = self.equivalent_plastic_strain.values.reshape(-1)
-        if len(strains) != len(committed_pe):
-            raise ValueError(
-                "Strain evaluation and quadrature-state layouts do not match."
-            )
-        stresses = np.empty_like(self.stress.values)
-        tangents = np.empty_like(self.tangent.values)
-        trial_pe = np.empty_like(self.trial_plastic_strain.values)
-        trial_peeq = np.empty_like(
-            self.trial_equivalent_plastic_strain.values.reshape(-1)
-        )
-        plastic_points = 0
-        maximum_increment = 0.0
-        local_problem = None
         points_per_cell = len(self.stress.points)
-        cell_map = self.domain.topology.index_map(self.domain.topology.dim)
-        owned_points = int(cell_map.size_local) * points_per_cell
-        for index, strain in enumerate(strains):
-            old = J2PlasticState(committed_pe[index], committed_peeq[index])
-            selected_material = (
-                material.material_for_point(index, points_per_cell=points_per_cell)
-                if isinstance(material, QuadratureMaterialMap)
-                else material
+        cells = self.domain.topology.index_map(self.domain.topology.dim)
+        owned_points = int(cells.size_local) * points_per_cell
+        local_problem = None
+        try:
+            strains = np.asarray(strain_values, dtype=float).reshape((-1, 3, 3))
+            factored = isinstance(self.tangent, _FactoredJ2Tangent)
+            borrow = factored and _supports_j2_batch(material)
+            committed_pe = _integration_input(self.plastic_strain, borrow=borrow)
+            committed_peeq = _integration_input(self.equivalent_plastic_strain, borrow=borrow).reshape(-1)
+            if len(strains) != len(committed_pe):
+                raise ValueError(
+                    "Strain evaluation and quadrature-state layouts do not match."
+                )
+            execution = execution_device()
+            if execution == "cuda" and factored and self._device_batch is None:
+                from ._device_batch import DeviceBatch
+                self._device_batch = DeviceBatch()
+            if execution == "cpu":
+                self._device_batch = None
+            stresses, tangents, trial_pe, trial_peeq, increments = _j2_trial(
+                material, points_per_cell, strains, committed_pe, committed_peeq, execution,
+                factored=factored, workspace=self._device_batch, plane_stress=plane_stress,
             )
-            try:
-                update = (_plane_stress_update(selected_material, strain, old)
-                          if plane_stress else selected_material.update(strain, old))
-            except Exception as exc:
-                local_problem = (
-                    f"J2 material update failed at local quadrature point {index}: "
-                    f"{type(exc).__name__}: {exc}"
-                )
-                break
-            stresses[index] = update.stress
-            tangents[index] = update.algorithmic_tangent
-            trial_pe[index] = update.state.plastic_strain
-            trial_peeq[index] = update.state.equivalent_plastic_strain
-            if index < owned_points:
-                plastic_points += int(not update.elastic)
-                maximum_increment = max(
-                    maximum_increment,
-                    update.plastic_multiplier_increment,
-                )
+            owned = increments[:owned_points]
+            plastic_points = int(np.count_nonzero(owned))
+            maximum_increment = float(owned.max(initial=0.))
+        except Exception as exc:
+            local_problem = f"J2 material update failed: {type(exc).__name__}: {exc}"
         problems = self.domain.comm.allgather(local_problem)
         if any(problem is not None for problem in problems):
             rank = next(
                 index for index, problem in enumerate(problems) if problem is not None
             )
             raise RuntimeError(f"Rank {rank}: {problems[rank]}")
-        self.stress.assign(stresses)
-        self.tangent.assign(tangents)
+        self._set_response(stresses, tangents, material.bulk_modulus if factored else None)
         self.trial_plastic_strain.assign(trial_pe)
         self.trial_equivalent_plastic_strain.assign(trial_peeq)
+        self._last_device = execution
         return {
             "points": int(self.domain.comm.allreduce(owned_points, op=MPI.SUM)),
             "plastic_points": int(
@@ -1436,6 +1556,11 @@ class J2QuadratureState(_StressQuadratureOperations):
         points_per_cell = len(self.stress.points)
         return {
             "kind": "j2_quadrature_state",
+            "tangent_storage": ("isotropic_radial_return_8" if isinstance(self.tangent, _FactoredJ2Tangent)
+                                else "full"),
+            **({"device_transfers": dict(self._device_batch.stats)}
+               if self._device_batch is not None else {}),
+            "integration_device": getattr(self, "_last_device", None),
             "degree": self.degree,
             "scheme": self.scheme,
             "points_local": self.equivalent_plastic_strain.point_count,
@@ -1459,7 +1584,7 @@ class J2QuadratureState(_StressQuadratureOperations):
 
 
 @dataclass
-class ChabocheQuadratureState(_StressQuadratureOperations):
+class ChabocheQuadratureState(_J2Operations):
     """Committed/trial integration-point state for combined-hardening J2."""
 
     plastic_strain: QuadratureField
@@ -1614,12 +1739,18 @@ class ChabocheQuadratureState(_StressQuadratureOperations):
         trial_backward_euler = np.empty_like(committed_backward_euler)
         plastic_points = 0
         maximum_increment = 0.0
+        # Use the existing collective error exchange even if just one rank
+        # requested an unavailable provider. Never publish a partial trial.
         local_problem = None
+        if os.environ.get("AGENTFEM_J2_DEVICE", "cpu") != "cpu":
+            local_problem = "Chaboche J2 currently requires AGENTFEM_J2_DEVICE=cpu."
         points_per_cell = len(self.stress.points)
         cell_map = self.domain.topology.index_map(self.domain.topology.dim)
         owned_points = int(cell_map.size_local) * points_per_cell
         if isinstance(material, ChabocheCombinedHardening) and not plane_stress:
             try:
+                if local_problem:
+                    raise ValueError(local_problem)
                 batch = material._update_batch(
                     strains,
                     committed_pe,
@@ -1669,6 +1800,8 @@ class ChabocheQuadratureState(_StressQuadratureOperations):
                 ),
             }
         for index, strain in enumerate(strains):
+            if local_problem:
+                break
             selected_material = (
                 material.material_for_point(index, points_per_cell=points_per_cell)
                 if isinstance(material, QuadratureMaterialMap)
@@ -1788,6 +1921,17 @@ class ChabocheQuadratureState(_StressQuadratureOperations):
         )
 
 
+def _j2_solver_state(domain, material, *, degree, plane_stress=False):
+    # The equilibrium form fixes its tensor convention for the whole solve.
+    # Region maps, user laws and combined hardening keep their dense convention.
+    # Creating a DOLFINx Function builds a collective scatter plan. Even a
+    # rank-local external read of DDSDDE must be safe under MPI.
+    # The plane-stress Schur complement is not the 3D radial-return tangent.
+    if not plane_stress and domain.comm.size == 1 and _supports_j2_batch(material):
+        return J2QuadratureState._create(domain, degree=degree, scheme="default", factored=True)
+    return j2_quadrature_state(domain, material, degree=degree)
+
+
 def j2_quadrature_state(domain, material, *, degree: int = 2, scheme: str = "default"):
     """Create the quadrature state matching one homogeneous J2 family."""
 
@@ -1811,7 +1955,7 @@ def j2_quadrature_state(domain, material, *, degree: int = 2, scheme: str = "def
             scheme=scheme,
         )
     raise TypeError(
-        "One J2 Step cannot mix linear-isotropic and Chaboche state schemas."
+        "One J2 Step cannot mix isotropic and Chaboche state schemas."
     )
 
 

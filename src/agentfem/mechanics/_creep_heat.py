@@ -15,9 +15,11 @@ from math import isfinite
 
 import numpy as np
 import ufl
-from dolfinx import fem, has_petsc
+import dolfinx
+from dolfinx import fem
 
 from ..backends._compiled_forms import compile_integral
+from ..backends._cudss import uses_cuda
 
 from .. import operators, solvers
 from ..constitutive.creep import IsotropicCreepMaterial, PowerLawCreep
@@ -150,8 +152,11 @@ class CreepHeatCoupling:
             total_power = total_power + self.reversible_source.function
         forms = _heat_forms(self.target, self.old, total_power, self.dt, self.capacity,
                             material.elastic.conductivity, measure)
-        self.matrix_form = fem.form(forms["matrix"]) if has_petsc else forms["matrix"]
-        self.rhs_form = fem.form(forms["rhs"]) if has_petsc else forms["rhs"]
+        # The catalog builder also imports this module in a no-PETSc context.
+        # Bind the runtime at construction, retaining UFL for serial factors.
+        self._operators = forms["matrix"], forms["rhs"]
+        self._petsc_forms = ((fem.form(forms["matrix"]), fem.form(forms["rhs"]))
+                             if dolfinx.has_petsc else None)
         space = self.target.space
         self.increment_bcs = tuple(fem.dirichletbc(0., bc.dof_indices()[0], space) for bc in self.bcs)
         self.residual_form = compile_integral(forms["residual"], space)
@@ -221,16 +226,17 @@ class CreepHeatCoupling:
                 or self._prepared_options != step.solver_options.linear_solver):
             self.close()
             self.dt.value = dt
-            if has_petsc:
-                self._solver = solvers.prepare_linear_problem(self.matrix_form, self.rhs_form,
-                    self.increment, bcs=self.increment_bcs, options=step.solver_options.linear_solver)
+            if self._petsc_forms is not None and not uses_cuda(step.solver_options.linear_solver):
+                self._solver = solvers.prepare_linear_problem(
+                    *self._petsc_forms, self.increment, bcs=self.increment_bcs,
+                    options=step.solver_options.linear_solver)
             else:
                 from ..backends._newton import _check_options
                 from ..backends._serial_linear import PreparedSerialLinear
                 _check_options(step.solver_options)
-                self._solver = PreparedSerialLinear(self.matrix_form, self.rhs_form,
-                                                    self.increment, self.increment_bcs,
-                                                    package=step.solver_options.linear_solver.factor_solver_type)
+                self._solver = PreparedSerialLinear(
+                    *self._operators, self.increment, self.increment_bcs,
+                    package=step.solver_options.linear_solver.factor_solver_type)
             self._prepared_dt = dt
             self._prepared_options = step.solver_options.linear_solver
         latest = None

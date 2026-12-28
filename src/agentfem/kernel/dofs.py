@@ -23,6 +23,8 @@ def locate_dofs(V, marker):
     if tagged is not None:
         entity_dim, entities = tagged
         return fem.locate_dofs_topological(V, entity_dim, entities)
+    if V.component():
+        return locate_paired_dofs(V, V.collapse()[0], marker)[0]
     geometric_marker = getattr(marker, "marker", marker)
     return fem.locate_dofs_geometrical(V, geometric_marker)
 

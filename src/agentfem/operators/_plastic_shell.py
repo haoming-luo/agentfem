@@ -9,7 +9,9 @@ import ufl
 import json
 from pathlib import Path
 
-from ..constitutive._surface_quadrature import SurfaceSectionQuadrature
+from ..constitutive._surface_quadrature import (
+    SectionReturnFailure, SectionTrialRejected, SurfaceSectionQuadrature,
+)
 from ._finite_shell import rotation_matrix, section_internal_forms, shell_face_position
 from ._linear_shell import _check_nonlinear_shell
 from ._shell_path import ShellLoadPath
@@ -354,10 +356,13 @@ class PlasticShellAssembly(ShellLoadPath):
         tangent = ufl.derivative(external_work, self.state, ufl.TrialFunction(self.state.function_space))
         return self.residual-external_work, self.jacobian-tangent
 
-    def refresh(self, *, time, dt, limit_stretch=False):
+    def refresh(self, *, time, dt, limit_stretch=False, _pool=None):
         if self._local_translation is not None:
             self._local_translation.update()
         g = self.evaluate.evaluate().reshape(-1, 2, 3, 2)
+        if (self.reference_maps is None and not limit_stretch
+                and self.section._try_affine(g, time=time, dt=dt, pool=_pool)):
+            return
         columns = g[:, None, 0]+self.z[None, :, None, None]*g[:, None, 1]
         if self.reference_maps is not None:
             columns = columns @ self._inverse_maps
@@ -369,8 +374,17 @@ class PlasticShellAssembly(ShellLoadPath):
         # 90 degrees. Degenerate layers are rejected collectively by update.
         length = np.linalg.norm(normal, axis=-1, keepdims=True)
         seed = np.divide(normal, length, out=np.zeros_like(normal), where=length>0)
-        self.section.update(np.concatenate((columns, seed[..., None]), axis=-1), time=time, dt=dt,
-                            reference_maps=self.reference_maps)
+        try:
+            self.section.update(np.concatenate((columns, seed[..., None]), axis=-1), time=time, dt=dt,
+                                reference_maps=self.reference_maps)
+        except SectionReturnFailure as exc:
+            from ..diagnostics import ComputationalFailure
+            raise ComputationalFailure(dict(
+                code="AF-SHELL-MATERIAL-RETURN", stage="material_update",
+                time=float(time), dt=float(dt), accepted_time=self.accepted_time,
+                accepted_increment=self.accepted_increment, failures=exc.failures,
+                suggestions=["Reduce the load increment or use steps.automatic; check the material data."],
+            ), f"{exc} Trial time={time:g}, dt={dt:g}; last accepted time={self.accepted_time:g}.") from exc
 
     def solve_increment(self, external_work, bcs, *, time, dt, options, update_faces=None):
         """One transaction for all displacements, rotations and layers."""
@@ -379,24 +393,35 @@ class PlasticShellAssembly(ShellLoadPath):
                 time-self.accepted_time, dt, rtol=1e-12, atol=0.):
             raise ValueError("Increment must start at the accepted physical time.")
         accepted_layers = self.section.snapshot()
+        callback_error = None
 
         def update():
-            self.refresh(time=time, dt=dt)
-            if update_faces is not None:
-                update_faces()
+            nonlocal callback_error
+            from ..diagnostics import ComputationalFailure
+            try:
+                self.refresh(time=time, dt=dt)
+                if update_faces is not None:
+                    update_faces()
+            except (SectionTrialRejected, ComputationalFailure, KeyboardInterrupt) as exc:
+                # A PETSc callback can obscure the original exception. Keep
+                # the actual cause for this attempt only, never infer it from 101.
+                callback_error = exc
+                raise
 
         try:
             solve = self._snes_increment if has_petsc else self._serial_increment
             count = solve(external_work, bcs, options, time, update)
             self._accept_current(time)
             return count
-        except Exception:
+        except (Exception, KeyboardInterrupt) as error:
             self.state.x.array[:] = self._accepted_state.x.array
             self.state.x.scatter_forward()
             local = self._local_translation
             if local is not None:
                 local.tail.x.array[:] = local.accepted_tail.x.array
             self.section.restore(accepted_layers)
+            if callback_error is not None and callback_error is not error and not isinstance(error, KeyboardInterrupt):
+                raise callback_error from error
             raise
 
     def _serial_increment(self, work, bcs, options, time, update):
@@ -639,11 +664,16 @@ class PlasticShellAssembly(ShellLoadPath):
             raise
 
     def save(self, path, *, path_identity):
+        return self._save(path, path_identity=path_identity)
+
+    def _save(self, path, *, path_identity, motion=None):
         from .. import checkpointing as cp
         from .._checkpoint_payloads import SavedState
         path = Path(path)
         comm = self.section.domain.comm
         fields={"shell":self._accepted_state}
+        if motion is not None:
+            fields.update(motion[0])
         if self._local_translation is not None:
             fields["shell_translation_tail"]=self._local_translation.accepted_tail
         bundle = cp.save_portable_state_bundle(path, state=fields)
@@ -668,6 +698,8 @@ class PlasticShellAssembly(ShellLoadPath):
                     record["schema"] = "flat-plastic-shell.spatial.v1"
                 if shear:
                     record["profile_friction"] = shear
+                if motion is not None:
+                    record.update(schema="flat-plastic-shell.explicit.v1", motion=motion[1])
                 cp.atomic_write_text(path, json.dumps(record, allow_nan=False))
                 schema = record["schema"]
             except Exception as exc:
@@ -681,6 +713,9 @@ class PlasticShellAssembly(ShellLoadPath):
         )
 
     def load(self, path, *, path_identity):
+        self._load(path, path_identity=path_identity)
+
+    def _load(self, path, *, path_identity, motion=None):
         from .. import checkpointing as cp
         path = Path(path)
         comm = self.section.domain.comm
@@ -694,6 +729,8 @@ class PlasticShellAssembly(ShellLoadPath):
                     if self._chart_signature is not None or not record["spatial_contact"]:
                         raise ValueError("Invalid spatial shell checkpoint.")
                     schema = "flat-plastic-shell.spatial.v1"
+                if motion is not None:
+                    schema = "flat-plastic-shell.explicit.v1"
                 if (record["schema"] != schema or record.get("chart_signature") != self._chart_signature
                         or record["path_identity"] != path_identity or not np.isfinite(record["time"])):
                     raise ValueError("Incompatible shell checkpoint identity or time.")
@@ -725,6 +762,8 @@ class PlasticShellAssembly(ShellLoadPath):
         restored_contact = self._contact_history.read(path,record.get("profile_friction",{}))
         try:
             fields={"shell":self.state}
+            if motion is not None:
+                fields.update(motion[0])
             if record.get("compensated_translations"):
                 if local is None:
                     raise ValueError("Enable cell-relative gradients to resume this compensated shell.")
@@ -734,6 +773,8 @@ class PlasticShellAssembly(ShellLoadPath):
             cp.load_portable_state_bundle(path, state=fields,
                 record=record["bundle"]["record"], identities=record["bundle"]["identities"])
             self.section.load(path.parent/record["section"]["path"])
+            if motion is not None:
+                motion[1](record, spatial)
             if restored_contact.rows:
                 self._contact_history.previous_state(self._accepted_state)
             self._contact_history.restore(restored_contact)

@@ -28,3 +28,31 @@ def test_lankford_associated_flow(data):
 def test_lankford_rejects_unphysical_ratios(bad):
     with pytest.raises(ValueError, match="Lankford"):
         Hill48Plasticity.ratios_from_lankford(r0=1.,r45=bad,r90=1.)
+
+
+def test_large_shear_return_never_accepts_an_unconverged_point():
+    from agentfem._trial_failures import MaterialReturnError
+    from agentfem.constitutive._hill48 import Hill48, hill_point_trial
+
+    target = np.array([[1.125, 0., 0.], [.25, .75, 0.], [0., 0., 1.]])
+    law = Hill48((1.,) * 6)
+    def integrate(count):
+        fp, p = np.eye(3), 0.
+        for j in range(1, count + 1):
+            F = np.eye(3) + (target - np.eye(3)) * (j / count)
+            P, fp, p, A = hill_point_trial(
+                F, fp, p, law=law, young=1.e5, poisson=.3,
+                strength=lambda x: np.interp(x, [0., .1, .2], [100., 200., 250.]),
+                tangent=True, _batch_jacobian=True)
+            assert np.isfinite(P).all() and np.isfinite(A).all()
+            assert np.linalg.det(fp) == pytest.approx(1., abs=1.e-10)
+        assert p > 0.
+
+    # A solver may later converge directly; never require a particular failure.
+    try:
+        integrate(1)
+    except MaterialReturnError as exc:
+        assert exc.replay["residual_inf"] > 1.e-10
+        np.testing.assert_array_equal(exc.replay["F"], target)
+        np.testing.assert_array_equal(exc.replay["Fp_old"], np.eye(3))
+    integrate(8)

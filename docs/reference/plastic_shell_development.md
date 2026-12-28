@@ -107,6 +107,28 @@ Initial interference fails by default. For intentional seating set
 `initial_penetration_limit` in the model length unit. Check the extents and
 units of imported tools separately. The code cannot infer a unit mismatch.
 
+When all samples are open, `free_translation_axes` lists directions with
+no prescribed displacement. This screen does not certify stability. A
+first-increment warning uses the current normals and a stationary sheet,
+not a predicted contact time. Use `steps.at(..., 1.)` for prescribed stage
+fractions or reduce the initial fraction of `steps.automatic`. Model any
+seating or supports physically. Free flight needs inertia.
+
+If a Hill return fails its convergence test, the implicit shell restores
+the accepted state before an automatic cutback. Fixed steps and exhausted
+retries stop with `AF-SHELL-MATERIAL-RETURN`. Inspect `error.details` in
+`execution.json` for the last accepted time, attempted time and increment,
+and each failing rank's first point. Local cell and original input cell
+indices start at zero; in-plane and thickness points start at one. The
+replay gradient and trial stress describe a rejected iterate, **not** a
+physical solution. Invalid state and unrelated PETSc errors do not
+authorize a cutback. The solver never inserts material substeps.
+
+Check `models.step_capability(model, target=shell, options=...)` before
+choosing dynamics. `AFM-SHELL-EXPLICIT-SCOPE` identifies an unsupported
+combination or missing input. Static equilibrium is not a substitute for a
+prescribed dynamic process. See [explicit shell dynamics](#explicit-shell-dynamics).
+
 The tool schedule uses cumulative shell time independently of Step load
 amplitude. Land on every reversal by splitting the stages at the turning
 points. A moving tool can release, slide and re-engage. To remove tools and
@@ -213,6 +235,155 @@ For several stages record each into a fresh directory with its own
 `frames.with_tools(step, directory, result=result, prefix="seat_")`.
 The prefix keeps the definitions and load histories distinct in the
 published result. The XDMF series still spans the full accepted path.
+
+## Explicit shell dynamics
+
+Run the editable `examples/explicit_shell_press` project with
+the same plastic section, physical faces and friction law as a static
+model. Specify density in consistent units. Tool translations use elapsed
+time; the amplitude of a registered sheet load uses the step fraction.
+
+```python
+study = studies.dynamic_solid(dimension=3, assumption="shell", method="explicit")
+# Build the model, sheet, supports and tools as in the example.
+step = model.step(target=sheet, density=rho, dt=duration / steps, steps=steps)
+step.solve(until=steps // 2)
+step.save(path, path_identity=problem_id)
+# On a fresh, identical step: step.load(path, path_identity=problem_id)
+step.solve()
+```
+
+The step owns velocity, acceleration, force history and work. Save the
+**step**, not only the section. Use the same input identity for restart.
+An accepted callback receives the sheet and step fraction. The existing
+`with_tools` recorder includes energy, forces **on the sheet**, moments
+about the origin, active sample count, normal and tangential spring energy,
+friction dissipation and release. Internal work includes
+plastic work; external work includes contact on the sheet. Do not add
+friction dissipation to that balance again. A released moving sheet is
+not an equilibrated springback shape.
+
+**Check contact at the time scale of the load.** The tool history stores
+`max_penetration` at saved frame times. In the public press, peak die
+penetration occurs between two such frames. Track the peak on every
+accepted increment using the public samples. Exclude points outside the
+active surface extent when a tool has a rim.
+
+```python
+peak = {}
+
+def observe(sheet, fraction):
+    for name in ("punch", "die"):
+        points = step.contact_samples(name)
+        gap = points["gap"][~points["outside"]]
+        depth = max(0.0, -float(gap.min(initial=0.0)))
+        if name not in peak or depth > peak[name][0]:
+            peak[name] = (depth, sheet.accepted_increment)
+
+step.solve(accepted=observe)  # start from a fresh step
+```
+
+For a resumed run, compare the two segments' maxima. The force histories
+contain the increments accepted during each invocation.
+
+Read one frame from a trusted, sealed output directory, even after moving
+the entire run. The optional PyVista reader needs no solver:
+
+```python
+from agentfem import results
+
+scene = results.read_shell_scene("outputs/001-press", frame=-1)
+sheet = scene["sheet"]  # physical coordinates, not a second warp
+tools = scene["surfaces"]  # current analytic geometry or vertices and facet IDs
+print(scene["run_id"], scene["history"]["time"], scene["history"]["tools"])
+```
+
+For staged output pass the same `prefix` as `frames.with_tools`. Choose a
+sheet frame recorded in that stage. The reader checks the manifest and
+matches accepted times exactly. No tool force is inferred if the initial
+record contains only a translation. The surface coordinates already
+include that translation. History contains contact resultants and area,
+not a reconstructed pressure field between saved samples.
+
+Scope: one PETSc/JIT rank, flat Q1 blanks, fixed or isochoric offsets,
+translating rigid tools, homogeneous supports. Leave zero, one or three
+rotational axes free per node. Spatial rotations compose on the left;
+the step stops at the rotation-vector branch cut. The lumped rotor uses
+ρh³/12 per unit area, including a numerical drilling component whose
+kinetic energy is reported separately. The initial time-step screen
+includes all potential contact springs, not future geometric stiffening.
+Check time refinement, energy, penetration and mesh sensitivity. There is
+no self-contact, force-controlled die or automatic static handoff.
+
+**Review the faces, not just the time step.** A contact patch confined
+to the edge of an element can miss all nine default Q1 samples. For a
+resolution check, set `quadrature_degree=8` (5 × 5) or `16` (9 × 9) on
+`law.shell_surface(...)`. This changes the integration of contact force,
+moment and work, not the material rule. Choose an integer from 4 to 32.
+The default is 4. Other rules require Q1 and JIT. Compare reactions at the same travel
+and check the mesh. Error need not decrease monotonically. No finite
+rule guarantees detection between samples. Restart only with the same rule.
+
+Use the default nominal gauge unless the physical model justifies the
+constant-volume approximation `thickness_mode="isochoric"` on all tools.
+The face follows the director at half the initial gauge divided by the
+local area stretch. The area derivative contributes to membrane work.
+This is a contact offset, not a measured thickness or a damage law.
+The stability check then assembles the mass-normalized face derivative
+Gram matrix at the current shape and bounds the frozen spring response.
+It does not bound changes of normal, the offset's geometric stiffness
+under existing traction or future distortion.
+
+**Choose the clock first.** For rate-independent Hill48 or logarithmic J2,
+use `dt="auto", duration=duration` instead of a step count. The initial
+tangent and potential contact springs give a ceiling. The loop uses equal
+increments, not a changing time step. Inspect `step.dt`, `step.steps` and
+`step.stability`. After touchdown and at high load, compare
+`step.recheck_stability().selected` against `step.dt`. This reads the
+accepted tangent, freezes the rotation map and surface normals, and budgets
+all potential tool springs. It does not advance time or change mass. It
+cannot certify later contact switches or quasi-static equilibrium.
+
+If the estimate falls below the current increment, repeat a short interval
+from an earlier accepted state. Restore **the original model and clock**,
+call `step.halve_time_step()` between solves, then read `step.steps` again.
+This halves the remaining time step without changing the end time, material,
+mass, velocity or past increments. Compare at equal physical times, including
+the layer plastic increments: similar tool forces can hide a local instability.
+The checkpoint retains the breakpoints (`step.summary()["halved_after"]`).
+Do not halve again when restoring an already refined checkpoint.
+
+Physical mass is the default. For a budgeted uniform factor use
+`time.FixedMassScaling`. For a local estimate, pass
+`mass_scaling=time.InitialMassScaling.from_tangent(target_increment=h,
+maximum_added_mass_ratio=budget)`. The solver uses the assembled, free
+initial tangent and the contact penalties. It computes one factor per
+node for all three translations and rotations. The total added mass divided
+by physical mass must stay within budget. No factor changes during the
+run. Inspect `step.summary()["inertia"]` for the added mass, largest factor
+and number of affected nodes. Controller indices are local, not input labels.
+Compare at fixed dt with and without scaling, then refine time at fixed mass.
+
+For large Hill48 sections, `step.solve(workers=4)` can distribute independent
+blocks to the installed native kernel. The default is one worker. Assembly,
+contact and acceptance stay on the calling thread. An unsupported lane uses
+the checked section route. Read `step.summary()["last_step_sections"]`
+after an increment for the numbers of fused and standard sections on
+that increment. A fresh or just-restored step has no local sample yet.
+Never use worker count to change physics.
+
+For triangulated tools, `step.contact_search_diagnostics()` reports query
+and sample counts, scalar fallbacks, peak candidate pairs per batch,
+motion-window reuse and elapsed seconds per tool. These counters include
+preflight and rejected attempts. They start afresh on a new step, not in
+the mechanical history. Read active points from the accepted tool frames.
+
+**Dynamic press check.** At equal physical times, refining the public
+example from 400 to 800 steps changed the final displacement by 0.0372%
+and the upper and lower force histories by 0.0491% and 0.0499% (relative
+L²). Restart at step 200 reproduced the remaining force samples and state.
+Doubling the mesh resolution from 4 to 8 changed peak equivalent plastic
+strain from 0.0727 to 0.0914. This local peak is **not** mesh converged.
 
 ## Four-node plastic strip
 

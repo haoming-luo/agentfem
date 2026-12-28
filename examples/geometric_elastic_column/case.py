@@ -59,6 +59,7 @@ def solve_column(
         constitutive.saint_venant_kirchhoff(young=young, poisson=0.3, plane_stress=True)
     )
     model.clamp(u, on=left)
+    # Fixed total end force in N, uniformly distributed over the end area.
     model.traction((-total_load / (height * thickness), 0.0), on=right)
     # For this smooth elastic problem use full Newton, with load-step cutback.
     # A dimensional absolute tolerance of 1e-7 N/mm is below the reaction budget.
@@ -111,7 +112,7 @@ def main():
     result, curve, step = solve_column(output=run.artifact("displacement.xdmf"))
     if step.solution.function_space.mesh.comm.rank == 0:
         np.savetxt(
-            run.artifact("load_displacement.csv"),
+            result.add_artifact("load_displacement", run.artifact("load_displacement.csv")),
             np.column_stack(list(curve.values())),
             delimiter=",",
             header=",".join(curve),

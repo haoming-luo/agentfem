@@ -63,11 +63,13 @@ def solve_arch(*, nx=32, arc_size=0.04, increments=80, output=None, material=Non
         for i in range(len(step.path.history))
     ]
     factors = [record["load_factor"] for record in step.path.history]
+    # Displacement uses the mesh length scale (span 2); no SI unit is specified.
+    # Preserve the accepted order through both limit points.
     result.add_history(
         "load_displacement",
         -np.asarray(displacement),
         factors,
-        abscissa_name="downward_crown_displacement",
+        abscissa_name="downward_crown_displacement", abscissa_unit=None, unit="1",
     )
     return result, np.asarray(displacement), np.asarray(factors)
 
@@ -76,7 +78,7 @@ def main():
     run = project.current_run()
     result, displacement, factors = solve_arch(output=run.artifact("arch.xdmf"))
     np.savetxt(
-        run.artifact("load_displacement.csv"),
+        result.add_artifact("load_displacement", run.artifact("load_displacement.csv")),
         np.column_stack((-displacement, factors)),
         delimiter=",",
         header="downward_crown_displacement,load_factor",

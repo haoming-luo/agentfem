@@ -101,12 +101,17 @@ def test_frame_rejects_bad_reference_before_solve():
     assert step.problem.last_solve_info is None
 
 
-def test_no_role_inference_from_block_size():
+def test_no_role_inference_from_block_size(tmp_path):
+    import h5py
     _, step = _line(kind="custom_operator", system=units.si())
     with pytest.raises(ValueError, match="requires declared"):
         step.solve_result(moment_reference=[0., 0.])
-    result = step.solve_result()
+    result = step.solve_result(output=tmp_path/"untyped.xdmf", strict_output=True)
     assert set(result.fields) == {"test_field"}
+    assert not result.metadata["field_output"]["warp_compatible"]
+    with h5py.File(tmp_path/"untyped.h5") as saved:
+        assert not saved.attrs["warp_compatible"]
+        assert set(saved["Frames/0000/Point"]) == {"test_field"}
     assert result.fields["test_field"].unit is None
     assert "reaction_force_resultant" not in result.quantities
     assert result.metadata["static_equilibrium"]["status"] == "unavailable"

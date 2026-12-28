@@ -740,6 +740,7 @@ def save_transient_checkpoint(
     completed_steps: int,
     state: dict[str, object],
     time_inputs: dict[str, object],
+    component_names: tuple[str, ...] = (),
     accepted_times=(),
     execution_events=(),
     history_records=(),
@@ -759,10 +760,10 @@ def save_transient_checkpoint(
         comm=comm,
         label="validate transient time-input identity",
     )
-    selected_time_inputs = collective_canonical_record(
-        selected_time_inputs,
+    selected_time_inputs, names = collective_canonical_record(
+        (selected_time_inputs, list(component_names)),
         comm=comm,
-        label="transient time-input identity",
+        label="transient time-input identity and component order",
     )
     auxiliary_schema = collective_call(
         lambda: _transient_schema(auxiliary_state, rank_count=comm.size), comm=comm,
@@ -847,6 +848,7 @@ def save_transient_checkpoint(
             procedure.summary() if hasattr(procedure, "summary") else procedure
         ),
         "time_inputs": selected_time_inputs,
+        **({"component_names": names} if names else {}),
         "dt": float(dt),
         "total_steps": int(total_steps),
         "completed_steps": int(completed_steps),
@@ -957,6 +959,7 @@ def load_transient_checkpoint(
     total_steps: int,
     state: dict[str, object],
     time_inputs: dict[str, object],
+    component_names: tuple[str, ...] = (),
 ) -> dict[str, object]:
     """Restore a transient state after validating its scientific identity."""
 
@@ -969,10 +972,10 @@ def load_transient_checkpoint(
         comm=comm,
         label="validate current transient time-input identity",
     )
-    expected_time_inputs = collective_canonical_record(
-        expected_time_inputs,
+    expected_time_inputs, names = collective_canonical_record(
+        (expected_time_inputs, list(component_names)),
         comm=comm,
-        label="current transient time-input identity",
+        label="current transient time-input identity and component order",
     )
     manifest = _manifest_path(path)
     payload = None
@@ -1029,6 +1032,7 @@ def load_transient_checkpoint(
         "time increment": (float(metadata.get("dt")), float(dt)),
         "total steps": (int(metadata.get("total_steps")), int(total_steps)),
         "state names": (tuple(metadata.get("state_names", ())), tuple(functions)),
+        "component order": (metadata.get("component_names", []), names),
     }
     for label, (stored, current) in checks.items():
         if stored != current:

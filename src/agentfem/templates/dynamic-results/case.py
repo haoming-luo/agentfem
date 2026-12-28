@@ -48,7 +48,7 @@ def main(*, review=False):
         if domain.comm.rank == 0:
             print(json.dumps(card, ensure_ascii=False, allow_nan=False))
         return card
-    run = project.current_run(project_root=Path(__file__).resolve().parent)
+    run = project.current_run(project_root=Path(__file__).resolve().parent, comm=MPI.COMM_WORLD)
     options['output'] = run.artifact("dynamics.xdmf")
     settings = provenance.model_settings(model, target=displacement, step_options=options, source_files=(Path(__file__),))
     step = model.step(target=displacement, **options)

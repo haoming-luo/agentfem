@@ -47,4 +47,27 @@ class PreparedSolve(Protocol[SolveValue]):
         ...
 
 
+def _solve_refreshed(problem, plan):
+    """Reassemble every increment. Only the checked sparse plan may outlive it."""
+    from .backends import _cudss
+
+    linear = getattr(problem, "problem", problem)
+    if (not _cudss.uses_cuda(getattr(linear, "solver_options", None))
+            or getattr(linear, "mpc_constraint", None) is not None
+            or not hasattr(linear, "_prepare_serial")):
+        if plan is not None:
+            plan.close()
+        problem.solve()
+        return None
+    if plan is None:
+        plan = _cudss.CudaFactor()
+    try:
+        with linear._prepare_serial(plan) as prepared:
+            linear.solve_prepared(prepared)
+        return plan
+    except BaseException:
+        plan.close()
+        raise
+
+
 __all__ = ["PreparedSolve"]

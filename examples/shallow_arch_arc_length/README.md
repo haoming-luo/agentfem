@@ -14,6 +14,9 @@ quadratic displacement, arc increment 0.04 and 80 accepted increments.
 The response passes through an upper and a lower load limit point. Output is
 `arch.xdmf`, `load_displacement.csv` and the result manifest. The descending
 branch is a static equilibrium path, not a prediction of the dynamic jump.
+Read downward displacement in the same length scale as the span of 2.
+No physical length unit is specified. The load multiplier is dimensionless.
+Keep the recorded path order through both turns.
 
 Teaching check: refine nx=32 to 64 and arc increment 0.04 to 0.02 (160
 increments), retaining the same physical load patch. Compare curves at common

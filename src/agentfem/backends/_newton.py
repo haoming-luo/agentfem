@@ -3,12 +3,14 @@
 """One constrained Newton correction path for live residual and tangent forms."""
 from __future__ import annotations
 
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 import numpy as np
 import dolfinx
-
 import ufl
 
+from ._cudss import CudaFactor, uses_cuda
+from ._serial_factor import residual_norm
 from ..kernel._incremental_runtime import (
     NewtonCorrection, NewtonEvaluation, run_newton_attempt,
 )
@@ -16,12 +18,12 @@ from ..kernel._incremental_runtime import (
 
 def _check_options(options):
     from ._compiled_forms import UnsupportedForm
-    from ._serial_factor import algebra
-    from ..solvers import direct_solver, NewtonSolverOptions
+    from ._serial_factor import algebra, direct_options
+    from ..solvers import NewtonSolverOptions
 
     if (not isinstance(options, NewtonSolverOptions)
-            or options.linear_solver not in (direct_solver(), direct_solver(package="mumps"))):
-        raise UnsupportedForm("Expected Newton with direct LU or MUMPS.")
+            or options.linear_solver not in direct_options()):
+        raise UnsupportedForm("Expected Newton with direct LU, MUMPS or nvidia_cudss.")
     return algebra(options.linear_solver.factor_solver_type)
 
 
@@ -29,6 +31,10 @@ def prepare(residual, tangent, solution, bcs, options):
     """Bind once. Coefficients, state and tangent values stay live."""
     if dolfinx.has_petsc:
         from ..assembly import make_form
+        if uses_cuda(options.linear_solver):
+            _check_options(options)
+            if solution.function_space.mesh.comm.size != 1 or solution.x.array.dtype != np.float64:
+                raise ValueError("nvidia_cudss requires one rank and real float64.")
         return make_form(residual), make_form(tangent)
     from ._serial_linear import _terms, UnsupportedForm
 
@@ -95,37 +101,50 @@ def _accurate_defect(matrix, x, rhs):
     return total + lost
 
 
-def _serial_direction(tangent, free, rhs, options):
+def _serial_direction(tangent, free, rhs, options, plan=None):
+    from ._serial_factor import close_factor
     from ._serial_linear import _factor, _matrix, SingularSystem
 
-    matrix = _matrix(tangent)
     direction = np.zeros_like(rhs)
     if not free.any():
         return direction, None
+    matrix = _matrix(tangent, keep_blocks=plan is not None)
+    factor = None
     try:
+        if plan is not None:
+            plan.refactor(matrix, free=free, reuse_numeric=True)
+            return _refined_direction(plan, matrix, free, rhs, direction)
         factor = _factor(matrix, free, options.linear_solver.factor_solver_type)
-        direction[free] = factor.solve(rhs[free])
+        return _refined_direction(factor, matrix, free, rhs, direction)
     except SingularSystem as exc:
         return None, str(exc)
-    error = np.linalg.norm((matrix @ direction - rhs)[free])
-    scale = max(np.linalg.norm(rhs[free]), np.finfo(float).tiny)
+    finally:
+        close_factor(factor)
+
+
+def _refined_direction(factor, matrix, free, rhs, direction):
+    load = rhs[free]
+    scale = max(residual_norm(load), np.finfo(float).tiny)
+    direction[free] = factor.solve(load)
+    error = residual_norm((matrix @ direction - rhs)[free])
     if np.isfinite(error) and error > 1e-9 * scale:
         # Slender structures: keep the small correction separate until the
         # refined equation has passed the same residual gate. The actual
         # rounded displacement must still pass the nonlinear equilibrium test.
-        defect = _accurate_defect(matrix, direction, rhs)[free]
+        defect = _accurate_defect(matrix.tocsr(), direction, rhs)[free]
         low = np.zeros_like(direction)
         low[free] = factor.solve(defect)
-        error = np.linalg.norm(defect - (matrix @ low)[free])
+        error = residual_norm(defect - (matrix @ low)[free])
         direction += low
-    if not np.isfinite(direction).all() or not error <= 1e-9 * scale:
+    if not np.isfinite(scale) or not np.isfinite(direction).all() or not error <= 1e-9 * scale:
         return None, "linear correction failed the free residual check"
     return direction, None
 
 
 def equilibrium_info(options):
     return {"method": "newton",
-            "algebra": "petsc_ksp" if dolfinx.has_petsc else _check_options(options),
+            "algebra": "petsc_ksp" if dolfinx.has_petsc and not uses_cuda(options.linear_solver)
+            else _check_options(options),
             "forms": "jit" if dolfinx.has_petsc else "precompiled"}
 
 
@@ -150,7 +169,7 @@ def correction_rhs(residual, tangent, bcs, solution, free):
     from ._serial_linear import _assemble
     rhs = -_assemble(residual)
     rhs[~free] = 0.
-    return rhs, float(np.linalg.norm(rhs))
+    return rhs, residual_norm(rhs)
 
 
 def release(rhs):
@@ -158,14 +177,35 @@ def release(rhs):
         rhs.destroy()
 
 
-def correction_direction(tangent, bcs, rhs, options, free):
+def correction_plan(options, shared=None):
+    """A procedure can lend its analysis to an attempt and close it on rejection."""
+    if not uses_cuda(options.linear_solver):
+        return nullcontext()
+    return closing(CudaFactor()) if shared is None else nullcontext(shared)
+
+
+def correction_direction(tangent, bcs, rhs, options, free, *, plan=None):
     if free is not None:
-        return _serial_direction(tangent, free, rhs, options)
+        if plan is not None and not uses_cuda(options.linear_solver):
+            plan = None
+        return _serial_direction(tangent, free, rhs, options, plan)
+    if uses_cuda(options.linear_solver):
+        # Preserve the compiled forms and PETSc reactions. Only the reduced
+        # one-rank correction uses the same algebra as the installed-form path.
+        from ._serial_linear import _set_constraints
+        b = rhs.array_r
+        fixed = _set_constraints(bcs, np.zeros_like(b))
+        direction, reason = _serial_direction(((tangent, None),), ~fixed, b, options, plan)
+        if direction is not None:
+            # The lifted PETSc RHS already includes the effect on free rows.
+            # Its identity rows still prescribe g - u for an unprojected trial.
+            direction[fixed] = b[fixed]
+        return direction, reason
     return _petsc_direction(tangent, bcs, rhs, options)
 
 
 def attempt(solution, residual, tangent, bcs, options, *, update=None, report=None,
-            translation=None, convergence_limit=None):
+            translation=None, convergence_limit=None, shared_plan=None):
     """Solve on the current Dirichlet manifold; the owner accepts or restores state."""
     x = solution.x.array
     free = constrain(solution, bcs, options)
@@ -178,7 +218,7 @@ def attempt(solution, residual, tangent, bcs, options, *, update=None, report=No
         return NewtonEvaluation(payload, rhs, norm)
 
     def correct(current, iteration):
-        direction, reason = correction_direction(tangent, bcs, current.residual, options, free)
+        direction, reason = correction_direction(tangent, bcs, current.residual, options, free, plan=plan)
         if reason:
             return NewtonCorrection(False, step_length=0., rejection_reason=reason)
 
@@ -204,8 +244,9 @@ def attempt(solution, residual, tangent, bcs, options, *, update=None, report=No
             alpha *= options.line_search_reduction
         return NewtonCorrection(False, step_length=0., rejection_reason="line search could not reduce residual")
 
-    return run_newton_attempt(options, evaluate=evaluate, correct=correct,
-                              release=release, on_iteration=report, convergence_limit=convergence_limit)
+    with correction_plan(options, shared_plan) as plan:
+        return run_newton_attempt(options, evaluate=evaluate, correct=correct,
+                                  release=release, on_iteration=report, convergence_limit=convergence_limit)
 
 
 @dataclass(frozen=True)
@@ -215,10 +256,10 @@ class SerialNewtonInfo:
     function_norm: float
     rejection_reason: str | None
     linear_solver: str
+    forms: str
 
     def as_dict(self):
-        return {"kind": "serial_newton",
-                "forms": "precompiled", **vars(self)}
+        return {"kind": "serial_newton", **vars(self)}
 
 
 def automatic_tangent(residual, solution):
@@ -278,7 +319,7 @@ def direct_policy(options):
     return policy
 
 
-def solve_serial(residual, solution, bcs, tangent, options):
+def solve_serial(residual, solution, bcs, tangent, options, *, shared_plan=None):
     """One single-field attempt; the public solver owns rollback on both backends."""
     from ..solvers import newton
 
@@ -290,8 +331,10 @@ def solve_serial(residual, solution, bcs, tangent, options):
     if translation is not None:
         residual = ufl.replace(residual, {solution: translation.field})
     r, j = prepare(residual, tangent, solution, constraints, selected)
-    outcome = attempt(solution, r, j, constraints, selected, translation=translation)
+    outcome = attempt(solution, r, j, constraints, selected, translation=translation,
+                      shared_plan=shared_plan)
     if not outcome.converged and selected.error_if_not_converged:
         raise RuntimeError(f"AFM-NEWTON-FAILED: {outcome.rejection_reason}")
+    info = equilibrium_info(selected)
     return solution, SerialNewtonInfo(outcome.converged, outcome.iterations, outcome.residual_norm,
-                                      outcome.rejection_reason, _check_options(selected))
+                                      outcome.rejection_reason, info["algebra"], info["forms"])

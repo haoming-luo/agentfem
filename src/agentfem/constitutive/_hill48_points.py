@@ -162,7 +162,6 @@ def _plastic_tangent(x,F,old,p,material):
 
 def plastic_points(F,old,p,material):
     """Return only converged lane indices; others use the original bounded solver."""
-    from .user_material import MaterialPointOutput
     ids,x = _plastic_return(F,old,p,material)
     remaining = np.ones(len(p),dtype=bool)
     remaining[ids] = False
@@ -171,11 +170,12 @@ def plastic_points(F,old,p,material):
         j,z = _refine_returns(F[remaining],old[remaining],p[remaining],material)
         ids,x = np.r_[ids,remaining[j]],np.concatenate((x,z))
     if not len(ids):
-        return {}
+        return None
     F,old,p = F[ids],old[ids],p[ids]
     _,fp,P = _evaluate(x,F,old,p,material)
     tangent = _plastic_tangent(x,F,old,p,material)
     sigma = P@F.swapaxes(1,2)/np.linalg.det(F)[:,None,None]
-    return {i:MaterialPointOutput((sigma[j]+sigma[j].T)/2,tangent[j],
-        np.r_[fp[j].ravel(),p[j]+x[j,5]],tangent_convention=material.tangent_convention,
-        state_schema=material.state_schema) for j,i in enumerate(ids)}
+    # Both callers already validate the complete response. Do not build and
+    # immediately unpack a second set of scalar records for yielded points.
+    history = np.column_stack((fp.reshape(len(ids), 9), p + x[:, 5]))
+    return ids, .5 * (sigma + sigma.swapaxes(1, 2)), tangent, history

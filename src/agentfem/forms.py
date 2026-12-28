@@ -81,6 +81,15 @@ def _material_equilibrium(stress, tangent, test_strain, trial_strain, measure, w
             weight * ufl.inner(action, test_strain) * measure)
 
 
+def _j2_tangent_form(z, bulk, test, trial, measure, weight=1.):
+    """Contract a symmetric isotropic radial-return tangent without materializing C."""
+    n = ufl.as_matrix(((z[0], z[5], z[4]), (z[5], z[1], z[3]), (z[4], z[3], z[2])))
+    volume = ufl.tr(trial) * ufl.tr(test)
+    shear = ufl.inner(trial, test) - volume / 3
+    radial = ufl.inner(n, trial) * ufl.inner(n, test)
+    return weight * (bulk * volume + z[6] * shear - z[7] * radial) * measure
+
+
 def _inertia_coefficient(value, trial):
     # Keep density and viscous coefficients live, like elastic moduli. One
     # installed kernel serves all material values and both inertia operators.

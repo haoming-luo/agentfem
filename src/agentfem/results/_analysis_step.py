@@ -46,6 +46,14 @@ def from_analysis_step(
         and getattr(step.study, "is_solid_mechanics", False)
         and getattr(step.system.stiffness, "kind", None) not in {"projection", "elastic_joint"}
     )
+    if undeclared:
+        # Keep the solver-owned field intact. Use the same opt-out as named
+        # mixed components so the writer never advertises a false displacement.
+        primary = solution.copy()
+        primary.name = solution.name
+        primary._agentfem_processing = {
+            **getattr(solution, "_agentfem_processing", {}), "warp_compatible": False,
+        }
     if field_variables is not None and physical_fields is None and (
         undeclared or step.result_field_factory is None
     ):
@@ -74,7 +82,7 @@ def from_analysis_step(
     )
     for item in selected_fields:
         function = field_api.unwrap(item)
-        if function is primary:
+        if function is primary or (undeclared and function is solution):
             continue
         is_subfield = physical_fields is not None and function is physical_fields[1]
         result.add_field(

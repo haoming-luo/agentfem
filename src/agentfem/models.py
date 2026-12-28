@@ -1219,6 +1219,7 @@ class Model:
         F=None,
         constraints=None,
         solver_options=None,
+        compute: str = "auto",
         output=None,
         history=None,
         executor=None,
@@ -1238,6 +1239,8 @@ class Model:
         override the Study preference; capability inspection and lowering use
         that same resolved object.
 
+        compute="auto" respects explicit solver choices and uses locally
+        verified acceleration when available. "cpu" and "gpu" are strict.
         Common cross-physics inputs are explicit keyword-only parameters for
         useful IDE and agent discovery. Procedure-specific expert options stay
         extensible through ``kwargs`` but are checked against the selected
@@ -1277,6 +1280,8 @@ class Model:
             (key, value) for key, value in common.items() if value is not None
         )
         options.update(kwargs)
+        if compute != "auto":
+            options["compute"] = compute
         if configuration is None:
             return lower_step(
                 self,

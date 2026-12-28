@@ -22,16 +22,7 @@ import ffcx
 import numpy as np
 import ufl
 
-from ._form_pack import checked_binary, index_bindings
-
-
-class UnsupportedForm(ValueError):
-    """Preserve a machine-readable refusal without falling back to compilation."""
-
-    agentfem_code = "AFM-FORM-UNSUPPORTED"
-
-    def __init__(self, reason):
-        super().__init__(f"{self.agentfem_code}: {reason} Run this project on a JIT-enabled target.")
+from ._form_pack import UnsupportedForm, checked_binary, index_bindings
 
 
 def directory():
@@ -71,12 +62,49 @@ def _inventory(payload):
         raise RuntimeError("AFM-FORM-PACK: invalid installed forms.")
     if record.get("runtime") != identity():
         raise RuntimeError("AFM-FORM-ABI: install forms matching this Python and DOLFINx build.")
+    # A trusted build can include additional integrals. They must never
+    # replace standard capabilities or be loaded from the project itself.
+    groups = record.get("groups")
+    if isinstance(groups, dict) and EXTRA in groups:
+        if "bindings_sha256" not in record:
+            raise RuntimeError("AFM-FORM-INTEGRITY: missing binding digest.")
+        forms, modules = index_bindings(record, scopes=(*SCOPES, EXTRA))
+        extra = set(groups[EXTRA])
+        if any(extra.intersection(groups[scope]) for scope in SCOPES):
+            raise RuntimeError("AFM-FORM-PACK: overlapping supplemental bindings.")
+        return forms, modules
     return index_bindings(record, scopes=SCOPES)
+
+
+def _supplement(root, base):
+    # A new standard pack cannot silently inherit an earlier build's additions.
+    return root / f"supplement-{base}.json"
+
+
+def _supplement_index(payload):
+    record = json.loads(payload)
+    if not isinstance(record, dict) or record.get("runtime") != identity():
+        raise RuntimeError("AFM-FORM-ABI: incompatible supplemental forms.")
+    if "bindings_sha256" not in record:
+        raise RuntimeError("AFM-FORM-INTEGRITY: missing binding digest.")
+    forms, modules = index_bindings(record, scopes=(EXTRA,))
+    if not all(re.fullmatch(r"[0-9a-f]{128}", key) for key in forms):
+        raise RuntimeError("AFM-FORM-PACK: expected integral signatures.")
+    return forms, modules
 
 
 def _manifest(root):
     try:
-        return _inventory((root / "manifest.json").read_bytes())
+        payload = (root / "manifest.json").read_bytes()
+        forms, modules = _inventory(payload)
+        path = _supplement(root, hashlib.sha256(payload).hexdigest())
+        try:
+            extra, binaries = _supplement_index(path.read_bytes())
+        except FileNotFoundError:
+            return forms, modules
+        if forms.keys() & extra.keys() or modules.keys() & binaries.keys():
+            raise RuntimeError("AFM-FORM-PACK: overlapping supplemental bindings.")
+        return forms | extra, modules | binaries
     except (OSError, ValueError) as exc:
         raise RuntimeError("AFM-FORM-PACK: install the matching precompiled forms.") from exc
 
@@ -128,6 +156,7 @@ CATALOG = {
     "serial_p1_q1_reaction_diffusion_float64": ("reaction_diffusion", PLANE + SOLID, 1),
 }
 SCOPES = tuple(CATALOG)
+EXTRA = "supplemental_integrals_v1"
 
 
 def space_records():
@@ -222,6 +251,8 @@ def _resolve(key, mesh, operation):
     except UnsupportedForm as exc:
         raise UnsupportedForm(
             f"Missing {operation} on {mesh.topology.cell_name()} (key={key})."
+            + (" See agentfem capabilities --task missing-forms --json."
+               if operation.endswith("integral") else "")
         ) from exc
 
 
@@ -259,6 +290,14 @@ class InstalledExpression(fem.Expression):
 def compile_integral(expr, space):
     """Bind a scalar or single-space diagnostic on the same mesh as the solution."""
     return fem.form(expr) if dolfinx.has_petsc else bind(expr, space)[0]
+
+
+def has_kernel(expr):
+    """Check an optional optimization against the same validated inventory as bind."""
+    from ..forms import _operator_signature
+    normalized, _ = signature(expr)
+    entries, _ = _manifest(directory().resolve())
+    return _operator_signature(normalized) in entries
 
 
 def bind(expr, space):

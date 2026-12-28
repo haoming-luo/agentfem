@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 from mpi4py import MPI
 
+from ._field_metadata import _motion_units
+
 
 @dataclass(frozen=True)
 class DynamicHistoryRequest:
@@ -20,6 +22,17 @@ class DynamicHistoryRequest:
     time_unit: str | None = None
     _sampling: dict = field(default_factory=dict, compare=False, repr=False)
     _bindings: dict = field(default_factory=dict, compare=False, repr=False)
+
+    def _validate_model_units(self, units):
+        if units is None:
+            return
+        expected = _motion_units(units.length, units.time)[self.variable]
+        if ((self.time_unit is not None and self.time_unit != units.time)
+                or (self.unit is not None and self.unit != expected)):
+            raise ValueError(
+                f"Dynamic history {self.name!r} conflicts with model units: "
+                f"expected {expected} and {units.time}. Labels do not convert values."
+            )
 
     def summary(self):
         return {
@@ -146,9 +159,7 @@ def dynamic_history(
                     )
                 )
             return tuple(expanded)
-    units = {"U": length_unit, "V": None, "A": None}
-    if length_unit and time_unit:
-        units.update(V=f"{length_unit}/{time_unit}", A=f"{length_unit}/{time_unit}^2")
+    units = _motion_units(length_unit, time_unit)
     result = []
     for v in variables:
         for c in (*range(dimension), "magnitude", "cumulative_max"):
@@ -191,13 +202,25 @@ def write_dynamic_history(result, path, *, metadata=None, names=None):
     histories = tuple(result.histories[name] for name in names)
     if not histories:
         raise ValueError("AFM-HISTORY-EXPORT: result has no histories.")
-    times = np.asarray(histories[0].abscissa)
+    clock = histories[0]
+    times = np.asarray(clock.abscissa)
+    # A custom physical clock is legitimate. Do not silently relabel a
+    # displacement or load curve as time in the fixed first CSV column.
+    if clock.abscissa_name != "time" and clock.abscissa_unit not in (
+            "ns", "us", "µs", "μs", "ms", "s", "min", "h"):
+        raise ValueError(f"AFM-HISTORY-EXPORT: {clock.abscissa_name!r} is not a declared time axis.")
     for h in histories:
-        if not np.array_equal(times, h.abscissa) or np.asarray(h.values).ndim != 1:
+        if (h.abscissa_name != clock.abscissa_name or h.abscissa_unit != clock.abscissa_unit
+                or not np.array_equal(times, h.abscissa) or np.asarray(h.values).ndim != 1):
             raise ValueError(
-                "AFM-HISTORY-EXPORT: scalar histories with identical time axes required."
+                f"AFM-HISTORY-EXPORT: {h.name!r} must be scalar with the same time samples "
+                f"and unit as {clock.name!r} ({clock.abscissa_name!r}, {clock.abscissa_unit!r}); "
+                f"got {h.abscissa_name!r} ({h.abscissa_unit!r})."
             )
     path = Path(path)
+    sidecar = path.with_suffix(".json")
+    if path.resolve() == sidecar.resolve():
+        raise ValueError("AFM-HISTORY-EXPORT: CSV and JSON paths must differ.")
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savetxt(
         path,
@@ -206,12 +229,12 @@ def write_dynamic_history(result, path, *, metadata=None, names=None):
         header=",".join(["time", *[h.name for h in histories]]),
         comments="",
     )
-    sidecar = path.with_suffix(".json")
     sidecar.write_text(
         json.dumps(
             {
                 "schema": "agentfem.dynamic-history",
-                "time_unit": histories[0].abscissa_unit,
+                "time_unit": clock.abscissa_unit,
+                **({"time_name": clock.abscissa_name} if clock.abscissa_name != "time" else {}),
                 "columns": [{"name": h.name, "unit": h.unit} for h in histories],
                 "samples": len(times),
                 "processing": "raw accepted samples; no smoothing",

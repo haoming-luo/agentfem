@@ -2,16 +2,8 @@
  * SPDX-License-Identifier: Apache-2.0
  * One checked force/increment contraction for serial and pooled execution.
  */
+#include "_hex_cell.h"
 enum { HEX_WORK_BLOCK = 1024 };
-/* Same adjacent-pair tree as the reference, including padding at length 3. */
-static inline double sum_eight(const double *v) {
-    return ((v[0]+v[1])+(v[2]+v[3]))+((v[4]+v[5])+(v[6]+v[7]));
-}
-
-static inline double sum_hex_components(const double *v) {
-    return (sum_eight(v)+sum_eight(v+8))+(sum_eight(v+16)+0.);
-}
-
 /* Preserve the same pairwise summation tree and tail padding when computing
  * the products at force production instead of in a separate traversal. */
 static inline void reduce_work_block(double *sums,double *absolute,Py_ssize_t count) {

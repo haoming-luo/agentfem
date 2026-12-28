@@ -146,17 +146,32 @@ def tool_frame(step):
     tools = {}
     for name, face in step.contacts.items():
         _, d = step._faces._accepted(name)
+        pressure = d["pressure"]
+        law = face.pair.friction
+        # Stored spring energy, not additional work on the sheet. Inactive
+        # rim samples have zero traction even when their signed gap is < 0.
+        normal = .5 * float(face.weights @ (pressure**2)) / face.pair.law.penalty
+        shear = 0.
+        if law is not None:
+            slip2 = np.einsum("ij,ij->i", d["elastic_slip"], d["elastic_slip"])
+            shear = .5 * law.tangential_penalty * float(face.weights @ slip2)
         tools[name] = dict(
             translation=d["position"].tolist(),
             resultant=step.contact_resultant(name).as_dict(),
             work=step.contact_work(name),
-            max_pressure=float(d["pressure"].max(initial=0.0)),
+            active_points=int(np.count_nonzero(pressure > 0.)),
+            normal_elastic_energy=normal,
+            tangential_elastic_energy=shear,
+            max_pressure=float(pressure.max(initial=0.0)),
             max_penetration=float(-d["gap"][~d["outside"]].min(initial=0.0)),
             sliding_points=int(d["sliding"].sum()) if "sliding" in d else 0,
             friction_dissipation=float(face.weights @ d["dissipation"]) if "dissipation" in d else 0.0,
             separation_release=float(face.weights @ d["released"]) if "released" in d else 0.0,
         )
-    return dict(time=step.shell.accepted_time, increment=step.shell.accepted_increment, tools=tools)
+    frame = dict(time=step.shell.accepted_time, increment=step.shell.accepted_increment, tools=tools)
+    if hasattr(step, "energy"):
+        frame["energy"] = step.energy
+    return frame
 
 
 def tool_recorder(frames, step, directory, result, *, prefix=""):
@@ -216,6 +231,8 @@ def tool_recorder(frames, step, directory, result, *, prefix=""):
             )
         else:
             data = tool_frame(step)
+        if shell.accepted_increment == 0 and hasattr(step, "energy"):
+            data["energy"] = step.energy
         row = json.dumps(data, allow_nan=False)
         frames(shell, fraction)
         with history.open("a", encoding="utf-8") as stream:

@@ -8,6 +8,7 @@
   "summary": "Names, composes, validates, and records matrix, vector, residual, scalar, and K/M/C/F system structure while delegating symbolic weak-form execution to UFL and DOLFINx.",
   "public_api": [
     "agentfem.operators.OperatorForm",
+    "agentfem.operators.from_ufl",
     "agentfem.operators.first_order_system",
     "agentfem.operators.second_order_system",
     "agentfem.operators.residual_operator",
@@ -96,12 +97,88 @@
     "minimal_example": "Create C = operators.capacity_operator(T, rho_c), K = operators.conduction_operator(T, k), then system = operators.first_order_system(C, K, Q) and call system.check().",
     "examples": [
       "examples/static_elasticity_2d.py",
-      "examples/transient_heat_2d.py"
+      "examples/transient_heat_2d.py",
+      "examples/custom_weak_forms.py"
+    ],
+    "tasks": [
+      {
+        "id": "missing-forms",
+        "title": "预编译算子检查 / Missing precompiled integrals",
+        "aliases": ["缺失算子", "预编译", "缺少弱式", "missing kernels", "AFM-FORM-UNSUPPORTED"],
+        "entrypoints": ["agentfem.backends.precompiled.problem_integrals", "agentfem.backends.precompiled.plan", "agentfem.backends.precompiled.build", "agentfem.backends.precompiled.install"],
+        "prerequisites": "On an installed precompiled target supply a linear or nonlinear problem (step.problem for a transient), dx, and tuples of field errors and scalar balance integrands. Use () for unused checks.",
+        "limitations": "Checks integral coverage only. If missing is nonempty, stop before solving. Have a trusted matching builder call build(request, reviewed_terms, destination, cache=private_cache). Install only with independent approval and the manifest_sha256 from that builder. Never compile in case.py, run an unreviewed case on the builder, or drop terms.",
+        "snippet": "import json\nfrom agentfem.backends import precompiled as pc\nterms = pc.problem_integrals(problem, measure=dx, norms=errors, totals=balances)\nrequest = pc.plan(terms)\nprint(json.dumps(request))\n"
+      },
+      {
+        "id": "vector-scalar",
+        "title": "矢量与标量耦合 / Vector–scalar coupling",
+        "aliases": ["vector scalar", "矢量标量", "矢量标量耦合", "向量标量", "向量标量耦合"],
+        "entrypoints": ["agentfem.fields.mixed_unknown", "agentfem.constraints.fixed", "agentfem.problems.linear_system"],
+        "prerequisites": "Supply domain, vector source f, scalar source g and wall marker. Example: vector diffusion plus gradient of b, scalar reaction-diffusion plus divergence of A, both zero on wall.",
+        "limitations": "Continuous Lagrange blocks, not H(div). For incompressible flow see mixed-flow. Requires JIT or matching installed kernels. Verify each field.",
+        "snippet": "import ufl\nfrom agentfem import fields, constraints, operators, problems\npair = fields.mixed_unknown(domain, degrees={'A': 2, 'b': 1}, vectors=('A',))\nu, p = ufl.split(pair.trial)\nv, q = ufl.split(pair.test)\na = (ufl.inner(ufl.grad(u), ufl.grad(v)) + ufl.dot(ufl.grad(p), v) + ufl.dot(ufl.grad(p), ufl.grad(q)) + (p + ufl.div(u))*q)*ufl.dx\nL = (ufl.dot(f, v) + g*q)*ufl.dx\nbc = [constraints.fixed(pair.value.sub(i), on=wall) for i in (0, 1)]\nresult = problems.linear_system(operators.from_ufl(a, name='K'), operators.from_ufl(L, name='F'), unknown=pair, constraints=bc).solve_result()\nA, b = result.field('A'), result.field('b')\n"
+      },
+      {
+        "id": "mixed-transient",
+        "title": "耦合非线性瞬态 / Coupled nonlinear transient fields",
+        "aliases": ["混合瞬态", "耦合瞬态", "混合场瞬态", "非线性混合场", "mixed transient", "coupled transient", "nonlinear mixed fields"],
+        "entrypoints": ["agentfem.fields.mixed_scalar_unknown", "agentfem.problems.nonlinear_first_order_transient_run", "agentfem.time.input_update", "agentfem.results.l2_norm"],
+        "prerequisites": "Supply domain, dt, steps and constraints bcs. Set initial data before copying. Insert the spatial residual S for both equations. For time-dependent sources supply update_load; bind its identity with time.input_update for restart.",
+        "limitations": "Unit storage and implicit Euler shown. Keep the named bundle as current. Verify both fields, not just their sum. Custom forms require JIT or matching installed kernels.",
+        "snippet": "import ufl\nfrom agentfem import fields, problems\nw = fields.mixed_scalar_unknown(domain, degrees={'A': 1, 'B': 1})\nold = w.value.copy()\na, b = ufl.split(w.value)\na0, b0 = ufl.split(old)\np, q = ufl.split(w.test)\n# Insert S here.\nR = ((a-a0)*p + (b-b0)*q)/dt*ufl.dx + S\nstep = problems.nonlinear_first_order_transient_run(residual=R, current=w, previous=old, dt=dt, steps=steps, constraints=bcs, progress=False)\nr = step.solve_result()\nA, B = r.field('A'), r.field('B')\n"
+      },
+      {
+        "id": "scalar-elliptic",
+        "title": "标量椭圆方程 / Poisson and real Helmholtz",
+        "aliases": ["泊松方程", "亥姆霍兹", "poisson", "helmholtz"],
+        "entrypoints": ["agentfem.operators.diffusion_operator", "agentfem.operators.mass_operator", "agentfem.problems.linear_system"],
+        "prerequisites": "Supply a scalar unknown w, source f and conductivity k. Use mu=0 for Poisson; k=1 and mu=−wave_number² for real Helmholtz.",
+        "limitations": "Supply boundary data separately. Check compatibility and the constant mode for pure Neumann Poisson. Helmholtz may be indefinite or resonant.",
+        "snippet": "import ufl\nfrom agentfem import operators\nK = operators.diffusion_operator(w, conductivity=k)\nif mu != 0:\n    K = operators.combine(K, operators.scale(operators.mass_operator(w), mu))\nF = operators.from_ufl(f*w.test*ufl.dx, name='source')\n"
+      },
+      {
+        "id": "scalar-wave",
+        "title": "二阶瞬态 / Scalar wave and damped systems",
+        "aliases": ["wave", "波动方程", "scalar wave", "二阶瞬态", "second-order transient", "damped wave", "阻尼波", "newmark"],
+        "entrypoints": ["agentfem.operators.from_ufl", "agentfem.operators.second_order_system", "agentfem.problems.second_order_transient_run", "agentfem.problems.implicit_dynamics", "agentfem.time.input_update"],
+        "prerequisites": "For M u_tt + C u_t + K u = F(t), set w.value.interpolate(u0) on fields.scalar_unknown(domain). Wrap integrated forms using w.trial, w.test and operators.from_ufl(form, name=...). Pass C= and F= to second_order_system. For a changing load use a live fem.Constant in F and update_load(t) at zero and every endpoint. Read step.state.u/v/a.value and check each against an independent solution.",
+        "limitations": "Fixed linear operators and supports. Solve for initial acceleration. Plan problem_integrals(system) before construction on precompiled targets. For restart use checkpoint_policy=policy and time.input_update(load_at, effects='rhs', identity=parameters). Verify the field and both derivatives.",
+        "snippet": "from agentfem import operators, problems\nM = operators.mass_operator(w)\nK = operators.diffusion_operator(w, conductivity=c**2)\nsystem = operators.second_order_system(M, K)\nstep = problems.second_order_transient_run(system, current=w, initial_velocity=lambda x: x[0], dt=0.01, steps=4, progress=False)\nresult = step.solve_result()\n"
+      },
+      {
+        "id": "mixed-scalars",
+        "title": "混合场 / Mixed scalar fields",
+        "aliases": ["混合场", "混合标量", "mixed fields", "mixed PDE", "coupled scalars"],
+        "entrypoints": ["agentfem.fields.mixed_scalar_unknown", "agentfem.constraints.component_dirichlet", "agentfem.problems.linear_system"],
+        "prerequisites": "Supply a mesh domain. Define integrated bilinear a and linear L using the split arguments below. marker is a vectorized coordinate predicate.",
+        "limitations": "Continuous Lagrange scalar components, stationary linear problem. Choose a stable pair yourself. Custom kernels need a JIT runtime. Check each field against an independent reference.",
+        "snippet": "import ufl\nfrom agentfem import constraints, fields, operators, problems\nw = fields.mixed_scalar_unknown(domain, degrees={'A': 1, 'B': 1})\nu, v = ufl.split(w.trial)\np, q = ufl.split(w.test)\nbcs = [constraints.component_dirichlet(w.space, i, marker=marker, value=0., name=f'wall{i}') for i in range(2)]\n# Insert a and L here.\nr = problems.linear_system(operators.from_ufl(a, name='K'), operators.from_ufl(L, name='F'), unknown=w, constraints=bcs).solve_result()\nprint(r.field('A').name, r.field('B').name)\n"
+      },
+      {
+        "id": "nonlinear-transient",
+        "title": "瞬态非线性 / Nonlinear transient PDE",
+        "aliases": ["非线性瞬态", "瞬态非线性", "transient nonlinear", "nonlinear transient", "implicit Euler"],
+        "entrypoints": ["agentfem.fields.scalar_unknown", "agentfem.problems.nonlinear_first_order_transient_run", "agentfem.results.l2_norm"],
+        "prerequisites": "Supply domain, dt, steps and constraints bcs. Set initial data before copying. Add the integrated spatial residual S using u.value and u.test; use update_load(t) to change live coefficients at end-of-step time.",
+        "limitations": "Fixed implicit Euler, unit storage in this snippet. Keep old and current distinct. Custom kernels need a JIT runtime. Check time refinement and results.l2_norm(r.field('u') - exact, measure=ufl.dx(domain=domain)).",
+        "snippet": "import ufl\nfrom dolfinx import fem\nfrom agentfem import fields, operators, problems\nu = fields.scalar_unknown(domain, name='u')\nold = u.value.copy()\nt = fem.Constant(domain, 0.)\ndef update(now):\n    t.value = now\n# Insert spatial residual S here, using t for time dependence.\nR = (u.value-old)*u.test/dt*ufl.dx + S\nstep = problems.nonlinear_first_order_transient_run(residual=operators.from_ufl(R, name='balance', role='residual'), current=u.value, previous=old, dt=dt, steps=steps, update_load=update, constraints=bcs, progress=False)\nr = step.solve_result()\n"
+      },
+      {
+        "id": "custom-weak-form",
+        "title": "自定义弱式 / Custom PDE weak form",
+        "aliases": ["自定义方程", "自定义弱式", "自定义PDE", "弱形式", "custom PDE", "weak form", "UFL"],
+        "entrypoints": ["agentfem.operators.from_ufl", "agentfem.problems.linear_system", "agentfem.problems.nonlinear"],
+        "prerequisites": "Prefer a physical Study when available. For a stationary scalar extension supply a mesh domain, essential constraints bcs and integrated UFL residual R built with u.value and u.test from fields.scalar_unknown(domain).",
+        "limitations": "Arbitrary forms need a JIT target. Precompiled targets require matching kernels including tangent and diagnostics. For linear problems pass named matrix and load operators to problems.linear_system. Verify against an independent reference.",
+        "snippet": "from agentfem import operators, problems\nbalance = operators.from_ufl(R, name='balance', role='residual')\nresult = problems.nonlinear(balance, u.value, constraints=bcs).solve_result()\n"
+      }
     ]
   },
   "verification": {
     "tests": [
-      "tests/test_operators.py"
+      "tests/test_operators.py",
+      "tests/test_custom_weak_forms.py"
     ],
     "benchmarks": [
       "agentfem.benchmark.operator_contracts"

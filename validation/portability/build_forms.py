@@ -4,10 +4,8 @@
 
 import argparse
 from functools import partial
-import hashlib
 import json
 from pathlib import Path
-import shutil
 from time import perf_counter
 
 import dolfinx
@@ -19,9 +17,11 @@ import ufl
 from agentfem import elements, forms, operators, studies
 from agentfem.constitutive import elasticity
 from agentfem.backends._compiled_forms import (
-    CATALOG, PLANE, expression_key, identity, signature,
+    CATALOG, EXTRA, PLANE, expression_key, identity, signature,
 )
 from agentfem.backends._form_pack import binding_digest, index_bindings
+from agentfem.backends._form_builder import compile_batches
+from agentfem.backends.precompiled import problem_integrals as problem_integrals, _integrals
 from agentfem.operators.elasticity import stiffness_operator
 from agentfem.results.projection import _projection_forms, _small_strain_expressions
 
@@ -116,6 +116,11 @@ def small_strain_j2_forms(domain, degree):
     stress = state.stress.function
     yield from forms._material_equilibrium(
         stress, state.tangent.function, elasticity.strain(v), elasticity.strain(u), state.measure)
+    # Keep the dense signature for history laws. K is live, never baked into the pack.
+    from agentfem.constitutive.quadrature import _FactoredJ2Tangent
+    tangent = _FactoredJ2Tangent(domain, degree=2, scheme="default")
+    yield forms._j2_tangent_form(tangent.factors.function, tangent.bulk,
+                                 elasticity.strain(v), elasticity.strain(u), state.measure)
     yield .5 * ufl.inner(stress, strain - state.plastic_strain.function) * state.measure
     yield state.equivalent_plastic_strain.function * state.measure
     for expr in (strain, ufl.SpatialCoordinate(domain), ufl.JacobianDeterminant(domain)):
@@ -280,14 +285,23 @@ def plan():
                 yield scope, forms._operator_signature(normalized), normalized
 
 
-def _batches(groups, size):
+def _planned_integrals(extra):
+    """Append reviewed UFL integrals, never a solver or project-specific factory."""
+    yield from plan()
+    for key, normalized in _integrals(extra):
+        yield EXTRA, key, normalized
+
+
+def _batches(groups, size, extra=()):
     """Keep each physical key once. Never mix UFCx forms and expressions."""
     if size < 1:
         raise ValueError("Expected a positive batch size.")
     seen = set()
     pending = {False: {}, True: {}}
-    for scope, key, expr in plan():
-        groups[scope].add(key)
+    for scope, key, expr in _planned_integrals(extra):
+        if scope == EXTRA and key in seen:
+            continue
+        groups.setdefault(scope, set()).add(key)
         if key in seen:
             continue
         seen.add(key)
@@ -301,53 +315,15 @@ def _batches(groups, size):
             yield batch
 
 
-def _compile(batch, options):
-    """Derive export names from the input order, never from directory order."""
-    import ffcx.codegeneration.jit
-    import ffcx.naming
-
-    objects = list(batch.values())
-    expressions = isinstance(objects[0], tuple)
-    compile_batch = (ffcx.codegeneration.jit.compile_expressions if expressions
-                     else ffcx.codegeneration.jit.compile_forms)
-    _, module, _ = compile_batch(
-        objects, options=ffcx.get_options({"scalar_type": np.float64}), **options)
-    symbols = [
-        ffcx.naming.expression_name(expr, module.__name__) if expressions
-        else ffcx.naming.form_name(expr, index, module.__name__)
-        for index, expr in enumerate(objects)
-    ]
-    exports = {s for s in dir(module.lib) if s.startswith(("form_", "expression_"))}
-    if len(exports) != len(batch) or set(symbols) != exports:
-        raise RuntimeError(f"AFM-FORM-PACK: unexpected exports in {module.__name__}.")
-    for expr, symbol in zip(objects, symbols, strict=True):
-        kernel = getattr(module.lib, symbol)
-        if expressions:
-            points = np.ascontiguousarray(expr[1], dtype=np.float64)
-            shape = (kernel.num_points, kernel.entity_dimension)
-            if shape != points.shape or bytes(module.ffi.buffer(kernel.points, points.nbytes)) != points.tobytes():
-                raise RuntimeError(f"AFM-FORM-PACK: wrong evaluation points for {symbol}.")
-        elif module.ffi.string(kernel.signature).decode() != expr.signature():
-            raise RuntimeError(f"AFM-FORM-PACK: wrong signature for {symbol}.")
-    return module, symbols
-
-
-def build(destination, cache, *, batch_size=8):
+def build(destination, cache, *, batch_size=8, extra=()):
     started = perf_counter()
     destination.mkdir(parents=True, exist_ok=False)
-    entries = {}
     groups = {scope: set() for scope in CATALOG}
-    options = dolfinx.jit.get_options({"cache_dir": cache})
-    for batch in _batches(groups, batch_size):
-        module, symbols = _compile(batch, options)
-        binary = Path(shutil.copy(module.__file__, destination))
-        digest = hashlib.sha256(binary.read_bytes()).hexdigest()
-        for key, symbol in zip(batch, symbols, strict=True):
-            entries[key] = {"module": module.__name__, "symbol": symbol, "sha256": digest}
+    entries = compile_batches(_batches(groups, batch_size, extra), destination, cache)
     groups = {scope: sorted(keys) for scope, keys in groups.items()}
     record = {"runtime": identity(), "forms": entries, "groups": groups,
               "bindings_sha256": binding_digest(entries, groups)}
-    index_bindings(record, scopes=CATALOG)
+    index_bindings(record, scopes=(*CATALOG, EXTRA) if EXTRA in groups else CATALOG)
     (destination / "manifest.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
 
     print(json.dumps({"scopes": len(groups), "references": sum(map(len, groups.values())),

@@ -136,7 +136,7 @@ def test_prepared_factorization_reuses_lift_with_and_without_periodic_pairs(peri
     system.bcs = [SimpleNamespace(dof_indices=lambda: (support, 1),
                                   set=lambda x: x.__setitem__(0, value[0]))]
     system.solution = SimpleNamespace(x=SimpleNamespace(array=np.zeros(3)), ufl_shape=())
-    system.signatures, system.constants = [], []
+    system.signatures, system.constants, system._matrix_inputs = [], [], []
     force = np.array([0., 3., 5.])
     system._load_vector = force.copy
     graph = None

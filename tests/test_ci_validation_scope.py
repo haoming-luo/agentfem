@@ -125,7 +125,13 @@ def test_release_uses_installed_code_for_contact_and_optional_learning():
         for test in ("test_q1_affine_fast_path.py", "test_q1_convex_recovery.py"):
             command, = [block for block in blocks if test in block]
             assert "-o pythonpath=''" in command.split(test)[0]
-    assert "python -m pytest -o pythonpath='' tests/test_datasets.py tests/test_surrogates.py" in jobs["ml-verify"]
+    regular = (ROOT / ".github/workflows/test.yml").read_text().split("\n  ml-optional:", 1)[1]
+    for job in (regular, jobs["ml-verify"]):
+        assert "python -m pytest -o pythonpath='' tests/test_datasets.py tests/test_surrogates.py" in job
+        assert "python -m pytest -o pythonpath='' tests/test_resident_*.py" in job
+        for test in ("test_gpu_sparse.py", "test_j2_factored.py", "test_explicit_gpu_replay.py",
+                     "test_matrix_free.py", "test_device_energy.py", "test_gpu_material_performance.py"):
+            assert test in job
 
 
 def test_publication_recovery_binds_platform_evidence_to_checked_out_tag():
@@ -566,9 +572,27 @@ def test_manual_validation_level_is_authoritative(level):
     assert scope.ml is (level == "release")
 
 
+def test_research_operator_uses_tensor_and_mpi_controls():
+    for path in ("tests/test_matrix_free_mpi.py", "validation/portability/verify_matrix_free_mpi.py",
+                 "src/agentfem/mechanics/_matrix_free.py"):
+        check = classify_changes([path])
+        assert check.ml and "tests/test_matrix_free_mpi.py" in check.mpi_tests
+
+
 def test_ml_bridge_runs_only_for_related_or_release_changes():
     assert classify_changes(["src/agentfem/surrogates.py"]).ml
     assert classify_changes(["tests/test_datasets.py"]).ml
+    for path in ("tests/test_resident_workflow.py", "tests/test_gpu_sparse.py",
+                 "validation/portability/verify_resident_wave.py",
+                 "validation/portability/verify_device_energy.py",
+                 "validation/portability/verify_matrix_free.py",
+                 "validation/portability/verify_material_throughput.py",
+                 "src/agentfem/constitutive/fiber_damage.py",
+                 "src/agentfem/constitutive/_resident_material.py",
+                 "src/agentfem/time/_resident_state.py",
+                 "src/agentfem/elements/_resident_elements.py",
+                 "src/agentfem/time/_cuda_step.py"):
+        assert classify_changes([path]).ml
     assert not classify_changes(["src/agentfem/operators/identity.py"]).ml
 
 

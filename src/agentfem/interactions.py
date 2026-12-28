@@ -39,7 +39,7 @@ class ContactProperty:
 
     def shell_surface(self, surface, *, name, side, motion=None, translation=None, region=None,
                       rim=None, initial_penetration_limit=0., force_control=None,
-                      thickness_mode="fixed_nominal") -> ShellSurfaceContact:
+                      thickness_mode="fixed_nominal", quadrature_degree=4) -> ShellSurfaceContact:
         """Bind an oriented three-dimensional tool to a physical shell face.
 
         Set side to top (+director) or bottom (-director). For a triangle
@@ -50,12 +50,15 @@ class ContactProperty:
         on a monotone travel interval. For nearly incompressible sheets,
         thickness_mode="isochoric" updates the face offset from the trial
         midsurface area. "fixed_nominal" retains the initial half thickness.
+        On Q1 sheets, raise quadrature_degree for a narrow contact band.
+        This changes only contact sampling, not material points or thickness
+        layers. Use the same degree on restart and compare force and moment.
         """
         from .boundary_models import rigid_body
         return ShellSurfaceContact(name=name, side=side, region=region, rim=rim,
             body=rigid_body(surface, motion_schedule=motion), law=self.normal,
             friction=self.friction, translation=translation, force_control=force_control,
-            thickness_mode=thickness_mode,
+            thickness_mode=thickness_mode, quadrature_degree=quadrature_degree,
             initial_penetration_limit=initial_penetration_limit)
 
     def rigid_pair(self, boundary, body, *, name, initial_penetration_limit=None):

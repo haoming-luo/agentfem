@@ -6,13 +6,13 @@ from pathlib import Path
 
 import numpy as np
 from mpi4py import MPI
-from agentfem import campaigns, constitutive, datasets, fields, mesh, models, project, provenance, results, studies
+from agentfem import campaigns, constitutive, datasets, fields, mesh, models, project, provenance, results, studies, units
 from agentfem.time import ProgressPrinter
 
 
 def evaluate(parameters):
     domain = mesh.rectangle((0., 0.), (1., .2), (8, 2), comm=MPI.COMM_WORLD)
-    model = models.create(study=studies.steady_heat_transfer(dimension=2), mesh=domain)
+    model = models.create(study=studies.steady_heat_transfer(dimension=2), mesh=domain, units=units.si())
     temperature = model.field(fields.temperature(domain, value=300.))
     model.material(constitutive.thermoelastic(
         young=200e9, poisson=.3, density=7800., thermal_expansion=12e-6,
@@ -28,7 +28,13 @@ def evaluate(parameters):
     if not np.isclose(maximum, hot, rtol=1e-10, atol=1e-8):
         raise RuntimeError("Maximum-temperature reference check failed")
     simulation.add_quantity("temperature_maximum", maximum, unit="K")
-    simulation.verify("exploratory", required_quantities=("temperature_maximum",)).require()
+    # For uniform conductivity and insulated sides the interior solution is linear.
+    midpoint = float(results.probe(temperature, at=(.5, .1)))
+    if not np.isclose(midpoint, (hot + 300.)/2, rtol=1e-10, atol=1e-8):
+        raise RuntimeError("Midpoint-temperature reference check failed")
+    simulation.add_quantity("temperature_midpoint", midpoint, unit="K")
+    simulation.verify("exploratory", required_quantities=(
+        "temperature_maximum", "temperature_midpoint")).require()
     return simulation
 
 
@@ -44,7 +50,8 @@ def main():
         campaigns.RealParameter("hot_temperature", 350., 450., unit="K"))
     campaign = campaigns.create(
         name="heated_wall", parameter_space=space,
-        outputs=(datasets.Quantity("temperature_maximum", unit="K"),), evaluate=evaluate)
+        outputs=(datasets.Quantity("temperature_maximum", unit="K"),
+                 datasets.Quantity("temperature_midpoint", unit="K")), evaluate=evaluate)
     plan = campaigns.latin_hypercube(space, args.samples, seed=2026)
     # Stable project-local ledger enables resume across ordinary CLI run IDs.
     report = campaign.run(plan, output_directory=root / "campaign-data", comm=MPI.COMM_WORLD)

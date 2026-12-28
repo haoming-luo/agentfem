@@ -16,6 +16,7 @@ import numpy as np
 from .user_material import (MaterialTangentConvention, MaterialPointBatchInput,
                             validated_material_batch_update, validated_material_update)
 from .plane_stress import _norm
+from .._trial_failures import MaterialReturnError
 
 _TANGENT = np.array([0, 1, 3, 4, 6, 7])
 _NORMAL = np.array([2, 5, 8])
@@ -102,6 +103,9 @@ def integrate_surface_section(material, requests, *, thickness, offset=0., relat
         try:
             response = (_reduced[j] if _reduced is not None else
                         reduce_surface_material(material, point, relative_tolerance=relative_tolerance))
+        except MaterialReturnError as exc:
+            exc.point_id = j
+            raise
         except RuntimeError as exc:
             raise RuntimeError(f"Section layer {j}: {exc}") from exc
         if maps is not None:
@@ -163,7 +167,12 @@ def _reduce_batch(material, points, tolerance, *, fresh_point=None, gradients=No
 def _finish_surface_lanes(material,active,lanes,out):
     while active:
         batch = MaterialPointBatchInput(tuple(request for _,request in active))
-        values = validated_material_batch_update(material,batch).responses
+        try:
+            values = validated_material_batch_update(material,batch).responses
+        except MaterialReturnError as exc:
+            if exc.point_id is not None:
+                exc.point_id = int(active[exc.point_id][0])
+            raise
         pending = []
         for (i,_),v in zip(active,values,strict=True):
             try:
@@ -206,10 +215,12 @@ def _condense_equilibrated(f,a,stress,tolerance):
                   > (640*np.finfo(float).eps)*scale[ids]]
     if not ids.size:
         return ids,p,np.empty((0,6,6))
-    selected = a[ids]
-    reduced = (selected[:,_TANGENT[:,None],_TANGENT] - selected[:,_TANGENT[:,None],_NORMAL]
-               @ np.linalg.solve(normal[ids], selected[:,_NORMAL[:,None],_TANGENT]))
-    return ids,p,reduced
+    return ids,p,_condensed(a[ids], normal[ids])
+
+
+def _condensed(a, normal):
+    return (a[:, _TANGENT[:, None], _TANGENT] - a[:, _TANGENT[:, None], _NORMAL]
+            @ np.linalg.solve(normal, a[:, _NORMAL[:, None], _TANGENT]))
 
 
 def _check_surface_options(material, relative_tolerance, maximum_iterations):
@@ -246,6 +257,51 @@ def _flat_array_sections(material,request,layers,thickness,offset,tolerance):
         resultants += ((weight*basis.T) @ p[:,j])[...,0]
         tangents += (weight*basis.T) @ a[:,j] @ basis
     return f,resultants,tangents,states.reshape(count,layers,material.state_schema.size)
+
+
+def _batched_surface_return(material, request, tolerance):
+    """Try full Newton steps while freezing each converged transverse state.
+
+    Only for repeatable array updates. Marginal decisions or a backtrack
+    restart the original per-lane algorithm.
+    Each trial reads the original state, including transverse components.
+    """
+    from .material_array_batch import validated_material_array_batch_update
+
+    def norms(values):
+        scale = np.abs(values).max(axis=1)
+        return scale * np.linalg.norm(values / np.where(scale > 0., scale, 1.)[:, None], axis=1)
+
+    f = request.deformation_gradient_new.copy()
+    previous = np.full(len(f), np.inf)
+    active = np.ones(len(f), dtype=bool)
+    slack = 256 * np.finfo(float).eps
+    for iteration in range(4):
+        response = validated_material_array_batch_update(material, replace(request, deformation_gradient_new=f))
+        a = response.consistent_tangent
+        p = (np.linalg.det(f)[:, None, None]*response.cauchy_stress) @ np.linalg.inv(f).swapaxes(1, 2)
+        residual = p[:, :, 2]
+        norm = norms(residual)
+        stiffness = norms(a.reshape(len(f), -1))
+        if iteration == 0:
+            threshold = tolerance*np.maximum(stiffness, norms(p.reshape(len(f), -1)))
+            if not np.all(np.isfinite(threshold) & (threshold > 0.)):
+                return None
+        if not np.all(norm[active] < previous[active]*(1.-slack)):
+            return None
+        nn = a[:, _NORMAL[:, None], _NORMAL]
+        least = np.linalg.eigvalsh(.5*(nn + nn.swapaxes(1, 2)))[:, 0]
+        if not np.all(least > slack*stiffness):
+            return None
+        active &= norm >= threshold*(1.-slack)
+        if not active.any():
+            return f, p[..., :2], _condensed(a, nn), response.state_new
+        if iteration == 3 or np.any(active & (norm <= threshold*(1.+slack))):
+            return None
+        f[active, :, 2] += np.linalg.solve(nn[active], -residual[active, :, None])[..., 0]
+        if not np.all(np.linalg.det(f) > 0.):
+            return None
+        previous = norm
 
 
 def _reference_surface_batch(material, request, tolerance):

@@ -6,6 +6,29 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+## [0.6.2]
+
+- Extend a model with a UFL weak form. Use named mixed fields, nonlinear
+  transients and fixed-operator second-order dynamics with the existing
+  result and verification workflow. Find recipes with
+  `agentfem capabilities --task "custom PDE" --json`.
+- On native Windows, inventory missing kernels before solving. Install
+  reviewed additions from a matching builder without a local compiler.
+- Model steps default to `compute="auto"`. Eligible workloads start on CPU
+  and can learn a device preference from separate, checked solves. For a
+  fixed CPU reference use `compute="cpu"`. CUDA remains optional and
+  experimental on one rank in FP64. Inspect `agentfem doctor --gpu --json`.
+- Reuse sparse analysis across compatible implicit corrections. Keep material
+  state, contact and nodal updates on the device in supported explicit solid
+  steps. CUDA J2 updates can be requested independently of cuDSS.
+- Press a flat Q1 plastic shell between translating tools with two-sided
+  frictional contact on a single JIT-enabled CPU rank. Check the stable time
+  step under load, refine from an accepted state and resume the tool motion
+  and sheet together. Physical mass is the default.
+- Finish earlier nonlinear implicit Euler runs with the installation that
+  wrote their checkpoints. The procedure identity now records nonlinearity;
+  mismatched restarts are rejected.
+
 ## [0.6.1]
 
 - Install four native accelerators with AgentFEM on Linux and macOS via
@@ -1904,7 +1927,7 @@ because the package version is stable.
   platform with readable study, model, step, result, campaign, and evidence
   contracts.
 
-[Unreleased]: https://github.com/haoming-luo/agentfem/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/haoming-luo/agentfem/compare/v0.6.1...HEAD
 [0.4.3]: https://github.com/haoming-luo/agentfem/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/haoming-luo/agentfem/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/haoming-luo/agentfem/compare/v0.4.0...v0.4.1
