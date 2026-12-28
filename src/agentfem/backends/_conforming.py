@@ -37,12 +37,16 @@ def solve_blocks(blocks, size, prescribed, tolerance):
     K = csr_matrix((size, size))
     F = np.zeros(size)
     for mapping, stiffness, force in blocks:
-        A = _matrix(stiffness)
-        if np.iscomplexobj(A.data):
-            raise ValueError("Conforming serial assembly requires real scalars.")
-        K += coo_matrix((A.data, (mapping[A.row], mapping[A.col])), shape=K.shape).tocsr()
+        if stiffness is not None:
+            A = _matrix(stiffness)
+            if np.iscomplexobj(A.data) or not np.isfinite(A.data).all():
+                raise ValueError("Conforming serial assembly requires finite real scalars.")
+            K += coo_matrix((A.data, (mapping[A.row], mapping[A.col])), shape=K.shape).tocsr()
         if force is not None:
-            F[mapping] += _vector(force)
+            load = _vector(force)
+            if np.iscomplexobj(load) or not np.isfinite(load).all():
+                raise ValueError("Conforming serial loads must be finite and real.")
+            F[mapping] += load
     fixed = np.array(list(prescribed), dtype=int)
     free = np.setdiff1d(np.arange(size), fixed)
     U = np.zeros(size)
@@ -54,7 +58,8 @@ def solve_blocks(blocks, size, prescribed, tolerance):
     residual = internal-F
     scale = max(np.linalg.norm(rhs), np.linalg.norm(F), np.finfo(float).tiny)
     error = float(np.linalg.norm(residual[free])/scale)
-    if not np.isfinite(U).all() or not np.isfinite(error) or error > tolerance:
+    if (not np.isfinite(U).all() or not np.isfinite(residual).all()
+            or not np.isfinite(scale) or not np.isfinite(error) or error > tolerance):
         raise ValueError(f"Conforming solve failed free-DOF equilibrium: {error:g}.")
     reaction = np.zeros(size)
     reaction[fixed] = residual[fixed]

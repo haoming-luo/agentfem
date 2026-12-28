@@ -1366,7 +1366,8 @@ def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
 
     Coordinates and cell connectivity follow DOLFINx conventions, including
     global geometry indices in distributed input. Pass an explicit
-    coordinate element or declare cell_type and geometry_degree (1 or 2).
+    coordinate element or declare cell_type and geometry_degree (1 or 2;
+    the 3D prism and pyramid shortcuts only support degree 1).
     Connectivity always uses Basix ordering; no VTK reordering is inferred.
     Return the ordinary DOLFINx mesh used by AgentFEM's field/region workflow.
 
@@ -1404,7 +1405,10 @@ def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
         if coordinate_element is None:
             import basix
             import basix.ufl
-            if cell_type not in {"interval", "triangle", "quadrilateral", "tetrahedron", "hexahedron"}:
+            if cell_type in {"prism", "pyramid"}:
+                if geometry_degree != 1 or points.shape[1] != 3:
+                    raise ValueError("Prism and pyramid shortcuts require linear geometry in 3D.")
+            elif cell_type not in {"interval", "triangle", "quadrilateral", "tetrahedron", "hexahedron"}:
                 raise ValueError("Specify a supported cell_type or an explicit coordinate_element.")
             if isinstance(geometry_degree, bool) or geometry_degree not in (1, 2):
                 raise ValueError("geometry_degree must be 1 or 2 for the cell_type shortcut.")

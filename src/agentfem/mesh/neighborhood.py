@@ -17,6 +17,36 @@ from dataclasses import dataclass
 import numpy as np
 
 
+def _split_quad_faces(spaces):
+    """Find Q1 volume faces opposed by two P1 triangles with common input IDs.
+
+    The diagonals may run either way. This topological check does not detect
+    hanging vertices or infer ties between coincident but distinct nodes.
+    """
+    import basix
+
+    volumes = [space for space in spaces if space.mesh.topology.dim == 3]
+    layouts = [(v, basix.cell.topology(v.element.basix_element.cell_type)[2]) for v in volumes]
+    if {len(face) for _, faces in layouts for face in faces} != {3, 4}:
+        return []
+    triangles, quads = set(), []
+    for space, faces in layouts:
+        geometry = space.mesh.geometry
+        ids = geometry.input_global_indices[geometry.dofmaps[0]]
+        for face in faces:
+            if len(face) == 3:
+                triangles.update(map(tuple, np.sort(ids[:, face], axis=1)))
+            else:
+                quads.extend(map(tuple, ids[:, face]))
+
+    def tri(i, j, k):
+        return tuple(sorted((i, j, k))) in triangles
+
+    # Basix tensor order: diagonals (a,d) and (b,c).
+    return [(int(a), int(b), int(c), int(d)) for a, b, c, d in quads
+            if (tri(a, b, d) and tri(a, c, d)) or (tri(a, b, c) and tri(b, c, d))]
+
+
 @dataclass(frozen=True)
 class InteriorFacetPair:
     """Two cells adjacent to one owned interior facet on the current partition."""

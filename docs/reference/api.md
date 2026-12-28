@@ -1919,6 +1919,7 @@ This package exposes its public objects through focused submodules.
 | class | `LinearSystemProblem` | Engineering-level linear system problem, usually ``K x = F``. |
 | class | `NonlinearVariationalProblem` | Nonlinear residual problem solved by SNES or serial Newton. |
 | class | `AnalysisStep` | Inspectable analysis step that owns one algebraic solve. |
+| function | `solve_nodal_blocks(blocks, *, coordinates, prescribed, residual_tolerance = 1e-09, interface = 'matching')` | Solve matching scalar P1/Q1 blocks with shared input vertex IDs. |
 | function | `linear_system(K, F, *, unknown = None, solution = None, constraints = None, bcs = None, solver_options: LinearSolverOptions \| None = None, name: str = 'Kx_eq_F') -> LinearSystemProblem` | Create a ``K x = F`` problem without exposing variational boilerplate. |
 | function | `linear_static(K, F, *, study = None, unknown = None, solution = None, constraints = None, bcs = None, solver_options: LinearSolverOptions \| None = None, result_field_factory = None, result_units = None, name: str = 'linear_static') -> AnalysisStep` | Create a linear static analysis step in ``K x = F`` notation. |
 | function | `nonlinear(residual, solution, *, jacobian = None, constraints = None, bcs = None, solver_options: NonlinearSolverOptions \| NewtonSolverOptions \| None = None, name: str = 'nonlinear', petsc_options_prefix: str = 'agentfem_nonlinear_') -> NonlinearVariationalProblem` | Accept raw UFL or named operators; omit J for automatic differentiation. |
