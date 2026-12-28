@@ -11,6 +11,7 @@ release qualification is represented by these results.
 | --- | --- | --- |
 | [Batches 1–9](batches-1-9.json) | 78 projects, 80 fresh runs, 234/234 original criteria including 34 strict bounds, 80 verified seals. 83 XDMF files, 4,923 HDF references, 245 physical histories and 204 integration-point arrays unchanged from AgentFEM b8c04b5a. | 74 projects have archived comparisons. Six differences over 1% remain; four projects have no matched archive. |
 | [Tester 001 batch 10](batch-10.json) | Same 33 verdicts as tester r10b. 10 completed, 9 accepted within their declared scope: four equivalent FE models and five restricted paths. 31/33 checks passed. | Two cyclic stress checks failed. The dy_devo8 either-endpoint check also does not certify the implicit endpoint. |
+| [Batch 10 revisions](batch-10-recheck.json) | Reran the three changed projects on the same wheel. All 23 checks passed and matched tester r10c. The 17 existing checks retain their targets and tolerances; six were added. | Fixed-step and case-local results, not new general solver capabilities. See below. |
 | [Conduction](thermal.json) | ther1 passed, including the changed-flux control. ther3 passed the original three point checks but failed three additional checks. Only the split-interface control passed all its checks. | ther4 is a regular Q2 comparison, not the original mixed high-order mesh. Separate cell-source controls do not stand in for Cast3M nodal loads. |
 | [Rotated heat patches](thermal.json) | equ_chaleur3Dtet P1/P2 and 30 comparable equ_chaleur2D paths passed. Both shifted runs passed. Omitting xy failed QUAF only. The saved LU fields were independently read back with [check_patch.py](../../check_patch.py). | Alternative meshes and solver implementations. 36 additional preconditioner combinations unqualified. |
 
@@ -42,6 +43,29 @@ other 15 are complete.
   0.03048% and 0.03785% (limit 0.01%). Match the cyclic input, time
   integration and internal state before attributing the difference to
   material code. Keep both failed probes.
+
+## Batch 10 follow-up
+
+The two input manifests differ only in the three case scripts and one
+new linkage helper. The seven unchanged projects account for 16 checks.
+Together with the reruns that gives 39/39 **scoped checks**, not ten
+new full reproductions. The previous-value column refers to tester
+r10b; the first receipt records the independent rerun and its deltas.
+
+- For [chaboche2](https://www-cast3m.cea.fr/index.php?exemple=chaboche2&page=exemples),
+  enforcing lateral equilibrium at the end of each 10 s strain increment
+  gives a maximum relative error of 0.001072% at five ONERA probes
+  (limit 0.01%). These five points do not verify the CEA full-history
+  norm. The continuous uniaxial control remains separate.
+- dy_devo4 tests the local linkage protocol separately from the platform
+  integration methods. dy_devo8 now checks the implicit endpoint separately:
+  13.202686 mm against 13.2027 mm. At 25, 12.5 and 6.25 µs the endpoint
+  is 13.203, 11.298 and 11.167 mm. Agreement at the specified step does
+  not establish time convergence.
+- The archived dyna_nl3 peak reference is 1.1191. The
+  [CEA example](https://www-cast3m.cea.fr/index.php?exemple=dyna_nl3&page=exemples)
+  lists 5.8565 for that check. Do not transfer the archived verdict to
+  a different revision.
 
 ## Archive review
 
