@@ -365,7 +365,9 @@ def _transient_heat_rejection(model, request: StepRequest) -> str | None:
     if (request.procedure is not None and request.procedure.algorithm == "implicit_euler"
             and request.procedure.nonlinear != _uses_enthalpy(materials)):
         return "Implicit Euler nonlinear flag conflicts with the selected thermal material."
-    return heat_operator_rejection(materials, C=request.option("C"), K=request.option("K"))
+    source = request.option("Q") if request.option("Q") is not None else request.option("F")
+    return heat_operator_rejection(materials, C=request.option("C"), K=request.option("K"),
+                                   Q=source, study=model.study)
 
 
 def _lower_transient_heat(model, request: StepRequest):

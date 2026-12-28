@@ -90,7 +90,11 @@ def nonlinear_newmark(
 ):
     """Advance M u_tt + R(u) = 0 after release from the current displacement.
 
-    Fixed supports, constant mass and a memoryless displacement residual only.
+    Fixed supports; hold mass and any external history coefficients fixed
+    throughout a Newton solve. For state-dependent coefficients, run to one
+    accepted station at a time, then commit before advancing. Acceleration
+    is carried between stations (no momentum correction for varying mass).
+    Do not mutate coefficients during assembly or Newton iteration.
     Velocity defaults to zero. Acceleration defaults to equilibrium; a supplied
     same-space function or interpolator explicitly overrides that initial value.
     """

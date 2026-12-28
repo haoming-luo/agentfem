@@ -27,7 +27,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `steady_heat_transfer(*, dimension: int, assumption: str \| None = None, nonlinear: bool = False, name: str \| None = None) -> Study` | Steady conduction, optionally on a full 2π (r,z) meridian or with k(T). |
 | function | `first_order_transient(*, physics: str, dimension: int, assumption: str \| None = None, name: str \| None = None, procedure: str \| None = None) -> Study` | Define a first-order transient study. |
 | function | `transient(*, physics: str, dimension: int, assumption: str \| None = None, name: str \| None = None, procedure: str \| None = None) -> Study` | Compatibility alias for ``first_order_transient``. |
-| function | `transient_heat_transfer(*, dimension: int, name: str \| None = None) -> Study` | Define an implicit first-order heat-transfer study. |
+| function | `transient_heat_transfer(*, dimension: int, assumption: str \| None = None, name: str \| None = None) -> Study` | Implicit heat transfer; axisymmetric uses a full revolution and constant heat properties. |
 | function | `coupled_thermoelastic(*, dimension: int = 3, name: str \| None = None) -> Study` | Experimental shared-mesh, small-strain, quasi-static thermoelasticity. |
 | function | `viscoelastic_solid(*, dimension: int = 3, assumption: str \| None = None, name: str \| None = None) -> Study` | Define quasi-static small-strain generalized-Maxwell evolution. |
 | function | `harmonic_solid(*, dimension: int = 3, assumption: str \| None = None, name: str \| None = None) -> Study` | Define a direct steady-state harmonic solid-mechanics study. |
@@ -1389,10 +1389,11 @@ and evidence remain in the linked guides and scientific function reference.
 | Kind | Public object | Purpose |
 | --- | --- | --- |
 | function | `geometric_stiffness(target, stress, *, measure = ufl.dx, name = 'KG')` | Return KG with tension-positive stress (compression destabilizes). |
+| class | `PlanarBeam(field, *, frame, axial_rigidity, bending_rigidity, formulation = 'total', transport = 'rigid')` | Small-strain beam in a fixed plane, with finite chord rotation. |
 | function | `timoshenko_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam') -> OperatorForm` | Build a straight P1/P1 beam's six-channel elastic stiffness. |
 | function | `timoshenko_mass_operator(trial, test, *, frame, line_density, rotary_inertias, name = 'M_beam')` | Consistent mass for the six-DOF Timoshenko beam. |
 | function | `euler_bernoulli_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam')` | Cubic Hermite bending with linear axial displacement and twist. |
-| function | `euler_bernoulli_mass_operator(trial, test, *, frame, line_density, polar_inertia, bending_inertias = (0.0, 0.0), name = 'M_beam')` | Consistent mass. Optional Rayleigh rotary inertias per length about e1, e2. |
+| function | `euler_bernoulli_mass_operator(trial, test, *, frame, line_density, polar_inertia, bending_inertias = (0.0, 0.0), name = 'M_beam', planar_configuration = None)` | Consistent mass, with optional rotary inertia per length about e1, e2. |
 | function | `beam_geometric_stiffness(trial, test, *, frame, axial_force, theory, name = 'KG_beam')` | Conservative transverse initial-stress stiffness; compression is negative. |
 | function | `reissner_mindlin_plate_operator(trial, test, *, bending_rigidity, shear_rigidity, poisson, name = 'K_plate') -> OperatorForm` | Return flat isotropic plate stiffness for scalar P2 and vector CR1. |
 | class | `PlanarPipe` | Circular pipe on a polygonal centerline, with optional elbow regions. |

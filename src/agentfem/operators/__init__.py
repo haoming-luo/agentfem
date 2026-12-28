@@ -8,6 +8,7 @@ This package gives users K/M/C/F language while keeping weak forms available in
 """
 
 from .geometric import geometric_stiffness
+from .planar_beam import PlanarBeam
 from .beam import (timoshenko_beam_operator, timoshenko_mass_operator,
                    euler_bernoulli_beam_operator, euler_bernoulli_mass_operator,
                    beam_geometric_stiffness)
@@ -136,6 +137,7 @@ __all__ = [
     "euler_bernoulli_beam_operator",
     "euler_bernoulli_mass_operator",
     "beam_geometric_stiffness",
+    "PlanarBeam",
     "PlanarPipe",
     "planar_frame_operator",
     "planar_frame_load",

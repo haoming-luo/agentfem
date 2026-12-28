@@ -199,6 +199,7 @@ def lower_conduction(
 def lower_heat_capacity(
     temperature,
     *,
+    study=None,
     assignments: Sequence[_MaterialAssignment],
     selected: _MaterialAssignment | None = None,
     measure=None,
@@ -221,7 +222,7 @@ def lower_heat_capacity(
         parts.append(
             core.capacity_operator(
                 temperature,
-                constant_volumetric_heat_capacity(record.item),
+                constant_volumetric_heat_capacity(record.item) * _axisymmetric.integration_weight(temperature, study),
                 measure=_measure(record, explicit=measure),
             ).renamed(
                 name

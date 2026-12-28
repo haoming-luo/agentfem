@@ -976,6 +976,7 @@ class Model:
 
         return _model_lowering.lower_heat_capacity(
             temperature,
+            study=self.study,
             assignments=tuple(self.materials),
             selected=(
                 self._material_record(material) if material is not None else None

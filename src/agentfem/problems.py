@@ -449,6 +449,35 @@ class NonlinearVariationalProblem:
     last_solve_info: object | None = field(default=None, init=False)
     unknown: fields._NamedMixed | None = field(default=None, init=False, repr=False)
 
+    def solve_ramp(self, *, start, target, subdivisions, set_load):
+        """Track one equilibrium through intermediate Newton guesses.
+
+        The caller supplies a reversible setter of the absolute load (including
+        imposed values). Only the last solution is a physical station: keep all
+        history coefficients frozen and commit them separately upon success.
+        If any trial fails, restore the field and reapply the starting load.
+        Use incremental_nonlinear instead when substeps should be committed.
+        """
+        from . import state, steps
+        start, target = float(start), float(target)
+        if not np.isfinite([start, target]).all() or not callable(set_load):
+            raise ValueError("Require finite ramp endpoints and a load setter.")
+        fractions = steps.fixed(subdivisions).load_factors
+        old_info = self.last_solve_info
+        try:
+            with state.field_transaction(solution=self.solution):
+                for s in fractions:
+                    set_load(target if s == 1. else (1.-s)*start + s*target)
+                    self.solve()
+                    if (not self.last_solve_info.converged or
+                            not np.isfinite(self.solution.x.array).all()):
+                        raise RuntimeError("Equilibrium prediction did not converge.")
+        except BaseException:
+            self.last_solve_info = old_info
+            set_load(start)
+            raise
+        return self.solution
+
     def _precompiled_forms(self):
         from .backends._newton import automatic_tangent
 

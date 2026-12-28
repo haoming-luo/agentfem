@@ -142,7 +142,7 @@ def euler_bernoulli_beam_operator(trial, test, *, frame, rigidities, name="K_bea
                                   "interpolation": "cubic_hermite", "scope": "straight"})
 
 
-def _hermite_modes(arg, basis):
+def _hermite_modes(arg, basis, *, axes=None, scale=1.):
     """Cell midpoint data: axial/twist gradients and two transverse channels.
 
     For s in [-1,1], each transverse slope is d + h*r'/2 P1(s) + (r-d) P2(s),
@@ -150,10 +150,11 @@ def _hermite_modes(arg, basis):
     polynomials. The midpoint measure only extracts nodal averages; the
     physical energy integrals use the full polynomial, not reduced quadrature.
     """
-    tangent, e1, e2 = (ufl.as_vector(row) for row in basis)
+    reference = ufl.as_vector(basis[0])
+    tangent, e1, e2 = axes if axes is not None else map(ufl.as_vector, basis)
     u, omega = (ufl.as_vector([arg[i+j] for j in range(3)]) for i in (0, 3))
-    derivative = ufl.dot(ufl.grad(u), tangent)
-    kappa = ufl.dot(ufl.grad(omega), tangent)
+    derivative = ufl.dot(ufl.grad(u), reference)/scale
+    kappa = ufl.dot(ufl.grad(omega), reference)/scale
     # Bending about axis e produces displacement along e cross tangent.
     modes = []
     for axis in (e1, e2):
@@ -163,8 +164,14 @@ def _hermite_modes(arg, basis):
 
 
 def euler_bernoulli_mass_operator(trial, test, *, frame, line_density, polar_inertia,
-                                  bending_inertias=(0., 0.), name="M_beam"):
-    """Consistent mass. Optional Rayleigh rotary inertias per length about e1, e2."""
+                                  bending_inertias=(0., 0.), name="M_beam",
+                                  planar_configuration=None):
+    """Consistent mass, with optional rotary inertia per length about e1, e2.
+
+    planar_configuration holds a frozen previous displacement on the same
+    beam. In that case use current length and a chord frame rotating about
+    e2; the supplied densities are per *current* length.
+    """
     inertias = np.asarray(bending_inertias, dtype=float)
     if inertias.shape != (2,) or not np.isfinite(inertias).all() or np.any(inertias < 0):
         raise ValueError("Specify two non-negative finite bending mass moments per length.")
@@ -175,11 +182,27 @@ def euler_bernoulli_mass_operator(trial, test, *, frame, line_density, polar_ine
     tangent, e1, e2 = (ufl.as_vector(row) for row in basis)
     h = ufl.CellDiameter(domain)
 
+    scale = 1.
+    axes = (tangent, e1, e2)
+    if planar_configuration is not None:
+        from ..fields import unwrap
+        prior = unwrap(planar_configuration)
+        if prior.ufl_function_space() != trial.ufl_function_space():
+            raise ValueError("Planar configuration must share the beam space.")
+        xyz = ufl.as_vector([prior[i] for i in range(3)])
+        du = ufl.dot(ufl.grad(xyz), tangent)
+        chord = tangent*(1.+ufl.dot(du, tangent)) + e1*ufl.dot(du, e1)
+        scale = ufl.sqrt(ufl.dot(chord, chord))
+        h = h*scale
+        tangent = chord/scale
+        e1 = ufl.cross(e2, tangent)
+        axes = (tangent, e1, e2)
+
     def coefficients(field):
         # Exact Legendre expansion of the cubic interpolant, using the
         # midpoint to extract nodal averages (not a lumped mass quadrature).
         u, omega = (ufl.as_vector([field[i+j] for j in range(3)]) for i in (0, 3))
-        du, twist, modes = _hermite_modes(field, basis)
+        du, twist, modes = _hermite_modes(field, basis, axes=axes, scale=scale)
         yield rho, ufl.dot(u, tangent)
         yield rho/3, h*du/2
         yield polar, ufl.dot(omega, tangent)
@@ -197,10 +220,11 @@ def euler_bernoulli_mass_operator(trial, test, *, frame, line_density, polar_ine
 
     mass = sum(weight*u*v for (weight,u), (_,v) in zip(coefficients(trial), coefficients(test)))
     midpoint = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 0})
-    return OperatorForm(name=name, expression=mass*midpoint, kind="euler_bernoulli_mass",
+    return OperatorForm(name=name, expression=(mass*scale)*midpoint, kind="euler_bernoulli_mass",
                         role="matrix", family="elastic_beam",
                         metadata={"frame": basis.tolist(), "line_density": rho,
-                                  "bending_inertias": inertias.tolist(), "polar_inertia": polar, "mass": "consistent"})
+                                  "bending_inertias": inertias.tolist(), "polar_inertia": polar, "mass": "consistent",
+                                  "configuration": "reference" if planar_configuration is None else "planar_chord"})
 
 
 def beam_geometric_stiffness(trial, test, *, frame, axial_force, theory, name="KG_beam"):
