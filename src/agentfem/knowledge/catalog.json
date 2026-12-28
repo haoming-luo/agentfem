@@ -1707,6 +1707,31 @@
   "tasks": [
     {
       "aliases": [
+        "J\u79ef\u5206",
+        "J \u79ef\u5206",
+        "\u88c2\u5c16\u5e94\u529b\u5f3a\u5ea6\u56e0\u5b50",
+        "\u5e94\u529b\u5f3a\u5ea6\u56e0\u5b50",
+        "crack tip",
+        "J integral",
+        "stress intensity factor",
+        "mixed mode fracture"
+      ],
+      "card_id": "agentfem.workflow.lefm_interaction_integral",
+      "card_status": "experimental",
+      "entrypoints": [
+        "agentfem.fracture.dolfinx_j_integral_paths",
+        "agentfem.fracture.j_integral_summary",
+        "agentfem.fracture.discrete_tip_study"
+      ],
+      "id": "crack-integrals",
+      "limitations": "Subtract signed face work exactly once. Equivalent K has no mode sign. For unloaded straight tips on serial P1/P2 triangles use discrete_tip_study(..., layers=layers).summary(diagnostics=True) for signed KI, KII and balance.",
+      "prerequisites": "Equilibrated 2D elastic solution, known tip frame, symmetry, loads and radii chosen before extraction. Use the model's own units.",
+      "snippet": "from agentfem import fracture\npaths = fracture.dolfinx_j_integral_paths(domain, stress, displacement, tip=tip, integration_radii=radii, face_tractions=lip_loads, symmetry_factor=symmetry)\nreport = fracture.j_integral_summary(paths, material=elastic, units=model_units)",
+      "source": "cards/lefm_interaction_integral.json",
+      "title": "\u88c2\u5c16\u7ed3\u679c\u63d0\u53d6 / crack integrals"
+    },
+    {
+      "aliases": [
         "\u81ea\u5b9a\u4e49\u65b9\u7a0b",
         "\u81ea\u5b9a\u4e49\u5f31\u5f0f",
         "\u81ea\u5b9a\u4e49PDE",
@@ -1869,6 +1894,29 @@
     },
     {
       "aliases": [
+        "\u6df7\u5408\u9ad8\u9636\u5bfc\u70ed",
+        "\u6df7\u5408\u5355\u5143\u5bfc\u70ed",
+        "mixed quadratic conduction",
+        "mixed heat",
+        "PY13",
+        "pyramid13"
+      ],
+      "card_id": "agentfem.workflow.thermoelastic_analysis",
+      "card_status": "supported",
+      "entrypoints": [
+        "agentfem.mesh.quadratic_nodes",
+        "agentfem.operators.scalar_nodal_block",
+        "agentfem.problems.solve_nodal_blocks"
+      ],
+      "id": "mixed-heat",
+      "limitations": "Serial, steady scalar blocks. A nodal source extends across adjacent cells. Check reactions and input power. Reject split faces by default.",
+      "prerequisites": "Straight VTK corner IDs in one table. Include boundary cells when raising order. Fix all base nodes, including midpoints.",
+      "snippet": "from agentfem import mesh, operators, problems\nxyz, cells = mesh.quadratic_nodes(points, {\"hexahedron20\": bricks, \"pyramid13\": pyramids, \"quad8\": top})\nterms = [operators.scalar_nodal_block(t, cells[t], coordinates=xyz, conductivity=k) for t in (\"hexahedron20\", \"pyramid13\")]\nterms.append(operators.scalar_nodal_block(\"quad8\", cells[\"quad8\"], coordinates=xyz, source=inward_flux))\nbase = {i: T0 for i, p in enumerate(xyz) if abs(p[2]) < tolerance}\nT, reactions, residual = problems.solve_nodal_blocks(terms, coordinates=xyz, prescribed=base)",
+      "source": "cards/thermoelastic_analysis.json",
+      "title": "\u6df7\u5408\u9ad8\u9636\u5bfc\u70ed / mixed quadratic conduction"
+    },
+    {
+      "aliases": [
         "\u6df7\u5408\u573a",
         "\u6df7\u5408\u6807\u91cf",
         "mixed fields",
@@ -1933,6 +1981,28 @@
       "snippet": "step = model.step(target=u, modes=3)\nresult = step.solve_result()\nfrequencies_hz = result.quantity(\"frequencies\")\n",
       "source": "cards/solution_procedures.json",
       "title": "\u6a21\u6001\u9891\u7387 / modal frequencies"
+    },
+    {
+      "aliases": [
+        "\u5206\u9891\u6bb5\u6a21\u6001",
+        "\u6a21\u6001\u533a\u95f4",
+        "interval eigenmodes",
+        "modal band",
+        "hex20",
+        "CU20"
+      ],
+      "card_id": "agentfem.workflow.solution_procedures",
+      "card_status": "supported",
+      "entrypoints": [
+        "agentfem.elements.hex20_displacement_element",
+        "agentfem.dynamics.search_modes"
+      ],
+      "id": "modal-band",
+      "limitations": "Small dense reference only. Interval (low, high] in Hz must contain exactly the requested count. Record intervening modes and check direction as well as frequency.",
+      "prerequisites": "Serial linear modal model with physical K and M, supports and a declared mode count. For a brick choose fields.displacement(grid, element=elements.hex20_displacement_element()) before assembly.",
+      "snippet": "from agentfem import dynamics\nsurvey = model.step(target=u, K=K, M=M, modes=count)\nbasis = dynamics.search_modes(survey, method=\"interval\", frequencies_hz=(low, high))\nfrequencies, residuals = basis.frequencies, basis.residual_norms",
+      "source": "cards/solution_procedures.json",
+      "title": "\u5206\u9891\u6bb5\u6a21\u6001 / interval eigenmodes"
     },
     {
       "aliases": [

@@ -109,6 +109,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `split_rectangle(*, x_bounds, y_stations, start, end, fractions, comm = MPI.COMM_WORLD)` | Two conforming Q1 blocks with duplicate nodes inside a straight slit. |
 | class | `PlanarPatch` | Conforming planar mesh in perimeter order, using zero-based corner IDs. |
 | class | `QuadraticPatch` | Physical nodal coordinates, per-cell node maps, and true exterior edges. |
+| function | `quadratic_nodes(coordinates, corners)` | Elevate VTK corner blocks to quadratic nodes, sharing IDs on common edges. |
 | function | `reentrant_honeycomb(*, angle = -30.0, ligament = 1.0, vertical = 1.5, thickness = 0.12, repeats = (1, 1), mesh_size = 0.06, comm = MPI.COMM_WORLD, connected_specimen = False)` | Mesh a rectangular cut of a periodic rounded-joint honeycomb. |
 | function | `generate_graded_gmsh(*, point_tags, size_min, size_max, distance_max, distance_min = 0.0, dimension = 2)` | Generate a mesh graded by distance to synchronized CAD point tags. |
 | class | `CellCompatibility` | One meshio-style source cell mapped to an AgentFEM solver topology. |
@@ -1093,6 +1094,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `simplex_cubic_quadrature(cell: str) -> dict[str, object]` | Hammer–Stroud degree-three rule as UFL measure metadata. |
 | function | `quad8_scalar_element()` | Nodal scalar Q8 with edge midpoints, e.g. fields.temperature(domain, element=...). |
 | function | `quad8_displacement_element()` | Two-component nodal serendipity Q8 on a planar quadrilateral mesh. |
+| function | `hex20_displacement_element()` | Three-component S2 displacement at eight corners and twelve edge midpoints. |
 | function | `tet15_mass_lumped(*, shape = (3,))` | Published enriched degree-two positive-mass tetrahedron; not C3D10M. |
 | function | `composite_tet10(coordinates)` | Affine composite Tet10 local operators; select its Step using composite_tet10_policy. |
 | class | `UniformStrainHex8` | Experimental uniform-gradient formulation with explicit kinematics. |
@@ -1391,6 +1393,7 @@ and evidence remain in the linked guides and scientific function reference.
 | Kind | Public object | Purpose |
 | --- | --- | --- |
 | function | `geometric_stiffness(target, stress, *, measure = ufl.dx, name = 'KG')` | Return KG with tension-positive stress (compression destabilizes). |
+| function | `scalar_nodal_block(cell_type, cells, *, coordinates, conductivity = None, reaction = None, source = None, quadrature_degree = 6)` | Build a quadratic scalar block for problems.solve_nodal_blocks (serial). |
 | function | `timoshenko_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam') -> OperatorForm` | Build a straight P1/P1 beam's six-channel elastic stiffness. |
 | function | `timoshenko_mass_operator(trial, test, *, frame, line_density, rotary_inertias, name = 'M_beam')` | Consistent mass for the six-DOF Timoshenko beam. |
 | function | `euler_bernoulli_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam')` | Cubic Hermite bending with linear axial displacement and twist. |
@@ -1921,7 +1924,7 @@ This package exposes its public objects through focused submodules.
 | class | `LinearSystemProblem` | Engineering-level linear system problem, usually ``K x = F``. |
 | class | `NonlinearVariationalProblem` | Nonlinear residual problem solved by SNES or serial Newton. |
 | class | `AnalysisStep` | Inspectable analysis step that owns one algebraic solve. |
-| function | `solve_nodal_blocks(blocks, *, coordinates, prescribed, residual_tolerance = 1e-09, interface = 'matching')` | Solve matching scalar P1/Q1 blocks with shared input vertex IDs. |
+| function | `solve_nodal_blocks(blocks, *, coordinates, prescribed, residual_tolerance = 1e-09, interface = 'matching')` | Solve scalar blocks with common input IDs, all linear or all quadratic. |
 | function | `linear_system(K, F, *, unknown = None, solution = None, constraints = None, bcs = None, solver_options: LinearSolverOptions \| None = None, name: str = 'Kx_eq_F') -> LinearSystemProblem` | Create a ``K x = F`` problem without exposing variational boilerplate. |
 | function | `linear_static(K, F, *, study = None, unknown = None, solution = None, constraints = None, bcs = None, solver_options: LinearSolverOptions \| None = None, result_field_factory = None, result_units = None, name: str = 'linear_static') -> AnalysisStep` | Create a linear static analysis step in ``K x = F`` notation. |
 | function | `nonlinear(residual, solution, *, jacobian = None, constraints = None, bcs = None, solver_options: NonlinearSolverOptions \| NewtonSolverOptions \| None = None, name: str = 'nonlinear', petsc_options_prefix: str = 'agentfem_nonlinear_') -> NonlinearVariationalProblem` | Accept raw UFL or named operators; omit J for automatic differentiation. |

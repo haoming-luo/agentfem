@@ -103,6 +103,10 @@ An untyped three-component custom line field does not establish these roles.
 - Use DKT `local_gradients=True` for small bending corrections lost to rounding. It differences translations locally and retains the low part of Newton updates during each attempt, without relaxing acceptance. After convergence `shell.section_response()` returns copies of `z, weights, strain, stress, N, M`. The first indices are cell and edge midpoint; layer fields also index the thickness point, with components xx, yy, xy. N and M are force and moment per unit width.
 - `elements.simplex_cubic_quadrature` supplies an opt-in signed rule. Do not use it for positive-weight averaging or mass lumping. For an undersampled quadratic triangle, recover the directional derivative by a weighted projection with weak midpoint consistency. If a null mode remains use a local affine reconstruction. Integrate the work correction with the same rule; no additional global stiffness matrix is required.
 
+- For a loaded crack, pass the original paths to `fracture.j_integral_summary(paths, material=elastic, units=units.si())`. Check `bulk + correction - face_work` and every radius. `K_equivalent` is unsigned, not a mode split. For unloaded mixed-mode patches use `study.summary(diagnostics=True, units=units.n_mm_mpa())` to retain signed KI and KII, local balance, work corrections and normalization. Supply the model's own units: the report labels values, it never converts them.
+
+- For brick displacement at corners and edge midpoints, pass `element=elements.hex20_displacement_element()` to `fields.displacement`. This changes neither the geometry nor the mass rule. For a modal search, keep physical stiffness and mass. Inspect each projected residual and match the requested mode by its shape, not just its frequency.
+
 These are source-checkout paths, not a statement about release binary coverage.
 Regression entry points: `test_dkt_shell_step.py`, `test_plane_stress_hardening_batch.py`, `test_generalized_section.py`, `test_conforming_planar.py`, `test_discrete_tip.py`, `test_thickness_rules.py`, `test_independent_j2_paths.py`.
 

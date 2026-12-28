@@ -132,6 +132,26 @@
     "minimal_example_language": "text",
     "tasks": [
       {
+        "id": "mixed-heat",
+        "title": "混合高阶导热 / mixed quadratic conduction",
+        "aliases": [
+          "混合高阶导热",
+          "混合单元导热",
+          "mixed quadratic conduction",
+          "mixed heat",
+          "PY13",
+          "pyramid13"
+        ],
+        "entrypoints": [
+          "agentfem.mesh.quadratic_nodes",
+          "agentfem.operators.scalar_nodal_block",
+          "agentfem.problems.solve_nodal_blocks"
+        ],
+        "prerequisites": "Straight VTK corner IDs in one table. Include boundary cells when raising order. Fix all base nodes, including midpoints.",
+        "limitations": "Serial, steady scalar blocks. A nodal source extends across adjacent cells. Check reactions and input power. Reject split faces by default.",
+        "snippet": "from agentfem import mesh, operators, problems\nxyz, cells = mesh.quadratic_nodes(points, {\"hexahedron20\": bricks, \"pyramid13\": pyramids, \"quad8\": top})\nterms = [operators.scalar_nodal_block(t, cells[t], coordinates=xyz, conductivity=k) for t in (\"hexahedron20\", \"pyramid13\")]\nterms.append(operators.scalar_nodal_block(\"quad8\", cells[\"quad8\"], coordinates=xyz, source=inward_flux))\nbase = {i: T0 for i, p in enumerate(xyz) if abs(p[2]) < tolerance}\nT, reactions, residual = problems.solve_nodal_blocks(terms, coordinates=xyz, prescribed=base)"
+      },
+      {
         "id": "steady-heat",
         "title": "稳态导热 / steady heat conduction",
         "aliases": [
