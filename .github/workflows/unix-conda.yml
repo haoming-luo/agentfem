@@ -48,14 +48,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  package:
-    if: ${{ !inputs.public_version }}
+  # Request one VM per architecture. Each channel still gets a new package
+  # cache, manager root and installation. The wheel job stays independent.
+  native:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v6
         with:
@@ -64,16 +65,18 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - uses: prefix-dev/rattler-build-action@bd1089a7ce9f85e12dc69fadec3a7bab9bfa9978
+      - if: ${{ !inputs.public_version }}
+        uses: prefix-dev/rattler-build-action@bd1089a7ce9f85e12dc69fadec3a7bab9bfa9978
         with:
           setup-only: 'true'
           rattler-build-version: v0.81.0
       - uses: actions/download-artifact@v8
-        if: inputs.revision
+        if: inputs.revision && !inputs.public_version
         with:
           name: python-package-distributions
           path: dist
       - name: Build the Unix package from the checked archive
+        if: ${{ !inputs.public_version }}
         env:
           EXPECTED_REVISION: ${{ inputs.revision }}
           EXPECTED_SOURCE: ${{ inputs.source_sha256 }}
@@ -97,7 +100,8 @@ jobs:
           fi
           rattler-build build -r /tmp/recipe/recipe.yaml --variant python=3.11 "${variants[@]}" \
             -c conda-forge --output-dir /tmp/channel --test native
-      - uses: actions/upload-artifact@v7
+      - if: ${{ !inputs.public_version }}
+        uses: actions/upload-artifact@v7
         with:
           name: unix-channel-${{ matrix.os }}
           path: |
@@ -105,51 +109,51 @@ jobs:
             /tmp/channel/*/agentfem-*.conda
           if-no-files-found: error
 
-  install:
-    needs: package
-    if: ${{ !cancelled() && (inputs.public_version || needs.package.result == 'success') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-15]
-        source: [conda-forge, tuna]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.revision || github.sha }}
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        if: ${{ !inputs.public_version }}
+      # Consume the uploaded package, not the build tree or rattler cache.
+      - if: ${{ !inputs.public_version }}
+        uses: actions/download-artifact@v8
         with:
           name: unix-channel-${{ matrix.os }}
-          path: /tmp/channel
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-      - uses: mamba-org/setup-micromamba@v2
+          path: ${{ runner.temp }}/candidate
+      - id: manager
+        uses: mamba-org/setup-micromamba@v2
         with:
           init-shell: none
-      - name: Verify clean install, migration, loader fallback and rollback
+      - name: Verify installation and numerical dispatch via conda-forge
+        id: forge
         shell: bash
         env:
           VERSION: ${{ inputs.public_version }}
-          SOURCE: ${{ matrix.source }}
-        run: |
-          args=(--candidate /tmp/channel)
+          SOURCE: conda-forge
+        run: &verify-channel |
+          args=(--candidate "$RUNNER_TEMP/candidate")
           if [[ -n "$VERSION" ]]; then args=(--version "$VERSION"); fi
           if [[ "$SOURCE" == conda-forge ]]; then args+=(--numerical); fi
-          python packaging/conda/verify_unix.py --channel "$SOURCE" --output /tmp/evidence "${args[@]}"
-      - uses: actions/upload-artifact@v7
+          python packaging/conda/verify_unix.py --channel "$SOURCE" --output "$RUNNER_TEMP/evidence/$SOURCE" "${args[@]}"
+      - name: Verify installation via TUNA
+        id: tuna
+        if: ${{ !cancelled() && steps.manager.outcome == 'success' }}
+        shell: bash
+        env:
+          VERSION: ${{ inputs.public_version }}
+          SOURCE: tuna
+        run: *verify-channel
+      - if: ${{ !cancelled() && steps.forge.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
         with:
-          name: unix-verified-${{ matrix.os }}-${{ matrix.source }}
-          path: /tmp/evidence
+          name: unix-verified-${{ matrix.os }}-conda-forge
+          path: ${{ runner.temp }}/evidence/conda-forge
+          if-no-files-found: error
+      - if: ${{ !cancelled() && steps.tuna.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: unix-verified-${{ matrix.os }}-tuna
+          path: ${{ runner.temp }}/evidence/tuna
           if-no-files-found: error
 
   parity:
-    needs: install
-    if: ${{ !cancelled() && needs.install.result == 'success' }}
+    needs: native
+    if: ${{ !cancelled() && needs.native.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6

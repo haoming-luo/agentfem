@@ -3,7 +3,6 @@
 """Exercise the documented Unix transaction in disposable, single-source environments."""
 import argparse
 import json
-import os
 from pathlib import Path
 import runpy
 import shlex
@@ -60,7 +59,12 @@ def verify(root, args):
     env = setup["clean_environment"](manager=manager)
     for key in ("CONDA_PREFIX", "CONDA_DEFAULT_ENV", "CONDA_SHLVL", "CONDA_SUBDIR", "PYTHONOPTIMIZE"):
         env.pop(key, None)
-    env.update(MAMBA_ROOT_PREFIX=str(root / "manager"), CONDA_PKGS_DIRS=str(root / "pkgs"),
+    # Two channels may run sequentially on the same host. Keep user state,
+    # JIT caches and dependency downloads private to each transaction series.
+    home = root / "home"
+    home.mkdir()
+    env.update(HOME=str(home), XDG_CACHE_HOME=str(home / ".cache"),
+               MAMBA_ROOT_PREFIX=str(root / "manager"), CONDA_PKGS_DIRS=str(root / "pkgs"),
                AGENTFEM_TELEMETRY="off", PYTHONNOUSERSITE="1", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
     prefix = root / "env"
     evidence = {}
