@@ -385,18 +385,32 @@ class DirectorShell:
         from ..checkpointing import atomic_savez
         i, raw = self._native._q4_snapshot(self._plan)
         data = np.frombuffer(raw)
-        if not isinstance(path_identity, str) or not path_identity:
+        if not isinstance(path_identity, str) or not path_identity.strip():
             raise ValueError("Supply the Q4 loading path identity.")
         return atomic_savez(path, index=i, fields=data,
                             digest=fingerprint(self._identity, path_identity, i, data))
 
-    def load(self, path, *, path_identity):
-        if self.increment or not isinstance(path_identity, str) or not path_identity:
+    def load(self, path, *, path_identity, max_increment=None):
+        if self.increment or not isinstance(path_identity, str) or not path_identity.strip():
             raise ValueError("Restore onto a fresh director shell with loading path identity.")
-        with np.load(path, allow_pickle=False) as archive:
-            fields, i = archive["fields"], int(archive["index"].item())
-            if (i < 0 or fields.dtype != np.float64 or not np.isfinite(fields).all()
-                    or archive["digest"].item() != fingerprint(self._identity, path_identity, i, fields)):
-                raise ValueError("Q4 checkpoint does not match this trajectory.")
+        # Validate the original scalar before conversion. int(2.9) would pass
+        # an intact digest for increment 2 and silently accept a damaged clock.
+        archive = np.load(path, allow_pickle=False)
+        if not isinstance(archive, np.lib.npyio.NpzFile):
+            raise ValueError("Expected a Q4 checkpoint archive.")
+        with archive:
+            if sorted(archive.files) != ["digest", "fields", "index"]:
+                raise ValueError("Incomplete or ambiguous Q4 checkpoint.")
+            index = archive["index"]
+            if index.ndim or index.dtype.kind not in "iu":
+                raise ValueError("Q4 checkpoint increment must be an integer scalar.")
+            i = int(index)
+            if not 0 <= i < 2**53 or (max_increment is not None and i > max_increment):
+                raise ValueError("Q4 checkpoint increment is outside the requested trajectory.")
+            fields, digest = archive["fields"], archive["digest"]
+            if (fields.ndim != 1 or fields.dtype != np.float64 or not np.isfinite(fields).all()
+                    or digest.ndim or digest.item() != fingerprint(self._identity, path_identity, i, fields)):
+                raise ValueError("Q4 checkpoint does not match this trajectory. Check mesh, material, "
+                                 "loading and time grid. Restart older equal-area models from zero.")
         self._native._q4_restore(self._plan, i, fields)
         self._increment = i

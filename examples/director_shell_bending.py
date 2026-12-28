@@ -10,7 +10,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-from dolfinx import fem
 from agentfem import constitutive, mesh, models, operators, results, studies, units, verification
 
 
@@ -35,7 +34,6 @@ def run(output):
     # Start flat. Give the tip +10 mm/s with a smooth cantilever profile;
     # rotation about y is minus the transverse slope. No subsequent load.
     speed = 10.
-    velocity = fem.Function(sheet.space)
 
     def initial_rates(x):
         s = x[0]/length
@@ -43,9 +41,7 @@ def run(output):
         wy = -speed/length*(3.*s-1.5*s**2)
         return np.vstack((0.*s, 0.*s, vz)), np.vstack((0.*s, wy, 0.*s))
 
-    velocity.sub(0).interpolate(lambda x: initial_rates(x)[0])
-    velocity.sub(1).interpolate(lambda x: initial_rates(x)[1])
-    step = model.step(target=sheet, density=density, initial_velocity=velocity,
+    step = model.step(target=sheet, density=density, initial_velocity=initial_rates,
                       dt=1.e-7, steps=100_000)  # 10 ms, no mass scaling
 
     output = Path(output)

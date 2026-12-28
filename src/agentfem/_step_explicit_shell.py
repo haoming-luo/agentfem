@@ -8,6 +8,7 @@ import numpy as np
 from dolfinx import fem, has_petsc
 
 from . import amplitudes
+from .fields import _shell_velocity
 from ._step_plastic_shell import _ShellStage
 from .interactions import ShellSurfaceContact
 from .time._spatial_inertia import SpatialInertia
@@ -115,15 +116,12 @@ class ExplicitShellStep(_ShellStage):
         self._last_sections = None
         self.state = mass.method.state
         v = self.state.v.x.array
-        velocity = request.option("initial_velocity")
+        velocity = _shell_velocity(shell.state.function_space, request.option("initial_velocity"))
         if velocity is not None:
-            if isinstance(velocity, fem.Function) and velocity.function_space == shell.state.function_space:
+            if isinstance(velocity, fem.Function):
                 v[:] = velocity.x.array
             else:
-                data = np.asarray(velocity)
-                if data.shape != (3,) or data.dtype.kind not in "iuf":
-                    raise ValueError("Provide a three-vector or mixed shell velocity Function.")
-                v[mass.u] = data
+                v[mass.u] = velocity
             if np.any(v[~mass.free]) or not np.isfinite(v).all():
                 raise ValueError("Initial velocity conflicts with supports or is not finite.")
         self._previous = self._faces._previous()

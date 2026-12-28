@@ -7,6 +7,7 @@ import numpy as np
 from dolfinx import fem
 
 from . import constraints, spaces
+from .fields import _shell_velocity
 from .mechanics._resident_inputs import mesh_identity
 from .mechanics.director_shell import DirectorShell
 
@@ -45,11 +46,10 @@ def _supports(space, selected, dofs):
 
 
 def _velocity(value, space, dofs, fixed):
+    value = _shell_velocity(space, value)
     if value is None:
         return None
     if isinstance(value, fem.Function):
-        if value.function_space != space:
-            raise ValueError("Use a velocity in this shell's mixed function space.")
         initial = value.x.array[dofs]
         initial[:, 3:5] = initial[:, [4, 3]] * [1., -1.]  # d_dot = omega cross ez
         # Interpolation evaluates mapped coordinates to machine precision.
@@ -57,11 +57,8 @@ def _velocity(value, space, dofs, fixed):
         scale = np.max(np.abs(initial), axis=0)
         initial[fixed & (np.abs(initial) <= 8*np.spacing(scale))] = 0.
     else:
-        xyz = np.asarray(value)
-        if xyz.shape != (3,) or xyz.dtype.kind not in "fiu":
-            raise ValueError("Use a translation triple or a mixed velocity function.")
         initial = np.zeros_like(dofs, dtype=float)
-        initial[:, :3] = xyz
+        initial[:, :3] = value
     if not np.isfinite(initial).all() or initial[:, 5].any():
         raise ValueError("Initial velocity must be finite, without drilling.")
     return initial
@@ -179,7 +176,7 @@ class DirectorShellStep:
         return self._plan.save(path, path_identity=self._trajectory(path_identity))
 
     def load(self, path, *, path_identity):
-        self._plan.load(path, path_identity=self._trajectory(path_identity))
+        self._plan.load(path, path_identity=self._trajectory(path_identity), max_increment=self.steps)
 
     def _translation(self, state):
         field = fem.Function(self._vectors, name="U")

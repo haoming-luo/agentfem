@@ -221,3 +221,46 @@ def test_missing_native_element_has_an_actionable_preflight_without_substitution
     with pytest.raises(RuntimeError, match="native shell extension"):
         model.step(target=sheet, **options)
     assert not model.steps
+
+
+def test_initial_rates_match_the_mixed_field():
+    _require_native()
+    model, sheet = _blank()
+    def rates(x):
+        return np.vstack((x[0], 0.*x[0], x[1])), (.2, -.4, 0.)
+    step = model.step(target=sheet, density=1000., dt=.001, steps=3, initial_velocity=rates)
+    x, y, _ = sheet.domain.geometry.x.T
+    np.testing.assert_allclose(step.state.v[:, :3], np.column_stack((x, x*0, y)), atol=1e-15)
+    # d_dot = omega cross ez, in geometry order after DOF reordering.
+    np.testing.assert_allclose(step.state.v[:, 3:], np.tile([-.4, -.2, 0.], (len(x), 1)))
+
+
+@pytest.mark.parametrize("rates", [
+    lambda x: np.zeros_like(x),
+    lambda x: ((1., 2.), (0., 0., 0.)),
+    lambda x: ((0., 0., 0.), (0., 0., 1.)),
+])
+def test_invalid_initial_rates_do_not_register_a_step(rates):
+    model, sheet = _blank()
+    with pytest.raises(ValueError, match="rate|drilling"):
+        model.step(target=sheet, density=1000., dt=.001, steps=3, initial_velocity=rates)
+    assert not model.steps
+
+
+def test_load_rejects_damaged_clock_and_payload_before_commit(tmp_path):
+    base = _stretch()
+    base.solve(until=2)
+    original = base.save(tmp_path/"intact.npz", path_identity="stretch")
+    fresh = _stretch()
+    with np.load(original, allow_pickle=False) as archive:
+        data = dict(archive)
+    damaged = tmp_path/"damaged.npz"
+    for change in ({"index": 2.9}, {"index": [2]}, {"index": True}, {"index": 6},
+                   {"digest": [data["digest"]]}, {"fields": data["fields"][:-1]}):
+        np.savez(damaged, **{**data, **change})
+        with pytest.raises(ValueError, match="checkpoint"):
+            fresh.load(damaged, path_identity="stretch")
+        assert fresh.increment == 0
+        np.testing.assert_array_equal(fresh.state.layers, 0.)
+    fresh.load(original, path_identity="stretch")
+    np.testing.assert_array_equal(fresh.solve().layers, base.solve().layers)

@@ -737,3 +737,13 @@ def test_refinement_rejects_inconsistent_ticks_before_accepting_a_state(tmp_path
     path.write_text(json.dumps(saved))
     fresh.load(path, path_identity="clock")
     assert fresh.steps == 34 and fresh.shell.accepted_increment == 11
+
+
+def test_initial_rates_match_uniform_translation_on_explicit_mitc4():
+    model, shell = blank("quadrilateral", study=study(), layers=7)
+    def rates(x):
+        return (.2, .3, -.1), np.zeros_like(x)
+    step = model.step(target=shell, density=1000., dt=.001, steps=3, initial_velocity=rates)
+    step.solve()
+    np.testing.assert_allclose(shell.state.x.array[step.inertia.u],
+                               np.tile([.0006, .0009, -.0003], (4, 1)), atol=1.e-14)

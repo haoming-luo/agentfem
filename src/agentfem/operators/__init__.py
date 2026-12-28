@@ -12,7 +12,6 @@ from .beam import timoshenko_beam_operator
 from .plate import reissner_mindlin_plate_operator
 from ._linear_shell import linear_shell_operator
 from ._plastic_shell import plastic_shell
-from ._director import director_shell
 from . import elasticity
 from .core import (
     LumpedMassOperator,
@@ -58,6 +57,7 @@ from .core import (
     xtmx,
     xtmy,
 )
+from ._director import director_shell
 from .dispatch import stiffness
 from .cell_gradient import CellGradientEnergyOperator, cell_gradient_energy
 from .cell_transfer import (

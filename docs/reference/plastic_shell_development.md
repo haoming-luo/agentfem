@@ -264,8 +264,11 @@ step.solve(workers=4)
 
 - One rank, flat XY, convex Q1 quads, native shell extension. No silent
   fallback. Use a positive dimensionless hourglass coefficient and check
-  artificial energy and mesh sensitivity. Use either a translation triple
-  or a mixed velocity field. Rotations describe supports and initial rates;
+  artificial energy and mesh sensitivity. For both explicit shell formulations, pass a translation triple, a mixed
+  velocity field or a pure function as `initial_velocity`. A function receives
+  reference coordinates shaped `(3, n)` and returns `(translation, angular_velocity)`
+  in length/time and radians/time. Each rate is a triple or a `(3, n)` array.
+  The two fields may have different interpolation sites. Rotations describe supports and initial rates;
   the evolved variable is a unit director without a drilling degree of freedom.
 - The incremental corotational plane-stress J2 return solves one scalar
   consistency equation. It uses the supplied isotropic table, with a plateau
