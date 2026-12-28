@@ -263,6 +263,29 @@ plastic work; external work includes contact on the sheet. Do not add
 friction dissipation to that balance again. A released moving sheet is
 not an equilibrated springback shape.
 
+**Check contact at the time scale of the load.** The tool history stores
+`max_penetration` at saved frame times. In the public press, peak die
+penetration occurs between two such frames. Track the peak on every
+accepted increment using the public samples. Exclude points outside the
+active surface extent when a tool has a rim.
+
+```python
+peak = {}
+
+def observe(sheet, fraction):
+    for name in ("punch", "die"):
+        points = step.contact_samples(name)
+        gap = points["gap"][~points["outside"]]
+        depth = max(0.0, -float(gap.min(initial=0.0)))
+        if name not in peak or depth > peak[name][0]:
+            peak[name] = (depth, sheet.accepted_increment)
+
+step.solve(accepted=observe)  # start from a fresh step
+```
+
+For a resumed run, compare the two segments' maxima. The force histories
+contain the increments accepted during each invocation.
+
 Read one frame from a trusted, sealed output directory, even after moving
 the entire run. The optional PyVista reader needs no solver:
 

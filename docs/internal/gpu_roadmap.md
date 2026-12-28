@@ -5,7 +5,7 @@ Development branch · 2026-12-27 · [second-stage qualification](gpu_phase2.md).
 Model steps default to `auto`. A cold installation retains the CPU solver.
 Each new device, operating system and combination needs its own acceptance record.
 
-The [T4 trajectory record](../../evidence/performance/2026-12-27-t4-trajectory.json)
+The [T4 trajectory record](https://github.com/haoming-luo/agentfem/blob/154a3018e54cc00117cf9d5f0cd48b904480fd94/evidence/performance/2026-12-27-t4-trajectory.json)
 covers the two restart laws, seven material histories and 18 measured mesh
 sizes. It identifies the installed base, the eight changed source files
 from `ff2347a7` and their hashes. Later changes to time integration have
@@ -56,7 +56,7 @@ additional solver families. They each need independent numerical evidence.
 
 ### Joint T4 and Mac acceptance · 2026-12-27
 
-[Raw measurements and replay instructions](../../evidence/performance/2026-12-27-workload-learning.json)
+[Raw measurements and replay instructions](https://github.com/haoming-luo/agentfem/blob/154a3018e54cc00117cf9d5f0cd48b904480fd94/evidence/performance/2026-12-27-workload-learning.json)
 bind the public PDE base, 25 source digests and the test script.
 The same sources ran in an installed macOS arm64 wheel and an isolated
 Linux overlay on an installed package. Only the latter used CUDA.
@@ -96,7 +96,7 @@ importing CUDA. Native Windows CUDA remains a separate qualification.
 
 ## Earlier automatic learning controls
 
-The [installed controls](../../evidence/performance/2026-12-27-automatic-learning.json)
+The [installed controls](https://github.com/haoming-luo/agentfem/blob/154a3018e54cc00117cf9d5f0cd48b904480fd94/evidence/performance/2026-12-27-automatic-learning.json)
 start from an empty local record for each workload. The application builds
 a fresh model and requests one result at a time. No calibration command or
 second solve is used. That free Linux T4 session ran 32 public Steps.
@@ -130,7 +130,7 @@ requires x64, a precompiled serial installation and NVIDIA hardware.
 
 ## Explicit calibration qualification
 
-The [Linux T4 run](../../evidence/performance/2026-12-27-t4-auto-steps.json)
+The [Linux T4 run](https://github.com/haoming-luo/agentfem/blob/154a3018e54cc00117cf9d5f0cd48b904480fd94/evidence/performance/2026-12-27-t4-auto-steps.json)
 tested four public model Steps in FP64. Each started with an empty profile
 directory. After one warm-up per device and three alternating pairs, a fresh
 Step used the default policy. Times cover construction through return of the
@@ -158,7 +158,7 @@ at zero on the repeat session. Each CUDA wave observation then recorded
 the same 108 MiB reservation. The free-memory guard and timing margin
 are unchanged.
 
-The [earlier 6,591-DOF run](../../evidence/performance/2026-12-27-auto-dispatch.json)
+The [earlier 6,591-DOF run](https://github.com/haoming-luo/agentfem/blob/154a3018e54cc00117cf9d5f0cd48b904480fd94/evidence/performance/2026-12-27-auto-dispatch.json)
 retained CPU because the slowest GPU solve times 1.05 exceeded the fastest
 CPU solve. Keep this counterexample when interpreting the table. The solver
 uses local measurements and has no fixed DOF crossover.
@@ -288,7 +288,7 @@ Do not carry numeric factors across a failed attempt to save setup time.
 
 ### Installed nonlinear qualification and explicit readback
 
-The [T4 receipt](../../evidence/performance/2026-12-27-colab-step-t4.json)
+The [T4 receipt](https://github.com/haoming-luo/agentfem/blob/154a3018e54cc00117cf9d5f0cd48b904480fd94/evidence/performance/2026-12-27-colab-step-t4.json)
 identifies the installed public baseline `1701e27d`, the source hashes for
 each comparison and the independent Mac CPU control. The
 [Colab driver](gpu_execution.md#reproduce-the-installed-step-comparison-on-colab)
@@ -364,7 +364,7 @@ Keep one model and one Step API. The default installation stays CPU-only
 with no new dependency. The next performance decision depends on measured
 preparation, reset and solve costs on the same device.
 
-[Mac measurements and source identifiers](../../evidence/performance/2026-12-27-gpu-plans-mac.json)
+[Mac measurements and source identifiers](https://github.com/haoming-luo/agentfem/blob/154a3018e54cc00117cf9d5f0cd48b904480fd94/evidence/performance/2026-12-27-gpu-plans-mac.json)
 cover real FE assembly with a CPU contract driver for sparse dispatch.
 An eight-increment insulated hold dropped from 65 symbolic plans to two,
 with all 121 numerical factorizations retained. Fixed-step Maxwell went
@@ -411,7 +411,7 @@ also passed against segmented CPU controls. The insulated hold performed
 
 ### Joint PDE and GPU qualification
 
-The [second Linux T4 receipt](../../evidence/performance/2026-12-27-t4-pde.json)
+The [second Linux T4 receipt](https://github.com/haoming-luo/agentfem/blob/154a3018e54cc00117cf9d5f0cd48b904480fd94/evidence/performance/2026-12-27-t4-pde.json)
 combines `4844d918` with the PDE sources at `5422fd0a`. The installed
 base wheel uses the same runtime sources as `8c31c1c3`. The verifier
 checked the twelve overlaid Python files against the Mac wheel and the
@@ -444,7 +444,7 @@ other operating systems require separate evidence.
 | Priority | Deliverable | Decision rule |
 | --- | --- | --- |
 | P0 regression | Installed nonlinear restart on NVIDIA | Repeat both passing fresh-process checks when changing the checkpoint, material or sparse solver. Match all histories and require fresh device state. |
-| P0 regression | Changing-tangent cost | Maintain the [paired T4 control](../../evidence/performance/2026-12-27-cudss-paired-t4.json). Six pairs per mesh gave 1.56× and 1.51× on the larger repeated series and at most 3.2% slowdown on changing tangents. Recheck the 1.2× and 5% gates on changes to reduction or factorization. |
+| P0 regression | Changing-tangent cost | Maintain the [paired T4 control](https://github.com/haoming-luo/agentfem/blob/154a3018e54cc00117cf9d5f0cd48b904480fd94/evidence/performance/2026-12-27-cudss-paired-t4.json). Six pairs per mesh gave 1.56× and 1.51× on the larger repeated series and at most 3.2% slowdown on changing tangents. Recheck the 1.2× and 5% gates on changes to reduction or factorization. |
 | P1 | Complete explicit projects | Compare against the optimized installed CPU route with identical outputs, checkpoints and contact histories. Require two public workloads with at least 1.2× median job speedup after including setup and output before recommending GPU execution. |
 | P1 | Repeatable delivery | Reuse the same synthetic controls in the installed verifier and exported notebook. Keep the cloud runner optional. Record hardware, versions and source hashes for each supported OS. Native Windows CUDA remains a separate check. |
 

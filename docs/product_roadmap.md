@@ -53,15 +53,19 @@ and [portable project checks](portable_projects.md) as regression requirements.
 | Accelerate | The [installed nonlinear Step](internal/gpu_execution.md#nonlinear-step-on-a-tesla-t4) passed with CPU, CUDA material, cuDSS and both on 8c31c1c3. Retain rejection checks and the slower T4 result on this small control. The [automatic policy](internal/gpu_execution.md#learning-from-ordinary-solves) starts fresh workloads on CPU. Recheck eligible device choices on the integrated build. |
 | Freeze | Require API review, documentation and scientific checks, a clean source build, installed serial and MPI suites, and matching candidate artifacts. Keep the development identifier until a separate version freeze. |
 
-**Public API review vs 0.6.1.** Across 58 modules, 1,782 discovered calls
-became 1,793; none were removed. The strict comparison flags eight changes:
-optional component names on save/load, opt-in GPU probing, trailing optional
-friction and slip speed on two contact exports, trailing optional Maxwell
-density, optional nonlinear transient Jacobian and the upgrade report's
-version default. Existing call shapes remain valid. For the old snapshot
-resolve the four public lazy backend exports before inspection. The new
-snapshot uses their declared export map directly. Opaque exception constructors
-are listed separately. This checks signatures, not checkpoint interchangeability.
+**Public API review vs 0.6.1.** The installed candidate at `154a3018`
+exposes 1,796 calls across 58 modules, up from 1,782. No module or call
+was removed. The strict comparison identified 13 changed signatures.
+Existing positional arguments retain their order. Review the new compute
+policy, MPI communicator, contact quadrature and friction controls, Maxwell
+density, transient Jacobian, checkpoint component names, GPU probe and
+upgrade report version. Material probes now accept coordinates as an
+alternative to a cell index. A cell without a point index still selects
+point zero.
+
+For the 0.6.1 snapshot, resolve the four lazy backend exports before
+inspection. The candidate declares them directly. The audit reports opaque
+constructors separately. Test old checkpoints independently of call signatures.
 
 ## Shell forming · 0.6.2 experimental candidate
 

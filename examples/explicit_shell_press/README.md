@@ -15,16 +15,34 @@ agentfem show outputs/003-continuous --summary --json
 agentfem verify outputs/003-continuous --json
 ```
 
-Use the printed directories if the numbers differ. Verification of the run
-record does not establish physical accuracy. Keep all
-files beside the checkpoint. The first stop is halfway through the clock,
-not the end of the process. Compare accepted increments 201–400 with the
-continuous run. The first field frame of the resumed run is the saved state.
+Use the printed directories if the numbers differ. Keep all files beside
+the checkpoint. At increment 200 the punch is sliding at full depth.
+The resumed force histories cover increments 201–400. The first resumed
+field frame repeats the saved state at 2 µs. Count that frame once when
+joining the two runs.
+
+## What the contact test measures
+
+Each sphere starts 0.01 mm from its sheet face. At increment 260 the
+distance between the sphere surfaces reaches 0.06653 mm, below the fixed
+nominal sheet thickness of 0.10 mm. This makes the response sensitive to
+the penalty stiffness and contact sampling. The sphere clearance alone
+does not give the penetration at a sheet integration point.
+
+The default 400-step run on macOS recorded peak penetration of 0.01582 mm
+at the punch (increment 260) and 0.01950 mm at the die (273). Both tools
+were clear at the end, with the sheet still moving. Use this example for
+contact and restart checks. A forming accuracy study would also need
+independent checks of tool clearance, thickness and mesh convergence.
 
 Read positive Z upward. `punch_Fz` and `die_Fz` are forces on the sheet in N
 after each accepted increment. `sheet.xdmf` records displacements, rotations
 and five plastic strain layers. `tools/history.jsonl` contains tool motion,
 forces, moments and the work ledger at field times. Energy is in N mm.
+The default 20-increment frame spacing misses the die peak. To measure
+all accepted increments, inspect `step.contact_samples(name)["gap"]` in
+`observe` before the frame filter. For these two complete spheres, the
+penetration is the positive part of the negative gap.
 With PyVista installed, `results.read_shell_scene("outputs/003-continuous", frame=10)`
 returns the physical sheet, both spheres and the recorded state at 2 µs.
 The sheet includes the displacement once. Do not warp it again.

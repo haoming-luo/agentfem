@@ -669,7 +669,7 @@ solver and plan lifetime or the explicit windows and graph replays. A valid
 CPU decision can pass the numerical checks. Claim GPU acceptance only for
 rows with a verified GPU decision and device calls.
 
-The [T4 evidence](../../evidence/performance/2026-12-27-colab-step-t4.json)
+The [T4 evidence](https://github.com/haoming-luo/agentfem/blob/154a3018e54cc00117cf9d5f0cd48b904480fd94/evidence/performance/2026-12-27-colab-step-t4.json)
 uses separate kernels on the existing test VM through the CLI runtime
 client. The installed comparisons record the implicit changes and two
 rejected explicit variants. See `explicit_contact.direct` for the final
