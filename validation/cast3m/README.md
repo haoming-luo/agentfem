@@ -15,9 +15,12 @@ A same-name archive can have a different specimen, material or history.
 [Assignments](extension.csv) split the 71 inputs left after the first
 15 additions: 24 platform, 47 tester 001. Each input appears once.
 `assigned` indicates responsibility, not a verdict. The [follow-up
-receipt](evidence/2026-12-28/extension.md) covers 13 additional inputs
-and lists 11 platform gaps. The [six archive investigations](diagnostics/README.md)
-are separate from this count.
+receipt](evidence/2026-12-28/extension.md) covers 13 additional inputs.
+[Mixed quadratic conduction](mixed_heat/README.md) brings platform coverage
+to 14/24. Ten finite-volume decks still require their specified flux schemes.
+[Installed checks and batch 11](evidence/2026-12-28/mixed-fracture.md)
+record 13 of the 47 tester assignments, including the failed frequency check.
+The [six archive investigations](diagnostics/README.md) are separate from this count.
 
 ## Reproduce a check
 

@@ -9,7 +9,8 @@ release qualification is represented by these results.
 
 **Follow-up, separate wheel:** [six observations investigated](../../diagnostics/README.md)
 and [13 of the remaining 71 inputs exercised](extension.md). The figures
-below describe the earlier snapshot and are not cumulative.
+below describe the earlier snapshot and are not cumulative. See
+[mixed elements, fracture readback and batch 11](mixed-fracture.md) for the next wheel.
 
 | Scope | Installed observations | Open issues |
 | --- | --- | --- |

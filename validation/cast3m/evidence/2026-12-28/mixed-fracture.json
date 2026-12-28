@@ -1,0 +1,420 @@
+{
+  "wheel_sha256": "f17ea1703c4bc9134926c26f909c319690098b76346b872033ef3bae83577d1d",
+  "platform": "macOS arm64, CPython 3.11.15, 0.6.3.dev0",
+  "scope": "Independent installed AgentFEM runs, not new Cast3M executions. All completed; all inspected and integrity-verified. Exit codes use run --require-verified.",
+  "runs": [
+    {
+      "deck": "rupt4",
+      "run_id": "check3",
+      "configuration": "base",
+      "case_sha256": "985a73540a5b29624f36146d39d2161ccc647b40183e4ec4fdc10296f72340ec",
+      "manifest_sha256": "72616c2ed044543e007b3f0d40dc601327c57b40114b104cb8f1857def55df76",
+      "verification_exit": 0,
+      "failed_claims": [],
+      "measurements": {
+        "K1_daN_mm_1p5": 18.0203665084872,
+        "energy_J_m": 3.629469037357899
+      }
+    },
+    {
+      "deck": "rupt4",
+      "run_id": "check3fine",
+      "configuration": "CRACK_REFINE=2",
+      "case_sha256": "985a73540a5b29624f36146d39d2161ccc647b40183e4ec4fdc10296f72340ec",
+      "manifest_sha256": "e099435183dca2523538a889af8a8713fc2043ec0fdaa1261bb9cf43c8c392ea",
+      "verification_exit": 0,
+      "failed_claims": [],
+      "measurements": {
+        "K1_daN_mm_1p5": 18.026021853693916,
+        "energy_J_m": 3.633313466119229
+      }
+    },
+    {
+      "deck": "rupt9",
+      "run_id": "check3",
+      "configuration": "base",
+      "case_sha256": "c6ee2b3e990fc1e320b2238d9ca948a31e1ecd4a5c8624f44eb3ddaf2e404cc5",
+      "manifest_sha256": "59184e6bdfa3aa49e115a843ebb591b97be9be0d4d0db7ec3d036bc538c9f5f5",
+      "verification_exit": 0,
+      "failed_claims": [],
+      "measurements": {
+        "KI_theta": 152.29995927863504,
+        "KII_theta": -72.72018041483778,
+        "shared_dofs": 244,
+        "J_direct": 0.12708850734622187,
+        "J_modes": 0.12959993517307405
+      }
+    },
+    {
+      "deck": "rupt9",
+      "run_id": "check3",
+      "configuration": "first five angular divisions doubled",
+      "case_sha256": "bb919f47276ce1813fa8e135ed1ff8b795c0bfbf7a0b1004823925f5850d5d15",
+      "manifest_sha256": "29ebbd0e33b4349cfa784e54a053f5c60a5794f566bf081f43536c96ca23489f",
+      "verification_exit": 0,
+      "failed_claims": [],
+      "measurements": {
+        "KI_theta": 151.0490383351896,
+        "KII_theta": -72.41966440286457,
+        "shared_dofs": 244,
+        "J_direct": 0.12732954695675644,
+        "J_modes": 0.12767490997265143
+      }
+    },
+    {
+      "deck": "ther4m",
+      "run_id": "check3base",
+      "configuration": "base",
+      "case_sha256": "b7751036b30e4b2d7aca85c3bd4994029a2c9d2565ea75779d0414e5f327a492",
+      "manifest_sha256": "0eaff613b9dc16f9976ac86a724837c377a635163f45f542c4b76e760d02cc14",
+      "verification_exit": 0,
+      "failed_claims": [],
+      "measurements": {
+        "convection_top": 102.12488712383394,
+        "convection_power": 5932.158397808376,
+        "flux_top": 11.243219939119468,
+        "flux_power": 80.00000000019043,
+        "source_top": 21.34869894700234,
+        "source_power": 890.0000000002917
+      }
+    },
+    {
+      "deck": "ther4m",
+      "run_id": "check3doubled",
+      "configuration": "--flux 40",
+      "case_sha256": "b7751036b30e4b2d7aca85c3bd4994029a2c9d2565ea75779d0414e5f327a492",
+      "manifest_sha256": "7068d30e105e5a0fcb0f7122eb43b01cec3c72ad5e839e7986e5b66ee6964519",
+      "verification_exit": 0,
+      "failed_claims": [],
+      "measurements": {
+        "convection_top": 102.12488712383394,
+        "convection_power": 5932.158397808376,
+        "flux_top": 12.4864398782379,
+        "flux_power": 160.00000000019983,
+        "source_top": 21.34869894700234,
+        "source_power": 890.0000000002917
+      }
+    },
+    {
+      "deck": "ther4m",
+      "run_id": "check3cells",
+      "configuration": "--cell-source",
+      "case_sha256": "b7751036b30e4b2d7aca85c3bd4994029a2c9d2565ea75779d0414e5f327a492",
+      "manifest_sha256": "100dd5efede33b1299c0b121b38b1e20e4bac2fc0344ecfb029065acebc18c50",
+      "verification_exit": 3,
+      "failed_claims": [
+        "source_power"
+      ],
+      "measurements": {
+        "convection_top": 102.12488712383394,
+        "convection_power": 5932.158397808376,
+        "flux_top": 11.243219939119468,
+        "flux_power": 80.00000000019043,
+        "source_top": 20.432199391185407,
+        "source_power": 800.0000000002829
+      }
+    },
+    {
+      "deck": "ther4m",
+      "run_id": "check3omitted",
+      "configuration": "--omit-interface",
+      "case_sha256": "b7751036b30e4b2d7aca85c3bd4994029a2c9d2565ea75779d0414e5f327a492",
+      "manifest_sha256": "1c278a6b2e866e598edc1a54fedc3b4154d416d91450759572a55d20c2c01d1f",
+      "verification_exit": 3,
+      "failed_claims": [
+        "source_power",
+        "source_top"
+      ],
+      "measurements": {
+        "convection_top": 102.12488712383394,
+        "convection_power": 5932.158397808376,
+        "flux_top": 11.243219939119468,
+        "flux_power": 80.00000000019043,
+        "source_top": 19.333994207209336,
+        "source_power": 696.6666666669347
+      }
+    },
+    {
+      "deck": "elas17",
+      "run_id": "check3",
+      "configuration": "TRUSS_DT=0",
+      "case_sha256": "5bd1456d65d27ccf17998d830768a118003b1e7f1431a92057cac5d6f92811a8",
+      "manifest_sha256": "fa56800c014197f9d1ec80266c16edf534acb2a26011312a79aebc9dd48edb3d",
+      "verification_exit": 3,
+      "failed_claims": [
+        "U1",
+        "U2",
+        "V1",
+        "V2",
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5"
+      ],
+      "measurements": {
+        "U1": -0.001090909092668182,
+        "V1": 0.005454545347240957,
+        "U2": 0.0009090909073318198,
+        "V2": 0.004545454439909138,
+        "L1": -545.4545463340911,
+        "L2": 771.3892170837352,
+        "L3": 454.54545366590975,
+        "L4": -642.8243452893607,
+        "L5": 454.5454536659099,
+        "L6": 0
+      }
+    },
+    {
+      "deck": "elas17",
+      "run_id": "check3base",
+      "configuration": "base",
+      "case_sha256": "5bd1456d65d27ccf17998d830768a118003b1e7f1431a92057cac5d6f92811a8",
+      "manifest_sha256": "83946a6df22560e9ed39be4ab803af9f6a85a15482a89f566c0f3a1f8842a6dc",
+      "verification_exit": 0,
+      "failed_claims": [],
+      "measurements": {
+        "U1": -0.0012727272780045443,
+        "V1": 0.006363636254572777,
+        "U2": 0.0007272727219954575,
+        "V2": 0.0036363635325773183,
+        "L1": -636.3636390022721,
+        "L2": 899.9540888781095,
+        "L3": 363.6363609977293,
+        "L4": -514.2594734949864,
+        "L5": 363.63636099772873,
+        "L6": 0
+      }
+    },
+    {
+      "deck": "test_pres_cham",
+      "run_id": "check3",
+      "configuration": "base",
+      "case_sha256": "ad46dcd46864b2efc60b697a8f33fd1fcea74cc797ef14859feb95ff32a44feb",
+      "manifest_sha256": "de4592dd1b04f03222ed7443b90c5d2d034588ba33c2b1a58b93fbfe54c8b377",
+      "verification_exit": 0,
+      "failed_claims": [],
+      "measurements": {
+        "relative_force_balance_error": 2.322938914051404e-12,
+        "strain_energy": 16.078939854474946,
+        "natural_load_work": 16.07893985432107,
+        "prescribed_motion_work": 0,
+        "provider_constraint_work": 0,
+        "external_work": 16.07893985432107,
+        "energy_balance_error": -1.538751348562073e-10,
+        "peak_pressure": 4000000,
+        "tip_gap": 2.168404344971009e-18,
+        "Rz_node": 16000.000000764014,
+        "Rz_cell": 16000.000000764063,
+        "My_node": -2133.333333438597,
+        "My_cell": -2133.3333334385975,
+        "uz_node": -0.003470553743736013,
+        "uz_cell": -0.003470553743736015
+      }
+    },
+    {
+      "deck": "dyna8",
+      "run_id": "check3",
+      "configuration": "base",
+      "case_sha256": "eab8441d8f1616ac5a1bf4c84b7fe905d7d2ceda366a7d206d5f4dbfc66b5d1c",
+      "manifest_sha256": "5a067e8e6ddc427d817de7f7cb93d881cd2062cd70da8abd2d2a4354c1d48e6d",
+      "verification_exit": 3,
+      "failed_claims": [
+        "f2",
+        "f3",
+        "f4",
+        "f5",
+        "f6"
+      ],
+      "measurements": {
+        "density": 7800,
+        "f1": 8.471963456498598,
+        "f2": 16.51678775190891,
+        "f3": 51.02866234241609,
+        "f4": 65.70212406381987,
+        "f5": 130.48851792459,
+        "f6": 135.24008891154674
+      }
+    }
+  ],
+  "fracture_checks": [
+    {
+      "mesh": "original",
+      "rupt4": {
+        "radii_m": [
+          0.02,
+          0.03,
+          0.04
+        ],
+        "bulk_N_m": [
+          73.22076468752152,
+          57.583521577379024,
+          45.00926016691261
+        ],
+        "face_work_N_m": [
+          -74.52215709153576,
+          -90.17393669805361,
+          -102.75173651088299
+        ],
+        "J_N_m": [
+          147.74292177905727,
+          147.75745827543264,
+          147.76099667779562
+        ],
+        "relative_span": 0.00012232523564903827,
+        "energy_difference_J_N_m": [
+          147.75858199733705,
+          147.76157914231368,
+          147.76281247952383
+        ],
+        "max_relative_difference": 0.0001059964030167837
+      },
+      "rupt9": {
+        "layers": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "KI_MPa_sqrt_mm": [
+          153.77741947119625,
+          153.14317819266802,
+          152.9137253003153,
+          152.4611989555566,
+          152.2222701867894,
+          152.2999592786461
+        ],
+        "KII_MPa_sqrt_mm": [
+          -73.85386858948158,
+          -72.91757098573781,
+          -72.74055545782387,
+          -72.90239877594607,
+          -72.64344392412039,
+          -72.72018041484351
+        ],
+        "J_N_mm": [
+          0.1298637216757667,
+          0.12860261850092417,
+          0.12820630559444465,
+          0.12737940874405337,
+          0.1269460457402703,
+          0.1270885073462225
+        ],
+        "J_modes_N_mm": [
+          0.13241359333407962,
+          0.1309026135936218,
+          0.13046577086057531,
+          0.12994425505085058,
+          0.12944153716119414,
+          0.12959993517309318
+        ],
+        "energy_difference_J_N_mm": [
+          0.12986372173451333,
+          0.12860261847658094,
+          0.12820630556076296,
+          0.12737940882079357,
+          0.12694604574203794,
+          0.1270885073845207
+        ],
+        "max_relative_difference": 6.024536425286442e-10,
+        "max_local_relative_residual": 1.7354901605110362e-13
+      }
+    },
+    {
+      "mesh": "refinement sensitivity",
+      "rupt4": {
+        "radii_m": [
+          0.02,
+          0.03,
+          0.04
+        ],
+        "bulk_N_m": [
+          73.05888440369128,
+          57.45524226834624,
+          44.904778524177864
+        ],
+        "face_work_N_m": [
+          -74.78697880702337,
+          -90.39152927603547,
+          -102.94222490429355
+        ],
+        "J_N_m": [
+          147.84586321071464,
+          147.8467715443817,
+          147.84700342847142
+        ],
+        "relative_span": 0.000007712146545710422,
+        "energy_difference_J_N_m": [
+          147.84657422084456,
+          147.84688910207677,
+          147.84701431791447
+        ],
+        "max_relative_difference": 0.000004809131040062198
+      },
+      "rupt9": {
+        "layers": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "KI_MPa_sqrt_mm": [
+          151.30281462409056,
+          151.22206214818385,
+          151.15051116099718,
+          151.0307054872192,
+          151.08563909863406,
+          151.04903833518964
+        ],
+        "KII_MPa_sqrt_mm": [
+          -72.30521121600452,
+          -72.35232694969885,
+          -72.35038149721406,
+          -72.38666893287139,
+          -72.3885161698277,
+          -72.41966440287091
+        ],
+        "J_N_mm": [
+          0.12751171829760322,
+          0.1275173531974652,
+          0.127431970680615,
+          0.12731366480385164,
+          0.12740130497027946,
+          0.1273295469567636
+        ],
+        "J_modes_N_mm": [
+          0.12794866303384136,
+          0.1278685193940031,
+          0.12776879900795532,
+          0.12762797246819743,
+          0.1277047026487601,
+          0.12767490997265568
+        ],
+        "energy_difference_J_N_mm": [
+          0.12751171832581232,
+          0.12751735323779378,
+          0.12743197075337775,
+          0.12731366486051776,
+          0.12740130506116998,
+          0.1273295469950142
+        ],
+        "max_relative_difference": 7.13419101572299e-10,
+        "max_local_relative_residual": 4.0943631340676137e-13
+      }
+    }
+  ],
+  "ther4m_max_nodal_residual_W": 2.2816948330728337e-10,
+  "batch_11": {
+    "cases_passed": 12,
+    "cases_checked": 13,
+    "claims_passed": 60,
+    "claims_checked": 65,
+    "checks_sha256": "a57166e40b34d74695bf2e471cace842fa588c62525f321349d7c36ef98a94dc",
+    "dyna8_relative_frequency_difference": 1.383249070840975e-11,
+    "dyna8_max_independent_residual": 2.5554642500426146e-11
+  }
+}
