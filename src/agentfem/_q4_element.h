@@ -13,6 +13,7 @@ namespace afm_q4 {
 struct Quad {
     int id[4];
     double dx[4], dy[4], hg[4], area, stiffness, twist;
+    double xx=0, xy=0, yy=0, rx=0, ry=0, rz=0, bound=0;
 };
 struct Rule { double z, weight; };
 struct Chart {
@@ -38,6 +39,36 @@ struct Work {
     double kinetic=0, plastic=0, hourglass=0, internal=0, external=0;
     double projection_loss=0, kinetic_correction=0, idle=0;
 };
+
+// Transport the two material modes by the surface polar rotation.
+// The QR basis alone would make the stiffness depend on the orientation
+// of the reference axes under finite stretch. Include the virtual work
+// of both the basis and its additional in-plane polar angle.
+struct Stabilizer {
+    Vec force{}, gx{}, gy{};
+    double energy=0;
+};
+inline Stabilizer enhance(const Quad& q, Vec h, Vec e1, Vec e2, Vec e3,
+                          double L, double S, double R, double hn) {
+    if (!q.bound) return {};
+    const double x=dot(e1,h), y=dot(e2,h), w=L+R, inv=1./std::sqrt(w*w+S*S);
+    const double c=w*inv, s=-S*inv;
+    const double u=c*x+s*y, v=c*y-s*x;
+    const double a=q.xx*u+q.xy*v, b=q.xy*u+q.yy*v;
+    const double g=u*a+v*b;
+    // Continue the energy linearly in its modal norm above the plane-
+    // stress compliance bound. This is a recoverable numerical force,
+    // not a plastic strain or a second material update.
+    const double scale=g>q.bound ? std::sqrt(q.bound/g) : 1.;
+    const double du=q.rx*u+q.ry*v, dv=q.ry*u+q.rz*v;
+    const double ax=a*scale+du, ay=b*scale+dv;
+    const double fx=c*ax-s*ay, fy=s*ax+c*ay;
+    const double torque=y*fx-x*fy, k=torque*R*inv*inv;
+    return {e1*fx+e2*fy,
+            e2*torque+e3*(hn*fx)-(e1*S+e2*w)*k,
+            e3*(hn*fy)+(e2*S-e1*w)*k,
+            (g>q.bound ? g*scale-.5*q.bound : .5*g)+.5*(u*du+v*dv)};
+}
 
 inline void integrate(const Quad& c, const Section& material, const Point* points,
                       const Chart& previous, Chart& chart, const Layer* before,
@@ -134,6 +165,8 @@ inline void integrate(const Quad& c, const Section& material, const Point* point
         coupling+=.5*c.hg[j]*dot(p.d-director,p.x-centre);
     }
     const double hn=dot(e3,h), delta=hn+coupling;
+    const auto extra=enhance(c,h,e1,e2,e3,L,S,R,hn);
+    work.hourglass+=extra.energy;
     work.hourglass+=.5*(c.stiffness*(sq(h-e3*hn)+delta*delta)+kd*sq(hd));
     for (int j=0;j<4;++j) {
         auto& p=points[c.id[j]];
@@ -142,6 +175,8 @@ inline void integrate(const Quad& c, const Section& material, const Point* point
             +((p.d-director)*c.hg[j]-hd*.25)*(.5*delta);
         const auto dd=((p.x-centre)*c.hg[j]-h*.25)*(.5*delta);
         work.f[j].x+=fx*dx+fy*dy+du*c.stiffness-strain*dot(shear,g[j]);
+        if (c.bound)
+            work.f[j].x+=extra.force*c.hg[j]+extra.gx*dx+extra.gy*dy;
         work.f[j].d+=rx*dx+ry*dy+hd*(kd*c.hg[j])+dd*c.stiffness;
     }
     work.area=.25*c.area*jac;

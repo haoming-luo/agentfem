@@ -21,6 +21,7 @@ class DirectorBlank:
     contact_damping: float
     penetration_limit: float | None
     contact_thickness_limit: str | None
+    membrane_stabilization: str
 
     @property
     def space(self):
@@ -37,15 +38,18 @@ class DirectorBlank:
 
 
 def director_shell(model, *, thickness, hourglass, layers=7, shear_factor=5./6,
-                   contact_damping=0., penetration_limit=None, contact_thickness_limit=None):
+                   contact_damping=0., penetration_limit=None, contact_thickness_limit=None,
+                   membrane_stabilization="uniform"):
     """Select the explicit one-point director Q4, not the tied-shear MITC4.
 
     Use one flat XY blank, an isotropic Hill48 table and an odd number of
     Simpson layers. The table supplies incremental corotational J2, not a
     finite-strain plastic gradient. The director has no drilling rotation.
     Choose a positive dimensionless hourglass stiffness and verify artificial
-    energy. The optional contact_thickness_limit="facet" clips only the
-    reference contact diameter, never the physical section.
+    energy. With membrane_stabilization="enhanced" this coefficient sets a
+    floor for the condensed in-plane bending correction. Contact diameter
+    may be limited to the reference facet or median dual width ("facet"
+    or "dual"); neither alters section thickness.
     Use displacement and rotation for homogeneous supports only, e.g.
     fix rotation y,z on an x symmetry edge. Read results from the Step.
     """
@@ -63,4 +67,5 @@ def director_shell(model, *, thickness, hourglass, layers=7, shear_factor=5./6,
     if type(material) is not Hill48Plasticity or material.as_dict()["ratios"] != [1.]*6:
         raise ValueError("Director shells require an isotropic Hill48Plasticity table (all ratios one).")
     return DirectorBlank(domain, material, fields.shell(domain), thickness, layers,
-                         hourglass, shear_factor, contact_damping, penetration_limit, contact_thickness_limit)
+                         hourglass, shear_factor, contact_damping, penetration_limit, contact_thickness_limit,
+                         membrane_stabilization)

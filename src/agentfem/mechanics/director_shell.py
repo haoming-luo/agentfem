@@ -21,7 +21,34 @@ def _number(name, x, *, zero=False):
     return float(x)
 
 
-def _prepare(xyz, cells, material, t, rho, hg, shear, tools, damping, target):
+def _membrane_modes(xy, t, E, nu):
+    """Condense four zero-mean incompatible gradients on the initial section."""
+    direction = np.array([[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]])
+    # The non-affine displacement is h*xi*eta/4. The Jacobian ratio
+    # makes both internal modes orthogonal to a constant stress, even
+    # on a trapezoid. Use 2x2 quadrature here only, never in the J2 loop.
+    xy = xy - xy[:, :1]
+    center = xy.transpose(0, 2, 1) @ (direction / 4)
+    det = np.linalg.det(center)
+    inverse = np.linalg.inv(center)
+    D = E / (1-nu**2)*np.array([[1., nu, 0.], [nu, 1., 0.], [0., 0., (1-nu)/2]])
+    K = np.zeros((len(xy), 6, 6))
+    for r, s in direction / np.sqrt(3):
+        jac = xy.transpose(0, 2, 1) @ (direction*(1+direction[:, ::-1]*[s, r]) / 4)
+        j = np.linalg.det(jac)
+        # h/4 * xi*eta, plus the two enhanced modes in both directions.
+        grad = np.empty((len(xy), 3, 2))
+        grad[:, 0] = np.array([s, r]) @ np.linalg.inv(jac) / 4
+        grad[:, 1:] = np.array([r, s])[None, :, None]*inverse*(det/j)[:, None, None]
+        B = np.zeros((len(xy), 3, 6))
+        B[:, 0, ::2] = B[:, 2, 1::2] = grad[:, :, 0]
+        B[:, 1, 1::2] = B[:, 2, ::2] = grad[:, :, 1]
+        K += (t*j)[:, None, None]*(B.transpose(0, 2, 1) @ D @ B)
+    # Static condensation: no additional global or history unknowns.
+    return K[:, :2, :2] - K[:, :2, 2:] @ np.linalg.solve(K[:, 2:, 2:], K[:, 2:, :2])
+
+
+def _prepare(xyz, cells, material, t, rho, hg, shear, tools, damping, target, stabilization):
     if (xyz.ndim != 2 or xyz.shape[1] != 3 or not np.isfinite(xyz).all()
             or not len(xyz) or np.ptp(xyz[:, 2]) != 0):
         raise ValueError("Expected a flat reference sheet parallel to XY.")
@@ -72,7 +99,25 @@ def _prepare(xyz, cells, material, t, rho, hg, shear, tools, damping, target):
     normal = sum(p.law.penalty for p in tools)
     slip = sum(p.friction.tangential_penalty for p in tools if p.friction)
     # Sum the per-tool penalty bounds, including the friction lever arm.
-    kt = np.maximum(elastic+artificial, transverse*gradient+2*artificial)
+    extra, correction, limited = 0., None, 0
+    if stabilization == "enhanced":
+        # Retain a coercive floor after saturation, but never make a
+        # slender elastic mode stiffer than its condensed solution.
+        values, basis = np.linalg.eigh(_membrane_modes(xy, t, E, nu))
+        limited = int(np.count_nonzero(values[:, 0] < stiffness))
+        if not np.all(values > 0):
+            raise ValueError("Singular enhanced Q4 plane-stress modes.")
+        def components(eigenvalues):
+            tensor = (basis*eigenvalues[:, None, :]) @ basis.transpose(0, 2, 1)
+            return tensor[:, (0, 0, 1), (0, 1, 1)]
+        difference = values-stiffness[:, None]
+        delta = np.maximum(0., difference)
+        correction = np.ascontiguousarray(
+            np.column_stack((components(delta), components(np.minimum(0., difference)))))
+        extra = delta[:, 1]*(mode*mode).sum(axis=1)
+    elif stabilization != "uniform":
+        raise ValueError("Choose membrane_stabilization='uniform' or 'enhanced'.")
+    kt = np.maximum(elastic+artificial+extra, transverse*gradient+2*artificial)
     kt += (.25*normal+.5*slip)*area
     kr = bend + transverse*shear_norm + 2*stiffness*coupling + slip*area*t*t/8
     # Half-step dashpot: dt^2 K/4 + dt C/2 <= M, C proportional to sqrt(M).
@@ -95,7 +140,7 @@ def _prepare(xyz, cells, material, t, rho, hg, shear, tools, damping, target):
     weights = np.column_stack((lump(area), lump(mass), lump(rotary)))
     if not np.isfinite(weights).all() or np.any(weights <= 0):
         raise ValueError("Every Q4 node needs positive finite inertia.")
-    return conn, weights, physical, estimate()
+    return conn, weights, physical, estimate(), correction, limited
 
 
 def _contact_gauge(xyz, cells, t, mode):
@@ -108,13 +153,20 @@ def _contact_gauge(xyz, cells, t, mode):
     """
     if mode is None:
         return np.full(len(xyz), t)
-    if mode != "facet":
-        raise ValueError("Use contact_thickness_limit='facet' or None.")
+    if mode not in ("facet", "dual"):
+        raise ValueError("Use contact_thickness_limit='facet', 'dual' or None.")
     p = xyz[np.asarray(cells)]
     width = np.full(len(p), t)
+    # The median dual partitions each Q4 into four corner patches.
+    # Limit the diameter by the distance to the first non-incident
+    # subfacet, including both midpoint-to-centre segments.
+    centre = p.mean(axis=1, keepdims=True)
     for direction in (-1, 1):
         a = np.roll(p, direction, axis=1)
-        edge = np.roll(p, 2, axis=1) - a
+        b = np.roll(p, 2, axis=1)
+        if mode == "dual":
+            a, b = (a+p)*.5, centre
+        edge = b - a
         v = p - a
         q = np.clip((v*edge).sum(axis=-1)/(edge*edge).sum(axis=-1), 0., 1.)
         distance = np.linalg.norm(v - q[..., None]*edge, axis=-1)
@@ -171,7 +223,7 @@ class DirectorShell:
     def __init__(self, *, coordinates, cells, thickness, density, material, dt, hourglass, layers=7,
                  fixed=None, initial_velocity=None, shear_factor=5./6,
                  tools=(), contact_damping=0., penetration_limit=None, mass_target_dt=None,
-                 contact_thickness_limit=None):
+                 contact_thickness_limit=None, membrane_stabilization="uniform"):
         from ..constitutive import Hill48Plasticity
         from ..provenance import content_fingerprint
 
@@ -192,8 +244,8 @@ class DirectorShell:
             raise ValueError("Use distinct Q4 contact names.")
         if not self._tools and (damping or penetration_limit is not None or contact_thickness_limit is not None):
             raise ValueError("Contact controls require a tool.")
-        conn, weights, base, selected = _prepare(
-            xyz, cells, material, t, rho, hg, shear, self._tools, damping, mass_target_dt)
+        conn, weights, base, selected, correction, limited = _prepare(
+            xyz, cells, material, t, rho, hg, shear, self._tools, damping, mass_target_dt, membrane_stabilization)
         if self.dt > selected*(1+1.e-14):
             raise ValueError(f"Explicit director dt exceeds initial estimate {selected:g}.")
         gauge = _contact_gauge(xyz, np.asarray(cells), t, contact_thickness_limit)
@@ -221,6 +273,7 @@ class DirectorShell:
             mass_factor=float(self.mass[:, 0].sum()/mass0),
             rotary_factor=float(self.mass[:, 1].sum()/(mass0*t*t/12)),
             initial_dt_estimate=selected, physical_dt_estimate=base,
+            membrane_stabilization=membrane_stabilization, membrane_floor_clipped_cells=limited,
             contact_thickness_limit=contact_thickness_limit, minimum_contact_thickness=float(gauge.min()),
             limited_contact_nodes=int(np.count_nonzero(gauge < t)),
             contact="nodal_envelope", contact_damping=damping, penetration_limit=limit)
@@ -232,13 +285,15 @@ class DirectorShell:
         w[1::2] = 4.
         w[[0, -1]] = 1.
         rule = np.column_stack((np.linspace(-.5, .5, layers), w/w.sum()))
-        self._identity = fingerprint("director_q4.v5", nodes, conn, spec, table, rule, v,
+        enhanced = () if correction is None else (correction,)
+        self._identity = fingerprint("director_q4.v5" if not enhanced else "director_q4.enhanced.v1",
+            nodes, conn, spec, table, rule, v, *enhanced,
             content_fingerprint([pair.summary() for pair in self._tools]),
             *(a for face in faces for a in face))
         try:
             from .. import _hill_surface
             self._native = _hill_surface
-            self._plan = self._native._q4_create(nodes, conn, spec, table, rule, faces, v)
+            self._plan = self._native._q4_create(nodes, conn, spec, table, rule, faces, v, *enhanced)
         except (ImportError, AttributeError) as exc:
             raise RuntimeError("Director Q4 requires the native shell extension for this version.") from exc
         self._increment = 0

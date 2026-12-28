@@ -105,6 +105,7 @@ class DirectorShellStep:
             initial_velocity=_velocity(request.option("initial_velocity"), space, dofs, fixed),
             tools=tuple(model.boundary_models), contact_damping=sheet.contact_damping,
             penetration_limit=sheet.penetration_limit, contact_thickness_limit=sheet.contact_thickness_limit,
+            membrane_stabilization=sheet.membrane_stabilization,
         )
         self._vectors, _ = space.sub(0).collapse()
         self._nodes = spaces.locate_input_nodes(self._vectors, geometry.input_global_indices)

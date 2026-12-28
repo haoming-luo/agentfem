@@ -10,7 +10,7 @@ from mpi4py import MPI
 from agentfem import constitutive, io, mesh, models, operators, results, studies
 
 
-def _blank(*, ratios=(1.,)*6):
+def _blank(*, ratios=(1.,)*6, **options):
     domain = mesh.from_arrays(
         cells=[[1, 4, 3, 5], [0, 1, 2, 3]], cell_type="quadrilateral",
         coordinates=[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.],
@@ -20,7 +20,7 @@ def _blank(*, ratios=(1.,)*6):
     model.material(constitutive.Hill48Plasticity(
         young=1000., poisson=.25, ratios=ratios, plastic_strain=(0., 1.),
         yield_stress=(.05, 100.05)))
-    return model, operators.director_shell(model, thickness=.05, hourglass=.05)
+    return model, operators.director_shell(model, thickness=.05, hourglass=.05, **options)
 
 
 def _require_native():
@@ -42,6 +42,15 @@ def _stretch(*, steps=5, **options):
     assert info["ready"] and info["execution"]["element"] == "director_q4"
     assert not model.steps
     return model.step(target=sheet, **args)
+
+
+def test_enhanced_two_cell_step_reaches_native_plan():
+    _require_native()
+    model, sheet = _blank(membrane_stabilization="enhanced")
+    step = model.step(target=sheet, dt=.001, density=1000., steps=2)
+    step.solve()
+    assert step.summary()["membrane_stabilization"] == "enhanced"
+    assert step.increment == 2
 
 
 def test_director_serializes_the_actual_q1_and_cell_states(tmp_path):

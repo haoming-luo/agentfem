@@ -103,6 +103,9 @@ with skew bend/twist patches, reversed plasticity against a 3-D return,
 vibration, stick/slip, separation, rollback, thread-count and restart
 checks. Compare actual installation-to-result timings at the same settings.
 A complete stroke does not establish manufacturing tolerances.
+The in-plane bending patch and paired contact controls are recorded in
+`evidence/contact/2026-12-28-q4-membrane.md`. Passing a part-height check
+does not validate tool forces, local strain or a mesh-dependent envelope.
 
 ## 0.5.6–0.6.0 baseline: one project from Windows to a workstation
 

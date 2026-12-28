@@ -53,9 +53,9 @@ PyObject* invoke(PyObject*, PyObject* args) {
 }
 
 PyObject* create(PyObject* args) {
-    PyObject *nodes,*cells,*parameters,*hardening,*quadrature,*tools,*velocity;
-    if (!PyArg_ParseTuple(args,"OOOOOO!O",&nodes,&cells,&parameters,&hardening,
-                           &quadrature,&PyTuple_Type,&tools,&velocity)) return nullptr;
+    PyObject *nodes,*cells,*parameters,*hardening,*quadrature,*tools,*velocity,*enhanced=nullptr;
+    if (!PyArg_ParseTuple(args,"OOOOOO!O|O",&nodes,&cells,&parameters,&hardening,
+                           &quadrature,&PyTuple_Type,&tools,&velocity,&enhanced)) return nullptr;
     Input geom(nodes,8),conn(cells,19),spec(parameters,5),table(hardening,2),
           rule(quadrature,2),vel(velocity,6);
     const int n=geom.size()/8,m=conn.size()/19,l=rule.size()/2;
@@ -87,6 +87,24 @@ PyObject* create(PyObject* args) {
         cell.area=x[16];
         cell.stiffness=x[17];
         cell.twist=x[18];
+    }
+    if (enhanced) {
+        Input k(enhanced,6);
+        if (k.size()/6!=m) throw std::invalid_argument("Expected one Q4 correction per cell.");
+        const auto& law=p->section.law;
+        const double sy=law.sy[law.count-1];
+        // With |sigma_vm| <= sy, plane stress gives
+        // E sigma:S:sigma <= 2(1-nu) sy^2. Bound only the correction.
+        const double limit=2.*(1.-law.nu)*sy*sy*p->section.gauge/law.E;
+        for (int i=0;i<m;++i) {
+            auto& cell=p->cells[i];
+            const auto v=k.data()+6*i;
+            cell.xx=v[0]; cell.xy=v[1]; cell.yy=v[2];
+            cell.rx=v[3]; cell.ry=v[4]; cell.rz=v[5];
+            cell.bound=cell.area*limit;
+            if (!(cell.bound>0. && std::isfinite(cell.bound)))
+                throw std::invalid_argument("Invalid Q4 stabilization energy scale.");
+        }
     }
     for (Py_ssize_t i=0;i<PyTuple_GET_SIZE(tools);++i) {
         PyObject* pair=PyTuple_GET_ITEM(tools,i);

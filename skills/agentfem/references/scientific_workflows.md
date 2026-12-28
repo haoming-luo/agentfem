@@ -211,6 +211,11 @@ Use the corresponding public guide when no checkout is available.
   Compare at fixed mass before varying the time step or thread count.
   Do not infer equivalence to MITC4 or S4R, reuse their checkpoints, or
   change the contact thickness to match a target.
+  For in-plane bending check the weak direction of elongated cells.
+  Test `membrane_stabilization="enhanced"` separately from the mesh-dependent
+  `contact_thickness_limit="dual"` (fixed nominal contact only). Report
+  the contact diameter range, edge stretch and stabilization energy;
+  the contact envelope is not the section thickness.
 - For fully integrated explicit plastic shells, start with `examples/explicit_shell_press/case.py`
   (flat Q1, one JIT-enabled rank, prescribed rigid tools). Use
   `step.solve(until=i)`, `step.save(path, path_identity=...)` and

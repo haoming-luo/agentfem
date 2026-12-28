@@ -298,10 +298,54 @@ step.solve(workers=4)
   integrated along the piecewise-linear yield table, including any plateau.
   It is part of internal work, not a separate energy source.
 
+#### When one in-plane point misses bending
+
+A linear strain through the **width** of a strip can vanish at its
+centre. Adding section points through the thickness does not resolve it.
+For initially flat, convex Q4s use
+`membrane_stabilization="enhanced"` on `operators.director_shell` to
+derive the in-plane response from the elastic plane-stress law and
+reference shape. The default `"uniform"` keeps the original scalar
+stabilization and its checkpoint identity.
+
+- At setup, integrate the two non-affine displacements and four
+  zero-mean enhanced gradients at 2×2 points and eliminate the latter
+  locally. For a rectangle of sides L, H, thickness t and alternating
+  corner sum h, the linear energy is
+  `E L H t [(h_x/L)² + (h_y/H)²] / 24`. The constitutive update is still
+  one point per layer. No extra dynamic degrees of freedom are introduced.
+- The material directions follow the surface polar rotation. Include the
+  rotation derivative in virtual work. In each eigenmode the baseline
+  stiffness is the lesser of the condensed stiffness and the uniform
+  hourglass stiffness. `membrane_floor_clipped_cells` counts cells for
+  which the uniform value would make at least one mode too stiff.
+- For excess stiffness C above the baseline, set `g = hᵀ C h` in the
+  transported frame. Use energy `g/2` up to
+  `B = 2(1−ν) V σ_last² / E`, then `sqrt(g B) − B/2`. This keeps
+  the energy and its gradient continuous. B follows from the maximum
+  plane-stress compliance norm at the table plateau; it caps the added
+  modal force, **not** the section stress. This is recoverable
+  stabilization, not an additional plastic work term. Monitor hourglass
+  energy, edge stretch and sensitivity to mesh and time step.
+
+For a separate, **mesh-dependent** contact discretization choose
+`contact_thickness_limit="dual"` with `thickness_mode="fixed_nominal"`.
+Join edge midpoints to the Q4 centre. The contact diameter is at most the
+shortest corner-to-opposite-subfacet distance across adjacent cells
+(half a side on a square). A finer mesh therefore changes the collision
+envelope. Do not use this limit as a material thickness or interpret such
+a refinement as fixed-thickness convergence. Neither limiter moves the
+perimeter or reproduces a vendor's proprietary contact algorithm.
+
+Background: [incompatible modes](https://docs.software.vt.edu/abaqusv2025/English/SIMACAETHERefMap/simathe-c-incompatible.htm),
+[section control and plastic bending](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEELMRefMap/simaelm-c-sectioncontrol.htm),
+[general contact thickness and perimeters](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-contactcontrolsassign.htm).
+
 #### Independent checks for the one-point element
 
 | Quantity | Check |
 | --- | --- |
+| In-plane bending | Compare energy and end moment on rectangles in both directions, rotate reference axes under stretch, check virtual work before and after saturation and reject a conflicting restart. |
 | Bending and twist | Impose quadratic deflection on a skew patch. Compare edge couples to the analytical moment tensor. A rigid rotation leaves six free modes. |
 | Stress and plastic work | Compare every layer through reversal to a 3-D radial return with an outer solve for zero normal stress. Check a free square against the analytical energy at maximum stretch and first elastic unloading. |
 | Time integration | Check cantilever period and oblique director oscillation. Compare the estimated initial step against the largest eigenvalue of the differentiated residual on a slender cell. |
