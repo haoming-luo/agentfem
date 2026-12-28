@@ -1,14 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Nodal S2 interpolation on quadrilateral meshes, independent of geometry."""
+"""Nodal S2 interpolation on quadrilateral and brick meshes."""
 
 import basix.ufl
 import numpy as np
 
 
-def quad8_scalar_element():
+def _edge_element(cell):
     """Keep the Basix serendipity polynomial space, use midpoint nodal DOFs."""
-    cell = basix.CellType.quadrilateral
     basis = basix.create_element(basix.ElementFamily.serendipity, cell, 2)
     x, M = basis.x, basis.M
     vertices = basix.cell.geometry(cell)
@@ -21,5 +20,14 @@ def quad8_scalar_element():
     )
 
 
+def quad8_scalar_element():
+    return _edge_element(basix.CellType.quadrilateral)
+
+
 def quad8_displacement_element():
     return basix.ufl.blocked_element(quad8_scalar_element(), shape=(2,))
+
+
+def hex20_displacement_element():
+    scalar = _edge_element(basix.CellType.hexahedron)
+    return basix.ufl.blocked_element(scalar, shape=(3,))

@@ -13,6 +13,14 @@ def patch(points, cells, kind):
     return fields.temperature(domain)
 
 
+def test_zero_residual_does_not_anchor_a_pure_neumann_block():
+    points = np.array([[0., 0.], [1., 0.], [0., 1.], [1., 1.]])
+    t = patch(points, [[0, 1, 2, 3]], "quadrilateral")
+    terms = [(t, operators.conduction_operator(t, 1.), None)]
+    with pytest.raises(ValueError, match="Each diffusion component"):
+        problems.solve_nodal_blocks(terms, coordinates=points, prescribed={})
+
+
 def test_thermal_resistance_in_series():
     points = np.array([[x, y] for x in (0., 1., 2.) for y in (0., 1.)])
     left = patch(points, [[0, 2, 1, 3]], "quadrilateral")

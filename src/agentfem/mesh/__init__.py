@@ -24,6 +24,7 @@ from .mapped import (
     quarter_cylinder_grid, split_rectangle,
 )
 from .planar import PlanarPatch, QuadraticPatch
+from ._quadratic import quadratic_nodes
 from .honeycomb import reentrant_honeycomb
 from .grading import generate_graded_gmsh
 from . import formats

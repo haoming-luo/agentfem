@@ -8,6 +8,7 @@ This package gives users K/M/C/F language while keeping weak forms available in
 """
 
 from .geometric import geometric_stiffness
+from ._nodal_block import scalar_nodal_block
 from .beam import (timoshenko_beam_operator, timoshenko_mass_operator,
                    euler_bernoulli_beam_operator, euler_bernoulli_mass_operator,
                    beam_geometric_stiffness)
@@ -124,6 +125,7 @@ assemble_lumped_mass = lumped_mass
 assemble_lumped_operator = lumped_operator
 
 __all__ = [
+    "scalar_nodal_block",
     "elastic_joint",
     "linear_shell_operator",
     "laminated_shell_operator",

@@ -685,7 +685,7 @@ from ._transient_problems import (
 
 def solve_nodal_blocks(blocks, *, coordinates, prescribed, residual_tolerance=1.e-9,
                        interface="matching"):
-    """Solve matching scalar P1/Q1 blocks with shared input vertex IDs.
+    """Solve scalar blocks with common input IDs, all linear or all quadratic.
 
     Each (unknown, stiffness, load) uses one cell family, built via
     mesh.from_arrays with the same coordinate table and Basix ordering.
@@ -698,9 +698,15 @@ def solve_nodal_blocks(blocks, *, coordinates, prescribed, residual_tolerance=1.
     interfaces, including matching traces. Split quadrilateral volume faces
     are rejected unless interface="vertices_only" is explicitly requested
     for a nonconforming comparison. No proximity merge or mortar tie.
+
+    Alternatively, pass only operators.scalar_nodal_block objects. These
+    include edge nodes. For a deliberately nonmatching quadrilateral vs
+    triangle trace, interface="shared_nodes" ties only identical node IDs.
     """
     from .backends._conforming import solve_blocks
     from .mesh.neighborhood import _split_quad_faces
+    from .mesh._quadratic import _check_traces
+    from .operators._nodal_block import ScalarNodalBlock
     from .spaces import locate_input_nodes
 
     points = np.asarray(coordinates)
@@ -717,11 +723,26 @@ def solve_nodal_blocks(blocks, *, coordinates, prescribed, residual_tolerance=1.
                 or np.asarray(value).dtype.kind not in "fiu" or not np.isfinite(value)):
             raise ValueError("Invalid prescribed node or value.")
         fixed[int(node)] = float(value)
-    if interface not in ("matching", "vertices_only"):
-        raise ValueError("Choose matching or vertices_only for the block interface.")
+    blocks = tuple(blocks)
+    quadratic = any(isinstance(block, ScalarNodalBlock) for block in blocks)
+    comparison = "shared_nodes" if quadratic else "vertices_only"
+    if interface not in ("matching", comparison):
+        raise ValueError(f"Choose matching or {comparison} for the block interface.")
     terms, updates = [], []
     covered = np.zeros(len(points), dtype=bool)
-    for field, stiffness, load in blocks:
+    for block in blocks:
+        if quadratic:
+            if not isinstance(block, ScalarNodalBlock):
+                raise ValueError("Do not mix vertex and quadratic nodal blocks.")
+            nodes = block.nodes
+            if nodes[-1] >= len(points) or not np.array_equal(block.coordinates, points[nodes]):
+                raise ValueError("Block nodes do not match the common coordinate table.")
+            if block.matrix is not None:
+                covered[nodes] = True
+            terms.append((nodes, block if block.matrix is not None else None,
+                          block if block.rhs is not None else None))
+            continue
+        field, stiffness, load = block
         V = field.space
         domain = V.mesh
         if field.value.ufl_shape or domain.comm.size != 1:
@@ -748,15 +769,19 @@ def solve_nodal_blocks(blocks, *, coordinates, prescribed, residual_tolerance=1.
         updates.append((field.value, mapping))
     if not covered.all():
         raise ValueError("Every input vertex needs a stiffness contribution.")
-    if interface == "matching":
+    split = []
+    if quadratic:
+        split = _check_traces(blocks, matching=interface == "matching")
+    elif interface == "matching":
         split = _split_quad_faces(function.function_space for function, _ in updates)
-        if split:
-            raise ValueError(
-                f"AFM-BLOCK-TRACE: {len(split)} quadrilateral face(s) meet pairs of "
-                f"triangles, starting at input nodes {split[0]}. Match the face diagonals; "
-                "sharing corner values alone does not enforce continuity."
-            )
-    values, _, reactions, _, error = solve_blocks(terms, len(points), fixed, residual_tolerance)
+    if split:
+        raise ValueError(
+            f"AFM-BLOCK-TRACE: {len(split)} quadrilateral face(s) meet triangular "
+            f"traces, starting at input nodes {split[0]}. Match the face diagonals; "
+            "sharing corner values alone does not enforce continuity."
+        )
+    values, _, reactions, _, error = solve_blocks(
+        terms, len(points), fixed, residual_tolerance, check_constant_mode=True)
     for function, mapping in updates:
         function.x.array[:] = values[mapping]
     return values, reactions, error

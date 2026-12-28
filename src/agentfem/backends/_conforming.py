@@ -30,7 +30,7 @@ def _vector(op):
         b.destroy()
 
 
-def solve_blocks(blocks, size, prescribed, tolerance):
+def solve_blocks(blocks, size, prescribed, tolerance, *, check_constant_mode=False):
     """Identify DOFs by injection and lift strong conditions before factoring."""
     from scipy.sparse import coo_matrix, csr_matrix
 
@@ -48,6 +48,21 @@ def solve_blocks(blocks, size, prescribed, tolerance):
                 raise ValueError("Conforming serial loads must be finite and real.")
             F[mapping] += load
     fixed = np.array(list(prescribed), dtype=int)
+    if check_constant_mode:
+        # A floating pure-diffusion component can return a plausible zero
+        # residual despite not having a unique temperature.
+        from scipy.sparse.csgraph import connected_components
+
+        K.eliminate_zeros()
+        components, labels = connected_components(K, directed=False)
+        anchored = np.zeros(components, dtype=bool)
+        anchored[labels[fixed]] = True
+        if not anchored.all():
+            ones = np.ones(size)
+            active = np.abs(K @ ones) > 64*np.finfo(float).eps*(abs(K) @ ones)
+            anchored[labels[active]] = True
+            if not anchored.all():
+                raise ValueError("Each diffusion component needs a prescribed value or positive reaction.")
     free = np.setdiff1d(np.arange(size), fixed)
     U = np.zeros(size)
     U[fixed] = list(prescribed.values())

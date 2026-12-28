@@ -1,0 +1,132 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Thermal boundaries on a mixed quadratic solid, three separate steady solves."""
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+from agentfem import operators, problems, project, results, verification
+from geometry import source_nodes, specimen
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--flux", type=float, default=20.0, help="Inward flux, W/m²")
+control = parser.add_mutually_exclusive_group()
+control.add_argument(
+    "--omit-interface", action="store_true", help="Omit the shared source nodes"
+)
+control.add_argument(
+    "--cell-source",
+    action="store_true",
+    help="Restrict heat generation to whole upper cells",
+)
+args = parser.parse_args()
+run = project.current_run()
+xyz, body, top = specimen()
+k, film, ambient, density = 100.0, 15.0, 200.0, 100.0
+base = {int(i): 10.0 for i in np.flatnonzero(xyz[:, 2] == 0.0)}
+nodes = source_nodes(xyz, body)
+source = np.zeros(len(xyz))
+source[nodes] = density
+if args.omit_interface:
+    source[xyz[:, 2] == 4.0] = 0.0
+
+
+def solve(load):
+    block = operators.scalar_nodal_block
+    terms = []
+    for kind, cells in body.items():
+        if load == "source" and args.cell_source:
+            upper = (xyz[cells, 2] >= 4.0).all(axis=1)
+            for subset, heat in ((cells[upper], density), (cells[~upper], 0.0)):
+                if len(subset):
+                    terms.append(
+                        block(
+                            kind, subset, coordinates=xyz, conductivity=k, source=heat
+                        )
+                    )
+        else:
+            heat = source if load == "source" else 0.0
+            terms.append(
+                block(kind, cells, coordinates=xyz, conductivity=k, source=heat)
+            )
+    if load == "convection":
+        terms.append(
+            block(
+                "quad8",
+                top["quad8"],
+                coordinates=xyz,
+                reaction=film,
+                source=film * ambient,
+            )
+        )
+    elif load == "flux":
+        terms.append(block("quad8", top["quad8"], coordinates=xyz, source=args.flux))
+    # Two quad faces meet pairs of triangles. Reproduce only shared nodal ties.
+    return problems.solve_nodal_blocks(
+        terms, coordinates=xyz, prescribed=base, interface="shared_nodes"
+    )
+
+
+result = results.SimulationResult("ther4m", metadata={"interface": "shared_nodes"})
+result.add_scientific_inputs(
+    model=Path(__file__), geometry=Path(__file__).with_name("geometry.py"), **vars(args)
+)
+claims = []
+for load in ("convection", "flux", "source"):
+    T, reactions, residual = solve(load)
+    result.metadata[load] = {
+        "converged": True,
+        "relative_residual": float(residual),
+        "tolerance": 1e-9,
+    }
+    out = run.artifact(load + ".csv")
+    np.savetxt(
+        out,
+        np.c_[xyz, T, reactions],
+        delimiter=",",
+        header="x,y,z,T_C,reaction_W",
+        comments="",
+    )
+    result.add_artifact(load, out, required=True)
+
+    # The original deck reports C4 for convection, D4 otherwise.
+    probe = (1.0, 4.0, 6.0) if load == "convection" else (0.0, 4.0, 6.0)
+    value = float(T[(xyz == probe).all(axis=1)].item())
+    result.add_quantity(load + "_top", value, unit="degC")
+    if load == "source":
+        claims.append(
+            verification.VerificationClaim.compare(
+                name="source_top",
+                observable="source_top",
+                actual=value,
+                expected=20.4,
+                relative_tolerance=0.05,
+                reference="ther4m.dgibi: D4 in Celsius",
+            )
+        )
+
+    # Integrate top convection independently with the exact Q8 face averages.
+    skin = T[top["quad8"]]
+    mean = np.mean(-skin[:, :4].sum(axis=1) / 12 + skin[:, 4:].sum(axis=1) / 3)
+    expected = {
+        "convection": 4 * film * (ambient - mean),
+        "flux": 4 * args.flux,
+        "source": 890.0,
+    }[load]
+    power = -float(np.sum(reactions))
+    key = load + "_power"
+    result.add_quantity(key, power, unit="W")
+    claims.append(
+        verification.VerificationClaim.compare(
+            name=key,
+            observable=key,
+            actual=power,
+            expected=float(expected),
+            absolute_tolerance=1e-9,
+            relative_tolerance=1e-9,
+            reference="Net input vs support heat removal",
+        )
+    )
+result.add_verification(verification.report(*claims))
+run.publish(result)

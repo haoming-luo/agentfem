@@ -613,6 +613,7 @@ def simplex_cubic_quadrature(cell: str) -> dict[str, object]:
 
 __all__ = [
     "quad8_displacement_element",
+    "hex20_displacement_element",
     "quad8_scalar_element",
     "thickness_quadrature",
     "reference_quadrature",
@@ -646,6 +647,16 @@ def quad8_displacement_element():
     not geometry degree, quadrature or the model's kinematic assumption.
     """
     from ._quad8 import quad8_displacement_element as create
+    return create()
+
+
+def hex20_displacement_element():
+    """Three-component S2 displacement at eight corners and twelve edge midpoints.
+
+    Pass to fields.displacement on a hexahedral mesh. Geometry, integration
+    and mass formulation remain independent choices.
+    """
+    from ._quad8 import hex20_displacement_element as create
     return create()
 
 

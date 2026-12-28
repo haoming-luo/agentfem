@@ -24,6 +24,27 @@ by default: sharing corner values does not enforce a matching trace.
 The `validation/cast3m/conduction` project shows both source definitions,
 the trace failure and a conforming mesh control.
 
+For straight, quadratic cells on one rank, pass the volume and boundary
+corners **together**, in VTK order, to `mesh.quadratic_nodes`. Shared edges
+then have the same midpoint ID. For example, with a known heat flux:
+
+```python
+xyz, cells = mesh.quadratic_nodes(points, {"hexahedron20": bricks,
+                                          "pyramid13": pyramids, "quad8": heated_faces})
+terms = [operators.scalar_nodal_block(kind, cells[kind], coordinates=xyz, conductivity=k)
+         for kind in ("hexahedron20", "pyramid13")]
+terms.append(operators.scalar_nodal_block("quad8", cells["quad8"],
+                                         coordinates=xyz, source=inward_flux))
+base = {i: base_temperature for i, p in enumerate(xyz) if abs(p[2]) < tolerance}
+T, reactions, residual = problems.solve_nodal_blocks(terms, coordinates=xyz, prescribed=base)
+```
+
+Include the base edge nodes in the temperature condition. For convection,
+replace the flux by `reaction=h, source=h*ambient`. Volume sources can be
+scalar or nodal. Do not mix linear and quadratic blocks. Use
+`interface="shared_nodes"` only to reproduce an explicitly nonconforming
+assembly, as in `validation/cast3m/mixed_heat`. It does not tie a hanging node.
+
 ## Current routes
 
 - steady heat transfer with conductivity and thermal boundary conditions;

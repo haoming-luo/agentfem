@@ -44,7 +44,7 @@ equ_chaleur3D_VFconv.dgibi,platform,needs-fv,
 equ_chaleur3D_VFcyl.dgibi,platform,needs-fv,
 equ_chaleurVF2_dirneummixte.dgibi,platform,needs-fv,
 equ_chaleurVF2_dirneuvfsym.dgibi,platform,needs-fv,
-ther4m.dgibi,platform,needs-mixed-q2,
+ther4m.dgibi,platform,checked-model,mixed_heat
 ther8.dgibi,platform,checked-model,convective_plate
 tran10.dgibi,platform,checked-model,temperature_wave
 tran11.dgibi,platform,checked-model,thermal_shock
