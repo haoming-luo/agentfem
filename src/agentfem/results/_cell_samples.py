@@ -28,13 +28,11 @@ def sample_quadrature(expression, *, degree, cells=None):
     Arrays share leading (owned cells, points) axes. This is an explicit
     sampling rule, not a claim about the assembly rule or an integration.
     """
-    import basix
     import ufl
+    from ..elements import reference_quadrature
 
-    if type(degree) is not int or degree < 0:
-        raise ValueError("Use a nonnegative integer quadrature degree.")
     domain, ids = _selection(expression, cells)
-    points, _ = basix.make_quadrature(domain.basix_cell(), degree)
+    points, _ = reference_quadrature(domain.basix_cell().name, {"quadrature_degree": degree})
     coords = sample_cell_points(ufl.SpatialCoordinate(domain), reference_points=points, cells=ids)
     return coords, sample_cell_points(expression, reference_points=points, cells=ids)
 

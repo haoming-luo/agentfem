@@ -7,6 +7,8 @@ import numpy as np
 
 
 def _dense_step(step, max_free_dofs):
+    from scipy.sparse import issparse
+
     from .backends._modal import _free_dof_layout
     from .dynamics import _positive_integer
     from .mechanics.modal import (
@@ -34,6 +36,9 @@ def _dense_step(step, max_free_dofs):
         if len(args) != 2 or any(a.ufl_function_space() != V for a in args):
             raise ValueError("Each component operator must act on the target space.")
         matrix = operator.assemble_matrix(bcs=None)
+        if issparse(matrix):
+            # The serial adapter returns SciPy CSR in local scalar DOF order.
+            return matrix[free][:, free].toarray()
         try:
             return matrix.getValues(indices, indices)
         finally:
@@ -90,7 +95,7 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     """
     from scipy.linalg import eigh, null_space
     from scipy.sparse.linalg import eigs, eigsh
-    from .dynamics import ModalBasis, _orient_dense_modes, _positive_integer
+    from .dynamics import ModalBasis, ModalSolveInfo, _orient_dense_modes, _positive_integer
 
     if interval_selection not in ("exact", "lowest", "highest") or (
             method != "interval" and interval_selection != "exact"):
@@ -148,11 +153,20 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     if not np.allclose(X.T@M@X, np.eye(k), atol=1.e-6):
         raise ValueError("Search returned duplicate or non-orthogonal modes; adjust shifts.")
     A, B = K@X, (M@X)*vals
-    res = np.linalg.norm(A-B, axis=0)/np.maximum(
-        np.linalg.norm(A, axis=0)+np.linalg.norm(B, axis=0), np.finfo(float).tiny)
+    # Scale each pair before squaring. An undefined residual must fail too.
+    scale = np.maximum(np.max(np.abs(A), axis=0), np.max(np.abs(B), axis=0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        A, B = A/scale, B/scale
+        res = np.linalg.norm(A-B, axis=0)/(np.linalg.norm(A, axis=0)+np.linalg.norm(B, axis=0))
+    limit = ModalSolveInfo.residual_tolerance
+    failed = np.flatnonzero(~np.isfinite(res) | (res > limit))
+    if failed.size:
+        i = failed[0]
+        raise ValueError(f"Search mode {i+1} has invalid relative residual {res[i]:.6g} "
+                         f"(limit {limit:g}).")
     modes = np.zeros((n, k))
     modes[free] = X if Z is None else Z@X
     modes, _ = _orient_dense_modes(modes)
     return ModalBasis(vals, modes, res, {"method": method, "frequencies_hz": hz.tolist(),
                       "reduced_size": len(K), "residual_definition": "projected_relative",
-                      **interval_info})
+                      "residual_tolerance": limit, **interval_info})

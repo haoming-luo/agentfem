@@ -566,9 +566,9 @@ def reference_quadrature(cell: str, metadata):
     import basix
     import numpy as np
 
-    volumes = {"triangle": .5, "quadrilateral": 1., "tetrahedron": 1/6}
+    volumes = {"triangle": .5, "quadrilateral": 1., "tetrahedron": 1/6, "hexahedron": 1.}
     if cell not in volumes:
-        raise ValueError("Choose triangle, quadrilateral or tetrahedron.")
+        raise ValueError("Choose triangle, quadrilateral, tetrahedron or hexahedron.")
     if set(metadata) == {"quadrature_degree"}:
         degree = metadata["quadrature_degree"]
         if isinstance(degree, bool) or not isinstance(degree, Integral) or degree < 0:
@@ -579,11 +579,11 @@ def reference_quadrature(cell: str, metadata):
         raise ValueError("Specify a quadrature_degree or custom points and weights.")
     points = np.asarray(metadata["quadrature_points"], dtype=float)
     weights = np.asarray(metadata["quadrature_weights"], dtype=float)
-    dim = 3 if cell == "tetrahedron" else 2
+    dim = 3 if cell in ("tetrahedron", "hexahedron") else 2
     if (weights.ndim != 1 or points.shape != (weights.size, dim)
             or not np.isfinite(points).all() or not np.isfinite(weights).all()
             or np.any(points < 0.) or np.any(points > 1.)
-            or (cell != "quadrilateral" and np.any(points.sum(axis=1) > 1.+1.e-13))
+            or (cell in ("triangle", "tetrahedron") and np.any(points.sum(axis=1) > 1.+1.e-13))
             or not np.isclose(weights.sum(), volumes[cell], atol=1.e-12, rtol=1.e-12)):
         raise ValueError(f"Invalid {cell} integration rule.")
     return points, weights
@@ -644,10 +644,10 @@ def quad8_displacement_element():
 
 
 def hex20_displacement_element():
-    """Nodal quadratic serendipity displacement on 3D hexahedra (8 corners + 12 midpoints).
+    """Three-component S2 displacement at eight corners and twelve edge midpoints.
 
-    Pass to fields.displacement as element=. Does not change the geometry
-    map, mass formulation, integration rule or output interpolation.
+    Pass to fields.displacement on a hexahedral mesh. Geometry, integration
+    and mass formulation remain independent choices.
     """
     from ._quad8 import hex20_displacement_element as create
     return create()

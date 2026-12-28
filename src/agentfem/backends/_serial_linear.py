@@ -32,11 +32,6 @@ def _set_constraints(bcs, x):
 
 
 def _terms(expression, space, *, jit=False):
-    if isinstance(expression, ufl.ZeroBaseForm):
-        if (len(expression.arguments()) != 1
-                or expression.arguments()[0].ufl_function_space() != space):
-            raise UnsupportedForm("Zero load requires a matching test space.")
-        return ((fem.form(expression), None),)
     if jit:
         return ((compile_integral(expression, space), None),)
     # Compose installed kernels, not whole problems. A new sum (C/dt + K,

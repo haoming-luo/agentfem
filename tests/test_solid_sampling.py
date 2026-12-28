@@ -25,6 +25,11 @@ def test_midpoint_hex_and_gauss_values():
     u.value.interpolate(lambda x: np.vstack((x[0]*x[2], x[1]**2, x[2])))
     p, v = results.sample_quadrature(u.value, degree=4, cells=[1])
     assert p.shape == v.shape == (1,27,3)
+    rule = {"quadrature_rule": "custom", "quadrature_points": [[.5,.5,.5]],
+            "quadrature_weights": [1.]}
+    elements.reference_quadrature("hexahedron",rule)
+    with pytest.raises(ValueError,match="Invalid"):
+        elements.reference_quadrature("hexahedron",{**rule,"quadrature_points":[[.5,.5,2.]]})
     x, y, z = p[0].T
     np.testing.assert_allclose(v[0], np.c_[x*z,y*y,z], atol=1.e-12)
 
