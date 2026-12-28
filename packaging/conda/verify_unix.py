@@ -158,6 +158,8 @@ assert m.determinants_3x3(np.eye(3)[None])[0] == 1
             *(ROOT / f"tests/test_{name}.py" for name in (
                 "native_material_execution", "hill_surface_native", "hex_native", "builtin_q1_execution",
                 "q1_exact_order", "native_damped_body")))
+        if args.candidate:
+            run("python", "-I", ROOT / "validation/portability/verify_director.py")
         report = args.output / "operators.json"
         run("python", "-I", ROOT / "validation/portability/verify_stiffness.py", "petsc", report)
         # Reuse the existing finite-value and pointwise cross-platform comparison.

@@ -395,18 +395,6 @@ def vector_unknown(
     )
 
 
-class _ShellUnknown(UnknownField):
-    """Boundary-condition views of one generalized field, without copies."""
-
-    @property
-    def displacement(self):
-        return self.value.sub(0)
-
-    @property
-    def rotation(self):
-        return self.value.sub(1)
-
-
 def _shell_velocity(space, value):
     """Normalize initial rates shared by the explicit shell formulations."""
     if value is None:
@@ -438,6 +426,18 @@ def _shell_velocity(space, value):
     for part in range(2):
         velocity.sub(part).interpolate(lambda x, i=part: component(x, i))
     return velocity
+
+
+class _ShellUnknown(UnknownField):
+    """Boundary-condition views of one generalized field, without copies."""
+
+    @property
+    def displacement(self):
+        return self.value.sub(0)
+
+    @property
+    def rotation(self):
+        return self.value.sub(1)
 
 
 def shell(domain) -> UnknownField:
