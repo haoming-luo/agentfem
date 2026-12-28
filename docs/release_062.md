@@ -1,16 +1,16 @@
 ---
-title: "AgentFEM 0.6.2 preview: custom PDEs and verifiable finite element models"
+title: "AgentFEM 0.6.2: custom PDEs and verifiable finite element models"
 description: "Extend a finite element model in Python with UFL, verify coupled fields independently, and check optional GPU execution in AgentFEM."
 ---
 
-# AgentFEM 0.6.2 preview · Custom equations. Verifiable fields.
+# AgentFEM 0.6.2 · Custom equations. Verifiable fields.
 
 AgentFEM is open-source finite element software for engineers and AI agents.
 When a model needs a new equation, you can add the missing term in Python
 and keep the existing solver, time stepping and result checks. The model
 can run without an AI service.
 
-![AgentFEM 0.6.2 preview: velocity streamlines over dimensionless pressure, from a native Windows finite element solution](assets/images/release062/AgentFEM-fields.png)
+![AgentFEM 0.6.2: velocity streamlines over dimensionless pressure, from a native Windows finite element solution](assets/images/release062/AgentFEM-fields.png)
 
 ## How do I add a PDE without writing a solver?
 
@@ -20,7 +20,7 @@ in the Unified Form Language (UFL). Those terms form the *weak form*.
 AgentFEM handles assembly and solution. You specify the initial state,
 boundary conditions and how to tell whether the answer is right.
 
-With the candidate installed, ask for a recipe and its exact arguments:
+With AgentFEM installed, look up the recipe and its arguments.
 
 ```bash
 agentfem capabilities --task "mixed transient" --json
@@ -67,7 +67,7 @@ For unsupported forms, use a compatible builder or a JIT-capable environment.
 
 ![One physical model, implicit sparse corrections, explicit device-resident steps and common result checks](assets/images/release062/AgentFEM-architecture.png)
 
-Model steps default to `compute="auto"` in the candidate. A new profile
+Model steps default to `compute="auto"` in 0.6.2. A new profile
 starts on CPU. Eligible requests can try CUDA on subsequent solves, record
 local timings and check results before selecting a device for future runs.
 Each request solves once. The device stays fixed during the solve. See the

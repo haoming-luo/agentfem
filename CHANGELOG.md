@@ -6,6 +6,8 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+## [0.6.2]
+
 - Extend a model with a UFL weak form. Use named mixed fields, nonlinear
   transients and fixed-operator second-order dynamics with the existing
   result and verification workflow. Find recipes with
