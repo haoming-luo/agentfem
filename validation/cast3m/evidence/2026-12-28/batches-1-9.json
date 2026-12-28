@@ -1,0 +1,315 @@
+{
+  "date": "2026-12-28",
+  "candidate": "3083cca367c114e26a6f608be72ba9365a14f5d7",
+  "source_audit": {
+    "tracked_package_files_equal": 949,
+    "additional_native_files": [
+      "agentfem/_body_pipeline.cpython-311-darwin.so",
+      "agentfem/_hex_native.cpython-311-darwin.so",
+      "agentfem/_hill_surface.cpython-311-darwin.so",
+      "agentfem/_q1_native.cpython-311-darwin.so"
+    ],
+    "installed_files_equal": 953
+  },
+  "reuse_guard": {
+    "verified_copy_files": 82,
+    "old_result_unchanged": true,
+    "checks": [
+      {
+        "option": "--require-verified",
+        "status": "rejected",
+        "exit": 3,
+        "code": "AFM-RUN-REUSED"
+      },
+      {
+        "option": "--require-claim",
+        "status": "rejected",
+        "exit": 3,
+        "code": "AFM-RUN-REUSED"
+      }
+    ]
+  },
+  "history_inventory": {
+    "physical": 245,
+    "iteration_diagnostics": 43
+  },
+  "historical_comparison": {
+    "matched_cases": 74,
+    "cases_without_archival_pair": [
+      "cube",
+      "norton_tra1",
+      "orth6",
+      "ther1bis"
+    ],
+    "migration_from_frozen_agentfem_max": 0.0,
+    "over_one_percent": [
+      {
+        "case": "rupt9",
+        "quantity": "KI_theta",
+        "unit": "MPa sqrt(mm)",
+        "agentfem": 152.29995927863504,
+        "archive": 150.7384772573524,
+        "difference_percent": 1.0358881485957696
+      },
+      {
+        "case": "rupt4",
+        "quantity": "K1",
+        "unit": "daN/mm^1.5",
+        "agentfem": 18.0203665084872,
+        "archive": 17.78359080858838,
+        "difference_percent": 1.331427957645501
+      },
+      {
+        "case": "elas4",
+        "quantity": "sxx_A",
+        "unit": "MPa",
+        "agentfem": -108.29655192436684,
+        "archive": -112.7269437551412,
+        "difference_percent": 3.9301977709941323
+      },
+      {
+        "case": "elas4",
+        "quantity": "uz_tip",
+        "unit": "m",
+        "agentfem": -0.030442617391050763,
+        "archive": -0.03169793312064362,
+        "difference_percent": 3.960244741557982
+      },
+      {
+        "case": "elas11",
+        "quantity": "szz_A",
+        "unit": "MPa",
+        "agentfem": -104.64345305480843,
+        "archive": -103.4359231027832,
+        "difference_percent": 1.1674183550576678
+      },
+      {
+        "case": "endoaxi2",
+        "quantity": "D_4",
+        "unit": "1",
+        "agentfem": 0.08144338176252361,
+        "archive": 0.0823297920430382,
+        "difference_percent": 1.0766579855457594
+      }
+    ],
+    "extra_observations": "elas4 tip displacement is a supplementary probe, not an original gate."
+  },
+  "limitations": [
+    "Only AgentFEM was run; the 185 matched observations use historical Cast3M 2026 values. Six of 172 percent-comparable observations differ by over 1%.",
+    "The migration bound compares this wheel with the frozen AgentFEM source campaign, not with Cast3M or experiment.",
+    "These local single-process runs do not qualify other platforms, MPI or GPU. Times are not a performance comparison.",
+    "The strict reuse probes were separate negative checks on a byte-identical copy of one verified output, outside the 80 accepted solves."
+  ],
+  "scope": "Installed macOS development wheel, nine frozen Cast3M-derived batches, not a fresh Cast3M execution or a release qualification.",
+  "platform": {
+    "system": "Darwin",
+    "macos": "26.6.2",
+    "arch": "arm64",
+    "compiler": "Apple clang 21.0.0",
+    "dependencies": {
+      "agentfem": "0.6.3.dev0",
+      "fenics-dolfinx": "0.11.0",
+      "fenics-basix": "0.11.0",
+      "fenics-ffcx": "0.11.0",
+      "numpy": "2.4.6",
+      "h5py": "3.16.0",
+      "petsc4py": "3.25.2",
+      "mpi4py": "4.1.2",
+      "scipy": "1.17.1"
+    }
+  },
+  "invocation": "python -B -m agentfem.cli run --require-verified --local-runtime --json --project . --run-id <frozen ID>",
+  "parallelism": "At most three independent serial processes, one BLAS thread each.",
+  "installed_batch_wall_s": 212.93478754209355,
+  "previously_excluded_attempt": {
+    "wheel": "b3356262fca16237131b94e2e1a7a968072541472861f59174e851f58e263a7b",
+    "failed_at_link": 78,
+    "reason": "Conda linker did not recognize arm64e.x1-macos in the macOS SDK. No result from this wheel is credited. All 80 runs were restarted in a fresh directory with the system toolchain and the candidate wheel."
+  },
+  "acceptance": "CLI and result completed; run ID matched; seal verified; all claim names, criteria, units and frozen limits preserved. Cross-build checks use max|new-old|/max(1,max|old|) per observation or dataset <= 1e-9. Solver iteration diagnostics excluded from the history migration bound.",
+  "special_checks": [
+    "dyna7 column 4: repeated SIMU, Arnoldi checked separately.",
+    "vibr6: strict relative error < 0.05; not <= 0.05.",
+    "Signed-actual comparisons also checked bilaterally.",
+    "The extra heat omission and face reversal controls are in-memory checks on the saved fields, not separate FE runs."
+  ],
+  "installed": {
+    "wheel": "agentfem-0.6.3.dev0-cp311-cp311-macosx_11_0_arm64.whl",
+    "sha256": "b1123f4bf0240a83d0daa5274dcca8ac53c8c84f9e25299123bfce9158a53381",
+    "verified_package_files": 953,
+    "python": "3.11.15",
+    "mode": "installed_distribution",
+    "reference": "b8c04b5a2d1b7d94c5672c1b27cb47f66b6e1a97",
+    "batches": [
+      {
+        "batch": "batch1-6",
+        "label": "same45",
+        "run_manifest_sha256": "c11f24c06a8f8403d01b6a3e1ed7c3e888b0a86f6b9a568397d1daa42f672095",
+        "gates_sha256": "bce5113a0c3c08fa44b3589e01936255e884fbe0ebf9e1e6b2f88c6258afa09b",
+        "archive_sha256": "d1be3fc9a94f5abd1dde99aebeeaeb4ccc4b2a433ce6949a5797acba78946aae",
+        "runs": 47,
+        "gates": 118,
+        "archive": 121
+      },
+      {
+        "batch": "batch7",
+        "label": "final",
+        "run_manifest_sha256": "3c8e9ef33828559d441c07cb2a52cc46bf050fe7474e415ca1cff92220ebcfd3",
+        "gates_sha256": "bc5859f7c4b27c48b2da7e3572efbcb07c88385feeb700e96d075c59c6cfda13",
+        "archive_sha256": "db350f2a251a4adcd6b8beaa34509e3ab28777dacaedffff2618072a85f78dcc",
+        "runs": 9,
+        "gates": 49,
+        "archive": 17
+      },
+      {
+        "batch": "batch8",
+        "label": "verified",
+        "run_manifest_sha256": "184f3c930f29718452f6881678ef781e6def1801da697bda5547a81edc9a195c",
+        "gates_sha256": "2e01b50f9a05a05a7fb4d033611d08db058991bb04ccf30e815bc653b9868971",
+        "archive_sha256": "f00297f079d776331fadc31fe3814409506e368dc26297289a9237ab11f619af",
+        "runs": 11,
+        "gates": 40,
+        "archive": 24
+      },
+      {
+        "batch": "batch9",
+        "label": "verified",
+        "run_manifest_sha256": "d2c7288e6144a76b5901f056b1cc0f8ac1844fe80faa29900366040450894fa4",
+        "gates_sha256": "5d42d11699e44e8e5634e69b00ac592cb20c86f9938c554f84d5f73126260478",
+        "archive_sha256": "2f0e0a06b74c7e3743036f5514ed9c65a770eee1d332d8984661ab5df65f429b",
+        "runs": 13,
+        "gates": 27,
+        "archive": 23
+      }
+    ],
+    "unique_cases": 78,
+    "runs": 80,
+    "claims": 254,
+    "gates": 234,
+    "strict": 34,
+    "verified_seals": 80,
+    "input_checks": 302,
+    "field_references": 4923,
+    "xdmf": 83,
+    "changed_field_references": 0,
+    "max_field_migration": 0.0,
+    "histories": 288,
+    "max_history_migration": 0.0,
+    "max_gate_migration": 0.0,
+    "archives": 185,
+    "archives_with_percent": 172,
+    "archives_over_one_percent": 6,
+    "shell_check": {
+      "case": "ther7or",
+      "run_id": "verified",
+      "official_gap_limit": 0.05,
+      "extra_cross_limit_K": 0.05,
+      "shell_max_top_minus_bottom_K": {
+        "convection": 2.0961734899616715,
+        "flux": 0.49999684347422146,
+        "source": 1.4210854715202004e-13
+      },
+      "solid": {
+        "gap_max": 0.030235294116737643,
+        "gaps": {
+          "convection": 0.019528897810457968,
+          "flux": 0.022307282696364394,
+          "source": 0.030235294116737643
+        },
+        "integrated_power_W": {
+          "convection": 4505.364471586113,
+          "flux": 1200.0,
+          "source": 3500.0
+        }
+      },
+      "shell": {
+        "gap_max": 0.030235294117511913,
+        "gaps": {
+          "convection": 0.01952131077971142,
+          "flux": 0.022307580021810436,
+          "source": 0.030235294117511913
+        },
+        "integrated_power_W": {
+          "convection": 4505.406482985648,
+          "flux": 1200.0,
+          "source": 3500.0
+        }
+      },
+      "max_probe_difference_K": 0.0015869216784949458,
+      "passed": true
+    },
+    "review_digest": "d6dea2a7ca264e5f8cf0dfe28e1d3653e04bc4dc50533b9ec187d4c2d7b2bc74",
+    "runner": "a1d27b04dc1070e1dde930ee74658c181eb239d78f9a7fa8653f138ef74c988f",
+    "plan": "3b4d7052a5e4476aa20778721b214988d6e840ef38896cadd240acb5a1b960ea"
+  },
+  "additional_checks": {
+    "ther2": [
+      {
+        "case": "1",
+        "temperature_rise_K": 0.0015188244755041103,
+        "supplied_W": 0.4557822621828072,
+        "bore_W": 0.4557822621100289,
+        "max_normalized_ring_imbalance": 1.434586251423669e-09,
+        "omitted_load_rejected": true
+      },
+      {
+        "case": "2",
+        "temperature_rise_K": 1405.7028861620934,
+        "supplied_W": 55292.03070318036,
+        "bore_W": 55292.03070317979,
+        "max_normalized_ring_imbalance": 1.0264131859307233e-14,
+        "omitted_load_rejected": true
+      },
+      {
+        "case": "3",
+        "temperature_rise_K": 22.683658719894495,
+        "supplied_W": 4657.280479223187,
+        "bore_W": 4657.280479223953,
+        "max_normalized_ring_imbalance": 1.6442955117458087e-13,
+        "omitted_load_rejected": true
+      }
+    ],
+    "joi41": {
+      "pairs": 4,
+      "tensile_p_over_k_m": 2.3809523809523808e-11,
+      "signed_jump_m": [
+        2.3809523809167626e-11,
+        2.3809523810226417e-11,
+        2.3809523810332296e-11,
+        2.3809523809485263e-11
+      ],
+      "reversed_faces_rejected": true
+    },
+    "dyna7": {
+      "n1": {
+        "simu_Hz": 0.489469367334397,
+        "official_repeat_Hz": 0.489469367334397,
+        "extra_arnoldi_Hz": 0.489469367334397
+      },
+      "n3": {
+        "simu_Hz": 0.8638068987681243,
+        "official_repeat_Hz": 0.8638068987681243,
+        "extra_arnoldi_Hz": 0.8638068987681242
+      }
+    }
+  },
+  "point_migration": {
+    "scope": "integration_point_migration_only",
+    "limit": 1e-09,
+    "runs": 80,
+    "files": 23,
+    "datasets": 204,
+    "equal_datasets": 204,
+    "changes": [],
+    "max_scaled": 0.0,
+    "passed": true
+  },
+  "receipt_sha256": {
+    "run_receipts.json": "f2a2b87e3196d71f9949841f060c750c0574257a0dffd87de604d274d4c5a649",
+    "recomputed.json": "73918626a43b9addae9013ef267c41f149ddcd2a3dc75fb2c9f87a1a1de37721",
+    "references_checked.json": "13734bda2ebff8e01c51c9716b3623b9436bb6064545bdd8702970930c157b34",
+    "event_checks.json": "00037625574c5bfa89da62e7bc2e2638aa3470648bf1473e2fa8c7190f9ed7e4",
+    "point_migration.json": "c49062e15bfc2cf75e8bbc6196faeccdf11b5a89dbefdb0f546471e2fa8beaaf",
+    "reused_id.json": "f123f8a925631f9a14ce80e909fdf194ff98382e92c405875350d310fc191611"
+  }
+}

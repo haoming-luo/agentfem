@@ -1,0 +1,276 @@
+{
+  "runtime": "3083cca367c114e26a6f608be72ba9365a14f5d7",
+  "projects": "a1ab6179b50d22b3f8ab04747f0fe9c58402d648",
+  "wheel_sha256": "b1123f4bf0240a83d0daa5274dcca8ac53c8c84f9e25299123bfce9158a53381",
+  "platform": "macOS arm64; Python 3.11.15; CC=/usr/bin/clang",
+  "scope": "Analytic checks and heat controls. Not a fresh execution of Cast3M.",
+  "conduction": [
+    {
+      "id": "ther1",
+      "args": "--input ther1",
+      "accepted": true,
+      "failed": [],
+      "values": {
+        "convection_top": 99.99999999999991,
+        "convection_power": 4499.999999999993,
+        "convection_profile_error": 9.947598300641403e-14,
+        "flux_top": 11.199999999999994,
+        "flux_power": 59.999999999999375,
+        "flux_profile_error": 7.105427357601002e-15,
+        "source_top": 11.332011957089541,
+        "source_power": 89.9999999999996,
+        "source_mean_rise": 1.3333333333333286
+      }
+    },
+    {
+      "id": "ther3",
+      "args": "--input ther3",
+      "accepted": false,
+      "failed": [
+        "convection_power",
+        "convection_profile_error",
+        "flux_profile_error"
+      ],
+      "values": {
+        "convection_top": 100.12573782123563,
+        "convection_power": 4494.206522616723,
+        "convection_profile_error": 1.1899121948603906,
+        "flux_top": 11.203236065782013,
+        "flux_power": 60.0000000000019,
+        "flux_profile_error": 0.016403272566705596,
+        "source_top": 10.259072414055016,
+        "source_power": 17.250000000000803
+      }
+    },
+    {
+      "id": "split",
+      "args": "--input ther3 --split",
+      "accepted": true,
+      "failed": [],
+      "values": {
+        "convection_top": 100.00000000000006,
+        "convection_power": 4499.9999999999945,
+        "convection_profile_error": 7.105427357601002e-14,
+        "flux_top": 11.199999999999966,
+        "flux_power": 59.999999999999645,
+        "flux_profile_error": 4.263256414560601e-14,
+        "source_top": 10.258654927148363,
+        "source_power": 17.2499999999994,
+        "source_mean_rise": 0.25916666666663346
+      }
+    },
+    {
+      "id": "ther4",
+      "args": "--input ther4",
+      "accepted": true,
+      "failed": [],
+      "values": {
+        "convection_top": 100.00000000000978,
+        "convection_power": 6000.000000001418,
+        "convection_profile_error": 1.1240786079724785e-11,
+        "flux_top": 11.200000000016189,
+        "flux_power": 80.00000000163104,
+        "flux_profile_error": 1.715605435492762e-11,
+        "source_top": 10.226666666682831,
+        "source_power": 18.666666668497218,
+        "source_mean_rise": 0.22666666668283142
+      }
+    },
+    {
+      "id": "cells",
+      "args": "--input ther1 --source cells",
+      "accepted": true,
+      "failed": [],
+      "values": {
+        "convection_top": 99.99999999999991,
+        "convection_power": 4499.999999999993,
+        "convection_profile_error": 9.947598300641403e-14,
+        "flux_top": 11.199999999999994,
+        "flux_power": 59.999999999999375,
+        "flux_profile_error": 7.105427357601002e-15,
+        "source_top": 10.999999999999993,
+        "source_power": 59.999999999999375,
+        "source_profile_error": 7.105427357601002e-15
+      }
+    },
+    {
+      "id": "both",
+      "args": "--input ther3 --split --source cells",
+      "accepted": false,
+      "failed": [
+        "source_top"
+      ],
+      "values": {
+        "convection_top": 100.00000000000006,
+        "convection_power": 4499.9999999999945,
+        "convection_profile_error": 7.105427357601002e-14,
+        "flux_top": 11.199999999999966,
+        "flux_power": 59.999999999999645,
+        "flux_profile_error": 4.263256414560601e-14,
+        "source_top": 10.199426300246909,
+        "source_power": 11.999999999998817,
+        "source_profile_error": 0.007814310055298535
+      }
+    },
+    {
+      "id": "double",
+      "args": "--input ther1 --flux 40",
+      "accepted": true,
+      "failed": [],
+      "values": {
+        "convection_top": 99.99999999999991,
+        "convection_power": 4499.999999999993,
+        "convection_profile_error": 9.947598300641403e-14,
+        "flux_top": 12.399999999999991,
+        "flux_power": 119.99999999999923,
+        "flux_profile_error": 8.881784197001252e-15,
+        "source_top": 11.332011957089541,
+        "source_power": 89.9999999999996,
+        "source_mean_rise": 1.3333333333333286
+      }
+    },
+    {
+      "id": "negative",
+      "args": "--input ther1 --omit-source",
+      "accepted": false,
+      "failed": [
+        "source_top",
+        "source_power",
+        "source_mean_rise"
+      ],
+      "values": {
+        "convection_top": 99.99999999999991,
+        "convection_power": 4499.999999999993,
+        "convection_profile_error": 9.947598300641403e-14,
+        "flux_top": 11.199999999999994,
+        "flux_power": 59.999999999999375,
+        "flux_profile_error": 7.105427357601002e-15,
+        "source_top": 9.999999999999993,
+        "source_power": -6.594231333818041e-13,
+        "source_mean_rise": -7.105427357601002e-15
+      }
+    },
+    {
+      "id": "cell3",
+      "args": "--input ther3 --source cells",
+      "accepted": false,
+      "failed": [
+        "convection_power",
+        "convection_profile_error",
+        "flux_profile_error",
+        "source_top"
+      ],
+      "values": {
+        "convection_top": 100.12573782123563,
+        "convection_power": 4494.206522616723,
+        "convection_profile_error": 1.1899121948603906,
+        "flux_top": 11.203236065782013,
+        "flux_power": 60.0000000000019,
+        "flux_profile_error": 0.016403272566705596,
+        "source_top": 10.199722305139055,
+        "source_power": 12.000000000002336,
+        "source_profile_error": 0.007503031511236102
+      }
+    },
+    {
+      "id": "cell4",
+      "args": "--input ther4 --source cells",
+      "accepted": false,
+      "failed": [
+        "source_top"
+      ],
+      "values": {
+        "convection_top": 100.00000000000978,
+        "convection_power": 6000.000000001418,
+        "convection_profile_error": 1.1240786079724785e-11,
+        "flux_top": 11.200000000016189,
+        "flux_power": 80.00000000163104,
+        "flux_profile_error": 1.715605435492762e-11,
+        "source_top": 10.200000000016132,
+        "source_power": 16.00000000175092,
+        "source_profile_error": 1.709743457922741e-11
+      }
+    }
+  ],
+  "patches": [
+    {
+      "input": "equ_chaleur2D",
+      "id": "base",
+      "args": "",
+      "checks": 57,
+      "accepted": true,
+      "failed": [],
+      "max_direct_nodal_rms": 3.4217166395937987e-15,
+      "max_iterative_nodal_rms": 5.995016076027759e-14,
+      "max_true_relative_residual": 2.3288821829393975e-14
+    },
+    {
+      "input": "equ_chaleur2D",
+      "id": "shift",
+      "args": "--delta 2.0",
+      "checks": 57,
+      "accepted": true,
+      "failed": [],
+      "max_direct_nodal_rms": 3.974755804736109e-15,
+      "max_iterative_nodal_rms": 1.5341445544965085e-13,
+      "max_true_relative_residual": 2.395317080549147e-14
+    },
+    {
+      "input": "equ_chaleur2D",
+      "id": "omitted",
+      "args": "--omit-xy",
+      "checks": 57,
+      "accepted": false,
+      "failed": [
+        "QUAF_cg_none_nodal_rms",
+        "QUAF_cg_jacobi_nodal_rms",
+        "QUAF_cg_icc_nodal_rms",
+        "QUAF_bcgs_none_nodal_rms",
+        "QUAF_bcgs_jacobi_nodal_rms",
+        "QUAF_bcgs_ilu_nodal_rms",
+        "QUAF_gmres_none_nodal_rms",
+        "QUAF_gmres_jacobi_nodal_rms",
+        "QUAF_gmres_ilu_nodal_rms",
+        "QUAF_direct_lu_nodal_rms"
+      ],
+      "max_direct_nodal_rms": 0.7682588670292201,
+      "max_iterative_nodal_rms": 0.7682588670292207,
+      "max_true_relative_residual": 2.381317284414806e-14
+    },
+    {
+      "input": "equ_chaleur3Dtet",
+      "id": "base",
+      "args": "",
+      "checks": 2,
+      "accepted": true,
+      "failed": [],
+      "max_direct_nodal_rms": 3.752491959587699e-15,
+      "max_iterative_nodal_rms": null,
+      "max_true_relative_residual": null
+    },
+    {
+      "input": "equ_chaleur3Dtet",
+      "id": "shift",
+      "args": "--delta 2.0",
+      "checks": 2,
+      "accepted": true,
+      "failed": [],
+      "max_direct_nodal_rms": 4.1953578773586026e-15,
+      "max_iterative_nodal_rms": null,
+      "max_true_relative_residual": null
+    },
+    {
+      "input": "equ_chaleur3Dtet",
+      "id": "omitted",
+      "args": "--omit-xy",
+      "checks": 2,
+      "accepted": false,
+      "failed": [
+        "QUAF_nodal_rms"
+      ],
+      "max_direct_nodal_rms": 0.9563320354589536,
+      "max_iterative_nodal_rms": null,
+      "max_true_relative_residual": null
+    }
+  ]
+}
