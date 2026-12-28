@@ -132,22 +132,31 @@ def inertial_form(density, acceleration, test_function, measure=ufl.dx):
     return ufl.inner(density * acceleration, test_function) * measure
 
 
+def _load_integrand(value, test_function):
+    value = field_api.unwrap(value)
+    if isinstance(value, ufl.constantvalue.Zero):
+        # Unbound loads acquire their mesh only when the test field is known.
+        import numpy as np
+        from .kernel.constants import constant
+
+        if value.ufl_free_indices or value.ufl_shape != test_function.ufl_shape:
+            raise ValueError("AFM-LOAD-SHAPE: zero load must match the test field.")
+        value = constant(ufl.domain.extract_unique_domain(test_function), np.zeros(value.ufl_shape))
+    if _is_scalar(test_function):
+        return value * test_function
+    return ufl.inner(value, test_function)
+
+
 def body_load_form(force, test_function, measure=ufl.dx):
     """Body-force/source virtual-work form, ``force . test``."""
 
-    force = field_api.unwrap(force)
-    if _is_scalar(test_function):
-        return force * test_function * measure
-    return ufl.inner(force, test_function) * measure
+    return _load_integrand(force, test_function) * measure
 
 
 def boundary_load_form(load, test_function, measure):
     """Boundary flux/traction virtual-work form, ``load . test``."""
 
-    load = field_api.unwrap(load)
-    if _is_scalar(test_function):
-        return load * test_function * measure
-    return ufl.inner(load, test_function) * measure
+    return _load_integrand(load, test_function) * measure
 
 
 def scalar_flux_form(flux, test_function, measure):

@@ -78,12 +78,12 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     'proximity': one mode nearest each requested shift in squared frequency.
     'lanczos' / 'arnoldi': step.modes nearest a single shift. All shifts in Hz.
     Optional independent rows C specify C @ u = 0 in full local DOF order.
-    Residuals are evaluated in the admissible subspace. No automatic filtering
-    of rigid-body modes or truncation of an overpopulated interval.
+    Require the modal residual limit in the admissible subspace. No automatic
+    filtering of rigid-body modes or truncation of an overpopulated interval.
     """
     from scipy.linalg import eigh, null_space
     from scipy.sparse.linalg import eigs, eigsh
-    from .dynamics import ModalBasis, _orient_dense_modes, _positive_integer
+    from .dynamics import ModalBasis, ModalSolveInfo, _orient_dense_modes, _positive_integer
 
     V, free, K, M = _dense_step(step, max_free_dofs)
     n = V.dofmap.index_map.size_local * V.dofmap.index_map_bs
@@ -93,9 +93,14 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     if (method not in sizes or hz.shape != (sizes[method],) or not np.isfinite(hz).all()
             or hz.min() < 0 or np.any(np.diff(hz) <= 0)):
         raise ValueError("Check method and count/order of non-negative frequencies_hz.")
-    if any(np.iscomplexobj(A) or not np.allclose(A, A.T) or not np.isfinite(A).all()
-           for A in (K, M)):
-        raise ValueError("Real finite symmetric K and M required.")
+    # Cancellation at a nominal zero scales with the operator, not the entry.
+    # K and M have different units; neither can set a floor for the other.
+    symmetry_tolerance = 1.e-12
+    for name, matrix in (("stiffness", K), ("mass", M)):
+        if (np.iscomplexobj(matrix) or not np.isfinite(matrix).all()
+                or np.max(np.abs(matrix - matrix.T), initial=0.)
+                > symmetry_tolerance * np.max(np.abs(matrix), initial=0.)):
+            raise ValueError(f"Real finite symmetric {name} required.")
     Z = None
     if relations is not None:
         C = np.asarray(relations)
@@ -131,10 +136,20 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     if not np.allclose(X.T@M@X, np.eye(k), atol=1.e-6):
         raise ValueError("Search returned duplicate or non-orthogonal modes; adjust shifts.")
     A, B = K@X, (M@X)*vals
-    res = np.linalg.norm(A-B, axis=0)/np.maximum(
-        np.linalg.norm(A, axis=0)+np.linalg.norm(B, axis=0), np.finfo(float).tiny)
+    # Scale each pair before squaring. An undefined residual must fail too.
+    scale = np.maximum(np.max(np.abs(A), axis=0), np.max(np.abs(B), axis=0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        A, B = A/scale, B/scale
+        res = np.linalg.norm(A-B, axis=0)/(np.linalg.norm(A, axis=0)+np.linalg.norm(B, axis=0))
+    limit = ModalSolveInfo.residual_tolerance
+    failed = np.flatnonzero(~np.isfinite(res) | (res > limit))
+    if failed.size:
+        i = failed[0]
+        raise ValueError(f"Search mode {i+1} has invalid relative residual {res[i]:.6g} "
+                         f"(limit {limit:g}).")
     modes = np.zeros((n, k))
     modes[free] = X if Z is None else Z@X
     modes, _ = _orient_dense_modes(modes)
     return ModalBasis(vals, modes, res, {"method": method, "frequencies_hz": hz.tolist(),
-                      "reduced_size": len(K), "residual_definition": "projected_relative"})
+                      "reduced_size": len(K), "residual_definition": "projected_relative",
+                      "residual_tolerance": limit, "symmetry_relative_tolerance": symmetry_tolerance})
