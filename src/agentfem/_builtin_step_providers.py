@@ -1561,9 +1561,9 @@ def _option_contract(
 class _ExplicitDynamicsOptions(StepOptionContract):
     """Central difference uses a force residual, not a global K/F solve."""
 
-    def __init__(self, *extra, required, exactly_one_of=()):
+    def __init__(self, *extra, required, exactly_one_of=(), exclude=()):
         common = tuple(
-            key for key in _COMMON_STEP_OPTIONS if key not in {"K", "F", "solver_options"}
+            key for key in _COMMON_STEP_OPTIONS if key not in {"K", "F", "solver_options", *exclude}
         )
         super().__init__(accepted=(*common, *extra), required=required, exactly_one_of=exactly_one_of)
 
@@ -1601,6 +1601,33 @@ class _ExplicitDynamicsOptions(StepOptionContract):
                 "suggestions": (),
             },)
         return issues
+
+
+def _director_target(model, request):
+    from .operators._director import DirectorBlank
+    return (isinstance(request.target, DirectorBlank)
+            and _procedure_method(model, request) == "central_difference")
+
+
+def _director_step(model, request):
+    from ._step_director import DirectorShellStep
+    return DirectorShellStep(model, request)
+
+
+register_step_provider(StepProvider(
+    name="explicit_director_shell",
+    analyses=("explicit_dynamics", "second_order_dynamics"),
+    procedure="explicit/central_difference", priority=182,
+    accepts=_director_target,
+    lower=lambda model, request: model.add_step(_director_step(model, request)),
+    inspect_execution=lambda model, request: _director_step(model, request).summary(),
+    description="Native serial one-point director Q4, isotropic plasticity and nodal contact. "
+                "Optional mass_target_dt sets the element-local mass scaling target in time units; "
+                "dt is the actual step size. Check added inertia and response sensitivity.",
+    option_contract=_ExplicitDynamicsOptions(
+        "density", "dt", "steps", "initial_velocity", "mass_target_dt", "method",
+        required=("density", "dt", "steps"), exclude=("material", "output")),
+))
 
 
 register_step_provider(StepProvider(

@@ -303,41 +303,59 @@ class HillPointMaterial(SheetHistory):
             return None
         return _hill_surface
 
-    def _affine_sections(self, g, old, z, weights, pool=None, *, repair=None):
-        """Try the same plane-stress return and integrate its full derivative."""
+    def _affine_sections(self, g, old, z, weights, pool=None, *, repair=None, linearize=True):
+        """Integrate one ordered batch, optionally without the assembly derivative."""
         if (type(self) is not HillPointMaterial
                 or "_surface_normal_guess" in vars(self) or "_plane_stress_batch" in vars(self)):
             return None
-        backend = getattr(self._surface_backend(self.state_schema, 1.e-13), "_section_mask", None)
+        module = self._surface_backend(self.state_schema, 1.e-13)
+        kernel = "_section_force_mask" if not linearize and hasattr(module, "_section_force_mask") else "_section_mask"
+        backend = getattr(module, kernel, None)
         if backend is None or not np.isfinite(old).all() or not np.isfinite(g).all():
             return None
         count = len(g)
         f = np.empty((count, len(z), 3, 3))
         state = np.empty_like(old)
-        force, tangent = np.empty((count, 12)), np.empty((count, 12, 12))
+        force = np.empty((count, 12))
+        tangent = np.empty((count, 12, 12)) if kernel == "_section_mask" else None
         n = self.law.normal
         g = np.ascontiguousarray(g)
 
         def block(s):
+            extra = () if tangent is None else (tangent[s],)
             return backend(g[s], old[s], self._ep, self._sy, z, weights,
-                           f[s], state[s], force[s], tangent[s], self.young, self.poisson,
+                           f[s], state[s], force[s], *extra, self.young, self.poisson,
                            n[0, 0], n[1, 1], n[0, 1], self.law.shear[0])
 
         width = max(1, 4096//len(z))
+        early = replacement = None
         if pool is None or count <= width:
             flags = block(slice(None))
         else:
             blocks = (slice(i, i+width) for i in range(0, count, width))
-            flags = b"".join(pool.map(block, blocks))
+            pending = pool.map(block, blocks)
+            # A transverse plastic shear is never admissible in the flat
+            # reduction. Integrate these sections in 3D while blocks run.
+            # The native admission mask remains authoritative.
+            if repair is not None:
+                shear = (old[:, :, 2] != 0.) | (old[:, :, 5] != 0.)
+                shear |= (old[:, :, 6] != 0.) | (old[:, :, 7] != 0.)
+                early = np.flatnonzero(shear.any(axis=1))
+                if len(early):
+                    replacement = repair(early)
+            flags = b"".join(pending)
         valid = np.frombuffer(flags, dtype=np.bool_)
         if not valid.all():
             if repair is None or not valid.any():
                 return None
             ids = np.flatnonzero(~valid)
-            replacement = repair(ids)
+            if early is None or not np.array_equal(early, ids):
+                replacement = repair(ids)
             if replacement is None:
                 return None
-            f[ids], force[ids], tangent[ids], state[ids] = replacement
+            f[ids], force[ids], corrected, state[ids] = replacement
+            if tangent is not None:
+                tangent[ids] = corrected
         return f, force, tangent, state
 
     def _plane_stress_batch(self, request, tolerance):
@@ -431,7 +449,7 @@ class HillPointMaterial(SheetHistory):
         return MaterialPointArrayBatchOutput(stress,tangent,state,self.tangent_convention,self.state_schema)
 
     def _batch_fields(self,F,history,point):
-        from ._hill48_points import plastic_points
+        from ._hill48_points import _hencky_tangent, plastic_points
         count = len(F)
         stress,tangent,states = np.empty((count,3,3)),np.empty((count,9,9)),history.copy()
         def insert(i,value):
@@ -464,7 +482,12 @@ class HillPointMaterial(SheetHistory):
         pending = ~elastic
         yielded = np.flatnonzero(q > sy+2*np.maximum(sy*1e-12,16*np.finfo(float).eps*self.young))
         if len(yielded):
-            result = plastic_points(F[yielded],fp[yielded],history[yielded,9],self)
+            spectrum = None
+            if (type(self.law) is Hill48 and self._ratios == (1.,)*6
+                    and np.all(self.law.shear == 3.)
+                    and np.array_equal(self.law.normal, 1.5*np.eye(3)-.5)):
+                spectrum = U[yielded],s[yielded],principal[yielded]
+            result = plastic_points(F[yielded],fp[yielded],history[yielded,9],self,spectrum=spectrum)
             if result is not None:
                 j, sigma, A, updated = result
                 i = yielded[j]
@@ -480,17 +503,6 @@ class HillPointMaterial(SheetHistory):
             tau = (u*principal[ids,None,:])@u.swapaxes(1,2)
             P = tau@invt
             sigma = tau/np.linalg.det(F[ids])[:,None,None]
-            gap = b[:,:,None]-b[:,None,:]
-            kernel = 2/(b[:,:,None]+b[:,None,:])
-            lb = np.log(b)
-            np.divide(lb[:,:,None]-lb[:,None,:],gap,out=kernel,
-                      where=np.abs(gap)>1e-6*np.maximum(b[:,:,None],b[:,None,:]))
-            basis = np.eye(9).reshape(9,3,3)
-            H = basis@invt.swapaxes(1,2)[:,None]
-            ut,u = u.swapaxes(1,2)[:,None],u[:,None]
-            half = (ut@H@u)*b[:,None,None,:]
-            dtau = mu*(u@(kernel[:,None]*(half+half.swapaxes(2,3)))@ut)
-            dtau += (bulk-2*mu/3)*np.trace(H,axis1=2,axis2=3)[:,:,None,None]*np.eye(3)
-            A = ((dtau-P[:,None]@basis.swapaxes(1,2))@invt[:,None]).reshape(-1,9,9).swapaxes(1,2)
+            A = _hencky_tangent(u,b,invt,P,mu,bulk)
             stress[ids],tangent[ids] = .5*(sigma+sigma.swapaxes(1,2)),A
         return stress,tangent,states

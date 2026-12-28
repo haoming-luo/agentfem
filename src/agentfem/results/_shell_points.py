@@ -141,8 +141,29 @@ def spatial_samples(step, units, version):
     )
 
 
+def _nodal_frame(step):
+    """Nodal contact reports one combined spring energy, not face quadrature."""
+    energy, reports = step.diagnostics()
+    tools = {}
+    for name, d in reports.items():
+        tools[name] = dict(
+            translation=d["position"].tolist(),
+            resultant=dict(force=d["force"].tolist(), moment=d["moment"].tolist(),
+                           about=[0., 0., 0.], source="shell_nodal_envelope"),
+            active_points=d["active"], max_penetration=d["penetration"],
+            work=d["tool_work"], spring_energy=d["spring_energy"],
+            friction_dissipation=d["friction_dissipation"],
+            damping_dissipation=d["damping_dissipation"],
+            separation_release=d["separation_release"],
+        )
+    return dict(time=step.accepted_time, increment=step.accepted_increment,
+                tools=tools, energy=energy)
+
+
 def tool_frame(step):
     """Summarize accepted forces on the sheet, about the global origin."""
+    if hasattr(step, "_nodal_tool_pairs"):
+        return _nodal_frame(step)
     tools = {}
     for name, face in step.contacts.items():
         _, d = step._faces._accepted(name)
@@ -178,7 +199,19 @@ def tool_recorder(frames, step, directory, result, *, prefix=""):
     """Save geometry once and stream one recoverable index per accepted frame."""
     from ..operators._spatial_shell import SpatialShellEquilibrium
 
-    if not isinstance(step._faces, SpatialShellEquilibrium):
+    nodal = getattr(step, "_nodal_tool_pairs", None)
+    if nodal is not None:
+        from ..provenance import content_fingerprint
+
+        owner = step
+        identity = step.summary()["identity"]
+        pairs = {p.name: (p, content_fingerprint([identity, p.name]),
+                          step.shell.thickness * (.5 if p.side == "top" else -.5))
+                 for p in nodal}
+    elif isinstance(getattr(step, "_faces", None), SpatialShellEquilibrium):
+        owner = step.shell
+        pairs = {name: (f.pair, f.identity, f.offset) for name, f in step.contacts.items()}
+    else:
         raise ValueError("Tool history requires a spatial shell step.")
     directory = Path(directory)
     index = directory / "tools.json"
@@ -187,9 +220,11 @@ def tool_recorder(frames, step, directory, result, *, prefix=""):
     if any(p.exists() for p in (history, index, shapes)):
         raise FileExistsError("Choose a fresh tool output directory.")
     geometries, arrays = {}, {}
-    for i, (name, face) in enumerate(step.contacts.items()):
-        tool = face.pair.body.surface
-        info = dict(definition=face.pair.summary(), contact_fingerprint=face.identity, offset=face.offset)
+    for i, (name, (pair, fingerprint, offset)) in enumerate(pairs.items()):
+        tool = pair.body.surface
+        info = dict(definition=pair.summary(), contact_fingerprint=fingerprint, offset=offset)
+        if nodal is not None:
+            info.update(sampling="nodal_envelope", active_points="positive_overlap")
         if hasattr(tool, "triangles"):
             info["geometry_key"] = key = f"tool{i}"
             for attr in ("vertices", "triangles", "facet_ids"):
@@ -214,25 +249,29 @@ def tool_recorder(frames, step, directory, result, *, prefix=""):
 
     def record(shell, fraction=None):
         nonlocal previous
-        if shell is not step.shell:
+        if shell is not owner:
             raise ValueError("Recorder is bound to a different shell.")
         if shell.accepted_increment <= previous:
             raise ValueError("Tool increments must be strictly increasing.")
         if shell.accepted_increment == 0 and shell.accepted_time == 0.0:
-            step.contact_preflight()
+            if nodal is None:  # Native plans already checked every initial gap at construction.
+                step.contact_preflight()
             data = dict(
                 time=0.0,
                 increment=0,
                 initial=True,
                 tools={
-                    name: dict(translation=face.pair.position(0.0).tolist())
-                    for name, face in step.contacts.items()
+                    name: dict(translation=pair.position(0.0).tolist())
+                    for name, (pair, _, _) in pairs.items()
                 },
             )
         else:
             data = tool_frame(step)
-        if shell.accepted_increment == 0 and hasattr(step, "energy"):
-            data["energy"] = step.energy
+        if shell.accepted_increment == 0:
+            if nodal is not None:
+                data["energy"] = step.state.energy
+            elif hasattr(step, "energy"):
+                data["energy"] = step.energy
         row = json.dumps(data, allow_nan=False)
         frames(shell, fraction)
         with history.open("a", encoding="utf-8") as stream:

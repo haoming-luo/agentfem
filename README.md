@@ -250,7 +250,7 @@ run.publish(result, comm=domain.comm)
 | --- | --- |
 | Solid mechanics | [Static elasticity](examples/static_elasticity_2d.py) · [NAFEMS LE10](examples/nafems_le10_3d.py) · [Abaqus C3D10H periodic cell](examples/abaqus_c3d10h_periodic_cell/) |
 | Materials | [J2 plasticity](examples/j2_plasticity_3d.py) · [Creep and relaxation](examples/implicit_creep_relaxation_3d.py) |
-| Forming and fracture | [NUMISHEET ’93 draw-bend and springback](examples/numisheet93_draw_bend/) · [Square cup](examples/numisheet93_square_cup/) · [Explicit shell forming (experimental)](examples/explicit_shell_press/) · [Mode I center crack](examples/lefm_center_crack_2d.py) |
+| Forming and fracture | [NUMISHEET ’93 draw-bend and springback](examples/numisheet93_draw_bend/) · [Square cup](examples/numisheet93_square_cup/) · [Explicit shell forming (experimental)](examples/explicit_shell_press/) · [One-point Q4 (experimental)](examples/director_shell_bending.py) · [Mode I center crack](examples/lefm_center_crack_2d.py) |
 | Heat transfer | [Transient conduction](examples/transient_heat_2d.py) |
 | Dynamics | [Natural frequencies](examples/modal_cantilever_2d.py) · [Harmonic response](docs/release_0.3.3.md#nafems-r0016-test-5h-evidence) · [Wave propagation](examples/wave_packet_inclusion_2d.py) |
 | Scientific learning | [From simulation to a surrogate model](examples/static_elasticity_surrogate_campaign.py) |
