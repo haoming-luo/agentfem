@@ -1460,6 +1460,9 @@ def small_strain_material_step(
         raise TypeError(
             "small_strain_material_step requires a SmallStrainUserMaterial."
         )
+    from ..units import _require_stress_units
+
+    _require_stress_units(getattr(material, "stress_unit", None), unit_system)
     if duration is None and not bool(getattr(material, "rate_independent", False)):
         raise NotImplementedError(
             "The first global small-strain material Step requires an explicit "

@@ -31,6 +31,21 @@ def surface_domain(cell):
         mapping=lambda xy: np.vstack((xy, np.zeros_like(xy[0]))))
 
 
+def thermal_shell_forms(domain, degree):
+    """Unmarked midsurface forms. The native binder does not support tagged dx."""
+    from agentfem import materials
+    T = fields.mixed_scalar_unknown(domain, degrees=dict.fromkeys(("lo", "mid", "hi"), degree))
+    shell = operators.ThermalShell(T, thickness=1., conductivity=(1., 1., 1.),
+                                   frame=materials.MaterialFrame("axes", np.eye(3)))
+    yield shell.conduction().expression
+    yield shell.source(1.).expression
+    yield shell.source(fields.scalar_unknown(domain, degree=degree).value).expression
+    for side in ("top", "bottom"):
+        yield shell.flux(1., face=side).expression
+        for op in shell.convection(face=side, coefficient=1., ambient_temperature=1.):
+            yield op.expression
+
+
 def surface_forms(domain, degree):
     if domain.ufl_cell().cellname == "triangle":
         yield from _elastic_surface(domain, "DKT")

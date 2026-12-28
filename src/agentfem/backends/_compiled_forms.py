@@ -129,6 +129,9 @@ def probe(*, load=True):
 PLANE = ("triangle", "quadrilateral")
 SOLID = ("tetrahedron", "hexahedron")
 CATALOG = {
+    "serial_p1_q1_thermal_shell_float64": ("thermal_shell", PLANE, 1),
+    "serial_p2_q2_thermal_shell_float64": ("thermal_shell", PLANE, 2),
+    "serial_p2_q2_orthotropic_heat_float64": ("orthotropic_heat", PLANE + SOLID, 2),
     "serial_shell_equilibrium_float64": ("shell_equilibrium", PLANE, 2),
     "serial_shell_gradient_float64": ("shell_gradient", PLANE, 2),
     "serial_q2_stvk_float64": ("stvk", ("quadrilateral",), 2),

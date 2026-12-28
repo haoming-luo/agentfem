@@ -3,10 +3,9 @@
 
 """Reusable modal, frequency-response, and vibration-signal tools.
 
-The functions in this module operate on arrays and on the structured result
-layer.  They deliberately do not own a particular beam, excitation, or
-material model, so the same contracts can be used by FEM steps, experiments,
-campaigns, and external providers.
+Modal and signal tools accept arrays and structured results. Weak-form
+extensions accept model fields or a modal step, leaving geometry, material
+properties, load history and validation targets with the caller.
 """
 
 from __future__ import annotations
@@ -19,6 +18,11 @@ from typing import Mapping, Sequence
 import numpy as np
 
 from ._component_modes import ModalComponent, solve_component_modes
+from ._dynamics_flow import AxialFlowSpectrum, axial_flow_spectrum
+from ._dynamics_acoustic import (
+    CylindricalShell, WetModes, condense_massless_structure, cylindrical_shell_modes,
+    fourier_pressure_operators,
+)
 from ._modal_search import search_modes
 
 from ._modal import (
@@ -559,6 +563,33 @@ def damping_from_free_decay(
     )
 
 
+def transverse_bar_residual(displacement, *, axial_rigidity, initial_axial=None):
+    """Transverse force of an axially restrained bar on a 1-D reference mesh.
+
+    The axial preload is transferred as EA times the axial strain at each
+    point, not as a change in reference geometry. A copy freezes that stage.
+    """
+    import ufl
+    from . import fields, operators
+
+    u = fields.unwrap(displacement)
+    space = u.function_space
+    if (space.mesh.geometry.dim != 1 or u.ufl_shape
+            or not np.isfinite(axial_rigidity) or axial_rigidity <= 0):
+        raise ValueError("Use a scalar field on a 1-D bar and positive axial rigidity.")
+    prestrain = 0.
+    if initial_axial is not None:
+        initial = fields.unwrap(initial_axial)
+        if initial.function_space.mesh is not space.mesh or initial.ufl_shape:
+            raise ValueError("Initial axial displacement must be scalar on the same mesh.")
+        prestrain = initial.copy().dx(0)
+    slope = u.dx(0)
+    stretch = ufl.sqrt(1.+slope**2)
+    tension = axial_rigidity*(prestrain+stretch-1.)
+    work = tension*slope/stretch*ufl.TestFunction(space).dx(0)*ufl.dx
+    return operators.from_ufl(work, name="transverse_bar", role="residual")
+
+
 def solve_dense_modes(stiffness, mass, *, modes: int | None = None) -> ModalBasis:
     """Solve a small dense symmetric generalized eigenproblem.
 
@@ -669,6 +700,14 @@ def modal_frequency_response(
 
 
 __all__ = [
+    "AxialFlowSpectrum",
+    "axial_flow_spectrum",
+    "CylindricalShell",
+    "WetModes",
+    "condense_massless_structure",
+    "cylindrical_shell_modes",
+    "fourier_pressure_operators",
+    "transverse_bar_residual",
     "DampingEstimate",
     "EigenvalueCluster",
     "FrequencyResponse",

@@ -17,6 +17,14 @@ def _coordinate(mesh):
     return xi
 
 
+def _hermite(x, h, dw, A, B):
+    """Correction to the chord, slope and curvature for forms and read-back."""
+    correction = -h*x*(1-x)*((1-x)*A - x*B)
+    slope = dw - (1-x)*(1-3*x)*A + x*(2-3*x)*B
+    curvature = ((4-6*x)*A + (2-6*x)*B)/h
+    return correction, slope, curvature
+
+
 def _kinematics(v, x, axisymmetric):
     """Linear tangential and cubic normal displacement, rotation = -w'."""
     domain = ufl.domain.extract_unique_domain(v)
@@ -31,9 +39,8 @@ def _kinematics(v, x, axisymmetric):
     # Endpoint discrepancies between the chord and the two nodal slopes.
     A = v[2] - x*delta + dw
     B = v[2] + (1-x)*delta + dw
-    corrected = u - h*x*(1-x)*((1-x)*A - x*B)*normal
-    slope = dw - (1-x)*(1-3*x)*A + x*(2-3*x)*B
-    curvature = ((4-6*x)*A + (2-6*x)*B)/h
+    correction, slope, curvature = _hermite(x, h, dw, A, B)
+    corrected = u + correction*normal
     e = ufl.dot(tangent, du)
     if axisymmetric:
         r = ufl.SpatialCoordinate(domain)[0]
@@ -113,6 +120,9 @@ def line_shell_load(test, *, traction, axisymmetric=False, name="line_load"):
     q = ufl.as_vector(traction)
     if q.ufl_shape != (2,):
         raise ValueError("Supply both in-plane load components.")
+    # A literal zero vector otherwise erases the test space from the UFL form.
+    if isinstance(q, ufl.constantvalue.Zero):
+        q = fem.Constant(d, np.zeros(2))
     v = _kinematics(test, _coordinate(d), axisymmetric)[0]
     factor = 2*pi*ufl.SpatialCoordinate(d)[0] if axisymmetric else 1.
     return OperatorForm(name=name, kind="line_shell_load", role="vector", family="elastic_shell",

@@ -907,8 +907,9 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
                 if self.checkpoint_policy is None
                 else self.checkpoint_policy.summary()
             ),
-            "checkpoint_capabilities": self.checkpoint_capabilities().summary(
-                policy=self.checkpoint_policy
+            "checkpoint_capabilities": (
+                self.checkpoint_capabilities().summary(policy=self.checkpoint_policy)
+                if callable(self.checkpoint_capabilities) else None
             ),
             "history_requests": [
                 request.summary() for request in self.history_requests
@@ -923,6 +924,31 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
                 ),
             },
         }
+
+
+class _NonlinearNewmark(ImplicitDynamicsStep):
+    """Reuse the accepted-state clock, predictors, rollback and output of Newmark."""
+
+    # U/V/A alone do not identify the nonlinear residual and its frozen preload.
+    # Hide the linear step's restart contract from checkpoint preflight.
+    checkpoint_capabilities = None
+
+    def save_checkpoint(self, path, *, portable: bool = False) -> Path:
+        raise NotImplementedError("Nonlinear Newmark does not support disk checkpoints.")
+
+    def load_checkpoint(self, path) -> None:
+        raise NotImplementedError("Nonlinear Newmark does not support disk checkpoints.")
+
+    def _solve_problem(self):
+        started = perf_counter()
+        self.problem.solve()
+        self.performance.add("nonlinear_system_solve", perf_counter() - started)
+        if not self.problem.last_solve_info.converged:
+            raise RuntimeError("Nonlinear Newmark corrector did not converge.")
+
+    def operator_lifecycle_summary(self):
+        return dict(kind="transient_nonlinear_corrector", matrix_reused=False,
+                    selected_policy="refresh_each_step", linearization="automatic")
 
 
 @dataclass

@@ -176,6 +176,8 @@ from .material_driver import (
     update_material_points,
 )
 from .drucker_prager import PlaneStressDruckerPrager
+from .pressure_plasticity import AssociatedDruckerPrager, ModifiedCamClay
+from .thermal_damage import ThermalLemaitreDamage
 from .plasticity import (
     ChabocheCombinedHardening,
     ChabocheState,
@@ -341,6 +343,9 @@ __all__ = [
     "J2LinearIsotropicHardening",
     "J2TabulatedIsotropicHardening",
     "PlaneStressDruckerPrager",
+    "AssociatedDruckerPrager",
+    "ModifiedCamClay",
+    "ThermalLemaitreDamage",
     "J2PlasticState",
     "J2Update",
     "PlasticEnergyIncrement",

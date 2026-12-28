@@ -8,7 +8,7 @@ import ufl
 from basix.ufl import element
 from mpi4py import MPI
 
-from agentfem import fields, mesh, models, operators, studies
+from agentfem import fields, mesh, models, operators, results, studies
 
 
 E, NU, H, L = 720., .27, .3, 2.5
@@ -209,3 +209,98 @@ def test_uniform_compression_requires_collinear_strip():
     with pytest.raises(ValueError, match="straight strip"):
         model.step(target=u, K=_stiffness(u), reference_axial_force=-1.,
                    reference_name="compression", modes=1)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("along", [(1., 0.), (.6, .8)])
+def test_signed_fibre_recovery_is_independent_of_cell_numbering(reverse, along):
+    t = np.asarray(along)
+    n = np.array([t[1], -t[0]])
+    origin = np.array([2., -.5])
+    _, u = _line([origin, origin+L*t], reverse=reverse)
+    K = _stiffness(u)
+    F = operators.line_shell_load(u.test, traction=[0., 0.])
+    # Manufactured pure bending plus extension. Constant curvature in the chosen frame.
+    x = u.space.tabulate_dof_coordinates()[:, :2]
+    s = (x-origin)@t
+    eps, kappa = .002, .013
+    a = u.value.x.array.reshape(-1, 3)
+    a[:, :2] = eps*s[:, None]*t + .5*kappa*s[:, None]**2*n
+    a[:, 2] = -s*kappa
+    for layer in (-1., 0., .4, 1.):
+        end = results.line_shell_section(K, u, at=origin, toward=origin+2*t, layer=layer, load=F)
+        expected = E*(eps-layer*H*kappa/2)
+        np.testing.assert_allclose(end.normal, n, atol=1.e-13)
+        np.testing.assert_allclose(end.stress, [expected, 0.])
+        np.testing.assert_allclose(end.direct_stress, end.stress)
+        np.testing.assert_allclose(end.axial_force, E*H*eps)
+        np.testing.assert_allclose(end.bending_moment, EI*kappa)
+        np.testing.assert_allclose(end.equilibrated_stress, expected)
+        opposite = results.line_shell_section(K, u, at=origin+L*t, toward=origin, layer=-layer)
+        np.testing.assert_allclose(opposite.stress, end.stress)
+        assert opposite.axial_force is None
+
+
+def test_branch_probe_never_smooths_across_a_junction():
+    # Independent axial strains on the three incident cells, two cell orientations.
+    xy = np.array([[2., 1.], [2., 3.], [2., 0.], [3., 1.]])
+    d = mesh.from_arrays(cells=np.array([[0, 3], [1, 0], [0, 2]]), coordinates=xy,
+                         cell_type="interval", comm=MPI.COMM_SELF)
+    u = fields.vector_unknown(d, name="U", dim=3)
+    K = _stiffness(u)
+    points = u.space.tabulate_dof_coordinates()[:, :2]
+    a = u.value.x.array.reshape(-1, 3)
+    strains = (.001, -.003, .007)
+    for point, strain in zip(xy[1:], strains):
+        match = np.linalg.norm(points-point, axis=1) < 1.e-12
+        assert match.sum() == 1
+        a[match, :2] = strain*(point-xy[0])
+    for point, strain in zip(xy[1:], strains):
+        end = results.line_shell_section(K, u, at=xy[0], toward=point, layer=0.)
+        assert end.stress[0] == pytest.approx(E*strain)
+    with pytest.raises(ValueError, match="incident"):
+        results.line_shell_section(K, u, at=xy[0], toward=(0., 1.), layer=1.)
+    with pytest.raises(ValueError, match="Layer"):
+        results.line_shell_section(K, u, at=xy[0], toward=xy[1], layer=1.1)
+    with pytest.raises(ValueError, match="axisymmetry"):
+        results.line_shell_section(K, u, at=xy[0], toward=xy[1], layer=.5,
+            load=operators.line_shell_load(u.test, traction=[0., 0.], axisymmetric=True))
+
+
+def test_cylinder_projection_differs_from_endpoint_for_a_quadratic_radial_profile():
+    radius = 1.8
+    _, u = _line([(radius, 0.), (radius, L)], axisymmetric=True, reverse=True)
+    z = u.space.tabulate_dof_coordinates()[:, 1]
+    a = u.value.x.array.reshape(-1, 3)
+    a[:, 0] = .002*z**2
+    a[:, 2] = -.004*z
+    K = _stiffness(u, axisymmetric=True)
+    section = results.line_shell_section(K, u, at=(radius, 0.), toward=(radius, L), layer=0.)
+    np.testing.assert_allclose(section.direct_stress, 0., atol=1.e-12)
+    # The L2 projection of z^2 onto [1,z] is L*z - L^2/6.
+    ref = -.002*L**2/(6*radius)*E/(1-NU**2)
+    np.testing.assert_allclose(section.stress, [NU*ref, ref])
+    np.testing.assert_allclose(np.array(section.gauss_stresses)[:, 1],
+                               -6*ref*np.square(section.gauss_fractions))
+    zero = results.line_shell_section(K, u, at=(radius, 0.), toward=(radius, L), layer=1.)
+    assert zero.curvature == pytest.approx(.004)
+
+
+@pytest.mark.skipif(MPI.COMM_WORLD.size != 2, reason="requires two ranks")
+def test_parallel_section_on_both_sides_of_a_partition():
+    comm = MPI.COMM_WORLD
+    x = np.linspace(0., 2., 5)
+    d = mesh.from_arrays(
+        cells=np.column_stack((np.arange(4), np.arange(1, 5)))
+        if comm.rank == 0 else np.empty((0, 2), np.int64),
+        coordinates=np.column_stack((x, 0.*x)) if comm.rank == 0 else np.empty((0, 2)),
+        cell_type="interval", comm=comm, ghost_mode="shared_facet")
+    u = fields.vector_unknown(d, name="U", dim=3)
+    K = _stiffness(u)
+    F = operators.line_shell_load(u.test, traction=[0., 0.])
+    x = u.space.tabulate_dof_coordinates()[:, 0]
+    u.value.x.array[::3] = np.where(x > 1., .002, -.001)*(x-1.)
+    for dst, strain in [(0., -.001), (2., .002)]:
+        section = results.line_shell_section(K, u, at=(1., 0.), toward=(dst, 0.), layer=0., load=F)
+        assert section.stress[0] == pytest.approx(E*strain)
+        assert section.equilibrated_stress == pytest.approx(E*strain)

@@ -45,12 +45,23 @@ def heat_forms(domain, degree, *, transient=False):
     yield forms.scalar_flux_form(h * ambient, v, ufl.ds(1))
     yield forms.boundary_load_form(h, v, ufl.ds(1))
     yield forms.body_load_form(k, v)
+    if not transient:
+        yield from orthotropic_heat_forms(domain, degree)
     if transient:
         capacity = forms.mass_form(fem.Constant(domain, 1.), u, v)
         inverse_dt = fem.Constant(domain, 1.)
         yield capacity
         yield inverse_dt * capacity
         yield inverse_dt * ufl.action(capacity, fem.Function(space))
+
+
+def orthotropic_heat_forms(domain, degree):
+    from agentfem import fields, materials
+    dim = domain.geometry.dim
+    frame = materials.MaterialFrame("axes", np.eye(dim))
+    T = fields.temperature(domain, degree=degree)
+    yield operators.orthotropic_conduction(T, conductivity=np.ones(dim), frame=frame).expression
+    yield operators.heat_source_vector(fem.Function(T.space), T).expression
 
 
 def elasticity_forms(domain, degree):
@@ -233,6 +244,7 @@ creep_heat_forms = partial(_history_forms, physics="creep_heat")
 neo_hookean_forms = partial(_finite_strain, physics="neo_hookean")
 stvk_forms = partial(_finite_strain, physics="stvk")
 linear_shell_forms = _structure.surface_forms
+thermal_shell_forms = _structure.thermal_shell_forms
 shell_gradient_forms = partial(_structure.section_forms, equilibrium=False)
 shell_equilibrium_forms = partial(_structure.section_forms, equilibrium=True)
 
@@ -251,7 +263,7 @@ def factories():
 def _domain(physics, cell):
     if physics == "curved_solid":
         return _structure.curved_domain()
-    if physics in {"linear_shell", "shell_gradient", "shell_equilibrium"}:
+    if physics in {"linear_shell", "thermal_shell", "shell_gradient", "shell_equilibrium"}:
         return _structure.surface_domain(cell)
     factory = mesh.create_unit_square if cell in PLANE else mesh.create_unit_cube
     shape = (1, 1) if cell in PLANE else (1, 1, 1)

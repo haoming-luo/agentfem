@@ -117,6 +117,7 @@ from .transport import (
     transient_transport_forms,
 )
 from .thermoelastic import thermoelastic_heat_source
+from .thermal import ThermalShell, heat_power, nodal_heat_source, orthotropic_conduction
 
 assemble_lumped_mass = lumped_mass
 assemble_lumped_operator = lumped_operator
@@ -223,6 +224,10 @@ __all__ = [
     "split_laplacian_operator",
     "thermal_expansion_vector",
     "thermoelastic_heat_source",
+    "ThermalShell",
+    "heat_power",
+    "nodal_heat_source",
+    "orthotropic_conduction",
     "eigenstrain_vector",
     "viscous_flow_operator",
     "quadratic_form",

@@ -12,6 +12,23 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
+# Shared labels for checking explicit declarations and opt-in table conversion.
+_STRESS_SCALES = {"Pa": 1.0, "kPa": 1e3, "MPa": 1e6, "GPa": 1e9,
+                  "kg/(m*s^2)": 1.0, "tonne/(mm*s^2)": 1e6,
+                  "N/m^2": 1.0, "N/mm^2": 1e6}
+
+
+def _require_stress_units(material_unit, system):
+    if material_unit is None or system is None or material_unit == system.stress:
+        return
+    if material_unit in _STRESS_SCALES and _STRESS_SCALES[material_unit] == _STRESS_SCALES.get(system.stress):
+        return
+    raise ValueError(
+        f"Material stress_unit={material_unit!r} must match model stress unit "
+        f"{system.stress!r}. Use consistent units; no automatic conversion."
+    )
+
+
 @dataclass(frozen=True)
 class UnitSystem:
     """Named consistent base-unit contract attached to a model."""

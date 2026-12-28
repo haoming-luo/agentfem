@@ -140,6 +140,10 @@ def _model_material_provider(*, accepts, description, methods=(), diagnose=None,
 def _linear_static_rejection(model, request):
     if getattr(model.study, "physics", None) == "heat_transfer":
         from ._step_builders_thermal import steady_heat_rejection
+        if getattr(request.target, "kind", None) == "mixed_scalar":
+            from .operators.thermal import _shell_rejection
+            return _shell_rejection(model, request.target, request.options.get("K"),
+                                    request.options.get("F"))
         return steady_heat_rejection(model, K=request.options.get("K"), F=request.options.get("F"))
     K = request.options.get("K")
     if getattr(K, "kind", None) == "line_shell":
@@ -231,6 +235,8 @@ def _accept_linear_static(model, request: StepRequest) -> bool:
             or _all_materials_support(model, request, material_predicate)
         )
     if physics == "heat_transfer":
+        if getattr(request.target, "kind", None) == "mixed_scalar":
+            return True  # explicit shell, field and composed operators checked above
         return _is_scalar_target(request.target) and (
             request.options.get("K") is not None
             or _all_materials_support(model, request, _supports_conduction)

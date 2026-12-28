@@ -27,7 +27,7 @@ def _solution_result(problem, solution, *, name, metadata, unit=None):
         from .core import SimulationResult
         result = SimulationResult(name=name, metadata=metadata)
         for key, field in unknown.snapshots().items():
-            result.add_field(key, field, processing={
+            result.add_field(key, field, unit=unit, processing={
                 "method": "primary_finite_element_solution", "representation": "finite_element_dofs",
                 "postprocessed": False, **getattr(field, "_agentfem_processing", {})})
         return result

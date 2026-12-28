@@ -9,7 +9,7 @@ from .._model_support import describe_record as _describe_asset
 from .. import constraints as constraint_api
 from .. import fields as field_api
 from ._field_metadata import field_location, projected_field_processing, primary_subfield_processing
-from .core import from_solution
+from ._problem import _solution_result
 from .lifecycle import complete_result
 from .quantities import static_force_balance, static_work_balance
 
@@ -71,7 +71,10 @@ def from_analysis_step(
         selected_fields = (*physical_fields[1:], *selected_fields)
     if not selected_fields:
         selected_fields = (solution,)
-    result = from_solution(
+    named_heat = (getattr(step.study, "is_heat_transfer", False)
+                  and getattr(step.problem.unknown, "kind", None) == "mixed_scalar")
+    result = _solution_result(
+        step.problem if named_heat else None,
         primary,
         name=step.name,
         unit=None if undeclared else step.result_units.get("primary"),
