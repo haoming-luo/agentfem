@@ -48,6 +48,12 @@ without storing a long-lived PyPI API token in repository secrets.
 
 ## Release Checklist
 
+When the integration PR is the release candidate, include the version freeze
+as its final, separately reviewable commit **before merging**. Finish review
+and CI on that exact head. This keeps the PR, main and immutable tag checks
+while avoiding a second main regression solely for renumbering. Use a
+separate freeze PR when development has already merged or the scope is open.
+
 1. Update the version in `pyproject.toml`.
 2. Update `__version__` in `src/agentfem/__init__.py`.
 3. Update `CITATION.cff`, `CHANGELOG.md`, `docs/agentfem.json`, the versioned
