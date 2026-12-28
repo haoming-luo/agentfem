@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Optional, stateless arithmetic accelerator; pure Python remains supported."""
+"""Optional native extensions; explicit director Q4 requires the shell extension."""
 import os
 import sys
 from pathlib import Path
@@ -14,7 +14,8 @@ optional = mode != 'required'
 if mode != '0':
     extensions.append(Extension(
         'agentfem._hill_surface', ['src/agentfem/_hill_surface.cpp'],
-        extra_compile_args=['/O2','/fp:strict'] if os.name == 'nt' else
+        depends=native_headers,
+        extra_compile_args=['/O2','/fp:strict','/std:c++17','/EHsc'] if os.name == 'nt' else
                            ['-std=c++17','-O3','-ffp-contract=off'], optional=optional,
     ))
     extensions.append(Extension(

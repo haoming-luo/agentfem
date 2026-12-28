@@ -1,0 +1,194 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Public Q4 supports, output ordering and native continuation."""
+import h5py
+import numpy as np
+import pytest
+from dolfinx import fem
+from mpi4py import MPI
+
+from agentfem import constitutive, io, mesh, models, operators, results, studies
+
+
+def _blank(*, ratios=(1.,)*6):
+    domain = mesh.from_arrays(
+        cells=[[1, 4, 3, 5], [0, 1, 2, 3]], cell_type="quadrilateral",
+        coordinates=[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.],
+                     [2., 0., 0.], [2., 1., 0.]], comm=MPI.COMM_SELF)
+    study = studies.dynamic_solid(dimension=3, assumption="shell", method="explicit")
+    model = models.create(study=study, mesh=domain)
+    model.material(constitutive.Hill48Plasticity(
+        young=1000., poisson=.25, ratios=ratios, plastic_strain=(0., 1.),
+        yield_stress=(.05, 100.05)))
+    return model, operators.director_shell(model, thickness=.05, hourglass=.05)
+
+
+def _require_native():
+    native = pytest.importorskip("agentfem._hill_surface")
+    if not hasattr(native, "_q4_create"):
+        pytest.skip("requires native director-shell extension")
+
+
+def _stretch(*, steps=5, **options):
+    _require_native()
+    model, sheet = _blank()
+    left = mesh.where(lambda x: np.isclose(x[0], 0.), name="left")
+    model.fix(sheet.displacement, on=left, components=("x",))
+    model.fix(sheet.rotation, on=left, components=("y", "z"))
+    velocity = fem.Function(sheet.space)
+    velocity.sub(0).interpolate(lambda x: np.vstack((.3*x[0]**2, x[1]*0, x[2]*0)))
+    args = dict(dt=.001, density=1000., steps=steps, initial_velocity=velocity, **options)
+    info = models.step_capability(model, target=sheet, options=args)
+    assert info["ready"] and info["execution"]["element"] == "director_q4"
+    assert not model.steps
+    return model.step(target=sheet, **args)
+
+
+def test_director_serializes_the_actual_q1_and_cell_states(tmp_path):
+    step = _stretch()
+    path = tmp_path / "fields.xdmf"
+    fields = {"equivalent_plastic_strain": (1, 4, 7)}
+    with io.ResultWriter(path, step.shell.domain) as writer:
+        frames = results.AcceptedFields(writer.write, section_fields=fields)
+        frames(step)
+        state = step.solve(until=1, accepted=frames)
+    assert frames.times == [0., .001]
+    for point, z in zip((1, 4, 7), (-.025, 0., .025)):
+        name = f"equivalent_plastic_strain_SP{point}"
+        assert frames.processing[name]["rule"] == "simpson"
+        assert frames.processing[name]["reference_offset"] == pytest.approx(z)
+    # The two cells start in reversed order and receive different strains.
+    assert np.ptp(state.layers[:, 3, 3]) > 1e-4
+    with h5py.File(path.with_suffix(".h5"), "r") as data:
+        frame = data["Frames/0001"]
+        x = frame["Geometry"][:, 0]
+        np.testing.assert_allclose(frame["Point/U"][:, 0], .0003*x**2, atol=1e-13)
+        for point in (1, 4, 7):
+            raw = frame[f"Cell/equivalent_plastic_strain_SP{point}"][...].ravel()
+            np.testing.assert_array_equal(raw, state.layers[:, point-1, 3])
+    with pytest.raises(ValueError, match="Section point"):
+        step.equivalent_plastic_strain(point=0)
+
+
+def test_director_tool_history_shares_sheet_clock_and_reports_release(tmp_path):
+    import json
+    from agentfem import amplitudes as amp, boundary_models as bm, interactions
+
+    _require_native()
+    model, sheet = _blank()
+    model.fix(sheet.displacement, on=mesh.everywhere())
+    model.fix(sheet.rotation, on=mesh.everywhere())
+    tool = bm.triangulated_rigid_surface(
+        vertices=[(-1., -1., .035), (3., -1., .035), (3., 2., .035), (-1., 2., .035)],
+        triangles=[[2, 1, 0], [3, 2, 0]], name="upper")
+    law = interactions.ContactProperty(
+        normal=bm.frictionless_penalty_contact_law(1000.),
+        friction=bm.penalty_coulomb_friction_law(.2, 500.))
+    times = np.arange(4)*.001
+    motion = (amp.tabular(times, [0., 0., .001, .001]), amp.constant(0.),
+              amp.tabular(times, [-.010, -.015, -.015, -.009]))
+    model.add_boundary_model(law.shell_surface(
+        tool, side="top", name="punch", rim="leave", translation=motion))
+    step = model.step(target=sheet, dt=.001, density=1000., steps=3)
+    result = results.SimulationResult("Director tool")
+    with results.AcceptedFields.shell_series(
+            result, tmp_path/"sheet.xdmf", length_unit="mm",
+            section_fields={"equivalent_plastic_strain": (1, 4, 7)}) as frames:
+        record = frames.with_tools(step, tmp_path/"tools", result=result)
+        record(step)
+        with pytest.raises(ValueError, match="increasing"):
+            record(step)
+        state = step.solve(accepted=record)
+    assert "U" in result.fields and "UR_CELL" not in result.fields
+    geometry = json.loads((tmp_path/"tools/tools.json").read_text())["tools"]["punch"]
+    assert geometry["sampling"] == "nodal_envelope"
+    with np.load(tmp_path/"tools/triangles.npz", allow_pickle=False) as data:
+        np.testing.assert_array_equal(data[geometry["geometry_key"] + "_vertices"], tool.vertices)
+    records = [json.loads(line) for line in (tmp_path/"tools/history.jsonl").read_text().splitlines()]
+    assert [r["increment"] for r in records] == list(range(4))
+    assert [r["time"] for r in records] == frames.times == times.tolist()
+    assert records[-1]["energy"] == state.energy
+    initial, pressed, moved, released = [r["tools"]["punch"] for r in records]
+    assert initial == {"translation": [0., 0., -.010]}
+    # Uniform compression over 2 mm², then 0.001 mm sticking and separation.
+    assert pressed["active_points"] == 6 and "max_pressure" not in pressed
+    np.testing.assert_allclose(pressed["resultant"]["force"], [0., 0., -10.], atol=1.e-12)
+    np.testing.assert_allclose(pressed["resultant"]["moment"], [-5., 10., 0.], atol=1.e-12)
+    assert pressed["spring_energy"] == pytest.approx(.025)
+    assert moved["resultant"]["force"][0] == pytest.approx(1.)
+    assert moved["spring_energy"] == pytest.approx(.0255)
+    assert released["active_points"] == 0
+    assert released["separation_release"] == pytest.approx(.0005)
+
+
+def test_director_resume_preserves_mass_history_and_symmetry(tmp_path):
+    step = _stretch(mass_target_dt=.04)
+    assert step.dt == .001 and step.summary()["rotary_factor"] > 1.
+    step.solve(until=2)
+    checkpoint = step.save(tmp_path / "stroke.npz", path_identity="stretch")
+    resumed = _stretch(mass_target_dt=.04)
+    with pytest.raises(ValueError, match="trajectory"):
+        resumed.load(checkpoint, path_identity="other")
+    assert resumed.increment == 0
+    resumed.load(checkpoint, path_identity="stretch")
+    assert resumed.increment == 2
+    with pytest.raises(ValueError, match="absolute"):
+        resumed.solve(until=1)
+    ref, actual = step.solve(), resumed.solve()
+    assert actual.energy == ref.energy
+    for key in ("u", "v", "a", "layers"):
+        np.testing.assert_array_equal(getattr(actual, key), getattr(ref, key))
+    left = step.shell.domain.geometry.x[:, 0] == 0.
+    np.testing.assert_array_equal(actual.u[left][:, [0, 3]], 0.)
+
+
+def test_director_rejects_unsupported_material_support_and_options():
+    with pytest.raises(ValueError, match="isotropic"):
+        _blank(ratios=(1., 1., 1., 1., 1., 1.2))
+    model, sheet = _blank()
+    args = dict(dt=.001, density=1000., steps=3)
+    model.fix(sheet.rotation, on=mesh.everywhere(), components=("z",))
+    with pytest.raises(ValueError, match="drilling"):
+        model.step(target=sheet, **args)
+    assert not model.steps
+    model, sheet = _blank()
+    for extra in ({"mass_target_dt": 0.}, {"initial_velocity": (np.nan, 0., 0.)},
+                  {"output": True}, {"mass_scaling": 2.}):
+        info = models.step_capability(model, target=sheet, options={**args, **extra})
+        assert not info["ready"] and not model.steps
+
+
+def test_workers_and_sampling_leave_layer_history_and_restart_unchanged(tmp_path):
+    serial = _stretch(steps=21)
+    reference = serial.solve()
+    def observe(step, _):
+        energy, tools = step.diagnostics()
+        assert energy == step.state.energy and tools == {}
+        calls.append(step.increment)
+
+    parallel, calls = _stretch(steps=21), []
+    parallel.solve(until=9, workers=2, accepted=observe, every=4)
+    path = parallel.save(tmp_path / "window.npz", path_identity="segments")
+    fresh = _stretch(steps=21)
+    fresh.load(path, path_identity="segments")
+    after = fresh.solve(workers=1, accepted=observe, every=4)
+    assert calls == [4, 8, 9, 12, 16, 20, 21]
+    assert reference.energy == after.energy
+    for attr in ("u", "v", "a", "layers"):
+        np.testing.assert_array_equal(getattr(reference, attr), getattr(after, attr))
+    with pytest.raises(ValueError, match="workers"):
+        _stretch().solve(workers=0)
+
+
+def test_missing_native_element_has_an_actionable_preflight_without_substitution(monkeypatch):
+    import agentfem
+    model, sheet = _blank()
+    # An older wheel may have the other shell kernels but not the director.
+    monkeypatch.setattr(agentfem, "_hill_surface", object(), raising=False)
+    options = dict(dt=.001, density=1000., steps=3)
+    info = models.step_capability(model, target=sheet, options=options)
+    assert not info["ready"] and not model.steps
+    assert "native shell extension" in info["readiness_issues"][0]["message"]
+    with pytest.raises(RuntimeError, match="native shell extension"):
+        model.step(target=sheet, **options)
+    assert not model.steps

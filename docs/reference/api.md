@@ -1363,6 +1363,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `reissner_mindlin_plate_operator(trial, test, *, bending_rigidity, shear_rigidity, poisson, name = 'K_plate') -> OperatorForm` | Return flat isotropic plate stiffness for scalar P2 and vector CR1. |
 | function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = 1.0, name = 'K_shell')` | Small-rotation, isotropic shell on a 3D midsurface. |
 | function | `plastic_shell(model, *, thickness, layers = 5, local_gradients = False)` | Finite rotations on a flat XY triangle or four-node quad midsurface. |
+| function | `director_shell(model, *, thickness, hourglass, layers = 7, shear_factor = 5.0 / 6, contact_damping = 0.0, penetration_limit = None, contact_thickness_limit = None)` | Select the explicit one-point director Q4, not the tied-shear MITC4. |
 | class | `LumpedMassOperator` | Diagonal mass operator owned by the mathematical operator layer. |
 | class | `NonlinearOperatorContribution` | Additive nonlinear contribution consumed by a numerical Procedure. |
 | class | `OperatorForm` | Named scientific operator with a current backend expression. |

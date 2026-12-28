@@ -34,7 +34,9 @@ class AcceptedFields:
         with UnifiedXDMFTimeSeries(path, primary_name="U", primary_semantic_name="Displacement") as writer:
             frames = cls(writer.write_fields, section_fields=section_fields)
             yield frames
-        units = {"U": length_unit, "UMAG": length_unit, "UR_CELL": "rad"}
+        # A director is not a cell rotation. Only label quantities the provider wrote.
+        known = {"U": length_unit, "UMAG": length_unit, "UR_CELL": "rad"}
+        units = {name: known[name] for name, _, _ in writer._saved_fields() if name in known}
         units.update({name: "1" for name, info in frames.processing.items()
                       if info.get("variable") == "equivalent_plastic_strain"})
         writer.attach_to(result, units=units, processing=frames.processing)

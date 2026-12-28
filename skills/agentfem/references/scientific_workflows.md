@@ -202,7 +202,16 @@ Use the corresponding public guide when no checkout is available.
   `solve_result(output=...)`; inspect `metadata["transient"]["output_scope"]`
   before presenting the XDMF/HDF5 series as complete. Current transient
   checkpoints require the same MPI size and mesh partition.
-- For explicit plastic shells, start with `examples/explicit_shell_press/case.py`
+- For a one-point shell **only when explicitly selected**, see
+  `examples/director_shell_bending.py`. Use `operators.director_shell`
+  on flat XY quads with a tabulated isotropic J2 law and declared
+  hourglass stiffness. Require native support via `models.step_capability`.
+  The step owns the director, accepted fields and restart. Check work,
+  inertia and penetration in `step.diagnostics()` and `step.summary()`.
+  Compare at fixed mass before varying the time step or thread count.
+  Do not infer equivalence to MITC4 or S4R, reuse their checkpoints, or
+  change the contact thickness to match a target.
+- For fully integrated explicit plastic shells, start with `examples/explicit_shell_press/case.py`
   (flat Q1, one JIT-enabled rank, prescribed rigid tools). Use
   `step.solve(until=i)`, `step.save(path, path_identity=...)` and
   `step.load(path, path_identity=...)` on a rebuilt step. After contact
