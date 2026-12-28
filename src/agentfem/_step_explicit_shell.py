@@ -161,6 +161,7 @@ class ExplicitShellStep(_ShellStage):
             raise ValueError("Stability review needs the step's accepted shell state.")
         if not shell.accepted_increment:
             return self.stability
+        shell.section._complete_tangent()
         section = shell.section.transaction
         for key in ("resultants", "tangent"):
             if not np.array_equal(section.committed[key].values, section.trial[key].values):
@@ -198,7 +199,7 @@ class ExplicitShellStep(_ShellStage):
                     last_step_sections=None if self._last_sections is None else self._last_sections.copy(),
                     amplitude=self.amplitude.summary(), energy=self.energy)
 
-    def _advance(self, index, pool=None):
+    def _advance(self, index, pool=None, *, linearize=True):
         shell, mass, s = self.shell, self.inertia, self.state
         if shell._revision != self._revision or not np.array_equal(shell.state.x.array, s.u.x.array):
             raise RuntimeError("Shell changed outside the explicit step.")
@@ -207,12 +208,12 @@ class ExplicitShellStep(_ShellStage):
         scale = float(self.amplitude(tick/(self.steps+self._offset)))
         if not math.isfinite(scale) or not shell.accepted_time < t < math.inf:
             raise ValueError("Invalid load amplitude or time.")
-        self.scale.value = scale
         trial = mass.predict(dt)
+        previous_scale = float(self.scale.value)
         try:
+            self.scale.value = scale
             shell.state.x.array[:] = trial
-            pending = self._faces.trial(t, self._previous, tangent=False)
-            shell.refresh(time=t, dt=dt, _pool=pool)
+            pending = self._faces.explicit_trial(t, self._previous, dt, pool, linearize)
             forces = self._evaluate()
             mass.method.solve_acceleration(forces[0]-forces[1])
             mass.method.update_velocity(dt)
@@ -226,6 +227,9 @@ class ExplicitShellStep(_ShellStage):
         except (Exception, KeyboardInterrupt):
             shell.state.x.array[:] = shell._accepted_state.x.array
             shell.section.rollback()
+            self.scale.value = previous_scale
+            for name, face in self.contacts.items():
+                face.assign(face.force, self._previous[name]["traction"])
             raise
         # Do not allow a checkpoint across a partially committed generation.
         self._revision = None
@@ -239,7 +243,7 @@ class ExplicitShellStep(_ShellStage):
         self._revision = shell._revision
 
     def solve(self, *, accepted=None, until=None, workers=1):
-        """Advance whole steps. Optional workers split native point blocks, never MPI or assembly."""
+        """Advance whole steps. Workers share point blocks and mesh contact, never MPI or assembly."""
         from contextlib import nullcontext
         from concurrent.futures import ThreadPoolExecutor
 
@@ -251,15 +255,26 @@ class ExplicitShellStep(_ShellStage):
             raise ValueError("Expected an absolute increment in the remaining step.")
         if self._advancing:
             raise ValueError("Explicit solve already in progress.")
+        # A live load function can inspect the accepted material fields.
+        defer = (accepted is None and self.amplitude.serializable
+                 and all(a.serializable for face in self.contacts.values()
+                         for a in face.pair.translation or ()))
         self._advancing = True
         try:
             with (ThreadPoolExecutor(int(workers)) if workers > 1 else nullcontext()) as pool:
                 for index in range(self.shell.accepted_increment+1, last+1):
-                    self._advance(index, pool)
+                    # The endpoint and every callback see a complete section.
+                    self._advance(index, pool, linearize=not defer or index == last)
                     if accepted is not None:
                         accepted(self.shell, (index+self._offset)/(self.steps+self._offset))
         finally:
             self._advancing = False
+            if self._revision is not None:
+                try:
+                    self.shell.section._complete_tangent()
+                except BaseException:
+                    self._revision = None
+                    raise
         return self.shell.state
 
     def _motion_fields(self):

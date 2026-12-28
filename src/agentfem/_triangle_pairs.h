@@ -105,6 +105,112 @@ done:
     return out;
 }
 
+/* A certified motion window has a short list of facets for each point.
+ * Recompute every projection in that list, but only export the winner.
+ * Separated minima still require the topology-aware Python seam/rim rules. */
+static PyObject *triangle_window(PyObject *self, PyObject *args) {
+    typedef struct { double q[7]; int64_t slot, id; } Hit;
+    PyObject *obj[5], *out=NULL;
+    Py_buffer b[5]={{0}};
+    int order, acquired=0;
+    double tol2, half_tol2;
+    if(!PyArg_ParseTuple(args,"OOOOOidd",&obj[0],&obj[1],&obj[2],&obj[3],&obj[4],
+                         &order,&tol2,&half_tol2)) return NULL;
+    for(;acquired<5;++acquired)
+        if(PyObject_GetBuffer(obj[acquired],b+acquired,PyBUF_C_CONTIGUOUS|PyBUF_FORMAT)<0) goto done;
+    for(int i=0;i<5;++i) {
+        const char *fmt=b[i].format;
+        if(b[i].itemsize!=8 || !fmt || b[i].len%8 || (uintptr_t)b[i].buf%8 ||
+           (i<2 ? strcmp(fmt,"d") : (strcmp(fmt,"l") && strcmp(fmt,"q")))) {
+            PyErr_SetString(PyExc_ValueError,"Expected aligned double coordinates and int64 indices.");
+            goto done;
+        }
+    }
+    const Py_ssize_t count=b[0].len/24, pairs=b[3].len/8, faces=b[1].len/72;
+    if(b[0].len%24 || b[1].len%72 || count<1 || count>pairs || pairs>65536 ||
+       b[2].len!=(count+1)*8 || b[4].len!=faces*8 || order<0 || order>2 ||
+       !(tol2>=0.) || !(half_tol2>=0.) || half_tol2>tol2) {
+        PyErr_SetString(PyExc_ValueError,"Invalid triangle window buffers."); goto done;
+    }
+    /* Allocate once for the longest row. Recheck bounds under the released GIL. */
+    int64_t start=0, width=0;
+    for(Py_ssize_t i=0;i<=count;++i) {
+        int64_t end;
+        memcpy(&end,(const char *)b[2].buf+8*i,8);
+        if((i ? end<=start : end!=0) || end>pairs || (i==count && end!=pairs)) {
+            PyErr_SetString(PyExc_ValueError,"Invalid triangle window offsets."); goto done;
+        }
+        if(end-start>width) width=end-start;
+        start=end;
+    }
+    out=PyBytes_FromStringAndSize(NULL,64*count);
+    if(!out) goto done;
+    Hit *hits=PyMem_Malloc(sizeof(Hit)*width);
+    if(!hits) {Py_CLEAR(out); PyErr_NoMemory(); goto done;}
+    char *dst=PyBytes_AS_STRING(out);
+    const double *points=b[0].buf,*tri=b[1].buf;
+    int invalid=0, retry=0;
+    start=0;
+    Py_BEGIN_ALLOW_THREADS
+    for(Py_ssize_t row=0;row<count;++row) {
+        int64_t end;
+        memcpy(&end,(const char *)b[2].buf+8*(row+1),8);
+        if(end<=start || end>pairs || end-start>width) {invalid=1; break;}
+        double best=INFINITY;
+        for(int64_t p=start;p<end;++p) {
+            Hit *h=hits+(p-start);
+            memcpy(&h->slot,(const char *)b[3].buf+8*p,8);
+            if(h->slot<0 || h->slot>=faces) {invalid=1; break;}
+            memcpy(&h->id,(const char *)b[4].buf+8*h->slot,8);
+            tri_project(points+3*row,tri+9*h->slot,order,h->q);
+            if(!isfinite(h->q[6])) {retry=1; break;}
+            if(h->q[6]<best) best=h->q[6];
+        }
+        if(invalid || retry) break;
+        Hit *winner=hits;
+        if(end-start>1) {
+            double limit=nextafter(best+tol2,INFINITY);
+            /* Keep original facet order for _resolve_seams' first-point
+             * test. Tie selection uses the smallest external facet ID. */
+            Hit *first=NULL;
+            for(int64_t j=0;j<end-start;++j) {
+                Hit *h=hits+j;
+                if(h->q[6]>limit) continue;
+                if(!first) {first=winner=h; continue;}
+                double delta[3];
+                for(int k=0;k<3;++k) delta[k]=h->q[k]-first->q[k];
+                if(tri_dot(delta,delta,order)>half_tol2) {retry=1; break;}
+                if(h->id<winner->id) winner=h;
+            }
+            if(retry) break;
+            if(winner!=first) {
+                for(int64_t j=0;j<end-start;++j) {
+                    if(hits[j].q[6]>limit) continue;
+                    double delta[3];
+                    for(int k=0;k<3;++k) delta[k]=hits[j].q[k]-winner->q[k];
+                    if(tri_dot(delta,delta,order)>tol2) {retry=1; break;}
+                }
+                if(retry) break;
+            }
+        }
+        memcpy(dst+24*row,winner->q,24);
+        memcpy(dst+24*(count+row),winner->q+3,24);
+        memcpy(dst+48*count+8*row,winner->q+6,8);
+        memcpy(dst+56*count+8*row,&winner->slot,8);
+        start=end;
+    }
+    Py_END_ALLOW_THREADS
+    PyMem_Free(hits);
+    if(invalid || start!=pairs || retry) {
+        Py_CLEAR(out);
+        if(retry) out=Py_NewRef(Py_None);
+        else PyErr_SetString(PyExc_IndexError,"Invalid point or facet in triangle window.");
+    }
+done:
+    while(acquired) PyBuffer_Release(b+--acquired);
+    return out;
+}
+
 /* Traverse one complete point at a time. Return a prefix if the next row
  * would exhaust the pair budget. Never truncate one point's search. */
 static PyObject *triangle_boxes(PyObject *self, PyObject *args) {

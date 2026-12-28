@@ -35,3 +35,30 @@ PEEQ layers exactly on this installation.
 At 800 steps on an 8 × 4 mesh, peak PEEQ was 0.0913576. **Local plastic
 strain is mesh-sensitive.** These checks qualify the stepping mechanism,
 not mesh convergence, equilibrated springback or any production part.
+
+## Explicit execution checks · 2026-12-28
+
+Use the same installed package for the control and the optimized path:
+
+```sh
+python -m pytest -o pythonpath= -q tests/test_explicit_shell_execution.py \
+    tests/test_hill_force_kernel.py tests/test_hill_spatial_tangent.py \
+    tests/test_triangle_motion_window.py
+```
+
+The force-only kernel retains the four local Newton derivatives and
+pivot checks. Compare force, layer history, deformation gradient and
+admission mask to the full derivative path. For the 3D correction, check
+all nine nominal-stress derivative columns against independent scalar
+updates with fixed history. Anisotropy and hardening corners retain the
+centred partials. Check candidate re-projection across seams, and both
+failure sites (projection and assembly) against serial accepted states,
+including the tangent and restart. Native-only tests must run, not skip,
+to qualify an accelerated build.
+
+For throughput, keep the mesh, integration rules, clock, loads, workers,
+recorder and initial state fixed. Separate the first increment from
+steady stepping. Compare force and moment histories, work, energy and
+each layer before reporting times. Projection and material work overlap;
+do not sum their individual timers or extrapolate a short interval as a
+measured full process.

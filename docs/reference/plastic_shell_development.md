@@ -364,12 +364,20 @@ run. Inspect `step.summary()["inertia"]` for the added mass, largest factor
 and number of affected nodes. Controller indices are local, not input labels.
 Compare at fixed dt with and without scaling, then refine time at fixed mass.
 
-For large Hill48 sections, `step.solve(workers=4)` can distribute independent
-blocks to the installed native kernel. The default is one worker. Assembly,
-contact and acceptance stay on the calling thread. An unsupported lane uses
-the checked section route. Read `step.summary()["last_step_sections"]`
-after an increment for the numbers of fused and standard sections on
-that increment. A fresh or just-restored step has no local sample yet.
+Use `step.solve(workers=4)` to share a worker pool across Hill48 section
+blocks and independent triangulated tools with built-in contact laws.
+The default is one worker. Assembly, tool motion and acceptance stay on
+the calling thread. A cached search window reuses **candidate facets**,
+not gaps, projections or forces. An unsupported section takes the checked
+3D route, including all its layers. Read `step.summary()["last_step_sections"]`
+for the fused and standard counts at the last increment of this solve.
+
+For unobserved intermediate increments, the native explicit path can omit
+the section stiffness. It still solves the local material equations. Each
+accepted callback, solve endpoint and recoverable stop exposes the current
+tangent for stability review or restart. To record only selected times,
+call `solve(until=...)` at those stations. Do not change the step size to
+reduce output frequency.
 Never use worker count to change physics.
 
 For triangulated tools, `step.contact_search_diagnostics()` reports query

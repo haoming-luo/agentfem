@@ -195,15 +195,22 @@ class ToolProjector:
         gap = np.einsum("ij,ij->i", normals, r)
         H = np.zeros((len(local), 3, 3))
         boundary = c.local_coordinates <= surface.tolerance / surface.scale
-        slots = self.order[np.searchsorted(self.ordered_ids, c.entity_ids)]
-        open_edge = self.surface.edge_neighbors < 0
-        outside = np.any(boundary & open_edge[slots], axis=1)
+        slots = c.facet_slots
+        if slots is None:
+            slots = self.order[np.searchsorted(self.ordered_ids, c.entity_ids)]
+        # Accumulate the three barycentric tests without reducing a long
+        # sequence of tiny rows. Only boundary samples can touch a free rim.
+        degree = np.add(boundary[:, 0], boundary[:, 1], dtype=np.uint8)
+        degree += boundary[:, 2]
+        on_feature = np.flatnonzero(degree)
+        outside = np.zeros(len(local), bool)
+        outside[on_feature] = np.any(
+            boundary[on_feature] & (surface.edge_neighbors[slots[on_feature]] < 0), axis=1)
         if self.pair.rim == "reject" and np.any(outside & (gap <= 0)):
             i = np.flatnonzero(outside & (gap <= 0))[0]
             raise ValueError(f"{self.pair.name}: active free rim at sample {i}.")
         # One neighbour at an edge; a variable-size star at a vertex.
         # Expand only the incident faces, not a dense point x triangle table.
-        degree = boundary.sum(axis=1)
         edge = np.flatnonzero((degree == 1) & ~outside)
         vertex = np.flatnonzero((degree > 1) & ~outside)
         incident = [edge]

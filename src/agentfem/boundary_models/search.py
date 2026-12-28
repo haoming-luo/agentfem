@@ -476,10 +476,13 @@ class _TriangleCandidateBatch:
     local_coordinates: np.ndarray
     visited_node_counts: tuple[int, ...]
     evaluated_facet_counts: tuple[int, ...]
+    # Local tool queries already know the array index. Routed candidates
+    # carry only stable external IDs: slots do not cross tree boundaries.
+    facet_slots: np.ndarray | None = None
 
     @property
     def byte_count(self) -> int:
-        return sum(
+        return (0 if self.facet_slots is None else int(self.facet_slots.nbytes)) + sum(
             int(value.nbytes)
             for value in (
                 self.closest_points,

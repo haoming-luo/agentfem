@@ -13,68 +13,84 @@
 #include <cstring>
 
 namespace {
-struct Dual {
-    double v, d[7];
-    Dual(double value = 0, int i = -1) : v(value), d{} {
-        if (i >= 0)
+// The local return needs four independent variables. Only a requested
+// tangent needs the other three (surface metric) seeds.
+template<int N> struct Jet {
+    double v, d[N];
+    Jet(double value = 0, int i = -1) : v(value), d{} {
+        if (i >= 0 && i < N)
             d[i] = 1;
     }
+    friend Jet operator+(const Jet &a, const Jet &b) {
+        Jet c(a.v + b.v);
+        for (int i = 0; i < N; ++i)
+            c.d[i] = a.d[i] + b.d[i];
+        return c;
+    }
+    friend Jet operator-(const Jet &a, const Jet &b) {
+        Jet c(a.v - b.v);
+        for (int i = 0; i < N; ++i)
+            c.d[i] = a.d[i] - b.d[i];
+        return c;
+    }
+    friend Jet operator*(const Jet &a, const Jet &b) {
+        Jet c(a.v * b.v);
+        for (int i = 0; i < N; ++i)
+            c.d[i] = a.d[i] * b.v + a.v * b.d[i];
+        return c;
+    }
+    friend Jet operator/(const Jet &a, const Jet &b) {
+        Jet c(a.v / b.v);
+        for (int i = 0; i < N; ++i)
+            c.d[i] = (a.d[i] - c.v * b.d[i]) / b.v;
+        return c;
+    }
+    friend Jet chain(const Jet &a, double value, double slope) {
+        Jet c(value);
+        for (int i = 0; i < N; ++i)
+            c.d[i] = slope * a.d[i];
+        return c;
+    }
 };
-Dual operator+(const Dual &a, const Dual &b) {
-    Dual c(a.v + b.v);
-    for (int i = 0; i < 7; ++i)
-        c.d[i] = a.d[i] + b.d[i];
-    return c;
-}
-Dual operator-(const Dual &a, const Dual &b) {
-    Dual c(a.v - b.v);
-    for (int i = 0; i < 7; ++i)
-        c.d[i] = a.d[i] - b.d[i];
-    return c;
-}
-Dual operator*(const Dual &a, const Dual &b) {
-    Dual c(a.v * b.v);
-    for (int i = 0; i < 7; ++i)
-        c.d[i] = a.d[i] * b.v + a.v * b.d[i];
-    return c;
-}
-Dual operator/(const Dual &a, const Dual &b) {
-    Dual c(a.v / b.v);
-    for (int i = 0; i < 7; ++i)
-        c.d[i] = (a.d[i] - c.v * b.d[i]) / b.v;
-    return c;
-}
-Dual chain(const Dual &a, double value, double slope) {
-    Dual c(value);
-    for (int i = 0; i < 7; ++i)
-        c.d[i] = slope * a.d[i];
-    return c;
-}
+template<class Dual>
 Dual expd(const Dual &a) {
     double e = std::exp(a.v);
     return chain(a, e, e);
 }
+template<class Dual>
 Dual logd(const Dual &a) { return chain(a, std::log(a.v), 1 / a.v); }
+template<class Dual>
 Dual root(const Dual &a) {
     double r = std::sqrt(a.v);
     return chain(a, r, .5 / r);
 }
 
-struct Mat {
+template<class Dual> struct Matrix {
     Dual a, b, c, d;
-    Mat transpose() const { return {a, c, b, d}; }
+    Matrix transpose() const { return {a, c, b, d}; }
     Dual det() const { return a * d - b * c; }
-    Mat inverse() const {
+    Matrix inverse() const {
         Dual h = 1 / det();
         return {d * h, 0 - b * h, 0 - c * h, a * h};
     }
-    Mat operator*(const Mat &m) const {
+    Matrix operator*(const Matrix &m) const {
         return {a * m.a + b * m.c, a * m.b + b * m.d, c * m.a + d * m.c, c * m.b + d * m.d};
     }
 };
 
+template<class T>
+Matrix<T> pull_back(const Matrix<T> &inv, const Matrix<T> &C, const Matrix<T> &M) {
+    return inv * C.inverse() * M * inv.transpose();
+}
+
+template<class Dual>
+Matrix<double> values(const Matrix<Dual> &m) {
+    return {m.a.v, m.b.v, m.c.v, m.d.v};
+}
+
 // Four equations, up to three right hand sides, partial pivoting.
-bool solve(const Dual r[4], double b[4][3], int nrhs) {
+template<int nrhs, class Dual>
+bool solve(const Dual r[4], double b[4][3]) {
     double a[4][4];
     for (int i = 0; i < 4; ++i)
         std::copy_n(r[i].d, 4, a[i]);
@@ -87,7 +103,8 @@ bool solve(const Dual r[4], double b[4][3], int nrhs) {
             return false;
         if (p != k) {
             std::swap(a[p], a[k]);
-            std::swap(b[p], b[k]);
+            for (int j = 0; j < nrhs; ++j)
+                std::swap(b[p][j], b[k][j]);
         }
         for (int i = k + 1; i < 4; ++i) {
             double f = a[i][k] / a[k][k];
@@ -110,7 +127,7 @@ struct Law {
     double E, nu, A, B, H, S;
     const double *ep, *sy;
     Py_ssize_t n;
-    Dual strength(Dual p) const {
+    template<class Dual> Dual strength(Dual p) const {
         auto k = std::upper_bound(ep, ep + n, p.v) - ep;
         if (k == 0 || k == n)
             return sy[k == 0 ? 0 : n - 1];
@@ -122,8 +139,9 @@ struct Law {
 // Barlat-Lian 1989, even m=6,8. K = mean^2, J = radius^2.
 // Expand in J to avoid differentiating eigenvectors at a repeated root.
 // Work with stress / E. The off-diagonal tensor normal is half dq/dtau.
-struct Flow { Dual q, xx, yy, xy; };
-Flow barlat(Dual x, Dual y, Dual t, const Law &l) {
+template<class Dual> struct Flow { Dual q, xx, yy, xy; };
+template<class Dual>
+Flow<Dual> barlat(Dual x, Dual y, Dual t, const Law &l) {
     const double a=l.A, h=l.B, pp=l.H*l.H;
     const Dual k=.5*(x+h*y), d=.5*(x-h*y), K=k*k, J=d*d+pp*t*t;
     Dual Y, u, v;
@@ -144,8 +162,14 @@ Flow barlat(Dual x, Dual y, Dual t, const Law &l) {
     return {eq, factor*(u+d*v), h*factor*(u-d*v), factor*pp*t*v};
 }
 
-template<bool Barlat>
+// Row: six stresses, optional 6 x 6 tangent, ten state entries, thickness.
+constexpr int state_offset(bool tangent) { return tangent ? 42 : 6; }
+
+template<bool Barlat, bool Tangent = true>
 bool point(const double *t, const double *old, const Law &l, double *out) {
+    using Dual = Jet<Tangent ? 7 : 4>;
+    using Mat = Matrix<Dual>;
+    constexpr int offset = state_offset(Tangent);
     Mat base{old[0], old[1], old[3], old[4]};
     if (!(old[9] >= 0 && old[8] > 0 && std::abs(base.det().v * old[8] - 1) < 1e-8))
         return false;
@@ -165,7 +189,7 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
     Dual strain[3];
     double previous[4]={}, change[4]={}, merit=0, alpha=1;
     for (int iter = 0; iter < (Barlat ? 100 : 20); ++iter) {
-        Flow flow{};
+        Flow<Dual> flow{};
         if (Barlat && iter>0) {
             flow=barlat(x[0],x[1],x[2],l);
             if (!(flow.q.v>0)) return false;
@@ -235,7 +259,7 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
         Dual r[4];
         if (Barlat) {
             if (iter==0) {
-                Flow trial=barlat(M.a/l.E,M.d/l.E,M.b/l.E,l);
+                Flow<Dual> trial=barlat(M.a/l.E,M.d/l.E,M.b/l.E,l);
                 if (!std::isfinite(trial.q.v)) return false;
                 elastic=trial.q.v*l.E<=yield_limit;
                 if (!elastic) {
@@ -293,7 +317,7 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
                     merit=norm;
                     alpha=1;
                 }
-                if (!solve(r, dx, 1))
+                if (!solve<1>(r, dx))
                     return false;
                 for (int i = 0; i < 4; ++i) {
                     previous[i]=x[i].v;
@@ -306,10 +330,12 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
                     return false;
                 continue;
             }
-            for (int i = 0; i < 4; ++i)
-                for (int j = 0; j < 3; ++j)
-                    dx[i][j] = -r[i].d[4 + j];
-            if (!solve(r, dx, 3))
+            if (Tangent)
+                for (int i = 0; i < 4; ++i)
+                    for (int j = 0; j < 3; ++j)
+                        dx[i][j] = -r[i].d[4 + j];
+            // Check the same final Jacobian pivots even without a tangent.
+            if (!solve<Tangent ? 3 : 0>(r, dx))
                 return false;
         }
         // Keep large elastic distortions, large plastic steps and severely
@@ -319,12 +345,21 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
               G.det().v > .125 && old[8] > .25 && old[8] < 4))
             return false;
         // P=T S; dP = dT S + T dS. S includes the plastic correction.
-        Mat S = inv * C.inverse() * M * inv.transpose();
+        Mat S;
+        if (Tangent) {
+            S = pull_back(inv, C, M);
+        } else {
+            // No further local solve: skip derivatives of the stress pullback.
+            auto value = pull_back(values(inv), values(C), values(M));
+            S = {value.a, value.b, value.c, value.d};
+        }
         Dual stress[2][2] = {{S.a, S.b}, {S.c, S.d}};
         for (int i = 0; i < 6; ++i) {
             int row = i / 2, col = i % 2;
             Dual p = t[3 * row] * stress[0][col] + t[3 * row + 1] * stress[1][col];
             out[i] = p.v;
+            if (!Tangent)
+                continue;
             double a[3];
             for (int j = 0; j < 3; ++j) {
                 a[j] = p.d[4 + j];
@@ -339,12 +374,12 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
         }
         double f33 = old[8] * std::exp(-2 * mean.v);
         double state[] = {fp.a.v, fp.b.v, 0, fp.c.v, fp.d.v, 0, 0, 0, f33, old[9] + x[3].v};
-        std::copy_n(state, 10, out + 42);
-        out[52] = f33 * std::exp(-l.nu / (1 - l.nu) * area.v) / std::sqrt(G.det().v);
-        for (int i = 0; i < 53; ++i)
+        std::copy_n(state, 10, out + offset);
+        out[offset + 10] = f33 * std::exp(-l.nu / (1 - l.nu) * area.v) / std::sqrt(G.det().v);
+        for (int i = 0; i < offset + 11; ++i)
             if (!std::isfinite(out[i]))
                 return false;
-        return out[52] > 0;
+        return out[offset + 10] > 0;
     }
     return false;
 }
@@ -402,28 +437,31 @@ PyObject *batch(PyObject *, PyObject *args) {
     Py_RETURN_NONE;
 }
 
-// S = [I, zI]. Compute w S^T p and (w S^T A) S in the original
+// S = [I, zI]. Compute w S^T p and optionally (w S^T A) S in the original
 // layer order, without materializing 53 doubles per layer or dense GEMMs.
+template<bool Tangent, bool CheckDerivative = Tangent>
 static bool integrate(const double *g, const double *old, const double *z, const double *w,
                       Py_ssize_t layers, const Law &law, double *f, double *state,
                       double *force, double *tangent) {
+    constexpr int offset = state_offset(CheckDerivative);
     std::fill_n(force,12,0.);
-    std::fill_n(tangent,144,0.);
+    if (Tangent) std::fill_n(tangent,144,0.);
     for (Py_ssize_t j=0; j<layers; ++j, f+=9, old+=10, state+=10) {
-        double row[53], a[3], b[3];
+        double row[offset + 11], a[3], b[3];
         for (int i=0;i<3;++i) {
             a[i]=f[3*i]=g[2*i]+z[j]*g[6+2*i];
             b[i]=f[3*i+1]=g[2*i+1]+z[j]*g[7+2*i];
         }
-        if (!point<false>(f,old,law,row)) return false;
+        if (!point<false, CheckDerivative>(f,old,law,row)) return false;
         for (int i=0;i<3;++i) {
             int k=(i+1)%3, l=(i+2)%3;
-            f[3*i+2]=(a[k]*b[l]-a[l]*b[k])*row[52];
+            f[3*i+2]=(a[k]*b[l]-a[l]*b[k])*row[offset + 10];
         }
-        std::copy_n(row+42,10,state);
+        std::copy_n(row+offset,10,state);
         for (int i=0;i<12;++i) {
             const double factor=i<6 ? w[j] : w[j]*z[j];
             force[i]+=factor*row[i%6];
+            if (!Tangent) continue;
             for (int k=0;k<6;++k) {
                 const double v=factor*row[6+6*(i%6)+k];
                 tangent[12*i+k]+=v;
@@ -436,19 +474,25 @@ static bool integrate(const double *g, const double *old, const double *z, const
 
 // Only rows marked complete may be read. A rejected layer invalidates
 // its entire section, never the other independent sections in the block.
+template<bool Tangent>
 PyObject *sections(PyObject *, PyObject *args) {
     PyObject *obj[10];
     Law l{};
-    if (!PyArg_ParseTuple(args,"OOOOOOOOOOdddddd",&obj[0],&obj[1],&obj[2],&obj[3],&obj[4],
-            &obj[5],&obj[6],&obj[7],&obj[8],&obj[9],&l.E,&l.nu,&l.A,&l.B,&l.H,&l.S))
+    const bool parsed = Tangent
+        ? PyArg_ParseTuple(args,"OOOOOOOOOOdddddd",&obj[0],&obj[1],&obj[2],&obj[3],&obj[4],
+            &obj[5],&obj[6],&obj[7],&obj[8],&obj[9],&l.E,&l.nu,&l.A,&l.B,&l.H,&l.S)
+        : PyArg_ParseTuple(args,"OOOOOOOOOdddddd",&obj[0],&obj[1],&obj[2],&obj[3],&obj[4],
+            &obj[5],&obj[6],&obj[7],&obj[8],&l.E,&l.nu,&l.A,&l.B,&l.H,&l.S);
+    if (!parsed)
         return nullptr;
     Buffer b[10];
-    for (int i=0;i<10;++i)
+    for (int i=0;i<(Tangent ? 10 : 9);++i)
         if (!b[i].load(obj[i],i>=6)) return nullptr;
     l.ep=b[2].data(); l.sy=b[3].data(); l.n=b[2].size();
     const Py_ssize_t n=b[0].size()/12, layers=b[4].size();
     if (l.n<2 || b[3].size()!=l.n || layers<2 || b[5].size()!=layers ||
-        b[0].size()%12 || b[8].size()!=12*n || b[9].size()%144 || b[9].size()/144!=n ||
+        b[0].size()%12 || b[8].size()!=12*n ||
+        (Tangent && (b[9].size()%144 || b[9].size()/144!=n)) ||
         b[1].size()%10 || b[1].size()/10%layers || b[1].size()/10/layers!=n ||
         b[6].size()/9!=b[1].size()/10 || b[6].size()%9 || b[7].size()!=b[1].size()) {
         PyErr_SetString(PyExc_ValueError,"Invalid Hill section buffer lengths.");
@@ -457,17 +501,23 @@ PyObject *sections(PyObject *, PyObject *args) {
     PyObject *mask=PyBytes_FromStringAndSize(nullptr,n);
     if (!mask) return nullptr;
     char *valid=PyBytes_AS_STRING(mask);
+    // If even E squared can overflow, the stress may be finite while the
+    // derivative is not. Preserve the full point admission check in that
+    // exceptional range, still without assembling a section tangent.
+    const auto integrate_row = !Tangent && l.E > std::sqrt(DBL_MAX)
+        ? integrate<false, true> : integrate<Tangent>;
     Py_BEGIN_ALLOW_THREADS
     for (Py_ssize_t i=0;i<n;++i)
-        valid[i]=integrate(b[0].data()+12*i,b[1].data()+10*i*layers,b[4].data(),b[5].data(),
+        valid[i]=integrate_row(b[0].data()+12*i,b[1].data()+10*i*layers,b[4].data(),b[5].data(),
                      layers,l,b[6].data()+9*i*layers,b[7].data()+10*i*layers,
-                     b[8].data()+12*i,b[9].data()+144*i);
+                     b[8].data()+12*i,Tangent ? b[9].data()+144*i : nullptr);
     Py_END_ALLOW_THREADS
     return mask;
 }
 
 PyMethodDef methods[] = {{"batch", batch<false>, METH_VARARGS, nullptr},
-                         {"_section_mask", sections, METH_VARARGS, nullptr},
+                         {"_section_mask", sections<true>, METH_VARARGS, nullptr},
+                         {"_section_force_mask", sections<false>, METH_VARARGS, nullptr},
                          {"barlat", batch<true>, METH_VARARGS, nullptr},
                          {nullptr, nullptr, 0, nullptr}};
 PyModuleDef module = {PyModuleDef_HEAD_INIT, "_hill_surface", nullptr, -1, methods};
