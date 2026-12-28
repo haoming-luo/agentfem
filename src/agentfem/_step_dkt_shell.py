@@ -7,6 +7,7 @@ import ufl
 from dolfinx import fem
 
 from . import amplitudes, constraints, loads, operators, results, solvers, steps
+from .backends import _dual
 from .backends._free_newton import check_free_policy, solve_free_newton
 from .backends._serial_factor import factorize
 from .diagnostics import ComputationalFailure
@@ -26,9 +27,9 @@ def _reference_force(model, shell):
         return np.zeros_like(shell.state.x.array)
     vector = operators.assemble_vector(sum(terms))
     try:
-        return vector.array.copy()
+        return _dual.owned(vector).copy()
     finally:
-        vector.destroy()
+        _dual.release(vector)
 
 
 def _supports(shell, assets):

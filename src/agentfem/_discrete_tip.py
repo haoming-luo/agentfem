@@ -88,7 +88,8 @@ def discrete_tip_integrals(*, displacement, tip, material, layers, quadrature=No
     For an underintegrated P2 projection, stabilization weakly ties edge
     values to their endpoint means. It is not applied at full rank.
     """
-    from . import constitutive, elements, studies
+    from . import assembly, constitutive, elements, studies
+    from .constitutive.quadrature import _cell_expression
     from .results import integral
 
     V = displacement.function_space
@@ -121,7 +122,7 @@ def discrete_tip_integrals(*, displacement, tip, material, layers, quadrature=No
     dx = ufl.dx(domain=d, metadata=meta)
     cells = np.flatnonzero(np.any(q.x.array[dofs], axis=1)).astype(np.int32)
     local = dofs[cells]
-    jac = fem.Expression(ufl.JacobianDeterminant(d), points).eval(d, cells)
+    jac = _cell_expression(ufl.JacobianDeterminant(d), points).eval(d, cells)
     if np.any(jac.min(axis=1)*jac.max(axis=1) <= 0):
         raise ValueError("Folded or degenerate cell in tip patch.")
     projector = _reconstruction(element, points, abs(jac)*weights, stabilization)
@@ -134,7 +135,7 @@ def discrete_tip_integrals(*, displacement, tip, material, layers, quadrature=No
     def terms(u):
         stress = constitutive.stress(u, props, study=study)
         derivative = ufl.grad(u)*direction
-        sample = fem.Expression(derivative, points).eval(d, cells)
+        sample = _cell_expression(derivative, points).eval(d, cells)
         variation = fem.Function(V)
         nodal = variation.x.array.reshape((-1, 2))
         np.add.at(nodal, local, projector @ sample)
@@ -152,7 +153,7 @@ def discrete_tip_integrals(*, displacement, tip, material, layers, quadrature=No
     # The discrete correction is meaningful only for an equilibrated displacement.
     # A nodal interpolation of a singular exact field is not such a solution.
     v = ufl.TestFunction(V)
-    forces = fem.assemble_vector(fem.form(ufl.inner(actual[0], ufl.sym(ufl.grad(v)))*dx))
+    forces = fem.assemble_vector(assembly.make_form(ufl.inner(actual[0], ufl.sym(ufl.grad(v)))*dx))
     total = np.linalg.norm(forces.array)
     local_residual = np.linalg.norm(forces.array.reshape((-1, 2))[q.x.array != 0])
     if not np.isfinite(residual_tolerance) or not 0 < residual_tolerance < 1:

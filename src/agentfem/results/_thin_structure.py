@@ -43,9 +43,8 @@ def beam_vectors(solution):
     space = fem.functionspace(mesh, ("P", 1, (3,)))
     displacement, rotation = fem.Function(space), fem.Function(space)
     for target, offset in ((displacement, 0), (rotation, 3)):
-        target.interpolate(fem.Expression(
-            ufl.as_vector([solution[i + offset] for i in range(3)]),
-            space.element.interpolation_points))
+        for i in range(3):
+            target.sub(i).interpolate(solution.sub(i + offset))
         target.x.scatter_forward()
     return displacement, rotation
 
@@ -55,9 +54,10 @@ def line_vectors(solution):
     d = solution.function_space.mesh
     space = fem.functionspace(d, ("Lagrange", 1, (3,)))
     u, r = fem.Function(space), fem.Function(space)
-    for out, expr in ((u, [solution[0], solution[1], 0.]), (r, [0., 0., solution[2]])):
-        out.interpolate(fem.Expression(ufl.as_vector(expr), space.element.interpolation_points))
-        out.x.scatter_forward()
+    for i in range(3):
+        (u if i < 2 else r).sub(i).interpolate(solution.sub(i))
+    u.x.scatter_forward()
+    r.x.scatter_forward()
     return u, r
 
 
@@ -133,9 +133,7 @@ def primary_fields(step, solution):
     elif kind == "reissner_mindlin_plate":
         space = fem.functionspace(mesh, ("P", 2, (3,)))
         displacement = fem.Function(space)
-        w, _ = ufl.split(solution)
-        displacement.interpolate(fem.Expression(
-            ufl.as_vector((0., 0., w)), space.element.interpolation_points))
+        displacement.sub(2).interpolate(solution.sub(0))
         rotation = solution.sub(1).collapse()
     else:
         displacement, rotation = beam_vectors(solution)

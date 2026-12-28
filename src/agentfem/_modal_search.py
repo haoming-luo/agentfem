@@ -7,6 +7,8 @@ import numpy as np
 
 
 def _dense_step(step, max_free_dofs):
+    from scipy.sparse import issparse
+
     from .backends._modal import _free_dof_layout
     from .dynamics import _positive_integer
     from .mechanics.modal import (
@@ -34,6 +36,9 @@ def _dense_step(step, max_free_dofs):
         if len(args) != 2 or any(a.ufl_function_space() != V for a in args):
             raise ValueError("Each component operator must act on the target space.")
         matrix = operator.assemble_matrix(bcs=None)
+        if issparse(matrix):
+            # The serial adapter returns SciPy CSR in local scalar DOF order.
+            return matrix[free][:, free].toarray()
         try:
             return matrix.getValues(indices, indices)
         finally:

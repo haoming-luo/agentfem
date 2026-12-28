@@ -9,21 +9,24 @@ from scipy.sparse import coo_matrix
 
 from .. import elements, fields
 from ..constitutive import J2LinearIsotropicHardening
+from ..constitutive.quadrature import _cell_expression
 from ._linear_shell import dkt_curvature
 from ._shell_path import ShellLoadPath
 
 
-def _basis(shell, domain):
-    """Tabulate existing shape functions once, in membrane/curvature order."""
+def _basis_expression(shell):
+    """DKT membrane/curvature columns at the three edge midpoints."""
     translation, _ = ufl.split(shell.trial)
     def engineering(a):
         return (a[0,0], a[1,1], 2*a[0,1])
     strain = engineering(ufl.sym(ufl.grad(translation)))
     bend = engineering(dkt_curvature(shell.trial))
-    expr = ufl.as_vector(strain + bend)
+    return ufl.as_vector(strain + bend), np.array([[.5, 0.], [0., .5], [.5, .5]])
+
+
+def _basis(shell, domain):
     n = domain.topology.index_map(2).size_local
-    midpoint = np.array([[.5, 0.], [0., .5], [.5, .5]])
-    G = fem.Expression(expr, midpoint).eval(domain, np.arange(n, dtype=np.int32))
+    G = _cell_expression(*_basis_expression(shell)).eval(domain, np.arange(n, dtype=np.int32))
     vertices = domain.geometry.x[domain.geometry.dofmaps[0]]
     jac = np.cross(vertices[:,1]-vertices[:,0], vertices[:,2]-vertices[:,0])[:,2]
     if not np.isfinite(jac).all() or np.any(jac == 0):

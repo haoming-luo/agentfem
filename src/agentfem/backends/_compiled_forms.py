@@ -253,7 +253,7 @@ def _resolve(key, mesh, operation):
         return _load(key)
     except UnsupportedForm as exc:
         raise UnsupportedForm(
-            f"Missing {operation} on {mesh.topology.cell_name()} (key={key})."
+            f"Missing {operation} on {mesh.topology.cell_type.name} (key={key})."
             + (" See agentfem capabilities --task missing-forms --json."
                if operation.endswith("integral") else "")
         ) from exc
@@ -267,9 +267,14 @@ class InstalledExpression(fem.Expression):
 
         domain, = ufl.domain.extract_domains(expr)
         mesh = domain.ufl_cargo()
-        if (mesh.comm.size != 1 or mesh.geometry.x.dtype != np.float64
-                or ufl.algorithms.extract_arguments(expr)):
-            raise UnsupportedForm("Expected a serial float64 cell expression without arguments.")
+        arguments = ufl.algorithms.extract_arguments(expr)
+        if mesh.comm.size != 1 or mesh.geometry.x.dtype != np.float64 or len(arguments) > 1:
+            raise UnsupportedForm("Expected a serial float64 cell expression with at most one argument.")
+        # One argument tabulates the element basis, one column per local DOF.
+        space = arguments[0].ufl_function_space() if arguments else None
+        if space is not None and (not isinstance(space, fem.FunctionSpace)
+                                  or space.mesh.ufl_domain() != domain):
+            raise UnsupportedForm("Expected an argument space on the integration mesh.")
         mod, kernel = _resolve(expression_key(expr, points), mesh, "cell expression")
         fields = ufl.algorithms.extract_coefficients(expr)
         constants = ufl.algorithms.analysis.extract_constants(expr)
@@ -278,13 +283,14 @@ class InstalledExpression(fem.Expression):
                 or any(c.value.dtype != np.float64 for c in constants)):
             raise UnsupportedForm("Expected float64 data on the integration mesh.")
         self._ufl_expression, self._ufcx_expression = expr, kernel
-        self._argument_space, self._code = None, ""
+        self._argument_space = None if space is None else space._cpp_object
+        self._code = ""
         self._module = mod
         positions = kernel.original_coefficient_positions
         self._cpp_object = create_expression_float64(
             mod.ffi.cast("uintptr_t", mod.ffi.addressof(kernel)),
             [fields[positions[i]]._cpp_object for i in range(kernel.num_coefficients)],
-            [c._cpp_object for c in constants], [], None,
+            [c._cpp_object for c in constants], [], self.argument_space,
         )
         if not np.array_equal(self.X(), points):
             raise RuntimeError("AFM-FORM-PACK: unexpected integration points.")

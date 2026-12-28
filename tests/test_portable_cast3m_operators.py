@@ -1,0 +1,102 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Exercise serial structural operators with all runtime JIT forbidden."""
+
+import dolfinx
+from dolfinx import fem, mesh
+from mpi4py import MPI
+import numpy as np
+import pytest
+import ufl
+
+from agentfem import dynamics, fields, fracture, models, operators, studies
+from agentfem.backends import _compiled_forms as pack, _form_builder
+from agentfem.results._thin_structure import beam_vectors, line_vectors
+from validation.portability import structural_forms
+
+
+def _serial_only(monkeypatch, items=()):
+    """Build only the control kernels, then require an exact key at runtime."""
+    kernels = {}
+    for item in items:
+        key = pack.expression_key(*item) if isinstance(item, tuple) else item.signature()
+        module, (name,) = _form_builder._compile({key: item}, dolfinx.jit.get_options())
+        kernels[key] = module, getattr(module.lib, name)
+
+    def load(key):
+        if key not in kernels:
+            raise pack.UnsupportedForm(f"Unexpected kernel {key}")
+        return kernels[key]
+
+    monkeypatch.setattr(pack, "_load", load)
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
+    monkeypatch.setattr(dolfinx.jit, "ffcx_jit", lambda *a, **kw: pytest.fail("runtime JIT"))
+
+
+def test_dense_search_extracts_only_free_dofs_from_serial_csr(monkeypatch):
+    domain = mesh.create_unit_interval(MPI.COMM_SELF, 2)
+    model = models.create(study=studies.modal_solid(dimension=1), mesh=domain)
+    u = model.field(fields.scalar_unknown(domain, degree=1, name="u"))
+    K = operators.from_ufl(u.trial.dx(0)*u.test.dx(0)*ufl.dx, name="K")
+    M = operators.from_ufl(u.trial*u.test*ufl.dx, name="M")
+    ends = fem.locate_dofs_geometrical(u.space, lambda x: ~np.isclose(x[0], .5))
+    bc = fem.dirichletbc(0., ends, u.space)
+    step = model.step(target=u, K=K, M=M, modes=1, constraints=[bc])
+    _serial_only(monkeypatch, (K.expression, M.expression))
+    modes = dynamics.search_modes(step, method="interval", frequencies_hz=(0., 1.))
+    # Two half-length P1 elements: center stiffness 4, consistent mass 1/3.
+    assert modes.eigenvalues[0] == pytest.approx(12.)
+    assert not modes.modes[ends].any()
+    assert modes.residual_norms[0] < 1.e-12
+
+
+@pytest.mark.parametrize("components", [3, 6])
+@pytest.mark.parametrize("degree", [1, 2])
+def test_line_components_need_no_generated_code(monkeypatch, components, degree):
+    domain = mesh.create_unit_interval(MPI.COMM_SELF, 3)
+    state = fem.Function(fem.functionspace(domain, ("P", degree, (components,))))
+    state.interpolate(lambda x: np.arange(1, components+1)[:, None] + x[0]**degree)
+    _serial_only(monkeypatch)
+    u, r = (beam_vectors if components == 6 else line_vectors)(state)
+    x = u.function_space.tabulate_dof_coordinates()[:, 0]
+    values = x[:, None]**degree + np.arange(1, components+1)
+    if components == 3:
+        values = np.column_stack((values[:, :2], np.zeros((len(x), 3)), values[:, 2]))
+    np.testing.assert_allclose(u.x.array.reshape(-1, 3), values[:, :3])
+    np.testing.assert_allclose(r.x.array.reshape(-1, 3), values[:, 3:])
+
+
+def test_dkt_basis_and_edge_load_use_installed_surface_kernels(monkeypatch):
+    from test_dkt_shell_step import sheet, step
+
+    d = structural_forms.surface_domain("triangle")
+    items = [item for item in structural_forms.surface_forms(d, 1)
+             if isinstance(item, tuple) or item.integrals()[0].integral_type() == "exterior_facet"]
+    _serial_only(monkeypatch, items)
+    model, shell, edge = sheet(thickness=.2, young=1200., cells=(2, 2))
+    model.traction((.6, 0., 0.), on=edge)
+    step(model, shell).solve()
+    u = shell.displacement.collapse()
+    x = u.function_space.tabulate_dof_coordinates()[:, 0]
+    np.testing.assert_allclose(u.x.array[::3], .6*x/(1200.*.2), atol=1.e-11)
+
+
+def test_two_argument_expression_rejected_before_kernel_load(monkeypatch):
+    d = mesh.create_unit_interval(MPI.COMM_SELF, 1)
+    v = fem.functionspace(d, ("P", 1))
+    _serial_only(monkeypatch)
+    with pytest.raises(pack.UnsupportedForm, match="at most one argument"):
+        pack.InstalledExpression(ufl.TrialFunction(v)*ufl.TestFunction(v), np.array([[.5]]))
+
+
+def test_unavailable_tip_sampling_stops_before_recovery(monkeypatch):
+    from test_discrete_tip import disk
+
+    d = disk()
+    u = fem.Function(fem.functionspace(d, ("P", 2, (2,))))
+    tip = fracture.crack_set(fracture.segment("a", start=(-1., 0.), end=(0., 0.))).tip("a:end")
+    mat = fracture.linear_elastic_fracture_material(
+        young_modulus=1800., poisson_ratio=.23, assumption="plane_stress")
+    _serial_only(monkeypatch)
+    with pytest.raises(pack.UnsupportedForm, match="Missing cell expression on triangle"):
+        fracture.discrete_tip_integrals(displacement=u, material=mat, tip=tip, layers=6)

@@ -10,7 +10,6 @@ loads, and boundary models. It is an audit and validation object, not a solver.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from numbers import Integral
 
 from . import constraints as constraint_api
 from . import loads as load_api
@@ -186,6 +185,12 @@ class Model:
     ):
         """Create and register fixed-value Dirichlet constraints."""
 
+        return self._fix(
+            target, value, on=on, location=location, component=component,
+            components=components, name=name, default_name=None,
+        )
+
+    def _fix(self, target, value, *, on, location, name, default_name, component=None, components=None):
         if component is not None:
             if components is not None:
                 raise ValueError(
@@ -195,52 +200,33 @@ class Model:
         selected_value = (
             self._amplitude_by_name(value) if isinstance(value, str) else value
         )
-        if name is None and self.constraints:
-            # Two anonymous selectors often pin the same component at
-            # different points. Keep the first public name stable and never
-            # silently rename explicit labels used for reaction evidence.
-            region = location if location is not None else on
-            prefix = "time_dependent_fixed" if _is_amplitude_like(selected_value) else "fixed"
-            base = f"{prefix}_{getattr(region, 'name', 'location')}"
+        dynamic = _is_amplitude_like(selected_value)
+        region = constraint_api._select_location(on=on, location=location)
+        # Resolve aliases and consume iterators before reserving reaction names.
+        components = (
+            constraint_api._all_components_or_none(target)
+            if components is None
+            else constraint_api._component_ids(components, target=target)
+        )
+        if name is None:
+            prefix = "time_dependent_fixed" if dynamic else "fixed"
+            base = default_name or f"{prefix}_{getattr(region, 'name', 'location')}"
             used = {item.name for item in constraint_api.dirichlet_constraints(self.constraints)}
-            suffixes = ("",)
-            if components is not None and not isinstance(components, Integral):
-                components = tuple(components)
-            ids = _all_components_or_none(target) if components is None else components
-            if ids is not None:
-                ids = (ids,) if isinstance(ids, Integral) else ids
-                suffixes = tuple(f"_component_{i}" for i in ids)
-            label, index = base, 1
-            while any(label + suffix in used for suffix in suffixes):
+            suffixes = ("",) if components is None else tuple(f"_component_{i}" for i in components)
+            name, index = base, 1
+            while any(name + suffix in used for suffix in suffixes):
                 index += 1
-                label = f"{base}_{index}"
-            name = label
-        if _is_amplitude_like(selected_value):
-            created = _time_dependent_fix(
-                target,
-                on=on,
-                location=location,
-                value=selected_value,
-                components=components,
-                name=name,
-            )
+                name = f"{base}_{index}"
+        build = _time_dependent_fix if dynamic else constraint_api.fixed
+        created = build(target, on=region, value=selected_value, components=components, name=name)
+        if dynamic:
             for item in constraint_api.dirichlet_constraints(created):
                 history = getattr(item, "amplitude", None)
                 if history is not None and not any(
                     registered is history for registered in self.amplitudes
                 ):
                     self.add_amplitude(history)
-            return self.add_constraint(created)
-        return self.add_constraint(
-            constraint_api.fixed(
-                target,
-                on=on,
-                location=location,
-                value=selected_value,
-                components=components,
-                name=name,
-            )
-        )
+        return self.add_constraint(created)
 
     def prescribe(
         self,
@@ -255,14 +241,9 @@ class Model:
     ):
         """Register prescribed displacement, temperature, or scalar data."""
 
-        return self.fix(
-            target,
-            on=on,
-            location=location,
-            value=value,
-            component=component,
-            components=components,
-            name=name or "prescribed",
+        return self._fix(
+            target, value, on=on, location=location, component=component,
+            components=components, name=name, default_name="prescribed",
         )
 
     def remote_displacement(
@@ -324,12 +305,8 @@ class Model:
     ):
         """Register an essential temperature boundary condition."""
 
-        return self.fix(
-            target,
-            value=value,
-            on=on,
-            location=location,
-            name=name or "prescribed_temperature",
+        return self._fix(
+            target, value, on=on, location=location, name=name, default_name="prescribed_temperature",
         )
 
     def periodic(
@@ -1974,46 +1951,27 @@ def _regions_from_asset(asset) -> tuple[object, ...]:
     return () if region is None else (region,)
 
 
-def _time_dependent_fix(
-    target, *, on=None, location=None, value, components=None, name=None
-):
-    selected_location = location if location is not None else on
-    label = (
-        name or f"time_dependent_fixed_{getattr(selected_location, 'name', 'location')}"
-    )
-    if components is None:
-        components = _all_components_or_none(target)
+def _time_dependent_fix(target, *, on, value, components, name):
     if components is None:
         return constraint_api.time_dependent_scalar_dirichlet(
             target,
-            on=selected_location,
+            on=on,
             value=value,
-            name=label,
+            name=name,
         )
-    component_ids = (
-        (int(components),) if isinstance(components, Integral) else tuple(components)
-    )
     items = [
         constraint_api.time_dependent_component_dirichlet(
             target,
             component=component,
-            on=selected_location,
+            on=on,
             value=value,
-            name=f"{label}_component_{component}",
+            name=f"{name}_component_{component}",
         )
-        for component in component_ids
+        for component in components
     ]
     if len(items) == 1:
         return items[0]
     return constraint_api.ConstraintSet(dirichlet=items)
-
-
-def _all_components_or_none(target) -> tuple[int, ...] | None:
-    value = getattr(target, "value", target)
-    shape = getattr(value, "ufl_shape", ())
-    if len(shape) == 0:
-        return None
-    return tuple(range(int(shape[0])))
 
 
 def _is_amplitude_like(value) -> bool:

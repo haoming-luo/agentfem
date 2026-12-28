@@ -48,6 +48,8 @@ def thermal_shell_forms(domain, degree):
 
 def surface_forms(domain, degree):
     if domain.ufl_cell().cellname == "triangle":
+        from agentfem.operators._dkt_shell import _basis_expression
+        yield _basis_expression(fields.shell(domain, interpolation="DKT"))
         yield from _elastic_surface(domain, "DKT")
         yield from _laminate_surface(domain)
     else:
