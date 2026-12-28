@@ -269,7 +269,8 @@ This writes displacement and the two outer layers at the final accepted
 time. For intermediate frames use `results.AcceptedFields.shell_series`.
 
 - One rank, flat XY, convex Q1 quads, native shell extension. No silent
-  fallback. Use a positive dimensionless hourglass coefficient and check
+  fallback. A free blank needs no supports. Each declared support must
+  select at least one degree of freedom. Use a positive dimensionless hourglass coefficient and check
   artificial energy and mesh sensitivity. For both explicit shell formulations, pass a translation triple, a mixed
   velocity field or a pure function as `initial_velocity`. A function receives
   reference coordinates shaped `(3, n)` and returns `(translation, angular_velocity)`

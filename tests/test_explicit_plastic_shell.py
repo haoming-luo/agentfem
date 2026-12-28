@@ -7,6 +7,7 @@ from scipy.spatial.transform import Rotation
 
 from dolfinx import fem
 from agentfem import amplitudes, boundary_models as bm, constitutive, mesh, models, operators, studies, time
+from agentfem.step_providers import StepCapabilityError
 from agentfem.time._spatial_inertia import _compose, _moment
 from test_spatial_shell_contact import blank, pair, sandwich
 
@@ -20,6 +21,17 @@ def press(n=100, mu=.25, k=1000., **options):
     args = dict(dt=2/n, steps=n, density=1000., **options)
     assert models.step_capability(model, target=shell, options=args)["ready"]
     return model.step(target=shell, **args)
+
+
+def test_explicit_shell_reports_empty_support_before_assembly():
+    model, shell = blank("quadrilateral", study=study())
+    model.fix(shell.displacement, on=mesh.where(lambda x: x[0] > 10.), name="absent")
+    args = dict(dt=.001, density=1000., steps=3)
+    info = models.step_capability(model, target=shell, options=args)
+    assert not info["ready"] and "absent" in str(info["rejection_reasons"])
+    with pytest.raises(StepCapabilityError, match="absent.*no DOFs"):
+        model.step(target=shell, **args)
+    assert not model.steps
 
 
 def test_spatial_rotation_work_and_rigid_motion():

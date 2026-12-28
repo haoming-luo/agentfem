@@ -4,10 +4,12 @@
 import h5py
 import numpy as np
 import pytest
+
 from dolfinx import fem
 from mpi4py import MPI
 
 from agentfem import constitutive, io, mesh, models, operators, results, studies
+from agentfem.step_providers import StepCapabilityError
 
 
 def _blank(*, ratios=(1.,)*6, table_end=1., **options):
@@ -208,6 +210,23 @@ def test_director_resume_preserves_mass_history_and_symmetry(tmp_path):
         np.testing.assert_array_equal(getattr(actual, key), getattr(ref, key))
     left = step.shell.domain.geometry.x[:, 0] == 0.
     np.testing.assert_array_equal(actual.u[left][:, [0, 3]], 0.)
+
+
+def test_director_rejects_empty_named_support_but_permits_free_motion():
+    model, sheet = _blank()
+    args = dict(dt=.001, density=1000., steps=3)
+    model.fix(sheet.displacement, on=mesh.where(lambda x: np.isclose(x[0], 0.)), components=("x",))
+    missed = model.fix(sheet.rotation, on=mesh.where(lambda x: x[0] > 10.),
+                       components=("x", "z"), name="absent")
+    assert not models.step_capability(model, target=sheet, options=args)["ready"]
+    with pytest.raises(StepCapabilityError, match="absent.*no DOFs"):
+        model.step(target=sheet, **args)
+    assert not model.steps
+    with pytest.raises(StepCapabilityError, match="absent.*no DOFs"):
+        model.step(target=sheet, constraints=[missed], **args)
+    _require_native()
+    free = model.step(target=sheet, constraints=[], initial_velocity=(1., 0., 0.), **args)
+    np.testing.assert_allclose(free.solve().u[:, 0], .003, atol=1.e-14, rtol=0.)
 
 
 def test_director_rejects_unsupported_material_support_and_options():

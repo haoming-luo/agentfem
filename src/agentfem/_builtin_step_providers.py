@@ -1347,6 +1347,20 @@ def _lower_mixed_neo_hookean(model, request: StepRequest):
     )
 
 
+def _explicit_shell_support_issue(model, request):
+    """A free blank is valid. An explicitly requested support must hit the mesh."""
+    from .constraints import DirichletConstraint, constraint_assets
+
+    # Both explicit shell formulations are serial. A rank-local empty
+    # selection would not establish an empty support in a distributed solve.
+    if model.domain.comm.size == 1:
+        selected = request.option("constraints")
+        for asset in constraint_assets(model.constraints if selected is None else selected):
+            if isinstance(asset, DirichletConstraint) and not len(asset.bc.dof_indices()[0]):
+                return f"Shell support {asset.name!r} selected no DOFs. Check the boundary and units."
+    return None
+
+
 def _explicit_shell_target(model, request):
     if getattr(getattr(model, "study", None), "assumption", None) != "shell":
         return False
@@ -1359,7 +1373,7 @@ def _explicit_shell_rejection(model, request):
     if not _explicit_shell_target(model, request):
         return None
     from ._step_explicit_shell import unsupported
-    reason = unsupported(model, request)
+    reason = unsupported(model, request) or _explicit_shell_support_issue(model, request)
     return "AFM-SHELL-EXPLICIT-SCOPE: " + reason if reason else None
 
 
@@ -1618,7 +1632,8 @@ register_step_provider(StepProvider(
     name="explicit_director_shell",
     analyses=("explicit_dynamics", "second_order_dynamics"),
     procedure="explicit/central_difference", priority=182,
-    accepts=_director_target,
+    accepts=lambda m, r: _director_target(m, r) and not _explicit_shell_support_issue(m, r),
+    rejection_reason=lambda m, r: _explicit_shell_support_issue(m, r) if _director_target(m, r) else None,
     lower=lambda model, request: model.add_step(_director_step(model, request)),
     inspect_execution=lambda model, request: _director_step(model, request).summary(),
     description="Native serial one-point director Q4, isotropic plasticity and nodal contact. "
