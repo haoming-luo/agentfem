@@ -200,25 +200,11 @@ class Model:
         selected_value = (
             self._amplitude_by_name(value) if isinstance(value, str) else value
         )
-        dynamic = _is_amplitude_like(selected_value)
-        region = constraint_api._select_location(on=on, location=location)
-        # Resolve aliases and consume iterators before reserving reaction names.
-        components = (
-            constraint_api._all_components_or_none(target)
-            if components is None
-            else constraint_api._component_ids(components, target=target)
+        dynamic = callable(selected_value) and not isinstance(selected_value, (str, bytes))
+        created = constraint_api._fixed(
+            target, on=on, location=location, value=selected_value, components=components,
+            name=name, default_name=default_name, existing=self.constraints, dynamic=dynamic,
         )
-        if name is None:
-            prefix = "time_dependent_fixed" if dynamic else "fixed"
-            base = default_name or f"{prefix}_{getattr(region, 'name', 'location')}"
-            used = {item.name for item in constraint_api.dirichlet_constraints(self.constraints)}
-            suffixes = ("",) if components is None else tuple(f"_component_{i}" for i in components)
-            name, index = base, 1
-            while any(name + suffix in used for suffix in suffixes):
-                index += 1
-                name = f"{base}_{index}"
-        build = _time_dependent_fix if dynamic else constraint_api.fixed
-        created = build(target, on=region, value=selected_value, components=components, name=name)
         if dynamic:
             for item in constraint_api.dirichlet_constraints(created):
                 history = getattr(item, "amplitude", None)
@@ -1949,33 +1935,6 @@ def _regions_from_asset(asset) -> tuple[object, ...]:
         return tuple(regions)
     region = getattr(asset, "location", None) or getattr(asset, "region", None)
     return () if region is None else (region,)
-
-
-def _time_dependent_fix(target, *, on, value, components, name):
-    if components is None:
-        return constraint_api.time_dependent_scalar_dirichlet(
-            target,
-            on=on,
-            value=value,
-            name=name,
-        )
-    items = [
-        constraint_api.time_dependent_component_dirichlet(
-            target,
-            component=component,
-            on=on,
-            value=value,
-            name=f"{name}_component_{component}",
-        )
-        for component in components
-    ]
-    if len(items) == 1:
-        return items[0]
-    return constraint_api.ConstraintSet(dirichlet=items)
-
-
-def _is_amplitude_like(value) -> bool:
-    return callable(value) and not isinstance(value, (str, bytes))
 
 
 def _same_region(left, right) -> bool:

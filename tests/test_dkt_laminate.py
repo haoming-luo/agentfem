@@ -87,12 +87,15 @@ def test_dkt_ambiguous_frame_and_invalid_inputs():
 def test_catalog_keys_ignore_material_and_orientation_values(monkeypatch):
     import dolfinx
     from agentfem import forms
+    from agentfem.backends._compiled_forms import expression_key
+    from agentfem.operators._dkt_shell import _basis_expression
     from validation.portability import build_forms
 
     monkeypatch.setattr(dolfinx, "has_petsc", False)
-    keys = {forms._operator_signature(expr) for expr in build_forms.kernels(
-        "linear_shell", ("triangle",), 1)}
+    keys = {expression_key(*expr) if isinstance(expr, tuple) else forms._operator_signature(expr)
+            for expr in build_forms.kernels("linear_shell", ("triangle",), 1)}
     shell = fields.shell(_surface(), interpolation="DKT")
+    assert expression_key(*_basis_expression(shell)) in keys
     K = operators.laminated_shell_operator(shell.trial, shell.test, section=_laminate(),
                                            direction=(0., 1., 0.), outward_from=(0., 0., -1.))
     F = operators.dkt_pressure(shell.test, pressure=-42., outward_from=(0., 0., -1.))
