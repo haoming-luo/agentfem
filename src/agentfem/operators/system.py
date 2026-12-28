@@ -38,7 +38,7 @@ class LinearSystem:
     def rhs_form(self):
         if self.force is None:
             raise ValueError("LinearSystem.rhs_form requires force.")
-        return _expression(self.force)
+        return _linear_rhs(_expression(self.force), _expression(self.stiffness))
 
     def validate(self):
         return _system_report(
@@ -252,6 +252,22 @@ def _role(operator):
 
     arity = form_arity(_expression(operator))
     return {0: "scalar", 1: "vector", 2: "matrix"}.get(arity)
+
+
+def _linear_rhs(form, lhs):
+    """Recover the test space only for an explicitly integrated literal zero."""
+    import ufl
+
+    if isinstance(form, ufl.Form) and not form.arguments() and form.integrals():
+        if (isinstance(lhs, ufl.Form) and len(lhs.arguments()) == 2
+                and all(isinstance(i.integrand(), ufl.constantvalue.Zero)
+                        for i in form.integrals())):
+            test = lhs.arguments()[0]
+            domain = ufl.domain.extract_unique_domain(test)
+            if any(i.ufl_domain() != domain for i in form.integrals()):
+                raise ValueError("Zero load and test space must share a mesh.")
+            return ufl.ZeroBaseForm((test,))
+    return form
 
 
 def _expression(operator):

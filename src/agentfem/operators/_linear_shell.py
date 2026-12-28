@@ -249,6 +249,29 @@ def laminated_shell_operator(trial, test, *, section, direction, normal=None,
                         kind="linear_shell", role="matrix", family="elastic_shell", metadata=data)
 
 
+def linear_shell_mass_operator(trial, test, *, density, thickness, name="M_shell"):
+    """Consistent Q1 midsurface mass with isotropic rotational regularization.
+
+    Uniform symmetric section. All three rotation components receive rho*t³/12;
+    inertia about the normal is numerical. Inspect drilling participation.
+    """
+    from ._mitc4 import check_space
+    from ..backends._coefficients import live_scalars
+
+    domain = ufl.domain.extract_unique_domain(trial)
+    check_space(domain, trial, test, allow_warp=True)
+    rho, h = float(density), float(thickness)
+    if not np.isfinite([rho, h]).all() or min(rho, h) <= 0:
+        raise ValueError("Positive finite density and thickness required.")
+    r, t = live_scalars(trial, rho, h)
+    u, theta = ufl.split(trial)
+    v, psi = ufl.split(test)
+    mass = r*t*(ufl.inner(u,v) + (t*t/12)*ufl.inner(theta,psi))
+    return OperatorForm(name=name, expression=mass*ufl.dx(domain=domain, degree=2),
+                        kind="linear_shell_mass", role="matrix", family="elastic_shell",
+                        metadata={"density": rho, "thickness": h, "drilling_inertia": "isotropic"})
+
+
 def linear_shell_operator(trial, test, *, young, poisson, thickness,
                           shear_correction=5/6, drilling_scale=None, name="K_shell"):
     """Small-rotation, isotropic shell on a 3D midsurface.

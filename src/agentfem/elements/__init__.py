@@ -613,6 +613,7 @@ def simplex_cubic_quadrature(cell: str) -> dict[str, object]:
 
 __all__ = [
     "quad8_displacement_element",
+    "hex20_displacement_element",
     "thickness_quadrature",
     "reference_quadrature",
     "simplex_cubic_quadrature",
@@ -639,6 +640,16 @@ def quad8_displacement_element():
     not geometry degree, quadrature or the model's kinematic assumption.
     """
     from ._quad8 import quad8_displacement_element as create
+    return create()
+
+
+def hex20_displacement_element():
+    """Nodal quadratic serendipity displacement on 3D hexahedra (8 corners + 12 midpoints).
+
+    Pass to fields.displacement as element=. Does not change the geometry
+    map, mass formulation, integration rule or output interpolation.
+    """
+    from ._quad8 import hex20_displacement_element as create
     return create()
 
 

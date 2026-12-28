@@ -259,10 +259,13 @@ class RigidObstaclePenaltyContact:
     surface_point: object | None = None
     motion_factor: object | None = None
     name: str = "rigid_obstacle_contact"
+    gap_sampling: str = "pointwise"
 
     def __post_init__(self) -> None:
         if self.location is None or not hasattr(self.location, "measure"):
             raise ValueError("Rigid obstacle contact requires a boundary region.")
+        if self.gap_sampling not in ("pointwise", "edge_average"):
+            raise ValueError("Expected pointwise or edge_average gap sampling.")
         if isinstance(self.penalty, Real) and self.penalty <= 0.0:
             raise ValueError("Contact penalty must be positive.")
         normal_shape = tuple(getattr(self.normal, "ufl_shape", ()))
@@ -333,8 +336,24 @@ class RigidObstaclePenaltyContact:
         penetration = self.penetration(displacement)
         return 0.5 * self.penalty * penetration * penetration
 
+    def _measure(self, displacement):
+        measure = self.location.measure
+        if self.gap_sampling == "pointwise":
+            return measure
+        # On a straight P1/Q1 edge the midpoint gives the exact mean of
+        # both gap and test trace. Take the positive part *after* averaging.
+        domain = self.location.domain.ufl_domain()
+        element = displacement.ufl_function_space().ufl_element()
+        if (domain.ufl_cell().cellname not in ("triangle", "quadrilateral")
+                or domain.geometric_dimension != 2
+                or domain.ufl_coordinate_element().embedded_superdegree != 1
+                or element.family_name != "P" or element.embedded_superdegree != 1
+                or element.discontinuous or self.surface is None):
+            raise ValueError("edge_average needs a plane and straight 2D P1/Q1 traces.")
+        return measure.reconstruct(metadata={"quadrature_degree": 1})
+
     def energy_form(self, displacement):
-        return self.energy_density(displacement) * self.location.measure
+        return self.energy_density(displacement) * self._measure(displacement)
 
     def form(self, displacement, test):
         """Return the exact first variation of the contact potential."""
@@ -342,7 +361,7 @@ class RigidObstaclePenaltyContact:
         return (
             -self.pressure(displacement)
             * ufl.dot(test, self.normal)
-            * self.location.measure
+            * self._measure(displacement)
         )
 
     def tangent(self, displacement, trial, test):
@@ -437,12 +456,12 @@ class RigidObstaclePenaltyContact:
         energy = float(comm.allreduce(float(energy_local), op=MPI.SUM))
         penetration = self.penetration(solution)
         penetration_l2_local = fem.assemble_scalar(
-            fem.form(penetration * penetration * self.location.measure)
+            fem.form(penetration * penetration * self._measure(solution))
         )
         contact_area_local = fem.assemble_scalar(
             fem.form(
                 ufl.conditional(ufl.gt(penetration, 0.0), 1.0, 0.0)
-                * self.location.measure
+                * self._measure(solution)
             )
         )
         rigid_state = self._rigid_state()
@@ -600,6 +619,7 @@ class RigidObstaclePenaltyContact:
         return {
             "name": self.name,
             "kind": "rigid_obstacle_penalty_contact",
+            "gap_sampling": self.gap_sampling,
             "location": getattr(self.location, "name", None),
             "penalty": describe_value(self.penalty),
             "normal": describe_value(self.normal),
@@ -643,12 +663,14 @@ def rigid_obstacle_contact(
     surface: RigidPlaneSurface | None = None,
     motion: PrescribedRigidMotion | None = None,
     name: str = "rigid_obstacle_contact",
+    gap_sampling: str = "pointwise",
 ) -> RigidObstaclePenaltyContact:
     """Create conservative frictionless contact with one analytical plane.
 
     ``normal`` and ``initial_gap`` preserve the original fixed-plane route.
     ``surface`` makes the plane geometry explicit and may be paired with one
-    normalized prescribed rigid-body ``motion``.
+    normalized prescribed rigid-body ``motion``. On straight 2D P1/Q1 edges,
+    edge_average penalizes the negative mean gap, allowing local penetration.
     """
 
     selected = location if location is not None else on
@@ -715,6 +737,7 @@ def rigid_obstacle_contact(
         motion=motion,
         surface_point=contact_point,
         motion_factor=motion_factor,
+        gap_sampling=gap_sampling,
         name=name,
     )
 

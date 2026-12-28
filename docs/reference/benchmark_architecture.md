@@ -5,6 +5,9 @@ It should not implement a second mesh engine, state manager or solver. Small
 functions that express a physical map, loading history or observable are useful;
 replacing the whole case with one opaque call is not the objective.
 
+For nodal bricks, shell inertia, modal interval selection and contact/crack
+observables, see [solid and trace sampling](solid_modal_sampling.md).
+
 ## Review a new case or a migration
 
 A reader should be able to change the material, move a support, change the

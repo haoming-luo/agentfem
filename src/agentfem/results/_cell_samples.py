@@ -22,6 +22,23 @@ def _selection(expression, cells):
     return domain, ids.astype(np.int32, copy=False)
 
 
+def sample_quadrature(expression, *, degree, cells=None):
+    """Physical positions and unsmoothed values at default Basix integration points.
+
+    Arrays share leading (owned cells, points) axes. This is an explicit
+    sampling rule, not a claim about the assembly rule or an integration.
+    """
+    import basix
+    import ufl
+
+    if type(degree) is not int or degree < 0:
+        raise ValueError("Use a nonnegative integer quadrature degree.")
+    domain, ids = _selection(expression, cells)
+    points, _ = basix.make_quadrature(domain.basix_cell(), degree)
+    coords = sample_cell_points(ufl.SpatialCoordinate(domain), reference_points=points, cells=ids)
+    return coords, sample_cell_points(expression, reference_points=points, cells=ids)
+
+
 def sample_cell_points(expression, *, reference_points, cells=None):
     """Evaluate a live UFL quantity at reference coordinates on owned cells.
 

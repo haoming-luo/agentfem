@@ -83,13 +83,14 @@ def dolfinx_patch_weight(space, *, point, layers, tolerance=1.e-10):
 
 
 def dolfinx_opening_samples(displacement, *, tip, advance, normal, count,
-                            symmetry_factor=2., tolerance=1.e-9):
+                            symmetry_factor=2., tolerance=1.e-9, vertices_only=False):
     """Distances and full normal jumps on one straight ray behind a symmetric tip.
 
     Use a continuous blocked Lagrange displacement on the *one* modelled
     lip. Specify the unit growth direction and the unit opening direction.
     Select the nearest distinct nodes on the ray (including midsides);
     coincident nodes from two lips require an explicit side selection instead.
+    vertices_only excludes higher-order edge/interior DOFs by topology.
     """
     V = displacement.function_space
     d = V.mesh
@@ -108,6 +109,13 @@ def dolfinx_opening_samples(displacement, *, tip, advance, normal, count,
     offset = x - V.tabulate_dof_coordinates()[:owned, :dim]
     r = offset @ a
     active = (r > tolerance) & (np.linalg.norm(offset-r[:,None]*a, axis=1) <= tolerance)
+    if vertices_only:
+        from dolfinx.fem import locate_dofs_topological
+
+        vertices = np.arange(d.topology.index_map(0).size_local, dtype=np.int32)
+        d.topology.create_connectivity(0, d.topology.dim)
+        dofs = locate_dofs_topological(V, 0, vertices)
+        active &= np.isin(np.arange(owned), dofs)
     gap = displacement.x.array.reshape(-1,dim)[:owned][active] @ n
     samples = np.vstack(d.comm.allgather(np.column_stack((r[active], gap))))
     samples = samples[np.argsort(samples[:,0])]

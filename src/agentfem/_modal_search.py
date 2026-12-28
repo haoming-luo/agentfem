@@ -66,7 +66,17 @@ def _inverse_iteration(K, M, shift):
     raise ValueError("Inverse iteration failed to converge; check shift or repeated modes.")
 
 
-def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=2048):
+def _symmetric(A):
+    """Allow assembly roundoff relative to each DOF's scale, not a global maximum."""
+    if np.iscomplexobj(A) or not np.isfinite(A).all():
+        return False
+    scale = np.sqrt(np.abs(A.diagonal()))
+    tol = 256 * np.finfo(A.dtype).eps * np.outer(scale, scale)
+    return bool(np.all(np.abs(A - A.T) <= tol + 1.e-10 * np.abs(A)))
+
+
+def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=2048,
+                 interval_selection="exact"):
     """Reference search for small, real, supported serial models (SciPy).
 
     'interval': return the step's requested number of modes in (low, high].
@@ -74,12 +84,18 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     'lanczos' / 'arnoldi': step.modes nearest a single shift. All shifts in Hz.
     Optional independent rows C specify C @ u = 0 in full local DOF order.
     Residuals are evaluated in the admissible subspace. No automatic filtering
-    of rigid-body modes or truncation of an overpopulated interval.
+    of rigid-body modes. Intervals require the exact count by default;
+    explicit 'lowest' or 'highest' retains all candidates and omitted
+    frequencies in metadata, with no shift toward a reference answer.
     """
     from scipy.linalg import eigh, null_space
     from scipy.sparse.linalg import eigs, eigsh
     from .dynamics import ModalBasis, _orient_dense_modes, _positive_integer
 
+    if interval_selection not in ("exact", "lowest", "highest") or (
+            method != "interval" and interval_selection != "exact"):
+        raise ValueError("Only interval searches accept lowest or highest selection.")
+    interval_info = {}
     V, free, K, M = _dense_step(step, max_free_dofs)
     n = V.dofmap.index_map.size_local * V.dofmap.index_map_bs
     k = _positive_integer(step.modes, name="modes")
@@ -88,8 +104,7 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     if (method not in sizes or hz.shape != (sizes[method],) or not np.isfinite(hz).all()
             or hz.min() < 0 or np.any(np.diff(hz) <= 0)):
         raise ValueError("Check method and count/order of non-negative frequencies_hz.")
-    if any(np.iscomplexobj(A) or not np.allclose(A, A.T) or not np.isfinite(A).all()
-           for A in (K, M)):
+    if not all(_symmetric(A) for A in (K, M)):
         raise ValueError("Real finite symmetric K and M required.")
     Z = None
     if relations is not None:
@@ -105,8 +120,15 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     shifts = (2*np.pi*hz)**2
     if method == "interval":
         vals, X = eigh(K, M, subset_by_value=tuple(shifts), driver="gvx")
-        if len(vals) != k:
+        if len(vals) < k or (interval_selection == "exact" and len(vals) != k):
             raise ValueError(f"Interval contains {len(vals)} modes, requested {k}.")
+        start = len(vals)-k if interval_selection == "highest" else 0
+        keep = slice(start, start+k)
+        candidates = np.sqrt(vals)/(2*np.pi)
+        interval_info = dict(interval_selection=interval_selection, available=len(vals),
+                             candidates_hz=candidates.tolist(),
+                             omitted_hz=np.delete(candidates, keep).tolist())
+        vals, X = vals[keep], X[:, keep]
     elif method == "proximity":
         pairs = [_inverse_iteration(K, M, s) for s in shifts]
         vals = np.array([p[0] for p in pairs])
@@ -132,4 +154,5 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     modes[free] = X if Z is None else Z@X
     modes, _ = _orient_dense_modes(modes)
     return ModalBasis(vals, modes, res, {"method": method, "frequencies_hz": hz.tolist(),
-                      "reduced_size": len(K), "residual_definition": "projected_relative"})
+                      "reduced_size": len(K), "residual_definition": "projected_relative",
+                      **interval_info})
