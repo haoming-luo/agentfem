@@ -106,13 +106,51 @@ def line_shell_operator(trial, test, *, young, poisson, thickness, axisymmetric=
                         expression=factor*density*ufl.dx(degree=5), metadata=data)
 
 
-def line_shell_load(test, *, traction, axisymmetric=False, name="line_load"):
-    """Global force per midsurface area, including consistent nodal moments."""
+def line_shell_load(test, *, traction=None, pressure=None, outward_from=None, on=None,
+                    axisymmetric=False, name="line_load"):
+    """Global traction or dead pressure per midsurface area, including nodal moments.
+
+    Positive pressure acts away from the given point, independent of the
+    interval ordering (same convention as dkt_pressure). Use a cell region
+    for a partial load. The point cannot lie on any loaded segment's line.
+    """
+    from mpi4py import MPI
+    from ..mesh import CellRegion
+
     d = _check(test, test)
     if not isinstance(axisymmetric, bool):
         raise TypeError("axisymmetric must be boolean.")
     if axisymmetric:
         _check_radius(d)
+    measure = ufl.dx(degree=5)
+    data = {"axisymmetric": axisymmetric}
+    if on is not None:
+        if not isinstance(on, CellRegion) or on.domain is not d:
+            raise ValueError("Select a cell region on this mesh.")
+        measure = on.measure(metadata={"quadrature_degree": 5})
+        data["region"] = on.summary()
+    if (pressure is None) == (traction is None) or (pressure is None) != (outward_from is None):
+        raise ValueError("Supply either traction or pressure with outward_from.")
+    if pressure is not None:
+        origin = np.asarray(outward_from, dtype=float)
+        if origin.shape != (2,) or not np.isfinite(origin).all() or not np.isfinite(float(pressure)):
+            raise ValueError("Supply a finite scalar pressure and a finite 2D origin.")
+        edges = d.geometry.dofmaps[0]
+        if on is not None:
+            edges = edges[on.cell_tags.find(on.tag)]
+        ends = d.geometry.x[edges, :2]-origin
+        chord = ends[:,1]-ends[:,0]
+        normal = np.stack((chord[:,1],-chord[:,0]), axis=1)
+        hint = ends.mean(axis=1)
+        scale = np.linalg.norm(normal, axis=1)*np.linalg.norm(hint, axis=1)
+        invalid = abs(np.sum(normal*hint,axis=1)) <= 256*np.finfo(float).eps*scale
+        if not d.comm.allreduce(len(ends)) or d.comm.allreduce(bool(invalid.any()), op=MPI.LOR):
+            raise ValueError("Empty region or ambiguous pressure direction.")
+        J = ufl.Jacobian(d)[:,0]
+        n = ufl.as_vector([J[1],-J[0]])/ufl.sqrt(ufl.dot(J,J))
+        side = ufl.SpatialCoordinate(d)-fem.Constant(d,origin)
+        traction = fem.Constant(d,float(pressure))*ufl.sign(ufl.dot(n,side))*n
+        data.update(pressure=float(pressure),outward_from=origin.tolist())
     if isinstance(traction, (tuple, list, np.ndarray)):
         for v in traction:
             if isinstance(v, (float, int, np.number)) and not np.isfinite(v):
@@ -126,8 +164,7 @@ def line_shell_load(test, *, traction, axisymmetric=False, name="line_load"):
     v = _kinematics(test, _coordinate(d), axisymmetric)[0]
     factor = 2*pi*ufl.SpatialCoordinate(d)[0] if axisymmetric else 1.
     return OperatorForm(name=name, kind="line_shell_load", role="vector", family="elastic_shell",
-                        expression=factor*ufl.dot(q, v)*ufl.dx(degree=5),
-                        metadata={"axisymmetric": axisymmetric})
+                        expression=factor*ufl.dot(q, v)*measure, metadata=data)
 
 
 def strip_geometric(trial, test, force):

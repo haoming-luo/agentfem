@@ -75,6 +75,36 @@ alias. Keep small functions that express a physical decision. No single
 benchmark switch should choose the solver, constants and answer together.
 A line count is a review signal, never an acceptance criterion.
 
+### Model choices belong in the case; reusable operators belong in the library
+
+A reader should be able to change a support, a load or an observation by
+reading the project entry point. Keep the experiment visible: dimensions,
+units, material path, physical clock, independent runs, observations and
+acceptance criteria. A material routine can live elsewhere; do not hide
+which branch is active, what it cannot handle, or which state is committed.
+Run an off-reference input once: a converged solve may legitimately fail
+the original verification.
+
+* Choose the discretization explicitly. `mesh.mapped_grid` exposes the
+  triangle diagonal; `mesh.quarter_cylinder_grid` and `mesh.split_rectangle`
+  construct topology, not boundary conditions. For line shells specify
+  `traction` or `pressure` with `outward_from`; `on` restricts the loaded
+  cell region. The latter pressure is a dead load.
+* `results.sample_cell_points` uses reference coordinates, returning local
+  values in the requested order. At a physical vertex use
+  `results.sample_cell_vertices(expr, at=x, cells=side, expected_cells=1)`.
+  Multiple traces require a side or an explicit reduction. A mean is an
+  unweighted corner average, not a continuous projection.
+* Use `dynamics.nodal_projection` for exact nodal relations,
+  `dynamics.at_station` for an accepted time, and `dynamics.rigid_displacement`
+  to visualize an already computed rigid pose. None supplies a time integrator.
+  `dynamics.projected_buckling` reports residuals on a supplied serial Ritz
+  subspace, not convergence of a full-space buckling solution.
+* `fracture.dolfinx_opening_samples` reads one lip with explicit symmetry.
+  `fracture.dolfinx_membrane_j_integrals` applies to flat uncoupled elastic
+  membrane response. `fracture.laminate_energy_profile` reports energy at
+  section points and its weighted mean; these are not independent local J values.
+
 ### Ownership and compatibility
 
 Step binds an existing model to a solution procedure and reports progress.

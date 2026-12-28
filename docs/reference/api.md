@@ -102,9 +102,11 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `from_arrays(*, cells, coordinates, coordinate_element = None, cell_type = None, geometry_degree = 1, comm = None, partitioner = None, ghost_mode = None)` | Create a DOLFINx mesh through explicit topology/geometry keywords. |
 | function | `nodal_selection(**kwargs)` | Select unique physical nodes by source labels or exact coordinates. |
 | function | `split_tetrahedral_seam(*args, **kwargs)` | Split a complete matching Tet4/Tet10 interface without a finite gap. |
-| function | `mapped_grid(*, axes, mapping = None, cell_type = 'hexahedron', geometry_degree = 1, comm = MPI.COMM_WORLD)` | Map a structured parameter grid into a 2D/3D physical domain. |
+| function | `mapped_grid(*, axes, mapping = None, cell_type = 'hexahedron', geometry_degree = 1, diagonal = '00-11', comm = MPI.COMM_WORLD)` | Map a structured parameter grid into a 2D/3D physical domain. |
 | function | `rectangular_surface(lower, upper, cells, *, diagonal = '00-11', comm = MPI.COMM_WORLD)` | Triangulate an XY rectangle at constant Z, normal +Z. |
 | function | `triangle_grid_connectivity(shape, *, diagonal = '00-11')` | Connect a structured vertex array [i,j] in its NumPy (C) order. |
+| function | `quarter_cylinder_grid(*, core_width, sectors, radii, heights, geometry_degree = 1, comm = MPI.COMM_WORLD)` | Solid first-quadrant cylinder with a square core and concentric hexahedra. |
+| function | `split_rectangle(*, x_bounds, y_stations, start, end, fractions, comm = MPI.COMM_WORLD)` | Two conforming Q1 blocks with duplicate nodes inside a straight slit. |
 | class | `PlanarPatch` | Conforming planar mesh in perimeter order, using zero-based corner IDs. |
 | class | `QuadraticPatch` | Physical nodal coordinates, per-cell node maps, and true exterior edges. |
 | function | `reentrant_honeycomb(*, angle = -30.0, ligament = 1.0, vertical = 1.5, thickness = 0.12, repeats = (1, 1), mesh_size = 0.06, comm = MPI.COMM_WORLD, connected_specimen = False)` | Mesh a rectangular cut of a periodic rounded-joint honeycomb. |
@@ -606,6 +608,8 @@ and evidence remain in the linked guides and scientific function reference.
 | --- | --- | --- |
 | function | `extrapolate_element_nodes(source, *, name = None, degree = 1)` | Extrapolate a QuadratureField or live quadrature FieldResult to element nodes. |
 | class | `ElementNodeField` | Cell-local DG1 or DG2 field. Each node retains one value per incident cell. |
+| function | `sample_cell_vertices(expression, *, at, cells = None, reduction = 'unique', expected_cells = None, atol = 1e-10)` | Sample incident cell traces at one physical mesh vertex (serial). |
+| function | `sample_cell_points(expression, *, reference_points, cells = None)` | Evaluate a live UFL quantity at reference coordinates on owned cells. |
 | function | `component(field, selector, *, study = None)` | Take a named component of a live field, UFL expression or quadrature state. |
 | function | `export_deformed_paths(displacement, path, *, paths, count, reference_axes, current_axes)` | Write ordered material paths to CSV, one block per polyline. |
 | function | `record_contact(result, step, names, *, work_unit, key = 'contact_resultants')` | Record accepted tool forces, moments about the origin and accumulated work. |
@@ -1400,7 +1404,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = None, name = 'K_shell')` | Small-rotation, isotropic shell on a 3D midsurface. |
 | function | `elastic_joint(pair, law, *, normal, tangent = None, normal_expansion = 0.0, measure = ufl.dx)` | Constant-frame planar joint, with a pair of displacement traces. |
 | function | `line_shell_operator(trial, test, *, young, poisson, thickness, axisymmetric = False, name = 'K_line_shell')` | Elastic planar strip (unit width, free lateral contraction) or full revolution. |
-| function | `line_shell_load(test, *, traction, axisymmetric = False, name = 'line_load')` | Global force per midsurface area, including consistent nodal moments. |
+| function | `line_shell_load(test, *, traction = None, pressure = None, outward_from = None, on = None, axisymmetric = False, name = 'line_load')` | Global traction or dead pressure per midsurface area, including nodal moments. |
 | function | `plastic_shell(model, *, thickness, layers = 5, local_gradients = False, interpolation = None, thickness_rule = None)` | History-bearing section on a flat XY triangle or four-node quad midsurface. |
 | class | `LumpedMassOperator` | Diagonal mass operator owned by the mathematical operator layer. |
 | class | `NonlinearOperatorContribution` | Additive nonlinear contribution consumed by a numerical Procedure. |

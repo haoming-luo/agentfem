@@ -25,6 +25,9 @@ from ._dynamics_acoustic import (
     fourier_pressure_operators,
 )
 from ._modal_search import search_modes
+from ._dynamics_reduction import (
+    ProjectedBuckling, at_station, nodal_projection, projected_buckling, rigid_displacement,
+)
 
 from ._modal import (
     EigenvalueCluster,
@@ -757,6 +760,11 @@ def modal_frequency_response(
 
 
 __all__ = [
+    "ProjectedBuckling",
+    "at_station",
+    "nodal_projection",
+    "projected_buckling",
+    "rigid_displacement",
     "GeneralizedHistory",
     "UnilateralStop",
     "generalized_response",

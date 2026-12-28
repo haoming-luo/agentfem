@@ -82,6 +82,40 @@ def dolfinx_patch_weight(space, *, point, layers, tolerance=1.e-10):
     return q
 
 
+def dolfinx_opening_samples(displacement, *, tip, advance, normal, count,
+                            symmetry_factor=2., tolerance=1.e-9):
+    """Distances and full normal jumps on one straight ray behind a symmetric tip.
+
+    Use a continuous blocked Lagrange displacement on the *one* modelled
+    lip. Specify the unit growth direction and the unit opening direction.
+    Select the nearest distinct nodes on the ray (including midsides);
+    coincident nodes from two lips require an explicit side selection instead.
+    """
+    V = displacement.function_space
+    d = V.mesh
+    dim = d.geometry.dim
+    x, a, n = (np.asarray(v, dtype=float) for v in (tip, advance, normal))
+    if (any(v.shape != (dim,) or not np.isfinite(v).all() for v in (x, a, n))
+            or not np.allclose(np.stack((a,n)) @ np.stack((a,n)).T, np.eye(2),
+                               atol=1.e-10, rtol=0.)
+            or not isinstance(count, (int, np.integer)) or isinstance(count, bool) or count < 1
+            or not isfinite(tolerance) or tolerance <= 0 or symmetry_factor not in (1, 2)):
+        raise ValueError("Specify orthonormal directions, a positive node count and tolerance.")
+    if (V.dofmap.index_map_bs != dim or V.ufl_element().discontinuous
+            or not V.element.interpolation_ident):
+        raise ValueError("Use a continuous nodal displacement with one block per node.")
+    owned = V.dofmap.index_map.size_local
+    offset = x - V.tabulate_dof_coordinates()[:owned, :dim]
+    r = offset @ a
+    active = (r > tolerance) & (np.linalg.norm(offset-r[:,None]*a, axis=1) <= tolerance)
+    gap = displacement.x.array.reshape(-1,dim)[:owned][active] @ n
+    samples = np.vstack(d.comm.allgather(np.column_stack((r[active], gap))))
+    samples = samples[np.argsort(samples[:,0])]
+    if len(samples) < count or np.any(np.diff(samples[:count+1,0]) <= tolerance):
+        raise ValueError("Not enough unambiguous lip nodes along the requested ray.")
+    return samples[:count,0], symmetry_factor*samples[:count,1]
+
+
 def opening_mode_intensity(distance, opening, *, effective_modulus):
     """Estimate K_I from full positive crack-opening jumps behind a tip.
 
@@ -140,6 +174,82 @@ def dolfinx_front_j_integral(
     return symmetry_factor*integral(ufl.inner(flux, ufl.grad(extension)), measure=dx)/length
 
 
+def _energy_flux(stress, gradient, density, direction):
+    return ufl.dot(stress, ufl.dot(gradient, direction)) - density*direction
+
+
+def dolfinx_membrane_j_integrals(shell, *, section, tip, layers, symmetry_factor=1,
+                                 tolerance=1.e-10):
+    """Layer-count -> J per thickness, and cellwise (exx, eyy, gamma_xy).
+
+    Flat XY, affine triangular DKT midsurface, linear symmetric laminate
+    with section axes X,Y. No bending, body forces, eigenstrain or crack
+    face tractions. For each nodal patch the next ring carries the gradient.
+    Caller must keep loaded boundaries outside that ring. J is global;
+    there is no front-wise K reconstruction.
+    """
+    from .materials import LaminateSection
+    from .results import integral, sample_cell_points
+
+    d = shell.space.mesh
+    rings = tuple(layers)
+    if (not isinstance(section, LaminateSection) or not isinstance(tip, CrackTip2D)
+            or not np.isclose(np.linalg.norm(tip.extension_direction), 1.)
+            or not rings or len(set(rings)) != len(rings)
+            or not isfinite(tolerance) or tolerance <= 0. or symmetry_factor not in (1,2)):
+        raise ValueError("Supply laminate, unit tip direction, distinct layers and valid symmetry.")
+    if (d.topology.cell_type.name != "triangle" or d.geometry.dim != 3
+            or d.ufl_domain().ufl_coordinate_element().embedded_superdegree != 1
+            or shell.displacement.function_space.ufl_element().embedded_superdegree != 1):
+        raise ValueError("Membrane paths require affine DKT triangles.")
+    z = d.geometry.x[:,2]
+    lo = d.comm.allreduce(float(z.min(initial=np.inf)), op=MPI.MIN)
+    hi = d.comm.allreduce(float(z.max(initial=-np.inf)), op=MPI.MAX)
+    w = shell.displacement.collapse().x.array.reshape(-1,3)[:,2]
+    rot = shell.rotation.collapse().x.array.reshape(-1,3)[:,:2]
+    A, B, _ = section.abd()
+    t = section.thickness
+    bad_motion = (not np.isfinite(w).all() or not np.isfinite(rot).all()
+                  or np.any(abs(w)>tolerance) or np.any(abs(rot)>tolerance))
+    if (hi-lo > tolerance or np.linalg.norm(B) > tolerance*t*np.linalg.norm(A)
+            or d.comm.allreduce(bool(bad_motion), op=MPI.LOR)):
+        raise ValueError("Use an XY membrane with no transverse motion or extension-bending coupling.")
+    grad = ufl.grad(shell.displacement)
+    G = ufl.as_matrix([[grad[i,j] for j in range(2)] for i in range(2)])
+    strain = ufl.as_vector((G[0,0], G[1,1], G[0,1]+G[1,0]))
+    stress = fem.Constant(d, A/t)*strain
+    S = ufl.as_matrix([[stress[0],stress[2]],[stress[2],stress[1]]])
+    flux = _energy_flux(S, G, .5*ufl.dot(stress,strain), ufl.as_vector(tip.extension_direction))
+    V = fem.functionspace(d, ("P",1))
+    values = {}
+    for ring in rings:
+        q = dolfinx_patch_weight(V, point=(*tip.point, lo), layers=ring, tolerance=tolerance)
+        values[ring] = symmetry_factor * integral(
+            ufl.dot(flux, ufl.as_vector((q.dx(0),q.dx(1)))), measure=ufl.dx(domain=d))
+    eps = fem.Function(fem.functionspace(d, ("DG",0,(3,))), name="membrane_strain")
+    samples = sample_cell_points(strain, reference_points=eps.function_space.element.interpolation_points)
+    ids = eps.function_space.dofmap.list[:len(samples),0]
+    eps.x.array.reshape(-1,3)[ids] = samples[:,0,:]
+    eps.x.scatter_forward()
+    return values, eps
+
+
+def laminate_energy_profile(response):
+    """Strain energy per volume at section points and its thickness average.
+
+    Uses the actual quadrature weights, including offsets and unequal plies.
+    For bending use at least two Gauss points per ply. A local energy density
+    divided by its average is a shape indicator, not a local crack integral.
+    """
+    points = response.section_points
+    weights = np.asarray([p.point.weight for p in points])
+    density = np.asarray([.5*np.dot(p.strain,p.stress) for p in points])
+    if (not len(weights) or not np.isfinite([weights,density]).all()
+            or np.any(weights <= 0.) or np.any(density < 0.)):
+        raise ValueError("Require valid elastic section energies and positive integration weights.")
+    return density, float(np.average(density, weights=weights))
+
+
 def dolfinx_j_integral_paths(
     domain, stress, displacement, *, tip: CrackTip2D, integration_radii,
     face_tractions=(), symmetry_factor=1., axisymmetric=False,
@@ -187,7 +297,7 @@ def dolfinx_j_integral_paths(
         correction = weight*correction + direction[0]*(hoop_work-density)
     elif density is None:
         density = .5*ufl.inner(stress, ufl.sym(gradient))
-    flux = ufl.dot(stress, derivative) - density*direction
+    flux = _energy_flux(stress, gradient, density, direction)
     meta = {"quadrature_degree": int(quadrature_degree)}
     dx = ufl.dx(domain=domain, metadata=meta)
     faces = []
@@ -427,6 +537,9 @@ __all__ = [
     "JIntegralPath",
     "dolfinx_j_integral_paths",
     "dolfinx_patch_weight",
+    "dolfinx_membrane_j_integrals",
+    "laminate_energy_profile",
+    "dolfinx_opening_samples",
     "opening_mode_intensity",
     "dolfinx_front_j_integral",
     "dolfinx_interaction_integral",

@@ -19,7 +19,10 @@ from mpi4py import MPI
 from agentfem import dependencies
 from agentfem import _mpi_collectives
 
-from .mapped import mapped_grid, rectangular_surface, triangle_grid_connectivity
+from .mapped import (
+    mapped_grid, rectangular_surface, triangle_grid_connectivity,
+    quarter_cylinder_grid, split_rectangle,
+)
 from .planar import PlanarPatch, QuadraticPatch
 from .honeycomb import reentrant_honeycomb
 from .grading import generate_graded_gmsh

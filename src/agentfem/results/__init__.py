@@ -11,6 +11,8 @@ from importlib import import_module as _import_module
 _LAZY_EXPORTS = {
     "extrapolate_element_nodes": "_element_nodes",
     "ElementNodeField": "_element_nodes",
+    "sample_cell_vertices": "_cell_samples",
+    "sample_cell_points": "_cell_samples",
     "component": "_components",
     "export_deformed_paths": "quantities",
     "record_contact": "contact_points",
@@ -195,6 +197,8 @@ def __dir__():
 __all__ = [
     "extrapolate_element_nodes",
     "ElementNodeField",
+    "sample_cell_vertices",
+    "sample_cell_points",
     "component",
     "export_deformed_paths", "record_contact",
     "AcceptedFields", "profile_orientation",

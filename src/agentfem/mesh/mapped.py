@@ -42,7 +42,7 @@ def triangle_grid_connectivity(shape, *, diagonal="00-11"):
     return np.stack([np.stack(t,axis=-1) for t in triangles],axis=-2).reshape(-1,3)
 
 
-def _grid_arrays(axes, mapping, cell_type, degree):
+def _grid_arrays(axes, mapping, cell_type, degree, diagonal):
     axes = tuple(np.asarray(axis, dtype=float) for axis in axes)
     dimension = len(axes)
     if dimension not in (2, 3):
@@ -70,6 +70,13 @@ def _grid_arrays(axes, mapping, cell_type, degree):
         raise ValueError("mapping must return finite coordinates for every point, "
                          "with at least as many physical axes as parameter axes (at most 3).")
     sizes = np.asarray([len(axis) for axis in axes], dtype=np.int64)
+    if cell_type == "triangle":
+        # Axis 0 varies fastest; map (i,j) in C order back to (j,i).
+        triangles = triangle_grid_connectivity(sizes, diagonal=diagonal)
+        triangles = triangles.reshape(sizes[0]-1,sizes[1]-1,2,3).swapaxes(0,1).reshape(-1,3)
+        return triangles % sizes[1]*sizes[0] + triangles // sizes[1], np.ascontiguousarray(points.T)
+    if diagonal != "00-11":
+        raise ValueError("Diagonal selection is only available for triangles.")
     strides = np.concatenate(([1], np.cumprod(sizes[:-1])))
     counts = (sizes - 1) // degree
     basis = basix.create_element(basix.ElementFamily.P, getattr(basix.CellType, tensor_type),
@@ -81,9 +88,6 @@ def _grid_arrays(axes, mapping, cell_type, degree):
         nodes = (base + offsets) @ strides
         if cell_type == tensor_type:
             cells.append(nodes)
-        elif dimension == 2:
-            a, b, c, d = nodes
-            cells.extend(_split_quad(a,b,c,d,"00-11"))
         else:
             a, b, c, d, e, f, g, h = nodes
             cells.extend(((a, b, d, h), (a, d, c, h), (a, c, g, h),
@@ -92,7 +96,7 @@ def _grid_arrays(axes, mapping, cell_type, degree):
 
 
 def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1,
-                comm=MPI.COMM_WORLD):
+                diagonal="00-11", comm=MPI.COMM_WORLD):
     """Map a structured parameter grid into a 2D/3D physical domain.
 
     ``axes`` specify geometry nodes (degree*cells+1 per axis), not only cell
@@ -100,12 +104,106 @@ def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1
     (physical axes, points); a two-parameter surface can be embedded in 3D.
     The case owns this physical map; this routine owns connectivity, quadratic
     node ordering and MPI distribution. Root rank supplies axes and mapping.
-    Supports Q1/Q2 quads/hexes and fixed Q1 triangle/tetrahedron subdivisions.
+    Supports Q1/Q2 quads/hexes and Q1 triangle/tetrahedron subdivisions.
+    For triangles choose a diagonal as in triangle_grid_connectivity;
+    alternate_i alternates along axes[0], alternate_j along axes[1].
     The caller remains responsible for a nonfolding physical map; this is not
     a mesh-quality certificate. No crack, material or boundary is inferred.
     """
     return _root_grid(comm, "mapped_grid", cell_type, geometry_degree,
-                      lambda: _grid_arrays(axes, mapping, cell_type, geometry_degree))
+                      lambda: _grid_arrays(axes, mapping, cell_type, geometry_degree, diagonal))
+
+
+def quarter_cylinder_grid(*, core_width, sectors, radii, heights,
+                          geometry_degree=1, comm=MPI.COMM_WORLD):
+    """Solid first-quadrant cylinder with a square core and concentric hexahedra.
+
+    Radii and heights are corner stations, not midsides. An even number of
+    sectors connects the two outer core edges to the first circle. For Q2
+    geometry, angular midsides lie on the circles. No symmetries are imposed.
+    """
+    def arrays():
+        p = geometry_degree
+        r, z = (np.asarray(a, dtype=float) for a in (radii, heights))
+        if (p not in (1,2) or type(p) is not int or not isinstance(sectors, (int,np.integer))
+                or sectors < 2 or sectors % 2 or not np.isfinite(core_width) or core_width <= 0.
+                or any(a.ndim != 1 or not np.isfinite(a).all() or np.any(np.diff(a)<=0)
+                       for a in (r,z)) or not len(r) or len(z)<2 or r[0]<=np.sqrt(2)*core_width):
+            raise ValueError("Use positive core, increasing radii outside the core, even sectors, "
+                             "increasing heights and geometry degree 1 or 2.")
+        def stations(x):
+            return x if p==1 else np.sort(np.r_[x,(x[1:]+x[:-1])/2])
+        width = sectors*p//2
+        axis = np.linspace(0.,core_width,width+1)
+        xy = [(x,y) for y in axis for x in axis]
+        square = np.arange(len(xy)).reshape(width+1,width+1)
+        rim = np.r_[square[:,-1],square[-1,-2::-1]]
+        rows = [rim]
+        theta = np.linspace(0.,np.pi/2,sectors*p+1)
+        circle = np.column_stack((np.cos(theta),np.sin(theta)))
+        if p==2:
+            chord = r[0]*circle
+            chord[1::2] = .5*(chord[:-1:2]+chord[2::2])
+            rows.append(np.arange(len(xy), len(xy)+len(theta)))
+            xy.extend(.5*(chord + np.asarray(xy)[rim]))
+        for radius in stations(r):
+            rows.append(np.arange(len(xy), len(xy)+len(theta)))
+            xy.extend(radius*circle)
+        levels = stations(z)
+        xyz = np.column_stack((np.tile(xy,(len(levels),1)),np.repeat(levels,len(xy))))
+        local = basix.create_element(basix.ElementFamily.P,basix.CellType.hexahedron,
+                                     p,basix.LagrangeVariant.equispaced)
+        i,j,k = np.rint(p*local.points).astype(int).T
+        # The ring block's row index is radial; its column index is angular.
+        base = [square[b+j,a+i] for b in range(0,width,p) for a in range(0,width,p)]
+        rings = np.asarray(rows)
+        base.extend(rings[b+i,a+j] for b in range(0,len(rows)-1,p)
+                    for a in range(0,len(theta)-1,p))
+        cells = np.vstack([np.asarray(base) + (l+k)*len(xy) for l in range(0,len(levels)-1,p)])
+        return cells, xyz
+
+    return _root_grid(comm,"quarter_cylinder_grid","hexahedron",geometry_degree,arrays)
+
+
+def split_rectangle(*, x_bounds, y_stations, start, end, fractions, comm=MPI.COMM_WORLD):
+    """Two conforming Q1 blocks with duplicate nodes inside a straight slit.
+
+    Supply increasing Y stations including both tips. The slit extends from
+    start to end in increasing Y; outside that interval the shared interface
+    continues vertically. Fractions span each row from interface to side.
+    """
+    def arrays():
+        y, f, bounds, tips = (np.asarray(v, dtype=float)
+                              for v in (y_stations, fractions, x_bounds, [start,end]))
+        if (bounds.shape != (2,) or tips.shape != (2,2)
+                or any(a.ndim!=1 or len(a)<2 or np.any(np.diff(a)<=0) for a in (y,f))
+                or not all(np.isfinite(a).all() for a in (y,f,bounds,tips))
+                or f[0]!=0 or f[-1]!=1 or np.any(tips[:,0]<=bounds[0])
+                or np.any(tips[:,0]>=bounds[1]) or not y[0]<tips[0,1]<tips[1,1]<y[-1]
+                or not np.isin(tips[:,1],y).all()
+                or np.count_nonzero((tips[0,1]<y)&(y<tips[1,1]))<1):
+            raise ValueError("Use ordered axes and fractions [0,1] with both slit tips and interior nodes.")
+        mid = np.interp(y,tips[:,1],tips[:,0])
+        points, cells = [], []
+        left = np.empty(len(y), dtype=int)
+        for side, edge in enumerate(bounds):
+            ids = np.empty((len(y),len(f)),dtype=int)
+            for j, level in enumerate(y):
+                shared = side and not tips[0,1]<level<tips[1,1]
+                if shared:
+                    ids[j,0] = left[j]
+                start_index = int(shared)
+                xs = mid[j] + f[start_index:]*(edge-mid[j])
+                ids[j,start_index:] = np.arange(len(points),len(points)+len(xs))
+                points.extend((x,level) for x in xs)
+            if not side:
+                left[:] = ids[:,0]
+                ids = ids[:,::-1]
+            cells.extend(np.column_stack([a.ravel() for a in (
+                ids[:-1,:-1],ids[:-1,1:],ids[1:,:-1],ids[1:,1:])]))
+        return np.asarray(cells),np.asarray(points)
+
+    return _root_grid(comm,"split_rectangle","quadrilateral",1,arrays)
 
 
 def _root_grid(comm, label, cell_type, geometry_degree, arrays):
