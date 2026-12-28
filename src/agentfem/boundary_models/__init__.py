@@ -3,6 +3,7 @@
 
 """Reusable weak boundary models."""
 from .q1_execution import Q1ContactExecution
+from ._rotational_hinge import HingeEquilibrium, TabulatedRotationalHinge
 from .._exact_rational import exact_geometry_arithmetic
 
 from . import absorbing
@@ -144,6 +145,8 @@ from .search import (
 from .thermal import ConvectionBoundary, convection
 
 __all__ = [
+    "HingeEquilibrium",
+    "TabulatedRotationalHinge",
     "Q1ContactExecution",
     "exact_geometry_arithmetic",
     "RigidContactTracePolicy",

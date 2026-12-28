@@ -10,6 +10,41 @@ from .user_material import MaterialStateSchema, MaterialStateVariable
 
 
 @dataclass(frozen=True, kw_only=True)
+class IsochoricDruckerPrager:
+    """UFL perfect-plastic return at fixed effective mean stress.
+
+    Yield: a tr(sigma') + b q <= k, with q the von Mises stress. Flow
+    potential q gives zero plastic volume change even when a > 0. This
+    is not the associated material driver below. No hardening or apex.
+    """
+
+    pressure_slope: float
+    intercept: float
+    mises_factor: float = 1.
+
+    def __post_init__(self):
+        params = self.pressure_slope, self.intercept, self.mises_factor
+        if (not np.isfinite(params).all() or min(params) < 0. or self.mises_factor == 0.
+                or max(self.pressure_slope, self.intercept) == 0.):
+            raise ValueError("Require a,k >= 0, not both zero, and b > 0.")
+
+    def strength(self, effective_mean):
+        """The smooth return is admissible only at positive strength."""
+        return (self.intercept - 3.*self.pressure_slope*effective_mean)/self.mises_factor
+
+    def return_deviator(self, trial, effective_mean):
+        """Return the deviator; check strength before committing the step."""
+        import ufl
+        if trial.ufl_shape != (3, 3):
+            raise ValueError("Supply a 3D deviatoric trial stress.")
+        strength = self.strength(effective_mean)
+        q2 = 1.5*ufl.inner(trial, trial)
+        # Keep elastic and zero-deviator states free of singular derivatives.
+        active = ufl.gt(q2, strength*strength)
+        return ufl.conditional(active, strength/ufl.sqrt(q2), 1.)*trial
+
+
+@dataclass(frozen=True, kw_only=True)
 class AssociatedDruckerPrager(InvariantMaterial):
     """Smooth cone a tr(sigma)+b q = intercept+hardening*p, p=integral sqrt(2/3 dPE:dPE).
 

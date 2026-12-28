@@ -19,6 +19,7 @@ import numpy as np
 
 from ._component_modes import ModalComponent, solve_component_modes
 from ._dynamics_flow import AxialFlowSpectrum, axial_flow_spectrum
+from ._dynamics_generalized import GeneralizedHistory, UnilateralStop, generalized_response
 from ._dynamics_acoustic import (
     CylindricalShell, WetModes, condense_massless_structure, cylindrical_shell_modes,
     fourier_pressure_operators,
@@ -670,6 +671,62 @@ def solve_dense_modes(stiffness, mass, *, modes: int | None = None) -> ModalBasi
     )
 
 
+@dataclass(frozen=True)
+class ModalLoad:
+    """A mass-orthonormal interval basis and the generalized forces Phi.T @ F."""
+
+    basis: ModalBasis
+    force: np.ndarray
+
+    def __post_init__(self):
+        if not isinstance(self.basis, ModalBasis) or np.iscomplexobj(self.force):
+            raise ValueError("Require a real modal basis and force.")
+        force = _one_dimensional(self.force, name="modal force")
+        if force.size != self.basis.mode_count:
+            raise ValueError("Require one generalized force per mode.")
+        object.__setattr__(self, "force", force.copy())
+
+    def response(self, *, amplitude, dt, steps, method):
+        """Return physical displacements (time, DOF) for a scalar amplitude(t)."""
+        if not callable(amplitude):
+            raise ValueError("Supply an amplitude(t) callable.")
+
+        def applied(t):
+            scale = amplitude(t)
+            if np.ndim(scale) or np.asarray(scale).dtype.kind not in "iuf" or not np.isfinite(scale):
+                raise ValueError("amplitude(t) must give a finite scalar.")
+            return scale * self.force
+
+        history = generalized_response(
+            mass=np.ones(self.basis.mode_count), stiffness=self.basis.eigenvalues,
+            force=applied, dt=dt, steps=steps, method=method,
+        )
+        return history.displacement @ self.basis.modes.T
+
+
+def project_modal_load(step, load, *, frequencies_hz, max_free_dofs=2048) -> ModalLoad:
+    """Project a fixed spatial force on all supported modes in (low, high] Hz.
+
+    Use a serial modal step with the expected count, and an integrated
+    rank-one load operator on that step's space. The independent interval
+    search rejects incomplete bands. The load is sampled once at projection.
+    """
+    from .backends import _dual
+
+    args = load.expression.arguments()
+    V = getattr(step.target, "value", step.target).function_space
+    if load.role != "vector" or len(args) != 1 or args[0].ufl_function_space() != V:
+        raise ValueError("Expected a vector load on the modal step's space.")
+    basis = search_modes(step, method="interval", frequencies_hz=frequencies_hz,
+                         max_free_dofs=max_free_dofs)
+    vector = load.assemble_vector()
+    try:
+        force = basis.modes.T @ _dual.owned(vector)
+    finally:
+        _dual.release(vector)
+    return ModalLoad(basis, force)
+
+
 def modal_frequency_response(
     basis: ModalBasis,
     frequencies,
@@ -700,6 +757,11 @@ def modal_frequency_response(
 
 
 __all__ = [
+    "GeneralizedHistory",
+    "UnilateralStop",
+    "generalized_response",
+    "ModalLoad",
+    "project_modal_load",
     "AxialFlowSpectrum",
     "axial_flow_spectrum",
     "CylindricalShell",

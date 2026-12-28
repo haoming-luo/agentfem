@@ -605,10 +605,12 @@ class SmallStrainUserMaterial(Protocol):
 
 
 def _matches_small_strain_kinematics(material, dimension, assumption):
-    """Keep the default 3-D contract. A reduced provider owns its condensation."""
+    """Revolution uses all three normal strains; plane stress needs local condensation."""
     declared = getattr(material, "reduced_kinematics", None)
     if dimension == 3:
         return declared is None
+    if dimension == 2 and assumption == "axisymmetric":
+        return declared is None and not getattr(material, "requires_cartesian_3d", False)
     return dimension == 2 and assumption in ("plane_stress", "plane_strain") and declared == assumption
 
 

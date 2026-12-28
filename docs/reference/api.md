@@ -370,6 +370,12 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `SmallStrainMaterialQuadratureResponse` | Rollback-safe local state and fields for a generic small-strain material. |
 | function | `update_material_points(material: UserMaterial \| QuadratureMaterialMap, state: MaterialQuadratureState, *, deformation_gradient_old, deformation_gradient_new, time: float, time_increment: float, properties = (), temperature = None, temperature_increment = None, field_variables = None, commit: bool = False, max_batch_points: int = 1024, plane_stress: PlaneStressReduction \| None = None) -> MaterialPointBatchResult` | Update every local quadrature point as one rollback-safe transaction. |
 | class | `PlaneStressDruckerPrager` | Cone q + a tr(sigma) <= k, tension positive, q = von Mises. |
+| class | `AssociatedDruckerPrager` | Smooth cone a tr(sigma)+b q = intercept+hardening*p, p=integral sqrt(2/3 dPE:dPE). |
+| class | `IsochoricDruckerPrager` | UFL perfect-plastic return at fixed effective mean stress. |
+| class | `ModifiedCamClay` | Shifted Cam-Clay cap with constant shear and exponential volumetric elasticity. |
+| class | `ThermalLemaitreDamage` | J2 plastic flow, linear hardening and scalar damage before rupture. |
+| class | `FixedPlaneTension` | Linear tensile softening in series with isotropic elasticity. |
+| class | `PressureScaledVoceJ2` | Radial return for a shared modulus and strength scaling. |
 | class | `ChabocheCombinedHardening` | Small-strain J2 plasticity with nonlinear combined hardening. |
 | class | `ChabocheState` | History for small-strain combined isotropic/kinematic hardening. |
 | class | `J2LinearIsotropicHardening` | Rate-independent von Mises plasticity with linear isotropic hardening. |
@@ -409,6 +415,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `MaterialPointArrayBatchInput` | Read-only finite-strain arrays sharing one schema, time and parameter set. |
 | class | `MaterialPointArrayBatchOutput` | Stress, declared tangent and uncommitted state in matching point order. |
 | function | `validated_material_array_batch_update(material: UserMaterial, request: MaterialPointArrayBatchInput) -> MaterialPointArrayBatchOutput` | Validate one columnar batch; failures never silently fall back. |
+| class | `SmallStrainPlaneStress(material, *, reduction: PlaneStressReduction, embedded_axis = None)` | Adapt a full 3D update to xy plane stress (scalar thickness solve). |
 | class | `PlaneStressReduction` | Explicit reflection-symmetric planar assumption and local solve policy. |
 | class | `PlaneStressPointResponse` | Uncommitted original 3D material response plus its planar reduction. |
 | class | `PlaneStressTangentCheck` | Fixed-old-state numerical evidence for the reduced 4-by-4 derivative. |
@@ -597,8 +604,8 @@ and evidence remain in the linked guides and scientific function reference.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
-| function | `extrapolate_element_nodes(source, *, name = None)` | Extrapolate a QuadratureField or live quadrature FieldResult to element nodes. |
-| class | `ElementNodeField` | Cell-local DG1 field. Each shared vertex retains one value per incident cell. |
+| function | `extrapolate_element_nodes(source, *, name = None, degree = 1)` | Extrapolate a QuadratureField or live quadrature FieldResult to element nodes. |
+| class | `ElementNodeField` | Cell-local DG1 or DG2 field. Each node retains one value per incident cell. |
 | function | `component(field, selector, *, study = None)` | Take a named component of a live field, UFL expression or quadrature state. |
 | function | `export_deformed_paths(displacement, path, *, paths, count, reference_axes, current_axes)` | Write ordered material paths to CSV, one block per polyline. |
 | function | `record_contact(result, step, names, *, work_unit, key = 'contact_resultants')` | Record accepted tool forces, moments about the origin and accumulated work. |
@@ -666,6 +673,8 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `sample_points(field, points, *, padding: float = 1e-10, missing: str = 'raise', return_info: bool = False, component = None, study = None) -> np.ndarray \| PointSample` | Evaluate a finite-element field at common physical points under MPI. |
 | function | `sample_rectilinear_grid(field, *, bbox, shape, reduction: str \| None = None, component: int \| None = None, padding: float = 1e-10) -> RectilinearGridSample` | Sample a scalar or vector field on a 2D/3D rectilinear grid. |
 | function | `section_resultant(stress, *, on, normal = None, about = None) -> ForceMomentResultant` | Integrate section force and moment from a Cauchy/nominal stress field. |
+| class | `LineShellSection` | Stress pairs in longitudinal and circumferential order (second zero on strips). |
+| function | `line_shell_section(stiffness, field, *, at, toward, layer, load = None, tolerance = None)` | Sample a single incident segment without smoothing across a junction. |
 | function | `static_force_balance(problem, *, constraints = (), provider_duals = (), cartesian_moment = False, axisymmetric = False) -> StaticForceBalance` | Evaluate ``R + F = 0`` for a converged static solid. |
 | function | `static_work_balance(problem, *, constraints = (), provider_duals = (), provider_work = ()) -> StaticWorkBalance` | Evaluate linear-static work including nonzero strong Dirichlet data. |
 | class | `PreparedProjection(problem, output) -> None` | A reusable L2 projection with one assembled mass matrix. |
@@ -832,6 +841,8 @@ and evidence remain in the linked guides and scientific function reference.
 | --- | --- | --- |
 | function | `q1_contact_runtime(*, backend = 'auto', geometry_workers = 0, projection_workers = 1, separation_reuse = 'incremental', geometry_timeout = 300.0, sign_policy = 'two_rays')` | Instance-owned Q1 arithmetic; use as a context around the Step lifetime. |
 | class | `Q1ContactExecution` | Public AgentFEM object. |
+| class | `HingeEquilibrium` | An ordinary static Step with the equilibrated beam-side angle imposed. |
+| class | `TabulatedRotationalHinge` | Monotone moment versus total rotation; mirror for negative loading. |
 | class | `ElasticFoundation` | Distributed linear spring support on a solid boundary. |
 | class | `RigidObstaclePenaltyContact` | Frictionless one-sided contact with one analytical rigid plane. |
 | function | `elastic_foundation(*, on = None, location = None, stiffness, mode: str = 'isotropic', normal = None, name: str = 'elastic_foundation') -> ElasticFoundation` | Public AgentFEM object. |
@@ -1048,7 +1059,10 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `spectrum(time, signal = None, *, window: str \| None = 'hann', remove_mean: bool = True) -> SignalSpectrum` | Compute a correctly scaled one-sided FFT for a real signal. |
 | function | `frequency_response(time, excitation, response = None, *, window: str \| None = 'hann', minimum_input_ratio: float = 1e-10) -> FrequencyResponse` | Estimate an FRF from synchronous input and output time histories. |
 | function | `damping_from_free_decay(signal, *, peak_indices: Sequence[int] \| None = None) -> DampingEstimate` | Estimate damping from positive peaks of an underdamped free decay. |
+| function | `transverse_bar_residual(displacement, *, axial_rigidity, initial_axial = None)` | Transverse force of an axially restrained bar on a 1-D reference mesh. |
 | function | `solve_dense_modes(stiffness, mass, *, modes: int \| None = None) -> ModalBasis` | Solve a small dense symmetric generalized eigenproblem. |
+| class | `ModalLoad` | A mass-orthonormal interval basis and the generalized forces Phi.T @ F. |
+| function | `project_modal_load(step, load, *, frequencies_hz, max_free_dofs = 2048) -> ModalLoad` | Project a fixed spatial force on all supported modes in (low, high] Hz. |
 | function | `modal_frequency_response(basis: ModalBasis, frequencies, modal_force, *, damping_ratio = 0.0) -> np.ndarray` | Return modal coordinates for harmonic forcing by modal superposition. |
 
 ## `agentfem.events`
@@ -1072,6 +1086,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `thickness_quadrature(thickness, *, layers, rule)` | Through-thickness positions and physical weights on [-h/2, h/2]. |
 | function | `reference_quadrature(cell: str, metadata)` | Resolve standard Basix degree or signed custom UFL cell quadrature. |
 | function | `simplex_cubic_quadrature(cell: str) -> dict[str, object]` | Hammer–Stroud degree-three rule as UFL measure metadata. |
+| function | `quad8_displacement_element()` | Two-component nodal serendipity Q8 on a planar quadrilateral mesh. |
 | function | `tet15_mass_lumped(*, shape = (3,))` | Published enriched degree-two positive-mass tetrahedron; not C3D10M. |
 | function | `composite_tet10(coordinates)` | Affine composite Tet10 local operators; select its Step using composite_tet10_policy. |
 | class | `UniformStrainHex8` | Experimental uniform-gradient formulation with explicit kinematics. |
@@ -1473,6 +1488,11 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `streamline_upwind_operator(strong_residual, test, velocity, *, tau = None, domain = None, measure = ufl.dx, name: str = 'A_supg') -> OperatorForm` | Return a SUPG contribution ``tau R(u) (v . grad(w))``. |
 | function | `transient_transport_forms(trial, test, previous, source, previous_source, velocity, diffusivity, *, dt: float, theta: float = 0.5, tau = None, measure = ufl.dx)` | Return ``(a, L)`` for a constant-coefficient transport theta step. |
 | function | `thermoelastic_heat_source(test, displacement_increment, *, coupling_coefficient, reference_temperature, dt, measure = ufl.dx)` | Return RHS ``-beta*T0*div(delta_u)/dt`` (not plastic dissipation). |
+| class | `ThermalShell(temperature, *, thickness, conductivity, frame)` | Flat shell on a 3D midsurface with quadratic through-thickness temperature. |
+| function | `heat_power(step)` | Net heat entering a solved steady problem, opposite its strong reactions. |
+| function | `nodal_heat_source(domain, *, direction, stations, values, degree = 1)` | Interpolate a continuous P1/P2 axial profile onto scalar temperature nodes. |
+| function | `orthotropic_conduction(temperature, *, conductivity, frame, measure = ufl.dx)` | Scalar temperature with a fixed two- or three-dimensional material basis. |
+| class | `Biot(state, *, study, young, poisson, biot_modulus, coefficient = 1.0, initial_mean_stress = 0.0, initial_pressure = 0.0, plasticity = None, thermal_expansion = 0.0, fluid_content_expansion = 0.0)` | Quasistatic, isotropic solid with a continuous pore-pressure field. |
 
 ## `agentfem.procedures`
 
@@ -1984,6 +2004,7 @@ This package exposes its public objects through focused submodules.
 | class | `GeneralizedAlphaParameters` | Parameters for Newmark/generalized-alpha time integration. |
 | function | `generalized_alpha(*, spectral_radius: float = 0.8)` | Second-order generalized-alpha parameters from ``rho_infinity``. |
 | function | `newmark(*, beta: float = 0.25, gamma: float = 0.5)` | Average-acceleration Newmark by default. |
+| function | `nonlinear_newmark(current, *, mass, residual, dt, steps, constraints = (), initial_velocity = None, initial_acceleration = None, parameters = None, solver_options = None, progress = False)` | Advance M u_tt + R(u) = 0 after release from the current displacement. |
 
 ## `agentfem.upgrades`
 

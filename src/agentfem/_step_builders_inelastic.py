@@ -52,7 +52,7 @@ def small_strain_material(
     temperature=None,
     name: str = "small_strain_material",
 ):
-    """Build a generic 3D implicit Step for a small-strain material provider."""
+    """Build implicit equilibrium with the declared small-strain kinematics."""
 
     from . import mechanics
     from .constitutive.small_strain_user_material import SmallStrainUserMaterial

@@ -420,7 +420,27 @@ def _case_streams(context, rank):
                 flush(None)
 
 
-def _completed_execution_record(context):
+def _verification_gate(record, path):
+    """Read only this run's claims. Keep operational completion separate."""
+    from ._project_records import published_result
+    from ._result_menu import verification_decision
+
+    report = {}
+    if record["status"] == "completed" and record.get("structured_result"):
+        result, _ = published_result(record, path)
+        report = result.get("verification") or {}
+    level = report.get("trust_level")
+    passed = (level in ("verified", "validated")
+              and verification_decision(report) is True
+              and bool(report.get("claims"))
+              and all(claim["status"] == "passed" for claim in report["claims"]))
+    return {"passed": passed, "trust_level": level,
+            "code": None if passed else "AFM-RUN-UNVERIFIED",
+            "unresolved": [item["name"] for item in report.get("claims", ())
+                           if item["status"] != "passed"]}
+
+
+def _completed_execution_record(context, *, require_verified=False):
     """Finish root-owned operational I/O before publishing a shared status."""
 
     comm = MPI.COMM_WORLD
@@ -438,11 +458,15 @@ def _completed_execution_record(context):
             if not isinstance(record.get("status"), str) or not record["status"].strip():
                 raise ValueError("Execution record requires a nonempty status.")
             outcome = {"status": record.get("status"), "error": None}
+            if require_verified:
+                outcome["verification_gate"] = _verification_gate(record, context.execution_path)
         except Exception as exc:
             outcome = {"error": f"{type(exc).__name__}: {exc}"}
     outcome = comm.bcast(outcome, root=0)
     if outcome["error"] is not None:
         raise RuntimeError(f"AFM-RUN-RECORD: Could not finalize {context.execution_path}: {outcome['error']}")
+    if require_verified:
+        record["verification_gate"] = outcome["verification_gate"]
     return record, outcome["status"]
 
 
@@ -464,6 +488,8 @@ def _launch_mpi(args) -> int:
     if args.json:
         child.append("--json")
     child.extend("-v" for _ in range(args.verbose))
+    if getattr(args, "require_verified", False):
+        child.append("--require-verified")
     if getattr(args, "trace_after", None) is not None:
         child.extend(("--trace-after", str(args.trace_after)))
     child.append("--inside-mpi")
@@ -608,7 +634,7 @@ def _command_run(args) -> int:
         )
         return 1
 
-    record, status = _completed_execution_record(context)
+    record, status = _completed_execution_record(context, require_verified=args.require_verified)
     result_status = ("paused; no completed scientific result published" if status == "paused"
                      else "script completed without a published SimulationResult")
     human = (
@@ -640,12 +666,18 @@ def _command_run(args) -> int:
             record = {**record, "result_summary": result_summary(result_record, manifest)}
         elif not args.json:
             human = presentation.format_result(result_record, manifest, display_path=displayed_manifest)
+    gate = record.get("verification_gate") if args.require_verified else None
+    if gate and not gate["passed"]:
+        human += (f"\n{gate['code']}: verified or validated result required; "
+                  f"trust={gate['trust_level']}; unresolved={gate['unresolved']}")
     _emit(
         record,
         as_json=args.json,
         human=human,
     )
-    return 1 if status == "failed" else 0
+    if status == "failed":
+        return 1
+    return 3 if gate and not gate["passed"] else 0
 
 
 def _command_inspect(args) -> int:
@@ -1131,6 +1163,8 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     run.add_argument("--trace-after", type=_positive_finite_float,
                      help="Dump repeated Python stack traces after this many seconds, including shutdown; does not stop the solve.")
     run.add_argument("--run-id")
+    run.add_argument("--require-verified", action="store_true",
+                     help="Exit 3 unless a published result passes verification or validation.")
     run.add_argument("--name", help="Short human name for this run, such as baseline or fine-mesh.")
     run.add_argument("--output")
     run.add_argument("--mpi", type=_positive_int, default=1)

@@ -14,7 +14,7 @@ import numpy as np
 from dolfinx import default_scalar_type, fem, has_petsc
 
 from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
-from .. import amplitudes, checkpointing, procedures
+from .. import _axisymmetric, amplitudes, checkpointing, procedures
 from .. import steps as step_controls
 from .._mpi_collectives import object_allgather
 from .._problem_fields import compiled_reaction_field
@@ -264,7 +264,9 @@ class SmallStrainMaterialStep:
                 "S": {
                     "shape": [3, 3],
                     "unit": getattr(self.unit_system, "stress", None),
-                    "measure": "Cauchy stress; Cartesian tensor",
+                    "measure": ("Cauchy stress; cylindrical tensor (r, theta, z)"
+                                if _axisymmetric.is_axisymmetric(self.study)
+                                else "Cauchy stress; Cartesian tensor"),
                 },
                 "E": {
                     "shape": [3, 3],
@@ -1394,6 +1396,8 @@ class SmallStrainMaterialStep:
                     ],
                 },
             }
+        if _axisymmetric.is_axisymmetric(self.study):
+            physical["kinematics"] = "axisymmetric"
         if getattr(self.material, "reduced_kinematics", None) is not None:
             physical["reduced_kinematics"] = self.material.reduced_kinematics
         if self._temperature_input is not None:
@@ -1539,10 +1543,6 @@ def small_strain_material_step(
         if not has_petsc:
             from ..backends._compiled_forms import UnsupportedForm
             raise UnsupportedForm("Reduced small-strain providers require the DOLFINx PETSc backend.")
-        if duration is not None or temperature is not None or material_points:
-            raise NotImplementedError(
-                "Reduced small-strain materials currently support rate-independent mechanical steps only."
-            )
     stored = bool(getattr(material, "provides_stored_energy_density", False))
     dissipation = bool(
         getattr(material, "provides_dissipation_density_increment", False)
@@ -1571,6 +1571,7 @@ def small_strain_material_step(
     residual, jacobian = _material_equilibrium(
         response.cauchy_stress.function, response.tangent.function,
         strain_test, strain_trial, response.measure,
+        weight=_axisymmetric.integration_weight(displacement.value, study),
     )
     if external_force is not None:
         residual -= load_factor * external_force.expression

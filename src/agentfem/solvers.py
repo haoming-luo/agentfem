@@ -1492,6 +1492,15 @@ def _solve_variational(residual_form, solution, *, bcs, jacobian_form, options,
 def _solve_snes(residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix):
     from dolfinx.fem.petsc import NonlinearProblem
 
+    import ufl
+    from .assembly import _shared_exterior_domains
+
+    # NonlinearProblem compiles the UFL forms directly, bypassing make_form.
+    # Distinct named boundaries can use identical local tag numbers.
+    if isinstance(residual_form, ufl.Form):
+        residual_form = _shared_exterior_domains(residual_form)
+    if isinstance(jacobian_form, ufl.Form):
+        jacobian_form = _shared_exterior_domains(jacobian_form)
     selected = options or NonlinearSolverOptions()
     problem = NonlinearProblem(
         residual_form,

@@ -612,6 +612,7 @@ def simplex_cubic_quadrature(cell: str) -> dict[str, object]:
 
 
 __all__ = [
+    "quad8_displacement_element",
     "thickness_quadrature",
     "reference_quadrature",
     "simplex_cubic_quadrature",
@@ -629,6 +630,16 @@ __all__ = [
     "describe_element",
     "describe_field",
 ]
+
+
+def quad8_displacement_element():
+    """Two-component nodal serendipity Q8 on a planar quadrilateral mesh.
+
+    Pass as fields.displacement(domain, element=...). This sets interpolation,
+    not geometry degree, quadrature or the model's kinematic assumption.
+    """
+    from ._quad8 import quad8_displacement_element as create
+    return create()
 
 
 def tet15_mass_lumped(*, shape=(3,)):
