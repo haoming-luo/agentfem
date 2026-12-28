@@ -576,6 +576,28 @@ speed varies. Keep tracking both values on tagged runs before adding workers.
 
 ### Recovery rules
 
+When both distribution workflows run, the Unix Conda checks use one hosted
+ARM64 machine for packaging and both installation channels. The wheel gate
+keeps its own machine. This cuts ARM64 allocations from four to two. The
+Conda job downloads the uploaded channel again. Each verification process
+uses a separate temporary home, package cache, manager root and prefixes.
+The mirror still runs after a conda-forge test failure. Each channel retains
+its own evidence and either failure blocks the numerical comparison.
+
+For an open PR in this repository, wait for the Test workflow to finish.
+Inspect the run against the full PR head, then use `--apply` for an
+authorized retry of the unassigned Mac and the blocked audit and status jobs.
+
+```bash
+python tools/retry_release_runner.py RUN_ID EXPECTED_FULL_COMMIT --pr PR_NUMBER
+```
+
+This mode requires both serial groups, the native Linux distribution and
+the solver/MPI job to have passed. A skipped platform audit and a failed
+`fenicsx` status guard are expected when the Mac never starts. An executed
+audit, moved head, manual cancellation or test failure prevents a retry.
+PR mode has no release or publication step.
+
 For tagged releases, inspect a completed run from the maintainer checkout:
 
 ```bash
