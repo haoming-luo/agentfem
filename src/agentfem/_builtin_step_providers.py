@@ -1626,7 +1626,7 @@ register_step_provider(StepProvider(
                 "dt is the actual step size. Check added inertia and response sensitivity.",
     option_contract=_ExplicitDynamicsOptions(
         "density", "dt", "steps", "initial_velocity", "mass_target_dt", "method",
-        required=("density", "dt", "steps"), exclude=("material", "output")),
+        required=("density", "dt", "steps"), exclude=("material",)),
 ))
 
 

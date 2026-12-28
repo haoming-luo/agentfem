@@ -262,6 +262,12 @@ print(step.summary()["physical_mass"], energy["kinetic"])
 step.solve(workers=4)
 ```
 
+For a final XDMF frame, pass `output="final.xdmf"` to the resumed
+`model.step` and replace the last line with
+`result = step.solve_result(section_fields={"equivalent_plastic_strain": [1, 7]}, strict_output=True)`.
+This writes displacement and the two outer layers at the final accepted
+time. For intermediate frames use `results.AcceptedFields.shell_series`.
+
 - One rank, flat XY, convex Q1 quads, native shell extension. No silent
   fallback. Use a positive dimensionless hourglass coefficient and check
   artificial energy and mesh sensitivity. For both explicit shell formulations, pass a translation triple, a mixed

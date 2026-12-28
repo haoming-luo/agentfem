@@ -148,6 +148,45 @@ def test_director_tool_history_shares_sheet_clock_and_reports_release(tmp_path):
     assert moved["spring_energy"] == pytest.approx(.0255)
     assert released["active_points"] == 0
     assert released["separation_release"] == pytest.approx(.0005)
+    final = step.solve_result()
+    assert final.metadata["spatial_contact"]["tools"] == records[-1]["tools"]
+    assert final.metadata["spatial_contact"]["time"] == step.accepted_time
+
+
+def test_director_final_fields_use_configured_output_and_restored_clock(tmp_path):
+    path = tmp_path / "accepted.xdmf"
+    initial = _stretch()
+    initial.solve(until=2)
+    checkpoint = initial.save(tmp_path / "half.npz", path_identity="stretch")
+    resumed = _stretch(output=path)
+    resumed.load(checkpoint, path_identity="stretch")
+    for selection in ({"unknown": [1]}, {"equivalent_plastic_strain": [1, 1]},
+                      {"equivalent_plastic_strain": [8]}):
+        with pytest.raises(ValueError):
+            resumed.solve_result(section_fields=selection, strict_output=True)
+        assert resumed.increment == 2 and not path.exists()
+    result = resumed.solve_result(section_fields={"equivalent_plastic_strain": iter((1, 7))},
+                                  strict_output=True)
+    assert result.metadata["field_output"]["frame_times"] == [5*.001]
+    assert result.metadata["step"]["increment"] == 5
+    assert set(result.fields) == {"U", "equivalent_plastic_strain_SP1", "equivalent_plastic_strain_SP7"}
+    assert result.fields["equivalent_plastic_strain_SP7"].processing["reference_offset"] == .025
+    reference = initial.solve()
+    np.testing.assert_array_equal(resumed.state.layers, reference.layers)
+    from xml.etree import ElementTree
+    assert [float(t.get("Value")) for t in ElementTree.parse(path).iter("Time")] == [5*.001]
+    with h5py.File(path.with_suffix(".h5"), "r") as data:
+        frame = data["Frames/0000"]
+        # XDMF point order follows the output space, not the native geometry array.
+        by_position = {tuple(x): u[:3] for x, u in zip(initial.shell.domain.geometry.x, reference.u)}
+        # This fixture has six distinct integer positions.
+        coords = frame["Geometry"][...]
+        np.testing.assert_allclose(coords, np.rint(coords), atol=1.e-14, rtol=0.)
+        assert set(map(tuple, np.rint(coords))) == set(by_position)
+        expected = np.array([by_position[tuple(x)] for x in np.rint(coords)])
+        np.testing.assert_array_equal(frame["Point/U"][...], expected)
+        np.testing.assert_array_equal(frame["Cell/equivalent_plastic_strain_SP7"][...].ravel(),
+                                      reference.layers[:, 6, 3])
 
 
 def test_director_resume_preserves_mass_history_and_symmetry(tmp_path):

@@ -8,6 +8,7 @@ from dolfinx import fem
 
 from . import constraints, spaces
 from .fields import _shell_velocity
+from .results._shell_output import complete_shell_result, section_selection, shell_output_path
 from .mechanics._resident_inputs import mesh_identity
 from .mechanics.director_shell import DirectorShell
 
@@ -79,13 +80,15 @@ class DirectorShellStep:
                 or model.materials[0].region is not None):
             raise ValueError("Use the original director shell's mesh and whole-domain material.")
         if model.loads or model.eigenstrains or any(
-                request.option(k) is not None for k in ("material", "output", "K", "F", "solver_options")):
+                request.option(k) is not None for k in ("material", "K", "F", "solver_options")):
             raise ValueError("Use prescribed tools and initial velocity without load or solver overrides.")
         steps = request.option("steps")
         if not isinstance(steps, Integral) or isinstance(steps, bool) or not 0 < steps < 2**53:
             raise ValueError("Specify a positive integer number of steps.")
         self.steps = int(steps)
         self.name = request.option("name") or "explicit_director_shell"
+        self.model = model
+        self._output = shell_output_path(request.option("output"))
         self.shell = sheet
         space = sheet.space
         self._mesh = mesh_identity(space)
@@ -188,10 +191,18 @@ class DirectorShellStep:
         """Nodal displacement snapshot for the accepted state."""
         return self._translation(self.state)
 
-    def _strain(self, state, point):
+    def _check_point(self, variable, point):
+        if variable != "equivalent_plastic_strain":
+            raise ValueError("Select equivalent_plastic_strain for the director shell.")
         count = int(self.shell.layers)
         if type(point) is not int or not 1 <= point <= count:
             raise ValueError(f"Section point must be an integer from 1 to {count}.")
+
+    def _section_points(self, selection):
+        return section_selection(selection, self._check_point).get("equivalent_plastic_strain", ())
+
+    def _strain(self, state, point):
+        count = int(self.shell.layers)
         field = fem.Function(self._cells, name=f"equivalent_plastic_strain_SP{point}")
         field.x.array[self._cells.dofmap.list.ravel()] = state.layers[:, point-1, 3]
         xi = 2*(point-1)/(count-1) - 1
@@ -201,23 +212,30 @@ class DirectorShellStep:
 
     def equivalent_plastic_strain(self, *, point):
         """Cell-centre equivalent plastic strain, numbered from the bottom face."""
+        self._check_point("equivalent_plastic_strain", point)
         return self._strain(self.state, point)[0]
 
-    def write_accepted_fields(self, write_fields, *, section_fields=None):
-        """Write U and selected layers via ResultWriter.write or AcceptedFields."""
-        state = self.state
+    def _display_fields(self, state, points):
         fields, metadata = [self._translation(state)], {}
-        for variable, points in ({} if section_fields is None else section_fields).items():
-            if variable != "equivalent_plastic_strain":
-                raise ValueError("Select equivalent_plastic_strain for the director shell.")
-            for point in points:
-                field, info = self._strain(state, point)
-                if field.name in metadata:
-                    raise ValueError(f"Duplicate shell output field {field.name}.")
-                fields.append(field)
-                metadata[field.name] = info
+        for point in points:
+            field, info = self._strain(state, point)
+            fields.append(field)
+            metadata[field.name] = info
+        return fields, metadata
+
+    def write_accepted_fields(self, write_fields, *, section_fields=None):
+        fields, metadata = self._display_fields(self.state, self._section_points(section_fields))
         write_fields(self.accepted_time, *fields)
         return metadata
+
+    def solve_result(self, *, output=None, section_fields=None, metadata=None, strict_output=False):
+        """Continue to the last increment and export U and selected Simpson layers."""
+        selected = self._output if output is None else shell_output_path(output)
+        points = self._section_points(section_fields)
+        fields, info = self._display_fields(self.solve(), points)
+        return complete_shell_result(self, fields, info, time=self.accepted_time,
+            spatial=bool(self._nodal_tool_pairs), output=selected, metadata=metadata,
+            strict_output=strict_output)
 
     @property
     def accepted_increment(self):

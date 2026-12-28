@@ -337,18 +337,6 @@ class SurfaceSectionQuadrature:
             raise ValueError(f"Unknown section variable {variable!r}; choose from {sorted(layer)}.")
         return layer[variable]
 
-    def _output_selection(self, selected):
-        selection = {}
-        for variable, points in ({} if selected is None else selected).items():
-            selection[variable] = tuple(points)
-            seen = set()
-            for point in selection[variable]:
-                self._section_variable(variable, point)
-                if point in seen:
-                    raise ValueError(f"Duplicate shell output field {variable}_SP{point}.")
-                seen.add(point)
-        return selection
-
     def accepted_section_field(self, variable, *, point):
         """One-based Gauss point, averaged over each parameter-mesh cell only."""
         state = self._section_variable(variable, point)
