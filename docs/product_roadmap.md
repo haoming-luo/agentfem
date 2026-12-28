@@ -1,5 +1,26 @@
 # AgentFEM product roadmap
 
+## 0.6.3 · Cast3M engineering verification
+
+Reproduce the physics, independently check the reported values, and make a
+wrong model fail even when the solver converges. The starting inventory in
+`validation/cast3m/inputs.csv` is **78 previous inputs plus 42 + 44 new
+inputs in this release**. Add new batches before freeze. Count physical
+families, decks, runs and checks separately. The inventory is not a score.
+
+| Gate | Release condition |
+| --- | --- |
+| Scope and provenance | Pin each deck, physical assumptions, observable, unit, signed component, denominator and tolerance before solving. Separate archive records from fresh same-input runs. |
+| Baseline | Repeat all 80 installed runs and all 234 original checks. Audit field histories, integration points, signed reactions and independent missing-load controls. Resolve material discrepancies before promoting a claim. |
+| New coverage | Account for each new input and its required paths. Missing physics, unsupported routes or failed checks stay open until fixed or explicitly adjudicated. A substitute mesh or partial path never counts as the original run. |
+| Product | Freeze one source revision. Qualify installed macOS and Linux, supported native Windows workloads or early refusal, affected MPI and restart paths. Preserve the PDE and shell contracts. |
+| First use | Two new agents independently modify three different installed projects each. Predict a change, run it, reopen the exact result and distinguish a failed check from a failed calculation. |
+
+Test engineering owns the source cards and new batches. The platform team
+owns shared numerical fixes and independent verification. Integration owns
+shell regressions, CI and distribution checks. No case-specific solver or
+change to a physical limit is a substitute for a missing capability.
+
 ## 0.6.2 candidate · verified PDE extensions and optional GPU execution
 
 **Give an agent a new equation, boundary data and a checkable target.**

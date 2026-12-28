@@ -1,0 +1,8 @@
+[project]
+name = "equ_chaleur2D"
+entrypoint = "case.py"
+schema_version = "0.2.0"
+created_with = "0.6.3.dev0"
+
+[run]
+output_directory = "outputs"

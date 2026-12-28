@@ -8,6 +8,22 @@ description: "Set up conduction, convection and temperature histories in Python,
 AgentFEM supports steady conduction and implicit transient heat transfer through
 the same study/model/step/result lifecycle used by solid mechanics.
 
+### Check the support of a heat source
+
+A constant integrated over selected cells stops at their boundary. A
+continuous nodal coefficient integrated over the whole model can also heat
+adjacent cells sharing the selected nodes. Verify signed heat removal as
+well as temperature. A small temperature rise alone can hide a missing load.
+
+For mixed linear cell families on one rank, use
+`problems.solve_nodal_blocks` with one common coordinate table, stable
+vertex IDs and matching traces. It returns values, reactions and the
+scaled equilibrium residual. The same coordinates with different IDs
+remain separate. A quadrilateral face against two triangles is rejected
+by default: sharing corner values does not enforce a matching trace.
+The `validation/cast3m/conduction` project shows both source definitions,
+the trace failure and a conforming mesh control.
+
 ## Current routes
 
 - steady heat transfer with conductivity and thermal boundary conditions;
