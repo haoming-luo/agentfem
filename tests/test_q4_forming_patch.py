@@ -12,6 +12,19 @@ pytestmark = pytest.mark.usefixtures("_require_native_q4")
 BLANK = np.array([[-.8, -.4, 0.], [.6, -.2, 0.], [.2, .6, 0.], [-.4, .8, 0.]])
 
 
+def _reference_areas():
+    # Integrate the four bilinear shape functions over the skew blank
+    # independently by 2x2 Gauss quadrature on the unit square.
+    w = np.zeros(4)
+    points = .5 + np.array([-1., 1.])/np.sqrt(12.)
+    for s in points:
+        for t in points:
+            ds = np.array([t-1., 1.-t, t, -t]) @ BLANK
+            dt = np.array([s-1., -s, s, 1.-s]) @ BLANK
+            w += .25*np.cross(ds, dt)[2]*np.array([(1-s)*(1-t), s*(1-t), s*t, (1-s)*t])
+    return w
+
+
 def _press(mu, dt, *, fixed=None):
     # Sample z = +/- .035 + .01 (x² - y²) on a 3x3 grid. The facets
     # interpolate .01 (|x| - |y|), with a different slope in each quadrant.
@@ -51,7 +64,7 @@ def test_saddle_normals_contact_opposite_edges_of_fixed_blank():
         assert r["active"] == 2
         assert r["penetration"] == pytest.approx(depth)
         normals = np.array([[.01, -.01, nz], [-.01, -.01, nz]])/length
-        forces = 1000.*.25*depth*normals  # One quarter of the blank area per node.
+        forces = 1000.*_reference_areas()[nodes, None]*depth*normals
         np.testing.assert_allclose(r["force"], forces.sum(axis=0), atol=1.e-12)
         np.testing.assert_allclose(r["moment"], np.cross(BLANK[nodes], forces).sum(axis=0),
                                    atol=1.e-12)
@@ -72,7 +85,14 @@ def test_free_blank_draw_hold_and_release(mu):
             assert held["force"][0] > .3
             assert held["friction_dissipation"] > 0.
         else:
-            assert abs(held["force"][0]) < .001
+            # Even without friction the two sloping facets exert a net
+            # horizontal force, because the supported areas differ.
+            x, y, z = (BLANK+shell.state.u[:, :3]-stop).T
+            n = np.column_stack((.01*np.sign(x), -.01*np.sign(y), -np.ones(4)))
+            length = np.sqrt(1.+2*.01**2)
+            gap = (.035+.01*(abs(x)-abs(y))-z)/length
+            normal_load = 1000.*_reference_areas()*np.maximum(0., THICKNESS/2-gap)
+            np.testing.assert_allclose(held["force"], normal_load @ n/length, atol=1.e-12, rtol=0.)
             assert held["friction_dissipation"] == 0.
         shell.advance(10*refine)
         end = shell.state
@@ -83,6 +103,6 @@ def test_free_blank_draw_hold_and_release(mu):
         # transfers appreciable net momentum in the direction of the draw.
         depths.append(end.u[:, 2]*[1., 1., -1., -1.])
         assert np.all(depths[-1] > 1.e-5)
-        vx = end.v[:, 0].mean()
+        vx = np.average(end.v[:, 0], weights=shell.mass[:, 0])
         assert vx > 2.e-5 if mu else abs(vx) < 1.e-6
     np.testing.assert_allclose(depths[0], depths[1], rtol=.002)

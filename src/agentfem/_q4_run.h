@@ -95,7 +95,9 @@ struct Plan {
                 Point& p=points[cells[i].id[j]];
                 p.internal.x+=c.f[j].x;
                 p.internal.d+=c.f[j].d;
-                p.area+=c.area;
+                // Use identical weights on both sides of the isochoric
+                // thickness ratio, including at shared and rim nodes.
+                p.area+=cells[i].nodal_area[j]*c.area_stretch;
             }
         }
     }

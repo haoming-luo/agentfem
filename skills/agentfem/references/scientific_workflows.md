@@ -215,7 +215,10 @@ Use the corresponding public guide when no checkout is available.
   Test `membrane_stabilization="enhanced"` separately from the mesh-dependent
   `contact_thickness_limit="dual"` (fixed nominal contact only). Report
   the contact diameter range, edge stretch and stabilization energy;
-  the contact envelope is not the section thickness.
+  the contact envelope is not the section thickness. Check
+  `step.summary()["hardening"]` for plastic strain beyond the table.
+  Compare tool force at common travel, first contact and integrated work.
+  A matching final height or total edge length can hide local errors.
 - For fully integrated explicit plastic shells, start with `examples/explicit_shell_press/case.py`
   (flat Q1, one JIT-enabled rank, prescribed rigid tools). Use
   `step.solve(until=i)`, `step.save(path, path_identity=...)` and

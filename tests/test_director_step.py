@@ -10,7 +10,7 @@ from mpi4py import MPI
 from agentfem import constitutive, io, mesh, models, operators, results, studies
 
 
-def _blank(*, ratios=(1.,)*6, **options):
+def _blank(*, ratios=(1.,)*6, table_end=1., **options):
     domain = mesh.from_arrays(
         cells=[[1, 4, 3, 5], [0, 1, 2, 3]], cell_type="quadrilateral",
         coordinates=[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.],
@@ -18,8 +18,8 @@ def _blank(*, ratios=(1.,)*6, **options):
     study = studies.dynamic_solid(dimension=3, assumption="shell", method="explicit")
     model = models.create(study=study, mesh=domain)
     model.material(constitutive.Hill48Plasticity(
-        young=1000., poisson=.25, ratios=ratios, plastic_strain=(0., 1.),
-        yield_stress=(.05, 100.05)))
+        young=1000., poisson=.25, ratios=ratios, plastic_strain=(0., table_end),
+        yield_stress=(.05, .05+100.*table_end)))
     return model, operators.director_shell(model, thickness=.05, hourglass=.05, **options)
 
 
@@ -29,9 +29,9 @@ def _require_native():
         pytest.skip("requires native director-shell extension")
 
 
-def _stretch(*, steps=5, **options):
+def _stretch(*, steps=5, table_end=1., **options):
     _require_native()
-    model, sheet = _blank()
+    model, sheet = _blank(table_end=table_end)
     left = mesh.where(lambda x: np.isclose(x[0], 0.), name="left")
     model.fix(sheet.displacement, on=left, components=("x",))
     model.fix(sheet.rotation, on=left, components=("y", "z"))
@@ -42,6 +42,26 @@ def _stretch(*, steps=5, **options):
     assert info["ready"] and info["execution"]["element"] == "director_q4"
     assert not model.steps
     return model.step(target=sheet, **args)
+
+
+def test_hardening_range_follows_accepted_layers_across_restart(tmp_path):
+    end = .0005
+    step = _stretch(table_end=end)
+    assert step.summary()["hardening"]["max_equivalent_plastic_strain"] == 0.
+    step.solve(until=1)
+    ep = step.state.layers[:, :, 3]
+    assert np.count_nonzero(ep > end) == 7  # only the faster of two cells
+    info = step.summary()["hardening"]
+    assert info == dict(last_plastic_strain=end, max_equivalent_plastic_strain=ep.max(),
+                        extrapolation="constant_yield_stress", cells=2, points=14,
+                        cells_beyond_table=1, points_beyond_table=7)
+    path = tmp_path/"range.npz"
+    step.save(path, path_identity="stretch")
+    resumed = _stretch(table_end=end)
+    resumed.load(path, path_identity="stretch")
+    assert resumed.summary()["hardening"] == info
+    resumed.solve()
+    assert resumed.summary()["hardening"]["cells_beyond_table"] == 2
 
 
 def test_enhanced_two_cell_step_reaches_native_plan():

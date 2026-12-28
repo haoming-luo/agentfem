@@ -12,7 +12,7 @@ namespace afm_q4 {
 // affine-orthogonal hourglass vector are evaluated once by the mesh adapter.
 struct Quad {
     int id[4];
-    double dx[4], dy[4], hg[4], area, stiffness, twist;
+    double dx[4], dy[4], hg[4], area, stiffness, twist, nodal_area[4];
     double xx=0, xy=0, yy=0, rx=0, ry=0, rz=0, bound=0;
 };
 struct Rule { double z, weight; };
@@ -27,7 +27,7 @@ struct Point {
 };
 struct Local {
     Dof f[4];
-    double area, plastic, hourglass;
+    double area_stretch, plastic, hourglass;
 };
 struct Section {
     J2 law;
@@ -179,6 +179,6 @@ inline void integrate(const Quad& c, const Section& material, const Point* point
             work.f[j].x+=extra.force*c.hg[j]+extra.gx*dx+extra.gy*dy;
         work.f[j].d+=rx*dx+ry*dy+hd*(kd*c.hg[j])+dd*c.stiffness;
     }
-    work.area=.25*c.area*jac;
+    work.area_stretch=jac;
 }
 } // namespace afm_q4

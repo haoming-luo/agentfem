@@ -56,9 +56,12 @@ PyObject* create(PyObject* args) {
     PyObject *nodes,*cells,*parameters,*hardening,*quadrature,*tools,*velocity,*enhanced=nullptr;
     if (!PyArg_ParseTuple(args,"OOOOOO!O|O",&nodes,&cells,&parameters,&hardening,
                            &quadrature,&PyTuple_Type,&tools,&velocity,&enhanced)) return nullptr;
-    Input geom(nodes,8),conn(cells,19),spec(parameters,5),table(hardening,2),
+    constexpr int width=23;
+    Input geom(nodes,8),conn(cells,width),spec(parameters,5),table(hardening,2),
           rule(quadrature,2),vel(velocity,6);
-    const int n=geom.size()/8,m=conn.size()/19,l=rule.size()/2;
+    const int n=geom.size()/8,m=conn.size()/width,l=rule.size()/2;
+    if (conn.b.ndim!=2 || conn.b.shape[1]!=width)
+        throw std::invalid_argument("Expected Q4 cells with nodal reference areas.");
     auto a=spec.data();
     if (spec.size()!=5 || l<3 || l>101 || vel.size()/6!=n || !(a[2]>0 && a[3]>0 && a[4]>0))
         throw std::invalid_argument("Bad section or time step.");
@@ -78,10 +81,12 @@ PyObject* create(PyObject* args) {
         p->accepted.work.kinetic+=.5*(x[4]*sq(v.x)+x[5]*sq(v.d));
     }
     for (int i=0;i<m;++i) {
-        auto x=conn.data()+19*i;
+        auto x=conn.data()+width*i;
         auto& cell=p->cells[i];
         for (int j=0;j<4;++j) {
             cell.id[j]=integer(x[j],n);
+            if (!(x[19+j]>0)) throw std::invalid_argument("Nonpositive Q4 corner area.");
+            cell.nodal_area[j]=x[19+j];
             cell.dx[j]=x[4+j]; cell.dy[j]=x[8+j]; cell.hg[j]=x[12+j];
         }
         cell.area=x[16];
@@ -167,6 +172,29 @@ size_t bytes(Frame& f) {
     fields(f,[&](void*, size_t s){n+=s;});
     return n;
 }
+// Only when a summary is requested. Do not scan layers on the force
+// history path or expose mutable storage to callers.
+PyObject* summary(PyObject* args) {
+    PyObject* h;
+    if (!PyArg_ParseTuple(args,"O",&h)) return nullptr;
+    const auto& p=plan(h);
+    const auto& law=p.section.law;
+    const double limit=law.ep[law.count-1];
+    double peak=0;
+    Py_ssize_t cells=0, points=0;
+    const auto& state=p.accepted;
+    for (size_t i=0;i<state.layers.size();i+=p.section.count) {
+        bool outside=false;
+        for (int j=0;j<p.section.count;++j) {
+            const double ep=state.layers[i+j].peeq;
+            peak=std::max(peak,ep);
+            if (ep>limit) { ++points; outside=true; }
+        }
+        if (outside) ++cells;
+    }
+    return Py_BuildValue("dddnn",state.work.idle,limit,peak,cells,points);
+}
+
 PyObject* snapshot(PyObject* args) {
     PyObject* h;
     int reports=0;

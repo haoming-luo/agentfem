@@ -519,6 +519,7 @@ PyObject *sections(PyObject *, PyObject *args) {
 PyMethodDef methods[] = {{"batch", batch<false>, METH_VARARGS, nullptr},
                          {"_q4_create",afm_q4::invoke<afm_q4::create>,METH_VARARGS,nullptr},
                          {"_q4_run",afm_q4::invoke<afm_q4::run>,METH_VARARGS,nullptr},
+                         {"_q4_summary",afm_q4::invoke<afm_q4::summary>,METH_VARARGS,nullptr},
                          {"_q4_snapshot",afm_q4::invoke<afm_q4::snapshot>,METH_VARARGS,nullptr},
                          {"_q4_restore",afm_q4::invoke<afm_q4::restore>,METH_VARARGS,nullptr},
                          {"_q4_probe",afm_q4::invoke<afm_q4::probe>,METH_VARARGS,nullptr},

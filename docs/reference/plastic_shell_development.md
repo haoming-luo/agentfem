@@ -278,11 +278,24 @@ step.solve(workers=4)
   fraction slides. Separation releases stored tangential energy. A moving
   tool beyond the search band cannot load an initially resting blank;
   this certificate expires on first possible interaction. No self-contact.
+- Contact area, mass and rotary inertia use the same integrated Q4 nodal
+  weights. For area A and adjacent edge cross product Jᵢ at corner i,
+  the reference area carried by that node is (2A + Jᵢ)/12. It reduces
+  to A/4 on a parallelogram. Uniform pressure on a trapezoid acts at
+  its area centroid. The stability estimate accounts for the lightest
+  corner. Rebuild earlier experimental equal-share runs from the start;
+  do not reuse a checkpoint across these discretizations.
 - Contact uses the nominal thickness or an explicit isochoric update.
   With nominal thickness only, `contact_thickness_limit="facet"` caps the
   diameter by adjacent cell widths (vertex to opposite segment). It leaves
   the section, density and inertia unchanged. This local bound does not
   implement a perimeter shift or another solver's automatic reduction.
+- Check `step.summary()["hardening"]` against the material data. It counts
+  accepted section points and cells beyond the last tabulated plastic
+  strain. The yield stress then stays constant. This is not a damage
+  criterion. Compare a local stretch over the same material edges, not
+  just the whole perimeter. The minimum and maximum contact thickness
+  in the summary describe the initial envelope, not an evolving field.
 - Inspect `step.summary()` for the initial stability estimate. Contact
   penalties, time step and mesh matter independently. Mass scaling is off
   unless `mass_target_dt` is set. Verify both mass and rotary factors, rerun

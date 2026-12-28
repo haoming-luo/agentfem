@@ -60,7 +60,8 @@ def _prepare(xyz, cells, material, t, rho, hg, shear, tools, damping, target, st
     def shift(v):
         return np.roll(v, -1, axis=1)
     dx, dy = shift(x)-x, shift(y)-y
-    if np.any(dx*shift(dy) <= dy*shift(dx)):
+    corner = dy*np.roll(dx, 1, axis=1) - dx*np.roll(dy, 1, axis=1)
+    if np.any(corner <= 0):
         raise ValueError("Require convex, counterclockwise, nonsingular Q4 cells.")
     # Reference derivatives at the centre; hx is orthogonal to all affine fields.
     a, b = shift(y)-np.roll(y, 1, axis=1), np.roll(x, 1, axis=1)-shift(x)
@@ -75,10 +76,15 @@ def _prepare(xyz, cells, material, t, rho, hg, shear, tools, damping, target, st
     volume = area*t
     stiffness = hg * mu*volume * gradient / (mode*mode).sum(axis=1)
     twist = hg * mu*volume*t*t/12
-    conn = np.column_stack((ids, a, b, mode, area, stiffness, twist))
-    # Bound the linearized elastic energy by translation and director
-    # blocks. Each lump carries one quarter of the corresponding element
-    # mass. This estimates the initial spectrum, not nonlinear stability.
+    # Integrate N_i det(J) exactly. The flat Q4 determinant is affine;
+    # corner[i] is four times its value at vertex i. Equal shares put
+    # a uniform pressure at the vertex average instead of the centroid.
+    share = (2. + corner/area[:, None])/12.
+    conn = np.column_stack((ids, a, b, mode, area, stiffness, twist, area[:, None]*share))
+    # Structure uses a cell norm, so cover the lightest corner. Contact
+    # and damping already use the same shares as mass and rotary inertia.
+    # This estimates the initial spectrum, not nonlinear stability.
+    lightest = 4.*share.min(axis=1)
     # For the shear and twist cross terms use (A+B)^2 <= 2(A^2+B^2).
     xy = xyz[ids, :2]
     rel = xy - xy.mean(axis=1, keepdims=True)
@@ -117,9 +123,9 @@ def _prepare(xyz, cells, material, t, rho, hg, shear, tools, damping, target, st
         extra = delta[:, 1]*(mode*mode).sum(axis=1)
     elif stabilization != "uniform":
         raise ValueError("Choose membrane_stabilization='uniform' or 'enhanced'.")
-    kt = np.maximum(elastic+artificial+extra, transverse*gradient+2*artificial)
+    kt = np.maximum(elastic+artificial+extra, transverse*gradient+2*artificial)/lightest
     kt += (.25*normal+.5*slip)*area
-    kr = bend + transverse*shear_norm + 2*stiffness*coupling + slip*area*t*t/8
+    kr = (bend + transverse*shear_norm + 2*stiffness*coupling)/lightest + slip*area*t*t/8
     # Half-step dashpot: dt^2 K/4 + dt C/2 <= M, C proportional to sqrt(M).
     drag = .25*damping*np.sqrt(area)*sum(np.sqrt(p.law.penalty) for p in tools)
     kt = (drag+np.sqrt(kt+drag*drag))**2
@@ -136,7 +142,7 @@ def _prepare(xyz, cells, material, t, rho, hg, shear, tools, damping, target, st
         mass = np.maximum(mass, kt*factor)
         rotary = np.maximum(rotary, kr*factor)
     def lump(q):
-        return np.bincount(ids.ravel().astype(np.intp), weights=np.repeat(q/4, 4), minlength=len(xyz))
+        return np.bincount(ids.ravel().astype(np.intp), weights=(q[:, None]*share).ravel(), minlength=len(xyz))
     weights = np.column_stack((lump(area), lump(mass), lump(rotary)))
     if not np.isfinite(weights).all() or np.any(weights <= 0):
         raise ValueError("Every Q4 node needs positive finite inertia.")
@@ -275,6 +281,7 @@ class DirectorShell:
             initial_dt_estimate=selected, physical_dt_estimate=base,
             membrane_stabilization=membrane_stabilization, membrane_floor_clipped_cells=limited,
             contact_thickness_limit=contact_thickness_limit, minimum_contact_thickness=float(gauge.min()),
+            maximum_contact_thickness=float(gauge.max()), nodal_area_rule="integrated_q4",
             limited_contact_nodes=int(np.count_nonzero(gauge < t)),
             contact="nodal_envelope", contact_damping=damping, penetration_limit=limit)
         info = material.as_dict()
@@ -292,6 +299,8 @@ class DirectorShell:
             *(a for face in faces for a in face))
         try:
             from .. import _hill_surface
+            if not hasattr(_hill_surface, "_q4_summary"):
+                raise RuntimeError("Update the native shell extension for integrated Q4 areas.")
             self._native = _hill_surface
             self._plan = self._native._q4_create(nodes, conn, spec, table, rule, faces, v, *enhanced)
         except (ImportError, AttributeError) as exc:
@@ -307,9 +316,14 @@ class DirectorShell:
         return self._increment
 
     def summary(self):
-        _, raw = self._native._q4_snapshot(self._plan, True)
+        """Report accepted values only. Beyond the last knot the yield stress is held constant."""
+        idle, limit, peak, cells, points = self._native._q4_summary(self._plan)
+        _, m, layers = self._shape
         return dict(self._summary, increment=self.increment, accepted_time=self.increment*self.dt,
-                    stationary_intervals=int(np.frombuffer(raw)[-1]),
+                    stationary_intervals=int(idle),
+                    hardening=dict(last_plastic_strain=limit, max_equivalent_plastic_strain=peak,
+                                   extrapolation="constant_yield_stress", cells=m, points=m*layers,
+                                   cells_beyond_table=cells, points_beyond_table=points),
                     backend="native_q4", identity=self._identity)
 
     def advance(self, count, *, workers=1):

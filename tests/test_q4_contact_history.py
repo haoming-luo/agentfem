@@ -9,7 +9,7 @@ from test_reduced_director_shell import DT, RECT, THICKNESS, _press, _require_na
 pytestmark = pytest.mark.usefixtures("_require_native_q4")
 
 
-def _fixed_tool(xyz, tri, path, mu=.2, **options):
+def _fixed_tool(xyz, tri, path, mu=.2, *, thickness_mode="fixed_nominal", **options):
     from agentfem import amplitudes as amp, boundary_models as bm, interactions
     t = np.arange(len(path))*DT
     motion = tuple(amp.tabular(t, v) for v in np.asarray(path).T)
@@ -17,8 +17,32 @@ def _fixed_tool(xyz, tri, path, mu=.2, **options):
         friction=bm.penalty_coulomb_friction_law(mu, 500.))
     surface = bm.triangulated_rigid_surface(vertices=xyz, triangles=np.asarray(tri, np.int32),
                                             name="top")
-    pair = law.shell_surface(surface, side="top", name="top", rim="leave", translation=motion)
+    pair = law.shell_surface(surface, side="top", name="top", rim="leave", translation=motion,
+                             thickness_mode=thickness_mode)
     return _shell(fixed=np.ones((4, 6), bool), tools=(pair,), **options)
+
+
+@pytest.mark.parametrize("mode", ["fixed_nominal", "isochoric"])
+def test_trapezoid_constant_pressure_and_inertia_act_at_area_centroid(mode):
+    # Rectangle + triangle of equal height. A corner average puts the
+    # resultant at (3/4, 1/2) instead of the true centroid (7/9, 4/9).
+    from test_reduced_director_shell import RHO
+    x = np.array([[0., 0., 0.], [2., 0., 0.], [1., 1., 0.], [0., 1., 0.]])
+    tool = RECT*5
+    tool[:, 2] = THICKNESS/2
+    centre = [7./9, 4./9, 0.]
+    area = 1.5
+    for corners in (x, np.roll(x, 1, axis=0)):
+        step = _fixed_tool(tool, [[2, 1, 0], [3, 2, 0]], [[0.]*3, [0., 0., -.005]],
+                           mu=0., x=corners, thickness_mode=mode)
+        step.advance(1)
+        r = step.state.contacts["top"]
+        force = np.array([0., 0., -5.*area])
+        np.testing.assert_allclose(r["force"], force, atol=1.e-13)
+        np.testing.assert_allclose(r["moment"], np.cross(centre, force), atol=1.e-13)
+        for weights, scale in zip(step.mass.T, [RHO*THICKNESS, RHO*THICKNESS**3/12]):
+            assert weights.sum() == pytest.approx(scale*area)
+            np.testing.assert_allclose(weights @ corners, scale*area*np.asarray(centre))
 
 
 def test_first_touch_only_accumulates_slip_after_gap_closes():
