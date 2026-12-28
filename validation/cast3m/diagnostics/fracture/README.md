@@ -61,6 +61,34 @@ Neither control identifies a need to change a general solver. To assign an
 exact version effect one needs the [2026 run](https://github.com/Pyrucast/pyrucast/tree/fc0372b3aacc1e3c6377f8b55f67d971361bc3e1/validation/06_fracture)
 mesh, procedure revision and intermediate work terms, not just scalar probes.
 
+## Extract from a solution
+
+Use the same material, units, tip frame, quadrature and supports as the model.
+Choose the comparison paths before reviewing their values.
+
+```python
+from agentfem import fracture, units
+
+# Loaded straight lips: global applied traction, symmetry counted only once.
+paths = fracture.dolfinx_j_integral_paths(
+    domain, stress, displacement, tip=tip, integration_radii=radii,
+    face_tractions=[(lip, traction)], symmetry_factor=2)
+report = fracture.j_integral_summary(paths, material=elastic, units=units.si())
+
+# A different problem: equilibrated, unloaded, straight tip on serial P1/P2 triangles.
+patches = fracture.discrete_tip_study(
+    displacement=triangle_u, tip=slit_tip, material=steel,
+    layers=range(1, 7), quadrature=triangle_rule)
+signed = patches.summary(diagnostics=True, units=units.n_mm_mpa())
+```
+
+Here `elastic` and `steel` are `linear_elastic_fracture_material` records.
+J includes **minus** the signed face work. Omit `material` for signed J
+alone; negative J cannot give real equivalent K. Units label, never convert.
+For the split, K_I opens along the local normal, positive K_II shears along
+the extension. Both raw and work terms are in K units; the self-J ratio
+is dimensionless. The internal-force residual tests equilibrium, not mode accuracy.
+
 ## Reproduce
 
 Use the two original batch projects identified in [evidence.json](evidence.json).
@@ -69,7 +97,15 @@ or fields_triangle.h5 respectively) to the installed FEniCSx environment:
 
 ```sh
 python field_audit.py /path/to/rupt4/run /path/to/rupt9/run
+python field_audit.py /path/to/rupt4/run /path/to/rupt9/run --reports
 ```
+
+Both commands reopen the original nodal fields, check the three signed
+paths against J.csv and differentiate energy independently at all six
+patches. The second prints the public reports instead of the controls.
+The original path span is 0.01223%; the largest patch residual is 1.74e−13.
+At layer six the J mismatch is still 1.938% (0.271% after angular refinement).
+Neither a small residual nor a small path span certifies a reference match.
 
 The script does not solve or edit a project. Input hashes identify this run;
 a fresh run has its own metadata. To reproduce the changed-input controls,

@@ -17,10 +17,26 @@ NU = .3
 def read(path, vtk):
     """Reorder XDMF to Basix. Never reconstruct a crack by merging close coordinates."""
     with h5py.File(path) as f:
+        if tuple(f["Frames"]) != ("0000",):
+            raise ValueError("These static checks require one unwarped displacement frame.")
         cells = f["Mesh/Topology"][:][:, vtk]
         x = f["Frames/0000/Geometry"][:, :2]
         u = f["Frames/0000/Point/U"][:, :2]
     return cells, x, u
+
+
+def quadratic_field(cells, x, u, cell_type):
+    """These two outputs use coincident quadratic geometry and displacement nodes."""
+    from agentfem import mesh
+    from dolfinx import fem
+
+    d = mesh.from_arrays(cells=cells, coordinates=x, cell_type=cell_type, geometry_degree=2)
+    field = fem.Function(fem.functionspace(d, ("Lagrange", 2, (2,))))
+    indices = d.geometry.input_global_indices
+    np.testing.assert_allclose(field.function_space.tabulate_dof_coordinates()[:, :2],
+                               x[indices], rtol=0., atol=1e-9)
+    field.x.array[:] = u[indices].ravel()
+    return field
 
 
 def basis(kind, xi):
@@ -86,6 +102,32 @@ def lip_projection(cells, x, u, edges, grad, w):
                 line_K=intensity(direct+bulk), recovered_K=intensity(face+bulk))
 
 
+def pressure_paths(path, cells, x, u):
+    """Recover all signed terms on the saved field, then check the original table."""
+    from agentfem import constitutive, fracture, mesh, studies, units
+
+    field = quadratic_field(cells, x, u, "quadrilateral")
+    domain = field.function_space.mesh
+    tip = fracture.segment("edge", start=(0., 0.), end=(.1, 0.)).tips[-1]
+    lip = mesh.boundary(domain, lambda p: np.isclose(p[1], 0.) & (p[0] <= .1 + 1e-10))
+    study = studies.static_solid(dimension=2, assumption="plane_strain")
+    props = constitutive.isotropic_elastic(young=2e11, poisson=NU, density=1.)
+    material = fracture.linear_elastic_fracture_material(
+        young_modulus=2e11, poisson_ratio=NU, assumption=study.assumption)
+    paths = fracture.dolfinx_j_integral_paths(
+        domain, constitutive.stress(field, props, study=study), field, tip=tip,
+        integration_radii=(.02, .03, .04), symmetry_factor=2, face_tractions=[(lip, (0., 1e7))])
+    report = fracture.j_integral_summary(paths, material=material, units=units.si())
+    table = np.loadtxt(path / "J.csv", delimiter=",", skiprows=1)
+    terms = ["integration_radii", "bulk", "correction", "face_work", "J"]
+    np.testing.assert_allclose(np.column_stack([report[key] for key in terms]),
+                               table[:, :5], rtol=1e-9, atol=0.)
+    # Convert Pa sqrt(m) to daN/mm^1.5 only for comparison with this deck.
+    np.testing.assert_allclose(np.asarray(report["K_equivalent"])*.001**1.5/10,
+                               table[:, 5], rtol=1e-9, atol=0.)
+    return report
+
+
 def central(path):
     cells, x, u = read(path / "plate.h5", [0, 1, 3, 2, 4, 7, 5, 6, 8])
     kind = basix.CellType.quadrilateral
@@ -105,7 +147,8 @@ def central(path):
             face, bulk = measure(cells, x, u, edges, grad, w, q, h)
             rows.append(dict(r_m=r, step_m=h, bulk=bulk, pressure=face,
                              K=intensity(face + bulk), K_no_pressure_work=intensity(bulk)))
-    return dict(W=work, U=energy, paths=rows, topological=lip_projection(cells, x, u, edges, grad, w))
+    data = dict(W=work, U=energy, paths=rows, topological=lip_projection(cells, x, u, edges, grad, w))
+    return data, pressure_paths(path, cells, x, u)
 
 
 def analytic_k(x, u, q, n, grad, weights, prop, tip):
@@ -141,16 +184,10 @@ def analytic_k(x, u, q, n, grad, weights, prop, tip):
 
 
 def inclined(path):
-    from agentfem import elements, fracture, mesh
-    from dolfinx import fem
+    from agentfem import elements, fracture, units
 
     cells, x, u = read(path / "fields_triangle.h5", [0, 1, 2, 4, 5, 3])
-    d = mesh.from_arrays(cells=cells, coordinates=x, cell_type="triangle", geometry_degree=2)
-    V = fem.functionspace(d, ("Lagrange", 2, (2,)))
-    field = fem.Function(V)
-    indices = d.geometry.input_global_indices
-    np.testing.assert_allclose(V.tabulate_dof_coordinates()[:, :2], x[indices], atol=1e-9)
-    field.x.array[:] = u[indices].ravel()
+    field = quadratic_field(cells, x, u, "triangle")
     direction = np.ones(2)/np.sqrt(2)
     end = [125., 0.] + 50. * direction
     crack = fracture.crack_set(fracture.segment("slit", start=(125., 0.), end=tuple(end)))
@@ -161,6 +198,9 @@ def inclined(path):
     xi, w = rule["quadrature_points"], rule["quadrature_weights"]
     n, grad = basis(basix.CellType.triangle, xi)
     q = np.linalg.norm(x - end, axis=1) < 1e-8
+    study = fracture.discrete_tip_study(displacement=field, tip=tip, material=prop,
+                                        layers=range(1, 7), quadrature=rule)
+
     def saved_energy(delta, active):
         moved = x + delta * q[:, None] * direction
         return strain_energy(moved[active], u[active], grad, w, 2e5)
@@ -171,8 +211,7 @@ def inclined(path):
         active = cells[q[cells].any(axis=1)]
         h = 1.e-5
         j = (saved_energy(-h, active) - saved_energy(h, active)) / (2*h)
-        modes = fracture.discrete_tip_integrals(displacement=field, tip=tip, material=prop,
-                                               layers=layer, quadrature=rule)
+        modes = study.at(layer)
         np.testing.assert_allclose(j, modes.j, rtol=1e-7)
         transition = active[~q[active].all(axis=1)]
         exact = analytic_k(x[transition], u[transition], q[transition], n, grad, w, prop, tip)
@@ -188,7 +227,7 @@ def inclined(path):
                          raw=[m.raw for m in modes.modes],
                          work=[m.work_correction for m in modes.modes],
                          auxiliary=[m.j_ratio for m in modes.modes]))
-    return rows
+    return rows, study.summary(diagnostics=True, units=units.n_mm_mpa())
 
 
 def result(path):
@@ -198,11 +237,11 @@ def result(path):
     return {q["name"]: q["value"] for q in doc["quantity_records"]}
 
 
-def audit(central_path, inclined_path):
-    one = central(central_path)
-    two = inclined(inclined_path)
+def audit(central_path, inclined_path, *, reports=False):
     k = result(central_path)
     mixed = result(inclined_path)
+    one, signed = central(central_path)
+    two, modes = inclined(inclined_path)
     np.testing.assert_allclose(k["strain_energy"], one["U"], rtol=1e-9)
     np.testing.assert_allclose(
         [mixed["KI_theta"], mixed["KII_theta"]], two[-1]["K"], rtol=1e-9)
@@ -211,7 +250,7 @@ def audit(central_path, inclined_path):
     return {
         "inputs": {name: sha256((folder / "result.json").read_bytes()).hexdigest()
                    for folder, name in [(central_path, "rupt4"), (inclined_path, "rupt9")]},
-        "rupt4": one, "rupt9": two,
+        "rupt4": signed if reports else one, "rupt9": modes if reports else two,
     }
 
 
@@ -219,5 +258,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("central", type=Path)
     parser.add_argument("inclined", type=Path)
+    parser.add_argument("--reports", action="store_true", help="Print public path and mode reports")
     args = parser.parse_args()
-    print(json.dumps(audit(args.central, args.inclined), indent=2, allow_nan=False))
+    print(json.dumps(audit(args.central, args.inclined, reports=args.reports),
+                     indent=2, allow_nan=False))

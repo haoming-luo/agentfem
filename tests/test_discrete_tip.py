@@ -1,12 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 """Tests on an independent split disk; coincident upper/lower trace coordinates."""
+import json
+
 import basix
 from dolfinx import fem
 import numpy as np
 import pytest
 
-from agentfem import fracture, mesh
+from agentfem import fracture, mesh, units
 from agentfem._discrete_tip import _reconstruction
 
 
@@ -71,6 +73,20 @@ def test_discrete_rotated_modes_and_rigid_translation(assumption):
     assert 0 < data["K_relative_diameter"] < .05
     assert 0 < data["J_relative_span"] < .05
     assert max(data["relative_energy_mismatch"]) < .05
+    assert "modes" not in data
+    audit = paths.summary(diagnostics=True, units=units.n_mm_mpa())
+    assert audit["tip"]["tip_id"] == "a:end"
+    assert audit["material"]["assumption"] == assumption
+    assert audit["units"]["length"] == "mm"
+    assert audit["units"]["J"] == "N/mm"
+    assert audit["units"]["K"] == "MPa*sqrt(mm)"
+    assert max(audit["relative_residual"]) < 1.e-6
+    for name, target in (("I", 12.), ("II", -5.)):
+        terms = audit["modes"][name]
+        signed = np.subtract(terms["raw"], terms["work_correction"])/np.sqrt(terms["j_ratio"])
+        np.testing.assert_allclose(signed, data["K_"+name], rtol=1.e-13)
+        assert signed[-1] == pytest.approx(target, rel=.015)
+    json.dumps(audit, allow_nan=False)
     with pytest.raises(ValueError, match="increasing"):
         fracture.discrete_tip_study(**args, layers=[3, 3])
     with pytest.raises(ValueError, match="layers=10"):
@@ -79,6 +95,18 @@ def test_discrete_rotated_modes_and_rigid_translation(assumption):
         fracture.discrete_tip_integrals(**args, layers=10)
     with pytest.raises(ValueError, match="three"):
         fracture.discrete_tip_integrals(**args, layers=4, quadrature={"quadrature_degree": 1})
+
+
+def test_unloaded_patch_has_zero_balance_and_finite_energy_closure():
+    d = disk()
+    u = fem.Function(fem.functionspace(d, ("P", 1, (2,))))
+    tip = fracture.segment("a", start=(-1., 0.), end=(0., 0.)).tips[-1]
+    mat = fracture.linear_elastic_fracture_material(young_modulus=100., poisson_ratio=.2)
+    study = fracture.discrete_tip_study(displacement=u, tip=tip, material=mat, layers=[2, 4])
+    values = study.summary(diagnostics=True)
+    assert values["relative_residual"] == values["relative_energy_mismatch"] == [0., 0.]
+    assert values["J_relative_span"] == values["K_relative_diameter"] == 0.
+    json.dumps(values, allow_nan=False)
 
 
 def test_unsigned_and_signed_recovery_are_affine_exact():

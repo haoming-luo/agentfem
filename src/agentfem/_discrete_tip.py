@@ -1,20 +1,21 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 """Discrete virtual crack extension with consistently interpolated auxiliary fields."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import basix
 from dolfinx import fem, mesh
 import numpy as np
 import ufl
 
-from .fracture_fem import dolfinx_patch_weight
+from .fracture_fem import _integral_units, _j_relative_span, dolfinx_patch_weight
+from .fracture_geometry import CrackTip2D, LinearElasticFractureMaterial2D
 from .fracture_integrals import WilliamsField2D, discrete_mode_intensity
 
 
 @dataclass(frozen=True)
 class DiscreteMode:
-    """Signed intensity, uncorrected intensity, normalized energy and work in K units."""
+    """K = (raw - work_correction) / sqrt(j_ratio); only j_ratio is dimensionless."""
 
     intensity: float
     raw: float
@@ -29,6 +30,7 @@ class DiscreteTipIntegrals:
     modes: tuple[DiscreteMode, DiscreteMode]
     j: float
     j_modes: float
+    relative_residual: float | None = field(default=None, kw_only=True, compare=False, repr=False)
 
     @property
     def k_i(self):
@@ -180,7 +182,8 @@ def discrete_tip_integrals(*, displacement, tip, material, layers, quadrature=No
                                         interaction_work=work, auxiliary_work=self_work)
         modes.append(DiscreteMode(value, cross*E/2., (energy-self_work)*E, work*E/2.))
     j = integral(flux(actual, actual), measure=dx)
-    return DiscreteTipIntegrals(tuple(modes), j, sum(m.intensity**2 for m in modes)/E)
+    return DiscreteTipIntegrals(tuple(modes), j, sum(m.intensity**2 for m in modes)/E,
+                                relative_residual=float(local_residual/total) if total else 0.)
 
 
 @dataclass(frozen=True)
@@ -189,22 +192,31 @@ class DiscreteTipStudy:
 
     layers: tuple[int, ...]
     integrals: tuple[DiscreteTipIntegrals, ...]
+    tip: CrackTip2D | None = field(default=None, kw_only=True, repr=False, compare=False)
+    material: LinearElasticFractureMaterial2D | None = field(
+        default=None, kw_only=True, repr=False, compare=False)
 
     def at(self, layer):
         """Return the original single-patch result, never a fitted estimate."""
         return self.integrals[self.layers.index(layer)]
 
-    def summary(self):
-        """Report all patches; use vector K scale so a vanishing mode is safe."""
+    def summary(self, *, diagnostics=False, units=None):
+        """Report every patch, using the vector K scale even for vanishing modes.
+
+        With diagnostics, report the signed work and auxiliary normalization
+        separately for modes I (opening) and II (shear along the tip extension).
+        The relative residual divides the patch internal-force norm by the full
+        norm (zero for an unloaded zero field); it is not the energy mismatch.
+        An optional UnitSystem labels numbers without converting them.
+        """
         k = np.array([(v.k_i, v.k_ii) for v in self.integrals])
         j = np.array([v.j for v in self.integrals])
         jm = np.array([v.j_modes for v in self.integrals])
         if not all(np.isfinite(a).all() for a in (k, j, jm)):
             raise ValueError("Nonfinite discrete tip results.")
         scale = np.linalg.norm(k, axis=1).max()
-        jscale = np.max(abs(j))
         closure = np.maximum(abs(j), abs(jm))
-        return {
+        report = {
             "layers": self.layers,
             "K_I": k[:, 0].tolist(), "K_II": k[:, 1].tolist(),
             "J": j.tolist(), "J_modes": jm.tolist(),
@@ -213,8 +225,24 @@ class DiscreteTipStudy:
             "K_span": np.ptp(k, axis=0).tolist(),
             "K_relative_diameter": float(max(np.linalg.norm(k-row, axis=1).max()
                                              for row in k) / scale) if scale else 0.,
-            "J_relative_span": float(np.ptp(j) / jscale) if jscale else 0.,
+            "J_relative_span": _j_relative_span(j),
         }
+        if diagnostics or units is not None:
+            report["units"] = _integral_units(units)
+        if diagnostics:
+            report["tip"] = self.tip.summary() if self.tip else None
+            report["material"] = self.material.summary() if self.material else None
+            report["relative_residual"] = [v.relative_residual for v in self.integrals]
+            report["normalization"] = "K = (raw - work_correction) / sqrt(j_ratio)"
+            report["modes"] = {}
+            for index, name in enumerate(("I", "II")):
+                modes = [v.modes[index] for v in self.integrals]
+                terms = {key: [float(getattr(m, key)) for m in modes]
+                         for key in ("raw", "work_correction", "j_ratio")}
+                if min(terms["j_ratio"]) <= 0 or not np.isfinite(list(terms.values())).all():
+                    raise ValueError("Require finite mode terms and positive auxiliary J ratios.")
+                report["modes"][name] = terms
+        return report
 
 
 def discrete_tip_study(*, layers, displacement, tip, material, **options):
@@ -236,4 +264,4 @@ def discrete_tip_study(*, layers, displacement, tip, material, **options):
                                                   material=material, layers=int(n), **options))
         except ValueError as exc:
             raise ValueError(f"layers={n}: {exc}") from exc
-    return DiscreteTipStudy(tuple(map(int, counts)), tuple(results))
+    return DiscreteTipStudy(tuple(map(int, counts)), tuple(results), tip=tip, material=material)

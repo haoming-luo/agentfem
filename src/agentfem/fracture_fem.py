@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 from typing import Mapping
 
@@ -40,10 +40,76 @@ class JIntegralPath:
     bulk: float
     face_work: float
     correction: float
+    tip: CrackTip2D | None = field(default=None, kw_only=True, repr=False, compare=False)
 
     @property
     def total(self):
         return self.bulk + self.correction - self.face_work
+
+
+def _integral_units(units):
+    """Label the caller's consistent numbers without assuming SI or converting."""
+    from .units import UnitSystem, n_mm_mpa, si
+
+    if units is None:
+        return {"length": "length", "stress": "stress",
+                "K": "stress*sqrt(length)", "J": "stress*length"}
+    if not isinstance(units, UnitSystem):
+        raise TypeError("Use an AgentFEM UnitSystem; integral values are not converted.")
+    stress = {si().stress: "Pa", n_mm_mpa().stress: "MPa"}.get(units.stress, units.stress)
+    force = "N" if stress in ("Pa", "MPa") else units.force
+    return {"length": units.length, "stress": stress, "K": f"{stress}*sqrt({units.length})",
+            "J": f"{force}/{units.length}"}
+
+
+def _j_relative_span(j):
+    """Normalize by the largest magnitude, not a possibly cancelling mean."""
+    scale = np.max(abs(j))
+    if not scale:
+        return 0.
+    lo, hi = j.min(), j.max()
+    return float(hi/scale - lo/scale if lo < 0 < hi and scale > np.finfo(float).max/2
+                 else (hi-lo)/scale)
+
+
+def j_integral_summary(paths, *, material=None, units=None):
+    """Report signed J terms in input order for one tip, state and convention.
+
+    Supply JIntegralPath records from dolfinx_j_integral_paths or a saved table.
+    J = bulk + correction - face_work (force/length), already including symmetry.
+    The relative span uses max(abs(J)); one radius cannot measure path variation.
+    Only for homogeneous isotropic 2D LEFM, pass the material to also obtain
+    nonnegative K_equivalent = sqrt(E' J). This cannot identify a mode or sign.
+    An optional UnitSystem labels the supplied values; it never converts them.
+    """
+    rows = tuple(paths)
+    if not rows or not all(isinstance(p, JIntegralPath) for p in rows):
+        raise ValueError("Supply at least one JIntegralPath.")
+    tip = rows[0].tip
+    if any(p.tip != tip for p in rows):
+        raise ValueError("All paths must describe the same crack tip.")
+    radii = tuple(float(p.radius) for p in rows)
+    if len(set(radii)) != len(rows) or not all(isfinite(r) and r > 0 for r in radii):
+        raise ValueError("Use distinct positive finite radii.")
+    terms = {name: [float(getattr(p, name)) for p in rows]
+             for name in ("bulk", "correction", "face_work")}
+    j = np.asarray([p.total for p in rows], dtype=float)
+    if not np.isfinite(j).all():
+        raise ValueError("All signed J contributions and totals must be finite.")
+    report = {"integration_radii": radii, **terms, "J": j.tolist(),
+              "balance": "J = bulk + correction - face_work",
+              "J_relative_span": _j_relative_span(j) if len(j) > 1 else None,
+              "units": _integral_units(units), "tip": tip.summary() if tip else None}
+    if material is not None:
+        if not isinstance(material, LinearElasticFractureMaterial2D):
+            raise TypeError("Use a linear elastic fracture material for equivalent K.")
+        if np.any(j < 0):
+            raise ValueError("Negative J has no real equivalent K; omit material for signed J.")
+        k = np.sqrt(material.effective_modulus)*np.sqrt(j)
+        if not np.isfinite(k).all():
+            raise ValueError("Nonfinite equivalent K.")
+        report.update(material=material.summary(), K_equivalent=k.tolist())
+    return report
 
 
 def dolfinx_patch_weight(space, *, point, layers, tolerance=1.e-10):
@@ -318,7 +384,7 @@ def dolfinx_j_integral_paths(
         bulk = integral(weight*ufl.dot(flux, ufl.grad(q)), measure=dx)
         face = sum(integral(weight*q*work, measure=ds) for ds,work in faces)
         extra = integral(q*correction, measure=dx) if axisymmetric or source_density is not None else 0.
-        output.append(JIntegralPath(radius, scale*bulk, scale*face, scale*extra))
+        output.append(JIntegralPath(radius, scale*bulk, scale*face, scale*extra, tip=tip))
     return tuple(output)
 
 
@@ -535,6 +601,7 @@ def dolfinx_interaction_integral_report(
 
 __all__ = [
     "JIntegralPath",
+    "j_integral_summary",
     "dolfinx_j_integral_paths",
     "dolfinx_patch_weight",
     "dolfinx_membrane_j_integrals",
