@@ -423,7 +423,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [first, second, refinement]
+        group: [first, second, third, fourth, refinement]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env: *linux-threads

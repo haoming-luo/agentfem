@@ -65,7 +65,7 @@ def test_full_regression_branches_from_one_build_and_preserves_protected_check()
         assert "needs: release-candidate" in test[job]
     assert "tools.ci_serial plan" in test["serial-regression"]
     assert "tools.ci_serial schedule" in test["release-candidate"]
-    assert "group: [first, second]" in test["serial-regression"]
+    assert f"group: [{', '.join(ci_serial.WORKERS)}]" in test["serial-regression"]
     assert "tools.ci_serial ${{ matrix.group }}" in test["serial-regression"]
     assert "test-serial-${{ matrix.group }}" in test["serial-regression"]
     assert "with: *schedule-input" in test["linux-solver"]
@@ -92,6 +92,8 @@ def test_real_groups_discover_nested_files_and_reject_bad_evidence(tmp_path, mon
     (tests / "new").mkdir(parents=True)
     (tests / "new/test_nested.py").write_text("def test_nested(): pass\n")
     (tests / "test_abc.py").write_text("def test_first(): pass\n")
+    for i in range(len(ci_serial.GROUPS) - 3):
+        (tests / f"test_worker_{i}.py").write_text("def test_work(): pass\n")
     (tests / "test_next.py").write_text("import pytest\ndef test_skip(): pytest.skip('mpi')\n")
     dist = tmp_path / "dist"
     dist.mkdir()
@@ -172,8 +174,82 @@ def test_capacity_recovery_excludes_cancellations_test_failures_and_moved_tags(m
     assert len(calls) == 1
 
 
+def test_pr_capacity_retry_validates_head_and_rejects_unrelated_failures(monkeypatch):
+    from tools import retry_release_runner as helper
+
+    sha = "b" * 40
+    run = dict(head_sha=sha, event="pull_request", path=".github/workflows/test.yml",
+               pull_requests=[dict(number=4, head=dict(sha=sha))], status="completed",
+               conclusion="failure", run_attempt=1)
+    mac = dict(name=helper.PR_MAC, id=12, labels=["macos-15"], conclusion="cancelled",
+               head_sha=sha, run_attempt=1, runner_name="", steps=[], runner_id=0)
+    checks = [dict(name=name, conclusion="success") for name in (
+        "Linux solver and MPI", *(f"Serial regression ({g})" for g in ci_serial.WORKERS),
+        "Portable Linux native distribution")]
+    checks += [dict(name="Verify serial coverage and both platforms", conclusion="skipped"),
+               dict(name="fenicsx", conclusion="failure"), mac]
+    jobs = dict(total_count=len(checks), jobs=checks)
+    assert helper.eligible_job(run, jobs, sha) is None
+    assert helper.eligible_job(run, jobs, sha, pr=5) is None
+    assert helper.eligible_job(run, jobs, sha, pr=4) == 12
+    for key, value in (("path", ".github/workflows/publish-pypi.yml"), ("event", "push"),
+                       ("status", "in_progress"), ("pull_requests", []), ("run_attempt", 3)):
+        assert helper.eligible_job(dict(run, **{key: value}), jobs, sha, pr=4) is None
+    for worker in ci_serial.WORKERS:
+        missing = [j for j in checks if j["name"] != f"Serial regression ({worker})"]
+        assert helper.eligible_job(run, dict(total_count=len(missing), jobs=missing), sha, pr=4) is None
+    for index, check in enumerate(checks):
+        rows = list(checks)
+        rows[index] = dict(check, conclusion="cancelled" if check["name"] == "fenicsx" else "failure")
+        assert helper.eligible_job(run, dict(jobs, jobs=rows), sha, pr=4) is None
+    pull = dict(state="open", head=dict(sha=sha, repo=dict(full_name=helper.REPO)))
+    data = {"actions/runs/1": run, "actions/runs/1/jobs?per_page=100": jobs, "pulls/4": pull,
+            "check-runs/12/annotations": [dict(annotation_level="failure", message=helper.CAPACITY)]}
+    calls = []
+    monkeypatch.setattr(helper, "api", data.__getitem__)
+    monkeypatch.setattr(helper.subprocess, "run", lambda command, **kwargs: calls.append(command))
+    helper.retry(1, sha, apply=False, pr=4)
+    assert not calls
+    helper.retry(1, sha, apply=True, pr=4)
+    assert calls == [["gh", "run", "rerun", "1", "--repo", helper.REPO, "--job", "12"]]
+    pull["state"] = "closed"
+    with pytest.raises(SystemExit, match="pull request changed"):
+        helper.retry(1, sha, apply=True, pr=4)
+    pull["state"] = "open"
+    pull["head"]["sha"] = "new"
+    with pytest.raises(SystemExit, match="pull request changed"):
+        helper.retry(1, sha, apply=True, pr=4)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("pr", [None, 4])
+def test_unix_capacity_retry_requires_the_matching_linux_evidence(pr):
+    from tools import retry_release_runner as helper
+
+    sha = "a" * 40
+    run = dict(head_sha=sha, status="completed", conclusion="failure", run_attempt=1)
+    if pr:
+        prefix = ""
+        run.update(event="pull_request", path=".github/workflows/unix-conda.yml",
+                   pull_requests=[dict(number=pr, head=dict(sha=sha))])
+    else:
+        prefix = "native-unix / "
+        run.update(event="push", path=".github/workflows/publish-pypi.yml", head_branch="v0.6.3")
+    linux = dict(name=prefix + "native (ubuntu-latest)", conclusion="success")
+    mac = dict(name=prefix + "native (macos-15)", id=12, labels=["macos-15"],
+               conclusion="cancelled", head_sha=sha, run_attempt=1, runner_id=0,
+               runner_name="", steps=[])
+    audit = dict(name=prefix + "parity", conclusion="skipped")
+    jobs = dict(total_count=3, jobs=[linux, mac, audit])
+    assert helper.eligible_job(run, jobs, sha, pr=pr) == 12
+    for row, key, value in ((linux, "conclusion", "skipped"), (mac, "steps", [{}]),
+                            (mac, "name", "unrelated"), (audit, "conclusion", "failure")):
+        rows = [dict(r, **{key: value}) if r is row else r for r in jobs["jobs"]]
+        assert helper.eligible_job(run, dict(jobs, jobs=rows), sha, pr=pr) is None
+
+
 def test_whole_file_schedule_uses_costs_and_reserves_solver_time():
-    # Two groups run only pytest. The third also handles native/MPI work.
+    # The solver group also handles native/MPI work.
     times = {f"t{i}": 100 for i in range(36)}
     groups = ci_serial.distribute(times)
     assert groups == ci_serial.distribute(dict(reversed(list(times.items()))))
@@ -183,7 +259,8 @@ def test_whole_file_schedule_uses_costs_and_reserves_solver_time():
     assert loads["solver"] < loads["first"]
     loads["solver"] += ci_serial.SOLVER_SECONDS
     assert max(loads.values()) - min(loads.values()) <= 100
-    assert set(ci_serial.distribute({"x": 200, "y": 3, "z": 1}).values()) == set(ci_serial.GROUPS)
+    minimum = {str(i): 10**i for i in range(len(ci_serial.GROUPS))}
+    assert set(ci_serial.distribute(minimum).values()) == set(ci_serial.GROUPS)
     with pytest.raises(ValueError, match="Insufficient"):
         ci_serial.distribute({"only": 2})
 
@@ -204,8 +281,9 @@ def test_schedule_must_cover_current_files_and_candidate(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     tests = tmp_path / "tests"
     tests.mkdir()
-    for f in ("test_a.py", "test_b.py", "third_test.py"):
-        (tests / f).touch()
+    (tests / "third_test.py").touch()
+    for worker in ci_serial.WORKERS:
+        (tests / f"test_{worker}.py").touch()
     candidate = {"revision": "123"}
     files = ci_serial.test_files()
     assignment = dict(zip(files, ci_serial.GROUPS))
@@ -226,7 +304,7 @@ def test_release_parallel_workers_certify_only_the_complete_candidate():
     workers, audit = release["regression"], release["foundation-audit"]
     assert "tools.ci_serial schedule /tmp/serial" in build
     assert "tools.ci_serial solver /tmp/serial" in solver
-    assert "group: [first, second, refinement]" in workers
+    assert f"group: [{', '.join(ci_serial.WORKERS)}, refinement]" in workers
     assert "tools.ci_serial plan /tmp/serial" in workers
     assert "tools.ci_serial ${{ matrix.group }} /tmp/serial" in workers
     assert "if: matrix.group == 'refinement'" in workers
@@ -317,11 +395,18 @@ def test_unix_conda_authenticates_release_source_and_compares_installed_packages
     assert "revision: ${{ needs.build.outputs.revision }}" in caller
     assert "source_sha256: ${{ needs.build.outputs.source_sha256 }}" in caller
     workflow = jobs("unix-conda.yml")
-    build, install, parity = (workflow[k] for k in ("package", "install", "parity"))
+    build, parity = (workflow[k] for k in ("native", "parity"))
     assert build.index("shasum -a 256 -c") < build.index("packaging/conda/stage.py")
     assert "git rev-parse HEAD" in build and "python-package-distributions" in build
-    assert "needs: package" in install and "source: [conda-forge, tuna]" in install
-    assert "--version" in install and "--candidate" in install and "--numerical" in install
-    assert "needs: install" in parity and "verify_stiffness.py --compare" in parity
-    for job in (build, install, parity):
+    assert "os: [ubuntu-latest, macos-15]" in build and "source: [" not in build
+    assert build.count("name: unix-channel-${{ matrix.os }}") == 2
+    assert build.index("rattler-build build") < build.index("path: ${{ runner.temp }}/candidate")
+    assert "run: &verify-channel" in build and "run: *verify-channel" in build
+    assert "!cancelled() && steps.manager.outcome == 'success'" in build
+    assert "--version" in build and "--candidate" in build and "--numerical" in build
+    for channel in ("conda-forge", "tuna"):
+        assert f"SOURCE: {channel}" in build and f"/evidence/{channel}" in build
+        assert "name: unix-verified-${{ matrix.os }}-" + channel in build
+    assert "needs: native" in parity and "verify_stiffness.py --compare" in parity
+    for job in (build, parity):
         assert "inputs.revision || github.sha" in job and "continue-on-error" not in job

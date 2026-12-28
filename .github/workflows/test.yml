@@ -157,7 +157,7 @@ jobs:
           key: serial-linux-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: serial-linux-v1-
 
-      - name: Schedule whole files once for all three Linux jobs
+      - name: Schedule whole files once for all Linux jobs
         run: python -m tools.ci_serial schedule /tmp/serial --timings /tmp/agentfem-serial-seconds.json
 
       - uses: actions/upload-artifact@v7
@@ -172,7 +172,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [first, second]
+        group: [first, second, third, fourth]
     concurrency:
       group: test-serial-${{ matrix.group }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
