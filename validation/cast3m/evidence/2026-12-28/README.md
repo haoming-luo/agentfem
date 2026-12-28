@@ -7,6 +7,10 @@ The first-party inventory is [here](../../inputs.csv). This is a development
 checkpoint. No new Cast3M execution, Windows host, Linux installation or
 release qualification is represented by these results.
 
+**Follow-up, separate wheel:** [six observations investigated](../../diagnostics/README.md)
+and [13 of the remaining 71 inputs exercised](extension.md). The figures
+below describe the earlier snapshot and are not cumulative.
+
 | Scope | Installed observations | Open issues |
 | --- | --- | --- |
 | [Batches 1–9](batches-1-9.json) | 78 projects, 80 fresh runs, 234/234 original criteria including 34 strict bounds, 80 verified seals. 83 XDMF files, 4,923 HDF references, 245 physical histories and 204 integration-point arrays unchanged from AgentFEM b8c04b5a. | 74 projects have archived comparisons. Six differences over 1% remain; four projects have no matched archive. |
@@ -73,7 +77,7 @@ The 1% level is a triage threshold, not an alternative acceptance limit.
 The six outliers are unchanged from the earlier campaign. Values and units
 are in the [baseline receipt](batches-1-9.json).
 
-| Input | Difference vs archive | Next discriminating check |
+| Input | Difference vs archive | Original investigation plan |
 | --- | --- | --- |
 | elas4 | tip displacement 3.96% (supplement), axial stress 3.93% | Compare torsional work and stress recovery at fixed kinematics. Recovery alone cannot explain displacement. |
 | rupt4 | KⅠ 1.33% | Compare crack-face work and an independent energy derivative. Refinement alone did not resolve it. |

@@ -10,6 +10,15 @@ to this release. Identify a deck by path **and digest** at
 [Cast3M 66c53ced](https://github.com/cast3m/cast3m/tree/66c53ced90cd00ae9cda59f99693a7b8d7daca39/dgibi).
 A same-name archive can have a different specimen, material or history.
 
+## Next 71 inputs
+
+[Assignments](extension.csv) split the 71 inputs left after the first
+15 additions: 24 platform, 47 tester 001. Each input appears once.
+`assigned` indicates responsibility, not a verdict. The [follow-up
+receipt](evidence/2026-12-28/extension.md) covers 13 additional inputs
+and lists 11 platform gaps. The [six archive investigations](diagnostics/README.md)
+are separate from this count.
+
 ## Reproduce a check
 
 Copy a project directory outside the repository. Run these commands there

@@ -3,6 +3,7 @@
 """Deck and saved-field checks do not require a Cast3M installation."""
 from collections import Counter
 import csv
+import json
 from pathlib import Path
 import re
 
@@ -10,6 +11,19 @@ import numpy as np
 import pytest
 
 from validation.cast3m import check_patch
+from validation.cast3m.diagnostics import folded_shell
+
+
+def test_le5_discretization_separates_shear_sampling_and_drilling_rotation():
+    receipt = Path(check_patch.__file__).parent / "evidence/2026-12-28/batches-1-9.json"
+    readings = json.loads(receipt.read_text())["historical_comparison"]["over_one_percent"]
+    observed = {r["quantity"]: r for r in readings if r["case"] == "elas4"}
+    full, drill_only, shear_only, reduced = folded_shell.audit()
+    for key, name in [("axial_MPa", "sxx_A"), ("tip_m", "uz_tip")]:
+        a, b = observed[name]["agentfem"], observed[name]["archive"]
+        assert full[key] == pytest.approx(a, rel=1.e-9)
+        assert reduced[key] == pytest.approx(b, rel=1.e-9)
+        assert abs(shear_only[key] - b) < abs(drill_only[key] - b)
 
 
 def test_inventory_is_unique_and_retains_the_three_committed_sets():
@@ -23,6 +37,26 @@ def test_inventory_is_unique_and_retains_the_three_committed_sets():
         assert re.fullmatch(r"[a-zA-Z0-9_-]+\.dgibi", row["input"])
         assert re.fullmatch(r"[0-9a-f]{64}", row["sha256"])
         assert row["group"].strip()
+
+
+def test_extension_assignments_cover_remaining_inputs_without_counting_controls():
+    root = Path(check_patch.__file__).parent
+    with (root/"inputs.csv").open(newline="") as stream:
+        added = {r["input"] for r in csv.DictReader(stream) if r["cohort"] in {"supplement", "extension"}}
+    batch = json.loads((root/"evidence/2026-12-28/batch-10.json").read_text())
+    earlier = {c["case"]+".dgibi" for c in batch["cases"]}
+    earlier.update(n+".dgibi" for n in ("ther1", "ther3", "ther4", "equ_chaleur2D", "equ_chaleur3Dtet"))
+    with (root/"extension.csv").open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert {r["input"] for r in rows} == added - earlier
+    assert len(rows) == len(added) - len(earlier)
+    for row in rows:
+        assert row["owner"] in {"tester-001", "platform"}
+        assert row["scope"] in {"assigned", "checked-model", "needs-fv", "needs-mixed-q2"}
+        if row["scope"] == "checked-model":
+            assert row["project"] and (root/row["project"]/"case.py").is_file()
+        else:
+            assert not row["project"]
 
 
 def test_patch_reader_rejects_a_changed_output_or_disconnected_node(tmp_path):

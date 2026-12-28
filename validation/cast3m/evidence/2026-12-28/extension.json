@@ -1,0 +1,610 @@
+{
+  "scope": "macOS arm64, CPython 3.11.15, installed wheel (0.6.3.dev0); not a Cast3M execution",
+  "wheel_sha256": "a1191320b66a328fd9a0770af608ca087d86c99ab4cacacbedb328d9b378a387",
+  "case_sha256": {
+    "rubber_paths": "edbaf3c3bafae0c84d86de7b5af9e71bb287783c3c411c7b882f528e2a925e71",
+    "temperature_wave": "e92b6c58b9b1a695dcf665b172549b56a77b1d8c2d403ba0773cc0c4e598de5a",
+    "convective_plate": "c7795e788fb380ceb86863ce0495cde49286401c96c3d56240f5abac940d9880",
+    "gap": "5f814de6e876ab782d783b7814ada88cefc32b21f706598ea807f1685f950ad4",
+    "gdep5": "418ad2a686a1ad42c3979cbea968a0dc40cbebcc84c5b0552e0b18aa82a1b338",
+    "thermal_shock": "66741ad560dc41506e8398b80ed89a1f165d2126524f841c16888f5131ac7b4c"
+  },
+  "command": "agentfem run --project . --run-id ID --local-runtime --require-verified --json [-- ARGS]",
+  "seals_verified": 45,
+  "claim_count_including_controls": 119,
+  "run_index_columns": [
+    "id",
+    "args",
+    "exit",
+    "rejected"
+  ],
+  "runs": {
+    "temperature_wave": [
+      [
+        "full-tri12",
+        "--deck tran12",
+        0,
+        []
+      ],
+      [
+        "full-q813",
+        "--deck tran13",
+        0,
+        []
+      ],
+      [
+        "full-quad10",
+        "--deck tran10",
+        0,
+        []
+      ],
+      [
+        "full-p214",
+        "--deck tran14",
+        0,
+        []
+      ],
+      [
+        "full-half13",
+        "--deck tran13 --peak 50",
+        0,
+        []
+      ],
+      [
+        "full-wrong13",
+        "--deck tran13 --omit-capacity",
+        3,
+        [
+          "temperature"
+        ]
+      ],
+      [
+        "full-half10",
+        "--deck tran10 --peak 50",
+        0,
+        []
+      ],
+      [
+        "full-half12",
+        "--deck tran12 --peak 50",
+        0,
+        []
+      ],
+      [
+        "full-half14",
+        "--deck tran14 --peak 50",
+        0,
+        []
+      ],
+      [
+        "full-wrong12",
+        "--deck tran12 --omit-capacity",
+        3,
+        [
+          "temperature"
+        ]
+      ],
+      [
+        "full-wrong14",
+        "--deck tran14 --omit-capacity",
+        3,
+        [
+          "temperature"
+        ]
+      ],
+      [
+        "full-wrong10",
+        "--deck tran10 --omit-capacity",
+        3,
+        [
+          "temperature"
+        ]
+      ]
+    ],
+    "convective_plate": [
+      [
+        "base",
+        "",
+        0,
+        []
+      ],
+      [
+        "half",
+        "--rise 50",
+        0,
+        []
+      ],
+      [
+        "wrong",
+        "--omit-side",
+        3,
+        [
+          "T4"
+        ]
+      ]
+    ],
+    "rubber_paths": [
+      [
+        "solid",
+        "--load solid",
+        0,
+        []
+      ],
+      [
+        "solid-half",
+        "--load solid --scale 0.5",
+        0,
+        []
+      ],
+      [
+        "solid-wrong",
+        "--load solid --first-only",
+        3,
+        [
+          "max_error_Szz"
+        ]
+      ],
+      [
+        "tension",
+        "--load tension",
+        0,
+        []
+      ],
+      [
+        "tension-half",
+        "--load tension --scale 0.5",
+        0,
+        []
+      ],
+      [
+        "tension-wrong",
+        "--load tension --first-only",
+        3,
+        [
+          "max_error_Syy"
+        ]
+      ],
+      [
+        "shear",
+        "--load shear",
+        0,
+        []
+      ],
+      [
+        "shear-half",
+        "--load shear --scale 0.5",
+        0,
+        []
+      ],
+      [
+        "shear-wrong",
+        "--load shear --first-only",
+        3,
+        [
+          "max_error_Sxx",
+          "max_error_Syy"
+        ]
+      ],
+      [
+        "biaxial",
+        "--load biaxial",
+        0,
+        []
+      ],
+      [
+        "biaxial-half",
+        "--load biaxial --scale 0.5",
+        0,
+        []
+      ],
+      [
+        "biaxial-wrong",
+        "--load biaxial --first-only",
+        3,
+        [
+          "max_error_Sxx",
+          "max_error_Syy"
+        ]
+      ]
+    ],
+    "gap": [
+      [
+        "base",
+        "",
+        0,
+        []
+      ],
+      [
+        "stiff",
+        "--young 4e11",
+        0,
+        []
+      ],
+      [
+        "negative-alpha",
+        "--no-expansion",
+        3,
+        [
+          "closure"
+        ]
+      ]
+    ],
+    "gdep5": [
+      [
+        "base",
+        "",
+        0,
+        []
+      ],
+      [
+        "half",
+        "--travel .3",
+        0,
+        []
+      ],
+      [
+        "engineering",
+        "--engineering",
+        3,
+        [
+          "stress",
+          "area"
+        ]
+      ]
+    ],
+    "thermal_shock": [
+      [
+        "n9s",
+        "--deck tran9.dgibi",
+        0,
+        []
+      ],
+      [
+        "n9shalf",
+        "--deck tran9.dgibi --half-swing",
+        0,
+        []
+      ],
+      [
+        "n9szero",
+        "--deck tran9.dgibi --insulated",
+        3,
+        [
+          "profile_300",
+          "profile_700"
+        ]
+      ],
+      [
+        "n9f",
+        "--deck tran9.dgibi --full",
+        0,
+        []
+      ],
+      [
+        "n9fhalf",
+        "--deck tran9.dgibi --full --half-swing",
+        0,
+        []
+      ],
+      [
+        "n9fzero",
+        "--deck tran9.dgibi --full --insulated",
+        3,
+        [
+          "profile_300",
+          "profile_700",
+          "profile_1100",
+          "profile_2300"
+        ]
+      ],
+      [
+        "n11s",
+        "--deck tran11.dgibi",
+        0,
+        []
+      ],
+      [
+        "n11shalf",
+        "--deck tran11.dgibi --half-swing",
+        0,
+        []
+      ],
+      [
+        "n11szero",
+        "--deck tran11.dgibi --insulated",
+        3,
+        [
+          "profile_300",
+          "profile_700"
+        ]
+      ],
+      [
+        "n11f",
+        "--deck tran11.dgibi --full",
+        0,
+        []
+      ],
+      [
+        "n11fhalf",
+        "--deck tran11.dgibi --full --half-swing",
+        0,
+        []
+      ],
+      [
+        "n11fzero",
+        "--deck tran11.dgibi --full --insulated",
+        3,
+        [
+          "profile_300",
+          "profile_700",
+          "profile_1100",
+          "profile_2300"
+        ]
+      ]
+    ]
+  },
+  "bar_and_plate": [
+    {
+      "id": "full-quad10",
+      "rejected": [],
+      "value": 36.89314483059479,
+      "max_balance_W_m": 4.001776687800884e-10,
+      "max_profile_diff_K": 0.42084740987518465
+    },
+    {
+      "id": "full-half10",
+      "rejected": [],
+      "value": 18.44657241529751,
+      "max_balance_W_m": 3.8198777474462986e-10,
+      "max_profile_diff_K": 0.21042370493762075
+    },
+    {
+      "id": "full-wrong10",
+      "rejected": [
+        "temperature"
+      ],
+      "value": 47.0929867748182,
+      "max_balance_W_m": 2.510205376893282e-10,
+      "max_profile_diff_K": 13.984318818514037
+    },
+    {
+      "id": "full-tri12",
+      "rejected": [],
+      "value": 37.337968718817706,
+      "max_balance_W_m": 3.346940502524376e-10,
+      "max_profile_diff_K": 0.9833688835086516
+    },
+    {
+      "id": "full-half12",
+      "rejected": [],
+      "value": 18.66898435940857,
+      "max_balance_W_m": 6.439222488552332e-10,
+      "max_profile_diff_K": 0.49168444175455317
+    },
+    {
+      "id": "full-wrong12",
+      "rejected": [
+        "temperature"
+      ],
+      "value": 47.392769186829355,
+      "max_balance_W_m": 2.4647306418046355e-10,
+      "max_profile_diff_K": 14.05667995030764
+    },
+    {
+      "id": "full-q813",
+      "rejected": [],
+      "value": 36.10834458032849,
+      "max_balance_W_m": 7.78982212068513e-10,
+      "max_profile_diff_K": 0.7426375185875322
+    },
+    {
+      "id": "full-half13",
+      "rejected": [],
+      "value": 18.054172290163592,
+      "max_balance_W_m": 7.403286872431636e-10,
+      "max_profile_diff_K": 0.3713187592937661
+    },
+    {
+      "id": "full-wrong13",
+      "rejected": [
+        "temperature"
+      ],
+      "value": 46.499264882268506,
+      "max_balance_W_m": 9.995346772484481e-10,
+      "max_profile_diff_K": 13.905622111723272
+    },
+    {
+      "id": "full-p214",
+      "rejected": [],
+      "value": 36.020722344519356,
+      "max_balance_W_m": 6.216396286617965e-10,
+      "max_profile_diff_K": 0.8382104939300739
+    },
+    {
+      "id": "full-half14",
+      "rejected": [],
+      "value": 18.010361172260048,
+      "max_balance_W_m": 5.684341886080801e-10,
+      "max_profile_diff_K": 0.41910524696520746
+    },
+    {
+      "id": "full-wrong14",
+      "rejected": [
+        "temperature"
+      ],
+      "value": 46.44515362081603,
+      "max_balance_W_m": 3.4151526051573455e-10,
+      "max_profile_diff_K": 13.89014932233685
+    },
+    {
+      "id": "base",
+      "rejected": [],
+      "value": 17.894927038794776
+    },
+    {
+      "id": "half",
+      "rejected": [],
+      "value": 8.947463519397274
+    },
+    {
+      "id": "wrong",
+      "rejected": [
+        "T4"
+      ],
+      "value": 81.29675810473623
+    }
+  ],
+  "rubber": [
+    {
+      "id": "solid",
+      "rejected": [],
+      "max_readback_Pa": 0.00002335053241745279,
+      "max_deck_error": 0.00016220485371572086,
+      "end_Pa": {
+        "xx": 0.0000015663836745362712,
+        "yy": 0.000001566472031065889,
+        "xy": -5.195082137639929e-13,
+        "zz": 5790335.6270857975,
+        "xz": 3.268094272446959e-11,
+        "yz": 2.5171635785790966e-11
+      }
+    },
+    {
+      "id": "solid-half",
+      "rejected": [],
+      "max_readback_Pa": 0.000008003553375601768,
+      "max_deck_error": 0.00006227984101240775,
+      "end_Pa": {
+        "xx": 0.0000019255346691127146,
+        "yy": 0.0000019256237657694582,
+        "xy": 2.9079476833857363e-12,
+        "zz": 2156877.661635578,
+        "xz": 7.770195054516239e-12,
+        "yz": 6.180800504946718e-12
+      }
+    },
+    {
+      "id": "solid-wrong",
+      "rejected": [
+        "max_error_Szz"
+      ],
+      "max_readback_Pa": 0.00001191580668091774,
+      "max_deck_error": 0.013703114945734667,
+      "end_Pa": {
+        "xx": -0.0000028837541186138706,
+        "yy": -0.000002883717446167346,
+        "xy": -3.3484411624181932e-12,
+        "zz": 5870633.5070073595,
+        "xz": -1.4030772723421802e-11,
+        "yz": 5.026069448914576e-12
+      }
+    },
+    {
+      "id": "tension",
+      "rejected": [],
+      "max_readback_Pa": 8.381903171539307e-9,
+      "max_deck_error": 3.84582177563165e-15,
+      "end_Pa": {
+        "xx": -2.1439543850720305e-11,
+        "yy": 5791274.999999997,
+        "xy": 4.7102163252891e-12
+      }
+    },
+    {
+      "id": "tension-half",
+      "rejected": [],
+      "max_readback_Pa": 3.026798367500305e-9,
+      "max_deck_error": 1.0794128342998075e-15,
+      "end_Pa": {
+        "xx": 8.220628097495262e-12,
+        "yy": 2157012.0000000014,
+        "xy": 4.64894733681534e-12
+      }
+    },
+    {
+      "id": "tension-wrong",
+      "rejected": [
+        "max_error_Syy"
+      ],
+      "max_readback_Pa": 9.313225746154785e-9,
+      "max_deck_error": 0.013870002719609502,
+      "end_Pa": {
+        "xx": -8.350405801601269e-12,
+        "yy": 5871600.0000000065,
+        "xy": -7.997578478636214e-12
+      }
+    },
+    {
+      "id": "biaxial",
+      "rejected": [],
+      "max_readback_Pa": 7.450580596923828e-8,
+      "max_deck_error": 6.705522537231445e-8,
+      "end_Pa": {
+        "xx": 51690807.713498585,
+        "yy": 10698108.356290156,
+        "xy": -3.8394522044972866e-9
+      }
+    },
+    {
+      "id": "biaxial-half",
+      "rejected": [],
+      "max_readback_Pa": 1.6763806343078613e-8,
+      "max_deck_error": 1.1175870895385742e-8,
+      "end_Pa": {
+        "xx": 14152469.444444435,
+        "yy": 2438958.333333331,
+        "xy": -3.8591572105297865e-10
+      }
+    },
+    {
+      "id": "biaxial-wrong",
+      "rejected": [
+        "max_error_Sxx",
+        "max_error_Syy"
+      ],
+      "max_readback_Pa": 6.705522537231445e-8,
+      "max_deck_error": 7343250.688705239,
+      "end_Pa": {
+        "xx": 45108457.667584896,
+        "yy": 3354857.667584935,
+        "xy": -1.6488223183468645e-9
+      }
+    },
+    {
+      "id": "shear",
+      "rejected": [],
+      "max_readback_Pa": 1.1641532182693481e-8,
+      "max_deck_error": 1.1641532182693481e-8,
+      "end_Pa": {
+        "xx": 3293999.9999999967,
+        "yy": -61199.99999999989,
+        "xy": 1118400.0000000019
+      }
+    },
+    {
+      "id": "shear-half",
+      "rejected": [],
+      "max_readback_Pa": 2.561137080192566e-9,
+      "max_deck_error": 2.9103830456733704e-9,
+      "end_Pa": {
+        "xx": 823499.9999999992,
+        "yy": -15299.999999999956,
+        "xy": 559200.000000001
+      }
+    },
+    {
+      "id": "shear-wrong",
+      "rejected": [
+        "max_error_Sxx",
+        "max_error_Syy"
+      ],
+      "max_readback_Pa": 6.51925802230835e-9,
+      "max_deck_error": 61200.000000000466,
+      "end_Pa": {
+        "xx": 3355200.0000000005,
+        "yy": -4.7072442049628045e-11,
+        "xy": 1118399.9999999993
+      }
+    }
+  ]
+}
