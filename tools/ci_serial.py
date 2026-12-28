@@ -11,7 +11,8 @@ import subprocess
 import sys
 
 
-GROUPS = ("first", "second", "solver")
+WORKERS = ("first", "second", "third", "fourth")
+GROUPS = (*WORKERS, "solver")
 # Approximate the extra installed, MPI and restart work on the solver runner.
 SOLVER_SECONDS = 510
 SEED = Path(__file__).with_name("ci_serial_seconds.json")

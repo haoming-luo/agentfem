@@ -496,10 +496,10 @@ spent 86 minutes on Linux before macOS could start. The serial groups took
 finished in 47m43s. The two Linux jobs still differed by almost 19 minutes.
 
 For the **Test** release tier, one candidate job schedules whole files on
-three Linux runners. Assign the longest estimated file to the least loaded
+five Linux runners. Assign the longest estimated file to the least loaded
 runner and repeat. Reserve 510 seconds on the solver runner for its other
 checks, including MPI and restart. Each process retains pytest collection
-order. All three use the same Linux wheel. macOS can start immediately
+order. All five use the same Linux wheel. macOS can start immediately
 after the candidate checks.
 
 The initial estimates in `tools/ci_serial_seconds.json` are median file
@@ -524,6 +524,14 @@ into `dist/` at the same revision. Run `python -m tools.ci_serial audit DIR`.
   The platform-specific builds never enter the PyPI upload. Recovery uses
   the original build's tagged revision and distribution checksums.
 
+The [0.6.2 release](https://github.com/haoming-luo/agentfem/actions/runs/52218806790)
+collected 10,984 serial outcomes. Replaying the original scheduling estimates
+and summing recorded file times for each new group gives about 16 minutes
+for the slowest group, down from 28 minutes with three groups. This estimate
+includes a 510-second solver allowance. It excludes queueing, setup, the
+separate refinement job and platform checks. The extra workers trade two
+more Linux environments for shorter elapsed time.
+
 ### Release validation after 0.5.6
 
 The [0.5.6 publication](https://github.com/haoming-luo/agentfem/actions/runs/50720520616)
@@ -531,11 +539,11 @@ took 65m36s. Sequential pytest took 48m08s and the additional Test 5H
 refinement took 9m38s. The [main run](https://github.com/haoming-luo/agentfem/actions/runs/50717043882)
 already verified three concurrent groups. Publication now shares that scheduler.
 
-- The build job records the schedule once. The two general workers and the
+- The build job records the schedule once. The four general workers and the
   solver/MPI worker run disjoint file sets. The first worker independently
   collects the default suite. Test 5H also runs its opt-in three-level sweep
   on a separate worker. A skip in the default suite cannot replace this run.
-- The publication audit checks the three manifests against discovery before
+- The publication audit checks all five manifests against discovery before
   recording complete serial coverage. A failed worker or missing evidence
   blocks the audit, attestation and upload. Retry failed jobs against the
   same candidate. Never mix manifests from separate runs.
@@ -584,7 +592,7 @@ uses a separate temporary home, package cache, manager root and prefixes.
 The mirror still runs after a conda-forge test failure. Each channel retains
 its own evidence and either failure blocks the numerical comparison.
 
-For an open PR in this repository, wait for the Test workflow to finish.
+For an open PR in this repository, wait for the Test or Native Unix Conda workflow to finish.
 Inspect the run against the full PR head, then use `--apply` for an
 authorized retry of the unassigned Mac and the blocked audit and status jobs.
 
@@ -592,11 +600,12 @@ authorized retry of the unassigned Mac and the blocked audit and status jobs.
 python tools/retry_release_runner.py RUN_ID EXPECTED_FULL_COMMIT --pr PR_NUMBER
 ```
 
-This mode requires both serial groups, the native Linux distribution and
+This mode requires all four serial workers, the native Linux distribution and
 the solver/MPI job to have passed. A skipped platform audit and a failed
 `fenicsx` status guard are expected when the Mac never starts. An executed
 audit, moved head, manual cancellation or test failure prevents a retry.
-PR mode has no release or publication step.
+For Native Unix Conda, require the Linux package job to pass and parity to
+remain skipped. PR mode has no release or publication step.
 
 For tagged releases, inspect a completed run from the maintainer checkout:
 

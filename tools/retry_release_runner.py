@@ -8,10 +8,18 @@ import re
 import subprocess
 
 
+if __package__:
+    from .ci_serial import WORKERS
+else:  # Direct execution from a maintainer checkout.
+    from ci_serial import WORKERS
+
+
 REPO = "haoming-luo/agentfem"
 CAPACITY = "The job was not acquired by Runner of type hosted even after multiple attempts"
 MAC = "Verify the same immutable source on macOS"
 PR_MAC = "macOS installed-wheel foundation acceptance"
+UNIX_MAC = "native (macos-15)"
+UNIX_LINUX = "native (ubuntu-latest)"
 
 
 def api(path):
@@ -28,28 +36,41 @@ def eligible_job(run, jobs, sha, *, pr=None):
     ):
         return None
     failed = [j for j in jobs["jobs"] if j["conclusion"] not in ("success", "skipped")]
+    status = {j.get("name"): j["conclusion"] for j in jobs["jobs"]}
+    if None in status or len(status) != len(jobs["jobs"]):
+        return None
     if pr is None:
         if not (run["path"] == ".github/workflows/publish-pypi.yml" and run["event"] == "push"
                 and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", run["head_branch"])):
             return None
+        targets = {MAC}
+        if (status.get("native-unix / " + UNIX_LINUX) == "success"
+                and status.get("native-unix / parity") == "skipped"):
+            targets.add("native-unix / " + UNIX_MAC)
     else:
-        if not (run["path"] == ".github/workflows/test.yml" and run["event"] == "pull_request"
-                and [(p["number"], p["head"]["sha"]) for p in run["pull_requests"]] == [(pr, sha)]):
+        if (run["event"] != "pull_request"
+                or [(p["number"], p["head"]["sha"]) for p in run["pull_requests"]] != [(pr, sha)]):
             return None
-        # The required status guard fails when the platform audit cannot start.
-        # Never excuse an independent numerical failure or an executed audit.
-        status = {j["name"]: j["conclusion"] for j in jobs["jobs"]}
-        if (status.get("Verify serial coverage and both platforms") != "skipped"
-                or status.get("fenicsx") != "failure"
-                or any(status.get(name) != "success" for name in (
-                    "Linux solver and MPI", "Serial regression (first)", "Serial regression (second)",
-                    "Portable Linux native distribution"))):
+        if run["path"] == ".github/workflows/unix-conda.yml":
+            if status.get(UNIX_LINUX) != "success" or status.get("parity") != "skipped":
+                return None
+            targets = {UNIX_MAC}
+        elif run["path"] == ".github/workflows/test.yml":
+            # Only the required status guard can fail when the audit cannot start.
+            required = ("Linux solver and MPI", "Portable Linux native distribution",
+                        *(f"Serial regression ({g})" for g in WORKERS))
+            if (status.get("Verify serial coverage and both platforms") != "skipped"
+                    or status.get("fenicsx") != "failure"
+                    or any(status.get(name) != "success" for name in required)):
+                return None
+            failed = [j for j in failed if j["name"] != "fenicsx"]
+            targets = {PR_MAC}
+        else:
             return None
-        failed = [j for j in failed if j["name"] != "fenicsx"]
     if len(failed) != 1:
         return None
     job = failed[0]
-    if (job["name"] == (MAC if pr is None else PR_MAC) and job["conclusion"] == "cancelled"
+    if (job["name"] in targets and job["conclusion"] == "cancelled"
             and job["run_attempt"] == run["run_attempt"] and job["head_sha"] == sha
             and job["runner_id"] == 0 and not job["runner_name"] and job["steps"] == []
             and job["labels"] == ["macos-15"]):
@@ -90,7 +111,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_id", type=int)
     parser.add_argument("sha", help="Expected full commit")
-    parser.add_argument("--pr", type=int, help="Inspect only the specified open pull request's Test run")
+    parser.add_argument("--pr", type=int, help="Inspect only the specified open pull request's Test or Unix Conda run")
     parser.add_argument("--apply", action="store_true",
                         help="Retry only the job and dependants. Tagged release retries can publish.")
     args = parser.parse_args()
