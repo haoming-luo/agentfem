@@ -363,6 +363,19 @@ def _unified_vtk_mesh(primary):
     from ..elements.tet15_mass import is_tet15_space, visualization_mesh
     if is_tet15_space(primary.function_space):
         return visualization_mesh(primary.function_space)
+    space = primary.function_space
+    if space.mesh.topology.cell_name() == "quadrilateral" and space.ufl_element().family_name == "custom":
+        from ..elements._quad8 import quad8_displacement_element, quad8_scalar_element
+
+        if space.ufl_element() in (quad8_scalar_element(), quad8_displacement_element()):
+            # VTK_QUADRATIC_QUAD: loop around the corners, then the same
+            # four edges. Basix numbers vertices and edges by entity.
+            dofs = np.asarray(space.dofmap.list)
+            topology = np.empty((len(dofs), 9), dtype=dofs.dtype)
+            topology[:, 0] = 8
+            topology[:, 1:] = dofs[:, [0, 1, 3, 2, 4, 6, 7, 5]]
+            return (topology.ravel(), np.full(len(dofs), 23, dtype=np.uint8),
+                    space.tabulate_dof_coordinates())
     try:
         return plot.vtk_mesh(primary.function_space)
     except KeyError as exc:

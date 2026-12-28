@@ -1173,6 +1173,8 @@ class FirstOrderTransientStep:
         _emit_transient_started(reporter, self)
         _record_transient_history(self, self.completed_steps * self.dt)
         self._record_captured_histories(force=True)
+        observe_reactions = any(getattr(r, "needs_increment_reaction", False)
+                                for r in self.history_requests)
 
         def advance(info):
             current_rollback = self.current.x.array.copy()
@@ -1182,6 +1184,10 @@ class FirstOrderTransientStep:
                 if self.update_load is not None:
                     self.update_load(info.time)
                 self._solve_problem(solve_attempt)
+                if observe_reactions:
+                    # Assemble once for all support histories, before T_n is
+                    # overwritten. Otherwise the capacity term vanishes.
+                    self._increment_reaction = self.problem.reaction_field()
             except Exception as failure:
                 if self.update_load is not None:
                     try:
@@ -1880,6 +1886,9 @@ def _configure_transient_history(step, requests) -> None:
     _validate_transient_history(selected)
     model = getattr(getattr(step, "execution_context", None), "model", None)
     for request in selected:
+        validate_step = getattr(request, "validate_transient", None)
+        if validate_step is not None:
+            validate_step(step)
         validate = getattr(request, "_validate_model_units", None)
         if validate is not None:
             validate(getattr(model, "unit_system", None))

@@ -9,7 +9,39 @@ import pytest
 from dolfinx import fem, mesh
 from mpi4py import MPI
 
-from agentfem import results
+from agentfem import elements, results
+
+
+@pytest.mark.parametrize("vector", [False, True])
+def test_q8_keeps_exact_edge_nodes_across_frames(tmp_path, vector):
+    import h5py
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 2, 1, cell_type=mesh.CellType.quadrilateral)
+    element = elements.quad8_displacement_element() if vector else elements.quad8_scalar_element()
+    field = fem.Function(fem.functionspace(domain, element), name="U" if vector else "T")
+    path = tmp_path / "q8.xdmf"
+    with results.UnifiedXDMFTimeSeries(path, deformation_scale=0.) as writer:
+        for t in (0., 1.):
+            field.interpolate(lambda x, t=t: np.array([x[0]**2+t, x[1]]) if vector else x[0]**2+t)
+            writer.write_fields(t, field)
+    with h5py.File(path.with_suffix(".h5")) as store:
+        assert store.attrs["vtk_cell_type"] == 23
+        cells = store["Mesh/Topology"][:]
+        assert cells.shape == (2, 8)
+        for i, frame in enumerate(store["Frames"].values()):
+            xyz = frame["Geometry"][:]
+            assert len(xyz) == 13
+            corner = xyz[cells[:, :4]]
+            np.testing.assert_allclose(xyz[cells[:, 4:]], .5*(corner+np.roll(corner, -1, axis=1)),
+                                       rtol=0., atol=8*np.finfo(float).eps)
+            values = frame["Point"][field.name][:]
+            np.testing.assert_allclose(values[:, 0] if vector else values, xyz[:, 0]**2+i, atol=1.e-13)
+    vtk = pytest.importorskip("vtk")
+    reader = vtk.vtkXdmfReader()
+    reader.SetFileName(str(path))
+    reader.Update()
+    grid = reader.GetOutput()
+    assert grid.GetNumberOfPoints() == 13
+    assert grid.GetCellType(0) == vtk.VTK_QUADRATIC_QUAD
 
 
 @pytest.mark.parametrize(("dim", "degree"), [(2, 6), (3, 3)])

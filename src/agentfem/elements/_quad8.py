@@ -6,8 +6,8 @@ import basix.ufl
 import numpy as np
 
 
-def quad8_displacement_element():
-    """Keep the Basix serendipity polynomial space, use midpoint displacement DOFs."""
+def quad8_scalar_element():
+    """Keep the Basix serendipity polynomial space, use midpoint nodal DOFs."""
     cell = basix.CellType.quadrilateral
     basis = basix.create_element(basix.ElementFamily.serendipity, cell, 2)
     x, M = basis.x, basis.M
@@ -15,8 +15,11 @@ def quad8_displacement_element():
     for i, edge in enumerate(basix.cell.topology(cell)[1]):
         x[1][i] = vertices[edge].mean(axis=0, keepdims=True)
         M[1][i] = np.ones((1, 1, 1, 1))
-    scalar = basix.ufl.custom_element(
+    return basix.ufl.custom_element(
         cell, (), basis.wcoeffs, x, M, 0, basis.map_type, basis.sobolev_space,
         False, basis.embedded_subdegree, basis.embedded_superdegree,
     )
-    return basix.ufl.blocked_element(scalar, shape=(2,))
+
+
+def quad8_displacement_element():
+    return basix.ufl.blocked_element(quad8_scalar_element(), shape=(2,))

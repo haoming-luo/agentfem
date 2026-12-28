@@ -613,6 +613,7 @@ def simplex_cubic_quadrature(cell: str) -> dict[str, object]:
 
 __all__ = [
     "quad8_displacement_element",
+    "quad8_scalar_element",
     "thickness_quadrature",
     "reference_quadrature",
     "simplex_cubic_quadrature",
@@ -630,6 +631,12 @@ __all__ = [
     "describe_element",
     "describe_field",
 ]
+
+
+def quad8_scalar_element():
+    """Nodal scalar Q8 with edge midpoints, e.g. fields.temperature(domain, element=...)."""
+    from ._quad8 import quad8_scalar_element as create
+    return create()
 
 
 def quad8_displacement_element():

@@ -961,6 +961,61 @@ def history(
     )
 
 
+@dataclass(frozen=True, eq=False)
+class _HeatReactionHistory:
+    name: str
+    bc: object
+    unit: str | None
+    description: str = "Strong temperature reaction, positive into the body; zero initial placeholder."
+    needs_increment_reaction = True
+
+    def validate_transient(self, step):
+        problem = getattr(step, "problem", None)
+        linear = getattr(problem, "problem", None)
+        if (not getattr(getattr(step, "study", None), "is_heat_transfer", False)
+                or getattr(problem, "method", None) != "implicit_euler"
+                or linear is None or getattr(linear, "mpc_constraint", None) is not None
+                or step.current.ufl_shape):
+            raise ValueError("Heat reactions require a linear scalar implicit Euler heat step without MPCs.")
+        if not any(bc is self.bc for bc in problem.bcs):
+            raise ValueError("Select an active temperature support of this step.")
+        ids, owned = self.bc.dof_indices()
+        comm = step.current.function_space.mesh.comm
+        if not comm.allreduce(int(owned)):
+            raise ValueError("The selected temperature support has no DOFs.")
+        shared = sum(len(np.intersect1d(ids[:owned], bc.dof_indices()[0]))
+                     for bc in problem.bcs if bc is not self.bc)
+        if comm.allreduce(shared):
+            raise ValueError("Temperature supports overlap. Assign each reaction DOF once.")
+
+    def evaluate_transient(self, step, time_value):
+        if time_value == 0.:
+            return 0.
+        ids, owned = self.bc.dof_indices()
+        residual = step._increment_reaction
+        local = float(residual.x.array[ids[:owned]].sum())
+        return residual.function_space.mesh.comm.allreduce(local)
+
+    def summary(self):
+        return dict(kind="heat_reaction_history", name=self.name, unit=self.unit,
+                    description=self.description)
+
+
+def heat_reaction_history(name: str, *, on, unit=None):
+    """Record heat entering through one prescribed-temperature support per implicit Euler increment.
+
+    Pass the constraint returned by model.prescribed_temperature, not a geometric
+    marker. Includes capacity, conduction and applied loads. The initial zero is
+    a placeholder, not a measured rate. Use W per unit depth for planar SI.
+    """
+    from ..constraints import constraint_assets
+
+    items = constraint_assets(on)
+    if len(items) != 1 or not hasattr(items[0], "bc"):
+        raise ValueError("Select one prescribed temperature constraint.")
+    return _HeatReactionHistory(name, items[0].bc, unit)
+
+
 def probe_history(
     name: str,
     *,

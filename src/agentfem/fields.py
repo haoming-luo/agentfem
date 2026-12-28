@@ -360,10 +360,18 @@ def mixed_unknown(domain, *, degrees: dict[str, int], vectors: tuple[str, ...] =
                          trial=spaces.trial_function(space), test=spaces.test_function(space))
 
 
-def scalar_unknown(domain, *, name: str = "Unknown", degree: int = 1, value=0.0) -> UnknownField:
+def scalar_unknown(domain, *, name: str = "Unknown", degree: int = 1, value=0.0, element=None) -> UnknownField:
     """Create a scalar finite-element unknown."""
 
-    V = spaces.scalar_space(domain, degree=degree)
+    if element is None:
+        V = spaces.scalar_space(domain, degree=degree)
+    else:
+        from dolfinx import fem
+        if degree != 1:
+            raise ValueError("Pass an explicit scalar element or degree, not both.")
+        V = fem.functionspace(domain, element)
+        if V.value_shape:
+            raise ValueError("Expected a scalar element.")
     return UnknownField(
         name=name,
         kind="scalar_unknown",
@@ -580,10 +588,10 @@ def velocity_pressure(
     )
 
 
-def temperature(domain, *, degree: int = 1, value=0.0) -> UnknownField:
+def temperature(domain, *, degree: int = 1, value=0.0, element=None) -> UnknownField:
     """Create a temperature unknown for heat-transfer workflows."""
 
-    field = scalar_unknown(domain, name="Temperature", degree=degree, value=value)
+    field = scalar_unknown(domain, name="Temperature", degree=degree, value=value, element=element)
     return UnknownField(
         name=field.name,
         kind="temperature",

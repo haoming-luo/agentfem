@@ -169,13 +169,13 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `VelocityPressureUnknown` | Taylor--Hood velocity/pressure unknown for incompressible flow. |
 | function | `mixed_scalar_unknown(domain, *, degrees: dict[str, int]) -> UnknownField` | Create ordered continuous scalar fields for a monolithic system. |
 | function | `mixed_unknown(domain, *, degrees: dict[str, int], vectors: tuple[str, ...] = ()) -> UnknownField` | Ordered continuous Lagrange blocks; vector blocks use the mesh dimension. |
-| function | `scalar_unknown(domain, *, name: str = 'Unknown', degree: int = 1, value = 0.0) -> UnknownField` | Create a scalar finite-element unknown. |
+| function | `scalar_unknown(domain, *, name: str = 'Unknown', degree: int = 1, value = 0.0, element = None) -> UnknownField` | Create a scalar finite-element unknown. |
 | function | `vector_unknown(domain, *, name: str = 'Unknown', degree: int = 1, dim: int \| None = None, value = 0.0) -> UnknownField` | Create a vector finite-element unknown. |
 | function | `shell(domain, *, interpolation = None) -> UnknownField` | Create translation and axial rotation for a linear elastic shell. |
 | function | `displacement(domain, *, degree: int = 1, dim: int \| None = None, value = 0.0, element = None, element_policy = None) -> UnknownField` | Create a displacement unknown for mechanics workflows. |
 | function | `displacement_pressure(domain, *, displacement_degree: int = 2, pressure_degree: int = 0, pressure_family: str = 'DG', name: str = 'DisplacementPressure') -> DisplacementPressureUnknown` | Create a mixed displacement/pressure unknown. |
 | function | `velocity_pressure(domain, *, velocity_degree: int = 2, pressure_degree: int = 1, name: str = 'VelocityPressure') -> VelocityPressureUnknown` | Create a Taylor--Hood incompressible-flow unknown. |
-| function | `temperature(domain, *, degree: int = 1, value = 0.0) -> UnknownField` | Create a temperature unknown for heat-transfer workflows. |
+| function | `temperature(domain, *, degree: int = 1, value = 0.0, element = None) -> UnknownField` | Create a temperature unknown for heat-transfer workflows. |
 | function | `wrap(function, *, name: str \| None = None) -> Field` | Wrap a DOLFINx function as an AgentFEM field. |
 | function | `unwrap(field_or_function)` | Return the underlying DOLFINx function when given an AgentFEM field. |
 | function | `empty_like(field_or_function, *, name: str \| None = None) -> Field` | Create a zero-valued field with the same function space. |
@@ -748,6 +748,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `output_plan(directory, *, field: FieldOutput \| None = None, requests = (), presentation: PresentationOutput \| None = None, basename: str = 'results') -> OutputPlan` | Create a complete finite-strain output plan. |
 | function | `periodic_cell_history(constraint, *, basename: str = 'homogenized_history') -> PeriodicCellHistoryRequest` | Public AgentFEM object. |
 | function | `probe_history(name: str, *, at, field = None, component: int \| None = None, unit: str \| None = None, description: str = '') -> ProbeHistoryRequest` | Create a point-probe history for accepted static or transient states. |
+| function | `heat_reaction_history(name: str, *, on, unit = None)` | Record heat entering through one prescribed-temperature support per implicit Euler increment. |
 | function | `presentation(*, comparison: bool = True, animation: str \| None = 'gif', scalar: str = 'UMAG', fps: int = 2) -> PresentationOutput` | Public AgentFEM object. |
 | function | `solver_history() -> SolverHistoryRequest` | Public AgentFEM object. |
 | function | `source_node_history(nodes, **points: int) -> SourceNodeHistoryRequest` | Public AgentFEM object. |
@@ -1090,6 +1091,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `thickness_quadrature(thickness, *, layers, rule)` | Through-thickness positions and physical weights on [-h/2, h/2]. |
 | function | `reference_quadrature(cell: str, metadata)` | Resolve standard Basix degree or signed custom UFL cell quadrature. |
 | function | `simplex_cubic_quadrature(cell: str) -> dict[str, object]` | Hammer–Stroud degree-three rule as UFL measure metadata. |
+| function | `quad8_scalar_element()` | Nodal scalar Q8 with edge midpoints, e.g. fields.temperature(domain, element=...). |
 | function | `quad8_displacement_element()` | Two-component nodal serendipity Q8 on a planar quadrilateral mesh. |
 | function | `tet15_mass_lumped(*, shape = (3,))` | Published enriched degree-two positive-mass tetrahedron; not C3D10M. |
 | function | `composite_tet10(coordinates)` | Affine composite Tet10 local operators; select its Step using composite_tet10_policy. |
