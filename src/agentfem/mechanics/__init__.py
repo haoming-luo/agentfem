@@ -8,6 +8,7 @@ from importlib import import_module as _import_module
 # Preserve public discovery order. Geometry and material helpers must not
 # load unrelated nonlinear solvers or require their optional dependencies.
 _DOCUMENTED_REEXPORTS = {
+    "ConformingElasticity": "conforming",
     "displacement_controlled_response": "path_response",
     "load_controlled_response": "path_response",
     "periodic_elasticity": "homogenization",

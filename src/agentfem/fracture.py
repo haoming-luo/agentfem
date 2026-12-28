@@ -59,6 +59,7 @@ from .fracture_integrals import (
     interaction_integral,
     interaction_integral_report,
 )
+from ._discrete_tip import DiscreteMode, DiscreteTipIntegrals, discrete_tip_integrals
 from .fracture_fem import (
     dolfinx_j_integral_paths,
     dolfinx_patch_weight,
@@ -5120,6 +5121,9 @@ __all__ = [
     "dolfinx_interaction_integral_report",
     "dolfinx_interaction_integral_samples",
     "discrete_mode_intensity",
+    "DiscreteMode",
+    "DiscreteTipIntegrals",
+    "discrete_tip_integrals",
     "interaction_integral",
     "interaction_integral_report",
     "linear_elastic_fracture_material",

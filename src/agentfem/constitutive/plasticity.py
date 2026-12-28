@@ -1331,13 +1331,31 @@ class J2LinearIsotropicHardening(_J2IsotropicHardening):
         """
         if self.hardening_modulus != 0.:
             raise ValueError("The perfect plane-stress batch requires zero hardening.")
+        return self.plane_stress_batch(strain, plastic_strain, np.zeros(np.shape(strain)[:-1]))[:3]
+
+    def plane_stress_batch(self, strain, plastic_strain, equivalent_plastic_strain):
+        """Backward Euler J2 for a batch of small-strain plane-stress points.
+
+        Engineering strains have shape (..., 3) and order xx, yy, 2xy.
+        Accumulated equivalent plastic strain has shape (...,). Return the
+        physical stress (xx, yy, xy), its consistent engineering tangent,
+        and *uncommitted* updates of both state arrays. Supports unloading
+        and reverse flow. H=0 uses the same projection as perfect plasticity.
+        """
         eps, old = np.asarray(strain, dtype=float), np.asarray(plastic_strain, dtype=float)
         if (old.shape != eps.shape or eps.shape[-1:] != (3,)
                 or not np.all(np.isfinite(eps)) or not np.all(np.isfinite(old))):
             raise ValueError("Expected matching finite engineering strain arrays (..., 3).")
         nu = self.poisson
-        strength = self.yield_stress / self.young
-        # Normalize by E; solve (S + lambda Q) s = trial with s^T Q s = k^2.
+        p = np.asarray(equivalent_plastic_strain, dtype=float)
+        if p.shape != eps.shape[:-1] or not np.all(np.isfinite(p)) or np.any(p < 0):
+            raise ValueError("Expected one finite nonnegative accumulated strain per point.")
+        h = self.hardening_modulus / self.young
+        strength = self.yield_stress / self.young + h*p
+        # Normalize stresses by E. Set mu = delta_p / strength_old,
+        # lambda = mu / (1+h*mu). Then (S+lambda Q)s = eps-old, and
+        # s/(1+h*mu) lies on the OLD surface. This shifts the denominators
+        # by h and preserves the monotone scalar solve for all H >= 0.
         # Diagonalize once per batch, then solve scalar monotone equations.
         S = np.array([[1., -nu, 0.], [-nu, 1., 0.], [0., 0., 2.*(1.+nu)]])
         Q = np.array([[1., -.5, 0.], [-.5, 1., 0.], [0., 0., 3.]])
@@ -1348,26 +1366,32 @@ class J2LinearIsotropicHardening(_J2IsotropicHardening):
         # A lower bound on lambda from the largest eigenvalue avoids slow
         # initial progress on far-outside trials (e.g. Newton predictors).
         ratio = np.sqrt(np.sum(q*rhs*rhs, axis=-1))/strength
-        multiplier = np.asarray(np.maximum(ratio - 1., 0.) / q[-1])
+        shifted = q + h
+        multiplier = np.asarray(np.maximum(ratio - 1., 0.) / shifted[-1])
         for _ in range(50):
-            coef = 1./(1. + multiplier[..., None]*q)
+            coef = 1./(1. + multiplier[..., None]*shifted)
             v = rhs*coef
             gap = np.sum(q*v*v, axis=-1) - strength**2
             if np.all(gap <= 2.e-13*strength**2):
                 break
-            slope = 2.*np.sum((q*v)**2*coef, axis=-1)
+            slope = 2.*np.sum(q*shifted*v*v*coef, axis=-1)
             multiplier += np.divide(gap, slope, out=np.zeros_like(gap), where=gap>0.)
         else:
             raise RuntimeError("Plane-stress J2 batch return did not converge.")
+        scale = 1. + h*multiplier
+        v = v*scale[..., None]
+        coef = coef*scale[..., None]
         stress = v @ T.T
         tangent = (T*coef[..., None, :]) @ T.T
         normal = stress @ Q
         direction = (coef*q*v) @ T.T
-        denom = np.sum(normal*direction, axis=-1)
+        # Consistency derivative adds h*q_equiv**2 / (1-h*lambda).
+        denom = np.sum(normal*direction, axis=-1) + h*strength**2*scale**3
         active = multiplier > 0.
         tangent -= (direction[..., :, None]*direction[..., None, :])*np.divide(
             1., denom, where=active, out=np.zeros_like(denom))[..., None, None]
-        return self.young*stress, self.young*tangent, old + multiplier[..., None]*normal
+        plastic = old + (multiplier/scale)[..., None]*normal
+        return self.young*stress, self.young*tangent, plastic, p + multiplier*strength
 
     def as_dict(self):
         return dict(name=self.name, model="j2_linear_isotropic_hardening",

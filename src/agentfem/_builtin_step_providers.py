@@ -44,11 +44,15 @@ from .step_providers import (
 def _accept_shell_load(model, request):
     if getattr(getattr(model, "study", None), "assumption", None) != "shell":
         return False
-    from .operators._plastic_shell import PlasticShellAssembly
-    return isinstance(request.target, PlasticShellAssembly) and _procedure_method(model, request) == "newton"
+    from .operators._shell_path import ShellLoadPath
+    return isinstance(request.target, ShellLoadPath) and _procedure_method(model, request) == "newton"
 
 
 def _lower_shell_load(model, request):
+    from .operators._dkt_shell import DKTAssembly
+    if isinstance(request.target, DKTAssembly):
+        from ._step_dkt_shell import DKTLoadStep
+        return model.add_step(DKTLoadStep(model, request))
     from ._step_plastic_shell import ShellLoadStep
     return model.add_step(ShellLoadStep(model, request))
 
@@ -1634,7 +1638,7 @@ register_step_provider(StepProvider(
     name="plastic_shell_load",
     analyses=("nonlinear_static",), procedure="standard/newton",
     accepts=_accept_shell_load, lower=_lower_shell_load, priority=180,
-    description="Finite-rotation plastic shell with reference loads on a flat reference surface. Serial shell_surface pairs support translating 3D analytical or oriented triangle tools with scalar penalty and optional Coulomb friction. Use a separate stage for planar profiles. Optional profile-tangent friction is serial; one force-controlled translation supports serial fixed increments.",
+    description="Plastic shell: serial small-rotation DKT with linearly hardening or ideal J2, proportional prescribed values and dead loads (no contact), or finite rotations with reference loads. For finite rotations, serial shell_surface pairs support translating 3D analytical or oriented triangle tools with scalar penalty and optional Coulomb friction. Use a separate stage for planar profiles. Optional profile-tangent friction is serial; one force-controlled translation supports serial fixed increments.",
     option_contract=StepOptionContract(
         accepted=("K", "F", "constraints", "solver_options", "name", "amplitude", "incrementation", "duration", "output"),
         required=("amplitude", "incrementation", "duration")),

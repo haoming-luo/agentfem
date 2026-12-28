@@ -23,13 +23,22 @@ def triangle_grid_connectivity(shape, *, diagonal="00-11"):
     increasing i toward increasing j. The diagonal joins opposite corners of
     each quad, e.g. 10-01 joins [i+1,j] and [i,j+1]. Coordinates stay with
     the project; pass the resulting indices and vertices to mesh.from_arrays.
+    For alternating diagonals choose 'alternate_i' or 'alternate_j'; the
+    first strip uses 00-11 and the next uses 10-01 along the named index.
     """
     shape = tuple(shape)
     if len(shape) != 2 or any(isinstance(v,bool) or not isinstance(v,(int,np.integer)) or v < 2 for v in shape):
         raise ValueError("Expected two grid vertex counts of at least two.")
     indices = np.arange(int(shape[0])*int(shape[1]), dtype=np.int64).reshape(shape)
     corners = (indices[:-1,:-1],indices[1:,:-1],indices[:-1,1:],indices[1:,1:])
-    triangles = _split_quad(*corners, diagonal)
+    if diagonal in ("alternate_i", "alternate_j"):
+        i, j = np.ogrid[:shape[0]-1, :shape[1]-1]
+        alternate = (i if diagonal == "alternate_i" else j) % 2
+        triangles = tuple(tuple(np.where(alternate, b, a) for a,b in zip(ta,tb))
+                          for ta,tb in zip(_split_quad(*corners,"00-11"),
+                                           _split_quad(*corners,"10-01")))
+    else:
+        triangles = _split_quad(*corners, diagonal)
     return np.stack([np.stack(t,axis=-1) for t in triangles],axis=-2).reshape(-1,3)
 
 

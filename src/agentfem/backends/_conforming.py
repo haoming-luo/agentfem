@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""One-rank assembly of variational blocks on a common nodal space."""
+
+import numpy as np
+
+from ._serial_factor import factorize
+
+
+def _matrix(op):
+    from scipy.sparse import csr_matrix
+
+    A = op.assemble_matrix()
+    if not hasattr(A, "getValuesCSR"):
+        return A.tocoo()
+    try:
+        ptr, col, data = A.getValuesCSR()
+        return csr_matrix((data, col, ptr), shape=A.getSize(), copy=True).tocoo()
+    finally:
+        A.destroy()
+
+
+def _vector(op):
+    b = op.assemble_vector()
+    if isinstance(b, np.ndarray):
+        return b
+    try:
+        return b.array.copy()
+    finally:
+        b.destroy()
+
+
+def solve_blocks(blocks, size, prescribed, tolerance):
+    """Identify DOFs by injection and lift strong conditions before factoring."""
+    from scipy.sparse import coo_matrix, csr_matrix
+
+    K = csr_matrix((size, size))
+    F = np.zeros(size)
+    for mapping, stiffness, force in blocks:
+        A = _matrix(stiffness)
+        if np.iscomplexobj(A.data):
+            raise ValueError("Conforming serial assembly requires real scalars.")
+        K += coo_matrix((A.data, (mapping[A.row], mapping[A.col])), shape=K.shape).tocsr()
+        if force is not None:
+            F[mapping] += _vector(force)
+    fixed = np.array(list(prescribed), dtype=int)
+    free = np.setdiff1d(np.arange(size), fixed)
+    U = np.zeros(size)
+    U[fixed] = list(prescribed.values())
+    rhs = (F-K@U)[free]
+    if len(free):
+        U[free] = factorize(K[free][:, free]).solve(rhs)
+    internal = K@U
+    residual = internal-F
+    scale = max(np.linalg.norm(rhs), np.linalg.norm(F), np.finfo(float).tiny)
+    error = float(np.linalg.norm(residual[free])/scale)
+    if not np.isfinite(U).all() or not np.isfinite(error) or error > tolerance:
+        raise ValueError(f"Conforming solve failed free-DOF equilibrium: {error:g}.")
+    reaction = np.zeros(size)
+    reaction[fixed] = residual[fixed]
+    return U, F, reaction, float(U@internal/2), error

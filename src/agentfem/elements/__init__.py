@@ -513,7 +513,66 @@ def _normal_label(value) -> str | None:
     return str(name if name is not None else value).split(".")[-1]
 
 
+def reference_quadrature(cell: str, metadata):
+    """Resolve standard Basix degree or signed custom UFL cell quadrature.
+
+    Returns reference points and reference weights before geometric scaling.
+    Custom rules must integrate constants exactly on the reference cell;
+    signed weights are allowed, but unstable or underintegrated rules remain
+    the caller's responsibility.
+    """
+    from numbers import Integral
+    import basix
+    import numpy as np
+
+    volumes = {"triangle": .5, "quadrilateral": 1., "tetrahedron": 1/6}
+    if cell not in volumes:
+        raise ValueError("Choose triangle, quadrilateral or tetrahedron.")
+    if set(metadata) == {"quadrature_degree"}:
+        degree = metadata["quadrature_degree"]
+        if isinstance(degree, bool) or not isinstance(degree, Integral) or degree < 0:
+            raise ValueError("Expected nonnegative integer quadrature_degree.")
+        return basix.make_quadrature(basix.CellType[cell], int(degree))
+    if (set(metadata) != {"quadrature_rule", "quadrature_points", "quadrature_weights"}
+            or metadata["quadrature_rule"] != "custom"):
+        raise ValueError("Specify a quadrature_degree or custom points and weights.")
+    points = np.asarray(metadata["quadrature_points"], dtype=float)
+    weights = np.asarray(metadata["quadrature_weights"], dtype=float)
+    dim = 3 if cell == "tetrahedron" else 2
+    if (weights.ndim != 1 or points.shape != (weights.size, dim)
+            or not np.isfinite(points).all() or not np.isfinite(weights).all()
+            or np.any(points < 0.) or np.any(points > 1.)
+            or (cell != "quadrilateral" and np.any(points.sum(axis=1) > 1.+1.e-13))
+            or not np.isclose(weights.sum(), volumes[cell], atol=1.e-12, rtol=1.e-12)):
+        raise ValueError(f"Invalid {cell} integration rule.")
+    return points, weights
+
+
+def simplex_cubic_quadrature(cell: str) -> dict[str, object]:
+    """Hammer–Stroud degree-three rule as UFL measure metadata.
+
+    The reference triangle (four points) and tetrahedron (five) have
+    volumes 1/2 and 1/6. The negative centroid weight is intentional;
+    this is not a positive mass-lumping or damage averaging scheme.
+    """
+    from math import factorial
+    import numpy as np
+
+    if cell not in ("triangle", "tetrahedron"):
+        raise ValueError("Choose triangle or tetrahedron for cubic simplex integration.")
+    d = 2 if cell == "triangle" else 3
+    # Permutations of the barycentric point (3,1,...,1)/(d+3),
+    # dropping the coordinate belonging to the reference origin.
+    points = np.vstack((np.full(d, 1/(d+1)), (1+2*np.eye(d+1)[:, 1:])/(d+3)))
+    weights = np.full(d+2, (d+3)**2/(4*(d+1)*(d+2)))
+    weights[0] = -(d+1)**2/(4*(d+2))
+    return {"quadrature_rule": "custom", "quadrature_points": points,
+            "quadrature_weights": weights/factorial(d)}
+
+
 __all__ = [
+    "reference_quadrature",
+    "simplex_cubic_quadrature",
     "tet15_mass_lumped",
     "ExplicitHexBodyKernel", "ExplicitHexBodyOutput", "ExplicitHexGeometry", "explicit_hex_kernel",
     "native_explicit_hex_kernel",
