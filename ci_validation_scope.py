@@ -184,6 +184,8 @@ _SOURCE_TEST_MAP.update(dict.fromkeys(_P92_CONTROL_INPUTS, _P92_CONTROL_TESTS))
 _SOURCE_TEST_MAP["tools/p92_published_recovery_reference.py"] += _P92_CONTROL_TESTS
 
 _CORE_SOURCE_TEST_MAP = {
+    "src/agentfem/mechanics/_matrix_free.py": ("tests/test_matrix_free.py",),
+    "validation/portability/verify_matrix_free": ("tests/test_matrix_free.py",),
     "src/agentfem/constitutive/creep.py": (
         "tests/test_creep_thermal_batch.py",
         "tests/test_creep_activation.py",
@@ -665,6 +667,9 @@ _CORE_SOURCE_MPI_TEST_MAP = {
     ),
     "src/agentfem/checkpointing.py": ("tests/test_parallel_transient.py",),
     "src/agentfem/fatigue_fracture.py": ("tests/test_parallel_cohesive.py",),
+    "src/agentfem/mechanics/_matrix_free.py": ("tests/test_matrix_free_mpi.py",),
+    "tests/test_matrix_free_mpi.py": ("tests/test_matrix_free_mpi.py",),
+    "validation/portability/verify_matrix_free": ("tests/test_matrix_free_mpi.py",),
     "src/agentfem/boundary_models/mechanical.py": (
         "tests/test_rigid_obstacle_contact.py",
     ),
@@ -819,6 +824,31 @@ _ML_PREFIXES = (
     "src/agentfem/surrogates",
     "tests/test_datasets.py",
     "tests/test_surrogates.py",
+    # The same optional wheel job exercises CPU tensors without a CUDA runner.
+    "src/agentfem/time/_cuda_step.py",
+    "src/agentfem/time/_explicit_arrays.py",
+    "src/agentfem/elements/_local_assembly.py",
+    "src/agentfem/constitutive/_j2_batch.py",
+    "src/agentfem/constitutive/_device_batch.py",
+    "src/agentfem/backends/_cudss.py",
+    "src/agentfem/mechanics/_matrix_free",
+    "src/agentfem/constitutive/fiber_damage.py",
+    "src/agentfem/_step_resident.py",
+    "src/agentfem/_gpu_probe.py",
+    "src/agentfem/_transient_problems.py",
+    "src/agentfem/step_providers.py",
+    "tests/test_resident_",
+    "tests/test_gpu_sparse.py",
+    "tests/test_gpu_material_performance.py",
+    "tests/test_matrix_free",
+    "tests/test_device_energy.py",
+    "tests/test_j2_factored.py",
+    "tests/test_explicit_gpu_replay.py",
+    "validation/portability/verify_resident_",
+    "validation/portability/verify_device_energy.py",
+    "validation/portability/verify_material_throughput.py",
+    "validation/portability/verify_matrix_free",
+    "validation/portability/verify_gpu",
 )
 
 
@@ -952,7 +982,11 @@ def classify_changes(
         mpi_tests.clear()
         mpi_drivers.clear()
     tests = tuple(sorted(selected_tests))
-    ml = level == "release" or any(path.startswith(_ML_PREFIXES) for path in normalized)
+    ml = level == "release" or any(
+        path.startswith(_ML_PREFIXES)
+        or (path.startswith("src/agentfem/") and Path(path).name.startswith("_resident_"))
+        for path in normalized
+    )
     return ValidationScope(
         level,
         tests=tests,

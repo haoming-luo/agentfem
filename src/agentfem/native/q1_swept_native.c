@@ -184,8 +184,8 @@ static double local_clearance(const double *p,const double *q,const double *a,
 static int64_t swept_impl(const int64_t*cells,int64_t nq,int64_t nn,int64_t capacity,
  const int64_t*left,const int64_t*right,const int64_t*facet,
  const double*x0,const double*x1,const double*p0,const double*p1,
- double*lo,double*hi,int64_t*stack,int64_t*out,const double*gaps,double*clearance){
- for(int64_t i=nn-1;i>=0;i--){
+ double*lo,double*hi,int64_t*stack,int64_t*out,const double*gaps,double*clearance,int refit){
+ if(refit)for(int64_t i=nn-1;i>=0;i--){
   int64_t f=facet[i];
   for(int j=0;j<3;j++){
    if(f>=0){double l=INFINITY,u=-INFINITY;
@@ -268,7 +268,14 @@ int64_t swept_candidates(int64_t nq,int64_t nn,int64_t capacity,
  const int64_t*left,const int64_t*right,const int64_t*facet,
  const double*x0,const double*x1,const double*p0,const double*p1,
  double*lo,double*hi,int64_t*stack,int64_t*out){
- return swept_impl(NULL,nq,nn,capacity,left,right,facet,x0,x1,p0,p1,lo,hi,stack,out,NULL,NULL);
+ return swept_impl(NULL,nq,nn,capacity,left,right,facet,x0,x1,p0,p1,lo,hi,stack,out,NULL,NULL,1);
+}
+
+static int valid_cells(int64_t vertex_count,const int64_t *cells,int64_t nn){
+ if(!cells || vertex_count<=0 || nn<=0 || nn%2==0)return 0;
+ for(int64_t i=0;i<4*(nn/2+1);i++)
+  if(cells[i]<0 || cells[i]>=vertex_count)return 0;
+ return 1;
 }
 
 int64_t swept_indexed_candidates(int64_t vertex_count,const int64_t*cells,
@@ -276,19 +283,26 @@ int64_t swept_indexed_candidates(int64_t vertex_count,const int64_t*cells,
  const int64_t*left,const int64_t*right,const int64_t*facet,
  const double*x0,const double*x1,const double*p0,const double*p1,
  double*lo,double*hi,int64_t*stack,int64_t*out){
- if(!cells || vertex_count<=0 || nn<=0 || nn%2==0)return -1;
- for(int64_t i=0;i<4*(nn/2+1);i++){
-  if(cells[i]<0 || cells[i]>=vertex_count)return -1;
- }
- return swept_impl(cells,nq,nn,capacity,left,right,facet,x0,x1,p0,p1,lo,hi,stack,out,NULL,NULL);
+ if(!valid_cells(vertex_count,cells,nn))return -1;
+ return swept_impl(cells,nq,nn,capacity,left,right,facet,x0,x1,p0,p1,lo,hi,stack,out,NULL,NULL,1);
+}
+
+/* The caller owns the boxes produced by swept_exterior_clearance.
+ * The same endpoint coordinates and ordered topology are mandatory.
+ * Always traverse anew for the supplied queries. */
+int64_t swept_prepared_candidates(int64_t vertex_count,const int64_t*cells,
+ int64_t nq,int64_t nn,int64_t capacity,
+ const int64_t*left,const int64_t*right,const int64_t*facet,
+ const double*x0,const double*x1,const double*p0,const double*p1,
+ double*lo,double*hi,int64_t*stack,int64_t*out){
+ if(!valid_cells(vertex_count,cells,nn))return -1;
+ return swept_impl(cells,nq,nn,capacity,left,right,facet,x0,x1,p0,p1,lo,hi,stack,out,NULL,NULL,0);
 }
 
 int64_t swept_exterior_clearance(int64_t vertex_count,const int64_t*cells,
  int64_t nq,int64_t nn,const int64_t*left,const int64_t*right,const int64_t*facet,
  const double*x0,const double*x1,const double*p0,const double*p1,
  double*lo,double*hi,int64_t*stack,const double*gaps,double*clearance){
- if(!cells || vertex_count<=0 || nn<=0 || nn%2==0)return -1;
- for(int64_t i=0;i<4*(nn/2+1);i++)
-  if(cells[i]<0 || cells[i]>=vertex_count)return -1;
- return swept_impl(cells,nq,nn,0,left,right,facet,x0,x1,p0,p1,lo,hi,stack,NULL,gaps,clearance);
+ if(!valid_cells(vertex_count,cells,nn))return -1;
+ return swept_impl(cells,nq,nn,0,left,right,facet,x0,x1,p0,p1,lo,hi,stack,NULL,gaps,clearance,1);
 }

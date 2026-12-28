@@ -18,6 +18,7 @@
 
 #include "_hex_affine_native.h"
 #include "_screened_jacobians.h"
+#include "_triangle_pairs.h"
 
 static PyObject *screen(PyObject *self, PyObject *args) {
     PyObject *objects[5]; Py_buffer b[5] = {{0}};
@@ -376,6 +377,8 @@ static PyObject *bounded_shift(PyObject *self, PyObject *args) {
 }
 
 static PyMethodDef methods[]={
+    {"_triangle_pairs",triangle_pairs,METH_VARARGS,"Project indexed point-triangle pairs in FP64."},
+    {"_triangle_boxes",triangle_boxes,METH_VARARGS,"Bounded traversal of the point-triangle BVH."},
     {"bounded_shift",bounded_shift,METH_VARARGS,"Check finite current positions and Cartesian travel."},
     {"_bounded_motion",bounded_motion,METH_VARARGS,"Screen Cartesian travel and coordinate headroom."},
     {"_trial_matches",trial_matches,METH_VARARGS,"Compare a field or indexed nodal triples to a trial."},

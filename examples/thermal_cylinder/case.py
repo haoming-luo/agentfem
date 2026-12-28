@@ -59,7 +59,7 @@ def simulate(output, *, inner_temperature=400., outer_temperature=300., radial_c
 
 
 def main():
-    run = project.current_run()
+    run = project.current_run(comm=MPI.COMM_WORLD)
     result = simulate(run.artifact("results.xdmf"))
     run.publish(result, comm=MPI.COMM_WORLD)
     return result

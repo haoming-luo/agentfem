@@ -279,3 +279,58 @@ def test_recording_cannot_be_enabled_after_construction():
     step.material_points = (results.material_point("a", cell=0),)
     with pytest.raises(ValueError, match="when constructing"):
         step.solve()
+
+
+def test_reference_site_matches_numbered_history_and_restart(tmp_path):
+    numbered = _step()
+    reference = numbered.solve_result()
+    point = reference.metadata["material_point_history"]["points"][0]
+    target = point["reference_position"]
+    request = results.material_point("a", at=target, tolerance=1.e-9)
+    first = _step(requests=(request,))
+    first.solve(until=2.)
+    checkpoint = first.save_checkpoint(tmp_path/"position", portable=True)
+    restored = _step(requests=(request,))
+    restored.load_checkpoint(checkpoint)
+    actual = restored.solve_result()
+    selected, = actual.metadata["material_point_history"]["points"]
+    assert selected["cell"] == point["cell"] and selected["point"] == point["point"]
+    assert selected["distance"] < 1.e-12 and selected["at"] == target
+    original = restored._point_history.identity
+    shifted = {**original, "points": [{**selected, "distance": 1.e-16}]}
+    restored._point_history._validate_identity(shifted)
+    shifted["points"][0]["distance"] = .01
+    with pytest.raises(ValueError, match="distance"):
+        restored._point_history._validate_identity(shifted)
+    for key in ("a.S", "a.E", "a.TEMP"):
+        np.testing.assert_allclose(actual.histories[key].values, reference.histories[key].values,
+                                   rtol=1.e-8, atol=1.e-8)
+    with pytest.raises(ValueError):
+        _step(requests=(replace(request, tolerance=2.e-9),)).load_checkpoint(checkpoint)
+
+
+def test_reference_site_never_crosses_regions_or_picks_ties():
+    a = .5 - .5/np.sqrt(3)
+    target = (1., a, a)
+    common = results.material_point("probe", at=target, tolerance=.3)
+    with pytest.raises(ValueError, match="Ambiguous"):
+        _step(requests=(common,))
+    with pytest.raises(ValueError, match="region"):
+        _step(regional=True, requests=(common,))
+    with pytest.raises(ValueError, match="tolerance"):
+        _step(requests=(replace(common, tolerance=.01),))
+    for region, side in (("left", -1), ("right", 1)):
+        result = _step(regional=True, requests=(replace(common, region=region),)).solve_result()
+        site, = result.metadata["material_point_history"]["points"]
+        assert site["region"] == region and site["distance"] == pytest.approx(a)
+        assert site["reference_position"][0] == pytest.approx(1. + side*a)
+
+
+@pytest.mark.parametrize("options", [
+    {"at": (1.,)}, {"at": (np.nan,), "tolerance": 1.},
+    {"cell": 1, "at": (1.,), "tolerance": .2}, {"at": (0.,), "tolerance": -1.},
+    {"point": 0, "at": (1.,), "tolerance": .5}, {"cell": 0, "region": "left"},
+])
+def test_reference_site_invalid_selection(options):
+    with pytest.raises(ValueError):
+        results.material_point("invalid", **options)

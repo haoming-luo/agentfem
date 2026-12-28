@@ -37,6 +37,23 @@ def _assemble_newton_rhs(residual_form, tangent_form, bcs, solution, *, add_loca
 def make_form(ufl_form):
     """Compile a UFL form for assembly."""
 
+    from dolfinx import has_petsc
+    if not has_petsc:
+        from .backends._compiled_forms import bind, UnsupportedForm
+        if not isinstance(ufl_form, ufl.Form):
+            raise UnsupportedForm("Expected one integrated UFL form.")
+        args = ufl_form.arguments()
+        if args:
+            space = args[0].ufl_function_space()
+        elif ufl_form.coefficients():
+            space = ufl_form.coefficients()[0].ufl_function_space()
+        else:
+            # A constant functional has only its integration mesh.
+            from types import SimpleNamespace
+            from dolfinx.mesh import Mesh
+            domain = ufl.domain.extract_unique_domain(ufl_form)
+            space = SimpleNamespace(mesh=Mesh(domain.ufl_cargo(), domain))
+        return bind(ufl_form, space)[0]
     if isinstance(ufl_form, ufl.Form):
         ufl_form = _shared_exterior_domains(ufl_form)
     return fem.form(ufl_form)

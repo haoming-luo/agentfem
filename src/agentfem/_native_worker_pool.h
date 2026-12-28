@@ -1,11 +1,17 @@
 /* SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
  * SPDX-License-Identifier: Apache-2.0
- * Instance-owned sleeping workers. No numerical state, retained job buffers,
+ * Instance-owned sleeping workers. No accepted state, retained caller buffers,
  * global executor, busy wait or callback into Python on the scheduler path.
  */
 #include <unistd.h>
 typedef struct native_pool NativePool;
-typedef struct { NativePool *pool; int index; } NativeWorker;
+typedef struct {
+    NativePool *pool;
+    int index;
+    /* Private scratch only. No caller-owned or accepted arrays. */
+    double *history_scratch;
+    size_t history_capacity;
+} NativeWorker;
 struct native_pool {
     PyObject_HEAD
     pthread_mutex_t mutex;
@@ -87,6 +93,7 @@ static void native_pool_shutdown(NativePool *pool) {
     Py_BEGIN_ALLOW_THREADS
     for(int i=0;i<pool->started;i++)pthread_join(pool->threads[i],NULL);
     Py_END_ALLOW_THREADS
+    for(int i=0;i<pool->started;i++)free(pool->arguments[i].history_scratch);
     pthread_cond_destroy(&pool->ready);pthread_cond_destroy(&pool->done);
     pthread_mutex_destroy(&pool->mutex);
 }
@@ -106,7 +113,9 @@ static void native_pool_dealloc(NativePool *pool) {
 #include "_history_screen.h"
 #include "_hex_node_gather.h"
 #include "_central_fields.h"
+#include "_bulk_columns.h"
 static PyMethodDef native_pool_methods[]={
+    {"_bulk_columns",(PyCFunction)bulk_columns,METH_VARARGS,"Prepare checked current bulk viscosity coefficients"},
     {"_central_fields",(PyCFunction)central_fields,METH_VARARGS,"Central difference predictor or corrector on independent rows"},
     {"_secant_fields",(PyCFunction)secant_fields,METH_VARARGS,"Compute immutable increments and secants"},
     {"_kinetic_products",(PyCFunction)kinetic_products,METH_VARARGS,"Form mass times squared velocity"},
@@ -139,7 +148,7 @@ static PyObject *native_pool_create(PyObject *self,PyObject *argument) {
     if(pthread_cond_init(&pool->ready,NULL))goto ready_failed;
     if(pthread_cond_init(&pool->done,NULL))goto done_failed;
     for(int i=0;i<count;i++) {
-        pool->arguments[i]=(NativeWorker){pool,i};
+        pool->arguments[i]=(NativeWorker){pool,i,NULL,0};
         if(pthread_create(&pool->threads[i],NULL,native_pool_worker,&pool->arguments[i])) {
             Py_DECREF(pool);PyErr_SetString(PyExc_RuntimeError,"Native worker creation failed");return NULL;
         }

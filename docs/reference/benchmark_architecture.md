@@ -11,6 +11,56 @@ A reader should be able to change the material, move a support, change the
 loading path and identify the measured quantity without opening solver code.
 Review the resulting numerical change as well as the default answer.
 
+**Read the case before running it.** A reader unfamiliar with the project
+should be able to answer these questions without following a solver call:
+
+1. What is the physical question, unit system and approximation?
+2. What geometry, frame, regions, elements and integration rule represent it?
+3. What fields and laws apply where? Which table, units and extrapolation?
+4. What is the initial state, including any preload? Which motions are fixed?
+5. Where do loads, contacts and interactions act, with which signs and units?
+6. In what order? What persists, unloads or resets? What controls increments
+   and termination? Distinguish seconds, fractions of a path and travel.
+7. Which observable, at which location, layer and accepted times? Is it
+   raw, projected or averaged? Which outputs can actually restart the run?
+8. Which independent reference applies, how is error normalized, what is
+   the limit? For exploration, say which claims remain unverified.
+
+These are review questions, not mandatory headings. A mesh reader may return
+named sets. It must not quietly import supports, contacts or process steps.
+Keep material integration in the material provider. Show the law and its
+inputs in the case. Keep run settings in `agentfem.toml`. Promote common
+mechanics or a demonstrated correctness fix to its existing owner; do not
+create another Step, solver, schema or case-specific façade just for brevity.
+
+Use `run.artifact(...)` to choose an output location, and
+`result.add_artifact(key, path, required=True)` for each promised file
+after writing it. This prevents a missing file or a conflicting key from
+passing publication. Register both CSV and metadata from
+`results.write_dynamic_history`; compare clock name, unit and samples
+before combining columns. Keep load or travel curves on their own axes.
+
+For direct MPI launches, use `project.current_run(comm=domain.comm)` so
+each process receives the same run ID and directory. If all ranks hold
+the same complete result, use `run.publish(result, comm=domain.comm)`.
+When the writer gathers the inventory on rank zero, publish once there
+and propagate any error with `provenance.collective_call`.
+
+**Acceptance drill.** Use the installed package outside the source checkout.
+Record a baseline and predict one change before rerunning (e.g. double the
+Norton coefficient at fixed traction). Inspect each named run, not the newest
+file. Require successful execution, a matching published result and readable
+artifacts. Check the actual observable and an intentionally wrong control.
+Keep the frozen numerical target separate from an editable reference. If
+the assumptions no longer hold, decline that comparison. An exit code, a
+result seal, numerical agreement and experimental validation answer different
+questions. For restart compare the same accepted trajectory, including state;
+for timing match mesh, quadrature, time grid, contact, output and hardware.
+
+Installed review: `evidence/installed_projects/2026-12-27-case-review.md`
+records the changed-input checks, negative controls and scope of the
+published results. Re-run these checks on the target build.
+
 | Decision | Keep visible in the project | Reuse in the platform |
 | --- | --- | --- |
 | Geometry | Dimensions, symmetry, orientation, discretization and physical regions | Connectivity, distribution, coordinate and component indexing |

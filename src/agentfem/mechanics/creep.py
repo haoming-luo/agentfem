@@ -406,6 +406,7 @@ class ImplicitCreepStep:
                 channels["TEMP"] = {"shape": [], "unit": "K", "measure": "absolute temperature at the same integration point"}
             self._point_history = _MaterialPointRecorder(
                 self.material_points, self.state.stress, channels=channels, time_unit=self.time_unit,
+                regions=self.material if isinstance(self.material, QuadratureMaterialMap) else None,
                 scientific_identity={"step": self._portable_checkpoint_identity(),
                                      "units": None if self.unit_system is None else self.unit_system.summary()},
             )
@@ -441,7 +442,7 @@ class ImplicitCreepStep:
         # whose accepted point histories they cannot preserve.
         if not self.material_points:
             return {}
-        return {"material_points": [{"name": item.name, "cell": item.cell, "point": item.point}
+        return {"material_points": [item.selection()
                                     for item in self.material_points],
                 "point_history_units": None if self.unit_system is None else self.unit_system.summary()}
 
@@ -472,7 +473,10 @@ class ImplicitCreepStep:
         self._mechanical_solver_options = None
         self._mechanical_matrix = None
         try:
-            return self._solve_path(until=until)
+            # Thermal corrections have their own operator. Share only the
+            # mechanical analysis across the coupled iterations of this run.
+            with _newton.correction_plan(self.solver_options) as plan:
+                return self._solve_path(until=until, plan=plan)
         finally:
             if self._mechanical_ksp is not None:
                 self._mechanical_ksp.destroy()
@@ -486,7 +490,7 @@ class ImplicitCreepStep:
             finally:
                 self._mechanical_solve_active = False
 
-    def _solve_path(self, *, until: float | None = None):
+    def _solve_path(self, *, until: float | None = None, plan=None):
 
         self._validate_point_history()
         selected_until = self.duration if until is None else float(until)
@@ -599,6 +603,7 @@ class ImplicitCreepStep:
                 info = self._solve_increment(
                     increment=increment,
                     attempt=attempt,
+                    shared_plan=plan,
                     start_factor=accepted_factor,
                     target_factor=target_factor,
                     start_time=start_time,
@@ -733,6 +738,8 @@ class ImplicitCreepStep:
                 continue
 
             restore_trial()
+            if plan is not None:
+                plan.close()
             if not isinstance(self.incrementation, step_controls.AutomaticIncrementation):
                 reason = info.rejection_reason or "global Newton did not converge"
                 self._fail(reporter, info,
@@ -912,6 +919,7 @@ class ImplicitCreepStep:
         start_time: float,
         end_time: float,
         reporter,
+        shared_plan=None,
     ) -> CreepIncrementInfo:
         # Search on the affine space of this increment's prescribed values.
         # Otherwise the lifted RHS at an old (inadmissible) displacement can
@@ -977,11 +985,12 @@ class ImplicitCreepStep:
         def correct(evaluation, _iteration):
             nonlocal latest_update
             latest_update = evaluation.payload
-            if self._free is None:
+            if self._free is None and plan is None:
                 direction, reason = self._petsc_direction(evaluation)
             else:
-                direction, reason = _newton._serial_direction(
-                    self.tangent_form, self._free, evaluation.residual, self.solver_options)
+                direction, reason = _newton.correction_direction(
+                    self.tangent_form, self.bcs, evaluation.residual, self.solver_options,
+                    self._free, plan=plan)
             if reason:
                 return NewtonCorrection(False, step_length=0., rejection_reason=reason)
             iterate = self.solution if self._increment_field is None else self._increment_field
@@ -1022,13 +1031,14 @@ class ImplicitCreepStep:
                 ),
             )
 
-        outcome = run_newton_attempt(
-            self.solver_options,
-            evaluate=evaluate,
-            correct=correct,
-            release=_newton.release,
-            on_iteration=report_iteration,
-        )
+        with _newton.correction_plan(self.solver_options, shared_plan) as plan:
+            outcome = run_newton_attempt(
+                self.solver_options,
+                evaluate=evaluate,
+                correct=correct,
+                release=_newton.release,
+                on_iteration=report_iteration,
+            )
         update_info = outcome.payload or default_update_info
         rejection_reason = outcome.rejection_reason
         if rejection_reason == "maximum nonlinear iterations reached":

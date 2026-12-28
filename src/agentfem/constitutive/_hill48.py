@@ -4,6 +4,7 @@
 import numpy as np
 
 from ._sheet_history import SheetHistory
+from .._trial_failures import MaterialReturnError
 
 _SHEAR_I, _SHEAR_J = np.triu_indices(3, 1)
 _FLOW_I = np.array([0,1,0,0,1])
@@ -161,14 +162,14 @@ def hill_point_trial(F, Fp_old, p_old, *, law, young, poisson, strength, tangent
                           bounds=([-np.inf]*5+[0.],np.inf),
                           ftol=None, xtol=1e-13, gtol=1e-13, max_nfev=120)
         x = size*solve.x
+    if not converged and not np.isfinite(size * solve.fun).all():
+        raise FloatingPointError("Nonfinite Hill material-point residual.")
     if not converged and (not solve.success or np.max(np.abs(size*solve.fun)) > 1e-10):
-        import json
         replay = dict(F=F.tolist(), Fp_old=old.tolist(), p_old=float(p_old),
                       trial_q=float(trial_q), old_strength=float(sy),
                       status=int(solve.status), nfev=int(solve.nfev),
                       residual_inf=float(np.max(np.abs(size*solve.fun))))
-        raise RuntimeError("Hill material-point return did not converge. Replay: "
-                           + json.dumps(replay, separators=(",", ":")))
+        raise MaterialReturnError("Hill material-point return did not converge.", replay)
     P,fp,_,_ = state(x[:5],F)
     result = (P,fp,p_old+x[5])
     if not tangent:
@@ -288,10 +289,9 @@ class HillPointMaterial(SheetHistory):
         return MaterialPointOutput((sigma+sigma.T)/2,A,np.r_[fp.ravel(),p],
             tangent_convention=self.tangent_convention,state_schema=self.state_schema)
 
-    def _plane_stress_batch(self, request, tolerance):
-        """Condense normal stretch in the return itself for aligned flat sections."""
+    def _surface_backend(self, schema, tolerance):
         if (type(self.law) is not Hill48
-                or tolerance < 1.e-13 or request.state_schema != self.state_schema
+                or tolerance < 1.e-13 or schema != self.state_schema
                 or any(key in vars(self) for key in
                        ("update", "update_batch", "update_array_batch", "_batch_fields"))
                 or not 0 <= self.poisson <= .45
@@ -301,6 +301,50 @@ class HillPointMaterial(SheetHistory):
             from agentfem import _hill_surface
         except ImportError:
             return None
+        return _hill_surface
+
+    def _affine_sections(self, g, old, z, weights, pool=None, *, repair=None):
+        """Try the same plane-stress return and integrate its full derivative."""
+        if (type(self) is not HillPointMaterial
+                or "_surface_normal_guess" in vars(self) or "_plane_stress_batch" in vars(self)):
+            return None
+        backend = getattr(self._surface_backend(self.state_schema, 1.e-13), "_section_mask", None)
+        if backend is None or not np.isfinite(old).all() or not np.isfinite(g).all():
+            return None
+        count = len(g)
+        f = np.empty((count, len(z), 3, 3))
+        state = np.empty_like(old)
+        force, tangent = np.empty((count, 12)), np.empty((count, 12, 12))
+        n = self.law.normal
+        g = np.ascontiguousarray(g)
+
+        def block(s):
+            return backend(g[s], old[s], self._ep, self._sy, z, weights,
+                           f[s], state[s], force[s], tangent[s], self.young, self.poisson,
+                           n[0, 0], n[1, 1], n[0, 1], self.law.shear[0])
+
+        width = max(1, 4096//len(z))
+        if pool is None or count <= width:
+            flags = block(slice(None))
+        else:
+            blocks = (slice(i, i+width) for i in range(0, count, width))
+            flags = b"".join(pool.map(block, blocks))
+        valid = np.frombuffer(flags, dtype=np.bool_)
+        if not valid.all():
+            if repair is None or not valid.any():
+                return None
+            ids = np.flatnonzero(~valid)
+            replacement = repair(ids)
+            if replacement is None:
+                return None
+            f[ids], force[ids], tangent[ids], state[ids] = replacement
+        return f, force, tangent, state
+
+    def _plane_stress_batch(self, request, tolerance):
+        """Condense normal stretch in the return itself for aligned flat sections."""
+        _hill_surface = self._surface_backend(request.state_schema, tolerance)
+        if _hill_surface is None:
+            return None
         f = request.deformation_gradient_new.copy(order="C")
         # One contiguous row: 6 nominal stresses, 6x6 condensed derivative,
         # 10 state components and a positive transverse-column multiplier.
@@ -309,7 +353,7 @@ class HillPointMaterial(SheetHistory):
         _hill_surface.batch(f, request.state_old, self._ep, self._sy, values,
                             self.young, self.poisson, n[0,0], n[1,1], n[0,1], self.law.shear[0])
         ok = values[:,52] > 0
-        if not ok.any():
+        if not ok.any() and request.point_count < 8:
             return None
         if ok.all():
             f[:,:,2] = np.cross(f[:,:,0], f[:,:,1])*values[:,52,None]
@@ -317,13 +361,20 @@ class HillPointMaterial(SheetHistory):
             # Native admission is pointwise. Never consume an uninitialised
             # output row or replace transverse history with an aligned state.
             from dataclasses import replace
-            from ._surface_material import _reference_surface_batch
+            from ._surface_material import _reference_surface_batch, _batched_surface_return
             subset = replace(request, **{
                 key: getattr(request,key)[~ok] for key in (
                     "deformation_gradient_new", "deformation_gradient_old", "state_old",
                     "temperature", "temperature_increment", "field_variables")
                 if getattr(request,key) is not None})
-            F,P,A,Z = _reference_surface_batch(self, subset, tolerance)
+            try:
+                common = (_batched_surface_return(self, subset, tolerance)
+                          if subset.point_count >= 8 else None)
+                F,P,A,Z = common if common is not None else _reference_surface_batch(self, subset, tolerance)
+            except MaterialReturnError as exc:
+                if exc.point_id is not None:
+                    exc.point_id = int(np.flatnonzero(~ok)[exc.point_id])
+                raise
             f[ok,:,2] = np.cross(f[ok,:,0], f[ok,:,1])*values[ok,52,None]
             f[~ok] = F
             values[~ok,:6] = P.reshape(-1,6)
@@ -340,15 +391,24 @@ class HillPointMaterial(SheetHistory):
         loading still requires the unchanged return and plane-stress solve.
         """
         fp = committed[...,:9].reshape(*committed.shape[:-1],3,3)
-        inv = np.linalg.inv(fp)
-        metric = inv@inv.swapaxes(-2,-1)
         area_vector = np.cross(tangents[...,0],tangents[...,1])
         area = np.linalg.norm(area_vector,axis=-1)
-        g = metric[...,2,2]
         if np.any(area<=0) or not np.isfinite(area).all():
             raise ValueError("Degenerate surface tangent columns.")
         # lambda/(2mu+lambda)=nu/(1-nu).
         ratio = self.poisson/(1-self.poisson)
+        # For a block-diagonal plastic map the last row of Fp^-1 is
+        # (0,0,1/Fp33). No dense 3x3 inverses are needed. Require exact
+        # zeros: even small transverse shear takes the general path.
+        if not (fp[..., :2, 2].any() or fp[..., 2, :2].any()):
+            stretch = fp[..., 2, 2]
+            det = (fp[..., 0, 0]*fp[..., 1, 1] - fp[..., 0, 1]*fp[..., 1, 0])*stretch
+            if (np.all(stretch > 0) and np.all(det > 0) and np.isfinite(det).all()):
+                height = np.exp((1-ratio)*np.log(stretch) - ratio*np.log(area/det))
+                return area_vector*(height/area)[...,None]
+        inv = np.linalg.inv(fp)
+        metric = inv@inv.swapaxes(-2,-1)
+        g = metric[...,2,2]
         height = np.exp(-.5*(1-ratio)*np.log(g)-ratio*np.log(area/np.linalg.det(fp)))
         shear = (tangents@metric[...,:2,2,None])[...,0]/g[...,None]
         return area_vector*(height/area)[...,None]-shear
@@ -376,12 +436,18 @@ class HillPointMaterial(SheetHistory):
         stress,tangent,states = np.empty((count,3,3)),np.empty((count,9,9)),history.copy()
         def insert(i,value):
             stress[i],tangent[i],states[i] = value.cauchy_stress,value.consistent_tangent,value.state_new
+        def scalar(i):
+            try:
+                insert(i,self.update(point(i)))
+            except MaterialReturnError as exc:
+                exc.point_id = int(i)
+                raise
         fp = history[:,:9].reshape(-1,3,3)
         if (np.any(np.linalg.det(F)<=0) or np.any(np.abs(np.linalg.det(fp)-1)>1e-8)
                 or np.any(history[:,9]<0) or not np.isfinite([self.young,self.poisson]).all()
                 or not (self.young>0 and -1<self.poisson<.5)):
             for i in range(count):
-                insert(i,self.update(point(i)))
+                scalar(i)
             return stress,tangent,states
         mu,bulk = self.young/(2*(1+self.poisson)),self.young/(3*(1-2*self.poisson))
         U,s,Vt = np.linalg.svd(F@np.linalg.inv(fp))
@@ -398,12 +464,14 @@ class HillPointMaterial(SheetHistory):
         pending = ~elastic
         yielded = np.flatnonzero(q > sy+2*np.maximum(sy*1e-12,16*np.finfo(float).eps*self.young))
         if len(yielded):
-            for j,v in plastic_points(F[yielded],fp[yielded],history[yielded,9],self).items():
+            result = plastic_points(F[yielded],fp[yielded],history[yielded,9],self)
+            if result is not None:
+                j, sigma, A, updated = result
                 i = yielded[j]
-                insert(i,v)
+                stress[i], tangent[i], states[i] = sigma, A, updated
                 pending[i] = False
         for i in np.flatnonzero(pending):
-            insert(i,self.update(point(i)))
+            scalar(i)
         ids = np.flatnonzero(elastic)
         if len(ids):
             u = U[ids]

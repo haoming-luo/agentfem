@@ -14,6 +14,23 @@ from dataclasses import dataclass
 from importlib import import_module, metadata
 
 
+class CudaUnavailable(RuntimeError):
+    """An explicitly requested optional CUDA provider cannot be used."""
+
+    agentfem_code = "AFM-CUDA-UNAVAILABLE"
+
+
+def cuda_torch(operation):
+    """Resolve an explicitly requested device only at the execution boundary."""
+    try:
+        import torch
+    except (ImportError, OSError) as exc:
+        raise CudaUnavailable(f"CUDA {operation} requires optional CUDA-enabled PyTorch.") from exc
+    if not torch.version.cuda or not torch.cuda.is_available():
+        raise CudaUnavailable(f"CUDA {operation} requested but no PyTorch CUDA device is available.")
+    return torch
+
+
 class OptionalDependencyError(ImportError):
     """Raised when a requested optional capability is not installed."""
 
@@ -74,6 +91,7 @@ def status(package: str, *, extra: str, capability: str) -> DependencyStatus:
 
 
 __all__ = [
+    "CudaUnavailable",
     "DependencyStatus",
     "OptionalDependencyError",
     "require",

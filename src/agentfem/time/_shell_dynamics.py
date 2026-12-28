@@ -1,12 +1,33 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Serial, fixed-axis Q1 shell experiments. No general rotation-vector inertia."""
+"""Lumped inertia for flat Q1 shells and the fixed-axis verification path."""
 import numpy as np
 import ufl
 from dolfinx import fem
 
 from ..state import second_order_state
 from .explicit import central_difference
+
+
+def _shell_inertia(shell, density):
+    """Return mixed-space diagonal and Cartesian DOFs, in scalar space order."""
+    from ..backends._compiled_forms import compile_integral
+    W = shell.state.function_space
+    h = shell.section.thickness
+    mass = np.zeros_like(shell.state.x.array)
+    groups = []
+    for part, factor in enumerate((1., h*h/12)):
+        axes = []
+        for axis in range(3):
+            V, indices = W.sub(part).sub(axis).collapse()
+            ids = np.asarray(indices).ravel()
+            weights = fem.assemble_vector(compile_integral(ufl.TestFunction(V)*ufl.dx, V))
+            mass[ids] = density*h*factor*weights.array
+            axes.append(ids)
+        groups.append(np.column_stack(axes))
+    if not np.all(np.isfinite(mass) & (mass > 0.)):
+        raise ValueError("Require positive Q1 weights.")
+    return mass, *groups
 
 
 class PlanarShellDynamics:
@@ -26,26 +47,16 @@ class PlanarShellDynamics:
         self.shell = shell
         self.damping = damping
         self.dissipation = 0.
-        self.mass = np.zeros_like(shell.state.x.array)
+        self.mass, _, spin = _shell_inertia(shell, density)
         self.free = np.ones(self.mass.shape, dtype=bool)
         fixed = np.asarray(fixed)
         if fixed.dtype.kind not in "iu" or fixed.ndim != 1 or np.any(fixed < 0) or np.any(fixed >= self.mass.size):
             raise ValueError("Expected fixed DOF indices.")
         self.free[fixed] = False
         self.rotations = np.zeros_like(self.free)
-        axes = []
-        h = shell.section.thickness
-        for part, factor in enumerate((1., h*h/12)):
-            for axis in range(3):
-                V, indices = W.sub(part).sub(axis).collapse()
-                ids = np.asarray(indices).ravel()
-                weights = fem.assemble_vector(fem.form(ufl.TestFunction(V)*ufl.dx))
-                self.mass[ids] = density*h*factor*weights.array
-                if part:
-                    self.rotations[ids] = True
-                    if self.free[ids].any():
-                        axes.append(axis)
-        if axes not in ([0], [1]) or not np.all(np.isfinite(self.mass) & (self.mass > 0.)):
+        self.rotations[spin] = True
+        axes = np.flatnonzero(self.free[spin].any(axis=0)).tolist()
+        if axes not in ([0], [1]):
             raise ValueError("Require one in-plane rotation axis and positive Q1 weights.")
         self.residual = fem.form(shell.residual - external_work)
         self._work = external_work

@@ -906,3 +906,90 @@ def test_all_installed_templates_are_current_and_version_stamped(tmp_path):
         assert report.status == "current"
         source = config.entrypoint.read_text(encoding="utf-8")
         assert "io.XDMFTimeSeries" not in source
+
+
+@pytest.mark.parametrize("first_fails", [False, True])
+def test_consecutive_runs_isolate_same_named_local_materials(tmp_path, first_fails):
+    import sys
+
+    for i in (1, 2):
+        folder = tmp_path / f"study_{i}"
+        folder.mkdir()
+        (folder/"agentfem.toml").write_text(f'[project]\nname="study_{i}"\n')
+        (folder/"local_law.py").write_text(f"modulus = {i}\n")
+        (folder/"local_data").mkdir()
+        (folder/"local_data"/"__init__.py").write_text("from .load import force\n")
+        (folder/"local_data"/"load.py").write_text(f"force = {3*i}\n")
+        failure = first_fails and i == 1
+        (folder/"case.py").write_text(
+            "from local_law import modulus\nfrom local_data import force\n"
+            f"assert (modulus, force) == ({i}, {3*i})\n"
+            + ("raise RuntimeError('expected failure')\n" if failure else ""))
+        status = cli.main(["run", "--project", str(folder), "--name", "isolation"])
+        assert bool(status) == failure
+        assert not {"local_law", "local_data", "local_data.load"}.intersection(sys.modules)
+        assert sys.modules["agentfem.cli"] is cli
+
+
+def test_official_run_cannot_borrow_previous_result_or_publish_a_failed_run(tmp_path):
+    from agentfem._project_records import load_record
+
+    (tmp_path/"agentfem.toml").write_text('[project]\nname="controls"\n')
+    script = tmp_path/"case.py"
+    script.write_text(
+        "from agentfem import project, results\n"
+        "import sys\n"
+        "if 'empty' not in sys.argv:\n"
+        "    project.current_run().publish(results.SimulationResult('proof'))\n"
+        "if 'fail' in sys.argv: raise RuntimeError('after publication')\n")
+    for index, name in enumerate(("valid", "empty", "fail", "again"), 1):
+        code = cli.main(["run", "--project", str(tmp_path), "--name", name, "--", name])
+        assert bool(code) == (name == "fail")
+        directory = tmp_path/f"outputs/{index:03}-{name}"
+        if name in ("empty", "fail"):
+            with pytest.raises(ValueError, match="AFM-RECORD-RESULT"):
+                load_record(directory, require_result=True)
+        else:
+            record, path = load_record(directory, require_result=True)
+            assert path.parent == directory
+            execution = json.loads((directory/"execution.json").read_text())
+            assert execution["status"] == "completed" and execution["structured_result"]
+            assert record["metadata"]["run"]["run_id"] == execution["run_id"]
+    path.write_bytes((tmp_path/"outputs/001-valid/result.json").read_bytes())
+    with pytest.raises(ValueError, match="AFM-RECORD-IDENTITY"):
+        load_record(directory, require_result=True)
+
+
+@pytest.mark.parametrize("element", ["tet10_hrz", "tet15_nodal"])
+def test_pulse_project_publishes_the_requested_run(tmp_path, element):
+    import csv
+    import shutil
+    from agentfem._project_records import load_record
+
+    source = Path(__file__).resolve().parents[1] / "examples/explicit_nodal_pulse"
+    for filename in ("case.py", "agentfem.toml"):
+        shutil.copyfile(source/filename, tmp_path/filename)
+    args = ["run", "--project", str(tmp_path), "--name", "proof", "--json"]
+    if element != "tet15_nodal":
+        args += ["--", "--element", element]
+    assert cli.main(args) == 0
+    execution, = (tmp_path/"outputs").rglob("execution.json")
+    directory = execution.parent
+    info = json.loads(execution.read_text())
+    assert info["status"] == "completed" and info["structured_result"]
+    record, manifest = load_record(directory, require_result=True)
+    assert manifest.parent == directory
+    assert {"sensor_csv", "sensor_metadata", "pulse_summary", "fields_xdmf"} <= record["artifacts"].keys()
+    data = json.loads((directory/"run.json").read_text())
+    assert data["element"] == element
+    assert data["increments"] * data["dt"] == pytest.approx(50e-6, abs=1e-17)
+    with (directory/"sensor.csv").open(newline="") as stream:
+        assert len(list(csv.DictReader(stream))) == data["increments"] + 1
+    assert json.loads((directory/"sensor.json").read_text())["samples"] == data["increments"] + 1
+    assert data["dt"] > 0
+    # The standalone destination must not bypass the project identity.
+    outside = tmp_path/"other"
+    assert cli.main(["run", "--project", str(tmp_path), "--name", "misdirected",
+                     "--json", "--", "--element", element, "--output", str(outside)]) != 0
+    assert not outside.exists()
+    assert load_record(directory, require_result=True)[0] == record

@@ -52,6 +52,24 @@ def visible_cpus():
         return getattr(os, "process_cpu_count", os.cpu_count)()
 
 
+def _physical_memory():
+    """Read physical bytes without adding a monitoring dependency."""
+    try:
+        if platform.system() == "Windows":
+            import ctypes
+
+            # MEMORYSTATUSEX starts with two DWORDs followed by seven DWORDLONGs.
+            values = (ctypes.c_uint64 * 8)()
+            values[0] = ctypes.sizeof(values)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(values)):
+                return {"MemTotal": values[1], "MemAvailable": values[2]}
+        elif platform.system() == "Darwin":
+            return {"MemTotal": os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")}
+    except (AttributeError, ImportError, OSError, ValueError):
+        pass
+    return {}
+
+
 def execution_environment(*, project, output):
     """Cheap snapshot at preflight/run boundaries; no subprocess or benchmark."""
     wsl = platform.system() == "Linux" and (
@@ -60,7 +78,7 @@ def execution_environment(*, project, output):
     storage = {name: _storage(path, mountinfo) for name, path in
                (("project", project), ("output", output))} if wsl else {}
     cpus = visible_cpus()
-    memory = {}
+    memory = _physical_memory()
     if platform.system() == "Linux":
         for line in _read('/proc/meminfo').splitlines():
             key, _, value = line.partition(':')

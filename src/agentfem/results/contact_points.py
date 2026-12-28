@@ -98,6 +98,8 @@ def export_accepted_contact_points(
     only: the same ID can move within its reference face after another trial.
     The NPZ is a scientific-data view, **not** a restart archive.
     No contact pressure is mislabeled as a Cauchy stress or nodal field.
+    Both raw traction fields use the supplied ``units["pressure"]`` when
+    declared. No scale is inferred from force or coordinate labels.
     ``vtk_view=True`` additionally writes vertex-only PolyData at the current
     slave positions for ParaView; it does not interpolate or smooth the samples.
     """
@@ -297,6 +299,8 @@ def _write_samples(samples,metadata,array_fields,directory,result,vtk_view):
             result.add_field(
                 name, artifact=paths["contact_points"],
                 location=location, description=description,
+                unit=metadata["units"].get("pressure"),
+                artifact_value_shape=arrays[key].shape[1:],
                 processing={
                     "method": "accepted_raw_contact_point_export",
                     "npz_key": key,

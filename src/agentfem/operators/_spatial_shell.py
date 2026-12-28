@@ -45,22 +45,22 @@ def force_bracket(probe, start, bounds, target):
     )
 
 
-def _field(domain, name, shape):
-    return QuadratureField.create(domain, name=name, degree=4, value_shape=shape)
+def _field(domain, name, shape, degree):
+    return QuadratureField.create(domain, name=name, degree=degree, value_shape=shape)
 
 
 class _FaceForms:
     """Same virtual work for all tools; offset and axis are runtime data."""
 
-    def __init__(self, shell, test, offset, thickness_mode, ctrl=None):
+    def __init__(self, shell, test, offset, thickness_mode, ctrl=None, *, degree=4):
         from dolfinx import fem
         domain = shell.section.domain
         self.face = face = shell.face_position(signed_offset=fem.Constant(domain, float(offset)),
                                                thickness_mode=thickness_mode)
-        self.force = _field(domain, "face_traction", (3,))
-        self.anchor = _field(domain, "face_trial", (3,))
-        self.jac = _field(domain, "face_tangent", (3, 3))
-        self.measure = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 4})
+        self.force = _field(domain, "face_traction", (3,), degree)
+        self.anchor = _field(domain, "face_trial", (3,), degree)
+        self.jac = _field(domain, "face_tangent", (3, 3), degree)
+        self.measure = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": degree})
         # The update is external to UFL. This affine expansion is evaluated at
         # its own anchor. Derivative of the virtual face gives the moment term.
         traction = self.force.function + self.jac.function * (face - self.anchor.function)
@@ -91,13 +91,13 @@ def _face_identity(inputs, cells, indices, geometry, rule):
 
 
 class _Face(_FaceForms):
-    def __init__(self, shell, pair, test, *, coupled=False):
+    def __init__(self, shell, pair, test, *, coupled=False, explicit=False):
         self.pair = pair
-        self.projector = ToolProjector(pair)
+        self.projector = ToolProjector(pair, motion_window=explicit)
         self.domain = domain = shell.section.domain
         self.offset = shell.section.thickness * (0.5 if pair.side == "top" else -0.5)
         super().__init__(shell, test, self.offset, pair.thickness_mode,
-                         pair.force_control if coupled else None)
+                         pair.force_control if coupled else None, degree=pair.quadrature_degree)
         self.evaluate = _QuadratureExpressionEvaluator.create(self.face, self.anchor, value_shape=(3,))
         points = len(self.anchor.points)
         cells = np.arange(len(self.anchor.values) // points)
@@ -140,18 +140,19 @@ class _Face(_FaceForms):
             complete[self.index] = values
             field.assign(complete)
 
-    def trial(self, time, old, *, initial=False, travel=None):
+    def trial(self, time, old, *, initial=False, travel=None, tangent=True):
         x = self.evaluate.evaluate()
         if not np.isfinite(x).all():
             raise ValueError(f"{self.pair.name}: degenerate or nonfinite trial shell face.")
         position = self.pair.position(time, travel=travel)
-        state, K = face_response(self.projector, x[self.index], position, old)
+        state, K = face_response(self.projector, x[self.index], position, old, tangent=tangent)
         if not initial:
             if self.travel is not None:
                 self.travel_anchor.value = float(travel)
             self.assign(self.force, state["traction"])
-            self.assign(self.jac, K)
-            self.anchor.assign(x)
+            if tangent:
+                self.assign(self.jac, K)
+                self.anchor.assign(x)
         force = self.weights @ state["traction"]
         work = (
             0.0
@@ -159,7 +160,8 @@ class _Face(_FaceForms):
             else float(old["work"] + _translation_work(old["force"], force, old["position"], position))
         )
         state.update(force=force, work=np.asarray(work), position=position)
-        if not np.isfinite(force).all() or not np.isfinite(work) or not np.isfinite(K).all():
+        if (not np.isfinite(force).all() or not np.isfinite(work)
+                or (tangent and not np.isfinite(K).all())):
             raise ValueError(f"{self.pair.name}: nonfinite trial contact.")
         return state
 
@@ -172,6 +174,7 @@ class _Face(_FaceForms):
             side=self.pair.side,
             offset=self.offset,
             thickness_mode=self.pair.thickness_mode,
+            quadrature_degree=self.pair.quadrature_degree,
             points=len(self.index),
             outside=int(state["outside"].sum()),
             minimum_gap=None if i is None else float(state["gap"][i]),
@@ -198,7 +201,7 @@ class SpatialShellEquilibrium:
     spatial = True
     time_controls = ()
 
-    def __init__(self, shell, pairs, test, incrementation):
+    def __init__(self, shell, pairs, test, incrementation, *, explicit=False):
         if shell.section.domain.comm.size != 1 or shell._reference_position is not None:
             raise ValueError("Spatial shell tools require one rank and a flat initial sheet.")
         from ..steps import AutomaticIncrementation
@@ -207,13 +210,18 @@ class SpatialShellEquilibrium:
 
         if len({pair.thickness_mode for pair in pairs}) > 1:
             raise ValueError("Use one thickness_mode for all tools on a shell.")
+        from ..boundary_models.shell_surface import _quadrature_rejection
+        reason = _quadrature_rejection(shell.section.domain, pairs)
+        if reason:
+            raise ValueError(reason)
         controlled = [pair for pair in pairs if pair.force_control is not None]
         if len(controlled) > 1:
             raise ValueError("Spatial contact supports one force-controlled tool and any number of prescribed tools.")
         self.controlled = controlled[0] if controlled else None
         self._travel_rate = None
         self.shell = shell
-        self.contacts = {b.name: _Face(shell, b, test, coupled=self.adaptive and b is self.controlled) for b in pairs}
+        self.contacts = {b.name: _Face(shell, b, test, coupled=self.adaptive and b is self.controlled,
+                                       explicit=explicit) for b in pairs}
         self.work = sum(f.work for f in self.contacts.values())
         if self.controlled is not None and self.adaptive:
             face = self.contacts[self.controlled.name]
@@ -284,9 +292,53 @@ class SpatialShellEquilibrium:
             previous[name] = row
         return previous
 
-    def preflight(self):
-        previous = self._previous()
-        return {name: f.review(previous[name]) for name, f in self.contacts.items()}
+    def preflight(self, bcs, first_time, *, dynamic=False, previous=None):
+        """Screen free translations and first approach, without advancing history."""
+        if previous is None:
+            previous = self._previous()
+        report = {name: f.review(previous[name]) for name, f in self.contacts.items()}
+        free = []
+        if not dynamic and all(r["minimum_gap"] is None or r["minimum_gap"] > 0. for r in report.values()):
+            fixed = np.zeros_like(self.shell.state.x.array, dtype=bool)
+            for bc in bcs:
+                fixed[bc.dof_indices()[0]] = True
+            for i, axis in enumerate("xyz"):
+                _, dofs = self.shell.state.function_space.sub(0).sub(i).collapse()
+                if not fixed[dofs].any():
+                    free.append(axis)
+        for name, face in self.contacts.items():
+            row, info = previous[name], report[name]
+            warnings = []
+            if free:
+                info["free_translation_axes"] = list(free)
+                warnings.append("All sampled faces are open. Check rigid translation before "
+                                "static equilibrium; free flight requires dynamics.")
+            if face.pair.force_control is None:
+                # Frozen blank and normals: a screening estimate, not a contact event.
+                motion = face.pair.position(first_time) - row["position"]
+                gap = row["gap"]
+                if np.any(~row["outside"] & (gap > 0.) & (row["normal"] @ motion > gap)):
+                    info["first_trial_time"] = float(first_time)
+                    warnings.append("Prescribed tool motion may cross a gap in the first increment. "
+                                    "Reduce the initial increment to resolve first contact.")
+            if warnings:
+                info["warnings"] = warnings
+        return report
+
+    def trial(self, time, previous, *, tangent):
+        """Evaluate all pairs at one pose, always from the last accepted history."""
+        pending = {}
+        for name, face in self.contacts.items():
+            travel = float(self.travel.value) if face.pair is self.controlled else None
+            pending[name] = face.identity, face.trial(
+                time, previous[name], travel=travel, tangent=tangent)
+        return pending
+
+    def commit(self, pending):
+        self.shell._spatial_states = pending
+        self.shell._tool_travels.clear()
+        self.shell._contact_history.release_except(())
+        self._revision = self.shell._revision
 
     def advance(self, work, bcs, *, time, dt, options):
         shell = self.shell
@@ -295,12 +347,10 @@ class SpatialShellEquilibrium:
         projection_error = None
 
         def update():
-            nonlocal projection_error
+            nonlocal projection_error, pending
             projection_error = None
             try:
-                for name, face in self.contacts.items():
-                    travel = float(self.travel.value) if face.pair is self.controlled else None
-                    pending[name] = face.identity, face.trial(time, previous[name], travel=travel)
+                pending = self.trial(time, previous, tangent=True)
             except ValueError as exc:
                 projection_error = exc
                 raise
@@ -384,10 +434,7 @@ class SpatialShellEquilibrium:
             if projection_error is not None and projection_error is not exc:
                 raise ValueError(str(projection_error)) from exc
             raise
-        shell._spatial_states = pending
-        shell._tool_travels.clear()
-        shell._contact_history.release_except(())
-        self._revision = shell._revision
+        self.commit(pending)
         return iterations
 
     def _accepted(self, name):
@@ -413,7 +460,7 @@ class SpatialShellEquilibrium:
 
     def frozen_contact_load(self, name):
         face, data = self._accepted(name)
-        field = _field(face.domain, "released_traction", (3,))
+        field = _field(face.domain, "released_traction", (3,), face.pair.quadrature_degree)
         face.assign(field, data["traction"])
         return loads.shell_face_traction(
             field.function,

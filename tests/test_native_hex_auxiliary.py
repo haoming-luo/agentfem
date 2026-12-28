@@ -469,3 +469,47 @@ def test_fused_affine_screen_recovers_thin_cell_rotations_without_admitting_refl
     np.testing.assert_array_equal(flags, [True, True, False])
     with pytest.raises(ValueError):
         prepare_kernel_kinematics(kernel, geometry, u)
+
+
+@pytest.mark.parametrize("workers", [1, 4])
+def test_bulk_columns_follow_policy_and_recover_after_failure(workers):
+    native = pytest.importorskip("agentfem._body_pipeline")
+    from agentfem.elements._bulk_viscosity_policy import BulkViscosityPolicy
+    from agentfem.elements.explicit_execution import _viscosity_coefficients
+
+    pool = native.create_pool(workers)
+    try:
+        if not hasattr(pool, "_bulk_columns"):
+            pytest.skip("Installed binary predates parallel bulk columns")
+        n = 8195
+        jacobian = np.geomspace(.125, 8., n)
+        policy = BulkViscosityPolicy(2.7, 5100., .032)
+
+        def evaluate(rule, j, executor=pool):
+            return _viscosity_coefficients(rule, n, {}, executor=executor, jacobian=j)
+
+        expected = evaluate(policy, jacobian, None)
+        actual = evaluate(policy, jacobian)
+        for key, values in actual.items():
+            assert not values.flags.writeable
+            np.testing.assert_allclose(values, expected[key], rtol=2.e-15, atol=0.)
+        for bad in (np.nan, 0., -1., np.inf):
+            jacobian[-1] = bad
+            with pytest.raises(ValueError, match="positive finite Jacobians"):
+                evaluate(policy, jacobian)
+        assert actual["density"][-1] == 2.7 / 8.
+        jacobian[-1] = 8.
+        with pytest.raises(ValueError, match="float64"):
+            pool._bulk_columns(jacobian.astype(np.float32), 1., 2.)
+        np.testing.assert_array_equal(evaluate(policy, jacobian)["density"], actual["density"])
+
+        class Custom(BulkViscosityPolicy):
+            def options(self, j):
+                return {**super().options(j), "density": 7.}
+
+        np.testing.assert_array_equal(evaluate(Custom(1., 1., 1.), jacobian)["density"], 7.)
+        np.testing.assert_array_equal(evaluate(policy, jacobian[::-1])["density"], actual["density"][::-1])
+    finally:
+        pool.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        evaluate(policy, jacobian)

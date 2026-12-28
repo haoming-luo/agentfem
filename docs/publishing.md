@@ -11,6 +11,28 @@ source, interfaces or accelerators.
 The Unix jobs check native dispatch, rollback and numerical agreement.
 Public channel readiness is checked separately after the feedstock build.
 
+## Release materials
+
+Lead with one new capability a reader can use. Keep examples as evidence.
+Give one installed command, its expected observation and an independent check.
+Identify the revision, hardware, sample size, baseline, units and scope of
+each measurement. Separate operator timings from project timings.
+
+Keep claims as searchable text alongside accessible, downloadable figures.
+Use the AgentFEM name, release status and source. Link the original inputs
+and data. For comparisons cite the other product's own documentation and
+compare like operations; do not imply file compatibility or endorsement.
+
+Use one visual system for release art. Set the AgentFEM name and version
+in the image itself. Use Helvetica Neue (semibold headings), PingFang SC
+or Hiragino Sans GB for Chinese, with a sans-serif fallback. Use ink
+`#06090E` on paper `#F5F8FC`, or reverse them for the lead figure. On ink,
+use mist `#ABBACB` for supporting text, cyan `#61DAFF` for emphasis and
+amber `#FFAD73` sparingly. Scientific scales take precedence over brand
+colors. Pair a 2400 × 1260 figure with descriptive alt text, units, a
+machine-readable table and a reproducible plot command. Show pass and
+fail in words, not by color alone.
+
 ## First-Time PyPI Setup
 
 1. Create or log in to the PyPI account that will own `agentfem`.
@@ -32,7 +54,9 @@ without storing a long-lived PyPI API token in repository secrets.
    release contract and release notes together. Keep scientific maturity and
    open evidence gates explicit; a stable package does not promote every
    experimental workflow.
-4. Run the smoke examples in a FEniCSx environment.
+4. Run the smoke examples in a dedicated FEniCSx environment. Install
+   `meshio` there before `--smoke`, as CI does: the periodic-cell check
+   imports an Abaqus mesh. This dependency remains optional for users.
 5. Commit the candidate and build from a clean packaging workspace into fresh
    output directories. Preserve existing artifacts; do not clear a user's
    build/output tree. The release gate rejects runtime-file identity drift.

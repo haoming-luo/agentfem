@@ -284,10 +284,16 @@ def _canonical_point_order(point_ids, point_count: int) -> tuple[np.ndarray, np.
     if raw.dtype.kind == "u" and np.any(raw > np.iinfo(np.int64).max):
         raise ValueError("Tangential contact point IDs must fit signed 64-bit identity.")
     selected = raw.astype(np.int64, copy=False)
-    if np.any(selected < 0) or np.unique(selected).size != selected.size:
+    # Shell quadrature points normally arrive in canonical order. For other
+    # layouts, use the required sort itself to check uniqueness.
+    if np.all(selected[1:] > selected[:-1]):
+        order = np.arange(point_count, dtype=np.intp)
+    else:
+        order = np.argsort(selected, kind="stable")
+    ordered = selected[order]
+    if (ordered.size and ordered[0] < 0) or np.any(ordered[1:] == ordered[:-1]):
         raise ValueError("Tangential contact point IDs must be unique and non-negative.")
-    order = np.argsort(selected, kind="stable")
-    return selected[order], order
+    return ordered, order
 
 
 def _unit_normals(value, *, point_count: int, dimension: int) -> np.ndarray:

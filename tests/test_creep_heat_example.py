@@ -20,6 +20,9 @@ def test_public_creep_heat_example(monkeypatch, tmp_path):
     result = module["main"]()
     assert published == [result]
     reference = result.metadata["numerical_reference"]
+    np.testing.assert_allclose(reference["temperature_kelvin"], 404.83211976983273,
+                               rtol=0., atol=1.e-10)
+    np.testing.assert_allclose(module["adiabatic_rise"](400., 0., 4.5), 4.5)
     assert reference["temperature_rise_relative_error"] < reference["limit"]
     temperatures = result.histories["center.TEMP"]
     stresses = result.histories["center.S"]

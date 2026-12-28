@@ -171,7 +171,10 @@ def main():
 
     assignment = schedule_for(args.directory, candidate)["assignment"]
     manifest = Manifest()
-    code = pytest.main(["--durations=20", *group_args(args.group, assignment)], plugins=[manifest])
+    # Show where a quiet runner is spending time while its logs are still live.
+    # pytest dumps thread stacks without aborting the test or changing its outcome.
+    args_for_pytest = ["--durations=20", "-o", "faulthandler_timeout=240"]
+    code = pytest.main([*args_for_pytest, *group_args(args.group, assignment)], plugins=[manifest])
     if code:
         return code
     if args.group != "plan" and Counter(manifest.collected) != Counter(manifest.completed):

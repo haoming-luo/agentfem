@@ -459,7 +459,7 @@ class FiniteStrainMaterialStep:
         if not all(isinstance(item, MaterialPointHistoryRequest) for item in self.material_points):
             raise TypeError("material_points must contain results.material_point(...) requests.")
         return {"material_points": [
-            {"name": item.name, "cell": item.cell, "point": item.point}
+            item.selection()
             for item in self.material_points
         ], "point_history_units": None if self.unit_system is None else self.unit_system.summary()}
 
@@ -769,10 +769,11 @@ class FiniteStrainMaterialStep:
             _newton.release(rhs)
             raise
 
-    def _attempt(self, start, target):
+    def _attempt(self, start, target, plan=None):
         def correct(evaluation, iteration):
             direction, reason = _newton.correction_direction(
-                self.tangent_form, self.bcs, evaluation.residual, self.solver_options, self._free
+                self.tangent_form, self.bcs, evaluation.residual, self.solver_options, self._free,
+                plan=plan,
             )
             if reason:
                 return NewtonCorrection(False, rejection_reason=reason)
@@ -815,6 +816,10 @@ class FiniteStrainMaterialStep:
         )
 
     def solve(self, *, until=1.0, on_accept=None):
+        with _newton.correction_plan(self.solver_options) as plan:
+            return self._solve_path(until, on_accept, plan)
+
+    def _solve_path(self, until, on_accept, plan):
         until = self._path_endpoint(until)
         if not self.accepted_load_factor < until <= 1 or not np.isfinite(until):
             raise ValueError(
@@ -876,7 +881,7 @@ class FiniteStrainMaterialStep:
                     # displacement space. Scale only free-DOF corrections, not
                     # the essential boundary values themselves.
                     self._free = _newton.constrain(self.solution, self.bcs, self.solver_options)
-                    outcome = self._attempt(start, target)
+                    outcome = self._attempt(start, target, plan)
                     scale = (
                         outcome.payload.minimum_suggested_time_scale
                         if outcome.payload is not None
@@ -957,6 +962,8 @@ class FiniteStrainMaterialStep:
                         self._check_accepted_solution()
                     continue
                 self._restore(snapshot)
+                if plan is not None:
+                    plan.close()
                 cutbacks += 1
                 if not automatic:
                     raise RuntimeError(f"{self.name}: rejected increment: {reason}")

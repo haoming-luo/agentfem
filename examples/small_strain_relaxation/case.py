@@ -5,7 +5,7 @@ from agentfem import amplitudes, fields, mesh, models, project, results, steps, 
 from material import StandardLinearSolid
 
 
-def main():
+def main(*, relaxation_time=1.):
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--restart", help="Accepted .checkpoint.json from this same project."
@@ -23,7 +23,10 @@ def main():
         units=units.si(),
     )
     u = model.field(fields.displacement(domain))
-    model.material(StandardLinearSolid())
+    # Moduli in Pa; relaxation time in s. Ramp 0–0.5 s, hold to 1.5 s, unload to 2 s.
+    model.material(StandardLinearSolid(
+        bulk=1000., equilibrium_shear=100., branch_shear=200., relaxation_time=relaxation_time,
+    ))
     for axis, component, length in (("x", 0, 1.0), ("y", 1, 0.2), ("z", 2, 0.2)):
         for location in (0.0, length):
             model.fix(
@@ -50,7 +53,8 @@ def main():
         step.save_checkpoint(run.artifact("midpoint"))
     result = step.solve_result(output=run.artifact("results.xdmf"))
     step.save_checkpoint(run.artifact("final"))
-    result.add_checkpoint(step.checkpoints[-1])
+    for checkpoint in step.checkpoints:
+        result.add_checkpoint(checkpoint)
     result.metadata["scientific_scope"] = (
         "Synthetic isothermal small-strain relaxation; not calibrated service-life data."
     )

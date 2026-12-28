@@ -1199,20 +1199,8 @@ def sample_rectilinear_grid(
 
 
 def _assemble_component(expression, measure, comm) -> float:
-    from dolfinx import has_petsc
-    expr = expression * measure
-    if has_petsc:
-        form = fem.form(expr)
-    else:
-        from types import SimpleNamespace
-        from ..backends._compiled_forms import bind
-        # A scalar functional has no trial/test space, only an integration mesh.
-        domain = ufl.domain.extract_unique_domain(expr)
-        from dolfinx.mesh import Mesh
-        coeffs = expr.coefficients()
-        space = (coeffs[0].function_space if coeffs else
-                 SimpleNamespace(mesh=Mesh(domain.ufl_cargo(), domain)))
-        form, _ = bind(expr, space)
+    from .. import assembly
+    form = assembly.make_form(expression * measure)
     local = fem.assemble_scalar(form)
     return float(comm.allreduce(local, op=MPI.SUM))
 

@@ -2,16 +2,6 @@
  * SPDX-License-Identifier: Apache-2.0
  * Internal C ABI. The Python adapter validates arrays and batch extents.
  */
-static inline void hex_mean_gradient(const double *uk,const double *gk,double *fk) {
-  /* Keep node order in every dot product. Independent columns can
-   * share the same nodal load without reassociating a sum. */
-  for(int i=0;i<3;i++){
-   double v[3]={0};
-   for(int a=0;a<8;a++)for(int j=0;j<3;j++)v[j]+=uk[3*a+i]*gk[3*a+j];
-   for(int j=0;j<3;j++)fk[3*i+j]=v[j]+(i==j);
-  }
-}
-
 static inline int hex_reference_ball(const double *x,const double *uk,double radius,
                                       const int *edges,double *margin) {
   double upper=0,scale_x=0,scale_u=0;

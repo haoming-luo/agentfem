@@ -1,0 +1,130 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Initial data and fixed-operator contract for linear second-order weak forms."""
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+
+import numpy as np
+
+from . import input_effects
+from .provenance import collective_call
+
+
+def _check_data(state, supports):
+    u, v = state.u.value, state.v.value
+    valid = np.isfinite(u.x.array).all() and np.isfinite(v.x.array).all()
+    if supports:
+        prescribed = u.x.array.copy()
+        for bc in supports:
+            bc.set(prescribed)
+            indices, _ = bc.dof_indices()
+            valid &= np.allclose(u.x.array[indices], prescribed[indices], rtol=0, atol=1e-13)
+            valid &= np.allclose(v.x.array[indices], 0., rtol=0, atol=1e-13)
+    if not valid:
+        raise ValueError("Expected finite initial data matching fixed supports with zero support velocity.")
+
+
+def initialize(system, state, velocity, supports):
+    comm = state.u.value.function_space.mesh.comm
+    collective_call(lambda: _initialize_local(system, state, velocity, supports),
+                    comm=comm, label="Second-order initial data")
+    state.u.value.x.scatter_forward()
+    state.v.value.x.scatter_forward()
+
+
+def _initialize_local(system, state, velocity, supports):
+    space = state.u.value.function_space
+    for operator in (system.M, system.C, system.K, system.F):
+        if operator is None:
+            continue
+        if not hasattr(operator, "expression"):
+            raise TypeError("Wrap integrated weak forms with operators.from_ufl(form, name=...).")
+        if any(a.ufl_function_space() != space for a in operator.expression.arguments()):
+            raise ValueError("All second-order operators must use the current field space.")
+        if any(c is state.u.value for c in operator.expression.coefficients()):
+            raise ValueError("Use the trial argument, not the evolving solution, in a linear system.")
+    if any(not space._cpp_object.contains(bc.function_space) for bc in supports):
+        raise ValueError("Fixed supports must belong to the current field space.")
+    if hasattr(velocity, "function_space") and velocity.function_space != space:
+        raise ValueError("Initial velocity must use the current field space.")
+    if velocity is not None:
+        state.v.value.interpolate(velocity)
+    _check_data(state, supports)
+
+
+def _coefficients(*operators):
+    values = {}
+    for op in operators:
+        if op is not None:
+            form = op.expression
+            for c in (*form.coefficients(), *form.constants()):
+                values[id(c)] = c.x.array if hasattr(c, "x") else c.value
+    return values
+
+
+@dataclass(frozen=True, kw_only=True)
+class _FixedLoad(input_effects.TimeInputUpdate):
+    """Keep the actual load at the accepted station until the trial succeeds."""
+    fixed: tuple
+    loads: tuple
+
+    @contextmanager
+    def trial(self, t):
+        saved = [(data, data.copy()) for data in self.loads]
+        try:
+            super().__call__(t)
+            yield
+        except BaseException:
+            for data, old in (*self.fixed, *saved):
+                data[...] = old
+            raise
+
+    def __call__(self, t):
+        # Initial state and checkpoint restoration have no corrector.
+        with self.trial(t):
+            pass
+
+
+@contextmanager
+def load_trial(update, t):
+    if isinstance(update, _FixedLoad):
+        with update.trial(t):
+            yield
+    else:
+        if update is not None:
+            update(t)
+        yield
+
+
+def fixed_load_update(system, state, supports, callback):
+    if callback is None:
+        return None
+    plan = input_effects.compose(callback)
+    rhs = input_effects.normalize_effects("rhs")
+    for item in plan.updates:
+        if item.declaration == "explicit" and item.effects != rhs:
+            raise ValueError("Only right-hand-side updates are supported by this linear time driver.")
+    declared = input_effects.as_update(callback)
+    identity = declared.identity
+    if isinstance(callback, input_effects.TimeInputPlan):
+        record = plan.summary()
+        identity = record if record["restart_identity_bound"] else None
+    operators = _coefficients(system.M, system.C, system.K)
+    fixed = tuple((data, data.copy()) for data in operators.values())
+    loads = tuple(data for key, data in _coefficients(system.F).items() if key not in operators)
+
+    def local_update(t):
+        callback(t)
+        if supports:
+            _check_data(state, supports)
+        if any(not np.array_equal(data, old) for data, old in fixed):
+            raise ValueError("update_load may change F(t) only; M, C and K must remain fixed.")
+        if any(not np.isfinite(data).all() for data in loads):
+            raise ValueError("Expected finite load coefficients.")
+
+    def update(t):
+        collective_call(lambda: local_update(t), comm=state.u.value.function_space.mesh.comm,
+                        label="Second-order load")
+
+    return _FixedLoad(update, rhs, name=declared.name, identity=identity, fixed=fixed, loads=loads)

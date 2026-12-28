@@ -211,10 +211,33 @@ class ExplicitHexBodyKernel:
                 "restart_contract": "agentfem.hex-kernel-restart.v1"}
 
 
-def _viscosity_coefficients(options, n, columns):
+def _viscosity_coefficients(options, n, columns, *, executor=None, jacobian=None):
     from types import MappingProxyType
     coefficients = {}
+    if jacobian is not None:
+        from ._bulk_viscosity_policy import BulkViscosityPolicy
+        policy = options
+        batch = getattr(executor, "_bulk_columns", None)
+        # Keep the NumPy error policy, scalar precision and user-defined
+        # viscosity options intact on the ordinary path.
+        native = None
+        if (type(policy) is BulkViscosityPolicy and batch is not None and n >= 8192
+                and type(jacobian) is np.ndarray
+                and jacobian.shape == (n,) and jacobian.dtype == np.float64
+                and jacobian.flags.c_contiguous and jacobian.flags.aligned
+                and all(type(v) in (float, np.float64) for v in
+                        (policy.reference_density, policy.reference_length))
+                and np.geterr()["under"] == "ignore"):
+            native = batch(jacobian, policy.reference_density, policy.reference_length)
+        if native is None:
+            options = policy.options(jacobian)
+        else:
+            coefficients = {name: np.frombuffer(data, float, count=n)
+                            for name, data in zip(("density", "characteristic_length"), native, strict=True)}
+            options = {name: getattr(policy, name) for name in ("wave_speed", "linear", "quadratic")}
     for name in ('density', 'wave_speed', 'characteristic_length', 'linear', 'quadratic'):
+        if name in coefficients:
+            continue
         raw = np.asarray(options[name])
         if raw.shape not in ((), (n,)):
             raise ValueError("Bulk coefficients require scalar or cellwise values")
@@ -267,7 +290,7 @@ def _call_body(kernel, owner, callback, *args, **kwargs):
 
 def prepare_kernel_damped_response(kernel, geometry, owner, material, displacement, gradient,
                                    *, nodal_velocity, options, deformation_gradient_old,
-                                   time, time_increment, _increment=None):
+                                   time, time_increment, _increment=None, jacobian=None):
     """One detached execution, two physical contributions, one state transaction.
 
     The optional callback receives immutable nodal velocity and named damping
@@ -280,7 +303,9 @@ def prepare_kernel_damped_response(kernel, geometry, owner, material, displaceme
             or geometry.lumped_mass is None or geometry._maximum_cell_node >= len(raw)):
         raise ValueError("Damped execution requires a complete nodal velocity and prepared Hex8 layout")
     velocity = _array(raw, raw.shape, 'nodal_velocity')
-    coefficients = _viscosity_coefficients(options, n, kernel._scalar_columns)
+    coefficients = _viscosity_coefficients(
+        options, n, kernel._scalar_columns, executor=getattr(kernel, "_work_executor", None),
+        jacobian=jacobian)
     damping = []
 
     combined = (_increment is not None and n >= 8192 and kernel.nodal_damping

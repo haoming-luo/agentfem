@@ -1,0 +1,451 @@
+{
+  "title": "Joint 0.6.2.dev0, Linux x86-64 / Tesla T4, serial FP64",
+  "gpu": "4844d918a1caeba1d6680855e7ce596f782b458a",
+  "pde_revision": "5422fd0acf443d167fd52623b25899c150cf410c",
+  "job": {
+    "revision": "8c31c1c39648c8eccd865b41ddb3eada008834e3",
+    "restart_sha256": "8c39d80795939c707086524c2e453e8a508bfb4f9624aeb6e6aaf42cad0bd78c",
+    "digest": "58a5b3e33253d6aaac155ee6d694f64014fe8bac8c02c5e6ce107547b6e5fae3",
+    "files": {
+      "src/agentfem/_solver_lifecycle.py": "d478b1a9dad7da9c158d8eec56a279e68bb40264193632f2ea6bbabc9084c5e1",
+      "src/agentfem/_transient_problems.py": "1554ce95374c4d63edfe0084e9dc5167d049bf1f323d8a2e003aad20463b3eb9",
+      "src/agentfem/backends/_cudss.py": "19b1ebf64b0a3bd0803edab0394db9a0934fe63f388a5e73e12df30c47ad4927",
+      "src/agentfem/backends/_newton.py": "85a0de8cccfe33afab0be3a2415ee44f3731183de064e63c247f7b151f8b609c",
+      "src/agentfem/backends/_serial_dynamics.py": "3780e43709a516fa20e4718491bf80fd8f17636a0d2a33bc76e9beb3961e7a21",
+      "src/agentfem/backends/_serial_linear.py": "09ff3a043269a1cfe861445ecdde94b7be6748b30a4107df53e2211451230f97",
+      "src/agentfem/constitutive/_device_batch.py": "82bb5cf91efeecc23ca80ff35f9fc0bd37cdd05589fb650a421c7c8b9c2053bf",
+      "src/agentfem/constitutive/_j2_batch.py": "48ca04a2ee8698f478cd093dc87b6422f5c6a55c4a79739893f94b2109c15eff",
+      "src/agentfem/mechanics/creep.py": "42dfd9ce50e9807e03c56f1bcc106bcde8626d1bca58f476822f7369cee1326b",
+      "src/agentfem/mechanics/viscoelasticity.py": "5018db559aa04ffcaf056437b0a9c775b52cc3dc8dac8ea208dd31792b9402b2",
+      "src/agentfem/problems.py": "ffc8c9c18b45eb1648ac7be62658a50c8be595d0a96e36e715ae2ad1caf3ed3b",
+      "src/agentfem/time/_resident_state.py": "d6a97c2c7a7121f4b59a83714c6ff0be245e2d316d7c6c6003d172597beca6e7"
+    },
+    "implicit_only": true,
+    "pde_sha256": "12a3784620522ed3137f45d9bbd31f8fcdc4fdc0a7ef9733267198e74ca0ab71",
+    "candidate_only": true
+  },
+  "qualification_sha256": "6bd82c6c7212a54ddef232661ee11d13395bf8de073d483c7b003fdc9dc4ac71",
+  "wire_sha256": "621074bd5f7be1c057dbec1e8fe533f2b2e5c8d0fb7fbc1590c74cf9b04c91af",
+  "base_wheel_sha256": "d539261c24c6b7839ce890755438e57420aa7c54997346ac2eb134aee3c0736d",
+  "installed_mac": {
+    "matches_all_comparison_sources": true,
+    "platform": "arm64, CPU contract driver",
+    "artifacts": {
+      "agentfem-0.6.2.dev0-cp311-cp311-macosx_11_0_arm64.whl": "12289268db74ccc3a15317cb642f54d64b2a67a970e62c9eb99d5b033026af2c",
+      "agentfem-0.6.2.dev0.tar.gz": "3f751b3406bdb10e26abeeaa87cd434201c93b4819ceebc47cdce2b5879c6a36"
+    },
+    "cpu_restart_read": {
+      "linear": {
+        "stage": "read",
+        "device": "cpu",
+        "max_abs": {
+          "U": 0.0,
+          "RF": 0.0,
+          "S": 0.0,
+          "PE": 0.0,
+          "PEEQ": 0.0,
+          "energy": 0.0
+        },
+        "plans": 0,
+        "solves": 0,
+        "frees": 0
+      },
+      "table": {
+        "stage": "read",
+        "device": "cpu",
+        "max_abs": {
+          "U": 0.0,
+          "RF": 0.0,
+          "S": 0.0,
+          "PE": 0.0,
+          "PEEQ": 0.0,
+          "energy": 0.0
+        },
+        "plans": 0,
+        "solves": 0,
+        "frees": 0
+      }
+    }
+  },
+  "hardware": {
+    "device": "cuda",
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "agentfem": "0.6.2.dev0",
+    "python": "3.13.18",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "dolfinx": "0.11.0",
+    "petsc": true,
+    "threads": {
+      "OPENBLAS_NUM_THREADS": "1",
+      "OMP_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1"
+    },
+    "torch": "2.14.1+cu130",
+    "torch_cpu_threads": 1,
+    "nvmath": "1.1.0",
+    "gpu": "Tesla T4",
+    "memory_bytes": 15637086208,
+    "capability": [
+      7,
+      5
+    ],
+    "cuda": "13.0"
+  },
+  "controls": "Default CPU assembly. GPU sparse calls via nvmath DirectSolver. PETSc/MUMPS CPU controls. Uniform transients also checked against ODEs. Wave includes initial mass solve. Exchange includes rejected trial and checkpoint restore.",
+  "pde": {
+    "euler": {
+      "max_abs": [
+        2.220446049250313e-16
+      ],
+      "sparse": {
+        "plans": 1,
+        "reuses": 3,
+        "factorizations": 4,
+        "solves": 8,
+        "refinements": 0,
+        "load_columns": 8,
+        "frees": 1,
+        "csr_bytes": 6576,
+        "rhs_bytes": 1280,
+        "result_bytes": 1280,
+        "plan_ms": 305.82202400000824,
+        "factor_ms": 31.391273000053843,
+        "solve_ms": 18.1086989999244,
+        "residual_ms": 2.015675000052397,
+        "max_backward_error": 3.411299796334277e-16,
+        "reduction_builds": 1,
+        "reduction_reuses": 7,
+        "reused_index_bytes": 1812,
+        "numeric_reuses": 4,
+        "prepare_ms": 2.7350820000151543,
+        "reset_matrix_ms": 0.6922620000295865,
+        "free_ms": 0.758684999993875,
+        "validated_resets": 11,
+        "blocked_reuses": 0,
+        "setup_ms": 233.40795100000378,
+        "analysis_ms": 72.41407300000446,
+        "reset_rhs_ms": 0.913292999996429
+      }
+    },
+    "newmark": {
+      "max_abs": [
+        1.6653345369377348e-16,
+        3.885780586188048e-16,
+        7.771561172376096e-16
+      ],
+      "sparse": {
+        "plans": 1,
+        "reuses": 3,
+        "factorizations": 4,
+        "solves": 8,
+        "refinements": 0,
+        "load_columns": 8,
+        "frees": 1,
+        "csr_bytes": 6576,
+        "rhs_bytes": 1280,
+        "result_bytes": 1280,
+        "plan_ms": 25.87488899996515,
+        "factor_ms": 1.0894850000795486,
+        "solve_ms": 3.3420669999486563,
+        "residual_ms": 1.5671030000135033,
+        "max_backward_error": 3.98034375554303e-16,
+        "reduction_builds": 1,
+        "reduction_reuses": 7,
+        "reused_index_bytes": 1812,
+        "numeric_reuses": 4,
+        "prepare_ms": 1.1944899999889458,
+        "reset_matrix_ms": 0.73638100008111,
+        "free_ms": 0.6879959999537277,
+        "validated_resets": 11,
+        "blocked_reuses": 0,
+        "setup_ms": 1.4272180000034496,
+        "analysis_ms": 24.4476709999617,
+        "reset_rhs_ms": 0.9126979999791729
+      }
+    },
+    "generalized_alpha": {
+      "max_abs": [
+        1.3877787807814457e-16,
+        3.885780586188048e-16,
+        1.7208456881689926e-15
+      ],
+      "sparse": {
+        "plans": 1,
+        "reuses": 3,
+        "factorizations": 4,
+        "solves": 8,
+        "refinements": 0,
+        "load_columns": 8,
+        "frees": 1,
+        "csr_bytes": 6576,
+        "rhs_bytes": 1280,
+        "result_bytes": 1280,
+        "plan_ms": 26.190542000051664,
+        "factor_ms": 1.0232740000901686,
+        "solve_ms": 2.938314999994418,
+        "residual_ms": 1.3792729999977382,
+        "max_backward_error": 3.1795010077345214e-16,
+        "reduction_builds": 1,
+        "reduction_reuses": 7,
+        "reused_index_bytes": 1812,
+        "numeric_reuses": 4,
+        "prepare_ms": 1.251261000049908,
+        "reset_matrix_ms": 0.6093590000659788,
+        "free_ms": 0.5667890000040643,
+        "validated_resets": 11,
+        "blocked_reuses": 0,
+        "setup_ms": 1.5309460000025865,
+        "analysis_ms": 24.659596000049078,
+        "reset_rhs_ms": 0.8141120000004776
+      }
+    },
+    "coupled": {
+      "max_abs": [
+        2.220446049250313e-15,
+        3.552713678800501e-15
+      ],
+      "sparse": {
+        "plans": 1,
+        "reuses": 0,
+        "factorizations": 1,
+        "solves": 1,
+        "refinements": 0,
+        "load_columns": 1,
+        "frees": 1,
+        "csr_bytes": 97700,
+        "rhs_bytes": 3992,
+        "result_bytes": 3992,
+        "plan_ms": 31.829086999948686,
+        "factor_ms": 1.1659859999895161,
+        "solve_ms": 0.5779919999895355,
+        "residual_ms": 0.1892669999961072,
+        "max_backward_error": 3.327869151264523e-16,
+        "reduction_builds": 0,
+        "reduction_reuses": 0,
+        "reused_index_bytes": 0,
+        "numeric_reuses": 0,
+        "prepare_ms": 0.20539299998745264,
+        "reset_matrix_ms": 0.0,
+        "free_ms": 0.5406579999771566,
+        "validated_resets": 1,
+        "blocked_reuses": 0,
+        "setup_ms": 1.4315869999563802,
+        "analysis_ms": 30.397499999992306,
+        "reset_rhs_ms": 0.10981999997738967
+      }
+    },
+    "fourth": {
+      "max_abs": [
+        1.4432899320127035e-15,
+        1.2434497875801753e-14
+      ],
+      "sparse": {
+        "plans": 1,
+        "reuses": 0,
+        "factorizations": 1,
+        "solves": 1,
+        "refinements": 0,
+        "load_columns": 1,
+        "frees": 1,
+        "csr_bytes": 9072,
+        "rhs_bytes": 784,
+        "result_bytes": 784,
+        "plan_ms": 26.60834599998907,
+        "factor_ms": 0.4739880000101948,
+        "solve_ms": 0.413856999955442,
+        "residual_ms": 0.1527610000380264,
+        "max_backward_error": 8.545660324030742e-17,
+        "reduction_builds": 0,
+        "reduction_reuses": 0,
+        "reused_index_bytes": 0,
+        "numeric_reuses": 0,
+        "prepare_ms": 0.2439269999854332,
+        "reset_matrix_ms": 0.0,
+        "free_ms": 0.47341199996253636,
+        "validated_resets": 1,
+        "blocked_reuses": 0,
+        "setup_ms": 1.2992790000225796,
+        "analysis_ms": 25.30906699996649,
+        "reset_rhs_ms": 0.09933399996953085
+      }
+    },
+    "wave": {
+      "max_abs": [
+        9.325873406851315e-15,
+        5.3290705182007514e-14,
+        8.681944052568724e-13
+      ],
+      "sparse": {
+        "plans": 2,
+        "reuses": 0,
+        "factorizations": 2,
+        "solves": 17,
+        "refinements": 0,
+        "load_columns": 17,
+        "frees": 2,
+        "csr_bytes": 15656,
+        "rhs_bytes": 11016,
+        "result_bytes": 11016,
+        "plan_ms": 52.79897799999844,
+        "factor_ms": 0.8084720000169909,
+        "solve_ms": 6.076728999801162,
+        "residual_ms": 2.592355000160751,
+        "max_backward_error": 5.650007754861041e-16,
+        "reduction_builds": 0,
+        "reduction_reuses": 0,
+        "reused_index_bytes": 0,
+        "numeric_reuses": 0,
+        "prepare_ms": 0.344360000042343,
+        "reset_matrix_ms": 0.0,
+        "free_ms": 1.202683000030902,
+        "validated_resets": 17,
+        "blocked_reuses": 0,
+        "setup_ms": 2.702955000017937,
+        "analysis_ms": 50.096022999980505,
+        "reset_rhs_ms": 1.4746949998425407
+      }
+    },
+    "exchange": {
+      "max_abs": [
+        2.220446049250313e-16,
+        2.220446049250313e-16,
+        0.0
+      ],
+      "sparse": {
+        "plans": 3,
+        "reuses": 9,
+        "factorizations": 12,
+        "solves": 12,
+        "refinements": 0,
+        "load_columns": 12,
+        "frees": 3,
+        "csr_bytes": 655824,
+        "rhs_bytes": 23328,
+        "result_bytes": 23328,
+        "plan_ms": 80.90169299998706,
+        "factor_ms": 10.24940500002458,
+        "solve_ms": 5.308985000056055,
+        "residual_ms": 2.6487040000802153,
+        "max_backward_error": 3.193827391868109e-16,
+        "reduction_builds": 3,
+        "reduction_reuses": 9,
+        "reused_index_bytes": 169812,
+        "numeric_reuses": 0,
+        "prepare_ms": 3.3222089999753734,
+        "reset_matrix_ms": 1.8474659999014875,
+        "free_ms": 1.8496750000736029,
+        "validated_resets": 21,
+        "blocked_reuses": 0,
+        "setup_ms": 4.254747999937081,
+        "analysis_ms": 76.64694500004998,
+        "reset_rhs_ms": 1.0255710000137697
+      }
+    },
+    "stokes": {
+      "max_abs": [
+        2.1649348980190553e-15,
+        7.046943153285057e-14
+      ],
+      "sparse": {
+        "plans": 1,
+        "reuses": 0,
+        "factorizations": 1,
+        "solves": 1,
+        "refinements": 0,
+        "load_columns": 1,
+        "frees": 1,
+        "csr_bytes": 103812,
+        "rhs_bytes": 4240,
+        "result_bytes": 4240,
+        "plan_ms": 36.63142599998537,
+        "factor_ms": 1.8388329999652342,
+        "solve_ms": 0.7359140000176012,
+        "residual_ms": 0.525206999952843,
+        "max_backward_error": 1.0066540195141534e-15,
+        "reduction_builds": 0,
+        "reduction_reuses": 0,
+        "reused_index_bytes": 0,
+        "numeric_reuses": 0,
+        "prepare_ms": 0.3128509999896778,
+        "reset_matrix_ms": 0.0,
+        "free_ms": 0.7826159999808624,
+        "validated_resets": 1,
+        "blocked_reuses": 0,
+        "setup_ms": 1.7931259999954818,
+        "analysis_ms": 34.838299999989886,
+        "reset_rhs_ms": 0.1648019999720418
+      }
+    }
+  },
+  "restart": {
+    "write": {
+      "linear": {
+        "stage": "write",
+        "device": "cuda",
+        "max_abs": {},
+        "plans": 5,
+        "solves": 24,
+        "frees": 5
+      },
+      "table": {
+        "stage": "write",
+        "device": "cuda",
+        "max_abs": {},
+        "plans": 5,
+        "solves": 24,
+        "frees": 5
+      }
+    },
+    "read": {
+      "linear": {
+        "stage": "read",
+        "device": "cuda",
+        "max_abs": {
+          "U": 4.336808689942018e-19,
+          "RF": 1.6298145055770874e-08,
+          "S": 6.774982688095784e-07,
+          "PE": 3.3251102250235333e-18,
+          "PEEQ": 1.734723475976807e-18,
+          "energy": 1.8189894035458565e-12
+        },
+        "plans": 3,
+        "solves": 7,
+        "frees": 3
+      },
+      "table": {
+        "stage": "read",
+        "device": "cuda",
+        "max_abs": {
+          "U": 4.336808689942018e-19,
+          "RF": 1.5057597953675238e-08,
+          "S": 6.511182738107841e-07,
+          "PE": 4.439442775982616e-18,
+          "PEEQ": 2.168404344971009e-18,
+          "energy": 1.8189894035458565e-12
+        },
+        "plans": 3,
+        "solves": 7,
+        "frees": 3
+      }
+    }
+  },
+  "j2_vs_cpu": {
+    "j2": {
+      "U": 3.469446951953614e-18,
+      "RF": 3.329478204250336e-08,
+      "S": 2.086162567138672e-06,
+      "PE": 5.014340298960548e-18,
+      "PEEQ": 2.168404344971009e-18,
+      "energy": 4.092726157978177e-12
+    },
+    "j2_table": {
+      "U": 4.553649124439119e-18,
+      "RF": 2.2992026060819626e-08,
+      "S": 2.8312206268310547e-06,
+      "PE": 5.1440704563414246e-18,
+      "PEEQ": 2.168404344971009e-18,
+      "energy": 3.637978807091713e-12
+    }
+  }
+}

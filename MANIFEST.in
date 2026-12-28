@@ -30,6 +30,9 @@ recursive-include src/agentfem/materials/data *.json
 recursive-include docs *.md
 recursive-include docs/assets/images/release054 *.png
 recursive-include docs/assets/images/release055 *.png
+recursive-include docs/assets/images/release062 *.png *.csv
+include tools/plot_release_062.py
+include evidence/installed_projects/2026-12-27-062-joint.*
 recursive-include src/agentfem/release *.json
 recursive-include skills *.md *.yaml
 recursive-include src/agentfem/templates *.py *.toml *.md
@@ -45,7 +48,8 @@ include validation/geometric_elasticity/run_elastica.py
 include validation/dynamic_parity/composite_accuracy/checks.py
 include validation/spatial_shell/*.py
 include validation/spatial_shell/README.md
-include validation/portability/*forms.py
+# The portability drivers import sibling checks and load Python inputs by path.
+include validation/portability/*.py
 include packaging/conda/launch.cmd
 include validation/thermal_accuracy/*.py
 include validation/thermal_accuracy/README.md
@@ -59,6 +63,8 @@ include src/agentfem/_hex_body_native.h
 include src/agentfem/_hex_cell.h
 include src/agentfem/_hex_work.h
 include tools/check_hex_cell.cu
+include tools/check_hex_batch.cu
+include src/agentfem/_bulk_columns.h
 include src/agentfem/_hex_auxiliary.h
 include src/agentfem/_hex_auxiliary_dispatch.h
 include src/agentfem/_hex_affine_native.h
@@ -66,7 +72,10 @@ include src/agentfem/_native_worker_pool.h
 include src/agentfem/_central_fields.h
 include src/agentfem/_finite_snapshot.h
 include src/agentfem/_screened_jacobians.h
+include src/agentfem/_history_motion.h
+include src/agentfem/_history_pair.h
 include src/agentfem/_history_screen.h
+include src/agentfem/_triangle_pairs.h
 include src/agentfem/_body_pipeline.c
 recursive-include src/agentfem/native *.c
 recursive-include src/agentfem/operators *.md

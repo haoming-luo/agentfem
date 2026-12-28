@@ -196,12 +196,30 @@ Use the corresponding public guide when no checkout is available.
 - Use `events.first_passage(...)` for threshold timing and retain its bracket,
   localization, and censoring. Refine discontinuous damage/contact events
   instead of presenting interpolation as exact.
-- For heat, Standard dynamics, and Explicit dynamics, pause with
+- For heat and ordinary first/second-order dynamics steps, pause with
   `run(until_step=...)`, save with `save_checkpoint(...)`, rebuild the same
   step, then `load_checkpoint(...)`. Resume through
   `solve_result(output=...)`; inspect `metadata["transient"]["output_scope"]`
   before presenting the XDMF/HDF5 series as complete. Current transient
   checkpoints require the same MPI size and mesh partition.
+- For explicit plastic shells, start with `examples/explicit_shell_press/case.py`
+  (flat Q1, one JIT-enabled rank, prescribed rigid tools). Use
+  `step.solve(until=i)`, `step.save(path, path_identity=...)` and
+  `step.load(path, path_identity=...)` on a rebuilt step. After contact
+  or large strain, compare `step.recheck_stability().selected` to `step.dt`.
+  Refine from an earlier checkpoint with `step.halve_time_step()` between
+  solves. Read `step.steps` after loading or refining. Compare signed forces
+  on the sheet, work and layer plastic increments at equal time. Vary mass
+  separately. A narrow contact patch can fall between Gauss points. Check
+  `shell_surface(..., quadrature_degree=8)` against the default 4 on Q1/JIT,
+  then refine the mesh. Compare force and moment, not peak pressure alone.
+  A change to `thickness_mode="isochoric"` on all tools assumes constant
+  volume; justify it physically. Both changes require a fresh trajectory.
+  Record unsupported self-contact or force control before solving.
+  For saved `shell_series` with tools, call
+  `results.read_shell_scene(run_dir, frame=-1)` on the trusted run.
+  Sheet and tools are already in their physical positions. Check the
+  returned run ID and time; a missing force is not a zero force.
 - Use `results.region_integral`, `results.region_average`,
   `results.region_measure`,
   `results.boundary_resultant`, and `results.field_extrema` for common

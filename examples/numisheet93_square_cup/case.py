@@ -10,6 +10,23 @@ from agentfem import models, operators, project, results, solvers, steps, studie
 
 
 YIELD_MODEL = "Hill48"
+LAYERS = 5
+SEAT = 1.  # pseudo-time; after seating the punch travels 1 mm per path unit
+STATION_MM, STROKE_MM = 15., 40.
+HOLDER_N = 16600. / 4  # quarter symmetry
+
+
+def loading_stages(stop, resume):
+    if not 0 < STATION_MM < STROKE_MM or SEAT <= 0:
+        raise ValueError("Require positive seating and an interior draw station.")
+    if stop not in (None, STATION_MM, STROKE_MM) or (resume and stop == STATION_MM):
+        raise ValueError(f"Stop at {STATION_MM:g} mm or continue to {STROKE_MM:g} mm.")
+    stages = [("seat", SEAT, SEAT, SEAT),
+              (f"draw{STATION_MM:g}", STATION_MM, .02, .18),
+              (f"draw{STROKE_MM:g}", STROKE_MM - STATION_MM, .08, .18)]
+    if resume:
+        return stages[2:]
+    return stages[:2] if stop == STATION_MM else stages
 
 
 def build(n=28, *, normal=12000., tangential=2400.):
@@ -28,7 +45,7 @@ def build(n=28, *, normal=12000., tangential=2400.):
         model.material(constitutive.BarlatLianPlasticity(**steel, **ratios, exponent=6))
     else:
         raise ValueError("Choose Hill48 or Barlat89.")
-    shell = operators.plastic_shell(model, thickness=.78, layers=5)
+    shell = operators.plastic_shell(model, thickness=.78, layers=LAYERS)
     for axis, other in [("x", "y"), ("y", "x")]:
         edge = mesh.plane(axis, 0.)
         model.fix(shell.displacement, on=edge, component=axis)
@@ -45,10 +62,11 @@ def build(n=28, *, normal=12000., tangential=2400.):
 
     # Seat to one quarter of 16.6 kN, then hold that force while drawing 40 mm.
     zero = amplitudes.constant(0.)
-    drive = amplitudes.tabular([0., 1., 41.], [0., 0., -40.])
-    force = amplitudes.tabular([0., 1., 41.], [0., 4150., 4150.])
+    clock = [0., SEAT, SEAT + STROKE_MM]
+    drive = amplitudes.tabular(clock, [0., 0., -STROKE_MM])
+    force = amplitudes.tabular(clock, [0., HOLDER_N, HOLDER_N])
     # Initial Newton guess only. Two penalty interfaces, about 3900 mm² per side.
-    closure = 2.*4150./(3900.*normal)
+    closure = 2.*HOLDER_N/(3900.*normal)
     control = interactions.ForceControlledTranslation((0., 0., -1.), force, (-5., .1), closure, .01)
     shell.guess_translation(component="z", value=-closure/2)
     # Nearly incompressible sheet. Both faces follow the changing gauge.
@@ -62,22 +80,18 @@ def build(n=28, *, normal=12000., tangential=2400.):
 
 
 def main():
-    run, stop, resume = project.station_run(__file__, unit="mm", description=__doc__,
-                                             until_help="Stop at 15 mm to checkpoint or draw to 40 mm.")
-    if stop not in (None, 15., 40.) or (resume and stop == 15.):
-        raise ValueError("Choose 15 or 40 mm. A 15 mm restart continues to 40 mm.")
+    run, stop, resume = project.station_run(
+        __file__, unit="mm", description=__doc__,
+        until_help=f"Stop at {STATION_MM:g} mm to checkpoint or draw to {STROKE_MM:g} mm.")
+    stages = loading_stages(stop, resume)
     model, shell = build()
-    stages = [("seat", 1., 1., 1.), ("draw15", 15., .02, .18), ("draw40", 25., .08, .18)]
     if resume:
         shell.load(resume, path_identity="square-cup")
-        if shell.accepted_time != 16.:
-            raise ValueError("Resume from the 15 mm station.")
-        stages = stages[2:]
-    elif stop == 15.:
-        stages = stages[:2]
+        if shell.accepted_time != SEAT + STATION_MM:
+            raise ValueError(f"Resume from the {STATION_MM:g} mm station.")
     result = results.SimulationResult("Square cup drawing")
     result.add_scientific_inputs(case=Path(__file__))
-    layers = {"equivalent_plastic_strain": range(1, 6)}
+    layers = {"equivalent_plastic_strain": range(1, LAYERS + 1)}
     solver = solvers.NonlinearSolverOptions(atol=1.e-5, rtol=1.e-10, max_it=32)
     with results.AcceptedFields.shell_series(result, run.artifact("results.xdmf"),
                                              length_unit="mm", section_fields=layers) as frames:
@@ -91,15 +105,15 @@ def main():
             if name == "seat":
                 record(shell)
             step.solve(accepted=record)
-            if name == "draw15":
-                checkpoint = run.artifact("restart/draw15.json")
+            if name == f"draw{STATION_MM:g}":
+                checkpoint = run.artifact(f"restart/{name}.json")
                 shell.save(checkpoint, path_identity="square-cup")
-                result.add_artifact("restart_draw15", checkpoint)
+                result.add_artifact(f"restart_{name}", checkpoint)
 
     # Inward displacement of two edge midpoints and projection of the corner on the diagonal.
     points = np.array([[75., 0., 0.], [0., 75., 0.], [75., 75., 0.]])
     x, y, corner = results.sample_points(shell.displacement.collapse(), points)
-    result.add_quantity("stroke", shell.accepted_time - 1., unit="mm")
+    result.add_quantity("stroke", shell.accepted_time - SEAT, unit="mm")
     result.add_quantity("Dx", -x[0], unit="mm")
     result.add_quantity("Dy", -y[1], unit="mm")
     result.add_quantity("Dd", -sum(corner[:2])/np.sqrt(2.), unit="mm")

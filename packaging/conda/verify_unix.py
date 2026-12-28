@@ -15,7 +15,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 INSTALL = json.loads((ROOT / "docs/agentfem.json").read_bytes())["installation"]
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-PREVIOUS = "0.6.0"  # Last Unix noarch build. Keep this migration fixture across releases.
+LAST_NOARCH = "0.6.0"  # Keep the migration fixture across releases.
 
 
 def sources(prefix, version, channel, candidate):
@@ -105,19 +105,19 @@ def verify(root, args):
             report = doctor()
         except subprocess.CalledProcessError as exc:
             # The frozen noarch baseline has a 30s first-import timeout on cold Macs.
-            if stage != "baseline" or exc.returncode != 124:
+            if stage != "baseline" or version != LAST_NOARCH or exc.returncode != 124:
                 raise
             print("Retrying the old baseline after a cold-start timeout", flush=True)
             report = doctor()
-        records = check(report, version, version != PREVIOUS)
+        records = check(report, version, version != LAST_NOARCH)
         evidence[stage] = dict(package=origin, modules=records)
         print(origin, {k: v["status"] for k, v in records.items()}, flush=True)
 
-    transaction("baseline", PREVIOUS, create=True)
+    transaction("baseline", args.upgrade_from, create=True)
     before = (prefix / "conda-meta/history").read_bytes()
     execute("install", *options(), "agentfem-invalid-dependency==0", reject=True)
     assert (prefix / "conda-meta/history").read_bytes() == before
-    check(doctor(), PREVIOUS, False)
+    check(doctor(), args.upgrade_from, args.upgrade_from != LAST_NOARCH)
     transaction("upgrade", args.version)
     # A leftover untagged binary must not win over the managed extension.
     shadow = Path(evidence["upgrade"]["modules"]["hex_arithmetic"]["path"]).with_name("_hex_native.so")
@@ -136,7 +136,7 @@ assert m.determinants_3x3(np.eye(3)[None])[0] == 1
     finally:
         shadow.unlink()
     check(doctor(), args.version, True)
-    transaction("rollback", PREVIOUS)
+    transaction("rollback", args.upgrade_from)
     prefix = root / "fresh"
     transaction("fresh", args.version, create=True)
     args.output.mkdir(parents=True, exist_ok=True)
@@ -169,9 +169,13 @@ if __name__ == "__main__":
     parser.add_argument("--channel", required=True, choices=("conda-forge", "tuna"))
     parser.add_argument("--candidate", type=Path, help="Local channel containing only the candidate")
     parser.add_argument("--version", default=VERSION)
+    parser.add_argument("--upgrade-from", default=LAST_NOARCH,
+                        help="Published baseline to install and roll back to (default: last noarch).")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--numerical", action="store_true")
     args = parser.parse_args()
+    if args.upgrade_from == args.version:
+        parser.error("Upgrade baseline and target must differ.")
     args.output = args.output.resolve()
     if args.candidate:
         args.candidate = args.candidate.resolve(strict=True)

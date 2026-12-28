@@ -5,6 +5,14 @@ description: "Inspect displacement and stress fields, record probes and reaction
 
 # Results and post-processing
 
+Use `abscissa_name="travel", abscissa_unit="mm"` for motion, not seconds.
+Only the default time axis implies seconds. Pass `abscissa_unit=None` for
+an unknown unit and `"1"` for a dimensionless coordinate. A model unit
+system labels compatible physical fields; it does not rescale values.
+For a pin, `left.extreme_vertex("y", side="min")` returns the actual unique
+lowest vertex of a boundary, not a bounding-box corner. For plasticity or
+damage, select a [material point](../material_point_histories.md) instead.
+
 A useful result is more than an array written after a solver exits. AgentFEM's
 result lifecycle brings fields, histories, artifacts, progress, checkpoints,
 quality policy, verification, and failure state under one contract.

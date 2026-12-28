@@ -310,6 +310,7 @@ jobs:
           tests/test_parallel_affine.py
           tests/test_parallel_cli.py
           tests/test_parallel_cohesive.py
+          tests/test_matrix_free_mpi.py
           tests/test_parallel_mesh_semantics.py
           tests/test_parallel_mixed.py
           tests/test_parallel_modal.py
@@ -704,6 +705,15 @@ jobs:
           python -c "import torch, agentfem; print(torch.__version__, agentfem.__version__)"
           python -c "import agentfem, torch; print(agentfem.__version__, torch.__version__)"
           python -m pytest -o pythonpath='' tests/test_datasets.py tests/test_surrogates.py
+
+      - name: Verify optional tensor execution on CPU from the installed wheel
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: |
+          python -m pytest -o pythonpath='' tests/test_resident_*.py tests/test_gpu_sparse.py tests/test_j2_factored.py tests/test_explicit_gpu_replay.py \
+            tests/test_gpu_material_performance.py tests/test_matrix_free.py tests/test_device_energy.py
 
   chaboche-release-verify:
     name: Verify the full Chaboche response from the candidate wheel

@@ -24,6 +24,12 @@ python packaging/conda/verify_unix.py --channel conda-forge --candidate /tmp/cha
 python packaging/conda/verify_unix.py --channel tuna --candidate /tmp/channel --output /tmp/mirror
 ```
 
+The default upgrade starts at 0.6.0, the last noarch build. To test the
+replacement of existing native modules, repeat with `--upgrade-from 0.6.1`
+and a separate output directory. This requires verified native identities
+on the original installation, after a rejected transaction, after the
+upgrade and after rollback. It does not replace the noarch check.
+
 The checks migrate the last noarch release, reject an unsatisfiable transaction,
 exercise a conflicting extension and recovery, roll back and install fresh.
 Numerical checks exercise native and reference paths, then compare PETSc

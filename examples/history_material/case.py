@@ -52,19 +52,27 @@ def main():
         name="history_material_plate",
     )
     u = model.field(fields.displacement(domain))
-    model.material(HistoryMaterial(mechanism=args.material,
-                                   thermal_expansion=1.e-4 if args.temperature_cycle else 0.))
+    # Synthetic parameters in a common stress unit. Only the selected law
+    # evolves: a relaxing branch (time in s) or irreversible scalar damage.
+    mechanism = (dict(branch=30., relaxation_time=.4) if args.material == "viscoelastic"
+                 else dict(damage_rate=2.))
+    model.material(HistoryMaterial(
+        mechanism=args.material, lame=100., shear=50., **mechanism,
+        thermal_expansion=1.e-4 if args.temperature_cycle else 0., reference_temperature=300.,
+    ))
     model.clamp(u, on=mesh.face(domain, axis="x", value=0.0))
     model.fix(u, on=mesh.face(domain, axis="x", value=1.0), component=0, value=0.12)
+    # Fractional times scale with duration; the temperature history uses seconds.
+    duration = 2.0
     cycle = amplitudes.tabular((0.0, 0.25, 0.5, 0.75, 1.0), (0.0, 1.0, 1.0, -0.2, 0.0))
     temperature = None
     if args.temperature_cycle:
         temperature = histories.temperature(300.0)
-        for time, kelvin in ((0., 300.), (.6, 360.), (1.4, 360.), (2., 300.)):
+        for time, kelvin in ((0., 300.), (.3*duration, 360.), (.7*duration, 360.), (duration, 300.)):
             temperature.record(time, kelvin)
     step = model.step(
         target=u,
-        duration=2.0,
+        duration=duration,
         time_unit="s",
         temperature=temperature,
         material_points=(results.material_point("sample", cell=0),) if args.material_point else (),

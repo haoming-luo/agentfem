@@ -7,6 +7,15 @@ import json
 import re
 
 
+class UnsupportedForm(ValueError):
+    """Preserve a machine-readable refusal without falling back to compilation."""
+
+    agentfem_code = "AFM-FORM-UNSUPPORTED"
+
+    def __init__(self, reason):
+        super().__init__(f"{self.agentfem_code}: {reason} Run this project on a JIT-enabled target.")
+
+
 def binding_digest(forms, groups):
     """Include capability membership even when several groups share a kernel."""
     data = json.dumps({"forms": forms, "groups": groups}, sort_keys=True, separators=(",", ":"))
@@ -53,8 +62,8 @@ def index_bindings(record, *, scopes=None):
 
 def checked_binary(root, name, suffix, digest):
     """Verify one install-owned binary, including on a foreign-platform audit."""
-    binary = (root / (name + suffix)).resolve()
-    if binary.parent != root or not binary.is_file() or (
+    binary = root / (name + suffix)
+    if binary.parent != root or binary.resolve() != binary or not binary.is_file() or (
         hashlib.sha256(binary.read_bytes()).hexdigest() != digest
     ):
         raise RuntimeError("AFM-FORM-INTEGRITY: reinstall the precompiled forms.")

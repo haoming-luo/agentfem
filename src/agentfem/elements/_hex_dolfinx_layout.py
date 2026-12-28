@@ -4,18 +4,7 @@
 
 import numpy as np
 
-
-def _node_incidence(nodes, count):
-    """Immutable starts and stable cell-local indices for disjoint node sums."""
-    flat = nodes.ravel()
-    if (not count or flat.size > np.iinfo(np.int32).max
-            or flat.min(initial=0) < 0 or flat.max(initial=-1) >= count):
-        raise ValueError("Invalid node incidence for explicit Hex8 assembly.")
-    starts = np.empty(count+1, dtype=np.int32)
-    starts[0] = 0
-    np.cumsum(np.bincount(flat, minlength=count), out=starts[1:])
-    order = np.argsort(flat, kind="stable").astype(np.int32)
-    return starts.tobytes(), order.tobytes()
+from ._local_assembly import _node_incidence
 
 
 def prepare_layout(displacement, chunk_size):
