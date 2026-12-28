@@ -42,11 +42,26 @@ def test_distorted_quad_mean_and_modes():
     assert v@K@v < v@stiffness(u, mat, study, False)@v
 
 
+def test_inplane_trace_projection_energy():
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1, cell_type=mesh.CellType.quadrilateral)
+    mat = constitutive.isotropic_elastic(young=100., poisson=.499, density=1.)
+    study = studies.static_solid(dimension=2, assumption="plane_strain")
+    u = fields.displacement(domain)
+    u.value.interpolate(lambda x: np.array([x[0]*x[1], 0.*x[1]]))
+    v = u.value.x.array
+    K = stiffness(u, mat, study, "in_plane")
+    # Integral eps:eps = 1/2, integral trace^2 = 1/3, mean trace = 1/2.
+    expected = 2*mat.mu*(.5-1/6) + mat.mu/(1-2*mat.poisson)/4
+    assert v@K@v == pytest.approx(expected)
+
+
 def test_public_hex_route_and_unsupported_kinematics():
     domain = mesh.create_unit_cube(MPI.COMM_SELF, 1, 1, 1, cell_type=mesh.CellType.hexahedron)
     mat = constitutive.isotropic_elastic(young=100., poisson=.499, density=1.)
     K = stiffness(fields.displacement(domain), mat, studies.static_solid(dimension=3), True)
     assert np.count_nonzero(np.linalg.eigvalsh(K) > 1.e-8) == 18
+    with pytest.raises(ValueError):
+        stiffness(fields.displacement(domain), mat, studies.static_solid(dimension=3), "in_plane")
     quad = mesh.create_unit_square(MPI.COMM_SELF, 1, 1, cell_type=mesh.CellType.quadrilateral)
     with pytest.raises(ValueError, match="plane_strain"):
         stiffness(fields.displacement(quad), mat, studies.static_solid(

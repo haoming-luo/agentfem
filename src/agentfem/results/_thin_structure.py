@@ -50,9 +50,24 @@ def beam_vectors(solution):
     return displacement, rotation
 
 
+def line_vectors(solution):
+    """A third generalized component is rotation, not transverse displacement."""
+    d = solution.function_space.mesh
+    space = fem.functionspace(d, ("Lagrange", 1, (3,)))
+    u, r = fem.Function(space), fem.Function(space)
+    for out, expr in ((u, [solution[0], solution[1], 0.]), (r, [0., 0., solution[2]])):
+        out.interpolate(fem.Expression(ufl.as_vector(expr), space.element.interpolation_points))
+        out.x.scatter_forward()
+    return u, r
+
+
 def primary_fields(step, solution):
     stiffness = getattr(step.system, "stiffness", None)
     kind = getattr(stiffness, "kind", None)
+    if kind == "line_shell":
+        u, r = line_vectors(solution)
+        u.name, r.name = "U", "UR"
+        return u, r
     if kind not in {"reissner_mindlin_plate", "linear_shell"} and beam_section(stiffness) is None:
         return None
     mesh = solution.function_space.mesh
@@ -111,7 +126,15 @@ def section_fields(step, solution, requested=None):
     domain = solution.function_space.mesh
     basis = "global_cartesian"
     warped = kind == "linear_shell" and data.get("interpolation") == "MITC4_PLUS_Q1_Q1"
-    if kind == "linear_shell":
+    if kind == "line_shell":
+        from ..operators.line_shell import _kinematics, _section, _coordinate
+        ax = data["axisymmetric"]
+        E, nu, h = data["young"], data["poisson"], data["thickness"]
+        _, _, e, b = _kinematics(solution, _coordinate(domain), ax)
+        expressions = {"SF": ufl.as_vector(_section(e, E, nu, h, ax)),
+                       "SM": ufl.as_vector(_section(b, E, nu, h**3/12., ax))}
+        basis = "meridian_hoop" if ax else "longitudinal_transverse"
+    elif kind == "linear_shell":
         expressions, t = _shell_expressions(solution, data, warped=warped)
     elif kind == "reissner_mindlin_plate":
         w, theta = ufl.split(solution)

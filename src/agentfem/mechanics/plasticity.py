@@ -203,6 +203,8 @@ class J2PlasticityStep:
     incrementation: object
     solver_options: NewtonSolverOptions
     study: object | None = None
+    thermal_source: object | None = field(default=None, kw_only=True)
+    _thermal_identity: dict = field(default_factory=dict, init=False, repr=False)
     unit_system: object | None = field(default=None, kw_only=True)
     progress: object = True
     status_file: object | None = None
@@ -229,12 +231,51 @@ class J2PlasticityStep:
     )
 
     def __post_init__(self) -> None:
-        self._strain_evaluator = self.state.compile_strain(
-            elasticity.embedded_strain(self.solution, study=self.study)
-        )
+        if self.thermal_source is not None:
+            self._freeze_thermal_input()
+        self._strain_evaluator = self.state.compile_strain(self._mechanical_strain())
         if not has_petsc:
             # Refuse a missing diagnostic kernel before any trial or state commit.
             self._prepare_energy_assembly()
+
+    def _freeze_thermal_input(self):
+        from .. import fields
+        from ..eigenstrains import ThermalEigenstrain
+
+        source = self.thermal_source
+        if not isinstance(source, ThermalEigenstrain) or source.thermal_expansion is None:
+            raise ValueError("J2 needs thermal(temperature, thermal_expansion=..., reference_temperature=...).")
+        if not has_petsc or getattr(self.study, "assumption", None) == "plane_stress":
+            raise NotImplementedError("Prescribed J2 heating requires PETSc and 3D, axisymmetry or plane strain.")
+        target = fields.unwrap(source.temperature)
+        if hasattr(target, "function_space"):
+            if self.state.domain.comm.size > 1:
+                raise NotImplementedError("Prescribed spatial J2 temperature currently requires serial execution.")
+            if target.ufl_shape != () or target.function_space.mesh is not self.state.domain:
+                raise ValueError("J2 temperature must be a scalar field on the displacement mesh.")
+            target = target.copy()
+            target.name = "TargetTemperature"
+            frozen = fields.prescribed(target, name=source.name, unit="K", times=(0., 1.)).bind(self.state.stress)
+            if np.any(frozen.values <= 0.):
+                raise ValueError("J2 target temperatures must be positive in kelvin.")
+            identity = {"quadrature_target_sha256": frozen.summary()["values_sha256"]}
+        else:
+            target = float(target)
+            if not np.isfinite(target) or target <= 0.:
+                raise ValueError("J2 target temperature must be positive in kelvin.")
+            identity = {"target_temperature": target}
+        self.thermal_source = replace(source, temperature=target)
+        self._thermal_identity = {"thermal_eigenstrain": {
+            **self.thermal_source.summary(), **identity, "temperature_unit": "K",
+            "path": "T_ref + amplitude*(T_target - T_ref)",
+        }}
+
+    def _mechanical_strain(self):
+        strain = elasticity.embedded_strain(self.solution, study=self.study)
+        if self.thermal_source is None:
+            return strain
+        free = self.thermal_source.strain(self.material, dimension=3, study=self.study)
+        return strain - self.load_factor * free
 
     def checkpoint_capabilities(self) -> checkpointing.CheckpointCapabilities:
         """Declare serial and portable J2 restart formats."""
@@ -826,7 +867,8 @@ class J2PlasticityStep:
     def _planar_identity(self):
         # Preserve the existing 3D/axisymmetric checkpoint signatures.
         assumption = getattr(self.study, "assumption", None)
-        return {"assumption": assumption} if assumption in ("plane_strain", "plane_stress") else {}
+        planar = {"assumption": assumption} if assumption in ("plane_strain", "plane_stress") else {}
+        return {**planar, **self._thermal_identity}
 
     def _portable_checkpoint_identity(self) -> dict[str, object]:
         from ..checkpointing import function_portable_identity
@@ -1284,7 +1326,7 @@ class J2PlasticityStep:
 
         if self._energy_forms:
             return
-        strain = elasticity.embedded_strain(self.solution, study=self.study)
+        strain = self._mechanical_strain()
         weight = _axisymmetric.integration_weight(self.solution, self.study)
         plastic_strain = self.state.plastic_strain.function
         stress = self.state.stress.function
@@ -1478,6 +1520,7 @@ class J2PlasticityStep:
     def summary(self) -> dict[str, object]:
         return {
             "kind": "j2_plasticity_step",
+            **self._thermal_identity,
             "name": self.name,
             "equilibrium": _newton.equilibrium_info(self.solver_options),
             "units": None if self.unit_system is None else self.unit_system.summary(),
@@ -1627,6 +1670,9 @@ class J2PlasticityStep:
         )
 
     def _generalized_reaction(self) -> float | None:
+        if self.thermal_source is not None:
+            # Mechanical reactions alone do not account for eigenstrain work.
+            return None
         active = [
             (target, bc)
             for _constant, target, bc in self.prescribed_values
@@ -1694,6 +1740,7 @@ def j2_plasticity_step(
     displacement,
     material,
     external_force,
+    eigenstrains=(),
     constraints=(),
     study=None,
     unit_system=None,
@@ -1717,6 +1764,8 @@ def j2_plasticity_step(
             "QuadratureMaterialMap of one J2 family."
         )
     domain = displacement.value.function_space.mesh
+    if len(eigenstrains) > 1:
+        raise NotImplementedError("J2 currently supports one prescribed thermal eigenstrain.")
     if not has_petsc and not isinstance(material, _J2IsotropicHardening):
         from ..backends._compiled_forms import UnsupportedForm
         raise UnsupportedForm("Installed J2 kernels require one isotropic hardening law.")
@@ -1787,6 +1836,7 @@ def j2_plasticity_step(
     r, j = _newton.prepare(residual, jacobian, displacement.value, selected_bcs, options)
     return J2PlasticityStep(
         name=name,
+        thermal_source=eigenstrains[0] if eigenstrains else None,
         solution=displacement.value,
         material=material,
         state=state,

@@ -201,6 +201,7 @@ def j2_plasticity(
     )
     step = mechanics.j2_plasticity_step(
         displacement=target,
+        eigenstrains=tuple(model.eigenstrains),
         unit_system=model.unit_system,
         material=material,
         external_force=(

@@ -31,6 +31,25 @@ def test_signed_biaxial_yield_and_unloading(a):
         assert abs(released.cauchy_stress[0,0]) < abs(s)
 
 
+def test_peak_strength_is_only_active_before_first_yield():
+    law = mat.PlaneStressDruckerPrager(20000., .25, .1, 12., initial_intercept=18.)
+    def load(s, state=None):
+        return law.update(request(law, np.diag([s,s,0.])*.75/20000., state))
+    before = load(13.)
+    assert before.cauchy_stress[0,0] == pytest.approx(13.)
+    for strength in (13.,16.):
+        trial = request(law, np.diag([strength,strength,0.])*.75/20000.)
+        assert mat.check_small_strain_material_tangent(law,trial,relative_step=1.e-9).accepted
+    after = load(16., before.state_new)
+    assert after.cauchy_stress[0,0] == pytest.approx(10.)
+    unloaded = load(14., after.state_new)
+    assert unloaded.cauchy_stress[0,0] == pytest.approx(8.)
+    assert load(17., unloaded.state_new).cauchy_stress[0,0] == pytest.approx(10.)
+    assert load(13., before.state_new).cauchy_stress[0,0] == pytest.approx(13.)
+    with pytest.raises(ValueError, match="initial_intercept"):
+        mat.PlaneStressDruckerPrager(20000., .25, .1, 12., initial_intercept=10.)
+
+
 def test_planar_dp_shear_tangent_and_j2_limit():
     strain = np.array([[.002,.001,0.],[.001,-.001,0.],[0.,0.,0.]])
     for a in (0.,.2):

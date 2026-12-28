@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Associated, perfectly plastic Drucker-Prager material in plane stress."""
+"""Associated plane-stress Drucker-Prager with optional peak strength."""
 from dataclasses import dataclass
 
 import numpy as np
@@ -14,7 +14,12 @@ from .user_material import MaterialStateSchema, MaterialStateVariable
 
 @dataclass(frozen=True)
 class PlaneStressDruckerPrager:
-    """Single cone q + a tr(sigma) <= k, tension positive, q = von Mises.
+    """Cone q + a tr(sigma) <= k, tension positive, q = von Mises.
+
+    Optional initial_intercept >= intercept delays the first return.
+    On crossing that surface the strength drops immediately to intercept
+    and remains there. Both cones share the same normal law. This ideal
+    local drop has no fracture-energy regularization.
 
     This reduced material accepts only planar kinematics, no temperature,
     hardening, non-associated flow or separate cap. The bound |a| < 1/2
@@ -24,6 +29,7 @@ class PlaneStressDruckerPrager:
     poisson: float
     pressure_slope: float
     intercept: float
+    initial_intercept: float | None = None
     name = "Plane-stress associated Drucker-Prager"
     reduced_kinematics = "plane_stress"
     rate_independent = True
@@ -41,6 +47,17 @@ class PlaneStressDruckerPrager:
     tangent_convention = small_strain_tangent_convention(shear_convention="engineering")
 
     def __post_init__(self):
+        if self.initial_intercept is not None:
+            if self.initial_intercept < self.intercept:
+                raise ValueError("initial_intercept must be >= intercept.")
+            object.__setattr__(self, "state_schema", MaterialStateSchema(
+                "plane_stress_dp", self.state_schema.variables + (
+                    MaterialStateVariable("yielded", shape=(), unit="1", output_name="YIELDED"),
+                ), version="2"))
+            object.__setattr__(self, "parameter_schema", MaterialParameterSchema(
+                "plane_stress_dp", self.parameter_schema.parameters + (
+                    MaterialParameter("initial_intercept", unit="Pa", lower=0.),
+                ), version="2"))
         self.parameter_schema.validate(self.parameters)
         if self.young <= 0 or self.intercept <= 0 or not -1 < self.poisson < .5:
             raise ValueError("Require E>0, k>0, -1<nu<0.5.")
@@ -53,13 +70,18 @@ class PlaneStressDruckerPrager:
 
     def summary(self):
         return dict(name=self.name, parameters=self.parameters, kind="plane_stress_drucker_prager",
-                    flow="associated", hardening="perfect", state_schema=self.state_schema.summary())
+                    flow="associated", hardening="perfect" if self.initial_intercept is None else
+                    "instantaneous_drop", state_schema=self.state_schema.summary())
 
     def update(self, point):
         if point.parameters != self.parameters or point.temperature is not None or point.field_variables:
             raise ValueError("Use this provider's fixed mechanical parameters only.")
         eps = point.strain_new
-        pe = point.state_old.reshape(3, 3).copy()
+        dual = self.initial_intercept is not None
+        if point.state_old.size != (10 if dual else 9) or (dual and point.state_old[9] not in (0, 1)):
+            raise ValueError("Invalid state for the selected cone law.")
+        yielded = dual and bool(point.state_old[9])
+        pe = point.state_old[:9].reshape(3, 3).copy()
         if not np.allclose(pe, pe.T, rtol=0., atol=1.e-13) or np.any(pe[2, :2]):
             raise ValueError("Expected symmetric plastic strain without transverse shears.")
         e = eps - pe
@@ -75,6 +97,9 @@ class PlaneStressDruckerPrager:
         for iteration in range(45):
             inverse = np.linalg.inv(compliance + multiplier*H)
             s = inverse @ (trial - multiplier*k*p)
+            if (iteration == 0 and dual and not yielded
+                    and np.sqrt(s@Q@s) + p@s <= self.initial_intercept):
+                break
             normal = H@s + k*p
             g = .5*(s@H@s - k*k) + k*(p@s)
             direction = inverse @ normal
@@ -96,7 +121,8 @@ class PlaneStressDruckerPrager:
         matrix[np.ix_([0,1,3],[0,1,3])] = tangent
         return SmallStrainMaterialPointOutput(
             cauchy_stress=np.array([[s[0],s[2],0.],[s[2],s[1],0.],[0.,0.,0.]]),
-            consistent_tangent=matrix, state_new=pe.ravel(), state_schema=self.state_schema,
+            consistent_tangent=matrix, state_schema=self.state_schema,
+            state_new=np.r_[pe.ravel(), float(yielded or multiplier > 0.)] if dual else pe.ravel(),
             tangent_convention=self.tangent_convention, stored_energy_density=.5*s@compliance@s,
             dissipation_density_increment=multiplier*k*(k-p@s),
         )

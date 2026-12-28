@@ -64,6 +64,14 @@ def test_hermite_and_rotary_mass_in_rotated_frame(Q):
                                                   [54,13,156,-22],[-13,-3,-22,4]])/210)
     assert np.allclose(local(G)[index], -np.array([[36,3,-36,3],[3,4,-3,-1],
                                                    [-36,-3,36,-3],[3,-1,-3,4]])/30)
+    MR = operators.euler_bernoulli_mass_operator(
+        *args, frame=Q, line_density=2., polar_inertia=.3, bending_inertias=(.1, .2))
+    assert np.allclose((local(MR)-local(M))[index], -.2*local(G)[index])
+    index2 = np.ix_([2, 4, 8, 10], [2, 4, 8, 10])
+    assert np.allclose((local(MR)-local(M))[index2], -.1*local(G)[index2])
+    with pytest.raises(ValueError, match="non-negative"):
+        operators.euler_bernoulli_mass_operator(
+            *args, frame=Q, line_density=2., polar_inertia=.3, bending_inertias=(.1, -.2))
     assert np.allclose(local(T), np.kron(np.array([[2,1],[1,2]])/6, np.diag([2,2,2,.3,.2,.1])))
 
 
@@ -121,3 +129,45 @@ def test_declared_scalar_modal_operators_must_share_target_space():
     M = operators.from_ufl(v.trial*v.test*ufl.dx,name="M")
     with pytest.raises(ValueError,match="AFM-MODAL-SPACE"):
         model.step(target=u,K=K,M=M,modes=1)
+
+
+def test_constrained_modal_search_matches_unconstrained_inplane_subspace():
+    # Remove every out-of-plane displacement and its corresponding rotation.
+    model, u, K = _line(5, np.eye(3))
+    model.fix(u, location=lambda x: np.isclose(x[0], 0.), components=tuple(range(6)))
+    M = operators.euler_bernoulli_mass_operator(
+        u.trial, u.test, frame=np.eye(3), line_density=2., polar_inertia=.3)
+    step = model.step(target=u, K=K, M=M, modes=2)
+    ids = np.arange(36).reshape(-1, 6)[~np.isclose(u.space.tabulate_dof_coordinates()[:, 0], 0.)]
+    C = np.eye(36)[ids[:, (2, 4)].ravel()]
+    keep = ids[:, (0, 1, 3, 5)].ravel()
+    exact = dynamics.solve_dense_modes(*[_matrix(A)[np.ix_(keep, keep)] for A in (K, M)])
+    f = exact.frequencies
+    for method, hz in (("interval", (0., .5*(f[1]+f[2]))), ("proximity", f[:2]*.999),
+                       ("lanczos", .01), ("arnoldi", .01)):
+        basis = dynamics.search_modes(step, method=method, frequencies_hz=hz, relations=C)
+        assert basis.frequencies == pytest.approx(f[:2], rel=1.e-7)
+        assert np.linalg.norm(C@basis.modes) < 1.e-13
+        assert max(basis.residual_norms) < 1.e-7
+    with pytest.raises(ValueError, match="independent"):
+        dynamics.search_modes(step, method="lanczos", frequencies_hz=0., relations=C[[0, 0]])
+    with pytest.raises(ValueError, match="Interval contains"):
+        dynamics.search_modes(step, method="interval", frequencies_hz=(0., .001), relations=C)
+    with pytest.raises(ValueError, match="duplicate"):
+        dynamics.search_modes(step, method="proximity", frequencies_hz=(.01, .02), relations=C)
+    with pytest.raises(ValueError, match="max_free_dofs"):
+        dynamics.search_modes(step, method="lanczos", frequencies_hz=0., max_free_dofs=1)
+
+
+def test_targeted_component_modal_extraction_and_join():
+    K = np.array([[2., -1., 0.], [-1., 2., -1.], [0., -1., 1.]])
+    part = dynamics.ModalComponent(K, np.diag([1., 1., .5]), (2,), 1, "fixed")
+    direct = dynamics.solve_component_modes([part, part], modes=2)
+    targeted = replace(part, target_frequency=.14)
+    shifted = dynamics.solve_component_modes([targeted, targeted], modes=1, target_frequency=.15)
+    assert shifted.frequencies[0] == pytest.approx(direct.frequencies[1], rel=1.e-10)
+    assert shifted.residual_norms[0] < 1.e-9
+    with pytest.raises(ValueError, match="one mode"):
+        replace(targeted, retained_modes=2).projection()
+    with pytest.raises(ValueError, match="isolate"):
+        replace(targeted, stiffness=np.eye(3)).projection()

@@ -1,0 +1,135 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Small, serial modal reference calculations with optional linear constraints."""
+
+import numpy as np
+
+
+def _dense_step(step, max_free_dofs):
+    from .backends._modal import _free_dof_layout
+    from .dynamics import _positive_integer
+    from .mechanics.modal import (
+        ModalAnalysisStep,
+        _collect_modal_bcs_collectively,
+        _require_homogeneous_modal_bcs,
+    )
+
+    if not isinstance(step, ModalAnalysisStep) or step.target_frequency is not None:
+        raise ValueError("Expected a ModalAnalysisStep without target_frequency.")
+    solution = getattr(step.target, "value", step.target)
+    V = solution.function_space
+    if V.mesh.comm.size != 1:
+        raise ValueError("Dense component extraction requires a serial mesh.")
+    bcs = _collect_modal_bcs_collectively(
+        solution, constraints=step.constraints, bcs=step.bcs
+    )
+    _require_homogeneous_modal_bcs(solution, bcs)
+    free, indices, _ = _free_dof_layout(V, bcs)
+    if len(free) > _positive_integer(max_free_dofs, name="max_free_dofs"):
+        raise ValueError("Component exceeds max_free_dofs for dense extraction.")
+
+    def extract(operator):
+        args = operator.expression.arguments()
+        if len(args) != 2 or any(a.ufl_function_space() != V for a in args):
+            raise ValueError("Each component operator must act on the target space.")
+        matrix = operator.assemble_matrix(bcs=None)
+        try:
+            return matrix.getValues(indices, indices)
+        finally:
+            matrix.destroy()
+
+    return V, free, extract(step.stiffness), extract(step.mass)
+
+
+def _inverse_iteration(K, M, shift):
+    """One M-normalized direction per shift; never silently reuse unconverged estimates."""
+    from scipy.linalg import lu_factor, lu_solve, LinAlgWarning
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", LinAlgWarning)
+        try:
+            factors = lu_factor(K-shift*M)
+        except LinAlgWarning as error:
+            raise ValueError("Shifted system singular; move the target frequency.") from error
+    x = np.random.default_rng(0).normal(size=len(K))
+    x /= np.sqrt(x @ M @ x)
+    for _ in range(128):
+        y = lu_solve(factors, M@x)
+        y /= np.sqrt(y @ M @ y)
+        # Direction, not sign, is meaningful. Use a scale-free M norm.
+        delta = x - np.copysign(1., x @ M @ y)*y
+        if np.sqrt(delta @ M @ delta) < 1.e-12:
+            return float(y @ K @ y), y
+        x = y
+    raise ValueError("Inverse iteration failed to converge; check shift or repeated modes.")
+
+
+def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=2048):
+    """Reference search for small, real, supported serial models (SciPy).
+
+    'interval': return the step's requested number of modes in (low, high].
+    'proximity': one mode nearest each requested shift in squared frequency.
+    'lanczos' / 'arnoldi': step.modes nearest a single shift. All shifts in Hz.
+    Optional independent rows C specify C @ u = 0 in full local DOF order.
+    Residuals are evaluated in the admissible subspace. No automatic filtering
+    of rigid-body modes or truncation of an overpopulated interval.
+    """
+    from scipy.linalg import eigh, null_space
+    from scipy.sparse.linalg import eigs, eigsh
+    from .dynamics import ModalBasis, _orient_dense_modes, _positive_integer
+
+    V, free, K, M = _dense_step(step, max_free_dofs)
+    n = V.dofmap.index_map.size_local * V.dofmap.index_map_bs
+    k = _positive_integer(step.modes, name="modes")
+    hz = np.atleast_1d(np.asarray(frequencies_hz, dtype=float))
+    sizes = dict(interval=2, proximity=k, lanczos=1, arnoldi=1)
+    if (method not in sizes or hz.shape != (sizes[method],) or not np.isfinite(hz).all()
+            or hz.min() < 0 or np.any(np.diff(hz) <= 0)):
+        raise ValueError("Check method and count/order of non-negative frequencies_hz.")
+    if any(np.iscomplexobj(A) or not np.allclose(A, A.T) or not np.isfinite(A).all()
+           for A in (K, M)):
+        raise ValueError("Real finite symmetric K and M required.")
+    Z = None
+    if relations is not None:
+        C = np.asarray(relations)
+        if (C.ndim != 2 or C.shape[1] != n or np.iscomplexobj(C) or not np.isfinite(C).all()
+                or len(C) >= len(free)):
+            raise ValueError("Provide real finite relations with one column per full DOF.")
+        Z = null_space(C[:, free])
+        if Z.shape[1] != len(free)-len(C):
+            raise ValueError("Relations must be independent after applying essential BCs.")
+        K, M = (Z.T @ A @ Z for A in (K, M))
+    np.linalg.cholesky(M)
+    shifts = (2*np.pi*hz)**2
+    if method == "interval":
+        vals, X = eigh(K, M, subset_by_value=tuple(shifts), driver="gvx")
+        if len(vals) != k:
+            raise ValueError(f"Interval contains {len(vals)} modes, requested {k}.")
+    elif method == "proximity":
+        pairs = [_inverse_iteration(K, M, s) for s in shifts]
+        vals = np.array([p[0] for p in pairs])
+        X = np.column_stack([p[1] for p in pairs])
+    else:
+        solver = eigs if method == "arnoldi" else eigsh
+        if k >= len(K)-int(method == "arnoldi"):
+            raise ValueError("Too many modes for iterative search; use an interval.")
+        v0 = np.random.default_rng(0).normal(size=len(K))
+        vals, X = solver(K, M=M, k=k, sigma=shifts[0], v0=v0, which="LM")
+        vals, X = np.real_if_close(vals), np.real_if_close(X)
+        if np.iscomplexobj(vals) or np.iscomplexobj(X):
+            raise ValueError("Search produced complex eigenpairs.")
+    order = np.argsort(vals)
+    vals, X = vals[order], X[:, order]
+    X /= np.sqrt(np.sum(X*(M@X), axis=0))
+    if not np.allclose(X.T@M@X, np.eye(k), atol=1.e-6):
+        raise ValueError("Search returned duplicate or non-orthogonal modes; adjust shifts.")
+    A, B = K@X, (M@X)*vals
+    res = np.linalg.norm(A-B, axis=0)/np.maximum(
+        np.linalg.norm(A, axis=0)+np.linalg.norm(B, axis=0), np.finfo(float).tiny)
+    modes = np.zeros((n, k))
+    modes[free] = X if Z is None else Z@X
+    modes, _ = _orient_dense_modes(modes)
+    return ModalBasis(vals, modes, res, {"method": method, "frequencies_hz": hz.tolist(),
+                      "reduced_size": len(K), "residual_definition": "projected_relative"})

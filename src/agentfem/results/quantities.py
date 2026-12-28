@@ -791,6 +791,17 @@ def static_force_balance(
         provider_magnitude += float(np.linalg.norm(selected.reshape(-1)))
     reaction = strong_reaction + provider_reaction
     stiffness = getattr(getattr(problem, "system", None), "stiffness", None)
+    if getattr(stiffness, "kind", None) == "elastic_joint":
+        # The two independent traces share one physical rigid translation.
+        # Taking their 2*d norm separately counts internal tractions as an
+        # imbalance. Keep the original nodal L1 magnitudes for normalization.
+        dimension = reaction_field.function_space.mesh.geometry.dim
+        if axisymmetric or reaction.shape != (2 * dimension,):
+            raise ValueError("A matching joint requires two Cartesian displacement traces.")
+        external = np.asarray(external).reshape(2, dimension).sum(axis=0)
+        strong_reaction = strong_reaction.reshape(2, dimension).sum(axis=0)
+        provider_reaction = provider_reaction.reshape(2, dimension).sum(axis=0)
+        reaction = strong_reaction + provider_reaction
     support_form = getattr(stiffness, "support_form", None)
     backing = backing_loads = None
     if support_form is not None:

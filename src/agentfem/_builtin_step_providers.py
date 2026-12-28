@@ -129,6 +129,31 @@ def _linear_static_rejection(model, request):
     if getattr(model.study, "physics", None) == "heat_transfer":
         from ._step_builders_thermal import steady_heat_rejection
         return steady_heat_rejection(model, K=request.options.get("K"), F=request.options.get("F"))
+    K = request.options.get("K")
+    if getattr(K, "kind", None) == "line_shell":
+        if K.operation != "primitive" or "axisymmetric" not in K.metadata:
+            return "Use one unscaled line shell operator; specify E and thickness directly."
+        assumption = "axisymmetric" if K.metadata["axisymmetric"] else "plane_stress"
+        target = request.target
+        if (model.study.dimension != 2 or model.study.assumption != assumption
+                or target.space.mesh is not model.domain
+                or K.expression.arguments() != (target.test, target.trial)):
+            return f"Use the line shell field of a 2D {assumption} study."
+        force = request.options.get("F")
+        if model.materials or model.loads or model.eigenstrains or model.boundary_models:
+            return "Supply the section in K and the line and end forces in F."
+        if force is not None:
+            if (getattr(force, "role", None) != "vector"
+                    or force.expression.arguments() != (target.test,)):
+                return "Supply a force vector on the line shell test space."
+            terms = [force.summary()]
+            while terms:
+                term = terms.pop()
+                if (term["operation"] == "primitive" and term["kind"] == "line_shell_load"
+                        and term["metadata"].get("axisymmetric") != K.metadata["axisymmetric"]):
+                    return "Line load and stiffness must use the same axisymmetry convention."
+                terms.extend(child["operator"] for child in term["parts"])
+        return None
     if getattr(request.target, "kind", None) != "shell":
         from .loads import NodalForce
         if any(isinstance(load, NodalForce) for load in model.loads):
@@ -2310,7 +2335,7 @@ def _accept_beam_buckling(model, request):
     return (_is_vector_target(request.target)
             and getattr(model.study, "physics", None) == "solid_mechanics"
             and getattr(request.option("K"), "kind", None) in
-            {"timoshenko_beam", "euler_bernoulli_beam"})
+            {"timoshenko_beam", "euler_bernoulli_beam", "line_shell"})
 
 
 register_step_provider(StepProvider(

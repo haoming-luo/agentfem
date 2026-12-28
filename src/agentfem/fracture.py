@@ -55,11 +55,14 @@ from .fracture_geometry import (
 from .fracture_integrals import (
     InteractionIntegralSamples2D,
     WilliamsField2D,
+    discrete_mode_intensity,
     interaction_integral,
     interaction_integral_report,
 )
 from .fracture_fem import (
     dolfinx_j_integral_paths,
+    dolfinx_patch_weight,
+    opening_mode_intensity,
     dolfinx_front_j_integral,
     JIntegralPath,
     dolfinx_interaction_integral,
@@ -5110,10 +5113,13 @@ __all__ = [
     "infinite_plate_stress_intensity",
     "JIntegralPath",
     "dolfinx_j_integral_paths",
+    "dolfinx_patch_weight",
+    "opening_mode_intensity",
     "dolfinx_front_j_integral",
     "dolfinx_interaction_integral",
     "dolfinx_interaction_integral_report",
     "dolfinx_interaction_integral_samples",
+    "discrete_mode_intensity",
     "interaction_integral",
     "interaction_integral_report",
     "linear_elastic_fracture_material",

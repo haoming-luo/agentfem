@@ -31,6 +31,33 @@ def _dkt_curvature(domain, xi, u, director_change, normal):
     return ufl.sym(P*gradient*P)
 
 
+def _is_dkt_pair(space):
+    import basix.ufl
+    p = basix.ufl.element("P", "triangle", 1, shape=(3,))
+    return space.ufl_element() == basix.ufl.mixed_element([p, p])
+
+
+def dkt_curvature(argument):
+    """Small-rotation DKT curvature tensor in the ambient 3-D frame.
+
+    Pass the trial, test or value of fields.shell(..., interpolation="DKT").
+    Contract with section axes for material-point integration. The returned
+    UFL expression uses tensor shear (twice it for engineering twist).
+    """
+    from ._mitc4 import reference_coordinates
+
+    space = argument.ufl_function_space()
+    domain = space.ufl_domain()
+    if (not _is_dkt_pair(space)
+            or space.mesh.geometry.dim != 3
+            or domain.ufl_coordinate_element().embedded_superdegree != 1):
+        raise ValueError("Use the affine triangular DKT shell field.")
+    normal = ufl.CellNormal(domain)
+    u, rotation = ufl.split(argument)
+    return _dkt_curvature(domain, reference_coordinates(space.mesh), u,
+                          ufl.cross(rotation, normal), normal)
+
+
 def _strains(argument, domain, xi=None, *, warped=False, dkt=False):
     normal = ufl.CellNormal(domain)
     tangent = ufl.Identity(3) - ufl.outer(normal, normal)
@@ -134,10 +161,7 @@ def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
         xi = reference_coordinates(trial.ufl_function_space().mesh)
     dkt = False
     if not quadrilateral:
-        import basix.ufl
-        p = basix.ufl.element("P", "triangle", 1, shape=(3,))
-        pair = basix.ufl.mixed_element([p, p])
-        dkt = all(a.ufl_function_space().ufl_element() == pair for a in (trial, test))
+        dkt = all(_is_dkt_pair(a.ufl_function_space()) for a in (trial, test))
         if dkt:
             if mesh.geometry.dim != 3 or domain.ufl_coordinate_element().embedded_superdegree != 1:
                 raise ValueError("DKT requires affine triangular facets embedded in 3D.")

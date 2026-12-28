@@ -51,7 +51,7 @@ class LinearBucklingStep:
             "scope": "small_displacement_linear_elastic_conservative_loads",
             "modes": self.modes,
             **({"beam": self.stiffness.summary(), "reference": self.geometric.summary()}
-               if self.geometric.kind == "beam_geometric" else {}),
+               if self.geometric.kind in ("beam_geometric", "line_shell_geometric") else {}),
             "solve": getattr(self, "info", None),
         }
 
@@ -69,18 +69,20 @@ class LinearBucklingStep:
             kind="buckling",
         )
         for i, (_, mode, _) in enumerate(self.pairs, 1):
-            if self.geometric.kind == "beam_geometric":
-                from ..results._thin_structure import beam_vectors
-                mode, rotation = beam_vectors(mode)
+            sectional = self.geometric.kind in ("beam_geometric", "line_shell_geometric")
+            if sectional:
+                from ..results._thin_structure import beam_vectors, line_vectors
+                split = line_vectors if self.geometric.kind == "line_shell_geometric" else beam_vectors
+                mode, rotation = split(mode)
                 mode.name = f"Buckling_mode_{i}"
                 rotation.name = f"Buckling_mode_{i}_UR"
             result.add_field(
                 f"Buckling_mode_{i}",
                 mode,
                 description="Relative buckling shape, not a physical displacement or imperfection amplitude.",
-                processing={"method": "buckling_eigenproblem"} if self.geometric.kind == "beam_geometric" else None,
+                processing={"method": "buckling_eigenproblem"} if sectional else None,
             )
-            if self.geometric.kind == "beam_geometric":
+            if sectional:
                 result.add_field(rotation.name, rotation, description="Relative buckling rotation.")
         return complete_result(self, result, output=output, strict_output=strict_output)
 
@@ -147,7 +149,14 @@ def lower_buckling(model, request):
             )
         return operators.combine(*parts, name=name)
 
-    if beam:
+    if beam and K.kind == "line_shell":
+        from ..operators.line_shell import strip_geometric
+        if (study.dimension != 2 or study.assumption != "plane_stress" or
+                K.metadata.get("axisymmetric") or K.operation != "primitive" or
+                K.expression.arguments() != (target.test, target.trial)):
+            raise ValueError("Use a planar strip stiffness on the same plane stress space.")
+        KG = strip_geometric(target.trial, target.test, opts["reference_axial_force"])
+    elif beam:
         if (study.dimension != 3 or K.operation != "primitive"
                 or K.expression.arguments() != (target.test, target.trial)):
             raise ValueError("AFM-BUCKLING-011: use a straight beam stiffness on the 3D target space.")

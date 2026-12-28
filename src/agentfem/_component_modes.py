@@ -12,6 +12,30 @@ from dataclasses import dataclass
 import numpy as np
 
 
+def _component_basis(K, M, count, target_frequency):
+    from .dynamics import ModalBasis, solve_dense_modes, _orient_dense_modes
+    from ._modal_search import _inverse_iteration
+
+    if target_frequency is None:
+        return solve_dense_modes(K, M, modes=count)
+    from scipy.linalg import eigvalsh
+
+    if count != 1 or not np.isfinite(target_frequency) or target_frequency < 0:
+        raise ValueError("A component target_frequency needs one mode and a non-negative Hz value.")
+    value, x = _inverse_iteration(K, M, (2*np.pi*target_frequency)**2)
+    # Count the cluster in the reciprocal pencil: for low frequencies
+    # this avoids losing precision against high axial/torsional modes.
+    window = ((1.-1.e-8)/value, (1.+1.e-8)/value)
+    if len(eigvalsh(M, K, subset_by_value=window)) != 1:
+        raise ValueError("A targeted component frequency must isolate a single mode.")
+    vectors, _ = _orient_dense_modes(x[:, None])
+    a, b = K @ x, value*(M @ x)
+    res = np.linalg.norm(a-b)/(np.linalg.norm(a)+np.linalg.norm(b))
+    return ModalBasis(np.array([value]), vectors, np.array([res]),
+                      {"selected_clusters_complete": True, "target_frequency": target_frequency,
+                       "method": "inverse_iteration"})
+
+
 @dataclass(frozen=True)
 class ModalComponent:
     """A supported component in independent coordinates, before joining.
@@ -20,6 +44,7 @@ class ModalComponent:
     (including sign and units) across all components. 'free' releases only this
     interface during extraction; inertia relief of unsupported bodies is not
     included. All retained internal coordinates have zero interface trace.
+    A target frequency (Hz) selects a single isolated mode by inverse iteration.
     """
 
     stiffness: np.ndarray
@@ -27,6 +52,7 @@ class ModalComponent:
     interface_dofs: tuple[int, ...]
     retained_modes: int
     interface: str = "fixed"
+    target_frequency: float | None = None
 
     @classmethod
     def from_step(cls, step, *, interface_point, interface="fixed", max_free_dofs=2048):
@@ -37,54 +63,25 @@ class ModalComponent:
         The step sets the retained mode count; the dense solve uses the
         lowest positive frequencies, not a target frequency.
         """
-        from .backends._modal import _free_dof_layout
-        from .dynamics import _positive_integer
         from .kernel.dofs import locate_dofs
-        from .mechanics.modal import (
-            ModalAnalysisStep,
-            _collect_modal_bcs_collectively,
-            _require_homogeneous_modal_bcs,
-        )
+        from ._modal_search import _dense_step
 
-        if not isinstance(step, ModalAnalysisStep) or step.target_frequency is not None:
-            raise ValueError("Expected a ModalAnalysisStep without target_frequency.")
-        solution = getattr(step.target, "value", step.target)
-        V = solution.function_space
-        if V.mesh.comm.size != 1:
-            raise ValueError("Dense component extraction requires a serial mesh.")
+        V, free, K, M = _dense_step(step, max_free_dofs)
         nodes = locate_dofs(V, interface_point)
         if len(nodes) != 1:
             raise ValueError("Select exactly one interface node per component.")
-        bcs = _collect_modal_bcs_collectively(
-            solution, constraints=step.constraints, bcs=step.bcs
-        )
-        _require_homogeneous_modal_bcs(solution, bcs)
-        free, indices, _ = _free_dof_layout(V, bcs)
-        if len(free) > _positive_integer(max_free_dofs, name="max_free_dofs"):
-            raise ValueError("Component exceeds max_free_dofs for dense extraction.")
         bs = V.dofmap.index_map_bs
         trace = int(nodes[0]) * bs + np.arange(bs)
         if not np.all(np.isin(trace, free)):
             raise ValueError("Keep every interface DOF free in the component step.")
-
-        def extract(operator):
-            args = operator.expression.arguments()
-            if len(args) != 2 or any(a.ufl_function_space() != V for a in args):
-                raise ValueError("Each component operator must act on the target space.")
-            matrix = operator.assemble_matrix(bcs=None)
-            try:
-                return matrix.getValues(indices, indices)
-            finally:
-                matrix.destroy()
-
         return cls(
-            extract(step.stiffness), extract(step.mass),
+            K, M,
             tuple(map(int, np.searchsorted(free, trace))), step.modes, interface
         )
 
     def projection(self):
         """Craig–Bampton or free-interface modes with static attachment."""
-        from .dynamics import solve_dense_modes, _positive_integer
+        from .dynamics import _positive_integer
 
         if np.iscomplexobj(self.stiffness) or np.iscomplexobj(self.mass):
             raise ValueError("Dense component modes require real matrices.")
@@ -117,10 +114,10 @@ class ModalComponent:
         static = np.linalg.solve(K[ii], -K[np.ix_(internal, boundary)])
         T[internal, :len(boundary)] = static
         if self.interface == "fixed":
-            basis = solve_dense_modes(K[ii], M[ii], modes=count)
+            basis = _component_basis(K[ii], M[ii], count, self.target_frequency)
             modes = basis.modes
         else:
-            basis = solve_dense_modes(K, M, modes=count)
+            basis = _component_basis(K, M, count, self.target_frequency)
             modes = basis.modes[internal] - static @ basis.modes[boundary]
         if not basis.metadata["selected_clusters_complete"]:
             raise ValueError("Increase retained modes to avoid truncating a repeated component mode.")
@@ -130,7 +127,7 @@ class ModalComponent:
         return T
 
 
-def solve_component_modes(components, *, modes):
+def solve_component_modes(components, *, modes, target_frequency=None):
     """Join small dense components at one shared interface and recover local shapes.
 
     Returns a mass-normalized ModalBasis with stacked component DOFs (including
@@ -138,7 +135,7 @@ def solve_component_modes(components, *, modes):
     of accuracy in omitted modes. Compare against a full solve and refine
     retained counts; this is not a sparse or distributed backend.
     """
-    from .dynamics import ModalBasis, solve_dense_modes
+    from .dynamics import ModalBasis, _positive_integer
 
     parts = tuple(components)
     if len(parts) < 2 or not all(isinstance(c, ModalComponent) for c in parts):
@@ -160,11 +157,13 @@ def solve_component_modes(components, *, modes):
             # Roundoff in static constraint modes can leave unequal tiny
             # off-diagonals; the input was already checked for symmetry.
             assembled[np.ix_(ids, ids)] += (reduced + reduced.T)*.5
-    basis = solve_dense_modes(K, M, modes=modes)
+    count = _positive_integer(modes, name='modes')
+    basis = _component_basis(K, M, count, target_frequency)
     local = np.vstack([T @ basis.modes[ids] for T,ids in zip(projections,maps)])
     return ModalBasis(basis.eigenvalues, local, basis.residual_norms,
                       {**basis.metadata, "reduction": "component_modes",
                        "interface_conditions": [c.interface for c in parts],
+                       "component_targets_hz": [c.target_frequency for c in parts],
                        "interface_size": nb, "reduced_size": n,
                        "retained_modes": [c.retained_modes for c in parts],
                        "component_sizes": [len(T) for T in projections],

@@ -46,6 +46,68 @@ class JIntegralPath:
         return self.bulk + self.correction - self.face_work
 
 
+def dolfinx_patch_weight(space, *, point, layers, tolerance=1.e-10):
+    """Unit virtual extension on successive nodal patches around a single tip.
+
+    Each layer adds all cells touching the current support. A further
+    transition layer carries the gradient. Use a continuous nodal scalar
+    space; the topological cutoff need not be monotone inside a P2 cell.
+    """
+    d = space.mesh
+    p = np.asarray(point, dtype=float)
+    el = space.ufl_element()
+    if (not isinstance(layers, (int, np.integer)) or isinstance(layers, bool)
+            or layers < 0 or p.shape != (d.geometry.dim,) or not np.isfinite(p).all()
+            or not np.isfinite(tolerance) or tolerance <= 0):
+        raise ValueError("Specify one finite mesh point, nonnegative layers and positive tolerance.")
+    if el.reference_value_shape or el.discontinuous or not space.element.interpolation_ident:
+        raise ValueError("Use a continuous nodal scalar space for the extension weight.")
+    q = fem.Function(space, name="tip_weight")
+    a = q.x.array
+    xy = space.tabulate_dof_coordinates()[:, :len(p)]
+    a[:] = np.linalg.norm(xy-p, axis=1) <= tolerance
+    owned = space.dofmap.index_map.size_local
+    if d.comm.allreduce(int(np.count_nonzero(a[:owned])), op=MPI.SUM) != 1:
+        raise ValueError("Select exactly one shared crack-tip node.")
+    cells = space.dofmap.list
+    for _ in range(layers):
+        a[cells[(a[cells] > 0).any(axis=1)]] = 1.
+        if d.comm.size > 1:
+            from dolfinx import la
+            q.x.scatter_reverse(la.InsertMode.add)
+            a[:owned] = a[:owned] > 0
+            q.x.scatter_forward()
+    if not d.comm.allreduce(bool(np.any(a[:owned] == 0)), op=MPI.LOR):
+        raise ValueError("Patch covers the entire mesh; no transition layer remains.")
+    return q
+
+
+def opening_mode_intensity(distance, opening, *, effective_modulus):
+    """Estimate K_I from full positive crack-opening jumps behind a tip.
+
+    Fit jump^2 proportional to r - offset, then average the estimates at
+    the supplied stations. Pass E for plane stress or E/(1-nu^2) for local
+    plane strain. This estimator assumes an open, K-dominated elastic tip.
+    """
+    import numpy as np
+
+    r, gap = (np.asarray(v, dtype=float) for v in (distance, opening))
+    E = float(effective_modulus)
+    if (r.ndim != 1 or r.shape != gap.shape or len(r) < 2
+            or not np.isfinite(E) or E <= 0 or not np.isfinite([r, gap]).all()
+            or np.any(r <= 0) or np.any(gap <= 0) or np.any(np.diff(r) <= 0)):
+        raise ValueError("Need increasing distances, positive full openings and positive modulus.")
+    y = gap**2
+    centered = r - r.mean()
+    slope = centered @ (y - y.mean()) / (centered @ centered)
+    if slope <= 0:
+        raise ValueError("Opening squared must increase away from the crack tip.")
+    offset = r.mean() - y.mean()/slope
+    if offset >= r[0]:
+        raise ValueError("The apparent tip lies inside the sampling interval.")
+    return float(E/8 * np.mean(gap * np.sqrt(2*np.pi/(r - offset))))
+
+
 def dolfinx_front_j_integral(
     domain, stress, displacement, *, extension, weighted_length,
     symmetry_factor=1., quadrature_degree=6,
@@ -364,6 +426,8 @@ def dolfinx_interaction_integral_report(
 __all__ = [
     "JIntegralPath",
     "dolfinx_j_integral_paths",
+    "dolfinx_patch_weight",
+    "opening_mode_intensity",
     "dolfinx_front_j_integral",
     "dolfinx_interaction_integral",
     "dolfinx_interaction_integral_report",

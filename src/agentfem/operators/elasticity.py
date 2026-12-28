@@ -43,16 +43,18 @@ def stiffness_operator(
 
 def elastic_stiffness(
     displacement, properties, *, study=None, temperature=None, measure=ufl.dx,
-    mean_dilatation: bool = False,
+    mean_dilatation: bool | str = False,
 ) -> OperatorForm:
     """Elastic stiffness, optionally with cell-mean volumetric strain.
 
     Opt in for isotropic plane-strain Quad4 or 3-D Hex8 on a fixed mesh.
+    True preserves the full 3-D deviator. On Quad4, "in_plane" preserves
+    the 2-D deviator and fixes the projected thickness strain at zero.
     Recover mean stress from the cell mean of bulk modulus times div(u),
     not extrema of the unconstrained pointwise divergence.
     """
-    if not isinstance(mean_dilatation, bool):
-        raise TypeError("mean_dilatation must be boolean.")
+    if not isinstance(mean_dilatation, bool) and mean_dilatation != "in_plane":
+        raise TypeError('mean_dilatation must be boolean or "in_plane".')
     if mean_dilatation:
         if temperature is not None or measure is not ufl.dx:
             raise ValueError("Mean dilatation requires an unweighted mechanical domain.")
@@ -60,17 +62,19 @@ def elastic_stiffness(
             raise ValueError("Mean dilatation requires a linear static solid study.")
         study.require(physics="solid_mechanics")
         if study.dimension == 3:
+            if mean_dilatation == "in_plane":
+                raise ValueError("In-plane mean dilatation requires plane strain.")
             from ._selective_hex import selective_stiffness
             return selective_stiffness(displacement, properties)
         if study.assumption != "plane_strain":
             raise ValueError("Mean dilatation requires plane_strain or 3D kinematics.")
-        return _mean_dilatation_quad(displacement, properties)
+        return _mean_dilatation_quad(displacement, properties, in_plane=mean_dilatation == "in_plane")
     return stiffness_operator(
         displacement, properties, study=study, temperature=temperature, measure=measure
     )
 
 
-def _mean_dilatation_quad(displacement, material):
+def _mean_dilatation_quad(displacement, material, *, in_plane=False):
     """Condense one constant pressure per bilinear quadrilateral."""
     from agentfem.materials.properties import ElasticIsotropicProperties
 
@@ -85,15 +89,18 @@ def _mean_dilatation_quad(displacement, material):
         raise TypeError("Mean dilatation requires constant isotropic elasticity.")
     u, v = displacement.trial, displacement.test
     volume = ufl.div(u)*ufl.div(v)
-    # The plane-strain deviator uses one third, not one half of the trace.
-    shear = ufl.inner(elasticity.strain(u), elasticity.strain(v)) - volume/3
-    bulk = material.lambda_ + 2*material.mu/3
+    # Isotropic energy of the corrected strain
+    # eps + (mean(div u) - div u) I_d / d, where I_d spans the selected axes.
+    d = 2 if in_plane else 3
+    shear = ufl.inner(elasticity.strain(u), elasticity.strain(v)) - volume/d
+    bulk = material.lambda_ + 2*material.mu/d
     # det(J) and div(u)*det(J) are affine on the reference Quad4, so the
     # centre rule computes the exact product of cell means times cell area.
     return OperatorForm(
         name="K", kind="elastic_stiffness_operator", family="elasticity", role="matrix",
         expression=(2*material.mu*shear*ufl.dx(degree=2) + bulk*volume*ufl.dx(degree=1)),
-        metadata={"volumetric_strain": "cell_mean", "deviatoric_rule": "2x2"},
+        metadata={"volumetric_strain": "cell_mean", "deviatoric_rule": "2x2",
+                  "projection_dimension": d},
     )
 
 

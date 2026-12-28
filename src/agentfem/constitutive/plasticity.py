@@ -1319,6 +1319,56 @@ class J2LinearIsotropicHardening(_J2IsotropicHardening):
     def _hardening_storage(self, equivalent):
         return 0.5*self.hardening_modulus*np.asarray(equivalent)**2
 
+    def perfect_plane_stress_batch(self, strain, plastic_strain):
+        """Incremental plane-stress return for ideal plasticity (H=0).
+
+        Inputs are total strain and committed plastic strain in engineering
+        order [..., xx/yy/xy], i.e. the final component is 2*epsilon_xy.
+        Return physical (xx, yy, xy) stress, its consistent engineering
+        tangent, and new plastic strain without modifying committed arrays.
+        The transverse plastic strain follows from zero trace. Accumulated
+        plastic strain is not tracked by this reduced, perfectly plastic law.
+        """
+        if self.hardening_modulus != 0.:
+            raise ValueError("The perfect plane-stress batch requires zero hardening.")
+        eps, old = np.asarray(strain, dtype=float), np.asarray(plastic_strain, dtype=float)
+        if (old.shape != eps.shape or eps.shape[-1:] != (3,)
+                or not np.all(np.isfinite(eps)) or not np.all(np.isfinite(old))):
+            raise ValueError("Expected matching finite engineering strain arrays (..., 3).")
+        nu = self.poisson
+        strength = self.yield_stress / self.young
+        # Normalize by E; solve (S + lambda Q) s = trial with s^T Q s = k^2.
+        # Diagonalize once per batch, then solve scalar monotone equations.
+        S = np.array([[1., -nu, 0.], [-nu, 1., 0.], [0., 0., 2.*(1.+nu)]])
+        Q = np.array([[1., -.5, 0.], [-.5, 1., 0.], [0., 0., 3.]])
+        L = np.linalg.cholesky(np.linalg.inv(S))
+        q, rotation = np.linalg.eigh(L.T @ Q @ L)
+        T = L @ rotation
+        rhs = (eps - old) @ T
+        # A lower bound on lambda from the largest eigenvalue avoids slow
+        # initial progress on far-outside trials (e.g. Newton predictors).
+        ratio = np.sqrt(np.sum(q*rhs*rhs, axis=-1))/strength
+        multiplier = np.asarray(np.maximum(ratio - 1., 0.) / q[-1])
+        for _ in range(50):
+            coef = 1./(1. + multiplier[..., None]*q)
+            v = rhs*coef
+            gap = np.sum(q*v*v, axis=-1) - strength**2
+            if np.all(gap <= 2.e-13*strength**2):
+                break
+            slope = 2.*np.sum((q*v)**2*coef, axis=-1)
+            multiplier += np.divide(gap, slope, out=np.zeros_like(gap), where=gap>0.)
+        else:
+            raise RuntimeError("Plane-stress J2 batch return did not converge.")
+        stress = v @ T.T
+        tangent = (T*coef[..., None, :]) @ T.T
+        normal = stress @ Q
+        direction = (coef*q*v) @ T.T
+        denom = np.sum(normal*direction, axis=-1)
+        active = multiplier > 0.
+        tangent -= (direction[..., :, None]*direction[..., None, :])*np.divide(
+            1., denom, where=active, out=np.zeros_like(denom))[..., None, None]
+        return self.young*stress, self.young*tangent, old + multiplier[..., None]*normal
+
     def as_dict(self):
         return dict(name=self.name, model="j2_linear_isotropic_hardening",
                     kinematics="small_strain", young=self.young, poisson=self.poisson,

@@ -163,8 +163,11 @@ def _hermite_modes(arg, basis):
 
 
 def euler_bernoulli_mass_operator(trial, test, *, frame, line_density, polar_inertia,
-                                  name="M_beam"):
-    """Consistent Hermite mass; torsional inertia per length, no bending rotary inertia."""
+                                  bending_inertias=(0., 0.), name="M_beam"):
+    """Consistent mass. Optional Rayleigh rotary inertias per length about e1, e2."""
+    inertias = np.asarray(bending_inertias, dtype=float)
+    if inertias.shape != (2,) or not np.isfinite(inertias).all() or np.any(inertias < 0):
+        raise ValueError("Specify two non-negative finite bending mass moments per length.")
     basis, domain = _beam_basis(trial, test, frame)
     rho, polar = float(line_density), float(polar_inertia)
     if not np.isfinite([rho, polar]).all() or min(rho, polar) <= 0:
@@ -181,19 +184,23 @@ def euler_bernoulli_mass_operator(trial, test, *, frame, line_density, polar_ine
         yield rho/3, h*du/2
         yield polar, ufl.dot(omega, tangent)
         yield polar/3, h*twist/2
-        for axis, (d, dr, diff) in zip((e1,e2), modes):
+        for rotary, axis, (d, dr, diff) in zip(inertias, (e1, e2), modes):
             mid = ufl.dot(u, ufl.cross(axis, tangent))
             yield rho, mid - h**2*dr/12
             yield rho/3, h*(d/2 - diff/10)
             yield rho/5, h**2*dr/12
             yield rho/7, h*diff/10
+            if rotary:
+                yield rotary, d
+                yield rotary/3, h*dr/2
+                yield rotary/5, diff
 
     mass = sum(weight*u*v for (weight,u), (_,v) in zip(coefficients(trial), coefficients(test)))
     midpoint = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 0})
     return OperatorForm(name=name, expression=mass*midpoint, kind="euler_bernoulli_mass",
                         role="matrix", family="elastic_beam",
                         metadata={"frame": basis.tolist(), "line_density": rho,
-                                  "polar_inertia": polar, "mass": "consistent"})
+                                  "bending_inertias": inertias.tolist(), "polar_inertia": polar, "mass": "consistent"})
 
 
 def beam_geometric_stiffness(trial, test, *, frame, axial_force, theory, name="KG_beam"):
