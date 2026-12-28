@@ -17,8 +17,7 @@ def top(x):
     return np.isclose(x[1], 1.0)
 
 
-@pytest.mark.parametrize("method, prefix", [("fix", "fixed_location"), ("prescribe", "prescribed")])
-def test_dkt_anonymous_supports_recover_equal_and_opposite_reactions(method, prefix):
+def _membrane(method="fix"):
     domain = mesh.rectangular_surface((0., 0., 0.), (2., 1., 0.), (2, 2), comm=MPI.COMM_SELF)
     model = models.create(
         study=studies.static_solid(dimension=3, assumption="shell", nonlinear=True), mesh=domain
@@ -32,8 +31,18 @@ def test_dkt_anonymous_supports_recover_equal_and_opposite_reactions(method, pre
     upper = impose(shell.displacement, location=top, component="y", value=.002)
     model.fix(shell.displacement, location=bottom, components=("x", "z"), name="guide")
     model.fix(shell.rotation, location=bottom, components=(0, 1), name="clamp")
-    step = model.step(target=shell, amplitude=amplitudes.ramp(), duration=1.,
+    return model, shell, lower, upper
+
+
+def _step(model, shell):
+    return model.step(target=shell, amplitude=amplitudes.ramp(), duration=1.,
                       incrementation=steps.fixed(2))
+
+
+@pytest.mark.parametrize("method, prefix", [("fix", "fixed_location"), ("prescribe", "prescribed")])
+def test_dkt_anonymous_supports_recover_equal_and_opposite_reactions(method, prefix):
+    model, shell, lower, upper = _membrane(method)
+    step = _step(model, shell)
     result = step.solve_result()
 
     # Uniaxial membrane: E * width * thickness * extension / length.
@@ -46,6 +55,25 @@ def test_dkt_anonymous_supports_recover_equal_and_opposite_reactions(method, pre
             result.histories[f"reaction_{name}_component_1"].values,
             sign * force * np.array([.5, 1.]), atol=1e-11, rtol=0.
         )
+
+
+def test_dkt_reaction_requires_this_steps_support_not_a_matching_label():
+    model, shell, lower, _ = _membrane()
+    _, _, foreign, _ = _membrane()
+    step = _step(model, shell)
+    step.solve()
+    assert step.reaction(lower) == pytest.approx(-.96)
+    with pytest.raises(ValueError, match="active component"):
+        step.reaction(foreign)
+
+
+@pytest.mark.parametrize("location", [bottom, lambda x: bottom(x) & (x[0] <= 1.)])
+def test_dkt_rejects_shared_reaction_dofs_even_when_values_agree(location):
+    model, shell, _, _ = _membrane()
+    model.fix(shell.displacement, location=location, component="y", name="other")
+    with pytest.raises(ValueError, match="overlap"):
+        _step(model, shell).solve()
+    assert shell.accepted_increment == 0
 
 
 @pytest.mark.parametrize("dynamic", [False, True])

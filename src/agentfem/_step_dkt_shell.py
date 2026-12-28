@@ -36,9 +36,8 @@ def _supports(shell, assets):
     W = shell.state.function_space
     prescribed = np.zeros_like(shell.state.x.array)
     blocked = np.zeros_like(prescribed, dtype=bool)
-    blocked[shell.drilling] = True
     groups = {}
-    for asset in constraints.constraint_assets(assets):
+    for asset in assets:
         if not isinstance(asset, constraints.DirichletConstraint):
             raise TypeError("Use fixed shell constraints and one proportional step amplitude.")
         bc = asset.bc
@@ -47,12 +46,20 @@ def _supports(shell, assets):
         ids = bc.dof_indices()[0]
         if not len(ids) or asset.name in groups:
             raise ValueError("Shell supports need populated DOFs and distinct names.")
-        old = prescribed[ids]
+        if blocked[ids].any():
+            shared = ids[blocked[ids]][0]
+            owner = next(name for name, dofs in groups.items() if shared in dofs)
+            raise ValueError(
+                f"DKT supports {owner!r} and {asset.name!r} overlap at DOF {shared}. "
+                "Assign each reaction DOF to one support only."
+            )
         bc.set(prescribed)
-        if np.any(blocked[ids] & (prescribed[ids] != old)):
-            raise ValueError("Conflicting shell constraints or nonzero drilling rotation.")
         blocked[ids] = True
         groups[asset.name] = ids.copy()
+    # The kinematic drill lock is not a second user support.
+    if np.any(prescribed[shell.drilling]):
+        raise ValueError("DKT does not allow nonzero drilling rotation.")
+    blocked[shell.drilling] = True
     return np.flatnonzero(~blocked), prescribed, groups
 
 
@@ -78,8 +85,9 @@ class DKTLoadStep:
         if not np.isfinite(self.duration) or self.duration <= 0 or self.amplitude(0.) != 0.:
             raise ValueError("DKT requires positive duration and zero initial amplitude.")
         selected = request.option("constraints")
-        self.free, self.prescribed, self.groups = _supports(
-            shell, model.constraints if selected is None else selected)
+        self._support_assets = constraints.constraint_assets(
+            model.constraints if selected is None else selected)
+        self.free, self.prescribed, self.groups = _supports(shell, self._support_assets)
         self.force = _reference_force(model, shell)
         if (not np.isfinite(self.force).all() or not np.isfinite(self.prescribed).all()
                 or np.any(self.force[shell.drilling]) or not (np.any(self.force) or np.any(self.prescribed))):
@@ -147,11 +155,13 @@ class DKTLoadStep:
         return shell.state
 
     def reaction(self, constraint):
-        """Sum the final reaction on one prescribed translation or rotation component."""
+        """Return the last accepted reaction for one support component used by this step."""
         assets = constraints.constraint_assets(constraint)
-        if len(assets)!=1 or assets[0].name not in self.groups or not self._history:
-            raise ValueError("Select one active component after an accepted increment.")
-        return float(self._history[-1][4+tuple(self.groups).index(assets[0].name)])
+        if len(assets) == 1 and self._history:
+            for column, active in enumerate(self._support_assets, start=4):
+                if assets[0] is active:
+                    return float(self._history[-1][column])
+        raise ValueError("Select one active component of this step after an accepted increment.")
 
     def solve_result(self, *, output=None, metadata=None, strict_output=False):
         path = self.output if output is None else output

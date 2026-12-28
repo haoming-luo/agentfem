@@ -91,3 +91,22 @@ not Windows results. An earlier `8ba4d22d` wheel compared plas8 and dyna7
 against their PETSc and serial precompiled paths on this Mac (267 HDF
 datasets, 34,743 values identical). The native Windows operator bundle
 and end-to-end cases still require installation testing on that platform.
+
+## DKT support identity · follow-up to 53dc91ae
+
+The membrane control gives −0.96 and +0.96. Before the fix, querying
+another model's same-named support also gave −0.96, and a second label
+on the same lower DOFs recorded the force twice. The step now rejects
+foreign assets and both full and partial support overlaps. The three
+negative controls failed before the change. All 81 targeted tests passed
+after it, including the original moment, drilling and unloading checks.
+
+Installed macOS wheel SHA-256
+`85d0658c7c19f0730f6fc4f90593db6ae77ec7175dde89b809b908152416eb71`.
+The unchanged plas8 project (`case.py` SHA-256
+`5280b46e39f19c9088f13d9eaf534a916f6b13050034660451ae3c2e8c1bd247`)
+passed `--run-id supportcheck --require-claim limit_force`. Compared
+with the 3083cca3 run `same45`, all nine histories over 50 increments
+and 33,681 values in 257 HDF datasets were identical. End force:
+2,695,584.6027631657 N. This targeted rerun does not supersede the
+original nine-batch receipt.
