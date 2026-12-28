@@ -174,6 +174,13 @@ Use `boundary_models.TabulatedRotationalHinge` for one monotone support
 envelope; unloading needs a cyclic law.
 
 For automated runs use `agentfem run --require-verified --json`.
+Use `--require-claim temperature --require-claim flux` when both observations
+are required. Each name must match one scientific claim. This implies
+`--require-verified`: a paused or failed result, missing run identity, duplicate
+claim names or an incomplete or modified seal cannot pass. A missing heat
+load may leave the temperature inside tolerance; check the signed heat flow
+independently. For a published strict error limit, use
+`VerificationClaim.compare(..., strict=True)`; the default includes equality.
 A completed calculation with a failed or absent scientific assessment
 returns 3 and reports `verification_gate.code = AFM-RUN-UNVERIFIED`.
 The saved execution status remains separate. Compare the accepted

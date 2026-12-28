@@ -187,6 +187,7 @@ class VerificationClaim:
         reference: str,
         relative_tolerance: float = 0.0,
         absolute_tolerance: float = 0.0,
+        strict: bool = False,
         validity_domain: str = "",
         applicable: bool = True,
         kind: ClaimKind = "verification",
@@ -198,6 +199,8 @@ class VerificationClaim:
         example zero stress at every point). Other shapes must match exactly;
         NumPy broadcasting cannot establish correspondence between samples.
         Empty observations are inconclusive, never a vacuous verification.
+        Set ``strict=True`` for a published open bound: every absolute error
+        must be *less than* atol + rtol * abs(expected), not equal to it.
         """
 
         if np.iscomplexobj(actual) or np.iscomplexobj(expected):
@@ -216,14 +219,13 @@ class VerificationClaim:
             np.all(np.isfinite(actual_array))
             and np.all(np.isfinite(expected_array))
         )
-        accepted = nonempty and same_layout and finite and bool(
-            np.allclose(
-                actual_array,
-                expected_array,
-                rtol=relative_tolerance,
-                atol=absolute_tolerance,
-            )
-        )
+        if not isinstance(strict, bool):
+            raise TypeError("strict must be a boolean.")
+        accepted = False
+        if nonempty and same_layout and finite:
+            bound = absolute_tolerance + relative_tolerance * np.abs(expected_array)
+            compare = np.less if strict else np.less_equal
+            accepted = bool(np.all(compare(np.abs(actual_array - expected_array), bound)))
         if not applicable:
             status: ClaimStatus = "inconclusive"
             message = "The declared reference is outside its validity domain."
@@ -248,7 +250,8 @@ class VerificationClaim:
             reference=reference,
             status=status,
             criterion=(
-                f"allclose(rtol={float(relative_tolerance):g}, "
+                "abs(actual - expected) < atol + rtol * abs(expected)"
+                if strict else f"allclose(rtol={float(relative_tolerance):g}, "
                 f"atol={float(absolute_tolerance):g})"
             ),
             kind=kind,
