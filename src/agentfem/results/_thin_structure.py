@@ -61,9 +61,65 @@ def line_vectors(solution):
     return u, r
 
 
+def _planar_frame(stiffness):
+    """Only an explicit primitive role can identify a frame inside a sum."""
+    def declared(record):
+        if record.get("operation") in {"scale", "sum"}:
+            return any(declared(part["operator"]) for part in record["parts"])
+        return record.get("kind") == "planar_frame"
+
+    if getattr(stiffness, "operation", None) in {"scale", "sum"}:
+        return declared(stiffness.summary())
+    return getattr(stiffness, "kind", None) == "planar_frame"
+
+
+def beam_moment_reference(step, point):
+    """Validate a declared frame and the optional lever-arm origin before solving."""
+    import numpy as np
+    from ..provenance import collective_call
+    from .quantities import _require_collective_points
+
+    stiffness = getattr(step.system, "stiffness", None)
+    planar = _planar_frame(stiffness)
+    if not planar and beam_section(stiffness) is None:
+        if point is None:
+            return None
+        raise ValueError("moment_reference requires declared planar_frame or 3D beam stiffness.")
+    solution = step.problem._solution()
+    V = solution.function_space
+    dim = 2 if planar else 3
+
+    def validate():
+        if planar and (V.mesh.topology.dim != 1 or V.mesh.geometry.dim != 2
+                or solution.ufl_shape != (3,) or V.dofmap.index_map_bs != 3
+                or not V.element.interpolation_ident or V.element.basix_element.discontinuous
+                or getattr(step.study, "assumption", None) == "axisymmetric"):
+            raise ValueError("planar_frame requires a continuous nodal (Ux, Uy, Rz) "
+                             "field on a Cartesian line embedded in 2D.")
+        about = np.zeros(dim) if point is None else np.asarray(getattr(point, "coordinates", point))
+        if (about.shape != (dim,) or about.dtype.kind not in "iuf"
+                or not np.isfinite(about).all()):
+            raise ValueError(f"moment_reference must contain {dim} finite Cartesian coordinates.")
+        return about.astype(float)
+
+    about = collective_call(validate, comm=V.mesh.comm, label="AFM-FRAME-REFERENCE")
+    if V.mesh.comm.size > 1:
+        _require_collective_points(about[None, :], V.mesh.comm)
+    return about
+
+
 def primary_fields(step, solution):
     stiffness = getattr(step.system, "stiffness", None)
     kind = getattr(stiffness, "kind", None)
+    if _planar_frame(stiffness):
+        # Copy nodal DOFs exactly, including higher-order edge DOFs.
+        displacement = solution.copy()
+        displacement.x.array[2::3] = 0.
+        rotation = solution.sub(2).collapse()
+        displacement.name, rotation.name = "U", "Rz"
+        displacement.x.scatter_forward()
+        rotation.x.scatter_forward()
+        return displacement, rotation
     if kind == "line_shell":
         u, r = line_vectors(solution)
         u.name, r.name = "U", "UR"
@@ -91,6 +147,9 @@ def primary_fields(step, solution):
 
 
 def _shell_expressions(solution, data, *, warped=False):
+    if "laminate" in data:
+        from ..operators._linear_shell import _laminate_resultants
+        return _laminate_resultants(solution, data), data["thickness"]
     from ..backends._coefficients import live_scalars
     domain = solution.function_space.mesh
     from ..operators._linear_shell import _strains
@@ -118,6 +177,10 @@ def section_fields(step, solution, requested=None):
     from ._field_metadata import projected_field_processing
     operator = step.system.stiffness
     kind, data = operator.kind, operator.metadata
+    if _planar_frame(operator):
+        if requested is not None and set(requested) - {"U", "Rz"}:
+            raise ValueError("A planar_frame declares U and Rz only. Supply additional fields explicitly.")
+        return ()
     section = beam_section(operator)
     if section is not None:
         data = section
@@ -202,7 +265,7 @@ def section_fields(step, solution, requested=None):
     return tuple(result)
 
 
-def add_beam_balance(step, solution, result):
+def add_beam_balance(step, solution, result, *, moment_reference=None):
     """Sum nodal forces and X cross force + nodal couple, counting owners once."""
     import numpy as np
     from mpi4py import MPI
@@ -210,29 +273,33 @@ def add_beam_balance(step, solution, result):
     from .quantities import _owned_loads, StaticForceBalance
 
     K = step.system.stiffness
-    if beam_section(K) is None:
+    planar = _planar_frame(K)
+    if not planar and beam_section(K) is None:
         return
+    dim, width = (2, 3) if planar else (3, 6)
+    about = np.zeros(dim) if moment_reference is None else moment_reference
 
     def admitted(record):
         if record["operation"] == "sum":
             if len(record["parts"]) != record["metadata"]["operand_count"]:
                 return False
         elif record["operation"] != "scale":
-            return record["kind"] in _BEAMS or record["kind"] == "elastic_support"
+            physical = {"planar_frame"} if planar else _BEAMS
+            return record["kind"] in physical or record["kind"] == "elastic_support"
         return all(admitted(part["operator"]) for part in record["parts"])
 
     V = solution.function_space
     support = getattr(K, "support_form", None)
-    if (V.dofmap.index_map_bs != 6 or step.constraint_dual_provider is not None
+    if (V.dofmap.index_map_bs != width or step.constraint_dual_provider is not None
             or step.problem.mpc_constraint is not None or not admitted(K.summary())
-            or (K.operation == "sum" and support is None)):
+            or (not planar and K.operation == "sum" and support is None)):
         result.metadata["static_equilibrium"] = {
             "status": "unavailable",
             "reason": "Beam balance requires strong supports and declared elastic_support stiffness only.",
         }
         return
 
-    loads = _owned_loads(step.system.rhs_form(), V).reshape(-1, 6)
+    loads = _owned_loads(step.system.rhs_form(), V).reshape(-1, width)
     # Retain reactions only on prescribed DOFs. Free residuals must be
     # allowed to show up as a nonzero equilibrium error.
     residual = dofs.owned_array(step.reaction_field())
@@ -242,36 +309,43 @@ def add_beam_balance(step, solution, result):
         fixed[indices[:owned]] = residual[indices[:owned]]
     springs = np.zeros_like(loads)
     if support is not None:
-        springs = -_owned_loads(ufl.action(support, solution), V).reshape(-1, 6)
+        springs = -_owned_loads(ufl.action(support, solution), V).reshape(-1, width)
 
-    xyz = V.tabulate_dof_coordinates()[:len(loads), :3]
-    channels = np.stack((loads, fixed.reshape(-1, 6), springs))
-    forces, couples = channels[:, :, :3], channels[:, :, 3:]
-    arms = np.cross(xyz, forces)
+    xyz = V.tabulate_dof_coordinates()[:len(loads), :dim] - about
+    channels = np.stack((loads, fixed.reshape(-1, width), springs))
+    forces, couples = channels[:, :, :dim], channels[:, :, dim:]
+    if planar:
+        arms = (xyz[:, 0]*forces[:, :, 1] - xyz[:, 1]*forces[:, :, 0])[..., None]
+    else:
+        arms = np.cross(xyz, forces)
     local = np.concatenate((forces, arms+couples, np.abs(forces), np.abs(arms)+np.abs(couples)), axis=2)
-    totals = np.empty((3, 12), dtype=local.dtype)
+    totals = np.empty((3, 2*width), dtype=local.dtype)
     V.mesh.comm.Allreduce(local.sum(axis=1), totals, op=MPI.SUM)
     evidence = {"reaction_scope": "strong_dirichlet_and_declared_elastic_supports",
-                "operator": "beam", "configuration": "reference"}
+                "operator": "planar_frame" if planar else "beam", "configuration": "reference"}
     quantities, units = {}, {}
-    for offset, key, unit in ((0, "force", field_unit(step, "SF")),
-                              (3, "moment", field_unit(step, "SM"))):
-        external, strong, elastic = totals[:, offset:offset+3]
+    for offset, end, key, unit in ((0, dim, "force", field_unit(step, "SF")),
+                                   (dim, width, "moment", field_unit(step, "SM"))):
+        external, strong, elastic = totals[:, offset:end]
         reaction = strong + elastic
         error = reaction + external
-        scale = float(np.max(totals[:, offset+6:offset+9].sum(axis=1)))
+        scale = float(np.max(totals[:, offset+width:end+width].sum(axis=1)))
         absolute = float(np.linalg.norm(error))
         data = {"external": external.tolist(), "reaction": reaction.tolist(),
                 "strong_reaction": strong.tolist(), "elastic_support": elastic.tolist(),
                 "residual": error.tolist(), "absolute_error": absolute,
                 "normalization_"+key: scale, "relative_error": absolute/scale if scale else None}
         if key == "moment":
-            data.update(origin=[0.]*3, includes_nodal_couples=True, unit=unit)
+            if planar:
+                for label in ("external", "strong_reaction", "elastic_support", "reaction", "residual"):
+                    data[label] = data[label][0]
+            data.update(origin=about.tolist(), includes_nodal_couples=True, unit=unit,
+                        reference_unit=step.result_units.get("primary"), configuration="reference")
             evidence["moment_about_origin"] = data
         else:
             evidence.update(StaticForceBalance(
                 external=external, reaction=reaction, residual=error, absolute_error=absolute,
-                relative_error=absolute/scale if scale else 0., provider_reaction=np.zeros(3),
+                relative_error=absolute/scale if scale else 0., provider_reaction=np.zeros(dim),
                 reaction_scope=evidence["reaction_scope"], elastic_support=elastic,
                 normalization_force=scale, resultant_normalization_force=max(
                     float(np.linalg.norm(v)) for v in (external, strong, elastic, reaction))
@@ -283,6 +357,9 @@ def add_beam_balance(step, solution, result):
             units[name] = unit
         quantities[key+"_balance_residual"] = data["residual"]
         units[key+"_balance_residual"] = unit
+        if planar:
+            quantities[key+"_balance_error"] = absolute
+            units[key+"_balance_error"] = unit
         if scale:
             quantities[f"relative_{key}_balance_error"] = data["relative_error"]
             units[f"relative_{key}_balance_error"] = "1"
@@ -293,10 +370,14 @@ def add_beam_balance(step, solution, result):
 def field_unit(step, name):
     if name in step.result_units:
         return step.result_units[name]
-    if name in {"UR", "SLOPE"}:
+    if name in {"UR", "SLOPE", "Rz"}:
         return "rad"
     force = step.result_units.get("external_force_resultant")
     length = step.result_units.get("primary")
+    if _planar_frame(step.system.stiffness):
+        if name == "SF":
+            return force
+        return f"{force}*{length}" if force and length else None
     if force is None or length is None:
         return None
     if name in _SHELL_POINTS:

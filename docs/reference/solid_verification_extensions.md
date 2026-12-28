@@ -18,6 +18,61 @@ These are source-checkout capabilities. They add no project format and make no c
 | Spectral beams | See [beam reference](elastic_beam_foundation.md) | Straight, prismatic beams. Component reduction needs supported local components, a matching interface and small dense matrices. |
 | Fracture | `fracture.dolfinx_j_integral_paths`, `fracture.dolfinx_front_j_integral` | Linear-elastic virtual extension. Specify traction work on loaded lips, material source terms for eigenstrains, and the correct symmetry. 3D is a front-weighted projection with prescribed extension, not a crack-growth solver. |
 
+## Laminates, frames and pressure
+
+For small-rotation analysis on affine triangular facets, use existing ply and
+section definitions. For example, on a sheet normal to positive z:
+
+```python
+shell = model.field(fields.shell(panel, interpolation="DKT"))
+section = materials.laminate([materials.ply(lamina, t/2, angle=-30.),
+                              materials.ply(lamina, t/2, angle=30.)])
+K = operators.laminated_shell_operator(
+    shell.trial, shell.test, section=section, direction=(1., 0., 0.),
+    normal=(0., 0., 1.))
+F = operators.dkt_pressure(shell.test, pressure=p, normal=(0., 0., 1.))
+# Apply the physical supports to shell.displacement and shell.rotation.
+result = model.step(target=shell, K=K, F=F).solve_result()
+```
+
+Order plies bottom to top along the selected normal. The projected
+`direction` defines zero degrees. For a cylinder, for example, replace
+`normal` in both calls with `outward_from=center` and use the axis for
+`direction`. The point must identify a side on every facet. Stiffness and
+section resultants SF/SM use the same membrane, coupling and bending matrices.
+The load is a uniform **dead** pressure, positive along that normal. Its
+virtual work includes the moments associated with edge rotations. It can
+also load a homogeneous DKT shell. No transverse shear deformation, follower
+load or ply failure is implied.
+
+A planar frame uses continuous P1 on affine line segments embedded in 2D.
+On a supported model with a named end region, use:
+
+```python
+q = model.field(fields.vector_unknown(domain, dim=3, name="Ux_Uy_Rz"))
+model.fix(q, on=clamp)
+K = operators.planar_frame_operator(q.trial, q.test, rigidities=(EA, GA_s, EI))
+F = operators.planar_frame_load(q.test, on=end, force=(Fx, Fy), moment=Mz)
+result = model.step(target=q, K=K, F=F).solve_result(moment_reference=(x0, y0))
+```
+
+Use the effective shear area in GA_s; only shear uses midpoint quadrature.
+For a closed circular pipe, use `pipe = operators.PlanarPipe(young=E,
+poisson=nu, outer_radius=ro, thickness=h, pressure=p, bends=((elbow, R),))`.
+Supply disjoint cell regions and centerline radii for elbows. Omit bends
+for simple chords. Pair `pipe.stiffness(q.trial, q.test)` with
+`pipe.pressure_load(q.test)`. Bend stiffness accounts for pressure-dependent
+flexibility; the thrust on each marked chord of length L is multiplied by
+`1/sqrt(1-(L/(2R))**2)` unless `chord_correction=False`. This is a linear
+centerline model, not local pipe-wall stress recovery or large rotations.
+
+A declared planar frame publishes U = (Ux, Uy, 0) and Rz in radians, without
+changing the generalized solution. Compare force and moment residuals
+separately. Positive moments are counterclockwise. Loads and reactions include
+both nodal couples and force arms about the same point (default: origin).
+The optional reference also accepts three coordinates for spatial beams.
+An untyped three-component custom line field does not establish these roles.
+
 ## Optional refinements
 
 - A two-node strip or meridian uses a 3-component P1 `fields.vector_unknown` on straight segments embedded in 2D: two translations and one rotation. Pair `operators.line_shell_operator` with `operators.line_shell_load`. Use plane stress (unit width) or pass `axisymmetric=True` to both on an axisymmetric study. The latter includes the circumference. Keep end loads in global resultants. Prescribe radial regularity at the axis. Only straight planar strips support buckling under uniform `reference_axial_force` (compression negative). Output separates U and UR.

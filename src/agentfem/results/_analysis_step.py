@@ -23,6 +23,7 @@ def from_analysis_step(
     field_variables=None,
     strict_output: bool = False,
     metadata=None,
+    moment_reference=None,
 ):
     """Build and complete a result from an already solved analysis Step.
 
@@ -36,14 +37,25 @@ def from_analysis_step(
     from ._thin_structure import primary_fields, section_fields, field_unit
     physical_fields = primary_fields(step, solution)
     primary = solution if physical_fields is None else physical_fields[0]
-    if field_variables is not None and step.result_field_factory is None and physical_fields is None:
+    # A general three-channel field on a planar line could store any
+    # combination of generalized unknowns. Do not infer Cartesian units.
+    undeclared = (
+        physical_fields is None and getattr(solution, "ufl_shape", ()) == (3,)
+        and solution.function_space.mesh.topology.dim == 1
+        and solution.function_space.mesh.geometry.dim == 2
+        and getattr(step.study, "is_solid_mechanics", False)
+        and getattr(step.system.stiffness, "kind", None) not in {"projection", "elastic_joint"}
+    )
+    if field_variables is not None and physical_fields is None and (
+        undeclared or step.result_field_factory is None
+    ):
         raise ValueError(
             "This analysis step does not provide declarative derived fields."
         )
     generated = ()
     if not fields and physical_fields is not None:
         generated = section_fields(step, solution, field_variables)
-    elif not fields and step.result_field_factory is not None:
+    elif not fields and not undeclared and step.result_field_factory is not None:
         generated = tuple(step.result_field_factory(field_variables))
     generated_ids = {id(item) for item in generated}
     selected_fields = tuple(fields) if fields else (primary, *generated)
@@ -54,7 +66,7 @@ def from_analysis_step(
     result = from_solution(
         primary,
         name=step.name,
-        unit=step.result_units.get("primary"),
+        unit=None if undeclared else step.result_units.get("primary"),
         metadata={
             "step": step.summary(),
             "study": (_describe_asset(step.study) if step.study is not None else None),
@@ -94,7 +106,12 @@ def from_analysis_step(
         and getattr(step.study, "is_solid_mechanics", False)
         and len(tuple(getattr(solution, "ufl_shape", ()))) == 1
     )
-    if is_static_solid and getattr(step.system.stiffness, "kind", None) == "projection":
+    if undeclared:
+        result.metadata["static_equilibrium"] = {
+            "status": "unavailable",
+            "reason": "Declare stiffness kind='planar_frame' for planar line DOFs (Ux, Uy, Rz).",
+        }
+    elif is_static_solid and getattr(step.system.stiffness, "kind", None) == "projection":
         result.metadata["static_equilibrium"] = {
             "status": "not_applicable", "reason": "Projection, not force equilibrium."}
     elif is_static_solid:
@@ -117,7 +134,7 @@ def from_analysis_step(
             "generalized_state_unchanged": True,
         }
         from ._thin_structure import add_beam_balance
-        add_beam_balance(step, solution, result)
+        add_beam_balance(step, solution, result, moment_reference=moment_reference)
     return complete_result(
         step,
         result,

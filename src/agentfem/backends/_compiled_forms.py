@@ -105,6 +105,7 @@ CATALOG = {
     "serial_shell_gradient_float64": ("shell_gradient", PLANE, 2),
     "serial_q2_stvk_float64": ("stvk", ("quadrilateral",), 2),
     "serial_q1_shell_float64": ("linear_shell", ("quadrilateral",), 1),
+    "serial_dkt_shell_float64": ("linear_shell", ("triangle",), 1),
     "serial_q2_curved_solid_float64": ("curved_solid", ("hexahedron",), 2),
     "serial_q1_steady_heat_convection_float64": ("heat", ("quadrilateral",), 1),
     "serial_p1_q1_steady_heat_float64": ("heat", PLANE + SOLID, 1),

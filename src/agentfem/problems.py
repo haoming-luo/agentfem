@@ -572,6 +572,7 @@ class AnalysisStep:
         strict_output: bool = False,
         metadata=None,
         start: LinearStart | None = None,
+        moment_reference=None,
     ):
         """Solve while retaining the existing ``solve()`` return contract.
 
@@ -587,11 +588,17 @@ class AnalysisStep:
         For linear static systems, opt into a true-residual check with
         ``start=solvers.LinearStart()``; supply a field and source to start
         from an approximation instead of zero free degrees of freedom.
+
+        For planar frame stiffness (kind="planar_frame", nodal Ux, Uy, Rz)
+        and 3D beams, moment_reference is a common point in the reference
+        geometry, defaulting to the origin. Resultants include nodal couples.
         """
 
         from .results._analysis_step import from_analysis_step
+        from .results._thin_structure import beam_moment_reference
         from .results.performance import attach_performance
 
+        moment_reference = beam_moment_reference(self, moment_reference)
         started = perf_counter()
         solution = self.problem.solve() if start is None else self.solve(start=start)
         solve_seconds = perf_counter() - started
@@ -604,6 +611,7 @@ class AnalysisStep:
             field_variables=field_variables,
             strict_output=strict_output,
             metadata=metadata,
+            moment_reference=moment_reference,
         )
         return attach_performance(
             result,

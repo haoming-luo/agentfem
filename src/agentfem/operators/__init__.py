@@ -12,7 +12,9 @@ from .beam import (timoshenko_beam_operator, timoshenko_mass_operator,
                    euler_bernoulli_beam_operator, euler_bernoulli_mass_operator,
                    beam_geometric_stiffness)
 from .plate import reissner_mindlin_plate_operator
-from ._linear_shell import dkt_curvature, linear_shell_operator
+from .pipe import PlanarPipe, planar_frame_operator, planar_frame_load
+from ._linear_shell import (dkt_curvature, dkt_pressure, laminated_shell_operator,
+                            linear_shell_operator)
 from ._elastic_joint import elastic_joint
 from .line_shell import line_shell_operator, line_shell_load
 from ._plastic_shell import plastic_shell
@@ -122,6 +124,8 @@ assemble_lumped_operator = lumped_operator
 __all__ = [
     "elastic_joint",
     "linear_shell_operator",
+    "laminated_shell_operator",
+    "dkt_pressure",
     "dkt_curvature",
     "line_shell_operator", "line_shell_load",
     "reissner_mindlin_plate_operator",
@@ -130,6 +134,9 @@ __all__ = [
     "euler_bernoulli_beam_operator",
     "euler_bernoulli_mass_operator",
     "beam_geometric_stiffness",
+    "PlanarPipe",
+    "planar_frame_operator",
+    "planar_frame_load",
     "geometric_stiffness",
     "LumpedMassOperator",
     "CellGradientEnergyOperator",

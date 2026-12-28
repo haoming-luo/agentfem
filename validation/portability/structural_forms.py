@@ -32,9 +32,25 @@ def surface_domain(cell):
 
 
 def surface_forms(domain, degree):
-    yield from _elastic_surface(domain, None)
     if domain.ufl_cell().cellname == "triangle":
         yield from _elastic_surface(domain, "DKT")
+        yield from _laminate_surface(domain)
+    else:
+        yield from _elastic_surface(domain, None)
+
+
+def _laminate_surface(domain):
+    from agentfem import materials
+
+    shell = fields.shell(domain, interpolation="DKT")
+    mat = constitutive.orthotropic_plane_stress_2d(ex=3., ey=1., nuxy=.2, gxy=.5, density=1.)
+    layup = materials.laminate([materials.ply(mat, .1, angle=a, name=str(a)) for a in (-35., 35.)])
+    op = operators.laminated_shell_operator(shell.trial, shell.test, section=layup,
+                                            direction=(1., 0., 0.), normal=(0., 0., 1.))
+    yield op.expression
+    yield operators.dkt_pressure(shell.test, pressure=1., normal=(0., 0., 1.)).expression
+    expressions, _ = _shell_expressions(shell.value, op.metadata)
+    yield from projections(domain, expressions)
 
 
 def _elastic_surface(domain, interpolation):
@@ -46,8 +62,9 @@ def _elastic_surface(domain, interpolation):
     for v in ufl.split(field.test):
         yield forms.boundary_flux_virtual_work(load, v, ufl.ds(1))
     expressions, t = _shell_expressions(field.value, op.metadata)
-    for name, xi in _SHELL_POINTS.items():
-        expressions[name] = expressions["SF"]/t + 6*xi*expressions["SM"]/t**2
+    if interpolation != "DKT":
+        for name, xi in _SHELL_POINTS.items():
+            expressions[name] = expressions["SF"]/t + 6*xi*expressions["SM"]/t**2
     yield from projections(domain, expressions)
 
 
