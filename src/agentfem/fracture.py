@@ -59,7 +59,9 @@ from .fracture_integrals import (
     interaction_integral,
     interaction_integral_report,
 )
-from ._discrete_tip import DiscreteMode, DiscreteTipIntegrals, discrete_tip_integrals
+from ._discrete_tip import (
+    DiscreteMode, DiscreteTipIntegrals, DiscreteTipStudy, discrete_tip_integrals, discrete_tip_study,
+)
 from .fracture_fem import (
     dolfinx_j_integral_paths,
     dolfinx_patch_weight,
@@ -5123,6 +5125,8 @@ __all__ = [
     "discrete_mode_intensity",
     "DiscreteMode",
     "DiscreteTipIntegrals",
+    "DiscreteTipStudy",
+    "discrete_tip_study",
     "discrete_tip_integrals",
     "interaction_integral",
     "interaction_integral_report",

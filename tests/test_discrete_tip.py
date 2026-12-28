@@ -64,6 +64,17 @@ def test_discrete_rotated_modes_and_rigid_translation(assumption):
     np.testing.assert_allclose([v.k_i, v.k_ii], [12., -5.], rtol=.015, err_msg=str(v))
     assert v.j == pytest.approx(169/mat.effective_modulus, rel=.02)
     assert v.j_modes == pytest.approx(v.j, rel=.03)
+    paths = fracture.discrete_tip_study(**args, layers=[3, 4, 6])
+    assert paths.at(6) == v
+    data = paths.summary()
+    assert data["layers"] == (3, 4, 6)
+    assert 0 < data["K_relative_diameter"] < .05
+    assert 0 < data["J_relative_span"] < .05
+    assert max(data["relative_energy_mismatch"]) < .05
+    with pytest.raises(ValueError, match="increasing"):
+        fracture.discrete_tip_study(**args, layers=[3, 3])
+    with pytest.raises(ValueError, match="layers=10"):
+        fracture.discrete_tip_study(**args, layers=[3, 10])
     with pytest.raises(ValueError, match="lips|transition"):
         fracture.discrete_tip_integrals(**args, layers=10)
     with pytest.raises(ValueError, match="three"):

@@ -17,13 +17,15 @@ def check_free_policy(policy):
         raise ValueError("Section steps must reject unconverged increments.")
 
 
-def solve_free_newton(policy, *, initial, free, assemble):
+def solve_free_newton(policy, *, initial, free, assemble, compensated=False):
     """Use the shared Newton lifecycle; leave history commit to the caller.
 
     assemble(x) must compute (full residual, full tangent, trial payload)
     from an immutable committed state. Only free components of a private copy
     of initial are corrected. Check outcome.converged before accepting either
-    the returned iterate or outcome.payload.
+    the returned iterate or outcome.payload. In compensated mode the
+    assembler receives (x, tail) and can recover small relative motions
+    before adding in the low part. Both arrays are trial workspaces.
     """
     check_free_policy(policy)
     x = np.array(initial, dtype=float, copy=True)
@@ -33,8 +35,10 @@ def solve_free_newton(policy, *, initial, free, assemble):
             or np.any(free < 0) or np.any(free >= len(x))):
         raise ValueError("Expected finite initial vector and distinct free DOF indices.")
 
+    tail = np.zeros_like(x) if compensated else None
+
     def evaluate():
-        residual, tangent, payload = assemble(x)
+        residual, tangent, payload = assemble(x, tail) if compensated else assemble(x)
         r = np.asarray(residual, dtype=float)
         K = csr_matrix(tangent, dtype=float)
         if (r.shape != x.shape or K.shape != (x.size, x.size)
@@ -49,13 +53,21 @@ def solve_free_newton(policy, *, initial, free, assemble):
         except SingularSystem as exc:
             raise RuntimeError(str(exc)) from exc
         base, alpha = x[free], 1.
+        if compensated:
+            from ..kernel._local_gradient import compensated_add
+            low = tail[free]
         while alpha >= policy.minimum_step_length:
-            x[free] = base + alpha*du
+            if compensated:
+                x[free], tail[free] = compensated_add(base, low + alpha*du)
+            else:
+                x[free] = base + alpha*du
             candidate = evaluate()
             if policy.line_search != "backtracking" or candidate.residual_norm < current.residual_norm:
                 return NewtonCorrection(True, step_length=alpha, next_evaluation=candidate)
             alpha *= policy.line_search_reduction
         x[free] = base
+        if compensated:
+            tail[free] = low
         return NewtonCorrection(False, rejection_reason="No descent on free DOFs.")
 
     outcome = run_newton_attempt(policy, evaluate=evaluate, correct=correct, release=lambda _: None)

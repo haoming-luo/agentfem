@@ -7,21 +7,10 @@ import ufl
 from dolfinx import fem
 from scipy.sparse import coo_matrix
 
-from .. import fields
+from .. import elements, fields
 from ..constitutive import J2LinearIsotropicHardening
 from ._linear_shell import dkt_curvature
 from ._shell_path import ShellLoadPath
-
-
-def _simpson(thickness, layers):
-    if not np.isfinite(thickness) or thickness <= 0:
-        raise ValueError("Shell thickness must be finite and positive.")
-    if type(layers) is not int or layers < 3 or layers % 2 == 0:
-        raise ValueError("Use an odd number of Simpson points >= 3 for DKT.")
-    a = np.full(layers, 2.)
-    a[1:-1:2] = 4.
-    a[[0,-1]] = 1.
-    return np.linspace(-thickness/2, thickness/2, layers), a*thickness/(3*(layers-1))
 
 
 def _basis(shell, domain):
@@ -47,20 +36,36 @@ def _basis(shell, domain):
 class DKTAssembly(ShellLoadPath):
     """Five physical DOFs per vertex. The unused drilling slot is eliminated."""
 
-    def __init__(self, domain, material, thickness, layers):
+    def __init__(self, domain, material, thickness, layers, *, thickness_rule="simpson",
+                 local_gradients=False):
         if not isinstance(material, J2LinearIsotropicHardening):
             raise ValueError("DKT requires J2LinearIsotropicHardening (H >= 0).")
         if (domain.comm.size != 1 or domain.geometry.dim != 3
                 or domain.topology.cell_name() != "triangle"
                 or np.unique(domain.geometry.x[:,2]).size != 1):
             raise ValueError("DKT plasticity requires a serial flat XY triangular midsurface.")
-        self.z, self.weights = _simpson(thickness, layers)
+        self.z, self.weights = elements.thickness_quadrature(
+            thickness, layers=layers, rule=thickness_rule)
+        self.z.setflags(write=False)
+        self.weights.setflags(write=False)
+        self.thickness_rule = thickness_rule
         self.material, self.thickness, self.domain = material, float(thickness), domain
         shell = fields.shell(domain, interpolation="DKT")
         self.state = shell.value
+        if not isinstance(local_gradients, bool):
+            raise TypeError("local_gradients must be a boolean.")
+        self.local_gradients = local_gradients
+        self._tail = np.zeros_like(self.state.x.array) if local_gradients else None
         self.drilling = np.asarray(shell.space.sub(1).sub(2).collapse()[1], dtype=np.int32)
         self._G, self._area_weight = _basis(shell, domain)
         self._dofs = shell.space.dofmap.list
+        if local_gradients:
+            # Verify the layout used by the translation differences in _strain.
+            space, parent = shell.space.sub(0).collapse()
+            first = 3 * space.dofmap.list[:, :, None] + np.arange(3)
+            if space.dofmap.bs != 3 or not np.array_equal(
+                    self._dofs[:, :9], np.asarray(parent).ravel()[first].reshape(-1, 9)):
+                raise ValueError("Local DKT gradients require three leading P1 translation blocks.")
         self._ij = tuple(i.ravel() for i in np.broadcast_arrays(
             self._dofs[:,:,None], self._dofs[:,None,:]))
         self._plastic = np.zeros((*self._G.shape[:2], layers, 3))
@@ -85,15 +90,44 @@ class DKTAssembly(ShellLoadPath):
         """Accumulated plastic strain at each committed section point."""
         return self._peeq.copy()
 
-    def assemble(self, x):
+    def _strain(self, x, tail=None):
+        values = x[self._dofs]
+        if self.local_gradients:
+            # P1 translations precede P1 rotations. Remove one constant
+            # translation per triangle before combining high and low parts.
+            translations = values[:, :9].reshape(-1, 3, 3)
+            translations -= translations[:, :1].copy()
+            if tail is not None:
+                low = tail[self._dofs]
+                delta = low[:, :9].reshape(-1, 3, 3)
+                delta -= delta[:, :1].copy()
+                values += low
+        q = np.einsum("cpij,cj->cpi", self._G, values)
+        return q[:,:,None,:3] + self.z[:,None]*q[:,:,None,3:]
+
+    def _resultants(self, stress):
+        return (np.einsum("cpli,l->cpi", stress, self.weights),
+                np.einsum("cpli,l->cpi", stress, self.z*self.weights))
+
+    def section_response(self):
+        """Read the current layer fields without updating history.
+
+        Strain and stress: [cell, edge midpoint, section point, xx/yy/xy].
+        Shear is engineering strain and physical stress. N and M integrate
+        stress and z*stress about the midsurface, per unit width. The caller
+        must not mutate the state vector between acceptance and this read.
+        """
+        eps = self._strain(self.state.x.array, self._tail)
+        stress, _, _, _ = self.material.plane_stress_batch(eps, self._plastic, self._peeq)
+        N, M = self._resultants(stress)
+        return dict(z=self.z.copy(), weights=self.weights.copy(), strain=eps, stress=stress, N=N, M=M)
+
+    def assemble(self, x, *, tail=None):
         """Residual, tangent and uncommitted section history from the same trial."""
         G, z, w = self._G, self.z, self.weights
-        q = np.einsum("cpij,cj->cpi", G, x[self._dofs])
-        eps = q[:,:,None,:3] + z[:,None]*q[:,:,None,3:]
-        stress, D, pe, peeq = self.material.plane_stress_batch(eps, self._plastic, self._peeq)
+        stress, D, pe, peeq = self.material.plane_stress_batch(self._strain(x, tail), self._plastic, self._peeq)
         # Retain membrane/bending coupling as individual layers yield.
-        N = np.einsum("cpli,l->cpi", stress, w)
-        M = np.einsum("cpli,l->cpi", stress, z*w)
+        N, M = self._resultants(stress)
         A, B, C = (np.einsum("cplij,l->cpij", D, weight) for weight in (w,z*w,z*z*w))
         section = np.block([[A,B],[B,C]])
         local = (G.swapaxes(-2,-1) @ section @ G).sum(axis=1)*self._area_weight[:,None,None]
@@ -104,7 +138,9 @@ class DKTAssembly(ShellLoadPath):
         K.eliminate_zeros()
         return r, K, (pe, peeq)
 
-    def commit(self, x, plastic, time):
+    def commit(self, x, plastic, time, *, tail=None):
+        if self.local_gradients:
+            self._tail[:] = 0. if tail is None else tail
         self.state.x.array[:] = x
         self._plastic, self._peeq = plastic
         self.accepted_time = time

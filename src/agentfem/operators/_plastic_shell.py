@@ -33,13 +33,17 @@ def _localize(state, translation, expression):
     return ufl.replace(expression, {state: local})
 
 
-def plastic_shell(model, *, thickness, layers=5, local_gradients=False, interpolation=None):
+def plastic_shell(model, *, thickness, layers=5, local_gradients=False, interpolation=None,
+                  thickness_rule=None):
     """History-bearing section on a flat XY triangle or four-node quad midsurface.
 
     Default: finite rotations. Quads use tied transverse shear and 2 x 2
     in-plane integration; triangles use P2/CR1.
     Select interpolation="DKT" for small rotations on affine triangles
-    with linear isotropic J2 (H >= 0), odd Simpson thickness points, and serial Newton.
+    with linear isotropic J2 (H >= 0) and serial Newton. DKT defaults to
+    Simpson. Set thickness_rule="split_lobatto" to include both surfaces
+    and split at the midsurface, or "gauss_legendre" for interior points.
+    The finite-rotation route retains its Gauss-Legendre state layout.
     DKT scales nonzero prescribed motions and dead loads by the same
     stage amplitude. It excludes contact and drilling rotation.
     """
@@ -52,9 +56,11 @@ def plastic_shell(model, *, thickness, layers=5, local_gradients=False, interpol
     material = model.materials[0].item
     if interpolation == "DKT":
         from ._dkt_shell import DKTAssembly
-        if local_gradients:
-            raise ValueError("DKT uses linear kinematics, not finite local gradients.")
-        return DKTAssembly(model.domain, material, thickness, layers)
+        rule = "simpson" if thickness_rule is None else thickness_rule
+        return DKTAssembly(model.domain, material, thickness, layers,
+                           thickness_rule=rule, local_gradients=local_gradients)
+    if thickness_rule not in (None, "gauss_legendre"):
+        raise ValueError("Finite-rotation shells require gauss_legendre thickness integration.")
     if interpolation is not None:
         raise ValueError("Use default plastic shell interpolation or DKT.")
     state = fem.Function(_shell_space(model.domain))
@@ -92,7 +98,8 @@ class PlasticShellAssembly(ShellLoadPath):
             raise ValueError("Plastic shell parameter meshes require a flat XY midsurface.")
         self.section = SurfaceSectionQuadrature(domain, material, thickness=thickness,
                                                 layers=layers, degree=degree)
-        self.z = .5*thickness*np.polynomial.legendre.leggauss(layers)[0]
+        from ..elements import thickness_quadrature
+        self.z, _ = thickness_quadrature(thickness, layers=layers, rule="gauss_legendre")
         self.state = state
         self._accepted_state = state.copy()
         self.accepted_time = 0.

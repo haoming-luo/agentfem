@@ -90,7 +90,11 @@ class DKTLoadStep:
         return dict(name=self.name, kind="plastic_shell_load", interpolation="DKT",
                     kinematics="small_rotation", thickness=self.shell.thickness,
                     material=self.shell.material.as_dict(),
-                    integration="edge midpoints / Simpson", layers=len(self.shell.z),
+                    integration="edge midpoints / " + ("Simpson" if self.shell.thickness_rule == "simpson"
+                                                        else self.shell.thickness_rule),
+                    thickness_rule=self.shell.thickness_rule, layers=len(self.shell.z),
+                    local_gradients=self.shell.local_gradients,
+                    section_positions=self.shell.z.tolist(), section_weights=self.shell.weights.tolist(),
                     duration=self.duration, amplitude=self.amplitude.summary(),
                     incrementation=self.incrementation.summary())
 
@@ -98,28 +102,29 @@ class DKTLoadStep:
         shell = self.shell
         factor = float(self.scale.value)
 
-        def assemble(x):
-            internal, K, trial = shell.assemble(x)
+        def assemble(x, tail=None):
+            internal, K, trial = shell.assemble(x, tail=tail)
             residual = internal - factor*force
-            return residual, K, (trial,residual)
+            return residual, K, (trial, residual, tail)
 
         # Keep the distributed elastic lift for reversals; use a continuation
         # predictor along an already yielded proportional loading branch.
         delta = factor - self._factor
         initial = self._accepted + delta*(self._slope if delta*self._delta > 0 else self._lift)
         initial[fixed] = factor*self.prescribed[fixed]
-        x, attempt = solve_free_newton(options, initial=initial, free=self.free, assemble=assemble)
+        x, attempt = solve_free_newton(options, initial=initial, free=self.free, assemble=assemble,
+                                       compensated=shell.local_gradients)
         if not attempt.converged:
             raise ComputationalFailure(dict(code="AF-SHELL-NONLINEAR-DIVERGENCE",
                 stage="nonlinear_solve", time=time, iterations=attempt.iterations,
                 residual_norm=attempt.residual_norm, reason=attempt.rejection_reason,
                 suggestions=["Check restraints and reduce the load increment."]),
                 f"DKT increment rejected at {time:g}: {attempt.rejection_reason}")
-        trial, residual = attempt.payload
+        trial, residual, tail = attempt.payload
         if delta:
             self._slope = (x-self._accepted)/delta
         self._delta, self._factor, self._accepted = delta, factor, x
-        shell.commit(x, trial, time)
+        shell.commit(x, trial, time, tail=tail)
         self._history.append([time, factor, attempt.iterations, attempt.residual_norm,
                               *(residual[i].sum() for i in self.groups.values())])
         return attempt.iterations

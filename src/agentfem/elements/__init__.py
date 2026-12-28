@@ -513,6 +513,47 @@ def _normal_label(value) -> str | None:
     return str(name if name is not None else value).split(".")[-1]
 
 
+def thickness_quadrature(thickness, *, layers, rule):
+    """Through-thickness positions and physical weights on [-h/2, h/2].
+
+    Layers counts distinct material points, not intervals. Simpson includes
+    both faces. Split Lobatto integrates each half separately, also retaining
+    the faces and assigning one state to the common midsurface. It resolves
+    a kink at z=0, not a moving yield front. Gauss-Legendre is interior.
+    """
+    import numpy as np
+
+    if not np.isscalar(thickness) or isinstance(thickness, (bool, np.bool_)):
+        raise ValueError("Section thickness must be a positive scalar.")
+    h = float(thickness)
+    if not np.isfinite(h) or h <= 0:
+        raise ValueError("Section thickness must be positive and finite.")
+    if isinstance(layers, (bool, np.bool_)) or not isinstance(layers, (int, np.integer)) or layers < 2:
+        raise ValueError("Use two or more section points.")
+    n = int(layers)
+    if rule == "gauss_legendre":
+        x, w = np.polynomial.legendre.leggauss(n)
+        return (.5*h)*x, (.5*h)*w
+    if rule == "simpson":
+        if n < 3 or n % 2 == 0:
+            raise ValueError("Use an odd number of Simpson points >= 3.")
+        w = np.full(n, 2.)
+        w[1:-1:2] = 4.
+        w[[0, -1]] = 1.
+        return np.linspace(-h/2, h/2, n), w*h/(3*(n-1))
+    if rule != "split_lobatto":
+        raise ValueError("Choose simpson, split_lobatto or gauss_legendre.")
+    if n < 5 or n % 2 == 0:
+        raise ValueError("Split Lobatto needs an odd number of points >= 5.")
+    import basix
+    half = (n+1)//2
+    x, w = basix.make_quadrature(basix.CellType.interval, 2*half-3, rule=basix.QuadratureType.gll)
+    order = np.argsort(x[:, 0])
+    z, w = (.5*h)*x[order, 0], (.5*h)*w[order]
+    z[0], z[-1] = 0., .5*h
+    return np.r_[-z[:0:-1], z], np.r_[w[:0:-1], 2*w[0], w[1:]]
+
+
 def reference_quadrature(cell: str, metadata):
     """Resolve standard Basix degree or signed custom UFL cell quadrature.
 
@@ -571,6 +612,7 @@ def simplex_cubic_quadrature(cell: str) -> dict[str, object]:
 
 
 __all__ = [
+    "thickness_quadrature",
     "reference_quadrature",
     "simplex_cubic_quadrature",
     "tet15_mass_lumped",

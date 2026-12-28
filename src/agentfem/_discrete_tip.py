@@ -180,3 +180,59 @@ def discrete_tip_integrals(*, displacement, tip, material, layers, quadrature=No
         modes.append(DiscreteMode(value, cross*E/2., (energy-self_work)*E, work*E/2.))
     j = integral(flux(actual, actual), measure=dx)
     return DiscreteTipIntegrals(tuple(modes), j, sum(m.intensity**2 for m in modes)/E)
+
+
+@dataclass(frozen=True)
+class DiscreteTipStudy:
+    """Topological patch sensitivity. Layers are counts, not physical radii."""
+
+    layers: tuple[int, ...]
+    integrals: tuple[DiscreteTipIntegrals, ...]
+
+    def at(self, layer):
+        """Return the original single-patch result, never a fitted estimate."""
+        return self.integrals[self.layers.index(layer)]
+
+    def summary(self):
+        """Report all patches; use vector K scale so a vanishing mode is safe."""
+        k = np.array([(v.k_i, v.k_ii) for v in self.integrals])
+        j = np.array([v.j for v in self.integrals])
+        jm = np.array([v.j_modes for v in self.integrals])
+        if not all(np.isfinite(a).all() for a in (k, j, jm)):
+            raise ValueError("Nonfinite discrete tip results.")
+        scale = np.linalg.norm(k, axis=1).max()
+        jscale = np.max(abs(j))
+        closure = np.maximum(abs(j), abs(jm))
+        return {
+            "layers": self.layers,
+            "K_I": k[:, 0].tolist(), "K_II": k[:, 1].tolist(),
+            "J": j.tolist(), "J_modes": jm.tolist(),
+            "relative_energy_mismatch": np.divide(
+                abs(j - jm), closure, out=np.zeros_like(j), where=closure > 0).tolist(),
+            "K_span": np.ptp(k, axis=0).tolist(),
+            "K_relative_diameter": float(max(np.linalg.norm(k-row, axis=1).max()
+                                             for row in k) / scale) if scale else 0.,
+            "J_relative_span": float(np.ptp(j) / jscale) if jscale else 0.,
+        }
+
+
+def discrete_tip_study(*, layers, displacement, tip, material, **options):
+    """Apply discrete_tip_integrals to every requested layer count on the same solution.
+
+    No support is skipped. K_relative_diameter is the largest pairwise K-vector
+    distance divided by the largest vector norm. J_relative_span divides the
+    direct J range by max |J|. Neither metric measures agreement with a reference.
+    """
+    counts = tuple(layers)
+    if (len(counts) < 2 or any(not isinstance(n, (int, np.integer)) or isinstance(n, bool)
+                              or n < 0 for n in counts)
+            or any(a >= b for a, b in zip(counts, counts[1:]))):
+        raise ValueError("Use at least two strictly increasing nonnegative integer layer counts.")
+    results = []
+    for n in counts:
+        try:
+            results.append(discrete_tip_integrals(displacement=displacement, tip=tip,
+                                                  material=material, layers=int(n), **options))
+        except ValueError as exc:
+            raise ValueError(f"layers={n}: {exc}") from exc
+    return DiscreteTipStudy(tuple(map(int, counts)), tuple(results))

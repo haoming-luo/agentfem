@@ -9,14 +9,15 @@ from agentfem import amplitudes, constitutive, mesh, models, operators, solvers,
 
 
 def sheet(*, thickness=.2, layers=5, strength=12., young=1200., diagonal="00-11",
-          cells=(3,2), hardening=0., support=("x","y","z")):
+          cells=(3,2), hardening=0., support=("x","y","z"), local_gradients=False):
     domain = mesh.rectangular_surface((0.,0.,0.), (2.,1.,0.), cells,
                                      diagonal=diagonal, comm=MPI.COMM_SELF)
     model = models.create(study=studies.static_solid(
         dimension=3,assumption="shell",nonlinear=True),mesh=domain)
     model.material(constitutive.J2LinearIsotropicHardening(
         young=young,poisson=0.,yield_stress=strength,hardening_modulus=hardening))
-    shell = operators.plastic_shell(model, thickness=thickness, layers=layers, interpolation="DKT")
+    shell = operators.plastic_shell(model, thickness=thickness, layers=layers, interpolation="DKT",
+                                    local_gradients=local_gradients)
     left = mesh.face(domain,axis="x",value=0.,tag=1)
     right = mesh.face(domain,axis="x",value=2.,tag=2)
     model.fix(shell.displacement,on=left,components=support,name="left")
@@ -83,21 +84,23 @@ def test_combined_membrane_bending_tangent():
     assert trial.any() and not s.equivalent_plastic_strain.any()
 
 
-def test_failed_trial_does_not_modify_accepted_state():
-    m,s,edge = sheet(strength=1.)
+@pytest.mark.parametrize("local_gradients", [False, True])
+def test_failed_trial_does_not_modify_accepted_state(local_gradients):
+    m,s,edge = sheet(strength=1., local_gradients=local_gradients)
     m.fix(s.displacement,on=edge,component="z",value=.06,name="tip")
     ramp = step(m,s,n=6,options=solvers.newton(maximum_iterations=1,
                 absolute_tolerance=1.e-13,relative_tolerance=1.e-13))
     accepted = []
     def keep(state,f):
         accepted.append((state.accepted_time,state.state.x.array.copy(),state.plastic_strain,
-                         state.equivalent_plastic_strain))
+                         state.equivalent_plastic_strain, state.section_response()["strain"]))
     with pytest.raises(RuntimeError,match="rejected"):
         ramp.solve(accepted=keep)
     assert 0 < len(accepted) < 6 and s.accepted_time==accepted[-1][0]
     np.testing.assert_array_equal(s.state.x.array,accepted[-1][1])
     np.testing.assert_array_equal(s.plastic_strain,accepted[-1][2])
     np.testing.assert_array_equal(s.equivalent_plastic_strain,accepted[-1][3])
+    np.testing.assert_array_equal(s.section_response()["strain"],accepted[-1][4])
 
 
 def test_invalid_section_and_drilling():
