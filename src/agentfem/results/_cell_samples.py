@@ -57,13 +57,16 @@ def sample_cell_points(expression, *, reference_points, cells=None):
 
 
 def sample_cell_vertices(expression, *, at, cells=None, reduction="unique",
-                         expected_cells=None, atol=1.e-10):
+                         expected_cells=None, atol=1.e-10, extrapolate_degree=None):
     """Sample incident cell traces at one physical mesh vertex (serial).
 
     Default 'unique' refuses ambiguous values. Select a material/side with
     cells, or request 'mean' explicitly for the unweighted corner average.
     'all' returns the incident values in input cell order. Coincident but
     topologically distinct vertices require an explicit cell selection.
+    Default evaluates the expression directly. On quads/bricks, explicitly
+    request Q1 or Q2 extrapolation from 2 or 3 Gauss sites per axis.
+    Recovery precedes the requested intercell reduction.
     """
     import basix
     from dolfinx.mesh import entities_to_geometry
@@ -97,8 +100,20 @@ def sample_cell_vertices(expression, *, at, cells=None, reduction="unique",
         raise ValueError(f"Expected {expected_cells} incident cells, found {len(incident)}.")
     if reduction == "unique" and len(incident) != 1:
         raise ValueError("Multiple incident cells: select a side or specify a reduction.")
-    traces = sample_cell_points(expression, reference_points=corners, cells=ids[incident])
-    values = traces[np.arange(len(incident)), local]
+    if extrapolate_degree is None:
+        traces = sample_cell_points(expression, reference_points=corners, cells=ids[incident])
+        values = traces[np.arange(len(incident)), local]
+    else:
+        from ._element_nodes import _gauss_rule
+        if type(extrapolate_degree) is not int or extrapolate_degree not in (1, 2):
+            raise ValueError("Use extrapolate_degree=1 or 2.")
+        sites, _ = basix.make_quadrature(domain.basix_cell(), 2*extrapolate_degree)
+        basis, rule = _gauss_rule(domain, extrapolate_degree, sites)
+        weights = basis.tabulate(0, corners)[0, :, :, 0] @ rule
+        samples = sample_cell_points(expression, reference_points=sites, cells=ids[incident])
+        if not np.isfinite(samples).all():
+            raise ValueError("Cannot extrapolate nonfinite quadrature values.")
+        values = np.einsum("ij,ij...->i...", weights[local], samples)
     if reduction == "all":
         return values
     return values.mean(axis=0) if reduction == "mean" else values[0]

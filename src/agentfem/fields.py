@@ -392,10 +392,18 @@ def vector_unknown(
     degree: int = 1,
     dim: int | None = None,
     value=0.0,
+    element=None,
 ) -> UnknownField:
-    """Create a vector finite-element unknown."""
+    """Create a vector unknown, optionally with a specified vector element."""
 
-    V = spaces.vector_space(domain, degree=degree, dim=dim)
+    if element is not None:
+        if degree != 1 or dim is not None:
+            raise ValueError("Pass an explicit element or degree/dim, not both.")
+        V = fem.functionspace(domain, element)
+        if len(V.value_shape) != 1:
+            raise ValueError("Expected an explicit vector element.")
+    else:
+        V = spaces.vector_space(domain, degree=degree, dim=dim)
     return UnknownField(
         name=name,
         kind="vector_unknown",
@@ -463,17 +471,10 @@ def displacement(domain, *, degree: int = 1, dim: int | None = None, value=0.0, 
         field.space._agentfem_composite_tet10 = True
         field.space._agentfem_element_policy = element_policy
         return field
-    if element is not None:
-        if degree != 1 or dim is not None:
-            raise ValueError("Pass an explicit element or degree/dim, not both.")
-        from dolfinx import fem
-        V = fem.functionspace(domain, element)
-        if V.value_shape != (domain.geometry.dim,):
-            raise ValueError("Displacement element must have one component per geometric dimension.")
-        return UnknownField(name="Displacement", kind="displacement", space=V,
-            value=spaces.named_function(V,"Displacement",value=value),
-            trial=spaces.trial_function(V), test=spaces.test_function(V))
-    field = vector_unknown(domain, name="Displacement", degree=degree, dim=dim, value=value)
+    field = vector_unknown(domain, name="Displacement", degree=degree, dim=dim, value=value,
+                           element=element)
+    if element is not None and field.space.value_shape != (domain.geometry.dim,):
+        raise ValueError("Displacement element must have one component per geometric dimension.")
     return UnknownField(
         name=field.name,
         kind="displacement",

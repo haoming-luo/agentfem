@@ -80,8 +80,46 @@ def _symmetric(A):
     return bool(np.all(np.abs(A - A.T) <= tol + 1.e-10 * np.abs(A)))
 
 
+def _rigid_constraints(V, step, K, M):
+    """Geometric nullspace of one free displacement body, not all small eigenvalues."""
+    from scipy.linalg import orth
+    from ._axisymmetric import is_axisymmetric
+
+    dim = V.mesh.geometry.dim
+    if (dim not in (2, 3) or V.dofmap.index_map_bs != dim
+            or V.mesh.topology.dim != dim or not V.element.interpolation_ident
+            or getattr(step.target, "kind", None) != "displacement"):
+        raise ValueError("Rigid projection requires a nodal solid displacement.")
+    x = V.tabulate_dof_coordinates()[:, :dim].copy()
+    x -= x.mean(axis=0)
+    if is_axisymmetric(step.study):
+        candidates = [np.tile([0., 1.], (len(x), 1))]
+    else:
+        candidates = [np.tile(e, (len(x), 1)) for e in np.eye(dim)]
+        if dim == 2:
+            candidates.append(np.column_stack((-x[:, 1], x[:, 0])))
+        else:
+            candidates.extend(np.cross(e, x) for e in np.eye(dim))
+    R = np.column_stack([a.ravel() for a in candidates])
+    norms = np.linalg.norm(R, axis=0)
+    if np.any(norms == 0):
+        raise ValueError("Degenerate rigid modes.")
+    R = orth(R / norms)
+    if R.shape[1] != len(candidates):
+        raise ValueError("Degenerate rigid modes.")
+    # Bound equilibrium row by row, so a soft uncoupled spring cannot
+    # disappear behind the stiffness scale of an unrelated stiff region.
+    error = np.linalg.norm(K @ R, axis=1)
+    scale = np.linalg.norm(K, axis=1)
+    if np.any(scale == 0) or np.any(error > 1.e-10*scale):
+        raise ValueError("Expected rigid motions are not in the stiffness nullspace.")
+    return R.T @ M, {"rigid_count": len(candidates),
+                     "rigid_residual": float(np.max(error / scale)),
+                     "rigid_metric": "max_row_relative_KR"}
+
+
 def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=2048,
-                 interval_selection="exact"):
+                 interval_selection="exact", remove_rigid=False):
     """Reference search for small, real, supported serial models (SciPy).
 
     'interval': return the step's requested number of modes in (low, high].
@@ -89,7 +127,10 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     'lanczos' / 'arnoldi': step.modes nearest a single shift. All shifts in Hz.
     Optional independent rows C specify C @ u = 0 in full local DOF order.
     Residuals are evaluated in the admissible subspace. No automatic filtering
-    of rigid-body modes. Intervals require the exact count by default;
+    of rigid-body modes. Set remove_rigid=True for one unsupported nodal
+    solid: check translations and rotations (axial translation only for
+    axisymmetry), then project in the mass metric. No eigenvalue cutoff.
+    Intervals require the exact count by default;
     explicit 'lowest' or 'highest' retains all candidates and omitted
     frequencies in metadata, with no shift toward a reference answer.
     """
@@ -112,6 +153,13 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     if not all(_symmetric(A) for A in (K, M)):
         raise ValueError("Real finite symmetric K and M required.")
     Z = None
+    if type(remove_rigid) is not bool:
+        raise TypeError("remove_rigid must be a boolean.")
+    rigid_info = {}
+    if remove_rigid:
+        if n != len(free) or relations is not None:
+            raise ValueError("Rigid projection requires a free solid without relations.")
+        relations, rigid_info = _rigid_constraints(V, step, K, M)
     if relations is not None:
         C = np.asarray(relations)
         if (C.ndim != 2 or C.shape[1] != n or np.iscomplexobj(C) or not np.isfinite(C).all()
@@ -121,6 +169,11 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
         if Z.shape[1] != len(free)-len(C):
             raise ValueError("Relations must be independent after applying essential BCs.")
         K, M = (Z.T @ A @ Z for A in (K, M))
+        if remove_rigid:
+            try:
+                np.linalg.cholesky(K)
+            except np.linalg.LinAlgError as exc:
+                raise ValueError("Check for disconnected bodies or residual mechanisms.") from exc
     np.linalg.cholesky(M)
     shifts = (2*np.pi*hz)**2
     if method == "interval":
@@ -169,4 +222,4 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     modes, _ = _orient_dense_modes(modes)
     return ModalBasis(vals, modes, res, {"method": method, "frequencies_hz": hz.tolist(),
                       "reduced_size": len(K), "residual_definition": "projected_relative",
-                      "residual_tolerance": limit, **interval_info})
+                      "residual_tolerance": limit, **interval_info, **rigid_info})

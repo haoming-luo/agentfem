@@ -132,6 +132,7 @@ class PlanarPatch:
         tip = len(xy)
         xy.append(origin)
         mids = self.edge_midpoints.copy()
+        old, k = [], 0  # previous ring and its subdivision count, empty at the tip
         for ir, (r, n) in enumerate(zip(radii, div)):
             ends = origin+r*rays
             pts = [p for a, b in zip(ends, ends[1:]) for p in _arc(a, b, origin, n)]
@@ -161,7 +162,7 @@ class PlanarPatch:
                 if key in mids and np.linalg.norm(mids[key]-x) > tolerance:
                     raise ValueError("Inconsistent curved edge on fan interface.")
                 mids[key] = x
-            if not ir:
+            if not old:
                 triangles.extend([tip, j, i] for i, j in zip(ids, ids[1:]))
             else:
                 for j in range(len(rays)-1):
@@ -226,6 +227,86 @@ class QuadraticPatch:
     coordinates: np.ndarray
     blocks: dict
     exterior: frozenset
+
+
+class PolygonPatch:
+    """Serial matching mesh of strictly convex cells with straight sides.
+
+    Supply perimeter cycles, one vertex ID per corner. As for PlanarPatch,
+    the caller provides a mesh without T-junctions or overlapping interiors.
+    A linear triangulation carries boundary data and display fields only.
+    """
+
+    def __init__(self, coordinates, cells):
+        from mpi4py import MPI
+        from . import from_arrays
+
+        xy = np.array(coordinates, dtype=float, copy=True)
+        if xy.ndim != 2 or xy.shape[1] != 2 or not np.isfinite(xy).all():
+            raise ValueError("Expected finite planar coordinates.")
+        groups = {}
+        for row in cells:
+            if not 3 <= len(row) <= 14:
+                raise ValueError("Use 3 to 14 vertices per polygon.")
+            groups.setdefault(len(row), []).append(row)
+        if not groups:
+            raise ValueError("Empty polygon mesh.")
+        self.cells = {n: _cells(rows, n, xy) for n, rows in groups.items()}
+        edges = set()
+        triangles = []
+        for n, rows in self.cells.items():
+            # Local turning tests alone would admit self-intersecting stars.
+            p = xy[rows]
+            for j in range(n):
+                a = p[:, (j+1)%n]-p[:, j]
+                b = p[:, [(j+i)%n for i in range(2, n)]]-p[:, j:j+1]
+                if np.any(a[:, None, 0]*b[:, :, 1] <= a[:, None, 1]*b[:, :, 0]):
+                    raise ValueError("Expected strictly convex simple polygons.")
+            for row in rows:
+                for pair in zip(row, np.roll(row, -1)):
+                    if pair in edges:
+                        raise ValueError("Repeated directed edge in polygon mesh.")
+                    edges.add(pair)
+                triangles.extend((row[0], row[j], row[j+1]) for j in range(1, n-1))
+            rows.flags.writeable = False
+        if len(np.unique(triangles)) != len(xy):
+            raise ValueError("Use every polygon vertex.")
+        grid = from_arrays(cells=np.asarray(triangles), coordinates=xy,
+                           cell_type="triangle", comm=MPI.COMM_SELF)
+        geom = grid.geometry
+        self.blocks = {"polygon": (grid, geom.input_global_indices[geom.dofmaps[0]])}
+        self.exterior = frozenset(_key(i, j) for i, j in edges if (j, i) not in edges)
+        xy.flags.writeable = False
+        self.coordinates = xy
+
+    @classmethod
+    def from_grid(cls, *, axes, mapping=None, cut=0.25):
+        """Clip interior grid corners into diamonds before mapping the vertices."""
+        x, y = [np.asarray(a, dtype=float) for a in axes]
+        if (not 0 < cut < .5 or any(a.ndim != 1 or len(a) < 2 or not np.isfinite(a).all()
+                                    or np.any(np.diff(a) <= 0) for a in (x, y))):
+            raise ValueError("Use increasing axes and 0 < cut < 0.5.")
+        m, n = len(x)-1, len(y)-1
+        points, cells = {}, []
+
+        def vertex(i, j, di, dj):
+            if i in (0, m) or j in (0, n):
+                di = dj = 0
+            return points.setdefault((i, j, di, dj), len(points))
+
+        for i in range(m):
+            for j in range(n):
+                ring = []
+                for a, b, dx, dy in ((i,j,1,1), (i+1,j,-1,1),
+                                     (i+1,j+1,-1,-1), (i,j+1,1,-1)):
+                    u, v = vertex(a,b,dx,0), vertex(a,b,0,dy)
+                    ring.extend((v,u) if dx == dy else (u,v))
+                cells.append(list(dict.fromkeys(ring)))
+                if i and j:
+                    cells.append([vertex(i,j,*d) for d in ((1,0),(0,1),(-1,0),(0,-1))])
+        p = np.array([(x[i]+cut*(x[i+a]-x[i]), y[j]+cut*(y[j+b]-y[j]))
+                      for i,j,a,b in points])
+        return cls(p if mapping is None else np.asarray(mapping(p.T)).T, cells)
 
 
 def _check_mapping(cell, xy, local):

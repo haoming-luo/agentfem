@@ -613,6 +613,7 @@ def simplex_cubic_quadrature(cell: str) -> dict[str, object]:
 
 __all__ = [
     "quad8_displacement_element",
+    "quad8_plate_element",
     "hex20_displacement_element",
     "thickness_quadrature",
     "reference_quadrature",
@@ -641,6 +642,13 @@ def quad8_displacement_element():
     """
     from ._quad8 import quad8_displacement_element as create
     return create()
+
+
+def quad8_plate_element():
+    """Nodal transverse displacement and two section slopes (w, theta_x, theta_y)."""
+    import basix.ufl
+    from ._quad8 import quad8_scalar_element
+    return basix.ufl.blocked_element(quad8_scalar_element(), shape=(3,))
 
 
 def hex20_displacement_element():

@@ -108,6 +108,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `quarter_cylinder_grid(*, core_width, sectors, radii, heights, geometry_degree = 1, comm = MPI.COMM_WORLD)` | Solid first-quadrant cylinder with a square core and concentric hexahedra. |
 | function | `split_rectangle(*, x_bounds, y_stations, start, end, fractions, comm = MPI.COMM_WORLD)` | Two conforming Q1 blocks with duplicate nodes inside a straight slit. |
 | class | `PlanarPatch` | Conforming planar mesh in perimeter order, using zero-based corner IDs. |
+| class | `PolygonPatch(coordinates, cells)` | Serial matching mesh of strictly convex cells with straight sides. |
 | class | `QuadraticPatch` | Physical nodal coordinates, per-cell node maps, and true exterior edges. |
 | function | `reentrant_honeycomb(*, angle = -30.0, ligament = 1.0, vertical = 1.5, thickness = 0.12, repeats = (1, 1), mesh_size = 0.06, comm = MPI.COMM_WORLD, connected_specimen = False)` | Mesh a rectangular cut of a periodic rounded-joint honeycomb. |
 | function | `generate_graded_gmsh(*, point_tags, size_min, size_max, distance_max, distance_min = 0.0, dimension = 2)` | Generate a mesh graded by distance to synchronized CAD point tags. |
@@ -170,7 +171,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `mixed_scalar_unknown(domain, *, degrees: dict[str, int]) -> UnknownField` | Create ordered continuous scalar fields for a monolithic system. |
 | function | `mixed_unknown(domain, *, degrees: dict[str, int], vectors: tuple[str, ...] = ()) -> UnknownField` | Ordered continuous Lagrange blocks; vector blocks use the mesh dimension. |
 | function | `scalar_unknown(domain, *, name: str = 'Unknown', degree: int = 1, value = 0.0) -> UnknownField` | Create a scalar finite-element unknown. |
-| function | `vector_unknown(domain, *, name: str = 'Unknown', degree: int = 1, dim: int \| None = None, value = 0.0) -> UnknownField` | Create a vector finite-element unknown. |
+| function | `vector_unknown(domain, *, name: str = 'Unknown', degree: int = 1, dim: int \| None = None, value = 0.0, element = None) -> UnknownField` | Create a vector unknown, optionally with a specified vector element. |
 | function | `shell(domain, *, interpolation = None) -> UnknownField` | Create translation and axial rotation for a linear elastic shell. |
 | function | `displacement(domain, *, degree: int = 1, dim: int \| None = None, value = 0.0, element = None, element_policy = None) -> UnknownField` | Create a displacement unknown for mechanics workflows. |
 | function | `displacement_pressure(domain, *, displacement_degree: int = 2, pressure_degree: int = 0, pressure_family: str = 'DG', name: str = 'DisplacementPressure') -> DisplacementPressureUnknown` | Create a mixed displacement/pressure unknown. |
@@ -608,7 +609,7 @@ and evidence remain in the linked guides and scientific function reference.
 | --- | --- | --- |
 | function | `extrapolate_element_nodes(source, *, name = None, degree = 1)` | Extrapolate a QuadratureField or live quadrature FieldResult to element nodes. |
 | class | `ElementNodeField` | Cell-local DG1 or DG2 field. Each node retains one value per incident cell. |
-| function | `sample_cell_vertices(expression, *, at, cells = None, reduction = 'unique', expected_cells = None, atol = 1e-10)` | Sample incident cell traces at one physical mesh vertex (serial). |
+| function | `sample_cell_vertices(expression, *, at, cells = None, reduction = 'unique', expected_cells = None, atol = 1e-10, extrapolate_degree = None)` | Sample incident cell traces at one physical mesh vertex (serial). |
 | function | `sample_cell_points(expression, *, reference_points, cells = None)` | Evaluate a live UFL quantity at reference coordinates on owned cells. |
 | function | `sample_quadrature(expression, *, degree, cells = None)` | Physical positions and unsmoothed values at default Basix integration points. |
 | function | `component(field, selector, *, study = None)` | Take a named component of a live field, UFL expression or quadrature state. |
@@ -1093,6 +1094,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `reference_quadrature(cell: str, metadata)` | Resolve standard Basix degree or signed custom UFL cell quadrature. |
 | function | `simplex_cubic_quadrature(cell: str) -> dict[str, object]` | Hammer–Stroud degree-three rule as UFL measure metadata. |
 | function | `quad8_displacement_element()` | Two-component nodal serendipity Q8 on a planar quadrilateral mesh. |
+| function | `quad8_plate_element()` | Nodal transverse displacement and two section slopes (w, theta_x, theta_y). |
 | function | `hex20_displacement_element()` | Three-component S2 displacement at eight corners and twelve edge midpoints. |
 | function | `tet15_mass_lumped(*, shape = (3,))` | Published enriched degree-two positive-mass tetrahedron; not C3D10M. |
 | function | `composite_tet10(coordinates)` | Affine composite Tet10 local operators; select its Step using composite_tet10_policy. |
@@ -1330,7 +1332,7 @@ and evidence remain in the linked guides and scientific function reference.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
-| class | `ConformingElasticity(*, study, mesh, material, quadrature = None)` | Small-strain TRI6 and/or QUAD8, plane stress or plane strain, unit thickness. |
+| class | `ConformingElasticity(*, study, mesh, material, quadrature = None)` | Small-strain TRI6/QUAD8 or convex polygons, unit thickness. |
 | function | `displacement_controlled_response(model, step, *, on, component = 0, monitor = None, monitor_component = 1)` | Return accepted factor, mean boundary displacement and reaction arrays. |
 | function | `load_controlled_response(model, step, *, support, monitor, component = 0, monitor_component = 1)` | Measure a conservative traction-driven accepted path. |
 | function | `periodic_elasticity(model, target, *, anchor, amplitude = 0.001, periodic_tolerance = 1e-09, name = 'periodic_elasticity')` | Solve all 3/6 macrostrain cases on a rectangular matching periodic cell. |
@@ -1398,7 +1400,8 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `euler_bernoulli_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam')` | Cubic Hermite bending with linear axial displacement and twist. |
 | function | `euler_bernoulli_mass_operator(trial, test, *, frame, line_density, polar_inertia, bending_inertias = (0.0, 0.0), name = 'M_beam', planar_configuration = None)` | Consistent mass, with optional rotary inertia per length about e1, e2. |
 | function | `beam_geometric_stiffness(trial, test, *, frame, axial_force, theory, name = 'KG_beam')` | Conservative transverse initial-stress stiffness; compression is negative. |
-| function | `reissner_mindlin_plate_operator(trial, test, *, bending_rigidity, shear_rigidity, poisson, name = 'K_plate') -> OperatorForm` | Return flat isotropic plate stiffness for scalar P2 and vector CR1. |
+| function | `reissner_mindlin_plate_operator(trial, test, *, bending_rigidity, shear_rigidity, poisson, name = 'K_plate', integration = 'full') -> OperatorForm` | Flat plate with transverse displacement and section slopes, not axial rotations. |
+| function | `plate_mass_operator(trial, test, *, density, thickness, name = 'M_plate')` | Consistent translational and rotary inertia for the same section slopes. |
 | class | `PlanarPipe` | Circular pipe on a polygonal centerline, with optional elbow regions. |
 | function | `planar_frame_operator(trial, test, *, rigidities, name = 'K_frame')` | Timoshenko stiffness on any 2D polyline with continuous P1 (Ux, Uy, Rz). |
 | function | `planar_frame_load(test, *, on, force = (0.0, 0.0), moment = 0.0, name = 'frame_load')` | Apply the given global (Fx, Fy) and CCW couple at each selected end. |
