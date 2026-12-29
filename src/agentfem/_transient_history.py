@@ -165,8 +165,11 @@ def record_history(
         and step.history_records
         and step.history_records[-1]["time"] == selected_time
     ):
-        if hasattr(monitor, "restore"):
+        # A pause or checkpoint write keeps the live ledger. Rebuilding it
+        # here would reassemble material forces at an already accepted time.
+        if getattr(step, "_history_restore_pending", False):
             monitor.restore(step.history_records[-1])
+            step._history_restore_pending = False
         return
     values = {}
     monitor_started = perf_counter()

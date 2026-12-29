@@ -2175,6 +2175,11 @@ def _load_transient_checkpoint_impl(step, path, state) -> None:
             label="Transient checkpoint time inputs",
         )
     step._restart_history = metadata.get("history_selection")
+    # Rebind the ledger once at the loaded endpoint, after history validation.
+    # A run at step zero initializes its monitor from the initial state.
+    step._history_restore_pending = step.completed_steps > 0 and callable(
+        getattr(monitor, "restore", None)
+    )
     # Restart never imports a previous output stream. A later solve_result
     # must not attach files that stop at a different accepted station.
     if hasattr(step, "last_output"):
