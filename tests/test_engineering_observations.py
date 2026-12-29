@@ -1,10 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
-from agentfem import results
+from agentfem import provenance, results
 
 
 def test_named_check_reports_the_measured_value_and_does_not_erase_failure():
@@ -36,6 +39,33 @@ def test_table_checks_correspondence_before_writing(tmp_path):
     with pytest.raises(ValueError, match="duplicate"):
         result.add_table("other", target, -rows, columns="a,b")
     np.testing.assert_array_equal(np.loadtxt(target, skiprows=1, delimiter=","), rows)
+
+
+@pytest.mark.parametrize("relative_artifacts", [True, False])
+@pytest.mark.parametrize("required", [True, False])
+def test_table_seal_tracks_the_written_file_not_a_nested_copy(
+    tmp_path, monkeypatch, relative_artifacts, required,
+):
+    monkeypatch.chdir(tmp_path)
+    result = results.SimulationResult("stress")
+    table = Path("run/gauss.csv")
+    written = result.add_table("stress", table, [[7.]], columns="sxx", required=required)
+    assert written == table
+    stale = Path("run") / table
+    stale.parent.mkdir()
+    stale.write_text("sxx\n-7\n")
+
+    manifest = result.write_manifest("run/result.json", relative_artifacts=relative_artifacts)
+    assert provenance.verify_manifest(manifest).verified
+    record = json.loads(manifest.read_text())
+    saved = manifest.parent / record["artifacts"]["stress"]
+    assert saved.read_bytes() == table.read_bytes()
+    assert record["artifacts"]["stress"] == ("gauss.csv" if relative_artifacts else str(table.resolve()))
+    if relative_artifacts:
+        manifest = table.parent.rename("moved") / manifest.name
+        assert provenance.verify_manifest(manifest).verified
+    (manifest.parent / table.name).write_text("sxx\n0\n")
+    assert provenance.verify_manifest(manifest).status == "modified"
 
 
 def test_stress_order_true_shear_and_rotation():

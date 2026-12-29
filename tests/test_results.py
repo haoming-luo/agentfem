@@ -1909,6 +1909,42 @@ def test_history_only_defaults_seconds_for_time(axis, unit):
         assert custom.abscissa_unit == selected
 
 
+def test_required_and_optional_relative_artifacts_have_distinct_bases(tmp_path, monkeypatch):
+    from agentfem import provenance
+
+    monkeypatch.chdir(tmp_path)
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "sensor.csv").write_text("real sensor\n")
+    (run / "field.bin").write_bytes(b"real field")
+    Path("field.bin").write_bytes(b"unrelated field")
+    result = results.SimulationResult("sensor")
+    result.add_artifact("sensor", "run/sensor.csv", required=True)
+    result.add_artifact("field", "field.bin")
+    monkeypatch.chdir(run)
+    manifest = result.write_manifest("result.json")
+    assert json.loads(manifest.read_text())["artifacts"] == {"sensor": "sensor.csv", "field": "field.bin"}
+    assert provenance.verify_manifest(manifest).verified
+    (run / "field.bin").write_bytes(b"changed field")
+    assert provenance.verify_manifest(manifest).status == "modified"
+
+
+def test_required_artifact_rejects_a_different_serialized_target(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    sensor = Path("run/sensor.csv")
+    sensor.parent.mkdir()
+    sensor.write_text("sensor\n")
+    result = results.SimulationResult("sensor")
+    result.add_artifact("sensor", sensor, required=True)
+    # A manual override still resolves to the required file from cwd,
+    # but would name run/run/sensor.csv in this manifest.
+    result.artifacts["sensor"] = sensor
+    manifest = sensor.parent / "result.json"
+    with pytest.raises(RuntimeError, match="AFM-ARTIFACT.*sensor"):
+        result.write_manifest(manifest)
+    assert not manifest.exists()
+
+
 def test_required_history_pair_moves_with_manifest_and_fails_before_publication(tmp_path):
     result = results.SimulationResult("sensor")
     result.add_history("u", [0., 1.], [.5, 1.5], unit="mm", abscissa_unit="s")

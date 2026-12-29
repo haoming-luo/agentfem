@@ -418,7 +418,8 @@ class SimulationResult:
         """Register a path. Required exports must be present and keep their key.
 
         For collective publication, finish writing first and register the
-        same shared file on every rank. Ordinary registrations remain optional.
+        same shared file on every rank. Required paths refer to actual files
+        at registration. Optional relative paths remain manifest-relative.
         """
         name = _name(name)
         selected = Path(path)
@@ -428,8 +429,11 @@ class SimulationResult:
                 raise ValueError(f"AFM-ARTIFACT: {name!r} already names {existing}, not {selected}.")
             if not selected.is_file():
                 raise ValueError(f"AFM-ARTIFACT: missing file for {name!r}: {selected}.")
+            # Keep the link itself so a later retarget still fails the check.
             self._required_artifacts[name] = selected.resolve()
-        self.artifacts[name] = selected
+            self.artifacts[name] = selected.absolute()
+        else:
+            self.artifacts[name] = selected
         return selected
 
     def add_table(self, name: str, path: str | Path, values, *, columns, required=False) -> Path:
@@ -460,7 +464,9 @@ class SimulationResult:
         stream = StringIO()
         np.savetxt(stream, rows, delimiter=",", header=",".join(labels), comments="")
         atomic_write_text(target, stream.getvalue())
-        return self.add_artifact(name, target, required=required)
+        # Even an optional table was written relative to the working directory.
+        self.add_artifact(name, target.absolute(), required=required)
+        return target
 
     def add_checkpoint(self, checkpoint: CheckpointRecord) -> CheckpointRecord:
         """Register restart state without confusing it with a result field."""
@@ -970,7 +976,10 @@ class SimulationResult:
                     artifact = Path(value).expanduser()
                     if not artifact.is_absolute():
                         artifact = output.parent / artifact
-                    if artifact.resolve() == output.resolve():
+                    resolved = artifact.resolve()
+                    if name in self._required_artifacts and resolved != self._required_artifacts[name]:
+                        raise ValueError(f"AFM-ARTIFACT: manifest points to a different file for {name!r}.")
+                    if resolved == output.resolve():
                         del record["artifacts"][name]
                 record["runtime"] = runtime_manifest()
                 record["provenance_seal"] = seal_manifest(
