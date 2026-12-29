@@ -5,6 +5,11 @@ from `agentfem run --json`. Use `agentfem show RUN --quantity NAME --json`
 for one recorded value or omit `--quantity NAME` for the full record.
 Keep the agreed physics and acceptance tests in the case. Adapt the mesh,
 solver or output only within the user's accuracy and cost limits.
+For a stop rule, look up `results.history_group` in the installed API. Keep
+the measurement and its units in the case; use the current reading for the
+decision and the accepted-step maximum for the peak. Do not update history
+inside a stop test. Check event and frame support for the actual procedure.
+
 Use `doctor` after environment changes or runtime failures; `check` already
 includes migration findings. Use `upgrade` when those findings need review.
 On WSL, protect project storage once and recheck custody before replacing or

@@ -10,6 +10,14 @@ import basix.ufl
 import ufl
 from dolfinx import fem
 
+__all__ = [
+    "InputNodeMap", "locate_input_nodes",
+    "triangular_shell_space", "lagrange_space", "scalar_space",
+    "vector_lagrange_space", "vector_space", "velocity_pressure_space",
+    "independent_subspace", "displacement_pressure_space",
+    "test_function", "trial_function", "named_function",
+]
+
 
 class InputNodeMap:
     """Bind original P1/Q1 node identities once and read matching live fields.

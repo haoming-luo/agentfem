@@ -34,6 +34,22 @@ def test_unloaded_result_function_with_runtime_defaults(name, monkeypatch):
     assert callable_record(f"results.{name}")["parameters"][0]["name"] == "expression"
 
 
+def test_input_node_map_can_be_found_before_and_after_loading_spaces():
+    from agentfem import spaces
+    from agentfem._api_source import source_callable
+
+    cold, kind, _ = source_callable("spaces", "InputNodeMap")
+    assert kind == "constructor"
+    live = callable_record("spaces.InputNodeMap")
+    assert list(cold.parameters) == list(inspect.signature(spaces.InputNodeMap).parameters)
+    assert [p["name"] for p in live["parameters"]] == list(cold.parameters)
+    assert not live["case_executed"]
+    assert set(spaces.__all__) == {
+        name for name, item in vars(spaces).items()
+        if not name.startswith("_") and getattr(item, "__module__", None) == spaces.__name__
+    }
+
+
 def test_field_parameters_do_not_invent_a_name_keyword():
     record = callable_record("fields.displacement")
     parameters = {item["name"]: item for item in record["parameters"]}

@@ -82,3 +82,15 @@ internal shared interface requires a separate explicit interface operation.
 Input node indices, source file node labels and finite-element DOFs are distinct.
 Reuse `spaces.locate_input_nodes` for the supported nodal spaces; never match
 coordinates to collapse coincident nodes or assume original indices are DOFs.
+
+For repeated readings on a serial P1/Q1 space, keep the input order once:
+
+```python
+nodes = spaces.InputNodeMap(u.value.function_space, geometry.arrays["selected_input_nodes"])
+values = nodes.values(u)          # rows in input selection order, columns by component
+mask = nodes.constrained(clamp)   # prescribed components, not MPC slaves
+```
+
+Reuse the map for live fields in the same space. Rebuild it after remeshing.
+Use named [motion histories](results.md#stop-on-a-measurement-not-on-the-output-schedule)
+for transient observations rather than writing a per-step sorting loop.
