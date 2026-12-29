@@ -26,6 +26,24 @@ def _strip(comm=MPI.COMM_SELF, *, applied=0.):
     return model.step(target=u, dt=.001, steps=4, progress=False), left, right
 
 
+@pytest.mark.skipif(MPI.COMM_WORLD.size < 2, reason="requires distributed motion")
+def test_parallel_observers_agree_before_binding_and_can_retry():
+    comm = MPI.COMM_WORLD
+    step, _, _ = _strip(comm)
+    tip = results.probe_history("ux", field="U", component=0, at=(1., .5))
+    for channels in ((tip,) if comm.rank == 0 else (),
+                     (tip,) if comm.rank == 0 else (results.history("ux", lambda s, t: 0.),)):
+        with pytest.raises(RuntimeError, match="across MPI ranks"):
+            step.solve_result(history=channels)
+        assert not step.completed_steps and not step.history_records
+    with pytest.raises(ValueError, match="serial"):
+        step.run(on_frame=(lambda info: None) if comm.rank == 0 else None)
+    assert not step.completed_steps
+    solution = step.solve_result(history=(tip,))
+    path = solution.histories["ux"]
+    np.testing.assert_allclose(path.values, np.asarray(path.abscissa)**2, atol=1.e-14)
+
+
 def test_signed_boundary_residual_is_not_the_inertial_reaction(monkeypatch):
     step, left, right = _strip(MPI.COMM_WORLD)
     tagged = mesh.tagged_boundary_region(right.domain, right.facet_tags, tag=right.tag, name="end")

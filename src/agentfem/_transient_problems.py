@@ -275,12 +275,15 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
 
         if self.stopped_by_event:
             raise RuntimeError("This explicit solve ended at a terminal event.")
-        if stop_when is not None or on_frame is not None:
+        callbacks = stop_when is not None or on_frame is not None
+        mesh_comm = self.state.u.function_space.mesh.comm
+        if mesh_comm.size > 1 and mesh_comm.allreduce(callbacks, op=MPI.LOR):
+            raise ValueError("Terminal events and frame callbacks require serial Explicit.")
+        if callbacks:
             for name, callback in (("stop_when", stop_when), ("on_frame", on_frame)):
                 if callback is not None and not callable(callback):
                     raise TypeError(f"{name} must be callable.")
             if (type(self)._run_increments is not ExplicitDynamicsStep._run_increments
-                    or self.state.u.function_space.mesh.comm.size != 1
                     or self.checkpoint_policy is not None or until_step is not None):
                 raise ValueError("Terminal events require serial unbatched Explicit without checkpoint or pause.")
         selected_comm = comm if comm is not None else comm_of(self.state.u)
@@ -2007,6 +2010,24 @@ def _configure_transient_history(step, requests) -> None:
     if not selected:
         context = getattr(step, "execution_context", None)
         selected = tuple(getattr(context, "configured_history", ()))
+    field = step.current if isinstance(step, FirstOrderTransientStep) else step.state.u
+    comm = field.function_space.mesh.comm
+    if comm.size > 1:
+        # A rank with no requests must not skip a point search or reduction
+        # entered by another rank. Check the plan once, never per increment.
+        from .provenance import collective_call, collective_canonical_record
+
+        def plan():
+            return {
+                "history_every": getattr(step, "history_every", 1),
+                "channels": [
+                    (type(r).__qualname__, r.summary() if hasattr(r, "summary") else r.name)
+                    for r in selected
+                ],
+            }
+
+        record = collective_call(plan, comm=comm, label="Transient observation plan")
+        collective_canonical_record(record, comm=comm, label="Transient observation plan")
     if not selected:
         return
     _validate_transient_history(selected)
