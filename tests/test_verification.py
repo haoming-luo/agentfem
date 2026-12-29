@@ -68,6 +68,16 @@ def test_reference_comparison_cannot_silently_drop_a_sample_mask(side):
         )
 
 
+@pytest.mark.parametrize("side", ["actual", "expected"])
+def test_hidden_samples_in_stacked_rows_are_not_full_evidence(side):
+    data = dict(actual=np.ones((2, 2)), expected=np.ones((2, 2)))
+    data[side] = [np.ones(2), np.ma.array([1., 1.], mask=[False, True])]
+    with pytest.raises(ValueError, match="common sample"):
+        verification.VerificationClaim.compare(
+            name="rows", observable="response", reference="two independent stations", **data,
+        )
+
+
 def test_reference_comparison_retains_evidence_after_caller_reuses_storage():
     actual = np.ones((2, 3))
     expected = actual.copy()

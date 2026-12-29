@@ -149,10 +149,12 @@ def stress_components(stress, *labels, study=None):
     It requires all three normal stresses: never infer the missing stress.
     """
     import numpy as np
+    from .._observations import _require_unmasked
 
+    _require_unmasked(stress, label="Stress samples")
     s = np.asarray(stress)
     if (s.shape[-2:] not in ((2, 2), (3, 3)) or s.dtype.kind not in "fiu"
-            or np.ma.is_masked(stress) or not np.isfinite(s).all()):
+            or not np.isfinite(s).all()):
         raise ValueError("Supply finite real symmetric 2x2 or 3x3 stress samples.")
     s = s.astype(float, copy=False)
     scale = np.max(np.abs(s), axis=(-2, -1))

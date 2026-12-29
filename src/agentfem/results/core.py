@@ -18,6 +18,8 @@ from typing import Iterable, Mapping
 
 import numpy as np
 
+from .._observations import _require_unmasked
+
 
 def _name(value: str, *, label: str = "name") -> str:
     selected = str(value).strip()
@@ -27,6 +29,7 @@ def _name(value: str, *, label: str = "name") -> str:
 
 
 def _finite_array(value, *, label: str) -> np.ndarray:
+    _require_unmasked(value, label=label)
     if np.iscomplexobj(value):
         raise ValueError(f"{label} requires real values; declare real/imaginary or amplitude/phase separately.")
     array = np.asarray(value, dtype=float)
@@ -456,8 +459,6 @@ class SimulationResult:
                               or any(c in x for c in ',\"\r\n') for x in labels)
                 or len({x.strip() for x in labels}) != len(labels)):
             raise ValueError("Supply distinct, nonempty CSV column labels.")
-        if np.ma.is_masked(values):
-            raise ValueError("Select common, unmasked table rows first.")
         rows = _finite_array(values, label=name)
         if rows.ndim != 2 or not len(rows) or rows.shape[1] != len(labels):
             raise ValueError("Expected a nonempty matrix with one column per label.")

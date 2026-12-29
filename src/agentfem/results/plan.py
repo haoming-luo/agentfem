@@ -11,6 +11,7 @@ from typing import Mapping
 
 import numpy as np
 
+from .._observations import _require_unmasked
 from .finite_strain import (
     PeriodicCellHistoryRecorder,
     _aligned_increment_evidence,
@@ -132,7 +133,9 @@ class HistoryRequest:
     def evaluate_transient(self, step, time_value: float) -> float:
         """Evaluate this request after one accepted transient increment."""
 
-        value = np.asarray(self.evaluate(step, float(time_value)))
+        observed = self.evaluate(step, float(time_value))
+        _require_unmasked(observed, label=f"Transient history {self.name!r}")
+        value = np.asarray(observed)
         if value.size != 1:
             raise ValueError(
                 f"Transient history {self.name!r} must evaluate to one scalar; "

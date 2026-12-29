@@ -7,21 +7,13 @@ from types import MappingProxyType
 
 import numpy as np
 
+from .._observations import _require_unmasked
 from ..surrogates import OutOfDomainError, Prediction
-
-
-def _check_masks(value):
-    if np.ma.isMaskedArray(value):
-        raise ValueError("Masked data requires an explicit mask contract.")
-    if isinstance(value, (list, tuple)):
-        for item in value:
-            if isinstance(item, (list, tuple, np.ndarray)):
-                _check_masks(item)
 
 
 def _dense(value):
     """Never let asarray expose intentionally missing samples as measurements."""
-    _check_masks(value)
+    _require_unmasked(value, label="field prediction", dense_only=True)
     return np.asarray(value)
 
 

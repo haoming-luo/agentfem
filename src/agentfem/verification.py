@@ -17,6 +17,8 @@ from typing import Iterable, Literal, Mapping
 
 import numpy as np
 
+from ._observations import _require_unmasked
+
 
 ClaimStatus = Literal["passed", "failed", "inconclusive"]
 ClaimKind = Literal["runtime", "verification", "validation"]
@@ -203,10 +205,10 @@ class VerificationClaim:
         must be *less than* atol + rtol * abs(expected), not equal to it.
         """
 
+        _require_unmasked(actual, label="observations")
+        _require_unmasked(expected, label="reference")
         if np.iscomplexobj(actual) or np.iscomplexobj(expected):
             raise TypeError("Verification comparison requires real observations.")
-        if np.ma.is_masked(actual) or np.ma.is_masked(expected):
-            raise ValueError("Masked observations require an explicit common sample selection.")
         actual_array = np.asarray(actual, dtype=float)
         expected_array = np.asarray(expected, dtype=float)
         for tolerance in (relative_tolerance, absolute_tolerance):
