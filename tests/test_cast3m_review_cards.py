@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Review metadata cannot clear a numerical gate or silently follow a changed model."""
+
+from hashlib import sha256
+
+import pytest
+
+from validation.cast3m.review_cards import HEADER, match_sources, read_cards, score
+
+
+def card(tmp_path, *, copies=1, **overrides):
+    model = tmp_path / "bar" / "case.py"
+    model.parent.mkdir()
+    model.write_text("raise RuntimeError('do not run models during review')\n", encoding="utf-8")
+    entry = dict.fromkeys(HEADER, "source observation")
+    entry.update(case="bar", group="reference", before_sha="a"*64,
+                 after_sha=sha256(model.read_bytes()).hexdigest(), before="33333333",
+                 after="34444444", before_hold="H", after_hold="none",
+                 after_anchor="do not run models")
+    entry.update(overrides)
+    path = tmp_path / "review.tsv"
+    path.write_text("\t".join(HEADER) + "\n" + ("\t".join(entry.values()) + "\n") * copies,
+                    encoding="utf-8")
+    return read_cards(path)
+
+
+def test_card_tracks_an_exact_revision_without_importing(tmp_path):
+    rows = card(tmp_path, after_hold="V")
+    match_sources(rows, "reference", tmp_path)
+    assert score(rows["bar"]["after"]) == 31
+    assert rows["bar"]["after_hold"] == "V"
+    with pytest.raises(ValueError, match="coverage"):
+        match_sources(rows, "reference", tmp_path / "missing")
+    with pytest.raises(ValueError, match="source changed"):
+        match_sources(rows, "reference", tmp_path, stage="before")
+
+
+@pytest.mark.parametrize("options,reason", [
+    ({"copies": 2}, "Duplicate"),
+    ({"after": "44454444"}, "0–4"),
+    ({"after_hold": "OK"}, "unknown"),
+    ({"action": ""}, "Incomplete"),
+    ({"after_sha": "a"*64}, "unchanged"),
+    ({"after_anchor": "absent"}, "excerpt"),
+])
+def test_cannot_recycle_or_invent_a_review(tmp_path, options, reason):
+    with pytest.raises(ValueError, match=reason):
+        match_sources(card(tmp_path, **options), "reference", tmp_path)

@@ -54,13 +54,13 @@ if mode == "solid":
     model.fix(u, component="x", location=lambda x: np.isclose(x[0], 0.) & np.isclose(x[2], 0.))
     model.fix(u, component="y", location=lambda x: np.isclose(x[1], 0.) & np.isclose(x[2], 0.))
 elif mode == "shear":
-    # u_x = gamma*y and u_y = 0 at all Q1 perimeter nodes, not in the interior.
-    for y in np.linspace(0., height, cells[1]+1):
-        def perimeter_row(x, y=y):
-            edge = np.isclose(x[0], 0.) | np.isclose(x[0], width)
-            return np.isclose(x[1], y) & (edge | (y == 0.) | (y == height))
-        model.fix(u, location=perimeter_row, component="x", value=3*scale*y)
-        model.fix(u, location=perimeter_row, component="y")
+    # Ramp the perimeter to ux = gamma*y, uy = 0; interior nodes are free.
+    perimeter = (
+        mesh.plane("x", 0.) | mesh.plane("x", width)
+        | mesh.plane("y", 0.) | mesh.plane("y", height)
+    )
+    model.prescribe(u, location=perimeter, component="x", profile=lambda x: 3*scale*x[1])
+    model.fix(u, location=perimeter, component="y")
 else:
     model.fix(u, on=plane("y", 0.), component="y")
     if mode == "tension":
@@ -77,6 +77,9 @@ step = model.step(target=u, increments=n, progress=False,
                                                 absolute_tolerance=1.e-6, line_search=None))
 F = hyperelasticity.deformation_gradient(u.value)
 sigma = hyperelasticity.cauchy_stress(u.value, law)
+# Average Cauchy stress over current volume (J dV0) for the compressible
+# brick. For plane-stress sheets use reference area, not the in-plane
+# Jacobian: the incompressible thickness stretch cancels the area change.
 J = ufl.det(F) if mode == "solid" else 1.
 pairs = [(0, 0), (1, 1), (0, 1)]
 if mode == "solid":
@@ -89,8 +92,8 @@ with results.UnifiedXDMFTimeSeries(run.artifact("motion.xdmf")) as series:
     for t in times:
         if t:
             step.solve(until=t/10.)
-        volume = float(results.integral(J, comm=domain.comm)) if mode == "solid" else width*height
-        observed.append([float(results.integral(J*sigma[i, j], comm=domain.comm))/volume for i, j in pairs])
+        measure = float(results.integral(J, comm=domain.comm)) if mode == "solid" else width*height
+        observed.append([float(results.integral(J*sigma[i, j], comm=domain.comm))/measure for i, j in pairs])
         series.write_fields(t, u.value)
 observed = np.asarray(observed)
 result = step.solve_result()
@@ -116,6 +119,9 @@ else:
     exact[:, 0] = 2*c1*gamma**2
     exact[:, 1] = -2*c2*gamma**2
     exact[:, 2] = 2*(c1+c2)*gamma
+# Component maxima span all 21 stations. Both uniaxial tests normalize
+# every component by the peak exact axial stress. Biaxial and shear use
+# the absolute limit of 0.001 Pa, even for a zero reference component.
 errors = np.max(np.abs(observed-exact), axis=0)
 unit = "Pa"
 if mode in ("tension", "solid"):

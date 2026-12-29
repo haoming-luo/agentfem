@@ -12,6 +12,8 @@ linked to the [theory and reference](../reference/index.md) section.
 
 ## Public workflow
 
+[Write and review a case](case_writing.md) · Physical decisions, editable inputs and verification.
+
 ```text
 Study → Model → Mesh/Regions → Fields → Materials → Loads/Constraints
       → Solution Procedure/Step → Output → Result/Verification

@@ -10,6 +10,14 @@ to this release. Identify a deck by path **and digest** at
 [Cast3M 66c53ced](https://github.com/cast3m/cast3m/tree/66c53ced90cd00ae9cda59f99693a7b8d7daca39/dgibi).
 A same-name archive can have a different specimen, material or history.
 
+## Review the editable model
+
+Use the [writing guide](../../docs/guide/case_writing.md) and the
+[136 source reviews](evidence/2026-12-29-writing/README.md). The scores
+measure what a reader can establish about the model, not agreement with
+a reference. Keep the source digest, excerpt, change and open limitation.
+The card reader never imports a case or assigns points by counting keywords.
+
 ## Next 71 inputs
 
 [Assignments](extension.csv) split the 71 inputs left after the first

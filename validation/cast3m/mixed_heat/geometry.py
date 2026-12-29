@@ -45,15 +45,3 @@ def specimen():
     )
     top = {"quad8": body.pop("quad8")}
     return points, body, top
-
-
-def source_nodes(xyz, body):
-    """Nodes of the top six pyramids and brick, not all nodes with z >= 4."""
-    return np.unique(
-        np.concatenate(
-            [
-                cells[(xyz[cells, 2] >= 4.0).all(axis=1)].ravel()
-                for cells in body.values()
-            ]
-        )
-    )

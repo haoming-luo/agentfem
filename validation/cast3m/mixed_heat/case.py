@@ -1,13 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Thermal boundaries on a mixed quadratic solid, three separate steady solves."""
+"""THER4M: three separate steady heat loads on a 1 × 4 × 6 m block.
+
+The base stays at 10 °C. Heat enters by convection, imposed top flux or
+generation in the upper layer. All other exposed faces are insulated.
+Check temperatures at C4/D4 and the heat removed at the base."""
 
 import argparse
 from pathlib import Path
 
 import numpy as np
 from agentfem import operators, problems, project, results, verification
-from geometry import source_nodes, specimen
+from geometry import specimen
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--flux", type=float, default=20.0, help="Inward flux, W/m²")
@@ -22,14 +26,20 @@ control.add_argument(
 )
 args = parser.parse_args()
 run = project.current_run()
+# 16 PY13, 2 CU20, 2 PR15 and 4 TE10 cells; two Q8 faces at z = 6 m.
 xyz, body, top = specimen()
-k, film, ambient, density = 100.0, 15.0, 200.0, 100.0
+k, film, ambient = 100.0, 15.0, 200.0  # W/(m K), W/(m² K), °C
+interface_z, density = 4.0, 100.0  # m, W/m³
 base = {int(i): 10.0 for i in np.flatnonzero(xyz[:, 2] == 0.0)}
-nodes = source_nodes(xyz, body)
+# Six pyramids and one brick lie entirely above the cut. Only their
+# 41 nodes carry the source, including shared nodes. Not every node
+# at z = 4 belongs to one of those cells.
+upper = {kind: (xyz[cells, 2] >= interface_z).all(axis=1) for kind, cells in body.items()}
 source = np.zeros(len(xyz))
-source[nodes] = density
+for kind, cells in body.items():
+    source[cells[upper[kind]]] = density
 if args.omit_interface:
-    source[xyz[:, 2] == 4.0] = 0.0
+    source[xyz[:, 2] == interface_z] = 0.0
 
 
 def solve(load):
@@ -37,8 +47,8 @@ def solve(load):
     terms = []
     for kind, cells in body.items():
         if load == "source" and args.cell_source:
-            upper = (xyz[cells, 2] >= 4.0).all(axis=1)
-            for subset, heat in ((cells[upper], density), (cells[~upper], 0.0)):
+            selected = upper[kind]
+            for subset, heat in ((cells[selected], density), (cells[~selected], 0.0)):
                 if len(subset):
                     terms.append(
                         block(
@@ -80,15 +90,10 @@ for load in ("convection", "flux", "source"):
         "relative_residual": float(residual),
         "tolerance": 1e-9,
     }
-    out = run.artifact(load + ".csv")
-    np.savetxt(
-        out,
-        np.c_[xyz, T, reactions],
-        delimiter=",",
-        header="x,y,z,T_C,reaction_W",
-        comments="",
+    result.add_table(
+        load, run.artifact(load + ".csv"), np.c_[xyz, T, reactions],
+        columns="x,y,z,T_C,reaction_W", required=True,
     )
-    result.add_artifact(load, out, required=True)
 
     # The original deck reports C4 for convection, D4 otherwise.
     probe = (1.0, 4.0, 6.0) if load == "convection" else (0.0, 4.0, 6.0)
@@ -112,6 +117,7 @@ for load in ("convection", "flux", "source"):
     expected = {
         "convection": 4 * film * (ambient - mean),
         "flux": 4 * args.flux,
+        # 800 W in the upper cells + 90 W from interpolation below z = 4 m.
         "source": 890.0,
     }[load]
     power = -float(np.sum(reactions))

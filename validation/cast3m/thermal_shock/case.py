@@ -16,7 +16,8 @@ from agentfem import (
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--deck", type=Path, required=True, help="Path to the unmodified .dgibi input")
-parser.add_argument("--full", action="store_true", help="25 s to 2300 s, instead of 50 s to 700 s")
+parser.add_argument("--full", action="store_true",
+                    help="92 × 25 s to 2300 s, TRIO mean error <1%% (default: 14 × 50 s to 700 s, <1.5%%)")
 control = parser.add_mutually_exclusive_group()
 control.add_argument("--half-swing", action="store_true", help="Halve fluid excursions from 287 °C")
 control.add_argument("--insulated", action="store_true", help="Negative control: remove convection")
@@ -40,10 +41,20 @@ def table(name):
 
 run = project.current_run()
 dt, steps, limit = (25., 92, .01) if args.full else (50., 14, .015)
-# SI. A single axial layer, 7.5 mm cladding, 200 mm base metal.
+# SI, one axial layer. The deck gives radial widths in mm: REVET (OBJ1
+# and OBJ2) has one 1.5 mm cell and six 1 mm cells; MBASE starts there.
 height = .005
-widths = np.repeat([1.5, 1., 1., 2., 3., 5., 10.], [1, 6, 12, 1, 2, 2, 17])
-radii = 1.994 + np.r_[0., widths.cumsum()] / 1000
+clad_mm = np.repeat([1.5, 1.], [1, 6])
+base_mm = np.repeat([1., 2., 3., 5., 10.], [12, 1, 2, 2, 17])
+widths_mm = np.r_[clad_mm, base_mm]
+radii = 1.994 + np.r_[0., widths_mm.cumsum()] / 1000
+interface_index = len(clad_mm)
+interface_radius = radii[interface_index]
+np.testing.assert_allclose(
+    [interface_radius - radii[0], radii[-1] - interface_radius],
+    [7.5e-3, 200.e-3], rtol=0., atol=1.e-12,
+    err_msg="The cladding and base metal must span 7.5 mm and 200 mm.",
+)
 domain = mesh.mapped_grid(axes=(radii, [0., height]), cell_type="quadrilateral")
 inner = mesh.face(domain, axis="x", value=radii[0])
 r = ufl.SpatialCoordinate(domain)[0]
@@ -71,6 +82,9 @@ def load(t):
     ambient.value = np.interp(stage, time, fluid)
 
 
+# For a trial T[n+1], old = T[n] and older = T[n−1]. After its Euler
+# start, tran9 extrapolates properties from both accepted states but
+# evaluates conduction and film fluxes at 0.75 T[n+1] + 0.25 T[n−1].
 material_T = (1 - dupont)*now + dupont*(1.5*old - .5*older)
 flux_T = now + .25*dupont*(older - now)
 
@@ -78,7 +92,7 @@ flux_T = now + .25*dupont*(older - now)
 def across_wall(data):
     clad, base = (materials.TemperaturePropertyTable(
         knots, values, extrapolation="constant").ufl_value(material_T) for values in data)
-    return ufl.conditional(ufl.lt(r, radii[7]), clad, base)
+    return ufl.conditional(ufl.lt(r, interface_radius), clad, base)
 
 
 storage = across_wall(capacity) * (now - old) / dt
@@ -98,6 +112,8 @@ class WallHistory:
         self.points = np.column_stack((radii, np.full_like(radii, height)))
 
     def evaluate(self, state):
+        # The step has already advanced old. Save the prior accepted field
+        # into the live coefficient older before replacing our snapshot.
         older.x.array[:] = self.last
         self.last[:] = state.x.array
         self.profiles.append(results.sample_points(state, self.points).ravel())
@@ -139,7 +155,7 @@ if deck == "tran9":
     wall[1:] = .75*temperatures[2:, 0] + .25*temperatures[:-2, 0]
 if material.min() < knots[0] or material.max() > knots[-1]:
     raise ValueError("Material temperature left its tabulated range.")
-C = np.where(gauss(radii) < radii[7], *[np.interp(gauss(material), knots, c) for c in capacity])
+C = np.where(gauss(radii) < interface_radius, *[np.interp(gauss(material), knots, c) for c in capacity])
 volume = np.pi*height*gauss(radii)*np.diff(radii)[:, None]
 stored = np.sum(volume*C*gauss(np.diff(temperatures, axis=0)), axis=(1, 2))
 heat_in = (dt*2*np.pi*radii[0]*height*np.interp(times, time, film)
@@ -152,6 +168,8 @@ result.add_quantity("imbalance", error, unit="J")
 claims = [check(name="energy", observable="imbalance", expected=0., actual=error,
                 absolute_tolerance=1.e-7*max(1., np.max(abs(heat_in))),
                 reference="Signed film heat equals discrete storage on every step")]
+# Only --full reaches the two late TRIO profiles. In either run compare
+# the signed temperatures in °C, not ratios of absolute temperatures in K.
 for i, t in enumerate((300, 700, 1100, 2300), 1):
     if t > clock[-1]:
         continue

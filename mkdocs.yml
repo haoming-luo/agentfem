@@ -140,6 +140,7 @@ nav:
 
   - User Guide:
       - guide/index.md
+      - Writing and Reviewing a Case: guide/case_writing.md
       - Core Analyses:
           - Solid Mechanics: guide/solid_mechanics.md
           - Stability and Periodic Elasticity: guide/stability_and_periodic_elasticity.md

@@ -1,6 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Steady conduction on a distorted square: Cast3M equ_chaleur2D, FE subset."""
+"""Source-free steady conduction on a distorted unit square (dimensionless).
+
+Cast3M equ_chaleur2D, FE subset. Can each element recover the prescribed
+harmonic temperature after rigid motion? Independently, does each iterative
+solve satisfy the assembled equations to the deck's residual tolerance?
+"""
 
 import argparse
 from pathlib import Path
@@ -53,12 +58,27 @@ def square_patches():
         gmsh.finalize()
 
 
+def true_relative_residual(prepared, temperature):
+    """KRES CALRES=0: recompute ||A T − b||₂ / ||b||₂, not a KSP estimate."""
+    rhs = prepared.ksp.getRhs()
+    defect = rhs.duplicate()
+    try:
+        prepared.matrix.mult(temperature.value.x.petsc_vec, defect)
+        defect.axpy(-1., rhs)
+        return defect.norm() / rhs.norm()
+    finally:
+        defect.destroy()
+
+
 def solve_patch(run, result, domain, label, degree, gamma, delta, omit_xy, rtol):
     # LAPN takes alpha, not the unused mu in the introductory comments.
     model = models.create(study=studies.steady_heat_transfer(dimension=2), mesh=domain)
     model.material(materials.ThermalConductivity(np.sqrt(2.)))
     temperature = model.field(fields.temperature(domain, degree=degree))
-    x, y, _ = temperature.space.tabulate_dof_coordinates().T
+    # LINE and MACR reproduce an affine field; QUAF adds the harmonic xy term.
+    # Freeze the reference in body coordinates before moving the mesh.
+    body, _ = results.nodal_values(temperature)
+    x, y = body.T
     reference = np.sqrt(2.) * x + np.sqrt(3.) * y + gamma * x * y + delta
     angle = np.deg2rad(np.sqrt(360.))
     c, s = np.cos(angle), np.sin(angle)
@@ -76,8 +96,7 @@ def solve_patch(run, result, domain, label, degree, gamma, delta, omit_xy, rtol)
     trace.interpolate(prescribed)
     model.constraint(constraints.hold_current(trace, on=mesh.exterior_boundary(domain),
                                               name="edge_temperature"))
-    values = temperature.value.x.array
-    result.add_quantity(f"{label}_nodes", values.size)
+    result.add_quantity(f"{label}_nodes", len(body))
     claims = []
     # Start every solve at zero. Save the final (LU) field on each mesh.
     for method, preconditioners in (("cg", ("none", "jacobi", "icc")),
@@ -90,7 +109,7 @@ def solve_patch(run, result, domain, label, degree, gamma, delta, omit_xy, rtol)
             options = solvers.direct_solver() if direct else solvers.LinearSolverOptions(
                 ksp_type=method, pc_type=pc, rtol=rtol, max_it=1000
             )
-            values.fill(0.)
+            fields.assign(temperature, 0.)
             step = model.step(target=temperature, name=name, solver_options=options)
             if direct:
                 solved = step.solve_result(output=run.artifact(f"{label}.xdmf"), strict_output=True)
@@ -102,15 +121,7 @@ def solve_patch(run, result, domain, label, degree, gamma, delta, omit_xy, rtol)
                     if method == "gmres":
                         prepared.ksp.setGMRESRestart(50)
                     step.solve(prepared=prepared)
-                    # KRES CALRES=0 uses the true relative residual, not a KSP estimate.
-                    rhs = prepared.ksp.getRhs()
-                    defect = rhs.duplicate()
-                    try:
-                        prepared.matrix.mult(temperature.value.x.petsc_vec, defect)
-                        defect.axpy(-1., rhs)
-                        relative = defect.norm() / rhs.norm()
-                    finally:
-                        defect.destroy()
+                    relative = true_relative_residual(prepared, temperature)
                     result.add_quantity(f"{name}_relative_residual", relative, unit="1")
                     claims.append(VerificationClaim.compare(
                         name=f"{name}_residual", observable=f"{name}_relative_residual",
@@ -121,6 +132,10 @@ def solve_patch(run, result, domain, label, degree, gamma, delta, omit_xy, rtol)
             if (info.ksp_type, info.pc_type) != (options.ksp_type, options.pc_type):
                 raise RuntimeError(f"{name}: requested solver and actual solver differ.")
             result.metadata[name] = info.as_dict()
+            # A small residual also occurs for a wrong trace (--omit-xy).
+            # Test all interpolation nodes equally against the unchanged field.
+            _, solved_nodes = results.nodal_values(temperature)
+            values = solved_nodes[:, 0]
             error = values - reference
             rms = np.sqrt(np.mean(error**2))
             result.add_quantity(f"{name}_mean", float(values.mean()), unit="1")

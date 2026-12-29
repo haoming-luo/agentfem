@@ -1,6 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Cast3M thermal boundary tests. SI, °C, plate of unit depth; separate loads."""
+"""Steady conduction: ther1 unit-depth plate, ther3 mixed solid, ther4 regular Q2 control.
+
+Hold the base at 10 °C and insulate the sides. Compare three separate loads:
+top convection, inward top flux and heat generation in the upper layer.
+Report the top temperature and the heat removed at the base (SI, °C).
+"""
 import argparse
 from pathlib import Path
 
@@ -11,7 +16,7 @@ from agentfem import fields, materials, mesh, models, operators, problems, proje
 from agentfem.verification import VerificationClaim
 
 HEIGHT, INTERFACE = 6., 4.
-K, BASE, H, AMBIENT = 100., 10., 15., 200.
+K, BASE, H, AMBIENT = 100., 10., 15., 200.  # W/(m K), °C, W/(m² K), °C
 
 
 def plate():
@@ -117,8 +122,9 @@ def quadratic_control(load, flux, density, nodal):
     step = model.step(target=T)
     solved = step.solve_result()
     probe = results.sample_points(T.value, [[0., 2., HEIGHT]]).item() - 273.15
-    return (T.space.tabulate_dof_coordinates(), T.value.x.array - 273.15,
-            probe, -float(step.reaction_field().x.array.sum()), solved.metadata["step"])
+    points, temperatures = results.nodal_values(T)
+    _, reactions = results.nodal_values(step.reaction_field())
+    return points, temperatures[:, 0] - 273.15, probe, -float(reactions.sum()), solved.metadata["step"]
 
 
 def main():
@@ -157,10 +163,9 @@ def main():
         else:
             points, values, top, power, solve = mixed(args.input, *inputs, args.split)
         result.metadata[load] = solve
-        stations = run.artifact(load + ".csv")
-        np.savetxt(stations, np.c_[points, values], delimiter=",",
-                   header=("x,y,T_C" if points.shape[1] == 2 else "x,y,z,T_C"), comments="")
-        result.add_artifact(load, stations, required=True)
+        columns = "x,y,T_C" if points.shape[1] == 2 else "x,y,z,T_C"
+        result.add_table(load, run.artifact(load + ".csv"), np.c_[points, values],
+                         columns=columns, required=True)
 
         # Independent through-thickness balance with insulation on the lateral faces.
         influx = {"convection": (AMBIENT-BASE)/(1/H + HEIGHT/K),

@@ -29,8 +29,11 @@ parser.add_argument("--young", type=float, default=2.0e11, help="Young's modulus
 args = parser.parse_args()
 run = project.current_run()
 
-# SI. A thermal switch only: neither a contact pressure nor a mechanical tie.
+# SI. The bars exchange no force. The hot boundary switches on while
+# clearance remains; this is not a gap-closure or contact-pressure solve.
 length, height, gap = 0.1, 0.01, 0.0002
+switch_clearance = 0.0001  # m of remaining separation
+reference_x = 0.12  # m, analytical P9 coordinate in the deck
 cold, hot = 293.15, 773.15
 alpha = 0.0 if args.no_expansion else 1.0e-5
 steel = constitutive.thermoelastic(
@@ -42,6 +45,8 @@ steel = constitutive.thermoelastic(
     density=7800.0,
     specific_heat=460.0,
 )
+# Sample after each backward Euler increment (seconds). No interpolation
+# between samples: a crossing at station i heats the next interval i → i+1.
 stations = np.r_[0:81:5, 81:100, 100:151:5]
 
 
@@ -79,6 +84,8 @@ def loading(start, fixed_x, heated_x, switch):
     solid.eigenstrain(eigenstrains.thermal(T_linear))
     expansion = solid.step(target=u)
 
+    # Two elements from the heated end: P9 on the right is the mesh
+    # vertex at x = 0.1202 m, not the analytical location x = 0.12 m.
     probe = (0.8 * heated_x + 0.2 * fixed_x, 0.0)
     values = [(0.0, cold)]
     for (dt, turn_on), block in groupby(
@@ -104,9 +111,10 @@ def loading(start, fixed_x, heated_x, switch):
     return np.asarray(values).T
 
 
-# The right bar cannot affect the left bar; it stays cold until the switch.
+# Before the switch the right bar is cold and stationary. Only positive
+# left-tip travel reduces the gap; the threshold is strict, not inclusive.
 left_u, left_T = loading(0.0, 0.0, length, 0)
-crossings = np.flatnonzero(left_u > gap - 0.0001)
+crossings = np.flatnonzero(left_u > gap - switch_clearance)
 i = int(crossings[0]) if len(crossings) else None
 right_u, P9 = loading(length + gap, 2 * length + gap, length + gap, i)
 
@@ -123,6 +131,8 @@ result.add_histories(
     units={"left_tip": "m", "right_tip": "m", "left_T": "degC", "P9": "degC"},
     abscissa_unit="s",
 )
+# The historical "closure" claim requires a thermal trigger and at least
+# one later sample. A no-expansion control has no P9 score or event time.
 observable_event = int(i is not None and i + 1 < len(stations))
 result.add_quantity("triggered", observable_event, unit="1")
 compare = verification.VerificationClaim.compare
@@ -138,7 +148,7 @@ claims = [
 if observable_event:
     after = stations[i + 1 :] - stations[i]
     scale = 2 * np.sqrt(14.6 / (7800.0 * 460.0) * after)
-    reference = 500.0 - 480.0 * erf((0.12 - length - gap) / scale) / erf(length / scale)
+    reference = 500.0 - 480.0 * erf((reference_x - length - gap) / scale) / erf(length / scale)
     error = float(100.0 * np.mean(abs((P9[i + 1 :] - 273.15 - reference) / reference)))
     result.add_quantity("event", float(stations[i]), unit="s")
     result.add_quantity("post_event_error", error, unit="%")

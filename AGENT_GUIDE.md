@@ -61,6 +61,9 @@ example, continue directly and report the run path and a checked quantity.
 
 ## Modeling and results
 
+For a new or revised project, use the [case writing guide](docs/guide/case_writing.md).
+Keep the inputs, active physics, observation and independent check visible.
+
 Start with a physical Study, named mesh regions, materials and loads, then
 `model.step(...)`. Keep physics in `case.py` and operational settings in
 `agentfem.toml`. Prefer the installed public API and its provider option

@@ -1,0 +1,83 @@
+---
+title: Writing and reviewing a finite-element case
+description: How to write a readable AgentFEM case.py and assess its engineering content separately from its numerical evidence.
+---
+
+# Writing and reviewing a finite-element case
+
+A reader should be able to sketch the specimen, point to the loaded region,
+predict a signed response and find the check for that response in `case.py`.
+If the only instruction is “call the solver for benchmark X”, the reader cannot
+tell which problem was solved.
+
+## Write the model in physical order
+
+1. **Question.** Name the object, units, frame, idealization and observable.
+   Distinguish a static load parameter from elapsed time. State what the
+   approximation excludes.
+2. **Model.** Group editable dimensions and material data with their units.
+   Name regions by role. Identify the elements, fields, laws and integration
+   rules that matter. A mesh reader can return connectivity and named sets;
+   select the heated cells or the contact side here, not in the reader.
+3. **History.** Show supports, initial state, signs, contact, load sequence
+   and what is retained between steps. Use the public operations in the
+   [modeling guide](model_setup.md). Keep run settings in `agentfem.toml`.
+   Expose a missing weak term or physical transformation when it matters.
+4. **Observation.** Specify location, time, frame, units and reduction. Distinguish
+   nodal, quadrature and projected values. Use a physical time or location
+   rather than a row number. Publish through the normal result lifecycle.
+5. **Test.** Cite the reference and its scope. Show the error formula, scaling
+   near zero, tolerance and rejection condition. Keep reference data out of
+   the solver. For exploratory work, state which quantities remain unchecked.
+
+Example: a prescribed tensile displacement can be wrong even when the
+stress–strain curve is right. With a uniform bar, one end fixed and a linear
+ramp, check `axial_strain = travel / original_length` at each accepted station
+**as well as** the constitutive curve. In a test copy, remove the displacement
+but retain the target. The strain check must fail. An unrelated crash is not
+a successful negative test.
+
+Use small helpers for a physical mapping, schedule or independent calculation.
+Reuse platform sampling, history and table writers. Before adding shared code
+show a second distinct configuration, a changed input and a rejected input;
+see the [architecture review](../reference/benchmark_architecture.md#review-a-new-case-or-a-migration).
+
+## Review card · v1
+
+Read the script before running it. Give **one point per evidenced item** in
+each row. Count an inapplicable item only if the reason is clear from the
+model (a static problem has no transient history). An unexplained default,
+a comment that contradicts the implementation, or information available only
+in another script earns no credit. Length and comment count carry no points.
+
+| Dimension | 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- | --- |
+| A · Scope | Object and question | Dimension or frame | Units or scales | Idealization and limits |
+| G · Discretization | Dimensions or source | Critical regions | Elements and mesh controls | Orientation, integration or resolution |
+| M · Fields and laws | Unknowns | Law or equation | Parameters and units | Assignment, state or validity |
+| B · Conditions | Supports or initial state | Excitation | Location and sign | Free motion, interactions or coupling |
+| S · Procedure | Analysis type | Path and order | Sampling, increments or termination | State transfer or method assumptions |
+| O · Observations | Quantity | Location, layer or frame | Units, sign and reduction | Traceable saved output |
+| V · Verification | Independent basis | Target or formula | Normalization and limit | Rejection or explicit scope |
+| E · Editability | Inputs grouped | Physical decisions visible | Shared operations reused | Clear controls and run/output path |
+
+Record the eight scores in **A G M B S O V E** order, total out of 32, source
+digest, a literal excerpt, a concrete gap, action and remaining limitation.
+Review the weakest row first. A 4 in V means the check is specified, **not**
+that the measured value passed.
+
+**Hold publication for review** regardless of score when the active model
+differs from the stated physics (F), another script hides a material modeling
+decision (H), the check can claim success without testing its target (V), or
+the project or required output is unusable (R). Correct the cause and rerun.
+Preserve out-of-tolerance results as evidence; never adjust the reference to
+improve a score.
+
+## Handoff
+
+Record the exact version and input, run the installed project in a fresh
+directory, and compare physical values, histories, fields and claim definitions.
+Change one input and check the expected change or invariant. Test one
+deliberately wrong control against a named check. Keep the run ID and distinguish
+source review, execution, provenance checks and numerical acceptance. A source
+edit invalidates the earlier review until the changed lines are read again.

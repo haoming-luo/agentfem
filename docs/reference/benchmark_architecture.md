@@ -33,6 +33,9 @@ results in the review record.
 
 ## Review a new case or a migration
 
+Use the [case writing guide and review card](../guide/case_writing.md) to score
+readability and record the evidence separately from numerical acceptance.
+
 A reader should be able to change the material, move a support, change the
 loading path and identify the measured quantity without opening solver code.
 Review the resulting numerical change as well as the default answer.

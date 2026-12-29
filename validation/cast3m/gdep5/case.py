@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Three hexahedra under prescribed extension. SI, monotone loading."""
+"""Monotone +Z extension of a three-brick bar: test the true tensile curve with Hencky J2 (SI)."""
 
 import argparse
 from pathlib import Path
@@ -32,7 +32,8 @@ if not 0 < args.travel <= 0.6:
     parser.error("Use a positive travel within the supplied curve (at most 0.6 m).")
 run = project.current_run()
 
-# The last two points are yield and the end of linear hardening.
+# Convert engineering points to log strain and true stress before fitting.
+# --engineering changes only the material, never the comparison curve.
 strain = np.array([0.0, 0.002, 0.2])
 stress = np.array([0.0, 420.0e6, 420.0e6 + (0.2 - 0.002) * 1.0e9])
 true_strain, true_stress = np.log1p(strain), stress * (1 + strain)
@@ -44,8 +45,10 @@ material = constitutive.finite_strain_j2_logarithmic(
     young=young, poisson=nu, yield_stress=sig[1], hardening_modulus=hardening
 )
 
+length, axial_cells = 3.0, 3
+increments, final_factor = 100, 0.2
 domain = mesh.cuboid(
-    (0.0, 0.0, 0.0), (1.0, 1.0, 3.0), (1, 1, 3), cell_type="hexahedron"
+    (0.0, 0.0, 0.0), (1.0, 1.0, length), (1, 1, axial_cells), cell_type="hexahedron"
 )
 model = models.create(
     study=studies.static_solid(dimension=3, nonlinear=True),
@@ -55,7 +58,7 @@ model = models.create(
 u = model.field(fields.displacement(domain))
 model.material(material)
 base = mesh.face(domain, axis="z", value=0.0, tag=1)
-top = mesh.face(domain, axis="z", value=3.0, tag=2)
+top = mesh.face(domain, axis="z", value=length, tag=2)
 model.fix(u, on=base, component=2)
 model.fix(u, location=lambda x: np.all(np.isclose(x, 0.0), axis=0), component=0)
 model.fix(
@@ -64,7 +67,7 @@ model.fix(
 model.fix(u, on=top, component=2, value=args.travel)
 step = model.step(
     target=u,
-    incrementation=steps.fixed(100),
+    incrementation=steps.fixed(increments),
     quadrature_degree=2,
     progress=False,
     solver_options=solvers.newton(
@@ -72,16 +75,20 @@ step = model.step(
     ),
 )
 
-# Reconstruct the deck abscissa, not the commanded strain.
-clock = np.arange(101) * 0.002
-curves = np.zeros((101, 6))
+# The deck stops at load factor 0.2, not 0.2 s. Its nominal top travel
+# is 3 m × 0.2 = 0.6 m. --travel changes the stroke, not this axis.
+clock = np.arange(increments + 1) * (final_factor / increments)
+curves = np.zeros((len(clock), 6))
+# Save Cauchy stress, PEEQ and deformation gradient at all 24 Gauss
+# points (2 × 2 × 2 per Hex8), including the undeformed initial state.
+point_count = axial_cells * 8
 points = {
-    "S": [np.zeros((24, 3, 3))],
-    "PEEQ": [np.zeros(24)],
-    "F": [np.tile(np.eye(3), (24, 1, 1))],
+    "S": [np.zeros((point_count, 3, 3))],
+    "PEEQ": [np.zeros(point_count)],
+    "F": [np.tile(np.eye(3), (point_count, 1, 1))],
 }
-for n in range(1, 101):
-    step.solve(until=n / 100)
+for n in range(1, increments + 1):
+    step.solve(until=n / increments)
     if len(step.accepted_increments) != n:
         raise RuntimeError("The accepted path does not match the requested increments.")
     frame = step.snapshots[-1].fields
@@ -90,14 +97,18 @@ for n in range(1, 101):
     s = points["S"][-1]
     p = points["PEEQ"][-1]
     e = (s[:, 2, 2] - nu * (s[:, 0, 0] + s[:, 1, 1])) / young
+    # The first three columns are independent spatial maxima. The last
+    # three are corner travel and signed +Z reactions on the two end faces.
     curves[n] = (
         np.max(abs(p + e)),
         np.max(frame["MISES"].values),
         np.max(p),
-        results.sample_cell_vertices(u.value[2], at=(0.0, 0.0, 3.0)),
+        results.sample_cell_vertices(u.value[2], at=(0.0, 0.0, length)),
         results.reaction_resultant(step, on=top, component=2),
         results.reaction_resultant(step, on=base, component=2),
     )
+# Compare at PEEQ plus recovered elastic axial strain, not at the load
+# factor. Normalize stress by the sampled peak, area by the full input curve.
 eeq, mises = curves.T[:2]
 reference = np.interp(eeq, true_strain, true_stress)
 delta = reference - mises

@@ -1,6 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Steady conduction on a distorted, rotated unit cube: Cast3M equ_chaleur3Dtet."""
+"""Steady conduction on a distorted, rotated unit cube: Cast3M equ_chaleur3Dtet.
+
+With no volumetric source, P1 tetrahedra (LINE) should reproduce the
+affine temperature and P2 (QUAF) the same field plus sqrt(7) xy. Both
+are harmonic: the mixed term has zero Laplacian in the body frame.
+"""
 
 import argparse
 from pathlib import Path
@@ -29,14 +34,16 @@ def solve_patch(run, result, label, degree, eta, delta, omit_xy):
     temperature = model.field(fields.temperature(domain, degree=degree))
 
     # Analytic reference at every interpolation node in the original body frame.
-    x, y, z = temperature.space.tabulate_dof_coordinates().T
+    body, _ = results.nodal_values(temperature)
+    x, y, z = body.T
     reference = np.sqrt(2.) * x + np.sqrt(3.) * y + np.sqrt(5.) * z + eta * x * y + delta
     axis = np.array([-.5, .5, .5])
     rotation = Rotation.from_rotvec(np.deg2rad(np.sqrt(360.)) * axis / np.linalg.norm(axis))
     shift = np.array([np.sqrt(2.), -np.sqrt(3.), np.sqrt(5.)])
     vertices[:] = rotation.apply(vertices) + shift
 
-    # Dirichlet trace on all six faces. The unknown starts at zero, not at the reference.
+    # Dirichlet trace on all six faces. The unknown starts at zero.
+    # Omitting xy alters only the QUAF trace, never its analytical target.
     def surface_temperature(points):
         local = rotation.apply(points.T - shift, inverse=True)
         linear = local @ np.sqrt([2., 3., 5.]) + delta
@@ -54,7 +61,8 @@ def solve_patch(run, result, label, degree, eta, delta, omit_xy):
         result.add_artifact(f"{label}_{key}", path, required=True)
 
     # CALCERR2 is an unweighted nodal RMS, not a volume-integrated L2 norm.
-    values = temperature.value.x.array
+    _, solved_nodes = results.nodal_values(temperature)
+    values = solved_nodes[:, 0]  # includes the edge nodes of each P2 tetrahedron
     error = values - reference
     rms = np.sqrt(np.mean(error**2))
     result.add_quantity(f"{label}_nodes", values.size)
