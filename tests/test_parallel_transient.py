@@ -181,6 +181,18 @@ def _distributed_heat_step(*, checkpoint=None, update_load=None):
     )
 
 
+def _checked_shards(path):
+    """Check correspondence, not just the number of rank files."""
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    assert manifest["rank_count"] == MPI.COMM_WORLD.size
+    shards = manifest["shards"]
+    files = {path.parent / item["path"] for item in shards}
+    assert len(files) == len(shards) == MPI.COMM_WORLD.size
+    assert all(item["sha256"] for item in shards)
+    assert all(file.is_file() for file in files)
+    return files
+
+
 def test_distributed_checkpoint_policy_writes_cadence_and_final(tmp_path):
     if MPI.COMM_WORLD.size < 2:
         pytest.skip("distributed checkpoint cadence requires at least two MPI ranks")
@@ -195,8 +207,7 @@ def test_distributed_checkpoint_policy_writes_cadence_and_final(tmp_path):
     assert [item.coordinate_value for item in step.checkpoints] == [1.0, 1.5]
     if MPI.COMM_WORLD.rank == 0:
         for record in step.checkpoints:
-            manifest = json.loads(record.path.read_text(encoding="utf-8"))
-            assert len(manifest["shards"]) == 2
+            _checked_shards(record.path)
 
 
 def test_distributed_heat_capture_uses_one_physical_time_contract_per_rank():
@@ -286,7 +297,7 @@ def test_distributed_checkpoint_retention_removes_complete_old_generations(tmp_p
     assert step.checkpoints[0].coordinate_value == pytest.approx(1.5)
     if MPI.COMM_WORLD.rank == 0:
         assert len(tuple(directory.glob("*.checkpoint.json"))) == 1
-        assert len(tuple(directory.glob("*.rank-*.npz"))) == 2
+        assert set(directory.glob("*.rank-*.npz")) == _checked_shards(step.checkpoints[0].path)
 
 
 def test_partition_bound_transient_checkpoint_restarts_collectively(tmp_path):
@@ -313,10 +324,7 @@ def test_partition_bound_transient_checkpoint_restarts_collectively(tmp_path):
     assert len(restarted.history_records) == 4
     if MPI.COMM_WORLD.rank == 0:
         assert checkpoint.is_file()
-        manifest = json.loads(checkpoint.read_text(encoding="utf-8"))
-        assert len(manifest["shards"]) == 2
-        assert all(item["sha256"] for item in manifest["shards"])
-        assert len(tuple(Path(root).glob("distributed_heat.*.rank-*.npz"))) == 2
+        assert set(Path(root).glob("distributed_heat.*.rank-*.npz")) == _checked_shards(checkpoint)
 
 
 def test_transient_checkpoint_rejects_rank_divergent_time_identity(tmp_path):
