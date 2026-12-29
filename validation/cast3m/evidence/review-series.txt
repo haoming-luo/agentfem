@@ -1,0 +1,6 @@
+2026-12-29-writing/reviews.tsv
+2026-12-29-editability/revisions.tsv
+2026-12-29-editability/cross-check.tsv
+2026-12-29-editability/sampling.tsv
+2026-12-29-editability/transfer.tsv
+2026-12-30-observations/off-design.tsv

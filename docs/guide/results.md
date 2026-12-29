@@ -68,20 +68,58 @@ result = step.solve_result(
             unit="K",
         ),
         results.history(
-            "mean_temperature_dof",
-            lambda accepted_step, time: np.mean(
-                accepted_step.current.x.array
-            ),
+            "mean_temperature",
+            lambda accepted_step, time: results.average(accepted_step.current),
             unit="K",
         ),
     ),
 )
 ```
 
-For dynamics, an omitted `field=` selects displacement; for first-order heat
-it selects current temperature. Pass a live field or callback for another
-state variable. Vector probes require `component=...` because one history
-channel has one scalar engineering meaning.
+The mean above is a spatial integral divided by the region's measure, not a
+mean of mesh nodes. It includes all MPI ranks. The default probe field is
+temperature for heat and displacement for dynamics. Use `field="U"`, `"V"`
+or `"A"` for displacement, velocity or acceleration. Select one zero-based
+component per vector channel. Units label the values; they do not rescale them.
+
+### Stop on a measurement, not on the output schedule
+
+For a serial explicit strip, stop when the mean axial displacement reaches
+a prescribed limit. Use the same reading for the history and the decision.
+
+```python
+travel = results.history_group(
+    lambda step, t: {"mean_ux": results.average(step.state.u.value[0])},
+    units={"mean_ux": "m"},
+)
+solution = step.solve_result(
+    history=travel,
+    output="motion.xdmf",
+    stop_when=lambda info: travel.current["mean_ux"] >= limit_m,
+)
+peak = travel.maximum["mean_ux"]
+```
+
+The group observes the initial state and every accepted increment before
+the stop test. Its maximum is signed, even if the peak falls between retained
+samples. `history_every` sets the curve spacing; `save_every` sets the field
+spacing. The terminal state is saved even off schedule. Use `on_frame(info)`
+only for additional frame output. Both callbacks require serial, unbatched
+explicit dynamics without checkpointing or a pause. Start a fresh group for
+each solve; custom observer state is not checkpointed. In contrast, the
+`MAX` channel of `results.dynamic_history` reports the largest magnitude
+at **recorded** stations only.
+
+When restarting, pass the same observations, including location, field,
+component, units and constrained region. New checkpoints retain the declared
+selection. Older records can check column names only. A matching name cannot
+verify a custom evaluator's formula. MPI callbacks must enter any collective
+operations in the same order on all ranks.
+
+For a signed component of the assembled explicit boundary residual, use
+`results.dynamic_residual_history("end", on=end, component=0, initial=0.)`
+only when the initial residual is known to be zero. This value excludes
+inertia; it is not the full support reaction at an accelerating boundary.
 
 ## Points, paths and planar sections
 

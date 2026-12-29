@@ -2,11 +2,34 @@
 # SPDX-License-Identifier: Apache-2.0
 """Review metadata cannot clear a numerical gate or silently follow a changed model."""
 
+import csv
 from hashlib import sha256
+from pathlib import Path
 
 import pytest
 
-from validation.cast3m.review_cards import HEADER, apply_revision, match_sources, read_cards, score
+from validation.cast3m.review_cards import (
+    HEADER, apply_revision, current_reviews, match_sources, read_cards, score,
+)
+
+
+def test_current_review_covers_installed_sources_and_in_tree_projects():
+    library = Path(__file__).resolve().parents[1] / "validation" / "cast3m"
+    cards = current_reviews()
+    match_sources(cards, "platform", library)
+    seen = set()
+    with (library / "evidence/2026-12-30-observations/installed.tsv").open(
+            encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream, delimiter="\t"):
+            key = row["project"], row["variant"]
+            assert key not in seen
+            seen.add(key)
+            assert cards[key[0]]["after_sha"] == row["script_sha256"], key
+            failed = row["failed_names"].split(";") if row["failed_names"] else []
+            assert len(failed) == int(row["failed"]), key
+            assert int(row["passed"]) + len(failed) == int(row["checks"]) > 0
+            assert row["verdict"] == ("rejected" if failed else "passed")
+    assert {key[0] for key in seen} == set(cards)
 
 
 def card(tmp_path, *, copies=1, **overrides):

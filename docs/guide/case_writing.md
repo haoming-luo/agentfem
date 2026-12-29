@@ -91,17 +91,31 @@ the project or required output is unusable (R). Correct the cause and rerun.
 Preserve out-of-tolerance results as evidence; never adjust the reference to
 improve a score.
 
-## Make edits testable
+## Separate measurement, stopping and acceptance
 
-Put each physical input in one place. Derive the mesh, selections, load
-history and measurement locations from it. Keep independent targets
-separate: changing the code under test must not also change its answer key.
+A reader should be able to change a station, signal, output interval,
+stop condition or reference directly in `case.py`. A recorder class, DOF
+permutation or CSV exporter should not stand between the load and the check.
 
-For example, double a strip's width at fixed traction. Check that the force
-doubles, then move the loaded edge without changing its length. The force
-alone cannot tell whether the right edge was loaded. Check its position
-or moment as well. For a time history, distinguish a load already present
-at release from one ramped up over the first increment.
+- State the coordinate, side, component and sign. For a loaded edge,
+  check position or moment as well as total force. For a crack, the end
+  of a connected zone and the farthest isolated crossing are different
+  observations. Name them separately.
+- Use an [accepted history](results.md#stop-on-a-measurement-not-on-the-output-schedule)
+  for a stop rule. Change the output interval once. An event and an
+  every-increment peak must not move. Check the initial load and the
+  last state, including a stop between scheduled frames.
+- Reject invalid input or a failed solve. For a valid change outside the
+  published reference, keep the computed fields and report the failed
+  comparison. Preserve strict inequalities (for example, `strict=True`
+  for a limit of **less than** 5%). Do not recalculate a published target
+  from the new solution. If the reference no longer applies, name the
+  missing comparison explicitly.
+
+A study can have both a fixed benchmark and a parameter-dependent check.
+For example, halving a linear load should halve the displacement. Passing
+that scaling test does not make the half-load result a match to the
+full-load reference.
 
 ## Handoff
 

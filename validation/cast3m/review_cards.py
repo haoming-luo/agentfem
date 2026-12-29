@@ -74,16 +74,27 @@ def match_sources(cards, group, directory, stage="after"):
             raise ValueError(f"{key}: review excerpt not found.")
 
 
+def current_reviews():
+    """Follow the explicit review chain; never guess order by directory date."""
+    root = Path(__file__).with_name("evidence")
+    first, *updates = (root / "review-series.txt").read_text(encoding="utf-8").splitlines()
+    cards = read_cards(root / first)
+    for path in updates:
+        cards = apply_revision(cards, read_cards(root / path))
+    return cards
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("ledger", type=Path)
+    parser.add_argument("ledger", type=Path, nargs="?",
+                        help="First review TSV. Omit to use the current review series.")
     parser.add_argument("group")
     parser.add_argument("directory", type=Path)
     parser.add_argument("--stage", choices=("before", "after"), default="after")
     parser.add_argument("--revision", type=Path, action="append", default=[],
                         help="Apply a reviewed subset in order; reject stale scores or digests.")
-    args = parser.parse_args()
-    cards = read_cards(args.ledger)
+    args = parser.parse_intermixed_args()
+    cards = read_cards(args.ledger) if args.ledger else current_reviews()
     for update in args.revision:
         cards = apply_revision(cards, read_cards(update))
     match_sources(cards, args.group, args.directory, args.stage)
