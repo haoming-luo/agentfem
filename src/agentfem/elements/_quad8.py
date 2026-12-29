@@ -28,6 +28,12 @@ def quad8_displacement_element():
     return basix.ufl.blocked_element(quad8_scalar_element(), shape=(2,))
 
 
+def quad8_shell_element():
+    """Nodal S2 translation and axial rotation, three components each."""
+    vector = basix.ufl.blocked_element(quad8_scalar_element(), shape=(3,))
+    return basix.ufl.mixed_element([vector, vector])
+
+
 def hex20_displacement_element():
     scalar = _edge_element(basix.CellType.hexahedron)
     return basix.ufl.blocked_element(scalar, shape=(3,))

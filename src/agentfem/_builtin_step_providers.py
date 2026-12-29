@@ -1588,7 +1588,7 @@ def _accept_modal(model, request: StepRequest) -> bool:
     return (
         request.target is not None
         and (_is_vector_target(request.target)
-             or (complete_system and getattr(request.target, "kind", None) == "scalar_unknown"))
+             or (complete_system and getattr(request.target, "kind", None) in {"scalar_unknown", "shell"}))
         and getattr(getattr(model, "study", None), "physics", None) == "solid_mechanics"
         and getattr(getattr(model, "study", None), "analysis", None) == "modal"
         and (
@@ -1602,12 +1602,12 @@ def _lower_modal(model, request: StepRequest):
     from . import _step_builders
 
     options = dict(request.options)
-    if getattr(request.target, "kind", None) == "scalar_unknown":
+    if getattr(request.target, "kind", None) in {"scalar_unknown", "shell"}:
         expected = (request.target.test, request.target.trial)
         for key in ("M", "K"):
             form = getattr(options[key], "expression", options[key])
             if not callable(getattr(form, "arguments", None)) or form.arguments() != expected:
-                raise ValueError(f"AFM-MODAL-SPACE: {key} must be bilinear on the scalar target space.")
+                raise ValueError(f"AFM-MODAL-SPACE: {key} must be bilinear on the target space.")
     for key in (
         "material",
         "F",
@@ -2435,6 +2435,49 @@ def _accept_buckling(model, request):
 def _lower_buckling(model, request):
     from .mechanics.buckling import lower_buckling
     return lower_buckling(model, request)
+
+
+def _shell_buckling_rejection(model, request):
+    if getattr(request.target, "kind", None) != "shell":
+        return None
+    if (getattr(model.study, "physics", None) != "solid_mechanics"
+            or model.study.dimension != 3 or model.study.assumption != "shell"):
+        return "Use buckling_solid(dimension=3, assumption='shell')."
+    if (model.materials or model.loads or model.eigenstrains or model.boundary_models
+            or request.option("F") is not None or request.option("solver_options") is not None):
+        return "Specify section in K and load the separate preload model only."
+    K = request.option("K")
+    if K is None:
+        return None  # Missing required inputs belong to StepOptionContract.
+    from .operators.geometric import _shell_reference_error
+    reference = request.option("reference_displacement")
+    problem = _shell_reference_error(
+        K, getattr(reference, "value", reference), request.option("follower_pressure"))
+    if problem:
+        return problem
+    target = request.target
+    if target.space.mesh is not model.domain or K.expression.arguments() != (target.test, target.trial):
+        return "Use this model's shell space for both K and target."
+    return None
+
+
+def _accept_shell_buckling(model, request):
+    return (getattr(request.target, "kind", None) == "shell"
+            and _shell_buckling_rejection(model, request) is None)
+
+
+register_step_provider(StepProvider(
+    name="linear_shell_buckling", analyses=("linear_buckling",),
+    accepts=_accept_shell_buckling, lower=_lower_buckling, priority=115,
+    rejection_reason=_shell_buckling_rejection,
+    description="Shell membrane prestress with optional symmetric pressure stiffness.",
+    procedure="standard/generalized_nonhermitian_eigenproblem",
+    option_contract=StepOptionContract(
+        accepted=("K", "F", "solver_options", "reference_displacement", "reference_name",
+                  "follower_pressure", "target_factor", "constraints", "modes",
+                  "tolerance", "maximum_iterations", "name", "output"),
+        required=("K", "reference_displacement", "reference_name")),
+))
 
 
 def _accept_beam_buckling(model, request):

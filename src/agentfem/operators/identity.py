@@ -466,15 +466,7 @@ def _function_content_identity(function, *, domain) -> dict[str, object]:
         values = np.asarray(value.x.array[: owned * block_size]).reshape(
             (owned, block_size)
         )
-        try:
-            source_ids = _owned_p1_input_node_ids(value)
-        except NotImplementedError:
-            source_ids = None
-        keys = (
-            tuple((int(source_id),) for source_id in source_ids)
-            if source_ids is not None
-            else _coordinate_keys(coordinates[:owned], V.mesh)
-        )
+        keys, key_type = _identity_keys(value, coordinates)
         local = [
             (
                 tuple(str(item) for item in key),
@@ -499,11 +491,7 @@ def _function_content_identity(function, *, domain) -> dict[str, object]:
         "block_size": block_size,
         "global_block_dofs": len(rows),
         "content_sha256": content_fingerprint(rows),
-        "key": (
-            "input_geometry_node_id"
-            if source_ids is not None
-            else "exact_ieee754_hex_physical_dof_coordinate"
-        ),
+        "key": key_type,
     }
 
 
@@ -620,7 +608,9 @@ def _homogeneous_dirichlet_identity(
     try:
         block_size = int(V.dofmap.index_map_bs)
         owned_scalar_dofs = int(V.dofmap.index_map.size_local) * block_size
-        coordinates = np.asarray(V.tabulate_dof_coordinates(), dtype=np.float64)
+        coordinates = None if V.ufl_element().is_mixed else np.asarray(
+            V.tabulate_dof_coordinates(), dtype=np.float64
+        )
     except Exception as exc:
         local_error = f"{type(exc).__name__}: {exc}"
     _raise_collective_identity_error(
@@ -630,18 +620,7 @@ def _homogeneous_dirichlet_identity(
     )
     local_error = None
     try:
-        try:
-            source_ids = _owned_p1_input_node_ids(function)
-        except NotImplementedError:
-            source_ids = None
-        keys = (
-            tuple((int(source_id),) for source_id in source_ids)
-            if source_ids is not None
-            else _coordinate_keys(
-                coordinates[: int(V.dofmap.index_map.size_local)],
-                V.mesh,
-            )
-        )
+        keys, key_type = _identity_keys(function, coordinates)
         constrained_local_dofs = set()
         for index, bc in enumerate(bcs):
             dof_indices = getattr(bc, "dof_indices", None)
@@ -711,11 +690,64 @@ def _homogeneous_dirichlet_identity(
         "global_scalar_dofs": len(constrained),
         "dof_set_sha256": content_fingerprint(constrained),
         "key": (
-            "input_geometry_node_id_and_block_component"
-            if source_ids is not None
-            else "exact_ieee754_hex_block_coordinate_and_component"
+            "exact_ieee754_hex_block_coordinate_and_component"
+            if key_type == "exact_ieee754_hex_physical_dof_coordinate"
+            else key_type + "_and_block_component"
         ),
     }
+
+
+def _identity_keys(function, coordinates):
+    """One partition-neutral key per owned block, including mixed nodal fields.
+
+    A mixed vertex has several distinct scalar DOFs at one location. A
+    discontinuous reference-coordinate coefficient instead belongs to a cell
+    and a local interpolation slot. Never identify either by xyz alone.
+    """
+    V = function.function_space
+    owned = int(V.dofmap.index_map.size_local)
+    element = V.ufl_element()
+    mixed = element.is_mixed
+    cell_nodal = getattr(element, "discontinuous", False) and element.embedded_superdegree == 1
+    if not mixed and not cell_nodal:
+        try:
+            source_ids = _owned_p1_input_node_ids(function)
+        except NotImplementedError:
+            return (
+                _coordinate_keys(coordinates[:owned], V.mesh),
+                "exact_ieee754_hex_physical_dof_coordinate",
+            )
+        return tuple((int(node),) for node in source_ids), "input_geometry_node_id"
+
+    slots = element.entity_dofs[0]
+    if mixed and (sum(map(len, slots)) != element.dim or V.dofmap.bs != 1):
+        raise NotImplementedError("Mixed identity requires exclusively vertex-based DOFs.")
+    domain = V.mesh
+    geom = domain.geometry
+    cell_nodes = geom.dofmaps[0] if hasattr(geom, "dofmaps") else geom.dofmap
+    node_ids = geom.input_global_indices
+    keys = [None] * owned
+    cells = domain.topology.index_map(domain.topology.dim)
+    for cell in range(cells.size_local + cells.num_ghosts):
+        dofs = V.dofmap.cell_dofs(cell)
+        nodes = node_ids[cell_nodes[cell]]
+        if mixed:
+            items = (
+                (dofs[d], (int(nodes[i]), component))
+                for i, group in enumerate(slots)
+                for component, d in enumerate(group)
+            )
+        else:
+            cell_key = tuple(map(int, nodes))
+            items = ((d, (*cell_key, local)) for local, d in enumerate(dofs))
+        for dof, key in items:
+            if dof < owned:
+                if keys[dof] not in (None, key):
+                    raise ValueError("Inconsistent shared DOF identity")
+                keys[dof] = key
+    if None in keys:
+        raise ValueError("Missing owned DOF identity")
+    return keys, "input_vertex_and_slot" if mixed else "ordered_cell_nodes_and_slot"
 
 
 def _owned_p1_input_node_ids(function) -> np.ndarray:

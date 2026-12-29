@@ -8,7 +8,8 @@ import ufl
 from agentfem import constitutive, eigenstrains, fields, forms, mesh, operators, studies
 from agentfem.constitutive import elasticity
 from agentfem.operators.elasticity import eigenstrain_vector
-from agentfem.results._thin_structure import _shell_expressions, _SHELL_POINTS
+from agentfem.operators._linear_shell import _shell_expressions
+from agentfem.results._thin_structure import _SHELL_POINTS
 from agentfem.results.projection import _projection_forms, _small_strain_expressions
 
 
@@ -51,6 +52,7 @@ def surface_forms(domain, degree):
         yield from _elastic_surface(domain, "DKT")
     else:
         yield from _elastic_surface(domain, None)
+        yield from _elastic_surface(domain, "Q8")
     yield from _laminate_surface(domain)
 
 
@@ -78,6 +80,16 @@ def _elastic_surface(domain, interpolation):
     op = operators.linear_shell_operator(field.trial, field.test, young=1., poisson=.25,
                                          thickness=1.)
     yield op.expression
+    inertias = ("director", "isotropic") + (("hermite",) if interpolation=="DKT" else ())
+    for inertia in (() if interpolation == "Q8" else inertias):
+        yield operators.linear_shell_mass_operator(
+            field.trial, field.test, density=1., thickness=.1, inertia=inertia).expression
+    yield operators.shell_geometric_stiffness(op, field).expression
+    for side in (dict(normal=(0.,0.,1.)), dict(outward_from=(0.,0.,-1.))):
+        pressure = operators.shell_pressure(field.test, pressure=1., **side)
+        yield pressure.expression
+        yield operators.shell_geometric_stiffness(
+            op, field, follower_pressure=pressure).expression
     load = fem.Constant(domain, np.ones(3))
     for v in ufl.split(field.test):
         yield forms.boundary_flux_virtual_work(load, v, ufl.ds(1))

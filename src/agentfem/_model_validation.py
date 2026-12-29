@@ -147,6 +147,9 @@ def validate_model(model, *, target=None, step_options=None):
     if (analysis == "linear_buckling" and step_options
             and step_options.get("reference_axial_force") is not None):
         required_operators = ("K",)
+    if (analysis == "linear_buckling" and step_options
+            and getattr(step_options.get("K"), "kind", None) == "linear_shell"):
+        required_operators = ("K", "reference_displacement")
     if analysis == "linear_static" and getattr(study, "is_heat_transfer", False):
         # A registered flux, source, convection or homogeneous RHS is lowered later.
         required_operators = ("K",)

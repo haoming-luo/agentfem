@@ -103,7 +103,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `from_arrays(*, cells, coordinates, coordinate_element = None, cell_type = None, geometry_degree = 1, comm = None, partitioner = None, ghost_mode = None)` | Create a DOLFINx mesh through explicit topology/geometry keywords. |
 | function | `nodal_selection(**kwargs)` | Select unique physical nodes by source labels or exact coordinates. |
 | function | `split_tetrahedral_seam(*args, **kwargs)` | Split a complete matching Tet4/Tet10 interface without a finite gap. |
-| function | `mapped_grid(*, axes, mapping = None, cell_type = 'hexahedron', geometry_degree = 1, diagonal = '00-11', comm = MPI.COMM_WORLD)` | Map a structured parameter grid into a 2D/3D physical domain. |
+| function | `mapped_grid(*, axes, mapping = None, cell_type = 'hexahedron', geometry_degree = 1, diagonal = '00-11', periodic_axis = None, comm = MPI.COMM_WORLD)` | Map a structured parameter grid into a 2D/3D physical domain. |
 | function | `rectangular_surface(lower, upper, cells, *, diagonal = '00-11', cell_type = 'triangle', comm = MPI.COMM_WORLD)` | Mesh an XY rectangle at constant Z, normal +Z. |
 | function | `spherical_patches(*, center, radius, directions, faces, divisions, comm = MPI.COMM_WORLD)` | Mesh spherical Q1 panels defined by cyclic corner indices into 3D rays. |
 | function | `triangle_grid_connectivity(shape, *, diagonal = '00-11')` | Connect a structured vertex array [i,j] in its NumPy (C) order. |
@@ -1399,6 +1399,7 @@ and evidence remain in the linked guides and scientific function reference.
 | Kind | Public object | Purpose |
 | --- | --- | --- |
 | function | `geometric_stiffness(target, stress, *, measure = ufl.dx, name = 'KG')` | Return KG with tension-positive stress (compression destabilizes). |
+| function | `shell_geometric_stiffness(stiffness, reference_displacement, *, follower_pressure = None, name = 'KG')` | Signed shell stability tangent KG - KP about a frozen static field. |
 | class | `PlanarBeam(field, *, frame, axial_rigidity, bending_rigidity, formulation = 'total', transport = 'rigid')` | Small-strain beam in a fixed plane, with finite chord rotation. |
 | function | `axial_member_operator(trial, test, *, axial_rigidity, offset = None, name = 'K_axial')` | Linear truss on affine 3D intervals. Each segment defines its own tangent. |
 | function | `timoshenko_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam') -> OperatorForm` | Build a straight P1/P1 beam's six-channel elastic stiffness. |
@@ -1415,9 +1416,10 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `dkt_pressure(test, *, pressure, normal = None, outward_from = None, name = 'F_pressure')` | Uniform dead pressure on affine DKT triangles, including nodal moments. |
 | function | `laminated_shell_operator(trial, test, *, section, direction, normal = None, outward_from = None, drilling_scale = 1e-06, drilling = 'spin', shear_correction = 5 / 6, name = 'K_laminate')` | Small-rotation DKT triangle or MITC4 / MITC4+ quad with an ordered laminate. |
 | function | `shell_drilling_operator(stiffness, *, name = 'K_drill')` | Numerical part already included in laminate K; half its quadratic form is stabilization energy. |
-| function | `shell_pressure(test, *, pressure, normal = None, outward_from = None, name = 'F_pressure')` | Dead normal pressure on Q1 quadrilaterals or DKT triangles (with moments). |
+| function | `shell_pressure(test, *, pressure, normal = None, outward_from = None, name = 'F_pressure')` | Dead normal pressure on Q1/Q8 quadrilaterals or DKT triangles (with moments). |
 | function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = None, name = 'K_shell')` | Small-rotation, isotropic shell on a 3D midsurface. |
-| function | `linear_shell_mass_operator(trial, test, *, density, thickness, name = 'M_shell')` | Consistent Q1 midsurface mass with isotropic rotational regularization. |
+| function | `linear_shell_mass_operator(trial, test, *, density, thickness, inertia = None, name = 'M_shell')` | Consistent DKT or Q1 shell mass for a uniform symmetric section. |
+| function | `solid_shell_stiffness(displacement, material, *, thickness_axis = 2)` | Small-strain, isotropic Hex8 with 1 x 1 x 5 thickness integration. |
 | function | `elastic_joint(pair, law, *, normal, tangent = None, normal_expansion = 0.0, measure = ufl.dx)` | Constant-frame planar joint, with a pair of displacement traces. |
 | function | `line_shell_operator(trial, test, *, young, poisson, thickness, axisymmetric = False, layer_radius = False, name = 'K_line_shell')` | Elastic planar strip (unit width, free lateral contraction) or full revolution. |
 | function | `line_shell_load(test, *, traction = None, pressure = None, outward_from = None, on = None, axisymmetric = False, name = 'line_load')` | Global traction or dead pressure per midsurface area, including nodal moments. |

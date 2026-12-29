@@ -62,14 +62,19 @@ def dkt_curvature(argument):
                           ufl.cross(rotation, normal), normal)
 
 
-def _strains(argument, domain, xi=None, *, warped=False, dkt=False):
+def _is_q8(argument):
+    parts = argument.ufl_function_space().ufl_element().sub_elements
+    return len(parts) == 2 and parts[0].embedded_superdegree == 2
+
+
+def _strains(argument, domain, xi=None, *, warped=False, dkt=False, q8=False):
     normal = ufl.CellNormal(domain)
     tangent = ufl.Identity(3) - ufl.outer(normal, normal)
     u, rotation = ufl.split(argument)
     director_change = ufl.cross(rotation, normal)
     membrane = ufl.sym(tangent * ufl.grad(u) * tangent)
     curvature = ufl.sym(tangent * ufl.grad(director_change) * tangent)
-    if domain.ufl_cell().cellname == "quadrilateral":
+    if domain.ufl_cell().cellname == "quadrilateral" and not q8:
         from ._mitc4 import reference_coordinates, tied_shear
         if xi is None:
             xi = reference_coordinates(argument.ufl_function_space().mesh)
@@ -191,14 +196,15 @@ def dkt_pressure(test, *, pressure, normal=None, outward_from=None, name="F_pres
 
 
 def shell_pressure(test, *, pressure, normal=None, outward_from=None, name="F_pressure"):
-    """Dead normal pressure on Q1 quadrilaterals or DKT triangles (with moments)."""
+    """Dead normal pressure on Q1/Q8 quadrilaterals or DKT triangles (with moments)."""
     from dolfinx import fem
     from ._mitc4 import check_space
 
     domain = test.ufl_function_space().ufl_domain()
     if domain.ufl_cell().cellname != "quadrilateral":
         return dkt_pressure(test, pressure=pressure, normal=normal, outward_from=outward_from, name=name)
-    check_space(domain, test, test, allow_warp=True)
+    q8 = _is_q8(test)
+    check_space(domain, test, test, allow_warp=not q8, q8=q8)
     mesh = test.ufl_function_space().mesh
     data = _shell_side(mesh, normal, outward_from)
     p = float(pressure)
@@ -206,7 +212,7 @@ def shell_pressure(test, *, pressure, normal=None, outward_from=None, name="F_pr
         raise ValueError("Shell pressure must be finite.")
     n, _ = _oriented_normal(mesh, data)
     work = fem.Constant(mesh, p)*ufl.dot(n, ufl.split(test)[0])
-    return OperatorForm(name=name, expression=work*ufl.dx(domain=domain, degree=2),
+    return OperatorForm(name=name, expression=work*ufl.dx(domain=domain, degree=4 if q8 else 2),
                         kind="shell_pressure", role="vector", family="elastic_shell",
                         metadata=dict(data, pressure=p, configuration="reference"))
 
@@ -246,6 +252,30 @@ def _laminate_resultants(solution, data):
     if shear is not None:
         values["SQ"] = sign*shear
     return values
+
+
+def _shell_expressions(solution, data, *, warped=False):
+    if "laminate" in data:
+        return _laminate_resultants(solution, data), data["thickness"]
+    from ..backends._coefficients import live_scalars
+    domain = solution.function_space.mesh
+    dkt = data.get("interpolation") == "DKT"
+    e, b, g, _ = _strains(solution, domain, warped=warped, dkt=dkt,
+                          q8=data.get("interpolation") == "Q8")
+    n = ufl.CellNormal(domain)
+    P = ufl.Identity(3)-ufl.outer(n, n)
+    E, nu, t, k = live_scalars(solution, data["young"], data["poisson"],
+                               data["thickness"], data["shear_correction"])
+
+    def elastic(a):
+        return (1-nu)*a + nu*ufl.tr(a)*P
+
+    expressions = {"SF": E*t/(1-nu**2)*elastic(e),
+                   "SM": E*t**3/(12*(1-nu**2))*elastic(b),
+                   "SQ": k*E*t/(2*(1+nu))*g}
+    if dkt:
+        del expressions["SQ"]  # not an independent shear constitutive law
+    return expressions, t
 
 
 def _drilling_work(trial, test, data):
@@ -354,27 +384,58 @@ def laminated_shell_operator(trial, test, *, section, direction, normal=None,
                         kind="linear_shell", role="matrix", family="elastic_shell", metadata=data)
 
 
-def linear_shell_mass_operator(trial, test, *, density, thickness, name="M_shell"):
-    """Consistent Q1 midsurface mass with isotropic rotational regularization.
+def linear_shell_mass_operator(trial, test, *, density, thickness, inertia=None, name="M_shell"):
+    """Consistent DKT or Q1 shell mass for a uniform symmetric section.
 
-    Uniform symmetric section. All three rotation components receive rho*t³/12;
-    inertia about the normal is numerical. Inspect drilling participation.
+    'director' (DKT default) puts rho*t³/12 on the two tilting components.
+    'isotropic' (Q1 default) also assigns numerical drilling inertia. 'hermite'
+    integrates the thin DKT midsurface velocity at the three edge midpoints,
+    coupling transverse velocity to nodal rotation without extra rotary mass.
+    Director and Hermite mass can be singular; check the constrained space.
     """
     from ._mitc4 import check_space
     from ..backends._coefficients import live_scalars
 
     domain = ufl.domain.extract_unique_domain(trial)
-    check_space(domain, trial, test, allow_warp=True)
+    dkt = domain.ufl_cell().cellname == "triangle"
+    if dkt:
+        if _dkt_domain(trial) != _dkt_domain(test):
+            raise ValueError("Shell mass trial and test must share a mesh.")
+    else:
+        check_space(domain, trial, test, allow_warp=True)
+    if inertia is None:
+        inertia = "director" if dkt else "isotropic"
     rho, h = float(density), float(thickness)
     if not np.isfinite([rho, h]).all() or min(rho, h) <= 0:
         raise ValueError("Positive finite density and thickness required.")
     r, t = live_scalars(trial, rho, h)
     u, theta = ufl.split(trial)
     v, psi = ufl.split(test)
-    mass = r*t*(ufl.inner(u,v) + (t*t/12)*ufl.inner(theta,psi))
+    n = ufl.CellNormal(domain)
+    if inertia == "hermite" and dkt:
+        from ._mitc4 import reference_coordinates
+        xi = reference_coordinates(trial.ufl_function_space().mesh)
+        J = ufl.Jacobian(domain)
+
+        def midpoint(w, spin, edge, center):
+            # Edge Hermite interpolant, including the same moment arm as dkt_pressure.
+            a = J*ufl.as_vector(edge)
+            offset = ufl.dot(a, ufl.cross(ufl.grad(spin)*a, n))/8
+            return w + ufl.grad(w)*(J*(ufl.as_vector(center)-xi)) + n*offset
+
+        pairs = (((1.,0.), (.5,0.)), ((0.,1.), (0.,.5)), ((-1.,1.), (.5,.5)))
+        mass = r*t/3*sum(ufl.inner(midpoint(u,theta,a,c), midpoint(v,psi,a,c))
+                         for a,c in pairs)
+    elif inertia in ("director", "isotropic"):
+        rotary = (ufl.inner(ufl.cross(theta,n), ufl.cross(psi,n))
+                  if inertia == "director" else ufl.inner(theta,psi))
+        mass = r*t*(ufl.inner(u,v) + (t*t/12)*rotary)
+    else:
+        raise ValueError("Choose 'director', 'isotropic' or, on DKT only, 'hermite'.")
     return OperatorForm(name=name, expression=mass*ufl.dx(domain=domain, degree=2),
                         kind="linear_shell_mass", role="matrix", family="elastic_shell",
-                        metadata={"density": rho, "thickness": h, "drilling_inertia": "isotropic"})
+                        metadata={"density": rho, "thickness": h, "inertia": inertia,
+                                  "drilling_inertia": "isotropic" if inertia=="isotropic" else "none"})
 
 
 def linear_shell_operator(trial, test, *, young, poisson, thickness,
@@ -383,7 +444,8 @@ def linear_shell_operator(trial, test, *, young, poisson, thickness,
 
     Use fields.shell(domain) for global translation and axial rotation.
     Affine triangles use P2/CR1 or optional CST+DKT (no transverse shear).
-    Four-node facets use MITC4 shear with
+    Q8 on planar facets uses 3x3 membrane, bending and drilling integration
+    with 2x2 shear. Four-node facets use MITC4 shear with
     MITC4+ membrane tying on warped meshes. The section is homogeneous
     and symmetric about its reference midsurface.
     The drilling term is numerical, not an extra material modulus.
@@ -442,10 +504,12 @@ def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
     mesh = domain.ufl_cargo()
     xi = None
     warped = False
+    q8 = quadrilateral and _is_q8(trial)
     if quadrilateral:
         from ._mitc4 import check_space, reference_coordinates
-        warped = check_space(domain, trial, test, allow_warp=allow_warp)
-        xi = reference_coordinates(trial.ufl_function_space().mesh)
+        warped = check_space(domain, trial, test, allow_warp=allow_warp and not q8, q8=q8)
+        if not q8:
+            xi = reference_coordinates(trial.ufl_function_space().mesh)
     dkt = False
     if not quadrilateral:
         dkt = all(_is_dkt_pair(a.ufl_function_space()) for a in (trial, test))
@@ -458,8 +522,8 @@ def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
             xi = reference_coordinates(trial.ufl_function_space().mesh)
         else:
             _check_triangle(domain, mesh, trial.ufl_function_space(), test.ufl_function_space())
-    e, b, g, d = _strains(trial, domain, xi, warped=warped, dkt=dkt)
-    ev, bv, gv, dv = _strains(test, domain, xi, warped=warped, dkt=dkt)
+    e, b, g, d = _strains(trial, domain, xi, warped=warped, dkt=dkt, q8=q8)
+    ev, bv, gv, dv = _strains(test, domain, xi, warped=warped, dkt=dkt, q8=q8)
 
     from ..backends._coefficients import live_scalars
     parameters = E, nu, t, k, drill
@@ -470,16 +534,18 @@ def _elastic_form(trial, test, young, poisson, thickness, shear_correction,
 
     density = E*t/(1-nu**2)*isotropic(e, ev)
     density += E*t**3/(12*(1-nu**2))*isotropic(b, bv)
-    density += k*E*t/(2*(1+nu))*ufl.inner(g, gv)
-    density += drill*E*t**3/ufl.CellDiameter(domain)**2*d*dv
+    shear = k*E*t/(2*(1+nu))*ufl.inner(g, gv)
+    spin = drill*E*t**3/ufl.CellDiameter(domain)**2*d*dv
+    dx = ufl.dx(domain=domain, degree=2)
+    work = ((density + spin)*ufl.dx(domain=domain, degree=4) + shear*dx
+            if q8 else (density + shear + spin)*dx)
     E, nu, t, k, drill = parameters
-    return OperatorForm(name=name, expression=density*ufl.Measure(
-        "dx", domain=domain, metadata={"quadrature_degree": 2}),
+    return OperatorForm(name=name, expression=work,
         kind="linear_shell", role="matrix", family="elastic_shell",
         metadata={"young": E, "poisson": nu, "thickness": t,
                   "shear_correction": k, "drilling_scale": drill,
                   "kinematics": "small_rotation",
-                  "interpolation": ("DKT" if dkt else "MITC4_PLUS_Q1_Q1" if warped else
+                  "interpolation": ("Q8" if q8 else "DKT" if dkt else "MITC4_PLUS_Q1_Q1" if warped else
                                     "MITC4_Q1_Q1" if quadrilateral else "P2_CR1"),
                   "scope": ("experimental_bilinear_normal_director" if warped else
                             "experimental_faceted_isotropic_midsurface")})

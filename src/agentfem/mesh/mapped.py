@@ -42,7 +42,24 @@ def triangle_grid_connectivity(shape, *, diagonal="00-11"):
     return np.stack([np.stack(t,axis=-1) for t in triangles],axis=-2).reshape(-1,3)
 
 
-def _grid_arrays(axes, mapping, cell_type, degree, diagonal):
+def _close_seam(cells, points, sizes, axis):
+    """Identify two coincident end traces; axis 0 varies fastest."""
+    # Every (inner,outer) pair is one parameter line along the seam axis.
+    inner = int(np.prod(sizes[:axis], dtype=np.int64))
+    lines = points.reshape(-1, sizes[axis], inner, points.shape[1])
+    extent = np.ptp(lines, axis=1).max(axis=-1)
+    tolerance = 64*np.finfo(float).eps*extent
+    if np.any(np.max(abs(lines[:, 0] - lines[:, -1]), axis=-1) > tolerance):
+        raise ValueError("The mapped endpoints along periodic_axis must coincide.")
+    if np.any(np.max(abs(np.diff(lines, axis=1)), axis=-1) <= tolerance[:,None,:]):
+        raise ValueError("A periodic_axis edge has zero length.")
+    unique = np.ascontiguousarray(lines[:, :-1].reshape(-1, points.shape[1]))
+    indices = np.arange(len(unique), dtype=np.int64).reshape(-1, sizes[axis]-1, inner)
+    remap = np.concatenate((indices, indices[:, :1]), axis=1).ravel()
+    return remap[cells], unique
+
+
+def _grid_arrays(axes, mapping, cell_type, degree, diagonal, periodic_axis=None):
     axes = tuple(np.asarray(axis, dtype=float) for axis in axes)
     dimension = len(axes)
     if dimension not in (2, 3):
@@ -65,6 +82,14 @@ def _grid_arrays(axes, mapping, cell_type, degree, diagonal):
         raise ValueError("cell_type does not match the number of axes.")
     if cell_type == simplex_type and degree != 1:
         raise ValueError("Simplex subdivision currently requires geometry_degree=1.")
+    if periodic_axis is not None:
+        if (isinstance(periodic_axis, bool) or not isinstance(periodic_axis, (int, np.integer))
+                or not 0 <= periodic_axis < dimension):
+            raise ValueError("periodic_axis must be a single zero-based parameter axis.")
+        if degree != 1 or cell_type not in ("triangle", "quadrilateral", "hexahedron"):
+            raise ValueError("periodic_axis requires a linear triangle, quadrilateral or hexahedron.")
+        if len(axes[periodic_axis]) < 4:
+            raise ValueError("periodic_axis requires at least three intervals.")
     # Axis 0 varies fastest, matching the tensor-product/Basix convention.
     parameters = np.asarray([tuple(reversed(p)) for p in product(*reversed(axes))]).T
     points = parameters if mapping is None else np.asarray(mapping(parameters), dtype=float)
@@ -73,11 +98,18 @@ def _grid_arrays(axes, mapping, cell_type, degree, diagonal):
         raise ValueError("mapping must return finite coordinates for every point, "
                          "with at least as many physical axes as parameter axes (at most 3).")
     sizes = np.asarray([len(axis) for axis in axes], dtype=np.int64)
+
+    def finish(cells):
+        coordinates = np.ascontiguousarray(points.T)
+        if periodic_axis is None:
+            return cells, coordinates
+        return _close_seam(cells, coordinates, sizes, periodic_axis)
+
     if cell_type == "triangle":
         # Axis 0 varies fastest; map (i,j) in C order back to (j,i).
         triangles = triangle_grid_connectivity(sizes, diagonal=diagonal)
         triangles = triangles.reshape(sizes[0]-1,sizes[1]-1,2,3).swapaxes(0,1).reshape(-1,3)
-        return triangles % sizes[1]*sizes[0] + triangles // sizes[1], np.ascontiguousarray(points.T)
+        return finish(triangles % sizes[1]*sizes[0] + triangles // sizes[1])
     if diagonal != "00-11":
         raise ValueError("Diagonal selection is only available for triangles.")
     strides = np.concatenate(([1], np.cumprod(sizes[:-1])))
@@ -98,11 +130,11 @@ def _grid_arrays(axes, mapping, cell_type, degree, diagonal):
             a, b, c, d, e, f, g, h = nodes
             cells.extend(((a, b, d, h), (a, d, c, h), (a, c, g, h),
                           (a, g, e, h), (a, e, f, h), (a, f, b, h)))
-    return np.asarray(cells, dtype=np.int64), np.ascontiguousarray(points.T)
+    return finish(np.asarray(cells, dtype=np.int64))
 
 
 def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1,
-                diagonal="00-11", comm=MPI.COMM_WORLD):
+                diagonal="00-11", periodic_axis=None, comm=MPI.COMM_WORLD):
     """Map a structured parameter grid into a 2D/3D physical domain.
 
     ``axes`` specify geometry nodes (degree*cells+1 per axis), not only cell
@@ -113,11 +145,17 @@ def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1
     Supports Q1/Q2 quads/hexes and linear triangle/tetrahedron/prism subdivisions.
     For triangles choose a diagonal as in triangle_grid_connectivity;
     alternate_i alternates along axes[0], alternate_j along axes[1].
+    Set periodic_axis to a zero-based parameter direction to close one seam
+    on linear triangles, quads or hexes. Supply both endpoints (at least
+    three intervals); their physical images must coincide pointwise. Omit
+    the final station when indexing input nodes, with axis 0 fastest.
+    This merges nodes; it does not constrain spatially separated faces.
     The caller remains responsible for a nonfolding physical map; this is not
     a mesh-quality certificate. No crack, material or boundary is inferred.
     """
     return _root_grid(comm, "mapped_grid", cell_type, geometry_degree,
-                      lambda: _grid_arrays(axes, mapping, cell_type, geometry_degree, diagonal))
+                      lambda: _grid_arrays(axes, mapping, cell_type, geometry_degree,
+                                           diagonal, periodic_axis))
 
 
 def quarter_cylinder_grid(*, core_width, sectors, radii, heights,

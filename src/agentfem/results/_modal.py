@@ -89,9 +89,13 @@ def from_modal_step(step, *, output=None, strict_output: bool = False):
     }
     from ._thin_structure import beam_section, beam_vectors
     beam = beam_section(step.stiffness) is not None
+    shell = getattr(step.target, "kind", None) == "shell"
     for index, mode in enumerate(modes, start=1):
-        if beam:
-            mode, rotation = beam_vectors(mode)
+        if beam or shell:
+            if shell:
+                mode, rotation = mode.sub(0).collapse(), mode.sub(1).collapse()
+            else:
+                mode, rotation = beam_vectors(mode)
             mode.name, rotation.name = f"Mode_{index}", f"Mode_{index}_UR"
         result.add_field(
             f"Mode_{index}",
@@ -114,7 +118,7 @@ def from_modal_step(step, *, output=None, strict_output: bool = False):
                 "postprocessed": False,
             },
         )
-        if beam:
+        if beam or shell:
             result.add_field(rotation.name, rotation, description="Rotation of the mass-normalized mode.",
                              processing={"method": "modal_rotation", "mode": index,
                                          "normalization": "mass", "postprocessed": False})

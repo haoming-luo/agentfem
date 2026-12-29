@@ -7,7 +7,7 @@ This package gives users K/M/C/F language while keeping weak forms available in
 ``agentfem.forms`` and low-level assembly in ``agentfem.assembly``.
 """
 
-from .geometric import geometric_stiffness
+from .geometric import geometric_stiffness, shell_geometric_stiffness
 from .planar_beam import PlanarBeam
 from .beam import (axial_member_operator, timoshenko_beam_operator, timoshenko_mass_operator,
                    euler_bernoulli_beam_operator, euler_bernoulli_mass_operator,
@@ -17,6 +17,7 @@ from .pipe import PlanarPipe, planar_frame_operator, planar_frame_load
 from ._linear_shell import (dkt_curvature, dkt_pressure, laminated_shell_operator,
                             shell_drilling_operator, shell_pressure,
                             linear_shell_operator, linear_shell_mass_operator)
+from ._solid_shell import solid_shell_stiffness
 from ._elastic_joint import elastic_joint
 from .line_shell import line_shell_operator, line_shell_load
 from ._plastic_shell import plastic_shell
@@ -130,6 +131,7 @@ assemble_lumped_operator = lumped_operator
 
 __all__ = [
     "elastic_joint",
+    "solid_shell_stiffness",
     "linear_shell_operator",
     "linear_shell_mass_operator",
     "laminated_shell_operator",
@@ -151,6 +153,7 @@ __all__ = [
     "planar_frame_operator",
     "planar_frame_load",
     "geometric_stiffness",
+    "shell_geometric_stiffness",
     "LumpedMassOperator",
     "CellGradientEnergyOperator",
     "CellAverageGradientOperator",
