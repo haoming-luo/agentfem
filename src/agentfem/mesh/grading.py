@@ -94,43 +94,95 @@ def _structured_grid(create, comm, bounds, cells, cell_type, end_spacing):
     return domain
 
 
-def graded_axis(stations, divisions, *, bias, power=2.0):
-    """Construct an increasing coordinate axis with explicit breaks and spacing.
+def graded_axis(stations, divisions=None, *, bias=None, power=None,
+                intervals=None, arctan=None, uniform="direct"):
+    """Grade each span of a structured coordinate axis. Choose one rule.
 
-    Each span has its own positive division count and bias: 'start' clusters
-    at the lower station, 'end' at the upper one, 'uniform' does neither.
-    For example, bias=('end', 'start') grades both sides toward an interface.
-    These are geometry intervals, not interpolation orders.
+    * Power law: give increasing stations, positive integer divisions and
+      bias per span: "start", "end" or "uniform". The exponent power defaults
+      to 2. Example: graded_axis([0, 1, 3], [4, 6], bias=["end", "start"]).
+    * Signed arctangent: give monotone stations and intervals per span.
+      Positive strengths refine towards the second station, negative towards
+      the first, zero (the default) is uniform. Example:
+      graded_axis([0, 1, 3], intervals=[4, 6], arctan=[2, -3]).
+
+    Both examples refine towards x=1. Counts refer to geometry intervals.
+    In the second rule, uniform="incremental" uses repeated addition instead
+    of linspace. Accumulated roundoff is retained even at a shared station.
     """
     import numpy as np
 
-    x = np.asarray(stations, dtype=float)
-    counts, sides = tuple(divisions), tuple(bias)
-    if (x.ndim != 1 or len(x) < 2 or not np.isfinite(x).all() or not np.all(np.diff(x) > 0)
-            or len(counts) != len(x) - 1 or len(sides) != len(counts)):
-        raise ValueError("Supply increasing finite stations with one count and bias per span.")
-    if not isinstance(power, Real) or isinstance(power, bool) or not isfinite(power) or power <= 1:
-        raise ValueError("Grading power must be finite and greater than one.")
-    parts = []
-    for a, b, n, side in zip(x[:-1], x[1:], counts, sides, strict=True):
-        if not isinstance(n, Integral) or isinstance(n, bool) or n <= 0:
-            raise ValueError("Each span requires a positive integer division count.")
-        if side == "end":
-            # Use the endpoint as origin to retain a small distance to the
-            # graded end; for a zero start, scale the normalized coordinates.
-            t = np.linspace(1., 0., n+1)**power
-            segment = b * (1.-t) if a == 0. else b - (b-a) * t
-        elif side == "start":
-            segment = a + (b-a) * np.linspace(0., 1., n+1)**power
-        elif side == "uniform":
-            segment = np.linspace(a, b, n+1)
+    if (divisions is None) == (intervals is None):
+        raise ValueError("Choose either divisions with bias, or intervals with optional arctan.")
+    use_power = divisions is not None
+    if use_power:
+        if bias is None or arctan is not None or uniform != "direct":
+            raise ValueError("Use bias with divisions; arctan and incremental spacing require intervals.")
+        power = 2.0 if power is None else power
+        if (not isinstance(power, Real) or isinstance(power, bool)
+                or not isfinite(power) or power <= 1):
+            raise ValueError("Grading power must be finite and greater than one.")
+    elif bias is not None or power is not None:
+        raise ValueError("Bias and power require divisions, not intervals.")
+    if uniform not in ("direct", "incremental"):
+        raise ValueError("Uniform spacing must be 'direct' or 'incremental'.")
+
+    try:
+        stops = tuple(stations)
+        counts = tuple(divisions if use_power else intervals)
+        grading = bias if use_power else arctan
+        rules = (0,) * len(counts) if grading is None else tuple(grading)
+    except TypeError as exc:
+        raise ValueError("Supply stations, counts and per-span grading as sequences.") from exc
+    if (not counts or len(stops) != len(counts) + 1 or len(rules) != len(counts)
+            or any(isinstance(n, bool) or not isinstance(n, Integral) or n < 1 for n in counts)):
+        raise ValueError("Supply a positive integer count and grading per station pair.")
+    if use_power and any(not isinstance(v, str) or v not in ("start", "end", "uniform")
+                         for v in rules):
+        raise ValueError("Choose start, end or uniform for each bias.")
+    numbers = stops if use_power else stops + rules
+    if any(isinstance(v, bool) or not isinstance(v, Real) or not isfinite(v) for v in numbers):
+        raise ValueError("Stations and grading must be finite real numbers.")
+    stops = np.asarray(stops, dtype=float)
+    with np.errstate(over="ignore"):
+        spans = np.diff(stops)
+    if not np.isfinite(spans).all() or not (np.all(spans > 0) or not use_power and np.all(spans < 0)):
+        raise ValueError("Use finite monotone stations, increasing for power grading.")
+
+    parts = [stops[:1]]
+    for a, b, span, count, rule in zip(stops[:-1], stops[1:], spans, counts, rules, strict=True):
+        n = int(count)
+        if use_power:
+            if rule == "end":
+                # Keep small distances to the graded endpoint accurate.
+                t = np.linspace(1., 0., n + 1)[1:]**power
+                segment = b * (1. - t) if a == 0. else b - span * t
+            elif rule == "start":
+                segment = a + span * np.linspace(0., 1., n + 1)[1:]**power
+            else:
+                segment = np.linspace(a, b, n + 1)[1:]
+        elif rule:
+            strength = float(rule)
+            offset = span * np.arange(1, n + 1) / n
+            if strength < 0:
+                offset = span - offset
+            angle = np.arctan(abs(strength) * offset / span)
+            limit = np.arctan(abs(strength))
+            if strength < 0:
+                segment = a + span * (1 - angle / limit)
+            else:
+                segment = a + span * angle / limit
+        elif uniform == "incremental":
+            # Do not snap this endpoint to b: it belongs to the incoming span.
+            parts.append(np.cumsum(np.r_[a, np.full(n, span / n)])[1:])
+            continue
         else:
-            raise ValueError("Choose start, end or uniform for each bias.")
-        segment[0] = a
-        parts.append(segment[:-1])
-    axis = np.concatenate([*parts, x[-1:]])
-    if not np.isfinite(axis).all() or not np.all(np.diff(axis) > 0):
-        raise ValueError("Grading collapsed a span; check scale, power and division counts.")
+            segment = np.linspace(a, b, n + 1)[1:]
+        segment[-1] = b
+        parts.append(segment)
+    axis = np.concatenate(parts)
+    if not np.isfinite(axis).all() or not np.all(np.diff(axis) * np.sign(spans[0]) > 0):
+        raise ValueError("Grading collapsed a span; check scale, grading and division counts.")
     return axis
 
 

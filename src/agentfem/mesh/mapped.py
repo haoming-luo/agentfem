@@ -66,7 +66,21 @@ def _cell_mask(axes, degree, include):
     return mask
 
 
-def _grid_arrays(axes, mapping, cell_type, degree, diagonal, include=None):
+def _crossed_quads(quads, parameters, order):
+    """Split retained Basix Q1 cells around their parameter-space centres."""
+    centers = (parameters[:, quads[:, 0]] + parameters[:, quads[:, 3]]) * .5
+    if order == "edge":
+        first, second = quads[:, [0, 0, 2, 1]], quads[:, [1, 2, 3, 3]]
+    else:
+        first = quads[:, [0, 1, 3, 2]]
+        second = np.roll(first, -1, axis=1)
+    mid = np.broadcast_to(parameters.shape[1] + np.arange(len(quads))[:, None], first.shape)
+    triangles = np.stack([first, second, mid], axis=-1)
+    return triangles.reshape(-1, 3), np.hstack([parameters, centers])
+
+
+def _grid_arrays(axes, mapping, cell_type, degree, diagonal, include=None,
+                 triangle_order="oriented"):
     axes = tuple(np.asarray(axis, dtype=float) for axis in axes)
     dimension = len(axes)
     if dimension not in (2, 3):
@@ -86,9 +100,12 @@ def _grid_arrays(axes, mapping, cell_type, degree, diagonal, include=None):
         raise ValueError("cell_type does not match the number of axes.")
     if cell_type == simplex_type and degree != 1:
         raise ValueError("Simplex subdivision currently requires geometry_degree=1.")
+    crossed = cell_type == "triangle" and diagonal == "crossed"
+    if triangle_order != "oriented" and not (crossed and triangle_order == "edge"):
+        raise ValueError("Use 'oriented' triangle order, or 'edge' for crossed planar triangles.")
     sizes = np.asarray([len(axis) for axis in axes], dtype=np.int64)
     mask = _cell_mask(axes, degree, include) if include is not None else None
-    if cell_type == "triangle":
+    if cell_type == "triangle" and not crossed:
         # Convert the C order of the triangle helper to axis-0-fastest.
         triangles = triangle_grid_connectivity(sizes, diagonal=diagonal)
         triangles = triangles.reshape(sizes[0]-1, sizes[1]-1, 2, 3).swapaxes(0, 1).reshape(-1, 2, 3)
@@ -96,7 +113,7 @@ def _grid_arrays(axes, mapping, cell_type, degree, diagonal, include=None):
             triangles = triangles[mask]
         cells = (triangles % sizes[1]*sizes[0] + triangles // sizes[1]).reshape(-1, 3)
     else:
-        if diagonal != "00-11":
+        if diagonal != "00-11" and not crossed:
             raise ValueError("Diagonal selection is only available for triangles.")
         strides = np.concatenate(([1], np.cumprod(sizes[:-1])))
         counts = (sizes - 1) // degree
@@ -122,16 +139,33 @@ def _grid_arrays(axes, mapping, cell_type, degree, diagonal, include=None):
         used[cells] = True
         parameters = parameters[:, used]
         cells = used.cumsum(dtype=np.int64)[cells] - 1
+    if crossed:
+        cells, parameters = _crossed_quads(cells, parameters, triangle_order)
     points = parameters if mapping is None else np.asarray(mapping(parameters), dtype=float)
     if (points.ndim != 2 or not dimension <= points.shape[0] <= 3
             or points.shape[1] != parameters.shape[1] or not np.all(np.isfinite(points))):
         raise ValueError("mapping must return finite coordinates for every point, "
                          "with at least as many physical axes as parameter axes (at most 3).")
+    if triangle_order == "edge" and points.shape[0] != 2:
+        raise ValueError("Edge order has mixed orientation; use oriented triangles for surfaces.")
     return cells, np.ascontiguousarray(points.T)
 
 
+def mapped_grid_arrays(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1,
+                       diagonal="00-11", include=None, triangle_order="oriented"):
+    """Return (coordinates, cells) in serial input order, before mesh distribution.
+
+    Options match :func:`mapped_grid`. Use when an element array or node set
+    needs the original indices. Pass the arrays to :func:`from_arrays` with the
+    same cell type and degree. Input node numbers are not field DOF numbers.
+    """
+    cells, points = _grid_arrays(axes, mapping, cell_type, geometry_degree, diagonal,
+                                 include, triangle_order)
+    return points, np.ascontiguousarray(cells)
+
+
 def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1,
-                diagonal="00-11", include=None, comm=MPI.COMM_WORLD):
+                diagonal="00-11", include=None, triangle_order="oriented", comm=MPI.COMM_WORLD):
     """Map a structured parameter grid into a 2D/3D physical domain.
 
     ``axes`` specify geometry nodes (degree*cells+1 per axis), not only cell
@@ -146,11 +180,18 @@ def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1
     reach mapping. Place exact feature boundaries on cell edges.
     For triangles choose a diagonal as in triangle_grid_connectivity;
     alternate_i alternates along axes[0], alternate_j along axes[1].
+    With diagonal="crossed", append a centre per retained rectangle (axis 0
+    fastest) and map it together with the corners. Four consistently oriented
+    triangles surround each centre. For planar data exchange only, set
+    triangle_order="edge" to order edges bottom, left, top, right with
+    increasing parameter indices and the centre last in each triangle.
+    This gives mixed orientation; do not use it for oriented normals.
     The caller remains responsible for a nonfolding physical map; this is not
     a mesh-quality certificate. No crack, material or boundary is inferred.
     """
     return _root_grid(comm, "mapped_grid", cell_type, geometry_degree,
-                      lambda: _grid_arrays(axes, mapping, cell_type, geometry_degree, diagonal, include))
+                      lambda: _grid_arrays(axes, mapping, cell_type, geometry_degree,
+                                           diagonal, include, triangle_order))
 
 
 def quarter_cylinder_grid(*, core_width, sectors, radii, heights,

@@ -20,7 +20,7 @@ from agentfem import dependencies
 from agentfem import _mpi_collectives
 
 from .mapped import (
-    mapped_grid, polyline, rectangular_surface, triangle_grid_connectivity,
+    mapped_grid, mapped_grid_arrays, polyline, rectangular_surface, triangle_grid_connectivity,
     quarter_cylinder_grid, split_rectangle,
 )
 from .planar import PlanarPatch, PolygonPatch, QuadraticPatch, circular_arc
