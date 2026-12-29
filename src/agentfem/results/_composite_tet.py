@@ -102,6 +102,12 @@ class CompositeTetCellFields:
         return self.fields
 
 
+def _composite_storage_name(name, *, primary):
+    if primary:
+        return "U"
+    return {"Displacement": "U", "Velocity": "V", "Acceleration": "A"}.get(name, name)
+
+
 class CompositeTetTimeSeries:
     """Collective gather-to-root scientific output, no parallel HDF5 requirement.
 
@@ -228,11 +234,7 @@ class CompositeTetTimeSeries:
                     )
                 if not np.isfinite(values).all():
                     raise ValueError("Nonfinite composite output.")
-                name = {"Displacement": "U", "Velocity": "V", "Acceleration": "A"}.get(
-                    f.name, f.name
-                )
-                if i == 0:
-                    name = "U"
+                name = _composite_storage_name(f.name, primary=i == 0)
                 attributes.append(
                     (name, center, values, getattr(f, "_agentfem_processing", {}), tuple(f.ufl_shape))
                 )

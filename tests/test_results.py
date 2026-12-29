@@ -1676,6 +1676,71 @@ def test_two_dimensional_result_declares_warp_storage_contract(tmp_path):
     assert contract["warp_compatible"] is True
 
 
+def test_result_probe_uses_declared_names_after_live_fields_are_renamed(tmp_path):
+    domain = dolfinx_mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    temperature = fem.Function(fem.functionspace(domain, ("Lagrange", 2)), name="Temperature")
+    loss = fem.Function(fem.functionspace(domain, ("DG", 0)), name="Loss")
+    temperature.x.array[:] = 317.
+    loss.x.array[:] = 6.
+    result = results.SimulationResult("heat")
+    result.add_field("Loss", loss, location="cells", unit="W")
+    result.add_field("Temperature", temperature, unit="K",
+                     processing={"method": "primary_finite_element_solution"})
+    temperature.name = "T_flux"
+    loss.name = "loss_cell"
+    attach_result_field_output(result, tmp_path / "heat.xdmf", strict=True)
+    record = result.write_manifest(tmp_path / "result.json")
+    assert result.metadata["field_output"]["field_aliases"] == {
+        "Temperature": "T_flux", "Loss": "loss_cell",
+    }
+    for declared, stored, index, expected, unit in (
+        ("Temperature", "T_flux", {"node": 0}, 317., "K"),
+        ("Loss", "loss_cell", {"cell": 0}, 6., "W"),
+    ):
+        probe = results.probe_visualization(record, field=declared, **index)
+        assert probe == results.probe_visualization(record, field=stored, **index)
+        assert probe["value"] == expected
+        assert probe["unit"] == unit
+
+
+@pytest.mark.parametrize("stored, selected", [("Flux", ()), ("Flux", ("Temperature",)), ("q", ())])
+def test_result_field_storage_rejects_conflicting_names(tmp_path, stored, selected):
+    domain = dolfinx_mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    V = fem.functionspace(domain, ("Lagrange", 1))
+    result = results.SimulationResult("conflict")
+    result.add_field("Temperature", fem.Function(V, name=stored))
+    result.add_field("Flux", fem.Function(V, name="q"))
+    path = tmp_path / "fields.xdmf"
+    with pytest.raises(ValueError, match=repr(stored)):
+        results.write_result_fields(result, path, names=selected)
+    assert not path.exists() and not path.with_suffix(".h5").exists()
+
+
+def test_result_field_aliases_exclude_omitted_high_order_source(tmp_path):
+    domain = dolfinx_mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    result = results.SimulationResult("projection")
+    result.add_field("Temperature", fem.Function(fem.functionspace(domain, ("Lagrange", 1)), name="T"))
+    pressure = fem.Function(fem.functionspace(domain, ("DG", 1)), name="p")
+    pressure.x.array[:] = 9.
+    result.add_field("Pressure", pressure, unit="Pa", location="cells")
+    attach_result_field_output(result, tmp_path / "fields.xdmf", strict=True)
+    record = result.write_manifest(tmp_path / "result.json")
+    assert result.metadata["field_output"]["field_aliases"] == {"Temperature": "T"}
+    assert results.probe_visualization(record, field="Pressure_CELL", cell=0)["value"] == pytest.approx(9.)
+    with pytest.raises(ValueError, match="No Cell field 'Pressure'"):
+        results.probe_visualization(record, field="Pressure", cell=0)
+
+
+@pytest.mark.parametrize("reserved", ["U", "UMAG", "Displacement"])
+def test_result_field_aliases_respect_warp_names(tmp_path, reserved):
+    domain = dolfinx_mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    result = results.SimulationResult("warp")
+    result.add_field("Motion", fields.displacement(domain))
+    result.add_field("Heat", fem.Function(fem.functionspace(domain, ("Lagrange", 1)), name=reserved))
+    with pytest.raises(ValueError, match=reserved):
+        results.write_result_fields(result, tmp_path / "conflict.xdmf")
+
+
 def test_unified_xdmf_accepts_scalar_primary_field_on_reference_geometry(tmp_path):
     domain = mesh.rectangle(
         (0.0, 0.0),

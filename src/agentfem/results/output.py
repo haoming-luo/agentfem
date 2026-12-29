@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dc_field
 from pathlib import Path
 from types import SimpleNamespace
 import json
@@ -53,9 +53,13 @@ class ResultFieldArtifacts:
     geometry_dimension: int = 3
     physical_model_dimension: int = 3
     warp_compatible: bool = False
+    _field_aliases: dict[str, str] = dc_field(default_factory=dict, init=False, repr=False, hash=False)
 
     def summary(self) -> dict[str, object]:
         visualization = self.paraview if self.paraview is not None else self.xdmf
+        aliases = self._field_aliases.copy()
+        if self.warp_field is not None and self.warp_field_semantic is not None:
+            aliases[self.warp_field_semantic] = self.warp_field
         summary = {
             "status": "completed",
             "backend": self.backend,
@@ -77,11 +81,7 @@ class ResultFieldArtifacts:
             "geometry_dimension": self.geometry_dimension,
             "physical_model_dimension": self.physical_model_dimension,
             "warp_compatible": self.warp_compatible,
-            "field_aliases": (
-                {}
-                if self.warp_field is None or self.warp_field_semantic is None
-                else {self.warp_field_semantic: self.warp_field}
-            ),
+            "field_aliases": aliases,
         }
         if self.paraview is not None:
             summary["paraview"] = str(self.paraview)
@@ -930,6 +930,34 @@ def write_unified_xdmf_series(
     return xdmf
 
 
+def _result_field_aliases(result, pairs, *, warp_semantic, magnitude, comm):
+    """Keep declared and saved names unambiguous, including unselected records."""
+    declared = {name: name for name in result.fields}
+    if comm.size > 1:
+        from .._mpi_collectives import object_allgather
+
+        contract = (pairs, warp_semantic, sorted(declared))
+        if any(other != contract for other in object_allgather(comm, contract)):
+            raise ValueError("MPI output field names differ across ranks.")
+    if warp_semantic is not None:
+        primary = pairs[0][0]
+        if declared.setdefault(warp_semantic, primary) != primary:
+            raise ValueError(f"Ambiguous output field alias {warp_semantic!r}.")
+    if magnitude and "UMAG" in declared:
+        raise ValueError("UMAG is reserved for the generated displacement magnitude.")
+    stored = {"UMAG"} if magnitude else set()
+    aliases = {}
+    for name, saved in pairs:
+        if saved in stored:
+            raise ValueError(f"Duplicate/reserved output field name {saved!r}.")
+        if declared.get(saved, name) != name:
+            raise ValueError(f"Output name {saved!r} for {name!r} conflicts with another field.")
+        stored.add(saved)
+        if saved != name:
+            aliases[name] = saved
+    return aliases
+
+
 def write_result_fields(
     result,
     path,
@@ -943,6 +971,8 @@ def write_result_fields(
     Integration-point fields remain first-class entries in ``SimulationResult``
     but are not silently presented as ordinary nodal/cell visualization data.
     Their explicitly recovered ``*_CELL`` counterparts are written instead.
+    The artifact summary maps declared names to their actual saved names,
+    never to a recovery of an omitted field.
     """
 
     requested = tuple(str(item) for item in names)
@@ -1021,11 +1051,8 @@ def write_result_fields(
 
         if solution.function_space.ufl_element() == quad8_displacement_element():
             solution = interpolate_for_xdmf(solution, degree=2)
-    auxiliary = tuple(
-        getattr(item.field, "value", item.field)
-        for item in writable
-        if item is not primary
-    )
+    other_fields = tuple(item for item in writable if item is not primary)
+    auxiliary = tuple(getattr(item.field, "value", item.field) for item in other_fields)
     domain = solution.function_space.mesh
     physical_shape = tuple(getattr(solution, "ufl_shape", ()))
     vector_solution = len(physical_shape) == 1
@@ -1051,8 +1078,21 @@ def write_result_fields(
         warp_semantic = None
     selected_path = Path(path)
     from ..elements._composite_tet_dolfinx import is_composite_space
-    if is_composite_space(solution.function_space):
-        from ._composite_tet import CompositeTetTimeSeries
+    composite = is_composite_space(solution.function_space)
+    auxiliary_names = tuple(str(getattr(f, "name", "Field")) for f in auxiliary)
+    if composite:
+        from ._composite_tet import CompositeTetTimeSeries, _composite_storage_name
+
+        storage_name = _composite_storage_name(storage_name, primary=True)
+        auxiliary_names = tuple(_composite_storage_name(n, primary=False) for n in auxiliary_names)
+    pairs = ((primary.name, storage_name),) + tuple(
+        (item.name, name) for item, name in zip(other_fields, auxiliary_names, strict=True)
+    )
+    aliases = _result_field_aliases(
+        result, pairs, warp_semantic=warp_semantic if can_warp else None,
+        magnitude=can_warp and not composite and domain.comm.size == 1, comm=domain.comm,
+    )
+    if composite:
         if deformation_scale != 0:
             raise NotImplementedError("Composite fields use reference geometry; apply Warp By Vector in ParaView.")
         if selected_path.suffix.lower() != ".xdmf":
@@ -1078,19 +1118,12 @@ def write_result_fields(
     else:
         from .. import io
 
-        output_fields = []
-        for function in (solution, *auxiliary):
-            if function is solution:
-                coordinate_maps = getattr(domain.geometry, "cmaps", ())
-                degree = int(
-                    getattr(coordinate_maps[0], "degree", 1) if coordinate_maps else 1
-                )
-                function = io.interpolate_for_xdmf(
-                    function,
-                    degree=degree,
-                    name=storage_name,
-                )
-            output_fields.append(function)
+        coordinate_maps = getattr(domain.geometry, "cmaps", ())
+        degree = int(getattr(coordinate_maps[0], "degree", 1) if coordinate_maps else 1)
+        output_fields = (
+            io.interpolate_for_xdmf(solution, degree=degree, name=storage_name),
+            *auxiliary,
+        )
         with io.XDMFTimeSeries(selected_path, domain) as writer:
             writer.write_fields(float(time), *output_fields)
         paraview = selected_path.with_suffix(".pvd")
@@ -1099,7 +1132,7 @@ def write_result_fields(
         layout = "scientific_xdmf_plus_single_paraview_dataset"
         backend = "dolfinx_collective_xdmf_and_vtk"
     hdf5 = selected_path.with_suffix(".h5")
-    return ResultFieldArtifacts(
+    artifacts = ResultFieldArtifacts(
         xdmf=selected_path,
         hdf5=hdf5 if hdf5.exists() else None,
         paraview=paraview,
@@ -1123,6 +1156,8 @@ def write_result_fields(
             or item.name in recovered_discontinuous
         ),
     )
+    artifacts._field_aliases.update(aliases)
+    return artifacts
 
 
 def attach_result_field_output(
