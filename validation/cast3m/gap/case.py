@@ -43,7 +43,12 @@ conductivity, density, specific_heat = 14.6, 7800.0, 460.0  # W/(m K), kg/m³, J
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--no-expansion", action="store_true", help="Disable the thermal trigger by setting α=0")
 parser.add_argument("--young", type=float, default=young, help="Young's modulus in Pa")
+parser.add_argument(
+    "--switch-clearance", type=float, default=switch_clearance,
+    help="Start heating when the remaining gap falls strictly below this distance in m.",
+)
 args = parser.parse_args()
+switch_clearance = args.switch_clearance
 run = project.current_run()
 
 if not (0 < probe_depth < length and height > 0 and cells_along > 0 and cells_high > 0):
@@ -139,7 +144,10 @@ trigger = int(crossings[0]) if len(crossings) else None
 right_u, P9 = bar_history(fixed_x=2 * length + gap, heated_x=length + gap, switch=trigger)
 
 result = results.SimulationResult("thermal gap")
-result.add_scientific_inputs(model=Path(__file__), young=args.young, alpha=alpha)
+result.add_scientific_inputs(
+    model=Path(__file__), young=args.young, alpha=alpha,
+    gap=gap, switch_clearance=switch_clearance,
+)
 result.add_histories(
     stations,
     {

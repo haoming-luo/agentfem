@@ -11,6 +11,11 @@ the right tip acquires a prescribed temperature of 500 °C for the next
 increment. The right bar cannot influence the left, so the two histories
 can be computed in sequence. There is no force transfer.
 
+`--switch-clearance` is the **remaining** gap in metres, not the required
+travel. The first sampled instant with `left_tip > gap - switch_clearance`
+triggers the switch. Equality does not count. Both lengths are recorded in
+`scientific_inputs`; the clearance must be positive and less than the gap.
+
 Each bar has 10 × 1 QUA8 elements for heat and plane-strain elasticity.
 The outer ends stay at 20 °C and have zero axial displacement. Transverse
 displacement is zero throughout. Integrate the 46 specified increments
@@ -23,6 +28,9 @@ The deck uses the nearest node to x = 0.12 m (x = 0.1202 m) for P9 but
 x = 0.12 m for its error-function reference. Keep both coordinates. The
 mean absolute relative temperature error in °C over **all** post-switch
 samples must not exceed 5%. There is no score if the switch does not fire.
+The two project checks require a switch with later samples and test P9
+relative to that event. A delayed switch can still pass this temperature
+test. Use the independent check below to verify the first crossing.
 
 ## Reproduce
 
@@ -38,24 +46,39 @@ python check.py outputs/thermal-gap/base/result.json \
     outputs/thermal-gap/stiff/result.json outputs/thermal-gap/negative-alpha/result.json
 ```
 
-| Run | First switch | P9 error, 27 post-switch samples | Verification |
-| --- | ---: | ---: | --- |
-| base | 83 s | 4.213875% | passed |
-| stiff (2E) | 83 s | 4.213875% | passed |
-| negative-alpha (α = 0) | none | not applicable | rejected as expected |
+Optional fourth run: increase the clearance from 100 to 101 µm. The required
+travel drops from 100 to 99 µm, so the switch should fire one sample earlier.
 
-At 82 and 83 s the left tip advances 99.443 and 100.046 µm. Doubling E
-cannot change free axial expansion; suppressing expansion preserves the
-left temperature but keeps P9 at 20 °C. Both controls keep the same thermal
-inputs and event rule. All three solves completed.
+```bash
+agentfem run --run-id earlier --require-verified --json -- --switch-clearance 0.000101
+python check.py outputs/thermal-gap/base/result.json \
+    outputs/thermal-gap/stiff/result.json outputs/thermal-gap/negative-alpha/result.json \
+    outputs/thermal-gap/earlier/result.json
+```
+
+| Run | First switch | Later samples | P9 error | Verification |
+| --- | ---: | ---: | ---: | --- |
+| base | 83 s | 27 | 4.213875% | passed |
+| stiff (2E) | 83 s | 27 | 4.213875% | passed |
+| negative-alpha (α = 0) | none | 0 | not applicable | rejected as expected |
+| earlier (101 µm) | 82 s | 28 | 4.142246% | passed |
+
+At 81, 82 and 83 s the left tip advances 98.836, 99.443 and 100.046 µm.
+Doubling E cannot change free axial expansion; suppressing expansion
+preserves the left temperature but keeps P9 at 20 °C. All four solves
+completed. In a separate copy, halving the imposed temperature rise
+(500 → 260 °C at the hot end) limited the travel to 66.838 µm and failed
+the closure check, as expected.
 
 `check.py` independently assembles one-dimensional quadratic mass and
 conductivity matrices. Zero axial stress and zero lateral strains give
-axial strain α ΔT (1+ν)/(1−ν). At every one of 47 stations it checks both
-tip displacements (1e−12 m) and temperatures 20 mm from each inner end
-(1e−8 K). Maximum differences over the three runs were 1.36e−18 m and
-1.99e−12 K. This is a discrete cross-check, not a new Cast3M run.
+axial strain α ΔT (1+ν)/(1−ν). The checker integrates this strain at all
+47 stations, finds the first strict crossing independently and starts the
+right bar from that station. It checks both tip displacements (1e−12 m),
+both temperatures 20 mm from the inner ends (1e−8 K) and the P9 score.
+Maximum differences over the four runs were 1.362e−18 m and 1.99e−12 K.
+This is a discrete cross-check, not a new Cast3M run.
 
 Installed macOS arm64 CPython 3.11 wheel SHA-256:
-`a61c43818b4f179a4b54a7973805741c76d12582ab6d67cb88ff4cc64ce7d068`.
+`717ecb89b2d5ec31896afa366d10a45e801b78bb53673460a87ad3a163845595`.
 Only the four histories are published, not two-dimensional field archives.

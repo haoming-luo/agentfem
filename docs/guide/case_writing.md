@@ -42,6 +42,24 @@ Reuse platform sampling, history and table writers. Before adding shared code
 show a second distinct configuration, a changed input and a rejected input;
 see the [architecture review](../reference/benchmark_architecture.md#review-a-new-case-or-a-migration).
 
+## Change the model without moving the goalposts
+
+Keep dimensions, material constants, supports and loads close to their use.
+Derive dependent locations and units from those inputs. Label the quantities
+held fixed by the reference, such as the load in a published test.
+
+For example, double only the width of a uniformly compressed block. At fixed
+overtravel and thickness the mean stress stays the same and the resultant
+doubles. Then halve the stroke below first contact. The unloaded solution
+may converge, but must fail the original reaction check. Include both runs
+when reviewing a new interface.
+
+Use `result.add_scientific_inputs(...)` for the actual choices, with units or
+scales. When comparing saved runs, `scientific_inputs_equal: null` means
+insufficient declarations. Even a match refers only to the declared inputs.
+Bind tables to files created by the run. File verification checks integrity;
+`agentfem run --require-verified` also requires passing numerical claims.
+
 ## Review card · v1
 
 Read the script before running it. Give **one point per evidenced item** in
