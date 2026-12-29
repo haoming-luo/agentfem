@@ -199,42 +199,25 @@ class ForceMomentResultant:
 
 
 def integral(expression, *, measure=ufl.dx, comm=None):
-    """Return the global integral of a scalar, vector, or tensor expression."""
-
-    shape = tuple(getattr(expression, "ufl_shape", ()))
-    selected_comm = comm or _comm_from_measure(measure)
-    if not shape:
-        return _assemble_component(expression, measure, selected_comm)
-    values = np.empty(shape, dtype=float)
-    for index in np.ndindex(shape):
-        values[index] = _assemble_component(
-            expression[index],
-            measure,
-            selected_comm,
-        )
-    return values
+    """Integrate a scalar, vector or tensor. By default use the field's mesh."""
+    return _moments(expression, measure, comm)[0]
 
 
 def average(expression, *, measure=ufl.dx, comm=None):
     """Return the measure-weighted global average of an expression."""
-
-    selected_comm = comm or _comm_from_measure(measure)
-    volume = _assemble_component(ufl.as_ufl(1.0), measure, selected_comm)
+    value, volume = _moments(expression, measure, comm, weight=1.)
     if volume <= 0.0:
         raise ValueError("average requires a measure with positive total weight.")
-    return integral(expression, measure=measure, comm=selected_comm) / volume
+    return value / volume
 
 
 def l2_norm(expression, *, measure=ufl.dx, comm=None) -> float:
-    """Return ``sqrt(integral(inner(value, value)))`` globally."""
-
-    selected_comm = comm or _comm_from_measure(measure)
-    squared = _assemble_component(
-        ufl.inner(expression, expression),
-        measure,
-        selected_comm,
-    )
-    return sqrt(max(0.0, squared))
+    """Return the global L² norm. Invalid data must not look like zero error."""
+    field = field_api.unwrap(expression)
+    squared = integral(ufl.inner(field, field), measure=measure, comm=comm)
+    if squared < 0.:
+        raise ValueError("l2_norm requires a nonnegative integral of the squared field.")
+    return sqrt(squared)
 
 
 def quadrature_extrema(
@@ -280,7 +263,7 @@ def region_integral(expression, *, on, study=None):
     """
 
     weight = _axisymmetric.integration_weight(on.domain, study)
-    return integral(weight * expression, measure=_region_measure(on))
+    return integral(weight * field_api.unwrap(expression), measure=_region_measure(on))
 
 
 def region_average(expression, *, on, study=None):
@@ -288,23 +271,22 @@ def region_average(expression, *, on, study=None):
 
     weight = _axisymmetric.integration_weight(on.domain, study)
     measure = _region_measure(on)
-    denominator = integral(weight, measure=measure, comm=on.domain.comm)
+    value, denominator = _moments(weight * field_api.unwrap(expression), measure, on.domain.comm, weight=weight)
     if denominator <= 0.0:
         from ..validation import ValidationReport, issue
         ValidationReport.from_issues((issue("AFM-REGION-EMPTY", "observation.region",
             "region_average requires a region with positive measure.",
             hint="Inspect the region selector/tag and physical measure before computing an average.",
             region=getattr(on, "name", None), measure=float(denominator)),), scope="result_observation").raise_if_errors()
-    return integral(weight * expression, measure=measure, comm=on.domain.comm) / denominator
+    return value / denominator
 
 
 def region_measure(*, on, study=None) -> float:
     """Return the global length, area, or volume of a named region."""
 
     measure = _region_measure(on)
-    comm = _comm_from_measure(measure)
     weight = _axisymmetric.integration_weight(on.domain, study)
-    return float(_assemble_component(weight, measure, comm))
+    return integral(weight, measure=measure, comm=on.domain.comm)
 
 
 def boundary_resultant(traction, *, on, study=None):
@@ -1071,19 +1053,23 @@ def sample_path(
 
 
 def _path_coordinates(domain, start, end, vertices, count):
-    selected_count = integer_index(count)
-    if isinstance(count, bool):
+    if isinstance(count, (bool, np.bool_)):
         raise ValueError("sample_path count must be an integer.")
+    selected_count = integer_index(count)
     if selected_count < 2:
         raise ValueError("sample_path count must be at least two.")
     if vertices is not None:
         if start is not None or end is not None:
             raise ValueError("AFM-PATH-INPUT: use vertices or start/end, not both.")
-        waypoints = _point_array(vertices, domain)[:, :domain.geometry.dim]
+        waypoints = _point_array(vertices, domain)
     else:
         if start is None or end is None:
             raise ValueError("AFM-PATH-INPUT: supply start/end or vertices.")
-        waypoints = np.vstack((_single_point(start, domain), _single_point(end, domain)))[:, :domain.geometry.dim]
+        waypoints = np.vstack((_single_point(start, domain), _single_point(end, domain)))
+    dim = domain.geometry.dim
+    if np.any(waypoints[:, dim:] != 0.):
+        raise ValueError("Coordinates outside the geometric dimension must be zero.")
+    waypoints = waypoints[:, :dim]
     if len(waypoints) < 2:
         raise ValueError("AFM-PATH-INPUT: at least two vertices are required.")
     lengths = np.linalg.norm(np.diff(waypoints, axis=0), axis=1)
@@ -1168,23 +1154,41 @@ def sample_rectilinear_grid(
     )
 
 
-def _assemble_component(expression, measure, comm) -> float:
+def _local_integral(form):
+    from dolfinx import has_petsc
     from .. import assembly
-    form = assembly.make_form(expression * measure)
-    local = fem.assemble_scalar(form)
-    return float(comm.allreduce(local, op=MPI.SUM))
+
+    if not has_petsc and len(form.integrals()) > 1:
+        # The precompiled inventory is by integral, not by sum or tag ID.
+        return sum(fem.assemble_scalar(assembly.make_form(ufl.Form([term])))
+                   for term in form.integrals())
+    return fem.assemble_scalar(assembly.make_form(form))
 
 
-def _comm_from_measure(measure):
-    domain = measure.ufl_domain()
-    cargo = None if domain is None else domain.ufl_cargo()
-    comm = getattr(cargo, "comm", None)
+def _moments(expression, measure, comm, *, weight=None):
+    """Reduce every component and the optional normalization in one collective."""
+    field = ufl.as_ufl(field_api.unwrap(expression))
+    if isinstance(measure, ufl.Measure) and measure.ufl_domain() is None:
+        domain = ufl.domain.extract_unique_domain(field)
+        if domain is None:
+            raise ValueError("A constant needs an integration measure with a mesh.")
+        measure = measure.reconstruct(domain=domain)
+    shape = field.ufl_shape
+    terms = [field[i] * measure for i in np.ndindex(shape)] if shape else [field * measure]
     if comm is None:
-        raise ValueError(
-            "Could not infer an MPI communicator from the integration measure; "
-            "pass comm=... explicitly."
-        )
-    return comm
+        domain = ufl.domain.extract_unique_domain(terms[0])
+        comm = domain.ufl_cargo().comm
+    if weight is not None:
+        terms.append(ufl.as_ufl(weight) * measure)
+    local = np.array([_local_integral(term) for term in terms], dtype=float)
+    values = np.empty_like(local)
+    comm.Allreduce(local, values, op=MPI.SUM)
+    if not np.isfinite(values).all():
+        raise ValueError("Expected finite integrated results on all ranks.")
+    volume = None
+    if weight is not None:
+        values, volume = values[:-1], float(values[-1])
+    return (values.reshape(shape) if shape else float(values[0])), volume
 
 
 def _region_measure(region):

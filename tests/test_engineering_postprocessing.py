@@ -17,9 +17,40 @@ def scalar_field(domain, offset=0., shape=()):
     return function
 
 
+def test_common_field_moments_and_nonfinite_rejection():
+    import ufl
+
+    domain = mesh.rectangle((0., 0.), (1., 1.), (4, 4), comm=MPI.COMM_WORLD)
+    field = scalar_field(domain, offset=1.)
+    assert results.integral(field) == pytest.approx(2.5)
+    assert results.l2_norm(field) == pytest.approx(np.sqrt(20./3.))
+    vector = ufl.as_vector((field, field + 1., 3.*field))
+
+    class Counter:
+        reductions = 0
+
+        def Allreduce(self, local, values, op):
+            self.reductions += 1
+            domain.comm.Allreduce(local, values, op=op)
+
+    comm = Counter()
+    np.testing.assert_allclose(results.average(vector, comm=comm), (2.5, 3.5, 7.5))
+    assert comm.reductions == 1
+    np.testing.assert_allclose(results.integral(ufl.outer(vector, vector))[0], (20./3., 55./6., 20.))
+    if domain.comm.rank == 0:
+        field.x.array[:] = np.nan
+    for operation in (results.integral, results.average, results.l2_norm):
+        with pytest.raises(ValueError, match="finite integrated"):
+            operation(field)
+
+
 def test_polyline_distance_and_values():
     domain = mesh.rectangle((0., 0.), (2., 1.), (4, 4), comm=MPI.COMM_WORLD)
     function = scalar_field(domain)
+    with pytest.raises(ValueError, match="geometric dimension"):
+        results.sample_path(function, start=(0., 0., 7.), end=(2., 1., 7.))
+    with pytest.raises(ValueError, match="geometric dimension"):
+        results.sample_path(function, vertices=((0., 0., 0.), (1., .5, 7.), (2., 1., 0.)))
     sampled = results.sample_path(function, vertices=((0., 0.), (2., 0.), (2., 1.)), count=7)
     np.testing.assert_allclose(sampled.distance, np.linspace(0., 3., 7))
     np.testing.assert_allclose(sampled.values, [0., .5, 1., 1.5, 2., 3., 4.], atol=1e-13)
