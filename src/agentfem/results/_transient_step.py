@@ -129,6 +129,7 @@ def _attach_transient_output(result, step, output_fields) -> None:
     result.metadata["transient"] = {
         "completed_steps": int(step.completed_steps),
         "total_steps": int(step.steps),
+        **({"stopped_by_event": True} if getattr(step, "stopped_by_event", False) else {}),
         "output_start_time": output_start,
         "output_scope": (
             None

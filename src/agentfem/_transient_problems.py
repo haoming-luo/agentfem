@@ -50,9 +50,16 @@ class _SecondOrderResultIO:
         progress=None,
         comm=None,
         metadata=None,
+        stop_when=None,
+        on_frame=None,
     ):
+        """Advance and collect results. Serial unbatched explicit dynamics also
+        accepts run's terminal event and frame callbacks, before stepping only.
+        """
         return _solve_transient_result(
             self,
+            stop_when=stop_when,
+            on_frame=on_frame,
             solution=self.state.u.value,
             default_fields=(
                 self.state.u.value,
@@ -1537,6 +1544,8 @@ def _solve_transient_result(
     progress,
     comm,
     metadata,
+    stop_when=None,
+    on_frame=None,
 ):
     """Shared transient solve/output/result lifecycle for all equation orders."""
 
@@ -1548,15 +1557,25 @@ def _solve_transient_result(
     if not selected_history and context is not None:
         selected_history = context.configured_history
     _validate_transient_output(selected_output)
-    _configure_transient_history(step, selected_history)
     ended = step.completed_steps >= step.steps or getattr(step, "stopped_by_event", False)
+    events = {}
+    if stop_when is not None or on_frame is not None:
+        if not isinstance(step, ExplicitDynamicsStep):
+            raise ValueError("Terminal events and frame callbacks require explicit dynamics.")
+        if ended:
+            raise RuntimeError("Request terminal events and frame callbacks before completion.")
+        events = dict(stop_when=stop_when, on_frame=on_frame)
     if selected_output is not None and ended:
         raise RuntimeError(
             "Transient field output must be requested before completion; "
             "completed steps cannot be reconstructed from final state alone."
         )
-    if not ended:
+    if ended:
+        _configure_transient_history(step, selected_history)
+    else:
+        # Each run validates and binds requests once, before advancing.
         step.run(
+            **events,
             output=selected_output,
             fields=fields,
             history=selected_history,

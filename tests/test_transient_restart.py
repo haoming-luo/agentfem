@@ -392,6 +392,41 @@ def test_terminal_frame_is_unique_and_result_does_not_continue(tmp_path, stop):
         step.run()
 
 
+def test_one_call_terminal_result_includes_unscheduled_peak_and_field(tmp_path):
+    step = _dynamic_step(implicit=False)
+    step.save_every, step.history_every = 2, 4
+    visits, frames = [], []
+
+    def response(step, t):
+        visits.append(t)
+        return {"traction": [0., 10., 4., -1.][step.completed_steps]}
+
+    sensor = results.history_group(response, units={"traction": "Pa"})
+    solution = step.solve_result(
+        output=tmp_path / "event.xdmf",
+        history=sensor,
+        stop_when=lambda info: sensor.current["traction"] < 0.,
+        on_frame=lambda info: frames.append(info.index),
+    )
+    assert visits == [k*step.dt for k in range(4)]
+    assert frames == [0, 2, 3]
+    assert solution.metadata["transient"]["stopped_by_event"]
+    assert solution.metadata["transient"]["completed_steps"] == 3
+    assert sensor.maximum["traction"] == 10.
+    np.testing.assert_array_equal(solution.histories["traction"].values, [0., -1.])
+    np.testing.assert_array_equal(step.last_output_frame_times, np.array(frames)*step.dt)
+    with pytest.raises(RuntimeError, match="before completion"):
+        step.solve_result(on_frame=frames.append)
+    assert frames == [0, 2, 3]
+
+
+def test_implicit_does_not_ignore_explicit_callbacks():
+    step = _dynamic_step(implicit=True)
+    with pytest.raises(ValueError, match="require explicit"):
+        step.solve_result(stop_when=lambda info: True)
+    assert step.completed_steps == 0
+
+
 @pytest.mark.parametrize("implicit", [False, True])
 def test_standard_and_explicit_dynamics_share_probe_history(implicit):
     step = _dynamic_step(implicit=implicit)
