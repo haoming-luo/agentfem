@@ -295,6 +295,7 @@ _CORE_SOURCE_TEST_MAP = {
     ),
     "src/agentfem/_transient_problems.py": (
         "tests/test_initial_motion_balance.py",
+        "tests/test_dynamic_residual_history.py",
         "tests/test_histories.py",
         "tests/test_common_workflows.py",
         "tests/test_first_order_operator_lifecycle.py",
@@ -541,9 +542,11 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_uniform_hex_global.py",
         "tests/test_transient_restart.py",
     ),
-    "src/agentfem/fracture": ("tests/test_fracture_v5.py",),
+    "src/agentfem/fracture": ("tests/test_fracture_v5.py", "tests/test_front_speed.py"),
+    "src/agentfem/spaces.py": ("tests/test_reference_boundary.py",),
     "src/agentfem/mesh/": (
         "tests/test_element_contracts.py",
+        "tests/test_graded_crossed_grid.py",
         "tests/test_mesh_face_tolerance.py",
         "tests/test_mesh_formats.py",
         "tests/test_mesh_quality.py",
@@ -591,7 +594,16 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_cell_sample_contract.py", "tests/test_incident_samples.py",
         "tests/test_engineering_observations.py",
     ),
+    "src/agentfem/results/_history_group.py": ("tests/test_transient_restart.py",),
+    "src/agentfem/results/plan.py": ("tests/test_named_motion_probe.py",),
+    "src/agentfem/results/dynamic_history.py": (
+        "tests/test_dynamic_residual_history.py", "tests/test_curved_point_sampling.py",
+        "tests/test_named_motion_probe.py",
+    ),
+    "src/agentfem/results/harmonic.py": ("tests/test_harmonic.py", "tests/test_curved_point_sampling.py"),
+    "src/agentfem/results/_point_location.py": ("tests/test_curved_point_sampling.py",),
     "src/agentfem/results/_point_sampling.py": (
+        "tests/test_curved_point_sampling.py",
         "tests/test_cell_sample_contract.py", "tests/test_engineering_observations.py",
     ),
     "src/agentfem/results/core.py": (
@@ -693,7 +705,17 @@ _CORE_SOURCE_MPI_TEST_MAP = {
         "tests/test_lumped_mass_contract.py", "tests/test_cell_sample_contract.py",
     ),
     "src/agentfem/results/_cell_samples.py": ("tests/test_cell_sample_contract.py",),
-    "src/agentfem/results/_point_sampling.py": ("tests/test_cell_sample_contract.py",),
+    "src/agentfem/results/_point_sampling.py": ("tests/test_cell_sample_contract.py", "tests/test_curved_point_sampling.py"),
+    "src/agentfem/results/_point_location.py": ("tests/test_curved_point_sampling.py",),
+    "src/agentfem/results/plan.py": ("tests/test_named_motion_probe.py",),
+    "src/agentfem/results/dynamic_history.py": (
+        "tests/test_dynamic_residual_history.py", "tests/test_curved_point_sampling.py",
+        "tests/test_named_motion_probe.py",
+    ),
+    "tests/test_graded_crossed_grid.py": ("tests/test_graded_crossed_grid.py",),
+    "tests/test_curved_point_sampling.py": ("tests/test_curved_point_sampling.py",),
+    "tests/test_dynamic_residual_history.py": ("tests/test_dynamic_residual_history.py",),
+    "tests/test_named_motion_probe.py": ("tests/test_named_motion_probe.py",),
     "tests/test_cell_sample_contract.py": ("tests/test_cell_sample_contract.py",),
     "src/agentfem/_step_builders_contact.py": (
         "tests/test_rigid_obstacle_contact.py",
@@ -719,6 +741,7 @@ _CORE_SOURCE_MPI_TEST_MAP = {
     "src/agentfem/_step_builders_dynamics.py": ("tests/test_initial_motion_balance.py",),
     "src/agentfem/_transient_problems.py": (
         "tests/test_initial_motion_balance.py",
+        "tests/test_dynamic_residual_history.py",
         "tests/test_first_order_operator_lifecycle.py",
         "tests/test_parallel_transient.py",
     ),
@@ -814,6 +837,7 @@ _CORE_SOURCE_MPI_TEST_MAP = {
     "src/agentfem/fracture": ("tests/test_parallel_cohesive.py",),
     "src/agentfem/mesh/": (
         "tests/test_element_contracts.py",
+        "tests/test_graded_crossed_grid.py",
         "tests/test_mesh_face_tolerance.py",
         "tests/test_mixed_cell_topologies.py",
     ),

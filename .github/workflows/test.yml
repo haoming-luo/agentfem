@@ -496,6 +496,8 @@ jobs:
           tests/test_install_discovery.py
           tests/test_model_review_workflow.py tests/test_model_settings.py tests/test_resource_budget.py
           tests/test_mesh_identity_batch.py
+          tests/test_graded_crossed_grid.py tests/test_front_speed.py
+          tests/test_dynamic_residual_history.py tests/test_curved_point_sampling.py tests/test_named_motion_probe.py
           tests/test_product_diagnostics.py tests/test_series_observation.py
           tests/test_mpi_collectives.py
 
@@ -729,6 +731,8 @@ jobs:
           tests/test_fracture_ring_binding.py
           tests/test_transient_input_recovery.py
           tests/test_cell_sample_contract.py
+          tests/test_graded_crossed_grid.py tests/test_dynamic_residual_history.py tests/test_named_motion_probe.py
+          tests/test_curved_point_sampling.py
           tests/test_parallel_uniform_hex.py
           tests/test_parallel_viscoelasticity.py
 
