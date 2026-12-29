@@ -599,7 +599,18 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
         default_factory=OperatorLifecycleLedger, init=False, repr=False,
     )
 
+    def _check_scheme(self) -> None:
+        # Both the effective operator and the nonlinear residual contain these
+        # coefficients as literals. Refreshing the matrix cannot change them.
+        if (self.dt, self.parameters) != self._bound_scheme:
+            self.close()
+            raise RuntimeError(
+                "AFM-DYNAMICS-OPERATOR-001: dt and integration parameters are fixed at construction. "
+                "Restore them to continue, or build a new step."
+            )
+
     def __post_init__(self) -> None:
+        self._bound_scheme = (self.dt, self.parameters)
         selected = str(self.operator_policy).strip().lower().replace("-", "_")
         allowed = {"auto", "reuse", "refresh_each_step"}
         if selected not in allowed:
@@ -653,6 +664,7 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
         from . import io
         from .diagnostics import comm_of, print_on_root
 
+        self._check_scheme()
         selected_comm = comm if comm is not None else comm_of(self.state.u)
         _validate_checkpoint_policy(self)
         _configure_transient_history(self, history)
@@ -794,6 +806,7 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
         evaluation_time = (1.0 - p.alpha_f) * time_value + p.alpha_f * (time_value - dt)
         with load_trial(self.update_load, evaluation_time):
             try:
+                self._check_scheme()
                 self._solve_problem()
             except BaseException:
                 self.state.rollback()
@@ -955,15 +968,14 @@ class _NonlinearNewmark(ImplicitDynamicsStep):
             self.close()
 
     def close(self):
-        if self.problem._snes_bindings is not None:
-            self.problem._snes_bindings.clear()
+        if self.problem._solve_workspace is not None:
+            self.problem._solve_workspace.clear()
 
     def operator_lifecycle_summary(self):
         summary = dict(kind="transient_nonlinear_corrector", matrix_reused=False,
                        selected_policy="refresh_each_step", linearization="automatic")
-        bindings = self.problem._snes_bindings
-        if bindings is not None:
-            summary.update(snes_setups=bindings.setups, snes_binding_reuses=bindings.reuses)
+        if self.problem._solve_workspace is not None:
+            summary.update(self.problem._solve_workspace.summary())
         return summary
 
 

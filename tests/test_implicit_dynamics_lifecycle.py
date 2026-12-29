@@ -165,8 +165,9 @@ def test_refresh_policy_matches_reuse_and_assembles_each_step():
     assert refreshed_lifecycle["solve_count"] == 4
 
 
-def test_reuse_fails_closed_if_step_operator_controls_change():
-    step = _implicit_cantilever("reuse", steps=2)
+@pytest.mark.parametrize("policy", ["reuse", "refresh_each_step"])
+def test_reuse_fails_closed_if_step_operator_controls_change(policy):
+    step = _implicit_cantilever(policy, steps=2)
     step.run(until_step=1)
     step.dt *= 2.0
 

@@ -1511,6 +1511,13 @@ def _solve_variational(residual_form, solution, *, bcs, jacobian_form, options,
             solution.x.scatter_forward()
 
 
+def _variational_workspace():
+    """Offer reusable bindings only on backends that can safely own them."""
+    from dolfinx import has_petsc
+
+    return _SNESBindings() if has_petsc else None
+
+
 class _SNESBindings:
     """One serial history's live forms, callbacks and SNES workspace, never its values."""
 
@@ -1521,6 +1528,9 @@ class _SNESBindings:
     def clear(self):
         # NonlinearProblem owns and destroys its PETSc objects.
         self._problem = self._objects = self._configuration = None
+
+    def summary(self):
+        return {"snes_setups": self.setups, "snes_binding_reuses": self.reuses}
 
     def __call__(self, *args, **kwargs):
         return _solve_variational(*args, **kwargs, plan=None, bindings=self)

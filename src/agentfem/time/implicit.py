@@ -102,7 +102,7 @@ def nonlinear_newmark(
     """
     import numpy as np
     import ufl
-    from dolfinx import fem, has_petsc
+    from dolfinx import fem
     from .. import fields, problems, procedures, solvers, state
     from .._second_order import _check_data
     from .._transient_problems import _NonlinearNewmark
@@ -163,8 +163,7 @@ def nonlinear_newmark(
     corrector = problems.nonlinear(
         implicit + ufl.action(M, trial), trial, bcs=fixed, solver_options=options
     )
-    if has_petsc:
-        corrector._snes_bindings = solvers._SNESBindings()
+    corrector._solve_workspace = solvers._variational_workspace()
     return _NonlinearNewmark(
         name="nonlinear_newmark",
         state=motion,

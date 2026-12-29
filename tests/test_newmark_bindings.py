@@ -55,7 +55,7 @@ def test_bind_once_per_history_not_per_pause_or_newton_correction(monkeypatch):
     independent = _history()
     reference = _history()
     # The ordinary one-shot variational solver, with identical loads and tolerances.
-    reference[0].problem._snes_bindings = None
+    reference[0].problem._solve_workspace = None
     for i, (density, traction) in enumerate(((1., 5.), (2., -11.), (.5, 8.), (1., 0.)), 1):
         for history, scale in ((retained, 1.), (independent, -2.), (reference, 1.)):
             step, mass, force = history
@@ -79,6 +79,24 @@ def test_bind_once_per_history_not_per_pause_or_newton_correction(monkeypatch):
     report = retained[0].operator_lifecycle_summary()
     assert not report["matrix_reused"]
     assert (report["snes_setups"], report["snes_binding_reuses"]) == (1, 3)
+
+
+@pytest.mark.parametrize("field,bad", [("dt", .125), ("parameters", time.newmark(beta=.3)),
+                                           ("parameters", time.newmark(gamma=.6))])
+def test_cannot_resume_using_a_predictor_for_a_different_corrector(field, bad):
+    step, _, force = _history()
+    force.value = 2.
+    step.run(until_step=1)
+    original, saved = getattr(step, field), _motion(step)
+    setattr(step, field, bad)
+    with pytest.raises(RuntimeError, match="dt and.*parameters"):
+        step.run(until_step=2)
+    assert step.completed_steps == 1 and step.accepted_times == [.25]
+    np.testing.assert_array_equal(_motion(step), saved)
+    setattr(step, field, original)
+    step.run(until_step=2)
+    assert step.accepted_times == [.25, .5]
+    step.close()
 
 
 def test_corrector_tracks_boundary_values_and_rebinds_on_replacement_or_policy_change():
@@ -119,7 +137,7 @@ def test_rejected_corrector_discards_workspace_and_retries_from_last_accepted_mo
         step.run(until_step=2)
     assert step.completed_steps == 1 and step.accepted_times == [step.dt]
     assert not step.problem.last_solve_info.converged
-    assert step.problem._snes_bindings._problem is None
+    assert step.problem._solve_workspace._problem is None
     np.testing.assert_array_equal(_motion(step), saved)
     np.testing.assert_array_equal(step.state.a_next.value.x.array, saved[2])
     step.problem.solver_options = solvers.newton()
@@ -185,7 +203,7 @@ def test_switching_backend_preserves_dispatch_and_discards_snes(route, monkeypat
     monkeypatch.setattr(_newton, "solve_serial", reject)
     with pytest.raises(RuntimeError, match="backend rejected"):
         step.run()
-    assert step.problem._snes_bindings._problem is None
+    assert step.problem._solve_workspace._problem is None
     np.testing.assert_array_equal(_motion(step), saved)
     np.testing.assert_array_equal(step.state.a_next.value.x.array, saved[2])
 
