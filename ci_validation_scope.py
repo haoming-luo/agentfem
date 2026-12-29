@@ -524,6 +524,7 @@ _CORE_SOURCE_TEST_MAP = {
     "src/agentfem/fracture": ("tests/test_fracture_v5.py",),
     "src/agentfem/mesh/": (
         "tests/test_element_contracts.py",
+        "tests/test_mesh_face_tolerance.py",
         "tests/test_mesh_formats.py",
         "tests/test_mesh_quality.py",
         "tests/test_mixed_cell_topologies.py",
@@ -566,7 +567,13 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_xdmf_cell_ordering.py",
     ),
     "src/agentfem/results": ("tests/test_results.py",),
-    "src/agentfem/results/core.py": ("tests/test_engineering_observations.py",),
+    "src/agentfem/results/core.py": (
+        "tests/test_engineering_observations.py", "tests/test_result_masked_inputs.py",
+    ),
+    "src/agentfem/_observations.py": (
+        "tests/test_result_masked_inputs.py", "tests/test_verification.py",
+        "tests/test_field_threshold.py",
+    ),
     "src/agentfem/results/_thin_structure.py": ("tests/test_thin_structure_results.py",),
     "src/agentfem/results/_analysis_step.py": ("tests/test_thin_structure_results.py",),
     "src/agentfem/results/_field_metadata.py": ("tests/test_thin_structure_results.py",),
@@ -661,6 +668,12 @@ _CORE_SOURCE_MPI_TEST_MAP = {
     ),
     "src/agentfem/_model_validation.py": ("tests/test_element_contracts.py",),
     "src/agentfem/_hybrid_nonlinear.py": ("tests/test_parallel_mixed.py",),
+    "tests/test_mesh_face_tolerance.py": ("tests/test_mesh_face_tolerance.py",),
+    "src/agentfem/_affine_equilibrium.py": (
+        "tests/test_affine_rank_decisions.py",
+        "tests/test_parallel_affine.py",
+        "tests/test_parallel_mixed.py",
+    ),
     "tests/test_affine_rank_decisions.py": ("tests/test_affine_rank_decisions.py",),
     "tests/test_nonlinear_trial_transactions.py": ("tests/test_nonlinear_trial_transactions.py",),
     "src/agentfem/_nonlinear_problems.py": (
@@ -762,6 +775,7 @@ _CORE_SOURCE_MPI_TEST_MAP = {
     "src/agentfem/fracture": ("tests/test_parallel_cohesive.py",),
     "src/agentfem/mesh/": (
         "tests/test_element_contracts.py",
+        "tests/test_mesh_face_tolerance.py",
         "tests/test_mixed_cell_topologies.py",
     ),
     "src/agentfem/operators/identity.py": ("tests/test_parallel_operator_identity.py",),

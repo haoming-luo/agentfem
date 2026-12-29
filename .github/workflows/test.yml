@@ -713,7 +713,7 @@ jobs:
           tests/test_campaigns.py::test_campaign_coordinator_write_failure_reaches_all_ranks
           tests/test_engineering_postprocessing.py
           tests/test_model_review_workflow.py
-          tests/test_mesh_identity_batch.py
+          tests/test_mesh_identity_batch.py tests/test_mesh_face_tolerance.py
           tests/test_model_settings.py
           tests/test_resource_budget.py
           tests/test_prescribed_material_fields.py

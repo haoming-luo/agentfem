@@ -426,6 +426,7 @@ def test_discretization_owners_select_focused_serial_and_mpi_evidence():
         "tests/test_hex_validity.py",
         "tests/test_hex_validity_blocks.py",
         "tests/test_ir.py",
+        "tests/test_mesh_face_tolerance.py",
         "tests/test_mesh_formats.py",
         "tests/test_mesh_quality.py",
         "tests/test_mixed_cell_topologies.py",
@@ -438,6 +439,7 @@ def test_discretization_owners_select_focused_serial_and_mpi_evidence():
     )
     assert scope.mpi_tests == (
         "tests/test_element_contracts.py",
+        "tests/test_mesh_face_tolerance.py",
         "tests/test_mixed_cell_topologies.py",
         "tests/test_parallel_finite_hex.py",
         "tests/test_parallel_uniform_hex.py",
