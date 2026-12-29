@@ -126,15 +126,21 @@ class _FixedLoad(input_effects.TimeInputUpdate):
     """Keep the actual load at the accepted station until the trial succeeds."""
     fixed: tuple
     loads: tuple
+    comm: object
 
     @contextmanager
-    def trial(self, t):
+    def trial(self, t, check=None):
+        def apply():
+            self.callback(float(t))
+            if check is not None:
+                check()
+
         with _restore_inputs_on_error(self.loads, self.fixed):
-            super().__call__(t)
+            collective_call(apply, comm=self.comm, label="Second-order load")
             yield
 
     def __call__(self, t):
-        # Initial state and checkpoint restoration have no corrector.
+        # Direct calls have no corrector.
         with self.trial(t):
             pass
 
@@ -160,8 +166,7 @@ def load_trial(step, t):
             raise ValueError("A load update cannot change accepted motion or fixed supports.")
 
     if isinstance(update, _FixedLoad):
-        with _restore_inputs_on_error((), frozen), update.trial(t):
-            collective_call(unchanged, comm=comm, label="Dynamic time input")
+        with _restore_inputs_on_error((), frozen), update.trial(t, unchanged):
             yield
         return
 
@@ -212,8 +217,5 @@ def fixed_load_update(system, state, supports, callback):
         if any(not np.isfinite(data).all() for data in loads):
             raise ValueError("Expected finite load coefficients.")
 
-    def update(t):
-        collective_call(lambda: local_update(t), comm=state.u.value.function_space.mesh.comm,
-                        label="Second-order load")
-
-    return _FixedLoad(update, rhs, name=declared.name, identity=identity, fixed=fixed, loads=loads)
+    return _FixedLoad(local_update, rhs, name=declared.name, identity=identity, fixed=fixed,
+                      loads=loads, comm=state.u.value.function_space.mesh.comm)

@@ -3,7 +3,7 @@
 
 """Private bookkeeping shared by transient Procedures, not a solver backend."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -16,11 +16,41 @@ def live_coefficients(*operators):
             yield from operator.expression.coefficients()
 
 
-def bind_operator_inputs(callback, *operators):
-    """Resolve aliases on the actual forms before selecting a reuse policy."""
-    from .input_effects import _bind_operator_inputs
+def bind_operator_inputs(callback, *operators, comm, policy):
+    """Decide which inputs drive a matrix on *any* participating partition."""
+    from . import input_effects as inputs
 
-    return _bind_operator_inputs(callback, live_coefficients(*operators))
+    plan = inputs.compose(callback)
+    updates = plan.updates if plan else ()
+
+    def aliases():
+        ids = {id(value) for value in live_coefficients(*operators)} if updates else ()
+        return tuple(i for i, item in enumerate(updates)
+                     if isinstance(item, inputs._DrivenInput) and id(item.target) in ids)
+
+    if comm.size == 1:
+        shared = aliases()
+    else:
+        from ._mpi_collectives import object_allgather
+        from .provenance import collective_call
+
+        # Object identity is meaningful only locally. Exchange positions in the
+        # ordered update plan, never addresses or distributed coefficient data.
+        layout = (policy, tuple((u.name, u.declaration, tuple(sorted(e.value for e in u.effects)))
+                                for u in updates))
+        local = collective_call(aliases, comm=comm, label="Operator coefficients")
+        rows = object_allgather(comm, (layout, local))
+        if any(key != layout for key, _ in rows):
+            raise ValueError("Operator policy and time input declarations must agree across ranks.")
+        shared = {index for _, row in rows for index in row}
+
+    if not updates:
+        return None
+    if not shared:
+        return callback
+    bound = tuple(replace(item, effects=item.effects | {inputs.TimeInputEffect.OPERATOR})
+                  if index in shared else item for index, item in enumerate(updates))
+    return inputs.TimeInputPlan(bound) if isinstance(callback, inputs.TimeInputPlan) else bound[0]
 
 
 def boundary_dof_identity(bcs) -> tuple:

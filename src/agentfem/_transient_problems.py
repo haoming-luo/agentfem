@@ -709,6 +709,14 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
         )
         if self.completed_steps == 0 and self._initial_balance is not None:
             self._initial_balance.apply(self)
+        else:
+            from ._second_order import _check_data
+            from .provenance import collective_call
+
+            # Support values or state may have been edited between run segments.
+            # Confirm them once here, not by recomputing the initial acceleration.
+            collective_call(lambda: _check_data(self.state, self._fixed_supports, supplied=True),
+                            comm=selected_comm, label="Dynamic segment initial data")
         _emit_transient_started(reporter, self)
         _record_transient_history(self, self.completed_steps * self.dt)
         if output is None:
@@ -780,6 +788,13 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
             self._checkpoint_fields(),
         )
 
+    def _force_time(self, time_value: float) -> float:
+        """Force station of an accepted endpoint, including checkpoint reload."""
+        if time_value == 0.:
+            return 0.
+        af = self.parameters.alpha_f
+        return (1.0 - af) * time_value + af * (time_value - self.dt)
+
     def _advance_one(self, time_value: float) -> None:
         p = self.parameters
         dt = self.dt
@@ -807,8 +822,7 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
             function.x.scatter_forward()
         from ._second_order import load_trial
 
-        evaluation_time = (1.0 - p.alpha_f) * time_value + p.alpha_f * (time_value - dt)
-        with load_trial(self, evaluation_time):
+        with load_trial(self, self._force_time(time_value)):
             try:
                 self._check_scheme()
                 self._solve_problem()
@@ -1214,17 +1228,21 @@ class FirstOrderTransientStep:
             accepted_time = self.completed_steps * self.dt
             try:
                 if self.update_load is not None:
-                    self.update_load(info.time)
+                    from .provenance import collective_call
+
+                    collective_call(lambda: self.update_load(info.time), comm=selected_comm,
+                                    label="First-order time input")
                 self._solve_problem(solve_attempt)
                 # Assemble the unmodified residual once, before T_old is overwritten.
                 # All requested boundary resultants share the same snapshot.
                 if needs_reaction:
                     self._increment_reaction = self.problem.reaction_field()
-            except Exception as failure:
+            except BaseException as failure:
                 if self.update_load is not None:
                     try:
-                        self.update_load(accepted_time)
-                    except Exception as restore_failure:
+                        collective_call(lambda: self.update_load(accepted_time), comm=selected_comm,
+                                        label="First-order input rollback")
+                    except BaseException as restore_failure:
                         failure.add_note(
                             f"Could not restore load at accepted time {accepted_time}: {restore_failure}"
                         )
@@ -2088,7 +2106,11 @@ def _load_transient_checkpoint(step, path, state) -> None:
                 residual.restore(old_residual)
             except Exception as recovery_failure:
                 failure.add_note(f"Auxiliary checkpoint rollback failed: {recovery_failure}")
-        callbacks = [getattr(step, "update_load", None), getattr(residual, "update_time", None)]
+        # Implicit motion restores registered inputs transactionally; replaying
+        # the callback here could mutate a second station during rollback.
+        callbacks = [getattr(residual, "update_time", None)]
+        if not isinstance(step, ImplicitDynamicsStep):
+            callbacks.insert(0, getattr(step, "update_load", None))
         callbacks.extend(getattr(item, "update", None) for item in getattr(step, "prescribed", ()))
         for callback in callbacks:
             if callable(callback):
@@ -2174,7 +2196,7 @@ def _load_transient_checkpoint_impl(step, path, state) -> None:
         validate = getattr(residual, "validate_restored_station", None)
         if validate is not None:
             validate(step)
-        if getattr(step, "update_load", None) is not None:
+        if not isinstance(step, ImplicitDynamicsStep) and getattr(step, "update_load", None) is not None:
             step.update_load(restart_time)
         if hasattr(residual, "update_time"):
             residual.update_time(restart_time)
@@ -2191,11 +2213,19 @@ def _load_transient_checkpoint_impl(step, path, state) -> None:
     # blocks restoring distributed material/nodal state.
     from .provenance import collective_call
 
-    collective_call(
-        restore_inputs,
-        comm=fields.unwrap(next(iter(state.values()))).function_space.mesh.comm,
-        label="Transient checkpoint time inputs",
-    )
+    from contextlib import nullcontext
+    from ._second_order import load_trial
+
+    # The motion trial already propagates callback failure to every rank.
+    # Keep its collectives outside the rank-local restoration checks.
+    trial = (load_trial(step, step._force_time(restart_time))
+             if isinstance(step, ImplicitDynamicsStep) else nullcontext())
+    with trial:
+        collective_call(
+            restore_inputs,
+            comm=fields.unwrap(next(iter(state.values()))).function_space.mesh.comm,
+            label="Transient checkpoint time inputs",
+        )
     # Restart never imports a previous output stream. A later solve_result
     # must not attach files that stop at a different accepted station.
     if hasattr(step, "last_output"):

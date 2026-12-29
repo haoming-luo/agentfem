@@ -13,7 +13,7 @@ from field names.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import Enum
 import json
 
@@ -197,22 +197,6 @@ def from_asset(asset: object) -> TimeInputUpdate:
         declaration="conservative" if declared is None else "asset",
         identity=identity,
     )
-
-
-def _bind_operator_inputs(callback, coefficients):
-    """An RHS asset can also drive an operator through the very same object."""
-    if not isinstance(callback, (TimeInputPlan, _DrivenInput)):
-        return callback
-    ids = {id(item) for item in coefficients}
-
-    def bind(item):
-        if isinstance(item, _DrivenInput) and id(item.target) in ids:
-            return replace(item, effects=item.effects | {TimeInputEffect.OPERATOR})
-        return item
-
-    if isinstance(callback, _DrivenInput):
-        return bind(callback)
-    return TimeInputPlan(tuple(bind(item) for item in callback.updates))
 
 
 def as_update(value: object, *, name: str | None = None) -> TimeInputUpdate:

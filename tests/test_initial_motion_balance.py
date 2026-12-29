@@ -202,8 +202,12 @@ def test_shared_amplitude_enforces_operator_refresh_only_when_needed():
         assert step.operator_lifecycle_summary()["time_inputs"]["changes_operator"] is shared
 
 
-def test_callable_load_is_runnable_but_not_a_checkpoint_identity(tmp_path):
-    step, _, _ = _driven(lambda t: 1.)
+@pytest.mark.parametrize("law", [
+    lambda t: 1.,
+    amplitudes.Amplitude("custom", lambda t: 1.).scaled(2.).time_shifted(.02),
+])
+def test_callable_load_is_runnable_but_not_a_checkpoint_identity(tmp_path, law):
+    step, _, _ = _driven(law)
     try:
         step.run(until_step=1)
         assert not step.operator_lifecycle_summary()["time_inputs"]["restart_identity_bound"]
@@ -213,6 +217,47 @@ def test_callable_load_is_runnable_but_not_a_checkpoint_identity(tmp_path):
             step.save_checkpoint(path)
     finally:
         step.close()
+
+
+@pytest.mark.parametrize("field", ("u", "v", "a"))
+def test_edited_segment_cannot_continue_with_incompatible_root(field):
+    step, _, _ = _driven(amplitudes.constant(1.))
+    step.run(until_step=1)
+    data = getattr(step.state, field).value.x.array
+    saved = data.copy()
+    data[:] = .001
+    with pytest.raises((ValueError, RuntimeError), match="matching fixed supports"):
+        step.run()
+    assert step.completed_steps == 1
+    data[:] = saved
+    step.run()
+
+
+def test_restored_callback_cannot_override_the_accepted_station(tmp_path):
+    from agentfem import time
+
+    law = amplitudes.constant(1.)
+
+    def create(trip):
+        def update(t):
+            if trip and t > .05 and step.state.u.value.function_space.mesh.comm.rank == 0:
+                step.state.u.value.x.array[:] += .01
+                support.value = .001
+
+        step, _, support = _driven(law, callback=time.input_update(
+            update, name="pulse", identity={"test": 1}, effects="rhs"))
+        return step, support
+
+    ref, _ = create(False)
+    comm = ref.state.u.value.function_space.mesh.comm
+    ref.run(until_step=1)
+    path = ref.save_checkpoint(comm.bcast(str(tmp_path / "input"), root=0))
+    ref.close()
+    target, support = create(True)
+    with pytest.raises((ValueError, RuntimeError), match="fixed supports"):
+        target.load_checkpoint(path)
+    np.testing.assert_array_equal(target.state.u.value.x.array, 0.)
+    assert support.value == 0. and target.completed_steps == 0
 
 
 @pytest.mark.parametrize("target", ["displacement", "support", "load"])

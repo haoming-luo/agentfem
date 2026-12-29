@@ -290,7 +290,7 @@ class LinearSystemProblem:
         solution = self._solution()
         if self.mpc_constraint is None:
             return prepare_linear_problem(
-                fem.form(self.system.lhs_form()),
+                assembly.make_form(self.system.lhs_form()),
                 assembly.make_form(self.system.rhs_form()),
                 solution,
                 bcs=self.bcs,
@@ -404,7 +404,7 @@ class LinearSystemProblem:
         import dolfinx.fem.petsc as fem_petsc
         from petsc4py import PETSc
 
-        lhs = fem.form(self.system.lhs_form())
+        lhs = assembly.make_form(self.system.lhs_form())
         rhs = assembly.make_form(self.system.rhs_form())
         matrix = fem_petsc.assemble_matrix(lhs)
         matrix.assemble()
@@ -1165,7 +1165,10 @@ def first_order_transient_run(
     from .diagnostics import ThermalBalanceMonitor
     from ._operator_lifecycle import bind_operator_inputs
 
-    update_load = bind_operator_inputs(update_load, capacity, stiffness)
+    update_load = bind_operator_inputs(
+        update_load, capacity, stiffness,
+        comm=fields.unwrap(current).function_space.mesh.comm, policy=operator_policy,
+    )
     if steps <= 0:
         raise ValueError("first_order_transient_run requires steps > 0.")
     problem = first_order_transient(
@@ -1248,6 +1251,11 @@ def nonlinear_first_order_transient_run(
     if (live.function_space != previous.function_space
             or np.shares_memory(live.x.array, previous.x.array)):
         raise ValueError("Use distinct current and previous functions on the same space.")
+    from ._operator_lifecycle import bind_operator_inputs
+
+    update_load = bind_operator_inputs(
+        update_load, comm=live.function_space.mesh.comm, policy=operator_policy,
+    )
     procedure = procedures.implicit_euler(nonlinear=True)
     problem = nonlinear(
         residual, current, jacobian=jacobian, constraints=constraints, bcs=bcs,
@@ -1396,7 +1404,7 @@ def _effective_problem(terms, force, solution, bcs, options):
             term = weight * ufl.action(form, predictor)
             rhs = -term if rhs is None else rhs - term
     return LinearVariationalProblem(
-        fem.form(lhs), fem.form(rhs), solution, bcs, options  # jit-only: PETSc; serial binds each term above
+        assembly.make_form(lhs), assembly.make_form(rhs), solution, bcs, options
     )
 
 
@@ -1500,7 +1508,9 @@ def implicit_dynamics(
     terms.append((stiffness.expression, (1.0 - af) * beta * dt**2, 1., u_alpha_predictor))
     from ._operator_lifecycle import bind_operator_inputs
 
-    update_load = bind_operator_inputs(update_load, mass, damping, stiffness)
+    update_load = bind_operator_inputs(
+        update_load, mass, damping, stiffness, comm=V.mesh.comm, policy=operator_policy,
+    )
     source_bcs = _collect_bcs(constraints=constraints, bcs=bcs)
     acceleration_bcs = _zero_kinematic_bcs(source_bcs)
     problem = _effective_problem(
@@ -1537,6 +1547,13 @@ def implicit_dynamics(
     )
     # The corrector only knows about zero accelerations, not the prescribed u.
     step._fixed_supports = tuple(source_bcs)
+    # The low-level caller supplies u, v and a. Keep the original operators
+    # for transactional input updates, not a second initial acceleration solve.
+    from ._second_order import InitialBalance
+
+    step._initial_balance = InitialBalance(
+        mass, stiffness, damping, force, prescribed_motion=True,
+    )
     return step
 
 

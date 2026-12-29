@@ -21,6 +21,43 @@ from agentfem import (
 
 
 @pytest.mark.skipif(MPI.COMM_WORLD.size < 2, reason="requires distributed state")
+def test_partial_operator_alias_and_load_rejection_are_collective():
+    from dolfinx import fem
+    from agentfem import operators
+
+    comm = MPI.COMM_WORLD
+    d = mesh.rectangle((0., 0.), (1., 1.), (4, 4), comm=comm)
+    model = models.create(study=studies.transient_heat_transfer(dimension=2), mesh=d)
+    T = model.field(fields.temperature(d, value=300.))
+    model.material(constitutive.thermoelastic(
+        young=1.e9, poisson=.3, thermal_expansion=1.e-5, density=1.,
+        specific_heat=2., conductivity=1., reference_temperature=300.))
+    reject = False
+
+    def heat(t):
+        if reject and t > 0. and comm.rank == 0:
+            raise ValueError("rank-local heat input")
+        return 1.
+
+    source = model.heat_source(8., amplitude=heat)
+    # Same physical value, but only one partition shares the actual coefficient.
+    k = source.scale if comm.rank == 0 else fem.Constant(d, 1.)
+    opts = dict(target=T, dt=.1, steps=2, progress=False, K=operators.conduction_operator(T, k))
+    with pytest.raises(ValueError, match="AFM-TRANSIENT-OPERATOR-002"):
+        model.step(**opts, operator_policy="reuse")
+    step = model.step(**opts)
+    assert step.operator_lifecycle_summary()["selected_policy"] == "refresh_each_step"
+    reject = True
+    with pytest.raises(RuntimeError, match="rank-local heat input"):
+        step.run()
+    assert not step.completed_steps
+    np.testing.assert_array_equal(T.value.x.array, 300.)
+    reject = False
+    step.run()
+    np.testing.assert_allclose(T.value.x.array, 300.8, rtol=0., atol=1.e-10)
+
+
+@pytest.mark.skipif(MPI.COMM_WORLD.size < 2, reason="requires distributed state")
 def test_distributed_wave_restart_with_declared_cg(tmp_path):
     """Separate checkpoint identity from parallel direct factorization order."""
     from agentfem import problems, solvers
