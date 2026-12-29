@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from numbers import Real
 
 import numpy as np
@@ -232,6 +232,32 @@ class ElasticFoundation:
         }
 
 
+def _fixed_plane_clearance(domain, surface):
+    """Interpolate (X_i - P)·n, not X_i, on a stationary linear geometry.
+
+    P1/Q1 geometry and the scalar part of its coordinate element have
+    identical cell-local nodes, not necessarily the same global numbering.
+    Subtracting after interpolation can turn a rigid translation into a
+    penalty force even at exact closure.
+    """
+    from dolfinx import fem
+
+    geometry = domain.geometry
+    if len(geometry.dofmaps) != 1 or geometry.cmaps[0].degree != 1:
+        return None
+    element = domain.ufl_domain().ufl_coordinate_element().sub_elements[0]
+    space = fem.functionspace(domain, element)
+    clearance = fem.Function(space, name="reference_plane_gap")
+    nodes, dofs = geometry.dofmaps[0], space.dofmap.list
+    if nodes.shape != dofs.shape:
+        raise ValueError("The coordinate and scalar reference layouts must match.")
+    position = geometry.x[:, :geometry.dim]
+    distance = (position - surface.point) @ surface.normal
+    clearance.x.array[dofs] = distance[nodes]
+    clearance.x.scatter_forward()
+    return clearance
+
+
 @dataclass(frozen=True)
 class RigidObstaclePenaltyContact:
     """Frictionless one-sided contact with one analytical rigid plane.
@@ -260,6 +286,7 @@ class RigidObstaclePenaltyContact:
     motion_factor: object | None = None
     name: str = "rigid_obstacle_contact"
     gap_sampling: str = "pointwise"
+    _clearance: object = field(init=False, default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.location is None or not hasattr(self.location, "measure"):
@@ -290,6 +317,9 @@ class RigidObstaclePenaltyContact:
                 )
             if self.motion is not None and self.motion.dimension != dimension:
                 raise ValueError("Rigid contact motion must match the mesh dimension.")
+            if self.motion is None:
+                object.__setattr__(self, "_clearance",
+                                   _fixed_plane_clearance(self.location.domain, self.surface))
 
     @property
     def has_prescribed_motion(self) -> bool:
@@ -317,6 +347,8 @@ class RigidObstaclePenaltyContact:
     def gap(self, displacement):
         """Return the signed gap; negative values denote penetration."""
 
+        if self._clearance is not None:
+            return self._clearance + ufl.dot(displacement, self.normal)
         if self.surface is not None:
             position = ufl.SpatialCoordinate(self.location.domain)
             return ufl.dot(position + displacement - self.surface_point, self.normal)
@@ -486,7 +518,6 @@ class RigidObstaclePenaltyContact:
                 solution.x.array[:owned], dtype=float
             ).reshape((-1, components))
             force_values = values.reshape((-1, components))
-            current_positions = coordinates + displacement_values
             force_norms = np.linalg.norm(force_values, axis=1)
             global_force_scale = max(
                 float(
@@ -499,7 +530,8 @@ class RigidObstaclePenaltyContact:
             )
             active = force_norms > 256.0 * np.finfo(float).eps * global_force_scale
             projection = self.surface.project(
-                current_positions[active],
+                coordinates[active],
+                displacement=displacement_values[active],
                 motion=self.motion,
                 factor=rigid_state["factor"],
             )
@@ -537,9 +569,7 @@ class RigidObstaclePenaltyContact:
                     else float(comm.allreduce(local_maximum, op=MPI.MAX))
                 ),
             }
-            arm = current_positions - np.asarray(
-                rigid_state["reference_point"], dtype=float
-            )
+            arm = (coordinates - np.asarray(rigid_state["reference_point"])) + displacement_values
             if components == 2:
                 contact_moment = np.asarray(
                     [

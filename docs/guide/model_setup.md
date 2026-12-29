@@ -88,6 +88,13 @@ and zero prescribed motion, the result also records the accepted natural-load
 coordinate and closes natural plus provider-dual work against bulk strain
 energy plus contact potential.
 
+For a fixed `surface=tool` on a first-order reference mesh, the contact
+operator computes signed gaps at the geometry nodes once and interpolates
+them on the boundary. This avoids subtracting large world coordinates after
+interpolation. Define the final mesh before creating the contact; rebuild
+it if you change the reference coordinates. A prescribed plane motion or a
+higher-order geometry uses the current analytical plane instead.
+
 Define geometry and motion explicitly when the rigid tool moves:
 
 ```python
