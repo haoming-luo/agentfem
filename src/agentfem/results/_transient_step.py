@@ -103,7 +103,8 @@ def from_transient_step(
     if context is not None:
         result.metadata.setdefault("execution_context", context.summary())
     attach_checkpoint_contract(step, result)
-    add_execution_trace(result, step.execution_events, time_unit=_time_unit(step))
+    add_execution_trace(result, step.execution_events, time_unit=_time_unit(step),
+                        accepted_times=step.accepted_times)
     _attach_transient_output(result, step, tuple(output_fields))
     ledger_stages = dict(step.performance.summary()["stages"])
     result_seconds = perf_counter() - result_started

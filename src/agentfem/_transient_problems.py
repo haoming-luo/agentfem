@@ -70,6 +70,8 @@ class _SecondOrderResultIO:
     def save_checkpoint(self, path, *, portable: bool = False) -> Path:
         """Save second-order state, optionally portable across MPI partitions."""
 
+        if not self.checkpoint_capabilities().full_restart:
+            raise ValueError("This procedure cannot checkpoint its complete internal state.")
         return _save_transient_checkpoint(
             self,
             path,
@@ -117,6 +119,7 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
     last_output_layout: str | None = field(default=None, init=False)
     last_output_frame_times: list[float] | None = field(default=None, init=False)
     completed_steps: int = field(default=0, init=False)
+    stopped_by_event: bool = field(default=False, init=False)
     history_records: list[dict[str, float]] = field(default_factory=list, init=False)
     checkpoints: list[object] = field(default_factory=list, init=False)
     performance: PerformanceLedger = field(
@@ -248,12 +251,27 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
         comm=None,
         until_step: int | None = None,
         history=(),
+        stop_when=None,
     ):
-        """Run the explicit dynamics step with optional output and progress text."""
+        """Run central differences, optionally ending on an accepted station.
+
+        In serial, stop_when(TimeStep) returns a bool after commit. The event
+        closes this solve, unlike a pause at until_step. A callback failure
+        does not undo an already accepted station. No checkpoint of callables.
+        """
 
         from . import io
         from .diagnostics import comm_of, print_on_root
 
+        if self.stopped_by_event:
+            raise RuntimeError("This explicit solve ended at a terminal event.")
+        if stop_when is not None:
+            if not callable(stop_when):
+                raise TypeError("stop_when must be callable.")
+            if (type(self)._run_increments is not ExplicitDynamicsStep._run_increments
+                    or self.state.u.function_space.mesh.comm.size != 1
+                    or self.checkpoint_policy is not None or until_step is not None):
+                raise ValueError("Terminal events require serial unbatched Explicit without checkpoint or pause.")
         selected_comm = comm if comm is not None else comm_of(self.state.u)
         inertia_owner = _explicit_inertia_state_owner(self)
         if inertia_owner is not None:
@@ -325,6 +343,11 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
                 self, info, reporter, selected_progress, self.state, selected_comm,
                 checkpoint=checkpoint,
             )
+            if stop_when is not None:
+                decision = stop_when(info)
+                if not isinstance(decision, (bool, np.bool_)):
+                    raise TypeError("stop_when must return a boolean.")
+                self.stopped_by_event = bool(decision)
 
         if output is None:
             self._run_increments(stepper, accept, selected_progress)
@@ -363,7 +386,9 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
             self._advance_one(info.time)
             accept(info)
             if write is not None:
-                write(info)
+                write(replace(info, should_save=True) if self.stopped_by_event else info)
+            if self.stopped_by_event:
+                break
 
     def solve(self):
         self.run()
@@ -371,6 +396,8 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
 
     def load_checkpoint(self, path) -> None:
         """Restore explicit state and the accepted time/history position."""
+        if not self.checkpoint_capabilities().full_restart:
+            raise ValueError("This procedure cannot restore its complete internal state.")
 
         _load_transient_checkpoint(
             self,
@@ -488,6 +515,7 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
 
         return {
             "kind": "explicit_dynamics_step",
+            **({"stopped_by_event": True} if self.stopped_by_event else {}),
             "name": self.name,
             "study": _describe_asset(self.study) if self.study is not None else None,
             "dt": self.dt,
@@ -1512,12 +1540,13 @@ def _solve_transient_result(
         selected_history = context.configured_history
     _validate_transient_output(selected_output)
     _configure_transient_history(step, selected_history)
-    if selected_output is not None and step.completed_steps >= step.steps:
+    ended = step.completed_steps >= step.steps or getattr(step, "stopped_by_event", False)
+    if selected_output is not None and ended:
         raise RuntimeError(
             "Transient field output must be requested before completion; "
             "completed steps cannot be reconstructed from final state alone."
         )
-    if selected_output is not None or step.completed_steps != step.steps:
+    if not ended:
         step.run(
             output=selected_output,
             fields=fields,
@@ -1782,7 +1811,7 @@ def _emit_transient_completed(reporter, step) -> None:
         SolveEvent(
             (
                 "transient_completed"
-                if step.completed_steps >= step.steps
+                if step.completed_steps >= step.steps or getattr(step, "stopped_by_event", False)
                 else "transient_paused"
             ),
             step.name,

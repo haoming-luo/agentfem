@@ -26,16 +26,18 @@ def execution_records(events: Iterable[object]) -> tuple[dict[str, object], ...]
     return tuple(records)
 
 
-def add_execution_trace(result, events: Iterable[object], *, time_unit="s") -> tuple[dict[str, object], ...]:
-    """Attach one complete execution trace and its standard histories.
+def add_execution_trace(result, events: Iterable[object], *, time_unit="s",
+                        accepted_times=None) -> tuple[dict[str, object], ...]:
+    """Attach the diagnostic trace and its standard histories.
 
     ``time_unit`` labels physical time without converting event values. The
     default preserves the historical seconds convention; transient Results
     supply the unit declared by their model or history requests.
 
     The event list includes failed attempts and hidden progress frames.  Only
-    accepted increments are projected into monotone histories suitable for
-    plotting and datasets; the complete trace remains in metadata for audit.
+    accepted increments belong in time histories. A bounded recorder may
+    discard intermediate events; use the Procedure's complete accepted clock
+    when available, never infer a large time increment from dropped messages.
     """
 
     records = execution_records(events)
@@ -47,12 +49,21 @@ def add_execution_trace(result, events: Iterable[object], *, time_unit="s") -> t
     }
 
     transient = [item for item in records if item["kind"] == "time_increment"]
-    if transient:
+    if accepted_times is not None:
+        times = np.asarray(accepted_times, dtype=float)
+        if times.ndim != 1 or not np.isfinite(times).all() or np.any(np.diff(times) <= 0):
+            raise ValueError("Expected strictly increasing finite accepted times.")
+        increments = np.arange(1, len(times)+1, dtype=float)
+        result.metadata["execution"]["accepted_count"] = len(times)
+        result.metadata["execution"]["retained_time_events"] = len(transient)
+    else:
         times = np.asarray([item["time"] for item in transient], dtype=float)
+        increments = np.asarray([item["increment"] for item in transient], dtype=float)
+    if len(times):
         result.add_history(
             "accepted_increment",
             times,
-            np.asarray([item["increment"] for item in transient], dtype=float),
+            increments,
             unit="1",
             abscissa_name="time",
             abscissa_unit=time_unit,

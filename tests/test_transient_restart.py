@@ -293,6 +293,27 @@ def test_transient_result_accepts_shared_history_and_probe_requests():
     )
 
 
+@pytest.mark.parametrize("stop", [1, 2, 3, 4])
+def test_terminal_frame_is_unique_and_result_does_not_continue(tmp_path, stop):
+    step = _dynamic_step(implicit=False)
+    step.save_every = 2
+    visits = []
+
+    def done(info):
+        visits.append(info.index)
+        return info.index == stop
+
+    step.run(stop_when=done, output=tmp_path / "end.xdmf")
+    result = step.solve_result()
+    assert step.completed_steps == stop
+    assert visits == list(range(1, stop+1))
+    expected = sorted({0, *range(2, stop+1, 2), stop})
+    np.testing.assert_allclose(step.last_output_frame_times, np.array(expected)*step.dt)
+    np.testing.assert_array_equal(result.histories["accepted_increment"].values, visits)
+    with pytest.raises(RuntimeError, match="terminal event"):
+        step.run()
+
+
 @pytest.mark.parametrize("implicit", [False, True])
 def test_standard_and_explicit_dynamics_share_probe_history(implicit):
     step = _dynamic_step(implicit=implicit)
