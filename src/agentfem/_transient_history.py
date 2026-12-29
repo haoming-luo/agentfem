@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Bind accepted measurements once per run and identify them across restarts."""
 
+from time import perf_counter
+
+import numpy as np
+
 from . import checkpointing
 from .provenance import collective_call, collective_canonical_record, content_fingerprint
 
@@ -66,6 +70,7 @@ def _validate_transient_history(selected):
 
 def configure_history(step, requests):
     """Bind the same immutable observation plan on every rank before advancing."""
+    require_observed(step)
     context = getattr(step, "execution_context", None)
     current = tuple(step.history_requests)
     selected = tuple(requests) or tuple(getattr(context, "configured_history", ())) or current
@@ -99,3 +104,140 @@ def configure_history(step, requests):
                 validate_step(step)
     _check_restart(step, selected)
     step.history_requests = selected
+
+
+def require_observed(step):
+    """A committed station cannot safely replay a user's external side effects."""
+    missed = getattr(step, "_failed_observation", None)
+    if missed is not None:
+        raise RuntimeError(
+            f"Incomplete observation at accepted step {missed}. "
+            "Start a fresh step or restore an earlier checkpoint into a fresh step."
+        )
+
+
+def emit_frame(step, on_frame, info):
+    try:
+        on_frame(info)
+    except BaseException:
+        step._failed_observation = step.completed_steps
+        raise
+
+
+def observe_station(step, time_value, *, info=None, stop_when=None):
+    """Record an accepted state before a stop decision. Do not replay a failed station."""
+    store = info is None or info.index % int(getattr(step, "history_every", 1)) == 0 or info.index == step.steps
+    try:
+        record_history(step, time_value, store=store or stop_when is not None)
+        if stop_when is None:
+            return
+        decision = stop_when(info)
+        if not isinstance(decision, (bool, np.bool_)):
+            raise TypeError("stop_when must return a boolean.")
+        step.stopped_by_event = bool(decision)
+        if not decision and not store and step.history_records and step.history_records[-1]["time"] == time_value:
+            step.history_records.pop()
+    except BaseException:
+        step._failed_observation = step.completed_steps
+        raise
+
+
+def record_history(
+    step,
+    time_value: float,
+    *,
+    store: bool = True,
+) -> None:
+    """Advance history monitors every increment and store at their cadence.
+
+    Stateful scientific ledgers, notably external work, must consume every
+    accepted increment. ``history_every`` controls retained records only; it
+    must never change the computed balance merely by changing output cadence.
+    """
+
+    monitor = getattr(step, "history_monitor", None)
+    requests = tuple(getattr(step, "history_requests", ()))
+    if monitor is None and not requests:
+        return
+    selected_time = float(time_value)
+    if (
+        store
+        and step.history_records
+        and step.history_records[-1]["time"] == selected_time
+    ):
+        if hasattr(monitor, "restore"):
+            monitor.restore(step.history_records[-1])
+        return
+    values = {}
+    monitor_started = perf_counter()
+    if monitor is not None:
+        if hasattr(step, 'current'):
+            values.update(monitor.evaluate(step.current))
+        else:
+            monitor_kwargs = {
+                "displacement": step.state.u,
+                "velocity": step.state.v,
+            }
+            if getattr(monitor, "accepts_accepted_residual", False):
+                monitor_kwargs["residual_owned"] = (
+                    None
+                    if step.completed_steps == 0
+                    else getattr(
+                        step.integrator,
+                        "last_residual_owned",
+                        None,
+                    )
+                )
+            if not store and hasattr(monitor, "advance"):
+                monitor.advance(**monitor_kwargs)
+            elif hasattr(monitor, "evaluate"):
+                values.update(monitor.evaluate(**monitor_kwargs))
+            else:
+                values.update(monitor(step, selected_time))
+    performance = getattr(step, "performance", None)
+    if monitor is not None and performance is not None:
+        performance.add(
+            "history_snapshot" if store else "history_advance",
+            perf_counter() - monitor_started,
+        )
+    if not store:
+        for request in requests:
+            advance = getattr(request, "advance_transient", None)
+            if advance is not None:
+                advance(step, selected_time)
+        return
+    for request in requests:
+        if not hasattr(request, "evaluate_transient"):
+            raise TypeError(
+                f"History request {type(request).__name__} cannot be evaluated "
+                "during a transient Step."
+            )
+        name = str(request.name)
+        if name == "time" or name in values:
+            raise ValueError(
+                f"Transient history name {name!r} conflicts with an existing "
+                "history channel."
+            )
+    if requests:
+        from .results.dynamic_history import _transient_samples
+        samples = _transient_samples(requests, step, selected_time)
+        for request, value in zip(requests, samples, strict=True):
+            values[str(request.name)] = value
+    frame = {"time": selected_time}
+    for name, value in values.items():
+        selected = float(value)
+        if not np.isfinite(selected):
+            raise ValueError(f"Transient history {name!r} is not finite.")
+        frame[str(name)] = selected
+    if step.history_records:
+        expected = set(step.history_records[0])
+        actual = set(frame)
+        if actual != expected:
+            raise RuntimeError(
+                "Transient history channels changed after the analysis began: "
+                f"expected {tuple(sorted(expected))}, received "
+                f"{tuple(sorted(actual))}. When restarting, pass "
+                "the same history requests used by the original Step."
+            )
+    if len(frame) > 1:
+        step.history_records.append(frame)
