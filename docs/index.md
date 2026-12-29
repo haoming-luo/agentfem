@@ -32,6 +32,8 @@
 | I want to... | Go to... |
 | --- | --- |
 | See what I can build or try a browser demo | [Explore AgentFEM](examples/explore.md) |
+| Check a simulation against a reference result | [12 worked examples](https://lab.haoming-luo.com/gallery/en.html) · [Offline classroom kit](https://lab.haoming-luo.com/gallery/teach-en.html) |
+| Find datasets and models for research | [AgentFEM Open Science](https://lab.haoming-luo.com/open-science/) |
 | Install AgentFEM | [Getting started](get_started/index.md) |
 | Build a solid, thermal, dynamic, or creep analysis | [User guide](guide/index.md) |
 | Reproduce an executable capability | [Examples](examples/index.md) |
