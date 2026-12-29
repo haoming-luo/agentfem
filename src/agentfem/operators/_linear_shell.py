@@ -101,7 +101,7 @@ def _vector(value, name):
     return v
 
 
-def _dkt_side(mesh, normal, outward_from, direction=None):
+def _shell_side(mesh, normal, outward_from, direction=None):
     """A normal hint fixes the physical ply order independently of cell winding."""
     from mpi4py import MPI
 
@@ -126,8 +126,26 @@ def _dkt_side(mesh, normal, outward_from, direction=None):
         axis = _vector(direction, "direction")
         valid &= np.linalg.norm(np.cross(n, axis), axis=1) > tol*size*np.linalg.norm(axis)
         data["direction"] = axis.tolist()
+    if x.shape[1] == 4:
+        # For a bilinear patch both signed areas and the radial triple
+        # product attain their extrema at corners. Test the entire patch.
+        c, d = x[:, 3]-x[:, 2], x[:, 3]-x[:, 1]
+        normals = np.stack([np.cross(i, j) for i in (a, c) for j in (b, d)], axis=1)
+        hints = hint if normal is not None else x-origin
+        side = np.sum(normals*hints, axis=2)
+        limit = tol*np.linalg.norm(normals, axis=2)*np.linalg.norm(hints, axis=-1)
+        valid &= (side > limit).all(axis=1) | (side < -limit).all(axis=1)
+        if direction is not None:
+            # Both covariant components must vanish for a singular frame.
+            # Each is linear in only the other parametric coordinate.
+            def nonzero(u, v):
+                pair = np.stack([u, v], axis=1)
+                proj = pair @ axis
+                eps = tol*np.linalg.norm(pair, axis=2)*np.linalg.norm(axis)
+                return (proj > eps).all(axis=1) | (proj < -eps).all(axis=1)
+            valid &= nonzero(a, c) | nonzero(b, d)
     if not mesh.comm.allreduce(bool(valid.all()), op=MPI.LAND):
-        raise ValueError("Degenerate DKT facet, tangential normal hint or normal ply direction.")
+        raise ValueError("Degenerate shell facet, tangential normal hint or normal ply direction.")
     return data
 
 
@@ -158,7 +176,7 @@ def dkt_pressure(test, *, pressure, normal=None, outward_from=None, name="F_pres
     if not np.isfinite(p):
         raise ValueError("DKT pressure must be finite.")
     mesh = test.ufl_function_space().mesh
-    data = _dkt_side(mesh, normal, outward_from)
+    data = _shell_side(mesh, normal, outward_from)
     n, _ = _oriented_normal(mesh, data)
     u, rotation = ufl.split(test)
     # At the midpoint of edge v, Hermite w adds v.(d_j-d_i)/8 to
@@ -169,6 +187,27 @@ def dkt_pressure(test, *, pressure, normal=None, outward_from=None, name="F_pres
     work = fem.Constant(mesh, p)*(ufl.dot(n, u)+offset)
     return OperatorForm(name=name, expression=work*ufl.dx(domain=domain, degree=2),
                         kind="dkt_pressure", role="vector", family="elastic_shell",
+                        metadata=dict(data, pressure=p, configuration="reference"))
+
+
+def shell_pressure(test, *, pressure, normal=None, outward_from=None, name="F_pressure"):
+    """Dead normal pressure on Q1 quadrilaterals or DKT triangles (with moments)."""
+    from dolfinx import fem
+    from ._mitc4 import check_space
+
+    domain = test.ufl_function_space().ufl_domain()
+    if domain.ufl_cell().cellname != "quadrilateral":
+        return dkt_pressure(test, pressure=pressure, normal=normal, outward_from=outward_from, name=name)
+    check_space(domain, test, test, allow_warp=True)
+    mesh = test.ufl_function_space().mesh
+    data = _shell_side(mesh, normal, outward_from)
+    p = float(pressure)
+    if not np.isfinite(p):
+        raise ValueError("Shell pressure must be finite.")
+    n, _ = _oriented_normal(mesh, data)
+    work = fem.Constant(mesh, p)*ufl.dot(n, ufl.split(test)[0])
+    return OperatorForm(name=name, expression=work*ufl.dx(domain=domain, degree=2),
+                        kind="shell_pressure", role="vector", family="elastic_shell",
                         metadata=dict(data, pressure=p, configuration="reference"))
 
 
@@ -188,36 +227,87 @@ def _laminate_response(field, data, xi=None):
     def components(x):
         return ufl.as_vector([ufl.inner(q, x) for q in basis])
 
-    e, k, _, drilling = _strains(field, domain, xi, dkt=True)
+    warped = data["interpolation"] == "MITC4_PLUS_Q1_Q1"
+    e, k, g, _ = _strains(field, domain, xi, dkt=True, warped=warped)
+    shear = None
+    if "shear_stiffness" in data:
+        S = fem.Constant(mesh, np.asarray(data["shear_stiffness"]))
+        axes = ufl.as_matrix([[v[i] for i in range(3)] for v in (a, b)])
+        shear = axes.T*(S*(axes*g))
     strain, bend = components(e), sign*components(k)
     A, B, D = (fem.Constant(mesh, np.asarray(data["laminate"][key])) for key in "ABD")
-    return A*strain+B*bend, B*strain+D*bend, drilling, basis, sign
+    return A*strain+B*bend, B*strain+D*bend, shear, basis, sign
 
 
 def _laminate_resultants(solution, data):
-    force, moment, _, basis, _ = _laminate_response(solution, data)
-    return {name: sum(vector[i]*q for i, q in enumerate(basis))
+    force, moment, shear, basis, sign = _laminate_response(solution, data)
+    values = {name: sum(vector[i]*q for i, q in enumerate(basis))
             for name, vector in (("SF", force), ("SM", moment))}
+    if shear is not None:
+        values["SQ"] = sign*shear
+    return values
+
+
+def _drilling_work(trial, test, data):
+    from dolfinx import fem
+
+    domain = trial.ufl_function_space().ufl_domain()
+    mesh = trial.ufl_function_space().mesh
+    n = ufl.CellNormal(domain)
+    def mismatch(field):
+        u, rotation = ufl.split(field)
+        if data["drilling"] == "spin":
+            rotation = rotation - .5*ufl.curl(u)
+        return ufl.dot(rotation, n)
+    penalty = fem.Constant(mesh, data["drilling_scale"]*data["drilling_modulus"]*data["thickness"]**3)
+    return penalty/ufl.CellDiameter(domain)**2*mismatch(trial)*mismatch(test)
+
+
+def shell_drilling_operator(stiffness, *, name="K_drill"):
+    """Numerical part already included in laminate K; half its quadratic form is stabilization energy."""
+    if stiffness.kind != "linear_shell" or "laminate" not in stiffness.metadata:
+        raise ValueError("Use the original laminated shell stiffness.")
+    test, trial = stiffness.expression.arguments()
+    work = _drilling_work(trial, test, stiffness.metadata)
+    return OperatorForm(name=name, expression=work*ufl.dx(degree=2), kind="shell_drilling",
+                        role="matrix", family="elastic_shell", metadata=stiffness.metadata)
 
 
 def laminated_shell_operator(trial, test, *, section, direction, normal=None,
-                              outward_from=None, drilling_scale=1.e-6, name="K_laminate"):
-    """Small-strain CST + DKT shell with an ordered classical laminate section.
+                              outward_from=None, drilling_scale=1.e-6, drilling="spin",
+                              shear_correction=5/6, name="K_laminate"):
+    """Small-rotation DKT triangle or MITC4 / MITC4+ quad with an ordered laminate.
 
     Use materials.laminate with bottom-to-top plies. The projection of
     direction defines zero degrees; positive angles rotate towards n x axis.
     Select n with normal or outward_from as in dkt_pressure. Includes section
-    offset and membrane-bending coupling, but no transverse shear deformation.
+    offset and membrane-bending coupling. Quads require ply (G13,G23);
+    DKT neglects transverse shear. SQ is oriented along the declared side.
+    'spin' stabilizes rotation relative to continuum spin. For a planar
+    plate with independent, unloaded drilling DOFs use 'normal' to penalize
+    only the absolute normal rotation (consistent spring, not objective
+    for a prescribed rigid spin). Do not use for free-body dynamics.
     SF and SM are global tensors per unit width, conjugate to membrane
     strain and curvature along the chosen normal.
     """
-    from dolfinx import fem
     from ..materials import LaminateSection
     from ._mitc4 import reference_coordinates
 
-    domain = _dkt_domain(trial)
-    if _dkt_domain(test) != domain:
-        raise ValueError("DKT trial and test must share a mesh.")
+    domain = trial.ufl_function_space().ufl_domain()
+    if test.ufl_function_space().ufl_domain() != domain:
+        raise ValueError("Shell trial and test must share a mesh.")
+    quad = domain.ufl_cell().cellname == "quadrilateral"
+    warped = False
+    if quad:
+        from ._mitc4 import check_space
+        warped = check_space(domain, trial, test, allow_warp=True)
+    else:
+        _dkt_domain(trial)
+        _dkt_domain(test)
+        if shear_correction != 5/6:
+            raise ValueError("DKT has no shear correction.")
+    if drilling not in ("spin", "normal"):
+        raise ValueError("Choose drilling='spin' or 'normal'.")
     if not isinstance(section, LaminateSection):
         raise TypeError("Provide a materials.laminate section.")
     if direction is None:
@@ -226,7 +316,20 @@ def laminated_shell_operator(trial, test, *, section, direction, normal=None,
     if not np.isfinite(scale) or scale <= 0.:
         raise ValueError("drilling_scale must be finite and positive.")
     mesh = trial.ufl_function_space().mesh
-    data = _dkt_side(mesh, normal, outward_from, direction)
+    data = _shell_side(mesh, normal, outward_from, direction)
+    if drilling == "normal":
+        from mpi4py import MPI
+        x = mesh.geometry.x[mesh.geometry.dofmaps[0]]
+        flat = False
+        if normal is not None and not warped:
+            v = x[:, 1:]-x[:, :1]
+            flat = np.all(abs(v @ np.asarray(normal)) <=
+                          1.e-10*np.linalg.norm(v, axis=2)*np.linalg.norm(normal))
+        if not mesh.comm.allreduce(bool(flat), op=MPI.LAND):
+            raise ValueError("Independent drilling requires a planar plate and its normal.")
+    if quad:
+        data.update(shear_stiffness=section.shear_stiffness(shear_correction).tolist(),
+                    shear_correction=float(shear_correction))
     # Scale the numerical drill penalty by the stiffest ply axial modulus.
     moduli = []
     for ply in section.plies:
@@ -236,15 +339,17 @@ def laminated_shell_operator(trial, test, *, section, direction, normal=None,
             raise ValueError("Ply stiffness must be symmetric positive definite.")
         moduli.extend(1./np.diag(np.linalg.inv(Q))[:2])
     data.update(laminate=section.as_dict(), thickness=section.thickness,
-                interpolation="DKT", kinematics="small_rotation",
+                interpolation=("MITC4_PLUS_Q1_Q1" if warped else "MITC4_Q1_Q1" if quad else "DKT"),
+                drilling=drilling, kinematics="small_rotation",
                 drilling_scale=scale, drilling_modulus=float(max(moduli)))
     xi = reference_coordinates(mesh)
-    force, moment, drill, basis, sign = _laminate_response(trial, data, xi)
-    de, dk, _, dr = _strains(test, domain, xi, dkt=True)
+    force, moment, shear, basis, sign = _laminate_response(trial, data, xi)
+    de, dk, dg, _ = _strains(test, domain, xi, dkt=True, warped=warped)
     work = sum(force[i]*ufl.inner(q, de)+moment[i]*sign*ufl.inner(q, dk)
                for i, q in enumerate(basis))
-    penalty = fem.Constant(mesh, scale*data["drilling_modulus"]*section.thickness**3)
-    work += penalty/ufl.CellDiameter(domain)**2*drill*dr
+    if quad:
+        work += ufl.dot(shear, dg)
+    work += _drilling_work(trial, test, data)
     return OperatorForm(name=name, expression=work*ufl.dx(domain=domain, degree=2),
                         kind="linear_shell", role="matrix", family="elastic_shell", metadata=data)
 

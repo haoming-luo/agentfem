@@ -48,6 +48,8 @@ def elastic_stiffness(
     """Elastic stiffness, optionally with cell-mean volumetric strain.
 
     Opt in for isotropic plane-strain Quad4 or 3-D Hex8 on a fixed mesh.
+    Affine prism15 uses a cell-linear projection of volumetric strain;
+    recover this field with projected_dilatation.
     "in_plane" also supports T6 (cell mean) and affine nodal Q8 (linear
     projection); use projected_dilatation for matching mean stress.
     True preserves the full 3-D deviator. On Quad4, "in_plane" preserves
@@ -66,6 +68,9 @@ def elastic_stiffness(
         if study.dimension == 3:
             if mean_dilatation == "in_plane":
                 raise ValueError("In-plane mean dilatation requires plane strain.")
+            if displacement.space.mesh.topology.cell_name() == "prism":
+                from ._plane_projection import stiffness
+                return stiffness(displacement, properties)
             from ._selective_hex import selective_stiffness
             return selective_stiffness(displacement, properties)
         if study.assumption != "plane_strain":
@@ -156,6 +161,32 @@ def _mean_dilatation_quad(displacement, material, *, in_plane=False):
         metadata={"volumetric_strain": "cell_mean", "deviatoric_rule": "2x2",
                   "projection_dimension": d},
     )
+
+
+def stress_work_vector(test, stress, *, measure=ufl.dx, name="F_stress"):
+    """Integrate a prescribed symmetric Cartesian stress against virtual strain.
+
+    Pass the displacement test (not the mixed pair). On a membrane use
+    tangential force per width in global axes. A uniform -p I over a solid
+    gives the inward pressure on its entire closed boundary by divergence.
+    This is reference work, not a follower load or an axisymmetric reduction.
+    """
+    import numpy as np
+    from dolfinx import fem
+
+    domain = ufl.domain.extract_unique_domain(test)
+    dim = domain.geometric_dimension
+    if test.ufl_shape != (dim,):
+        raise ValueError("Expected a Cartesian displacement test.")
+    values = np.asarray(stress, dtype=float)
+    if (values.shape != (dim, dim) or not np.isfinite(values).all()
+            or not np.allclose(values, values.T, rtol=1.e-12, atol=0.)):
+        raise ValueError("Use a finite symmetric Cartesian stress matrix.")
+    argument, = ufl.algorithms.extract_arguments(test)
+    tensor = fem.Constant(argument.ufl_function_space().mesh, values)
+    return OperatorForm(name=name, kind="stress_work", family="elasticity", role="vector",
+                        expression=ufl.inner(tensor, ufl.sym(ufl.grad(test)))*measure,
+                        metadata={"stress": values.tolist()})
 
 
 def internal_force_vector(

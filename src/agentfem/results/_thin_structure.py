@@ -232,7 +232,7 @@ def section_fields(step, solution, requested=None):
     names = tuple(expressions) if requested is None else tuple(requested)
     # Keep defaults unchanged. Only the isotropic four-node shell
     # checks material-side orientation, and admits signed layer recovery.
-    layers = (_SHELL_POINTS if kind == "linear_shell" and
+    layers = (_SHELL_POINTS if kind == "linear_shell" and "laminate" not in data and
               data.get("interpolation") in {"MITC4_Q1_Q1", "MITC4_PLUS_Q1_Q1"} else {})
     for name in names:
         if name in layers:

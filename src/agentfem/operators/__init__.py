@@ -15,6 +15,7 @@ from .beam import (axial_member_operator, timoshenko_beam_operator, timoshenko_m
 from .plate import reissner_mindlin_plate_operator, plate_mass_operator
 from .pipe import PlanarPipe, planar_frame_operator, planar_frame_load
 from ._linear_shell import (dkt_curvature, dkt_pressure, laminated_shell_operator,
+                            shell_drilling_operator, shell_pressure,
                             linear_shell_operator, linear_shell_mass_operator)
 from ._elastic_joint import elastic_joint
 from .line_shell import line_shell_operator, line_shell_load
@@ -89,6 +90,7 @@ from .elasticity import (
     elastic_stiffness,
     mixed_elastic_stiffness,
     internal_force_vector,
+    stress_work_vector,
     stiffness_operator,
     thermal_expansion_vector,
     eigenstrain_vector,
@@ -132,6 +134,8 @@ __all__ = [
     "linear_shell_mass_operator",
     "laminated_shell_operator",
     "dkt_pressure",
+    "shell_pressure",
+    "shell_drilling_operator",
     "dkt_curvature",
     "line_shell_operator", "line_shell_load",
     "reissner_mindlin_plate_operator",
@@ -204,6 +208,7 @@ __all__ = [
     "heat_source_vector",
     "inertial_force_vector",
     "internal_force_vector",
+    "stress_work_vector",
     "incompressibility_operator",
     "intrinsic_time_scale",
     "linear_system",

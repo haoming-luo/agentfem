@@ -20,7 +20,7 @@ from agentfem import dependencies
 from agentfem import _mpi_collectives
 
 from .mapped import (
-    mapped_grid, rectangular_surface, triangle_grid_connectivity,
+    mapped_grid, rectangular_surface, spherical_patches, triangle_grid_connectivity,
     quarter_cylinder_grid, split_rectangle,
 )
 from .planar import PlanarPatch, PolygonPatch, QuadraticPatch, circular_arc
@@ -1427,7 +1427,9 @@ def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
         if coordinate_element is None:
             import basix
             import basix.ufl
-            if cell_type not in {"interval", "triangle", "quadrilateral", "tetrahedron", "hexahedron"}:
+            if cell_type == "prism" and geometry_degree != 1:
+                raise ValueError("Use straight-sided six-node prism geometry.")
+            if cell_type not in {"interval", "triangle", "quadrilateral", "tetrahedron", "hexahedron", "prism"}:
                 raise ValueError("Specify a supported cell_type or an explicit coordinate_element.")
             if isinstance(geometry_degree, bool) or geometry_degree not in (1, 2):
                 raise ValueError("geometry_degree must be 1 or 2 for the cell_type shortcut.")

@@ -58,7 +58,10 @@ def _grid_arrays(axes, mapping, cell_type, degree, diagonal):
             raise ValueError("Axes must be finite, strictly monotone and contain degree*cells+1 nodes.")
     tensor_type = "quadrilateral" if dimension == 2 else "hexahedron"
     simplex_type = "triangle" if dimension == 2 else "tetrahedron"
-    if cell_type not in (tensor_type, simplex_type):
+    prism = dimension == 3 and cell_type == "prism"
+    if prism and degree != 1:
+        raise ValueError("Prism subdivision requires geometry_degree=1.")
+    if not prism and cell_type not in (tensor_type, simplex_type):
         raise ValueError("cell_type does not match the number of axes.")
     if cell_type == simplex_type and degree != 1:
         raise ValueError("Simplex subdivision currently requires geometry_degree=1.")
@@ -88,6 +91,9 @@ def _grid_arrays(axes, mapping, cell_type, degree, diagonal):
         nodes = (base + offsets) @ strides
         if cell_type == tensor_type:
             cells.append(nodes)
+        elif prism:
+            a, b, c, d, e, f, g, h = nodes
+            cells.extend(((a, b, d, e, f, h), (a, d, c, e, h, g)))
         else:
             a, b, c, d, e, f, g, h = nodes
             cells.extend(((a, b, d, h), (a, d, c, h), (a, c, g, h),
@@ -104,7 +110,7 @@ def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1
     (physical axes, points); a two-parameter surface can be embedded in 3D.
     The case owns this physical map; this routine owns connectivity, quadratic
     node ordering and MPI distribution. Root rank supplies axes and mapping.
-    Supports Q1/Q2 quads/hexes and Q1 triangle/tetrahedron subdivisions.
+    Supports Q1/Q2 quads/hexes and linear triangle/tetrahedron/prism subdivisions.
     For triangles choose a diagonal as in triangle_grid_connectivity;
     alternate_i alternates along axes[0], alternate_j along axes[1].
     The caller remains responsible for a nonfolding physical map; this is not
@@ -231,8 +237,11 @@ def _root_grid(comm, label, cell_type, geometry_degree, arrays):
                        cell_type=selected_type, geometry_degree=degree, comm=comm)
 
 
-def rectangular_surface(lower, upper, cells, *, diagonal="00-11", comm=MPI.COMM_WORLD):
-    """Triangulate an XY rectangle at constant Z, normal +Z.
+def rectangular_surface(lower, upper, cells, *, diagonal="00-11", cell_type="triangle", comm=MPI.COMM_WORLD):
+    """Mesh an XY rectangle at constant Z, normal +Z.
+
+    Use cell_type="quadrilateral" for Q1 quads, or diagonal="crossed"
+    for four triangles sharing a new centre vertex in each rectangle.
 
     Supply opposite XYZ corners and rectangle counts on rank zero.
     Vertex and cell order follow triangle_grid_connectivity.
@@ -248,10 +257,83 @@ def rectangular_surface(lower, upper, cells, *, diagonal="00-11", comm=MPI.COMM_
                                    or n <= 0 for n in counts):
             raise ValueError("Expected two positive integer cell counts.")
         shape = tuple(int(n) + 1 for n in counts)
-        triangles = triangle_grid_connectivity(shape, diagonal=diagonal)
         x, y = (np.linspace(*bounds[:, i], shape[i]) for i in range(2))
         points = np.column_stack((np.repeat(x, len(y)), np.tile(y, len(x)),
                                   np.full(len(x)*len(y), bounds[0, 2])))
-        return triangles, points
+        if cell_type not in ("triangle", "quadrilateral"):
+            raise ValueError("Expected triangle or quadrilateral.")
+        if cell_type == "quadrilateral" or diagonal == "crossed":
+            ids = np.arange(len(points)).reshape(shape)
+            a = ids[:-1, :-1].ravel()
+            quads = a[:, None] + [0, len(y), 1, len(y)+1]
+            if cell_type == "quadrilateral":
+                if diagonal != "00-11":
+                    raise ValueError("Cannot split quadrilateral cells along a diagonal.")
+                return quads, points
+            ring = quads[:, [0, 1, 3, 2]]
+            mid = np.broadcast_to(len(points)+np.arange(len(a))[:, None], ring.shape)
+            triangles = np.stack([ring, np.roll(ring, -1, axis=1), mid], axis=-1)
+            return triangles.reshape(-1, 3), np.vstack([points, points[quads].mean(axis=1)])
+        return triangle_grid_connectivity(shape, diagonal=diagonal), points
 
-    return _root_grid(comm, "rectangular_surface", "triangle", 1, arrays)
+    return _root_grid(comm, "rectangular_surface", cell_type, 1, arrays)
+
+
+def spherical_patches(*, center, radius, directions, faces, divisions, comm=MPI.COMM_WORLD):
+    """Mesh spherical Q1 panels defined by cyclic corner indices into 3D rays.
+
+    Each edge follows the shorter great-circle arc. Coons interpolation
+    followed by radial projection fills the panel. Use shared corner indices
+    and opposite edge traversal to join panels, not a coordinate tolerance.
+    """
+    def arrays():
+        origin, rays = np.asarray(center, float), np.asarray(directions, float)
+        panels = np.asarray(faces)
+        n = divisions
+        if (origin.shape != (3,) or not np.isfinite(origin).all()
+                or not np.isfinite(radius) or radius <= 0 or rays.ndim != 2
+                or rays.shape[1] != 3 or not np.isfinite(rays).all()
+                or not np.all(np.linalg.norm(rays, axis=1) > 0)):
+            raise ValueError("Supply a finite centre, positive radius and nonzero XYZ rays.")
+        if (panels.ndim != 2 or panels.shape[1] != 4 or not len(panels)
+                or panels.dtype.kind not in "iu" or panels.min() < 0 or panels.max() >= len(rays)
+                or not isinstance(n, (int, np.integer)) or isinstance(n, bool) or n < 1):
+            raise ValueError("Use cyclic quads of valid ray indices and a positive subdivision count.")
+        rays = rays / np.linalg.norm(rays, axis=1)[:, None]
+
+        def arc(a, b, t):
+            angle = np.arccos(np.clip(a @ b, -1., 1.))
+            if np.sin(angle) < 1.e-12:
+                raise ValueError("Coincident or antipodal arc endpoints.")
+            return (np.sin((1-t)*angle)*a + np.sin(t*angle)*b) / np.sin(angle)
+
+        edges, seen, points, cells = set(), {}, [], []
+        u, v = np.mgrid[0:n+1, 0:n+1][..., None] / n
+        for face in panels:
+            if len(set(face)) != 4:
+                raise ValueError("Repeated corner in panel.")
+            for pair in zip(face, np.roll(face, -1)):
+                if pair in edges:
+                    raise ValueError("Shared edges require opposite traversal.")
+                edges.add(pair)
+            a, b, c, d = rays[face]
+            q = ((1-v)*arc(a, b, u) + v*arc(d, c, u) + (1-u)*arc(a, d, v) + u*arc(b, c, v)
+                 - (1-v)*((1-u)*a+u*b) - v*((1-u)*d+u*c))
+            length = np.linalg.norm(q, axis=2)
+            if np.any(length < 1.e-12):
+                raise ValueError("Singular panel projection.")
+            xyz = origin + radius*q / length[..., None]
+            ids = np.empty((n+1, n+1), dtype=np.int64)
+            for i, j in np.ndindex(ids.shape):
+                # Integer edge weights identify the same station on either side.
+                weights = ((n-i)*(n-j), i*(n-j), i*j, (n-i)*j)
+                key = tuple(sorted((k, w) for k, w in zip(face, weights) if w))
+                if key not in seen:
+                    seen[key] = len(points)
+                    points.append(xyz[i,j])
+                ids[i,j] = seen[key]
+            cells.extend(np.stack([ids[:-1,:-1], ids[1:,:-1], ids[:-1,1:], ids[1:,1:]],
+                                  axis=-1).reshape(-1, 4))
+        return np.asarray(cells), np.asarray(points)
+
+    return _root_grid(comm, "spherical_patches", "quadrilateral", 1, arrays)

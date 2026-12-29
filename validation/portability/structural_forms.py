@@ -49,21 +49,26 @@ def thermal_shell_forms(domain, degree):
 def surface_forms(domain, degree):
     if domain.ufl_cell().cellname == "triangle":
         yield from _elastic_surface(domain, "DKT")
-        yield from _laminate_surface(domain)
     else:
         yield from _elastic_surface(domain, None)
+    yield from _laminate_surface(domain)
 
 
 def _laminate_surface(domain):
     from agentfem import materials
 
-    shell = fields.shell(domain, interpolation="DKT")
+    quad = domain.ufl_cell().cellname == "quadrilateral"
+    shell = fields.shell(domain, interpolation=None if quad else "DKT")
     mat = constitutive.orthotropic_plane_stress_2d(ex=3., ey=1., nuxy=.2, gxy=.5, density=1.)
-    layup = materials.laminate([materials.ply(mat, .1, angle=a, name=str(a)) for a in (-35., 35.)])
-    op = operators.laminated_shell_operator(shell.trial, shell.test, section=layup,
-                                            direction=(1., 0., 0.), normal=(0., 0., 1.))
-    yield op.expression
-    yield operators.dkt_pressure(shell.test, pressure=1., normal=(0., 0., 1.)).expression
+    layup = materials.laminate([materials.ply(mat, .1, angle=a, name=str(a), transverse_shear=(.4, .6)) for a in (-35., 35.)])
+    for mode in ("normal", "spin"):
+        op = operators.laminated_shell_operator(shell.trial, shell.test, section=layup,
+                                               direction=(1., 0., 0.), normal=(0., 0., 1.),
+                                               drilling=mode)
+        yield op.expression
+        yield operators.shell_drilling_operator(op).expression
+    yield operators.shell_pressure(shell.test, pressure=1., normal=(0., 0., 1.)).expression
+    yield operators.stress_work_vector(ufl.split(shell.test)[0], np.eye(3)).expression
     expressions, _ = _shell_expressions(shell.value, op.metadata)
     yield from projections(domain, expressions)
 

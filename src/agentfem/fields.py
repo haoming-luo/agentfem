@@ -425,6 +425,28 @@ class _ShellUnknown(UnknownField):
     def rotation(self):
         return self.value.sub(1)
 
+    @property
+    def displacement_test(self):
+        """Virtual translation for prescribed loads on the midsurface."""
+        return ufl.split(self.test)[0]
+
+    def split_dual(self, vector):
+        """Return owned force and moment entries in collapsed field order.
+
+        Pass an assembled local action or residual in parent-space order.
+        Translation and rotation need not have the same interpolation.
+        """
+        values = np.asarray(vector)
+        owned = dofs.owned_size(self.value)
+        if values.shape != (owned,):
+            raise ValueError("Supply one assembled entry per owned shell DOF.")
+
+        def block(index):
+            _, ids = self.space.sub(index).collapse()
+            ids = np.asarray(ids)
+            return values[ids[ids < owned]]
+        return block(0), block(1)
+
 
 def shell(domain, *, interpolation=None) -> UnknownField:
     """Create translation and axial rotation for a linear elastic shell.
@@ -433,7 +455,8 @@ def shell(domain, *, interpolation=None) -> UnknownField:
     quadrilaterals. Set interpolation="DKT" for a thin faceted triangle
     (linear membrane, discrete Kirchhoff bending, no shear strain).
     Clamp the pair or prescribe its displacement and
-    rotation separately. Use operators.linear_shell_operator for stiffness.
+    rotation separately. Use operators.linear_shell_operator for isotropy
+    or operators.laminated_shell_operator for a Q1 or DKT laminate.
     """
     if interpolation == "DKT":
         # Faceted displacement and rotation are both vertex fields.

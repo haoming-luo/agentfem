@@ -104,7 +104,8 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `nodal_selection(**kwargs)` | Select unique physical nodes by source labels or exact coordinates. |
 | function | `split_tetrahedral_seam(*args, **kwargs)` | Split a complete matching Tet4/Tet10 interface without a finite gap. |
 | function | `mapped_grid(*, axes, mapping = None, cell_type = 'hexahedron', geometry_degree = 1, diagonal = '00-11', comm = MPI.COMM_WORLD)` | Map a structured parameter grid into a 2D/3D physical domain. |
-| function | `rectangular_surface(lower, upper, cells, *, diagonal = '00-11', comm = MPI.COMM_WORLD)` | Triangulate an XY rectangle at constant Z, normal +Z. |
+| function | `rectangular_surface(lower, upper, cells, *, diagonal = '00-11', cell_type = 'triangle', comm = MPI.COMM_WORLD)` | Mesh an XY rectangle at constant Z, normal +Z. |
+| function | `spherical_patches(*, center, radius, directions, faces, divisions, comm = MPI.COMM_WORLD)` | Mesh spherical Q1 panels defined by cyclic corner indices into 3D rays. |
 | function | `triangle_grid_connectivity(shape, *, diagonal = '00-11')` | Connect a structured vertex array [i,j] in its NumPy (C) order. |
 | function | `quarter_cylinder_grid(*, core_width, sectors, radii, heights, geometry_degree = 1, comm = MPI.COMM_WORLD)` | Solid first-quadrant cylinder with a square core and concentric hexahedra. |
 | function | `split_rectangle(*, x_bounds, y_stations, start, end, fractions, comm = MPI.COMM_WORLD)` | Two conforming Q1 blocks with duplicate nodes inside a straight slit. |
@@ -235,7 +236,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `SectionPoint` | Stable through-thickness integration-point identity. |
 | function | `laminate(plies: Sequence[Ply], *, name: str = 'laminate', reference_surface_offset: float = 0.0, source: str = 'user_defined', metadata: Mapping[str, object] \| None = None) -> LaminateSection` | Create an ordered laminate section without coupling it to an element. |
 | function | `laminate_from_abaqus_section(section, materials_by_name: Mapping[str, object], *, reviewed_by: str, name: str \| None = None) -> LaminateSection` | Lower one reviewed Abaqus composite-section inventory. |
-| function | `ply(material, thickness: float, *, angle: float = 0.0, name: str = 'ply', integration_points: int = 3) -> Ply` | Create one ply; ``angle`` follows the industry-standard degree convention. |
+| function | `ply(material, thickness: float, *, angle: float = 0.0, name: str = 'ply', integration_points: int = 3, transverse_shear: tuple[float, float] \| None = None) -> Ply` | Create a ply with angle in degrees and optional local moduli (G13, G23). |
 | function | `transformed_reduced_stiffness(stiffness_voigt, angle_degrees: float) -> np.ndarray` | Rotate one planar engineering-Voigt stiffness into section axes. |
 | function | `validate_material_record(name: str, record: dict) -> None` | Validate one material-centered library record. |
 
@@ -1098,6 +1099,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `simplex_cubic_quadrature(cell: str) -> dict[str, object]` | Hammer–Stroud degree-three rule as UFL measure metadata. |
 | function | `quad8_displacement_element()` | Two-component nodal serendipity Q8 on a planar quadrilateral mesh. |
 | function | `quad8_plate_element()` | Nodal transverse displacement and two section slopes (w, theta_x, theta_y). |
+| function | `prism15_displacement_element()` | Quadratic nodal wedge displacement at six corners and nine edge midpoints. |
 | function | `hex20_displacement_element()` | Three-component S2 displacement at eight corners and twelve edge midpoints. |
 | function | `tet15_mass_lumped(*, shape = (3,))` | Published enriched degree-two positive-mass tetrahedron; not C3D10M. |
 | function | `composite_tet10(coordinates)` | Affine composite Tet10 local operators; select its Step using composite_tet10_policy. |
@@ -1411,14 +1413,16 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `planar_frame_load(test, *, on = None, at = None, force = (0.0, 0.0), moment = 0.0, name = 'frame_load')` | Apply the given global (Fx, Fy) and CCW couple at selected ends or vertices. |
 | function | `dkt_curvature(argument)` | Small-rotation DKT curvature tensor in the ambient 3-D frame. |
 | function | `dkt_pressure(test, *, pressure, normal = None, outward_from = None, name = 'F_pressure')` | Uniform dead pressure on affine DKT triangles, including nodal moments. |
-| function | `laminated_shell_operator(trial, test, *, section, direction, normal = None, outward_from = None, drilling_scale = 1e-06, name = 'K_laminate')` | Small-strain CST + DKT shell with an ordered classical laminate section. |
+| function | `laminated_shell_operator(trial, test, *, section, direction, normal = None, outward_from = None, drilling_scale = 1e-06, drilling = 'spin', shear_correction = 5 / 6, name = 'K_laminate')` | Small-rotation DKT triangle or MITC4 / MITC4+ quad with an ordered laminate. |
+| function | `shell_drilling_operator(stiffness, *, name = 'K_drill')` | Numerical part already included in laminate K; half its quadratic form is stabilization energy. |
+| function | `shell_pressure(test, *, pressure, normal = None, outward_from = None, name = 'F_pressure')` | Dead normal pressure on Q1 quadrilaterals or DKT triangles (with moments). |
 | function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = None, name = 'K_shell')` | Small-rotation, isotropic shell on a 3D midsurface. |
 | function | `linear_shell_mass_operator(trial, test, *, density, thickness, name = 'M_shell')` | Consistent Q1 midsurface mass with isotropic rotational regularization. |
 | function | `elastic_joint(pair, law, *, normal, tangent = None, normal_expansion = 0.0, measure = ufl.dx)` | Constant-frame planar joint, with a pair of displacement traces. |
 | function | `line_shell_operator(trial, test, *, young, poisson, thickness, axisymmetric = False, layer_radius = False, name = 'K_line_shell')` | Elastic planar strip (unit width, free lateral contraction) or full revolution. |
 | function | `line_shell_load(test, *, traction = None, pressure = None, outward_from = None, on = None, axisymmetric = False, name = 'line_load')` | Global traction or dead pressure per midsurface area, including nodal moments. |
 | function | `plastic_shell(model, *, thickness, layers = 5, local_gradients = False, interpolation = None, thickness_rule = None)` | History-bearing section on a flat XY triangle or four-node quad midsurface. |
-| function | `projected_dilatation(displacement)` | Live div(u) projected to cell constants (T6) or linear functions (Q8). |
+| function | `projected_dilatation(displacement)` | Live div(u) projected to cell constants (T6) or linear functions (Q8, prism15). |
 | class | `LumpedMassOperator` | Diagonal mass operator owned by the mathematical operator layer. |
 | class | `NonlinearOperatorContribution` | Additive nonlinear contribution consumed by a numerical Procedure. |
 | class | `OperatorForm` | Named scientific operator with a current backend expression. |
@@ -1479,6 +1483,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `elastic_stiffness(displacement, properties, *, study = None, temperature = None, measure = ufl.dx, mean_dilatation: bool \| str = False) -> OperatorForm` | Elastic stiffness, optionally with cell-mean volumetric strain. |
 | function | `mixed_elastic_stiffness(pair, material, *, study) -> OperatorForm` | Static isotropic displacement/pressure elasticity on straight triangles. |
 | function | `internal_force_vector(displacement, test_function = None, properties = None, *, study = None, measure = ufl.dx) -> OperatorForm` | Create an elastic internal-force vector contribution. |
+| function | `stress_work_vector(test, stress, *, measure = ufl.dx, name = 'F_stress')` | Integrate a prescribed symmetric Cartesian stress against virtual strain. |
 | function | `stiffness_operator(displacement, test_function = None, properties = None, *, study = None, temperature = None, measure = ufl.dx) -> OperatorForm` | Create an elastic stiffness/internal virtual-work operator ``K``. |
 | function | `thermal_expansion_vector(target, temperature, properties, *, study = None, measure = ufl.dx, name: str = 'F_thermal') -> OperatorForm` | Equivalent nodal load produced by isotropic thermal expansion. |
 | function | `eigenstrain_vector(target, source, properties, *, study = None, measure = ufl.dx, name: str = 'F_eigenstrain') -> OperatorForm` | Equivalent nodal load produced by one explicit eigenstrain source. |

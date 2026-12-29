@@ -615,6 +615,7 @@ __all__ = [
     "quad8_displacement_element",
     "quad8_plate_element",
     "hex20_displacement_element",
+    "prism15_displacement_element",
     "thickness_quadrature",
     "reference_quadrature",
     "simplex_cubic_quadrature",
@@ -649,6 +650,16 @@ def quad8_plate_element():
     import basix.ufl
     from ._quad8 import quad8_scalar_element
     return basix.ufl.blocked_element(quad8_scalar_element(), shape=(3,))
+
+
+def prism15_displacement_element():
+    """Quadratic nodal wedge displacement at six corners and nine edge midpoints.
+
+    Pass to fields.displacement on a prism mesh. This is a field element,
+    not an importer for curved fifteen-node geometry or mixed facet tags.
+    """
+    from ._quad8 import prism15_displacement_element as create
+    return create()
 
 
 def hex20_displacement_element():
