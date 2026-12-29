@@ -23,10 +23,10 @@ from .mapped import (
     mapped_grid, polyline, rectangular_surface, triangle_grid_connectivity,
     quarter_cylinder_grid, split_rectangle,
 )
-from .planar import PlanarPatch, PolygonPatch, QuadraticPatch
+from .planar import PlanarPatch, PolygonPatch, QuadraticPatch, circular_arc
 from ._quadratic import quadratic_nodes
 from .honeycomb import reentrant_honeycomb
-from .grading import generate_graded_gmsh, graded_axis
+from .grading import generate_graded_gmsh, geometric_axis, graded_axis
 from . import formats
 from . import quality
 from . import abaqus

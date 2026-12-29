@@ -194,12 +194,12 @@ def section_fields(step, solution, requested=None):
     basis = "global_cartesian"
     warped = kind == "linear_shell" and data.get("interpolation") == "MITC4_PLUS_Q1_Q1"
     if kind == "line_shell":
-        from ..operators.line_shell import _kinematics, _section, _coordinate
+        from ..operators.line_shell import _kinematics, _resultants, _coordinate
         ax = data["axisymmetric"]
         E, nu, h = data["young"], data["poisson"], data["thickness"]
         _, _, e, b = _kinematics(solution, _coordinate(domain), ax)
-        expressions = {"SF": ufl.as_vector(_section(e, E, nu, h, ax)),
-                       "SM": ufl.as_vector(_section(b, E, nu, h**3/12., ax))}
+        N, M = _resultants(solution, e, b, E, nu, h, ax, data.get("layer_radius", False))
+        expressions = {"SF": ufl.as_vector(N), "SM": ufl.as_vector(M)}
         basis = "meridian_hoop" if ax else "longitudinal_transverse"
     elif kind == "linear_shell":
         expressions, t = _shell_expressions(solution, data, warped=warped)

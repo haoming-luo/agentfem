@@ -66,7 +66,7 @@ _DOCUMENTED_REEXPORTS = {
     "quasistatic_viscoelastic_step": "viscoelasticity",
 }
 __all__ = list(_DOCUMENTED_REEXPORTS)
-_MODULES = frozenset(_DOCUMENTED_REEXPORTS.values())
+_MODULES = frozenset(_DOCUMENTED_REEXPORTS.values()) | {"generalized_section"}
 
 
 def __getattr__(name: str):

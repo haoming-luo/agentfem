@@ -9,6 +9,45 @@ from math import isfinite
 from numbers import Integral, Real
 
 
+def geometric_axis(start, stop, divisions, *, spacing):
+    """Grade an axis by nominal spacing at each end, with a fixed cell count.
+
+    For interval length L and nominal end sizes (a, b), consecutive widths
+    have ratio r satisfying sqrt(r) - 1/sqrt(r) = (b-a)/L. Normalize the
+    geometric sum to L. The count is fixed, so a and b set the bias only;
+    they are not prescribed first and last widths. Equal sizes give a uniform
+    grid. Use graded_axis instead for piecewise power-law grading.
+    """
+    import numpy as np
+
+    if isinstance(divisions, bool) or not isinstance(divisions, Integral) or divisions < 1:
+        raise ValueError("Use a positive integer division count.")
+    first, last = spacing
+    values = (start, stop, first, last)
+    if any(isinstance(v, bool) or not isinstance(v, Real) or not isfinite(v) for v in values):
+        raise ValueError("Supply finite real endpoints and spacings.")
+    start, stop, first, last = map(float, values)
+    length = stop - start
+    if length <= 0 or not isfinite(length) or min(first, last) <= 0:
+        raise ValueError("Use an increasing finite span and positive end spacings.")
+    n = int(divisions)
+    # expm1 keeps the normalized sum accurate even for nearly equal sizes.
+    with np.errstate(over="ignore", under="ignore"):
+        ratio = np.exp(2.0 * np.arcsinh((0.5 * (last - first)) / length))
+    if ratio == 1.0 or n == 1:
+        axis = np.linspace(start, stop, n + 1)
+    elif not np.isfinite(ratio) or ratio == 0:
+        raise ValueError("Grading ratio is outside the representable range.")
+    else:
+        with np.errstate(over="ignore", invalid="ignore"):
+            log_ratio = np.log(ratio)
+            axis = start + length * np.expm1(np.arange(n + 1) * log_ratio) / np.expm1(n * log_ratio)
+        axis[0], axis[-1] = start, stop
+    if not np.isfinite(axis).all() or not np.all(np.diff(axis) > 0):
+        raise ValueError("Grading collapsed a span; check scale, end spacings and division count.")
+    return axis
+
+
 def graded_axis(stations, divisions, *, bias, power=2.0):
     """Construct an increasing coordinate axis with explicit breaks and spacing.
 

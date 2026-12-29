@@ -110,11 +110,18 @@ def compare_fields(reference, candidate, *, at, missing="raise", padding=1e-10):
             raise ValueError("AFM-FIELD-COMM: fields require congruent communicators.")
     except (ValueError, TypeError, AttributeError) as exc:
         error = str(exc)
-    errors = comm.allgather(error)
-    if any(errors):
-        raise ValueError("AFM-FIELD-INPUT: " + "; ".join(item for item in errors if item))
-    left = sample_points(a, at, missing=missing, padding=padding, return_info=True)
-    right = sample_points(b, at, missing=missing, padding=padding, return_info=True)
+    shared = error is None and a.function_space.mesh is b.function_space.mesh
+    reports = comm.allgather((error, shared))
+    errors = [error for error, _ in reports if error]
+    if errors:
+        raise ValueError("AFM-FIELD-INPUT: " + "; ".join(errors))
+    if all(same for _, same in reports):
+        pair = sample_points({"reference": a, "candidate": b}, at,
+                             missing=missing, padding=padding, return_info=True)
+        left, right = pair["reference"], pair["candidate"]
+    else:
+        left = sample_points(a, at, missing=missing, padding=padding, return_info=True)
+        right = sample_points(b, at, missing=missing, padding=padding, return_info=True)
     valid = left.located & right.located & left.finite & right.finite
     try:
         with np.errstate(over="raise", invalid="ignore"):

@@ -55,22 +55,33 @@ class NodalSelection:
         }
 
     def bind(self, target):
-        V = fields.unwrap(target).function_space
+        return self._bind_space(fields.unwrap(target).function_space, displacement=True)
+
+    def _bind_space(self, V, *, displacement=False):
+        """Shared unique owner lookup, including blocks with rotational DOFs."""
         coords = V.tabulate_dof_coordinates()
         n = V.dofmap.index_map.size_local
         bs = V.dofmap.index_map_bs
-        if V.dofmap.bs != bs or bs != V.mesh.geometry.dim:
+        if V.dofmap.bs != bs or (displacement and bs != V.mesh.geometry.dim):
             raise ValueError("AFM-NODE-SPACE: blocked nodal displacement required.")
         from .provenance import collective_call, collective_canonical_record
 
         summary = collective_call(
             self.summary, comm=V.mesh.comm, label="Nodal selection"
         )
-        collective_canonical_record(summary, comm=V.mesh.comm, label="Nodal selection")
+        if V.mesh.comm.size > 1:
+            collective_canonical_record(summary, comm=V.mesh.comm, label="Nodal selection")
 
         def prepare_identity():
             source_ids = None
             if self.labels:
+                from .spaces import _owned_vertex_ids
+
+                try:
+                    return _owned_vertex_ids(V)
+                except NotImplementedError:
+                    # Higher-order fields can have nodes absent in the geometry.
+                    pass
                 source_ids = np.full(n, -1, dtype=np.int64)
                 g = V.mesh.geometry
                 nc = V.mesh.topology.index_map(V.mesh.topology.dim)
@@ -98,35 +109,65 @@ class NodalSelection:
                         source_ids[d] = node
             return source_ids
 
-        source_ids = collective_call(
-            prepare_identity, comm=V.mesh.comm, label="Nodal identity"
-        )
-        selected = []
-        for j, p in enumerate(summary["coordinates"]):
-            point = np.pad(p, (0, 3 - len(p)))
+        def select():
+            source_ids = prepare_identity()
+            points = np.zeros((len(summary["coordinates"]), 3))
+            for row, xyz in zip(points, summary["coordinates"], strict=True):
+                row[:len(xyz)] = xyz
             if source_ids is None:
-                hits = np.flatnonzero(
-                    np.linalg.norm(coords[:n] - point, axis=1) <= self.tolerance
-                )
-            else:
-                hits = np.flatnonzero(source_ids == self.source.index(self.labels[j]))
-                mismatch = bool(
-                    len(hits)
-                    and np.any(
-                        np.linalg.norm(coords[hits] - point, axis=1) > self.tolerance
-                    )
-                )
-                if V.mesh.comm.allreduce(mismatch, op=MPI.LOR):
-                    raise ValueError(
-                        "AFM-NODE-IDENTITY: source order/coordinates disagree with mesh."
-                    )
-            count = V.mesh.comm.allreduce(len(hits), op=MPI.SUM)
-            if count != 1:
-                raise ValueError(
-                    f"AFM-NODE-SELECTION: expected one global owner, found {count}; use labels for coincident nodes."
-                )
-            selected.append(int(hits[0]) if len(hits) else -1)
-        return V, tuple(selected)
+                selected, counts = _match_nodes(coords[:n], points, self.tolerance)
+                owned = selected[counts == 1]
+                if len(owned) > 1 and np.unique(owned).size != len(owned):
+                    raise ValueError("AFM-NODE-SELECTION: distinct positions selected the same node.")
+                return selected, counts
+
+            requested = [self.source.index(label) for label in self.labels]
+            order = np.argsort(source_ids)
+            sorted_ids = source_ids[order]
+            starts = np.searchsorted(sorted_ids, requested)
+            counts = np.searchsorted(sorted_ids, requested, side="right") - starts
+            indices = np.full(len(points), -1, dtype=np.int64)
+            found = counts == 1
+            indices[found] = order[starts[found]]
+            distance = np.linalg.norm(coords[indices[found]] - points[found], axis=1)
+            if np.any(distance > self.tolerance):
+                raise ValueError("AFM-NODE-IDENTITY: source order/coordinates disagree with mesh.")
+            return indices, counts
+
+        selected, local = collective_call(select, comm=V.mesh.comm, label="Nodal identity")
+        totals = local
+        if V.mesh.comm.size > 1:
+            V.mesh.comm.Allreduce(MPI.IN_PLACE, totals, op=MPI.SUM)
+        invalid = np.flatnonzero(totals != 1)
+        if invalid.size:
+            raise ValueError(
+                f"AFM-NODE-SELECTION: expected one global owner, found {totals[invalid[0]]}; "
+                "use labels for coincident nodes."
+            )
+        return V, tuple(map(int, selected))
+
+
+def _match_nodes(coords, points, tolerance):
+    """Use a spatial index only for batches. Check the exact original 2-norm."""
+    selected = np.full(len(points), -1, dtype=np.int64)
+    counts = np.zeros(len(points), dtype=np.int64)
+    # Building a tree costs O(n log n); direct scans suit a few supports.
+    tree = None
+    if len(coords) and len(points) > len(coords).bit_length():
+        from scipy.spatial import cKDTree
+
+        tree = cKDTree(coords)
+    if tree is not None:
+        # The box includes every possible match; the Euclidean check below
+        # excludes its corners, including near-ties at the tolerance boundary.
+        candidates = tree.query_ball_point(points, tolerance, p=np.inf)
+    for i, point in enumerate(points):
+        rows = coords if tree is None else coords[candidates[i]]
+        match = np.flatnonzero(np.linalg.norm(rows - point, axis=1) <= tolerance)
+        counts[i] = match.size
+        if match.size:
+            selected[i] = match[0] if tree is None else candidates[i][match[0]]
+    return selected, counts
 
 
 def _static_vertex_form(target, loads):

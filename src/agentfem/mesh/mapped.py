@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 """Tensor-product connectivity and explicit parametric geometry maps."""
-from itertools import product
+from math import prod
 
 import basix
 import numpy as np
@@ -42,7 +42,31 @@ def triangle_grid_connectivity(shape, *, diagonal="00-11"):
     return np.stack([np.stack(t,axis=-1) for t in triangles],axis=-2).reshape(-1,3)
 
 
-def _grid_arrays(axes, mapping, cell_type, degree, diagonal):
+def _tensor_points(axes):
+    """Cartesian product, axis 0 fastest, without a Python tuple per node."""
+    shape = tuple(len(axis) for axis in reversed(axes))
+    points = np.empty((prod(shape), len(axes)), dtype=float)
+    grid = points.reshape(*shape, len(axes))
+    for i, axis in enumerate(axes):
+        grid[..., i] = axis.reshape(-1, *([1] * i))
+    return points.T
+
+
+def _cell_mask(axes, degree, include):
+    corners = [axis[::degree] for axis in axes]
+    centers = _tensor_points([0.5 * a[:-1] + 0.5 * a[1:] for a in corners])
+    selection = include(centers)
+    if np.ma.is_masked(selection):
+        raise ValueError("include must decide every parent cell; masked values are not allowed.")
+    mask = np.asarray(selection)
+    if mask.dtype.kind != "b" or mask.shape != (centers.shape[1],):
+        raise ValueError("include must return one boolean per parent cell.")
+    if not mask.any():
+        raise ValueError("include selected no cells.")
+    return mask
+
+
+def _grid_arrays(axes, mapping, cell_type, degree, diagonal, include=None):
     axes = tuple(np.asarray(axis, dtype=float) for axis in axes)
     dimension = len(axes)
     if dimension not in (2, 3):
@@ -62,41 +86,52 @@ def _grid_arrays(axes, mapping, cell_type, degree, diagonal):
         raise ValueError("cell_type does not match the number of axes.")
     if cell_type == simplex_type and degree != 1:
         raise ValueError("Simplex subdivision currently requires geometry_degree=1.")
-    # Axis 0 varies fastest, matching the tensor-product/Basix convention.
-    parameters = np.asarray([tuple(reversed(p)) for p in product(*reversed(axes))]).T
+    sizes = np.asarray([len(axis) for axis in axes], dtype=np.int64)
+    mask = _cell_mask(axes, degree, include) if include is not None else None
+    if cell_type == "triangle":
+        # Convert the C order of the triangle helper to axis-0-fastest.
+        triangles = triangle_grid_connectivity(sizes, diagonal=diagonal)
+        triangles = triangles.reshape(sizes[0]-1, sizes[1]-1, 2, 3).swapaxes(0, 1).reshape(-1, 2, 3)
+        if mask is not None:
+            triangles = triangles[mask]
+        cells = (triangles % sizes[1]*sizes[0] + triangles // sizes[1]).reshape(-1, 3)
+    else:
+        if diagonal != "00-11":
+            raise ValueError("Diagonal selection is only available for triangles.")
+        strides = np.concatenate(([1], np.cumprod(sizes[:-1])))
+        counts = (sizes - 1) // degree
+        basis = basix.create_element(basix.ElementFamily.P, getattr(basix.CellType, tensor_type),
+                                     degree, basix.LagrangeVariant.equispaced)
+        offsets = np.rint(degree * np.asarray(basis.points)).astype(np.int64) @ strides
+        if cell_type == "tetrahedron":
+            # Six tetrahedra sharing the 000-111 body diagonal.
+            offsets = offsets[[[0, 1, 3, 7], [0, 3, 2, 7], [0, 2, 6, 7],
+                               [0, 6, 4, 7], [0, 4, 5, 7], [0, 5, 1, 7]]].ravel()
+        base = np.zeros(tuple(reversed(counts)), dtype=np.int64)
+        for i, (n, stride) in enumerate(zip(counts, strides)):
+            base += (np.arange(n) * degree * stride).reshape(-1, *([1] * i))
+        origins = base.ravel() if mask is None else base.ravel()[mask]
+        cells = origins[:, None] + offsets
+        if cell_type == "tetrahedron":
+            cells = cells.reshape(-1, 4)
+
+    parameters = _tensor_points(axes)
+    if mask is not None and not mask.all():
+        # Compact by original node number, never by coordinate coincidence.
+        used = np.zeros(parameters.shape[1], dtype=bool)
+        used[cells] = True
+        parameters = parameters[:, used]
+        cells = used.cumsum(dtype=np.int64)[cells] - 1
     points = parameters if mapping is None else np.asarray(mapping(parameters), dtype=float)
     if (points.ndim != 2 or not dimension <= points.shape[0] <= 3
             or points.shape[1] != parameters.shape[1] or not np.all(np.isfinite(points))):
         raise ValueError("mapping must return finite coordinates for every point, "
                          "with at least as many physical axes as parameter axes (at most 3).")
-    sizes = np.asarray([len(axis) for axis in axes], dtype=np.int64)
-    if cell_type == "triangle":
-        # Axis 0 varies fastest; map (i,j) in C order back to (j,i).
-        triangles = triangle_grid_connectivity(sizes, diagonal=diagonal)
-        triangles = triangles.reshape(sizes[0]-1,sizes[1]-1,2,3).swapaxes(0,1).reshape(-1,3)
-        return triangles % sizes[1]*sizes[0] + triangles // sizes[1], np.ascontiguousarray(points.T)
-    if diagonal != "00-11":
-        raise ValueError("Diagonal selection is only available for triangles.")
-    strides = np.concatenate(([1], np.cumprod(sizes[:-1])))
-    counts = (sizes - 1) // degree
-    basis = basix.create_element(basix.ElementFamily.P, getattr(basix.CellType, tensor_type),
-                                 degree, basix.LagrangeVariant.equispaced)
-    offsets = np.rint(degree * np.asarray(basis.points)).astype(np.int64)
-    cells = []
-    for reversed_index in product(*(range(int(n)) for n in reversed(counts))):
-        base = degree * np.asarray(tuple(reversed(reversed_index)), dtype=np.int64)
-        nodes = (base + offsets) @ strides
-        if cell_type == tensor_type:
-            cells.append(nodes)
-        else:
-            a, b, c, d, e, f, g, h = nodes
-            cells.extend(((a, b, d, h), (a, d, c, h), (a, c, g, h),
-                          (a, g, e, h), (a, e, f, h), (a, f, b, h)))
-    return np.asarray(cells, dtype=np.int64), np.ascontiguousarray(points.T)
+    return cells, np.ascontiguousarray(points.T)
 
 
 def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1,
-                diagonal="00-11", comm=MPI.COMM_WORLD):
+                diagonal="00-11", include=None, comm=MPI.COMM_WORLD):
     """Map a structured parameter grid into a 2D/3D physical domain.
 
     ``axes`` specify geometry nodes (degree*cells+1 per axis), not only cell
@@ -105,13 +140,17 @@ def mapped_grid(*, axes, mapping=None, cell_type="hexahedron", geometry_degree=1
     The case owns this physical map; this routine owns connectivity, quadratic
     node ordering and MPI distribution. Root rank supplies axes and mapping.
     Supports Q1/Q2 quads/hexes and Q1 triangle/tetrahedron subdivisions.
+    Optional include(x) returns a Boolean per tensor cell at its corner
+    midpoint in parameter space, before subdivision and mapping. Use it for
+    grid-aligned openings or stepped sections. Only nodes of retained cells
+    reach mapping. Place exact feature boundaries on cell edges.
     For triangles choose a diagonal as in triangle_grid_connectivity;
     alternate_i alternates along axes[0], alternate_j along axes[1].
     The caller remains responsible for a nonfolding physical map; this is not
     a mesh-quality certificate. No crack, material or boundary is inferred.
     """
     return _root_grid(comm, "mapped_grid", cell_type, geometry_degree,
-                      lambda: _grid_arrays(axes, mapping, cell_type, geometry_degree, diagonal))
+                      lambda: _grid_arrays(axes, mapping, cell_type, geometry_degree, diagonal, include))
 
 
 def quarter_cylinder_grid(*, core_width, sectors, radii, heights,

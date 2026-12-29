@@ -21,7 +21,92 @@ from ..backends._free_newton import check_free_policy, solve_free_newton
 from ..constitutive.plasticity import UniaxialPlasticState
 from ..elements._quad8 import quad8_displacement_element
 
-__all__ = ("solid", "strip", "fibers", "Section", "StrainPath")
+__all__ = ("solid", "strip", "fibers", "Section", "StrainPath", "elastic_response", "ElasticSectionResponse")
+
+
+@dataclass(frozen=True)
+class ElasticSectionResponse:
+    """Axial strain, two curvatures, condensed stiffness and recovered N,Mx,My.
+
+    stress_zz is a UFL expression on the live in-plane displacement field.
+    """
+    amplitudes: np.ndarray
+    stiffness: np.ndarray
+    resultants: np.ndarray
+    stress_zz: object
+
+
+def elastic_response(model, *, target, axial_force, moments=(0., 0.), about=(0., 0.),
+                     quadrature_degree=5):
+    """Force-controlled generalized plane strain of a homogeneous elastic solid.
+
+    Use a plane-strain displacement model with homogeneous supports removing
+    rigid modes. The axial strain is e0 + kx*(y-y0) - ky*(x-x0). Three unit
+    strain solutions determine a reusable 3x3 section stiffness. Reconstruct
+    the in-plane field only after all unit solves and condensation succeed.
+    """
+    import ufl
+    from .. import constraints, operators, results
+
+    origin = np.asarray(about, dtype=float)
+    loads = np.asarray([axial_force, *moments], dtype=float)
+    if (origin.shape != (2,) or loads.shape != (3,) or not np.isfinite(origin).all()
+            or not np.isfinite(loads).all() or type(quadrature_degree) is not int
+            or quadrature_degree < 2):
+        raise ValueError("Supply finite N, Mx, My, a planar origin and quadrature degree >= 2.")
+    grid = model.domain
+    u = fields.unwrap(target)
+    if (model.study.analysis != "linear_static" or model.study.assumption != "plane_strain"
+            or grid.topology.dim != 2
+            or grid.geometry.dim != 2 or u.function_space.mesh is not grid
+            or u.ufl_shape != (2,) or model.loads or model.eigenstrains or model.boundary_models
+            or len(model.materials) != 1 or model.materials[0].region is not None
+            or type(model.materials[0].item) is not constitutive.ElasticIsotropicProperties):
+        raise ValueError("Use a plane-strain section with one uniform isotropic elastic material and no other loads.")
+    bcs = model.bcs()
+    saved = u.x.array.copy()
+    mat = model.materials[0].item
+    x, y = ufl.SpatialCoordinate(grid)
+    basis = (ufl.as_ufl(1.), y-origin[1], origin[0]-x)
+    dx = ufl.dx(domain=grid, degree=quadrature_degree)
+    K = operators.elastic_stiffness(target, mat, study=model.study, measure=dx)
+
+    def stress(pattern):
+        e = ufl.sym(ufl.grad(u))
+        eps = ufl.as_matrix(((e[0,0], e[0,1], 0.), (e[1,0], e[1,1], 0.), (0., 0., pattern)))
+        return constitutive.stress_from_strain(eps, mat)[2,2]
+
+    def forces(sigma):
+        return np.array([results.integral(b*sigma, measure=dx) for b in basis])
+
+    columns, modes = [], []
+    try:
+        u.x.array[:] = 0.
+        constraints.apply_dirichlet_bcs(u, bcs)
+        if not bcs or grid.comm.allreduce(int(np.any(u.x.array))):
+            raise ValueError("Homogeneous supports are required for section superposition.")
+        for pattern in basis:
+            imposed = ufl.diag(ufl.as_vector((0., 0., pattern)))
+            lateral = constitutive.stress_from_strain(imposed, mat)[0,0]
+            F = operators.from_ufl(-lateral*ufl.div(target.test)*dx, name="poisson_coupling")
+            target_step = model.step(target=target, K=K, F=F)
+            target_step.solve()
+            columns.append(forces(stress(pattern)))
+            modes.append(u.x.array.copy())
+        matrix = np.column_stack(columns)
+        np.linalg.cholesky((matrix+matrix.T)/2)
+        amplitudes = np.linalg.solve(matrix, loads)
+        u.x.array[:] = amplitudes @ np.stack(modes)
+        u.x.scatter_forward()
+        zz = stress(sum(a*b for a,b in zip(amplitudes, basis, strict=True)))
+        recovered = forces(zz)
+        if not np.isfinite(recovered).all():
+            raise ValueError("Nonfinite section response.")
+        return ElasticSectionResponse(amplitudes, matrix, recovered, zz)
+    except BaseException:
+        u.x.array[:] = saved
+        u.x.scatter_forward()
+        raise
 
 
 def _array_digest(*arrays):
@@ -306,7 +391,7 @@ class _SectionStep:
         for i in range(start, len(self.stations)):
             trial, outcome = solve_free_newton(
                 self.policy, initial=u, free=self.free,
-                assemble=lambda x: self._assemble(i, x, old))
+                assemble=lambda x, station=i, committed=old: self._assemble(station, x, committed))
             if not outcome.converged:
                 raise RuntimeError(f"Section failed at station {self.stations[i]}: "
                                    f"{outcome.rejection_reason}, residual={outcome.residual_norm:g}")

@@ -5,6 +5,25 @@ from mpi4py import MPI
 from agentfem import mesh, results
 
 
+@pytest.mark.parametrize("first,last", [(1., 1.), (.1, 1.), (1., .1), (1., 1. + 1.e-10)])
+def test_geometric_axis_ratio_and_endpoints(first, last):
+    x = mesh.geometric_axis(-2., 8., 26, spacing=(first, last))
+    assert (x[0], x[-1], len(x)) == (-2., 8., 27)
+    h = np.diff(x)
+    assert np.all(h > 0)
+    q = np.sqrt(h[1:] / h[:-1])
+    np.testing.assert_allclose(q - 1 / q, (last - first) / 10, atol=1.e-13)
+    mirror = mesh.geometric_axis(-2., 8., 26, spacing=(last, first))
+    np.testing.assert_allclose(mirror[::-1], 6. - x, atol=1.e-13)
+
+
+@pytest.mark.parametrize("n,spacing", [(0, (1., 2.)), (True, (1., 2.)), (2, (0., 1.)),
+                                       (3, (1., np.inf)), (100, (1., 1.e16))])
+def test_invalid_geometric_axis(n, spacing):
+    with pytest.raises(ValueError):
+        mesh.geometric_axis(0., 1., n, spacing=spacing)
+
+
 @pytest.mark.parametrize("diagonal,first", [
     ("00-11", [[0,3,4], [0,4,1]]), ("10-01", [[0,3,1], [1,3,4]])])
 def test_triangle_grid_connectivity_preserves_orientation_and_vertex_numbers(diagonal, first):
@@ -33,6 +52,35 @@ def test_mapped_grid_recovers_affine_volume_and_centroid(dimension, cell_type, d
     # Test the public geometry map independently of its connectivity implementation.
     assert np.min(domain.geometry.x[:,:dimension],axis=0) == pytest.approx(shift)
     assert np.max(domain.geometry.x[:,:dimension],axis=0) == pytest.approx(shift+scale)
+
+
+@pytest.mark.parametrize("dim,kind,degree", [(2, "quadrilateral", 1), (2, "quadrilateral", 2),
+                                            (2, "triangle", 1), (3, "tetrahedron", 1),
+                                            (3, "hexahedron", 1), (3, "hexahedron", 2)])
+def test_cell_selection_precedes_mapping_and_subdivision(dim, kind, degree):
+    # An L with unequal spans. Remove a full corner before the affine map.
+    axis = np.array([0., 1., 3.]) if degree == 1 else np.array([0., .5, 1., 2., 3.])
+    axes = (axis,) * 2 + ((np.linspace(2., 4., degree + 1),) if dim == 3 else ())
+
+    def stretch(x):
+        assert not np.any((x[0] > 1.) & (x[1] > 1.))
+        return x * 2.
+
+    domain = mesh.mapped_grid(axes=axes, cell_type=kind, geometry_degree=degree, mapping=stretch,
+                              include=lambda x: (x[0] < 1.) | (x[1] < 1.))
+    assert results.integral(1., measure=mesh.cell_measure(domain)) == pytest.approx(
+        20. if dim == 2 else 80.)
+    n = (len(axis)**2 - degree**2) * ((degree+1) if dim == 3 else 1)
+    assert domain.geometry.index_map().size_global == n
+
+
+@pytest.mark.parametrize("bad", [
+    True, [0, 1], [True], [False, False], np.ma.array([True, True], mask=[False, True]),
+])
+def test_invalid_cell_masks_rejected_collectively(bad):
+    with pytest.raises(ValueError, match="include"):
+        mesh.mapped_grid(axes=([0., 1., 3.], [0., 1.]), cell_type="triangle",
+                         include=lambda x: bad)
 
 
 @pytest.mark.parametrize("axes,cell_type,degree", [

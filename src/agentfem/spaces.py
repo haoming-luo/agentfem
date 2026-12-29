@@ -29,6 +29,20 @@ def locate_input_nodes(space, input_node_indices):
     requested = np.asarray(input_node_indices)
     if requested.ndim != 1 or requested.dtype.kind not in 'iu':
         raise ValueError("Input-node indices must be an integer vector")
+    low = _owned_vertex_ids(space)
+    order = np.argsort(low)
+    positions = np.searchsorted(low[order], requested)
+    if np.any(positions >= low.size) or not np.array_equal(low[order[positions]], requested):
+        raise ValueError("Requested input node is absent from this function space")
+    selected = np.ascontiguousarray(order[positions], dtype=np.int32)
+    return np.frombuffer(selected.tobytes(), dtype=selected.dtype)
+
+
+def _owned_vertex_ids(space):
+    """Map owned P1/Q1 blocks to mesh input IDs without matching coordinates."""
+    import numpy as np
+
+    domain = space.mesh
     element = space.element.basix_element
     maps = getattr(domain.geometry, 'cmaps', None)
     if maps is not None and len(maps) != 1:
@@ -42,22 +56,17 @@ def locate_input_nodes(space, input_node_indices):
             or any(len(dofs) != 1 for dofs in (*geometric, *field))
             or element.dim != len(vertices)):
         raise NotImplementedError("Input-node lookup requires continuous nodal P1/Q1 and degree-one geometry")
-    count = domain.topology.index_map(domain.topology.dim).size_local
-    gmap = np.asarray(domain.geometry.dofmaps[0])[:count, np.array(geometric)[:, 0]]
-    dofs = np.asarray(space.dofmap.list)[:count, np.array(field)[:, 0]]
+    gmap = np.asarray(domain.geometry.dofmaps[0])[:, np.array(geometric)[:, 0]]
+    dofs = np.asarray(space.dofmap.list)[:, np.array(field)[:, 0]]
     ids = np.asarray(domain.geometry.input_global_indices)[gmap]
     size = space.dofmap.index_map.size_local
     low, high = np.full(size, np.iinfo(np.int64).max), np.full(size, -1, dtype=np.int64)
-    np.minimum.at(low, dofs.ravel(), ids.ravel())
-    np.maximum.at(high, dofs.ravel(), ids.ravel())
+    owned = dofs < size
+    np.minimum.at(low, dofs[owned], ids[owned])
+    np.maximum.at(high, dofs[owned], ids[owned])
     if np.any(low != high) or len(np.unique(low)) != size:
         raise ValueError("Input-node identity does not define a one-to-one nodal DOF map")
-    order = np.argsort(low)
-    positions = np.searchsorted(low[order], requested)
-    if np.any(positions >= size) or not np.array_equal(low[order[positions]], requested):
-        raise ValueError("Requested input node is absent from this function space")
-    selected = np.ascontiguousarray(order[positions], dtype=np.int32)
-    return np.frombuffer(selected.tobytes(), dtype=selected.dtype)
+    return low
 
 
 def _shell_space(domain):
