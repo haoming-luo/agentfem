@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dc_field
 from pathlib import Path
 from typing import Mapping
 
@@ -975,6 +975,7 @@ class _HeatReactionHistory:
     bc: object
     unit: str | None
     description: str = "Strong temperature reaction, positive into the body; zero initial placeholder."
+    _binding: dict = dc_field(default_factory=dict, init=False, repr=False)
     needs_increment_reaction = True
 
     def _support(self, step):
@@ -988,24 +989,32 @@ class _HeatReactionHistory:
                 or linear is None or getattr(linear, "mpc_constraint", None) is not None
                 or step.current.ufl_shape):
             raise ValueError("Heat reactions require a linear scalar implicit Euler heat step without MPCs.")
-        support = self._support(step)
-        if not any(bc is support for bc in problem.bcs):
-            raise ValueError("Select an active temperature support of this step.")
-        ids, owned = support.dof_indices()
+        from weakref import ref
+        from ..kernel.dofs import owned_dirichlet_dofs
+
         comm = step.current.function_space.mesh.comm
-        if not comm.allreduce(int(owned)):
+        support = self._support(step)
+        position = next((i for i, bc in enumerate(problem.bcs) if bc is support), -1)
+        if comm.size > 1:
+            from ..provenance import collective_canonical_record
+            collective_canonical_record(position, comm=comm, label="Temperature support index")
+        if position < 0:
+            raise ValueError("Select an active temperature support of this step.")
+        ids = owned_dirichlet_dofs((support,))
+        if not comm.allreduce(len(ids)):
             raise ValueError("The selected temperature support has no DOFs.")
-        shared = sum(len(np.intersect1d(ids[:owned], bc.dof_indices()[0]))
-                     for bc in problem.bcs if bc is not support)
-        if comm.allreduce(shared):
+        others = owned_dirichlet_dofs(bc for bc in problem.bcs if bc is not support)
+        if comm.allreduce(np.intersect1d(ids, others, assume_unique=True).size):
             raise ValueError("Temperature supports overlap. Assign each reaction DOF once.")
+        self._binding.update(step=ref(step), dofs=ids)
 
     def evaluate_transient(self, step, time_value):
         if time_value == 0.:
             return 0.
-        ids, owned = self._support(step).dof_indices()
+        if not self._binding or self._binding["step"]() is not step:
+            self.validate_transient(step)
         residual = step._increment_reaction
-        local = float(residual.x.array[ids[:owned]].sum())
+        local = float(residual.x.array[self._binding["dofs"]].sum())
         return residual.function_space.mesh.comm.allreduce(local)
 
     def summary(self):

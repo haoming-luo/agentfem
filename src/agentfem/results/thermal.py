@@ -12,7 +12,8 @@ from .plan import _HeatReactionHistory
 class _BoundaryReaction(_HeatReactionHistory):
     def _support(self, step):
         space = step.current.function_space
-        if getattr(self.bc, "domain", None) is not space.mesh:
+        same_mesh = getattr(self.bc, "domain", None) is space.mesh
+        if not space.mesh.comm.allreduce(same_mesh, op=MPI.LAND):
             raise ValueError("Select a prescribed-temperature boundary on this mesh.")
         rows = np.asarray(dofs.locate_dofs(space, self.bc))
         selected = np.unique(rows[rows < space.dofmap.index_map.size_local])

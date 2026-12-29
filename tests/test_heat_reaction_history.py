@@ -29,6 +29,20 @@ def run(model, T, left, right):
                                       results.heat_reaction_history("hot", on=right)])
 
 
+@pytest.mark.skipif(MPI.COMM_WORLD.size == 1, reason="two different boundary choices")
+def test_same_channel_cannot_sum_different_physical_supports_across_ranks():
+    model, T, left, right = wall()
+    step = model.step(target=T, dt=.5, steps=2, progress=False)
+    for choice in (right, wall()[3]):
+        mixed = results.heat_reaction_history("q", on=left if MPI.COMM_WORLD.rank == 0 else choice)
+        with pytest.raises(RuntimeError, match="Temperature support index differs"):
+            step.solve_result(history=[mixed])
+        assert step.completed_steps == 0 and not step.history_records
+    cold = results.heat_reaction_history("q", on=left)
+    rates = step.solve_result(history=[cold]).histories["q"]
+    np.testing.assert_allclose(rates.values, [0., -3., -8.], atol=1.e-10)
+
+
 def test_face_rates_from_consistent_mass_and_flux():
     result = run(*wall())
     # One Q1 along x: C/dt times the ramp contributes 2 and 4 on opposite ends.
