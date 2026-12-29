@@ -833,6 +833,23 @@ _CORE_SOURCE_MPI_TEST_MAP = {
     ),
     "src/agentfem/results": ("tests/test_parallel_results.py",),
 }
+# Exercise the same physical invariants in serial and distributed runs.
+# Leave unmapped core files on the full release ladder.
+for _check, _owners in {
+    "tests/test_steady_thermal_sources.py": ("_step_builders_thermal.py",),
+    "tests/test_shared_volume_domains.py": ("assembly.py", "problems.py", "solvers.py", "forms.py"),
+    "tests/test_fracture_ring_binding.py": ("fracture",),
+    "tests/test_transient_input_recovery.py": (
+        "_second_order.py", "_transient_problems.py", "_operator_lifecycle.py", "problems.py",
+    ),
+}.items():
+    _CORE_SOURCE_MPI_TEST_MAP[_check] = (_check,)
+    for _owner in _owners:
+        _source = "src/agentfem/" + _owner
+        if _source in _CORE_SOURCE_TEST_MAP:
+            _CORE_SOURCE_TEST_MAP[_source] += (_check,)
+            _CORE_SOURCE_MPI_TEST_MAP[_source] = (*_CORE_SOURCE_MPI_TEST_MAP.get(_source, ()), _check)
+
 _CORE_SOURCE_MPI_DRIVER_MAP = {
     "src/agentfem/constitutive/_surface_quadrature.py": ("surface-section-restart",),
     "src/agentfem/constitutive/_surface_material.py": ("surface-section-restart",),

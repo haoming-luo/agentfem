@@ -724,6 +724,10 @@ jobs:
           tests/test_inelastic_increment_prediction.py::test_distributed_prediction_is_rejected_before_material_allocation
           tests/test_parallel_transient.py
           tests/test_initial_motion_balance.py
+          tests/test_steady_thermal_sources.py
+          tests/test_shared_volume_domains.py
+          tests/test_fracture_ring_binding.py
+          tests/test_transient_input_recovery.py
           tests/test_cell_sample_contract.py
           tests/test_parallel_uniform_hex.py
           tests/test_parallel_viscoelasticity.py
