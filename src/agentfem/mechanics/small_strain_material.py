@@ -436,6 +436,7 @@ class SmallStrainMaterialStep:
         return self._trial_result
 
     def solve(self, *, until: float = 1.0):
+        self.solver_options.require_residual_search()
         with _newton.correction_plan(self.solver_options) as plan:
             return self._solve_path(until, plan)
 
@@ -531,7 +532,17 @@ class SmallStrainMaterialStep:
                     reporter=reporter,
                     plan=plan,
                 )
-            except RuntimeError as exc:
+            except BaseException as exc:
+                # A policy change in a reporter is not a material cutback.
+                if not isinstance(exc, RuntimeError) or isinstance(exc, NotImplementedError):
+                    if old_response is not None:
+                        self.solution.x.array[:] = displacement
+                        self.solution.x.scatter_forward()
+                        self.response.restore(state)
+                        self._accepted_strain = old_strain
+                        self._apply_loading(accepted_factor)
+                        self._restore_response(old_response)
+                    raise
                 info = SmallStrainMaterialIncrementInfo(
                     increment,
                     attempt,
@@ -543,17 +554,6 @@ class SmallStrainMaterialStep:
                     float("inf"),
                     rejection_reason=str(exc),
                 )
-            except BaseException:
-                # An interrupt or assembly error is not an accepted material
-                # increment. Do not leave trial displacement beside old history.
-                if old_response is not None:
-                    self.solution.x.array[:] = displacement
-                    self.solution.x.scatter_forward()
-                    self.response.restore(state)
-                    self._accepted_strain = old_strain
-                    self._apply_loading(accepted_factor)
-                    self._restore_response(old_response)
-                raise
             if info.converged and info.minimum_suggested_time_scale < 1.0 - 1.0e-12:
                 info = replace(
                     info,
@@ -838,6 +838,7 @@ class SmallStrainMaterialStep:
                 coordinate_unit=self.time_unit,
             )
         reporter.emit(event) if hasattr(reporter, "emit") else reporter(event)
+        self.solver_options.require_residual_search()
 
     def _fail(self, reporter, info, message):
         self._emit(
@@ -1597,6 +1598,8 @@ def small_strain_material_step(
             "Physical-time materials require inspectable strong displacement constraints."
         )
     options = newton() if solver_options is None else solver_options
+    if isinstance(options, NewtonSolverOptions):
+        options.require_residual_search()
     r, j = _newton.prepare(residual, jacobian, displacement.value, bcs, options)
     return SmallStrainMaterialStep(
         name=name,

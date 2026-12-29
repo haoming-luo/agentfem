@@ -2353,6 +2353,7 @@ class FiniteStrainCohesiveEquilibrium:
             raise TypeError(
                 "FiniteStrainCohesiveEquilibrium requires NewtonSolverOptions."
             )
+        selected_options.require_residual_search()
         self.solver_options = selected_options
         self.control_displacement = control_displacement
         self.reaction = reaction
@@ -2363,6 +2364,8 @@ class FiniteStrainCohesiveEquilibrium:
         return self.residual.assemble_vector(bcs=self.bcs)
 
     def solve(self, load: float) -> CohesiveNewtonSolveInfo:
+        options = self.solver_options
+        options.require_residual_search()
         from dolfinx.fem import petsc as fem_petsc
         from . import solvers
 
@@ -2374,7 +2377,6 @@ class FiniteStrainCohesiveEquilibrium:
         rollback = function.x.array.copy()
         fem_petsc.set_bc(function.x.petsc_vec, list(self.bcs))
         function.x.scatter_forward()
-        options = self.solver_options
         accepted_steps = []
         linear_reasons = []
         residual_vector = self._residual_vector()
@@ -2577,6 +2579,7 @@ class FiniteStrainCohesiveKinematicEquilibrium:
             raise ValueError("control_absolute_tolerance must be finite and positive.")
         if bulk_strain_energy is not None and not callable(bulk_strain_energy):
             raise TypeError("bulk_strain_energy must be callable when supplied.")
+        selected_options.require_residual_search()
         self.solver_options = selected_options
         self.control_absolute_tolerance = tolerance
         self.bulk_strain_energy = bulk_strain_energy
@@ -2613,6 +2616,8 @@ class FiniteStrainCohesiveKinematicEquilibrium:
         return solution, int(info.converged_reason)
 
     def solve(self, coordinate: float) -> CohesiveNewtonSolveInfo:
+        options = self.solver_options
+        options.require_residual_search()
         from dolfinx.fem import petsc as fem_petsc
 
         target = float(coordinate)
@@ -2621,7 +2626,6 @@ class FiniteStrainCohesiveKinematicEquilibrium:
         function = self.displacement
         rollback = function.x.array.copy()
         rollback_reaction = float(self.generalized_reaction)
-        options = self.solver_options
         accepted_steps = []
         linear_reasons = []
         # Start every increment exactly on the scalar constraint manifold.  A

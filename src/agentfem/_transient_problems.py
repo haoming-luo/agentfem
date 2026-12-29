@@ -710,8 +710,7 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
             except BaseException:
                 self.close()
                 raise
-            if self.completed_steps >= self.steps or self._selected_operator_policy == "refresh_each_step":
-                self.close()
+            self._finish_segment()
             _emit_transient_completed(reporter, self)
             self.performance.add("run_wall", perf_counter() - run_started)
             return self
@@ -743,11 +742,14 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
         except BaseException:
             self.close()
             raise
-        if self.completed_steps >= self.steps or self._selected_operator_policy == "refresh_each_step":
-            self.close()
+        self._finish_segment()
         _emit_transient_completed(reporter, self)
         self.performance.add("run_wall", perf_counter() - run_started)
         return self
+
+    def _finish_segment(self):
+        if self.completed_steps >= self.steps or self._selected_operator_policy == "refresh_each_step":
+            self.close()
 
     def solve(self):
         self.run()
@@ -946,9 +948,23 @@ class _NonlinearNewmark(ImplicitDynamicsStep):
         if not self.problem.last_solve_info.converged:
             raise RuntimeError("Nonlinear Newmark corrector did not converge.")
 
+    def _finish_segment(self):
+        # A caller may commit history coefficients between run(until_step=i)
+        # calls. Only bindings span these pauses; no numerical tangent does.
+        if self.completed_steps >= self.steps:
+            self.close()
+
+    def close(self):
+        if self.problem._snes_bindings is not None:
+            self.problem._snes_bindings.clear()
+
     def operator_lifecycle_summary(self):
-        return dict(kind="transient_nonlinear_corrector", matrix_reused=False,
-                    selected_policy="refresh_each_step", linearization="automatic")
+        summary = dict(kind="transient_nonlinear_corrector", matrix_reused=False,
+                       selected_policy="refresh_each_step", linearization="automatic")
+        bindings = self.problem._snes_bindings
+        if bindings is not None:
+            summary.update(snes_setups=bindings.setups, snes_binding_reuses=bindings.reuses)
+        return summary
 
 
 @dataclass

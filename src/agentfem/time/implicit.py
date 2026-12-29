@@ -97,10 +97,12 @@ def nonlinear_newmark(
     Do not mutate coefficients during assembly or Newton iteration.
     Velocity defaults to zero. Acceleration defaults to equilibrium; a supplied
     same-space function or interpolator explicitly overrides that initial value.
+    A paused history can retain serial PETSc solver bindings, not a fixed
+    tangent. Call step.close() if stopping before the last station.
     """
     import numpy as np
     import ufl
-    from dolfinx import fem
+    from dolfinx import fem, has_petsc
     from .. import fields, problems, procedures, solvers, state
     from .._second_order import _check_data
     from .._transient_problems import _NonlinearNewmark
@@ -161,6 +163,8 @@ def nonlinear_newmark(
     corrector = problems.nonlinear(
         implicit + ufl.action(M, trial), trial, bcs=fixed, solver_options=options
     )
+    if has_petsc:
+        corrector._snes_bindings = solvers._SNESBindings()
     return _NonlinearNewmark(
         name="nonlinear_newmark",
         state=motion,

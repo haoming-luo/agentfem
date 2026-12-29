@@ -448,6 +448,7 @@ class NonlinearVariationalProblem:
     solution_unit: str | None = None
     last_solve_info: object | None = field(default=None, init=False)
     unknown: fields._NamedMixed | None = field(default=None, init=False, repr=False)
+    _snes_bindings: object | None = field(default=None, init=False, repr=False, compare=False)
 
     def solve_ramp(self, *, start, target, subdivisions, set_load):
         """Track one equilibrium through intermediate Newton guesses.
@@ -490,7 +491,7 @@ class NonlinearVariationalProblem:
     def solve(self):
         """Solve and return the live DOLFINx solution field."""
 
-        return self._solve_with(solve_nonlinear_problem)
+        return self._solve_with(self._snes_bindings or solve_nonlinear_problem)
 
     def _solve_with(self, solver):
         solution, info = solver(

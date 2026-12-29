@@ -268,9 +268,9 @@ class NewtonSolverOptions:
             "none": None,
             "off": None,
         }.get(selected, selected)
-        if selected not in {None, "backtracking", "basic"}:
+        if selected not in {None, "backtracking", "basic", "directional_work"}:
             raise ValueError(
-                "Newton line_search must be 'backtracking', 'basic', or None."
+                "Newton line_search must be 'backtracking', 'directional_work', 'basic', or None."
             )
         if not _positive_finite(self.line_search_reduction) or self.line_search_reduction >= 1.0:
             raise ValueError("Newton line_search_reduction must lie in (0, 1).")
@@ -278,9 +278,18 @@ class NewtonSolverOptions:
             raise ValueError("Newton minimum_step_length must lie in (0, 1].")
         object.__setattr__(self, "line_search", selected)
 
+    def require_residual_search(self) -> None:
+        """Reject direction-based search on providers with a separate nonlinear loop."""
+        if self.line_search == "directional_work":
+            raise NotImplementedError(
+                "AFM-SOLVER-SEARCH: directional_work requires the native residual/tangent "
+                "Newton loop (e.g. small-strain J2) or free section Newton."
+            )
+
     def for_snes(self) -> NonlinearSolverOptions:
         """Translate this policy to the DOLFINx/PETSc SNES path."""
 
+        self.require_residual_search()
         self.linear_solver._require_unmanaged_preconditioner()
         _require_petsc_package(self.linear_solver)
         if self.line_search == "backtracking" and (
@@ -313,6 +322,7 @@ class NewtonSolverOptions:
     def for_affine_reduction(self) -> "AffineNewtonOptions":
         """Translate this policy to the affine-reduction Newton path."""
 
+        self.require_residual_search()
         linear = self.linear_solver
         return AffineNewtonOptions(
             rtol=self.relative_tolerance,
@@ -364,7 +374,14 @@ def newton(
     linear_solver: LinearSolverOptions | None = None,
     error_if_not_converged: bool = True,
 ) -> NewtonSolverOptions:
-    """Create one Newton policy for ordinary and affine-constrained steps."""
+    """Create a Newton policy. Default: residual-norm backtracking.
+
+    Native small-strain J2 and free section solves can select
+    line_search="directional_work" to reduce absolute residual work along
+    the current Newton direction, even if local force redistribution raises
+    the residual norm. Zero initial work falls back to norm backtracking.
+    Convergence always requires the original residual tolerance.
+    """
 
     return NewtonSolverOptions(
         relative_tolerance=relative_tolerance,
@@ -1467,7 +1484,7 @@ def _variational_sequence(options):
 
 
 def _solve_variational(residual_form, solution, *, bcs, jacobian_form, options,
-                       petsc_options_prefix, plan):
+                       petsc_options_prefix, plan, bindings=None):
     from dolfinx import has_petsc
 
     options = _variational_options(options)
@@ -1476,8 +1493,11 @@ def _solve_variational(residual_form, solution, *, bcs, jacobian_form, options,
     try:
         if has_petsc and not isinstance(options, NewtonSolverOptions):
             solved, info = _solve_snes(
-                residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix)
+                residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix,
+                bindings=bindings)
         else:
+            if bindings is not None:
+                bindings.clear()
             from .backends._newton import solve_serial
             solved, info = solve_serial(residual_form, solution, bcs, jacobian_form, options,
                                         shared_plan=plan)
@@ -1485,11 +1505,77 @@ def _solve_variational(residual_form, solution, *, bcs, jacobian_form, options,
         return solved, info
     finally:
         if not accepted:
+            if bindings is not None:
+                bindings.clear()
             solution.x.array[:] = original
             solution.x.scatter_forward()
 
 
-def _solve_snes(residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix):
+class _SNESBindings:
+    """One serial history's live forms, callbacks and SNES workspace, never its values."""
+
+    def __init__(self):
+        self.setups = self.reuses = 0
+        self.clear()
+
+    def clear(self):
+        # NonlinearProblem owns and destroys its PETSc objects.
+        self._problem = self._objects = self._configuration = None
+
+    def __call__(self, *args, **kwargs):
+        return _solve_variational(*args, **kwargs, plan=None, bindings=self)
+
+    @staticmethod
+    def _configuration_for(residual, solution, jacobian, options, prefix):
+        import ufl
+        from dolfinx.mesh import MeshTags
+        from petsc4py import PETSc
+
+        # Other methods may intentionally carry iteration or preconditioner
+        # state. Leave them (and external PETSc options) on the one-shot path.
+        if (not isinstance(residual, ufl.Form) or jacobian is not None
+                or solution.function_space.mesh.comm.size != 1
+                or type(options) is not NonlinearSolverOptions
+                or options.snes_type != "newtonls" or options.line_search_type not in ("bt", "basic")
+                or options.ksp_type != "preonly" or options.pc_type != "lu"
+                or options.factor_solver_type is not None or not prefix):
+            return None
+        # DOLFINx writes (and on some versions leaves) this policy under
+        # the prefix. A fresh solve overwrites these exact keys as well.
+        if PETSc.Options(prefix).getAll().keys() - options.petsc_options().keys():
+            return None
+        # Coefficient values and BC data are read during assembly. In contrast,
+        # DOLFINx resolves integration entities when the form is bound.
+        domains = []
+        for integral in residual.integrals():
+            metadata = integral.metadata()
+            if any(type(v) not in (int, float, str, bool) for v in metadata.values()):
+                return None
+            tags = integral.subdomain_data()
+            if tags is not None:
+                if not isinstance(tags, MeshTags):
+                    return None
+                tags = (tags.indices.tobytes(), tags.values.tobytes())
+            domains.append((tuple(metadata.items()), tags))
+        return options, prefix, domains
+
+    def bind(self, residual, solution, bcs, jacobian, options, prefix):
+        configuration = self._configuration_for(residual, solution, jacobian, options, prefix)
+        objects = (residual, solution, *bcs)
+        if (configuration is not None and configuration == self._configuration
+                and len(objects) == len(self._objects)
+                and all(a is b for a, b in zip(objects, self._objects))):
+            self.reuses += 1
+            return self._problem
+        self.clear()
+        problem = _build_snes(residual, solution, bcs, jacobian, options, prefix)
+        self.setups += 1
+        if configuration is not None:
+            self._problem, self._objects, self._configuration = problem, objects, configuration
+        return problem
+
+
+def _build_snes(residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix):
     from dolfinx.fem.petsc import NonlinearProblem
 
     import ufl
@@ -1501,15 +1587,23 @@ def _solve_snes(residual_form, solution, bcs, jacobian_form, options, petsc_opti
         residual_form = _shared_exterior_domains(residual_form)
     if isinstance(jacobian_form, ufl.Form):
         jacobian_form = _shared_exterior_domains(jacobian_form)
-    selected = options or NonlinearSolverOptions()
-    problem = NonlinearProblem(
+    return NonlinearProblem(
         residual_form,
         solution,
-        bcs=[] if bcs is None else list(bcs),
+        bcs=bcs,
         J=jacobian_form,
         petsc_options_prefix=petsc_options_prefix,
-        petsc_options=selected.petsc_options(),
+        petsc_options=options.petsc_options(),
     )
+
+
+def _solve_snes(residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix,
+                *, bindings=None):
+    build = _build_snes if bindings is None else bindings.bind
+    problem = build(residual_form, solution, [] if bcs is None else list(bcs), jacobian_form,
+                    options or NonlinearSolverOptions(), petsc_options_prefix)
+    # DOLFINx copies the current trial field into x on every solve; its SNES
+    # callbacks zero and reassemble F and J at the current iterate.
     solved = problem.solve()
     solved.x.scatter_forward()
     solver = problem.solver

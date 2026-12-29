@@ -7,6 +7,7 @@ from scipy.sparse import csr_matrix
 
 from ..kernel._incremental_runtime import NewtonCorrection, NewtonEvaluation, run_newton_attempt
 from ..solvers import NewtonSolverOptions, direct_solver
+from ._newton import _LineSearch
 from ._serial_factor import SingularSystem, factorize
 
 
@@ -48,27 +49,32 @@ def solve_free_newton(policy, *, initial, free, assemble, compensated=False):
 
     def correct(current, iteration):
         r, K = current.residual
+        if not np.isfinite(current.residual_norm):
+            return NewtonCorrection(False, step_length=0., rejection_reason="non-finite residual")
         try:
             du = factorize(K[free][:, free]).solve(-r)
         except SingularSystem as exc:
             raise RuntimeError(str(exc)) from exc
-        base, alpha = x[free], 1.
+        search = _LineSearch(policy, du, r, current.residual_norm)
+        if not np.isfinite(search.initial):
+            return NewtonCorrection(False, step_length=0., rejection_reason="non-finite directional work")
+        base = x[free]
         if compensated:
             from ..kernel._local_gradient import compensated_add
             low = tail[free]
-        while alpha >= policy.minimum_step_length:
+        for alpha in search.lengths(policy):
             if compensated:
                 x[free], tail[free] = compensated_add(base, low + alpha*du)
             else:
                 x[free] = base + alpha*du
             candidate = evaluate()
-            if policy.line_search != "backtracking" or candidate.residual_norm < current.residual_norm:
+            if policy.line_search in {None, "basic"} or search.decreases(
+                    candidate.residual[0], candidate.residual_norm):
                 return NewtonCorrection(True, step_length=alpha, next_evaluation=candidate)
-            alpha *= policy.line_search_reduction
         x[free] = base
         if compensated:
             tail[free] = low
-        return NewtonCorrection(False, rejection_reason="No descent on free DOFs.")
+        return NewtonCorrection(False, step_length=0., rejection_reason="No descent on free DOFs.")
 
     outcome = run_newton_attempt(policy, evaluate=evaluate, correct=correct, release=lambda _: None)
     return x, outcome

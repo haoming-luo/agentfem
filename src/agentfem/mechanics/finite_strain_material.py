@@ -200,6 +200,7 @@ class FiniteStrainMaterialStep:
             raise TypeError(
                 "Finite-strain history equilibrium requires solvers.newton() options."
             )
+        self.solver_options.require_residual_search()
         if not self.solver_options.error_if_not_converged:
             raise NotImplementedError(
                 "This bounded Step always raises on exhausted increments; non-raising failure mode is not admitted."
@@ -657,6 +658,7 @@ class FiniteStrainMaterialStep:
         kwargs.setdefault("coordinate_unit", self.time_unit)
         try:
             self._reporter.emit(SolveEvent(kind, self.name, **kwargs))
+            self.solver_options.require_residual_search()
         except Exception as error:
             # Observability is not a constitutive rejection: a broken reporter
             # must not trigger numerical cutback or change the physical path.
@@ -816,6 +818,7 @@ class FiniteStrainMaterialStep:
         )
 
     def solve(self, *, until=1.0, on_accept=None):
+        self.solver_options.require_residual_search()
         with _newton.correction_plan(self.solver_options) as plan:
             return self._solve_path(until, on_accept, plan)
 

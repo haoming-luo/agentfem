@@ -204,6 +204,53 @@ def correction_direction(tangent, bcs, rhs, options, free, *, plan=None):
     return _petsc_direction(tangent, bcs, rhs, options)
 
 
+def _work(rhs, direction):
+    """Absolute global work; PETSc array_r and the correction contain owned rows only."""
+    serial = isinstance(rhs, np.ndarray)
+    with np.errstate(invalid="ignore", over="ignore"):
+        value = np.vdot(direction, rhs if serial else rhs.array_r)
+    if not serial and rhs.comm.size > 1:
+        from mpi4py import MPI
+        # Sum signed contributions before taking the magnitude. Use a numeric
+        # buffer, not an object collective, on the vector's own communicator.
+        value = np.asarray(value)
+        rhs.comm.tompi4py().Allreduce(MPI.IN_PLACE, value, op=MPI.SUM)
+    return float(abs(value))
+
+
+class _LineSearch:
+    """One fixed direction for every trial. Never used as a convergence test."""
+
+    def __init__(self, policy, direction, rhs, norm):
+        self.direction = None
+        self.initial = norm
+        if policy.line_search == "directional_work":
+            work = _work(rhs, direction)
+            if work != 0.:  # A zero slope cannot decrease: use the residual norm.
+                self.direction = direction
+                self.initial = work
+
+    @staticmethod
+    def lengths(policy):
+        """Include the configured lower bound, even for e.g. 0.7**2 vs 0.49."""
+        minimum = policy.minimum_step_length
+        alpha = 1.
+        while alpha >= minimum:
+            yield alpha
+            reduced = alpha * policy.line_search_reduction
+            if reduced >= alpha or alpha == minimum:
+                return  # Multiplication rounded back to the current step.
+            if reduced < minimum and reduced >= np.nextafter(minimum, 0.):
+                reduced = minimum
+            alpha = reduced
+
+    def decreases(self, rhs, norm):
+        if not np.isfinite(norm):
+            return False
+        merit = norm if self.direction is None else _work(rhs, self.direction)
+        return np.isfinite(merit) and merit < self.initial
+
+
 def attempt(solution, residual, tangent, bcs, options, *, update=None, report=None,
             translation=None, convergence_limit=None, shared_plan=None):
     """Solve on the current Dirichlet manifold; the owner accepts or restores state."""
@@ -218,31 +265,52 @@ def attempt(solution, residual, tangent, bcs, options, *, update=None, report=No
         return NewtonEvaluation(payload, rhs, norm)
 
     def correct(current, iteration):
+        if not np.isfinite(current.residual_norm):
+            return NewtonCorrection(False, step_length=0., rejection_reason="non-finite residual")
         direction, reason = correction_direction(tangent, bcs, current.residual, options, free, plan=plan)
         if reason:
             return NewtonCorrection(False, step_length=0., rejection_reason=reason)
 
+        search = _LineSearch(options, direction, current.residual, current.residual_norm)
+        if not np.isfinite(search.initial):
+            return NewtonCorrection(False, step_length=0., rejection_reason="non-finite directional work")
         base = x.copy()
         if translation is not None:
             from ..kernel._local_gradient import compensated_add
             tail = translation.tail.x.array
             base_tail = tail.copy()
-        alpha = 1.
-        while alpha + 1.e-15 >= options.minimum_step_length:
-            x[:] = base
-            if translation is not None:
-                x[:], tail[:] = compensated_add(base, base_tail + alpha * direction)
-            else:
-                x[:len(direction)] += alpha * direction
-            solution.x.scatter_forward()
-            if options.line_search in {None, "basic"}:
-                return NewtonCorrection(True)
-            trial = evaluate()
-            if np.isfinite(trial.residual_norm) and trial.residual_norm < current.residual_norm:
-                return NewtonCorrection(True, step_length=alpha, next_evaluation=trial)
-            release(trial.residual)
-            alpha *= options.line_search_reduction
-        return NewtonCorrection(False, step_length=0., rejection_reason="line search could not reduce residual")
+        owned = slice(len(direction))
+        accepted = False
+        try:
+            for alpha in search.lengths(options):
+                if translation is not None:
+                    x[owned], tail[owned] = compensated_add(
+                        base[owned], base_tail[owned] + alpha * direction)
+                    translation.tail.x.scatter_forward()
+                else:
+                    x[owned] = base[owned] + alpha * direction
+                solution.x.scatter_forward()
+                if options.line_search in {None, "basic"}:
+                    accepted = True
+                    return NewtonCorrection(True)
+                trial = evaluate()
+                try:
+                    if search.decreases(trial.residual, trial.residual_norm):
+                        accepted = True
+                        return NewtonCorrection(True, step_length=alpha, next_evaluation=trial)
+                finally:
+                    if not accepted:
+                        release(trial.residual)
+            label = "directional work" if search.direction is not None else "residual"
+            return NewtonCorrection(False, step_length=0.,
+                                    rejection_reason=f"line search could not reduce {label}")
+        finally:
+            if not accepted:
+                x[:] = base
+                solution.x.scatter_forward()
+                if translation is not None:
+                    tail[:] = base_tail
+                    translation.update()
 
     with correction_plan(options, shared_plan) as plan:
         return run_newton_attempt(options, evaluate=evaluate, correct=correct,

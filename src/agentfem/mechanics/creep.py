@@ -471,6 +471,7 @@ class ImplicitCreepStep:
         """Advance to a physical time, or to the full step duration."""
         if getattr(self, "_mechanical_solve_active", False):
             raise RuntimeError("A creep step cannot be solved recursively from its callback.")
+        self.solver_options.require_residual_search()
         self._mechanical_solve_active = True
         self._mechanical_ksp = None
         self._mechanical_solver_options = None
@@ -2157,6 +2158,10 @@ class ImplicitCreepStep:
         if reporter is not None:
             try:
                 reporter.emit(event) if hasattr(reporter, "emit") else reporter(event)
+                # A callback may replace the policy. Reject it collectively
+                # before the next trial, just like a failed callback.
+                if event is not None:
+                    self.solver_options.require_residual_search()
             except BaseException as exc:
                 failure = exc
         # Every rank reaches this boundary before the next collective assembly.
@@ -2322,6 +2327,8 @@ def implicit_creep_step(
         else:
             selected_bcs.append(item)
     options = newton() if solver_options is None else solver_options
+    if isinstance(options, NewtonSolverOptions):
+        options.require_residual_search()
     r, j = _newton.prepare(residual, jacobian, displacement.value, selected_bcs, options)
     return ImplicitCreepStep(
         name=name,
