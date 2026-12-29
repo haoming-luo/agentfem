@@ -744,6 +744,7 @@ def save_transient_checkpoint(
     accepted_times=(),
     execution_events=(),
     history_records=(),
+    history_selection=None,
     auxiliary_state: dict[str, object] | None = None,
     portable: bool = False,
 ):
@@ -863,6 +864,7 @@ def save_transient_checkpoint(
             for event in execution_events
         ],
         "history_records": [dict(item) for item in history_records],
+        **({"history_selection": history_selection} if history_selection is not None else {}),
         "auxiliary_state": None if auxiliary_schema == _TRANSIENT_RANK_ARRAY_CHECKPOINT_SCHEMA else auxiliary_tree,
     }
     if auxiliary_record is not None and auxiliary_schema == _TRANSIENT_ARRAY_CHECKPOINT_SCHEMA:
@@ -1459,6 +1461,28 @@ def _portable_key_indices(
     if len(set(indices)) != len(indices):
         raise ValueError(f"portable state for {field_name!r} has a many-to-one key mapping")
     return indices
+
+
+def _selection_fingerprint(function, indices, *, portable, keys):
+    """Identify the observed scalar rows in the checkpoint's own numbering."""
+    from hashlib import sha256
+
+    space = fields.unwrap(function).function_space
+    comm = space.mesh.comm
+    rows = np.asarray(indices, dtype=np.int64)
+    if portable:
+        # Use the same keys as the saved state, including input IDs for
+        # coincident nodes. Resolve once for all support channels.
+        if not keys:
+            keys.update(_portable_local_field(function))
+        blocks, components = np.divmod(rows, space.dofmap.index_map_bs)
+        local = np.column_stack((keys["coordinates"][blocks], components))
+        table = np.concatenate(comm.allgather(local))
+        data = table[_coordinate_order(table)]
+        return sha256(np.asarray(data, dtype="<i8").tobytes()).hexdigest()
+    # A partition-bound checkpoint already verifies the rank and DOF layout.
+    local = sha256(np.asarray(np.sort(rows), dtype="<i8").tobytes()).digest()
+    return sha256(b"".join(comm.allgather(local))).hexdigest()
 
 
 def _portable_local_field(function) -> dict[str, np.ndarray]:

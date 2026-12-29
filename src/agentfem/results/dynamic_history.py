@@ -68,6 +68,9 @@ class DynamicHistoryRequest:
             if self.nodes is not None and self.nodes.labels:
                 record["source_rows"] = [int(self.nodes.source.index(n)) for n in self.nodes.labels]
             collective_canonical_record(record, comm=comm, label="Dynamic history")
+            # An equivalent probe may have been rebuilt on only some ranks
+            # between runs. Bind together once before reusing a local stencil.
+            self._bindings.clear()
         value = fields.unwrap(getattr(state, self.variable.lower(), None))
         dim = space.mesh.geometry.dim
         valid = (getattr(value, "function_space", None) is space
@@ -215,6 +218,9 @@ class _DynamicResidualHistory:
             if not comm.allreduce(len(selected)):
                 raise ValueError("Boundary residual selection has no DOFs.")
             self._binding.update(step=ref(step), layout=(comm, owned, selected))
+
+    def _observed_dofs(self):
+        return self._binding["layout"][2]
 
     def evaluate_transient(self, step, time_value):
         if not self._binding or self._binding["step"]() is not step:

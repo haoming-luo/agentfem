@@ -8,13 +8,19 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from weakref import ref
 
-from .plan import HistoryRequest
+from .plan import HistoryRequest, _sample_callback
 
 
 @dataclass(frozen=True)
 class _Channel(HistoryRequest):
+    members: tuple[str, ...] = ()
+
     def evaluate_transient(self, step, time_value):
         return self.evaluate(step, time_value)[self.name]
+
+    def summary(self):
+        # A shared callback is one collective, not one per scalar.
+        return {**super().summary(), "group": self.members}
 
     def advance_transient(self, step, time_value):
         self.evaluate(step, time_value)
@@ -34,8 +40,9 @@ class _HistoryGroup:
         self._maximum = {}
         self._values = None
         self._station = None
+        members = tuple(sorted(self._names))
         self._channels = tuple(
-            _Channel(name, self._sample, unit=unit)
+            _Channel(name, self._sample, unit=unit, members=members)
             for name, unit in units.items()
         )
 
@@ -63,10 +70,13 @@ class _HistoryGroup:
             if index == step.completed_steps and time == t:
                 return self.current
         self._station = self._values = None
-        row = self._evaluate(step, time)
-        if not isinstance(row, Mapping) or row.keys() != self._names:
-            raise ValueError(f"Expected exactly the observation channels {self._names}.")
-        values = {c.name: c._scalar(row[c.name]) for c in self._channels}
+
+        def checked(row):
+            if not isinstance(row, Mapping) or row.keys() != self._names:
+                raise ValueError(f"Expected exactly the observation channels {self._names}.")
+            return {c.name: c._scalar(row[c.name]) for c in self._channels}
+
+        values = _sample_callback(step, time, self._evaluate, checked, label="History group")
         for name, value in values.items():
             self._maximum[name] = max(value, self._maximum.get(name, value))
         self._station = ref(step), step.completed_steps, time

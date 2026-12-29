@@ -29,6 +29,7 @@ from .events import SolveEvent
 from ._operator_lifecycle import OperatorLifecycleLedger, boundary_dof_identity
 from ._solver_lifecycle import _solve_refreshed
 from .solvers import LinearSolverOptions
+from ._transient_history import configure_history as _configure_transient_history, history_selection
 
 
 class _SecondOrderResultIO:
@@ -1995,59 +1996,6 @@ def _bind_performance_ledger(consumer, ledger, visited=None) -> None:
             _bind_performance_ledger(nested, ledger, selected_visited)
 
 
-def _validate_transient_history(selected):
-    names = [str(getattr(request, "name", "")) for request in selected]
-    if any(not name for name in names):
-        raise ValueError("Every transient history request requires a name.")
-    if len(set(names)) != len(names):
-        raise ValueError("Transient history request names must be unique.")
-
-
-def _configure_transient_history(step, requests) -> None:
-    """Bind immutable accepted-increment requests to one transient Step."""
-
-    selected = tuple(requests)
-    if not selected:
-        context = getattr(step, "execution_context", None)
-        selected = tuple(getattr(context, "configured_history", ()))
-    field = step.current if isinstance(step, FirstOrderTransientStep) else step.state.u
-    comm = field.function_space.mesh.comm
-    if comm.size > 1:
-        # A rank with no requests must not skip a point search or reduction
-        # entered by another rank. Check the plan once, never per increment.
-        from .provenance import collective_call, collective_canonical_record
-
-        def plan():
-            return {
-                "history_every": getattr(step, "history_every", 1),
-                "channels": [
-                    (type(r).__qualname__, r.summary() if hasattr(r, "summary") else r.name)
-                    for r in selected
-                ],
-            }
-
-        record = collective_call(plan, comm=comm, label="Transient observation plan")
-        collective_canonical_record(record, comm=comm, label="Transient observation plan")
-    if not selected:
-        return
-    _validate_transient_history(selected)
-    model = getattr(getattr(step, "execution_context", None), "model", None)
-    for request in selected:
-        validate_step = getattr(request, "validate_transient", None)
-        if validate_step is not None:
-            validate_step(step)
-        validate = getattr(request, "_validate_model_units", None)
-        if validate is not None:
-            validate(getattr(model, "unit_system", None))
-    current = tuple(getattr(step, "history_requests", ()))
-    if current and current != selected:
-        raise RuntimeError(
-            "Transient history requests are fixed after execution begins; "
-            "continue with the same request objects."
-        )
-    step.history_requests = selected
-
-
 def _apply_checkpoint_retention(step, policy) -> None:
     """Prune published scheduled checkpoints beyond an explicit policy."""
 
@@ -2143,6 +2091,7 @@ def _save_transient_checkpoint(step, path, state, *, portable: bool = False) -> 
         accepted_times=step.accepted_times,
         execution_events=step.execution_events,
         history_records=step.history_records,
+        history_selection=history_selection(step, portable=portable),
         auxiliary_state=auxiliary_state,
         portable=portable,
     )
@@ -2324,6 +2273,7 @@ def _load_transient_checkpoint_impl(step, path, state) -> None:
             comm=fields.unwrap(next(iter(state.values()))).function_space.mesh.comm,
             label="Transient checkpoint time inputs",
         )
+    step._restart_history = metadata.get("history_selection")
     # Restart never imports a previous output stream. A later solve_result
     # must not attach files that stop at a different accepted station.
     if hasattr(step, "last_output"):

@@ -44,6 +44,52 @@ def test_parallel_observers_agree_before_binding_and_can_retry():
     np.testing.assert_allclose(path.values, np.asarray(path.abscissa)**2, atol=1.e-14)
 
 
+@pytest.mark.skipif(MPI.COMM_WORLD.size < 2, reason="collective history binding")
+def test_resumed_probe_can_be_rebuilt_on_only_one_rank():
+    comm = MPI.COMM_WORLD
+    step, _, _ = _strip(comm)
+
+    def tip():
+        return results.probe_history("ux", field="U", component=0, at=(1., .5))
+
+    original = tip()
+    step.run(history=(original,), until_step=1)
+    result = step.solve_result(history=(tip() if comm.rank else original,))
+    curve = result.histories["ux"]
+    np.testing.assert_allclose(curve.values, np.asarray(curve.abscissa)**2, atol=1.e-14)
+
+
+@pytest.mark.skipif(MPI.COMM_WORLD.size < 2, reason="rank-local observation failure")
+@pytest.mark.parametrize("stride", [1, 3])
+def test_one_bad_group_reading_fails_collectively_before_next_probe(stride):
+    comm = MPI.COMM_WORLD
+    step, _, _ = _strip(comm)
+    step.history_every = stride
+
+    def observe(s, t):
+        return {"signal": np.nan if s.completed_steps == 1 and not comm.rank else t}
+
+    group = results.history_group(observe, units={"signal": "s"})
+    tip = results.probe_history("ux", field="U", component=0, at=(1., .5))
+    with pytest.raises(RuntimeError, match=r"rank 0.*signal.*finite"):
+        step.run(history=(*group, tip))
+    assert step.completed_steps == 1
+    assert group.maximum["signal"] == 0.
+
+
+@pytest.mark.skipif(MPI.COMM_WORLD.size < 2, reason="one callback versus two")
+def test_same_channel_names_do_not_imply_the_same_collective_groups():
+    comm = MPI.COMM_WORLD
+    step, _, _ = _strip(comm)
+    channel = results.history_group
+    coupled = channel(lambda s, t: {"x": t, "y": t}, units={"x": "s", "y": "s"})
+    first = channel(lambda s, t: {"x": t}, units={"x": "s"})
+    second = channel(lambda s, t: {"y": t}, units={"y": "s"})
+    with pytest.raises(RuntimeError, match="across MPI ranks"):
+        step.run(history=coupled if comm.rank == 0 else (*first, *second))
+    assert step.completed_steps == 0 and not step.history_records
+
+
 def test_signed_boundary_residual_is_not_the_inertial_reaction(monkeypatch):
     step, left, right = _strip(MPI.COMM_WORLD)
     tagged = mesh.tagged_boundary_region(right.domain, right.facet_tags, tag=right.tag, name="end")

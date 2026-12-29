@@ -12,8 +12,9 @@ from . import checkpointing, operators, procedures, state, time
 from ._compute_learning import observed
 from ._transient_problems import (
     ExplicitDynamicsStep, _transient_checkpoint_capabilities, _validate_transient_output,
-    _validate_transient_history, _write_scheduled_checkpoint,
+    _write_scheduled_checkpoint,
 )
+from ._transient_history import _validate_transient_history
 from .mechanics import _resident_inputs as inputs
 from .mechanics._resident_solid import ResidentSolid
 from .time._resident_state import Station, fingerprint

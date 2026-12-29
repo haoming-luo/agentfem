@@ -80,6 +80,35 @@ class SolverHistoryRequest:
         return {"kind": self.name}
 
 
+def _sample_callback(step, time_value, evaluate, validate, *, label):
+    """Finish a user observation on all ranks before starting another.
+
+    A callback using collectives must itself enter them in the same order
+    everywhere. Propagate its local errors and validate the returned sample
+    before updating peaks, retaining a row, or entering the next probe.
+    """
+    state = getattr(step, "state", None)
+    field = getattr(step, "current", None) if state is None else state.u
+    space = getattr(field, "function_space", None)
+    if space is None or space.mesh.comm.size == 1:
+        return validate(evaluate(step, time_value))
+
+    from ..provenance import collective_call
+
+    failure = None
+    try:
+        observed = evaluate(step, time_value)
+    except BaseException as exc:
+        failure = exc
+
+    def checked():
+        if failure is not None:
+            raise failure
+        return validate(observed)
+
+    return collective_call(checked, comm=space.mesh.comm, label=label)
+
+
 @dataclass(frozen=True)
 class HistoryRequest:
     """Evaluate one scientific quantity on every accepted output frame.
@@ -134,7 +163,8 @@ class HistoryRequest:
     def evaluate_transient(self, step, time_value: float) -> float:
         """Evaluate this request after one accepted transient increment."""
 
-        return self._scalar(self.evaluate(step, float(time_value)))
+        return _sample_callback(step, float(time_value), self.evaluate, self._scalar,
+                                label=f"Transient history {self.name!r}")
 
     def _scalar(self, observed):
         _require_unmasked(observed, label=f"Transient history {self.name!r}")
@@ -1007,6 +1037,9 @@ class _HeatReactionHistory:
         if comm.allreduce(np.intersect1d(ids, others, assume_unique=True).size):
             raise ValueError("Temperature supports overlap. Assign each reaction DOF once.")
         self._binding.update(step=ref(step), dofs=ids)
+
+    def _observed_dofs(self):
+        return self._binding["dofs"]
 
     def evaluate_transient(self, step, time_value):
         if time_value == 0.:

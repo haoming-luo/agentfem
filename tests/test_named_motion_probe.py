@@ -77,6 +77,29 @@ def test_snapshot_output_does_not_accept_a_live_motion_channel(tmp_path):
         results.output_plan(tmp_path, requests=(probe,))
 
 
+@pytest.mark.skipif(MPI.COMM_WORLD.size != 1, reason="serial temporary checkpoint")
+@pytest.mark.parametrize("implicit", [False, True])
+def test_same_name_requires_same_field_component_and_station_on_restart(implicit, tmp_path):
+    def probe(*, field="U", component=1, at=(.75, .1), note=""):
+        return results.probe_history("monitor", field=field, at=at,
+                                     component=component, description=note)
+
+    original = _dynamic_step(implicit=implicit)
+    original.run(history=(probe(),), until_step=1)
+    saved = original.save_checkpoint(tmp_path / "paused")
+    step = _dynamic_step(implicit=implicit)
+    step.load_checkpoint(saved)
+    for changed in (probe(field="V"), probe(component=0), probe(at=(.8, .1))):
+        with pytest.raises(RuntimeError, match="checkpoint history 'monitor'"):
+            step.solve_result(history=(changed,))
+        assert step.completed_steps == 1
+    # A new caption does not change the measurement.
+    solution = step.solve_result(history=(probe(note="Tip travel"),))
+    expected = _dynamic_step(implicit=implicit).solve_result(history=(probe(),))
+    np.testing.assert_allclose(solution.histories["monitor"].values,
+                               expected.histories["monitor"].values, rtol=1.e-10, atol=1.e-18)
+
+
 @pytest.mark.skipif(MPI.COMM_WORLD.size == 1, reason="requires MPI")
 def test_motion_probe_rejects_inconsistent_channels_and_nonfinite_owner_on_all_ranks():
     from types import SimpleNamespace

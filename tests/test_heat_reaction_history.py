@@ -75,6 +75,31 @@ def test_reject_foreign_and_overlapping_temperature_supports():
 
 
 @pytest.mark.skipif(MPI.COMM_WORLD.size != 1, reason="serial temporary checkpoint")
+@pytest.mark.parametrize("portable", [False, True])
+def test_restart_binds_the_measured_dofs_not_just_the_label(tmp_path, portable):
+    def channel(on, unit="W"):
+        return results.heat_reaction_history("q", on=on, unit=unit)
+
+    model, T, left, _ = wall()
+    step = model.step(target=T, dt=.5, steps=2, progress=False)
+    step.run(until_step=1, history=[channel(left)])
+    saved = step.save_checkpoint(tmp_path / "left", portable=portable)
+
+    model, T, left, right = wall()
+    step = model.step(target=T, dt=.5, steps=2, progress=False)
+    step.load_checkpoint(saved)
+    copied = step.save_checkpoint(tmp_path / "copy", portable=portable)
+    step = model.step(target=T, dt=.5, steps=2, progress=False)
+    step.load_checkpoint(copied)
+    for invalid in ([channel(right)], [channel(left, "kW")], []):
+        with pytest.raises(RuntimeError, match="checkpoint.*history.*q"):
+            step.solve_result(history=invalid)
+        assert step.completed_steps == 1 and len(step.history_records) == 2
+    recovered = step.solve_result(history=[channel(left)])
+    np.testing.assert_allclose(recovered.histories["q"].values, [0., -3., -8.], atol=1.e-10)
+
+
+@pytest.mark.skipif(MPI.COMM_WORLD.size != 1, reason="serial temporary checkpoint")
 def test_heat_reaction_restart_keeps_last_increment(tmp_path):
     def configured():
         model, T, _, right = wall(nx=3, q8=True)
