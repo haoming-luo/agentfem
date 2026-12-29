@@ -90,3 +90,37 @@ An extra repeatability check on a translated GMRES heat solve exceeded
 1e-14 in two of 28 development trials (up to 1.60e-14); all 28 met
 the physical tolerances. The final installed recheck also met that extra
 criterion. Do not infer bitwise repeatability of iterative solves.
+
+## Installed recheck
+
+Rebuilt from `75c40edc8bb5aeecec0d0ad23a3ca917609c17d2`, wheel SHA-256
+`9b836602754143b16cdddc1a3c5cb6d3b48212a0e92182de75d64a5cc4019526`.
+[Download sources](https://github.com/haoming-luo/agentfem.com/tree/9c04e0e4d66d035286982d74cab4377b1e6bab35/benchmarks).
+Join [the new run IDs and result hashes](recheck.tsv) to [the original
+table](installed.tsv) on project and variant. The 146 input scripts, arguments,
+check counts, verdicts and failed names matched. The three outstanding
+projects remain outstanding.
+
+* 75/75 downloads, 266/266 checks. Compared to the installed `94c0bcac`
+  replay, all 2,916 field arrays, 1,038 quantities and 317 histories matched.
+  The other 71 runs matched the first wheel on all 3,954 HDF5 arrays.
+  Twelve GMRES scalar entries in `equ_chaleur2D` varied by at most 1.78e-15.
+* Two first-use reviewers, restricted to installed help and project files
+  on the first wheel, independently modified six models. Increasing the
+  width by 50% in `Contact3Djeu` gave a force
+  ratio of 1.499999999858 at unchanged mean stress. Doubling E in `elas1`
+  halved displacement and correctly failed the original reference. Three
+  edits retained the reference and three were rejected. All twelve baseline
+  and changed runs reopened by ID. The recheck wheel also exposes
+  `spaces.InputNodeMap` to API discovery.
+* A live pause must not restore a path-dependent ledger. A rejected J2
+  update now reaches increment 8 at 0.008 s, instead of replaying increment 7
+  at 0.007 s. Retry matches uninterrupted history. A heat restart restores
+  exactly once. Failed observations still block continuation.
+
+An earlier archive run had 31 failures: 19 tests required Git provenance,
+seven used incomplete field doubles, and five caught the live ledger replay.
+All 31 test IDs passed on the installed recheck in a Git worktree (67 affected
+files: 1,087 passed, 54 skipped). A separate seven-file run including the
+new heat check passed 137 tests each on two and four MPI ranks. This is
+targeted revalidation, not a complete final-suite or cross-platform claim.

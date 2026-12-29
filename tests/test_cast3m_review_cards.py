@@ -30,6 +30,12 @@ def test_current_review_covers_installed_sources_and_in_tree_projects():
             assert int(row["passed"]) + len(failed) == int(row["checks"]) > 0
             assert row["verdict"] == ("rejected" if failed else "passed")
     assert {key[0] for key in seen} == set(cards)
+    with (library / "evidence/2026-12-30-observations/recheck.tsv").open(
+            encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream, delimiter="\t"):
+            seen.remove((row["project"], row["variant"]))
+            assert row["run_id"] and len(bytes.fromhex(row["result_sha256"])) == 32
+    assert not seen
 
 
 def test_edits_replay_the_frozen_inputs_and_keep_the_negative_controls():
