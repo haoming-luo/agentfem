@@ -18,22 +18,32 @@ def _shared_domains(form):
     """
     from dolfinx import fem
     from dolfinx.fem.forms import get_integration_domains
+    from .mesh._tags import check_tags
 
     if not isinstance(form, ufl.Form):
         return form
     integrals = form.integrals()
     replacements = {}
-    for kind in ("cell", "exterior_facet"):
+    for kind in ("cell", "exterior_facet", "interior_facet"):
         group = [i for i in integrals if i.integral_type() == kind]
+        # Even a single tag table can belong to a different mesh. DOLFINx
+        # also accepts explicit integration-domain lists (not MeshTags).
+        for item in group:
+            tags, marker = item.subdomain_data(), item.subdomain_id()
+            if marker == "everywhere" or tags is None or isinstance(tags, list):
+                continue
+            topology = item.ufl_domain().ufl_cargo().topology
+            dim = topology.dim if kind == "cell" else topology.dim - 1
+            check_tags(tags, topology, dim, marker)
         if len({id(i.subdomain_data()) for i in group}) <= 1:
             continue
-        domain, = form.ufl_domains()
+        if kind == "interior_facet":
+            raise ValueError("Expected one common tag table for interior facets.")
         table = []
         for item in group:
             tags, marker = item.subdomain_data(), item.subdomain_id()
             if marker != "everywhere":
-                if (not isinstance(marker, int) or tags is None
-                        or getattr(tags, "topology", None) != domain.ufl_cargo().topology):
+                if not isinstance(marker, int) or tags is None or isinstance(tags, list):
                     raise ValueError(f"Expected individual {kind.replace('_', ' ')} tags on the solution mesh.")
                 (_, entities), = get_integration_domains(getattr(fem.IntegralType, kind), tags, [marker])
                 marker = len(table) + 1

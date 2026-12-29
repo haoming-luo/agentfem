@@ -341,13 +341,13 @@ def bind(expr, space):
 
 
 def _integration_domains(region, space):
+    from ..mesh._tags import check_tags
+
     kind = getattr(fem.IntegralType, region.integral_type())
     tags = region.subdomain_data()
     topology = space.mesh.topology
     dim = topology.dim if kind == fem.IntegralType.cell else topology.dim - 1
-    if (getattr(tags, "topology", None) != topology._cpp_object
-            or getattr(tags, "dim", None) != dim):
-        raise ValueError("AFM-FORM-REGION: expected matching tags on the solution mesh.")
+    check_tags(tags, topology._cpp_object, dim, region.subdomain_id())
     domains = get_integration_domains(kind, tags, [region.subdomain_id()])
     if not domains or not domains[0][1].size:
         raise ValueError("AFM-FORM-REGION: no integration entities selected.")

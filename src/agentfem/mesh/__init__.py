@@ -25,6 +25,7 @@ from .mapped import (
 )
 from .planar import PlanarPatch, PolygonPatch, QuadraticPatch, circular_arc
 from ._quadratic import quadratic_nodes
+from . import _tags
 from .honeycomb import reentrant_honeycomb
 from .grading import _structured_grid, generate_graded_gmsh, geometric_axis, graded_axis
 from . import formats
@@ -848,20 +849,41 @@ def require_tags(
     rank, so callers that own a mesh should pass its communicator.
     """
 
-    required_tags = (required,) if isinstance(required, int) else tuple(required)
-    local_available = (
-        set() if tags is None else set(int(tag) for tag in np.unique(tags.values))
-    )
+    values = () if tags is None else tags.values
+    _require_available(values, required, name, comm)
+
+
+def _require_available(values, required, name, comm, error=None):
+    required_tags = (required,) if isinstance(required, (int, np.integer)) else tuple(required)
+    local_available = set(int(tag) for tag in np.unique(values))
     if comm is None:
         available = local_available
     else:
-        available = set().union(*comm.allgather(tuple(sorted(local_available))))
+        reports = _mpi_collectives.object_allgather(comm, (error, tuple(sorted(local_available))))
+        for problem, _ in reports:
+            if problem:
+                raise ValueError(problem)
+        available = set().union(*(labels for _, labels in reports))
     missing = [tag for tag in required_tags if tag not in available]
     if missing:
         raise ValueError(
             f"Missing required {name}: {missing}. "
             f"Available {name}: {sorted(available)}."
         )
+
+
+def _require_region(domain, tags, tag, dim, name):
+    # Share a local error in the existing tag-presence collective. Ghosts
+    # are valid, but only owners can contribute to an integral.
+    topology = domain.topology._cpp_object
+    try:
+        _tags.check_tags(tags, topology, dim, tag)
+    except ValueError as exc:
+        values, error = (), str(exc)
+    else:
+        owned = topology.index_map(dim).size_local if tags.indices.size else 0
+        values, error = tags.values[:np.searchsorted(tags.indices, owned)], None
+    _require_available(values, tag, name, domain.comm, error)
 
 
 def require_cell_tags(
@@ -889,6 +911,7 @@ def require_facet_tags(
 def boundary(domain, marker, *, name: str = "boundary", tag: int = 1) -> BoundaryRegion:
     """Create a named exterior boundary region from a geometric marker."""
 
+    _tags.check_marker(tag)
     marker = where(marker)
     ds, facet_tags = tagged_boundary_measure(domain, marker, tag=tag)
     return BoundaryRegion(
@@ -916,13 +939,7 @@ def tagged_boundary_region(
     audit evidence. Strong constraints and weak loads both consume ``tag``.
     """
 
-    expected_dim = domain.topology.dim - 1
-    if int(facet_tags.dim) != expected_dim:
-        raise ValueError(
-            "tagged_boundary_region requires facet tags on topological "
-            f"dimension {expected_dim}, received dimension {facet_tags.dim}."
-        )
-    require_facet_tags(facet_tags, int(tag), comm=domain.comm)
+    _require_region(domain, facet_tags, int(tag), domain.topology.dim - 1, "facet tags")
     return BoundaryRegion(
         name=str(name),
         domain=domain,
@@ -1112,9 +1129,10 @@ def cell_region(domain, cell_tags=None, *, tag: int, name: str = "cell_region", 
     if cell_tags is None:
         if marker is None:
             raise ValueError("cell_region requires cell_tags or marker.")
+        _tags.check_marker(tag)
         cell_tags = mark_cells(domain, locate_cells(domain, marker), tag)
     else:
-        require_cell_tags(cell_tags, tag, comm=domain.comm)
+        _require_region(domain, cell_tags, tag, domain.topology.dim, "cell tags")
     return CellRegion(
         name=name,
         domain=domain,
@@ -1158,8 +1176,12 @@ def partition_cells(domain, **regions) -> RegionSet:
         for tag, name in tag_to_name.items()
     }
     cell_tags = mark_cell_regions(domain, tag_to_selector)
+    # One presence exchange for the complete partition. mark_cell_regions
+    # uses only owned cells and assigns one tag per cell in this topology.
+    require_cell_tags(cell_tags, tuple(tag_to_name), comm=domain.comm)
+    dx = cell_measure(domain, cell_tags)
     region_objects = {
-        name: cell_region(domain, cell_tags, tag=tag, name=name)
+        name: CellRegion(name=name, domain=domain, tag=tag, cell_tags=cell_tags, dx=dx)
         for tag, name in tag_to_name.items()
     }
     return RegionSet(domain=domain, regions=region_objects, tags=cell_tags, kind="cell")
@@ -1218,11 +1240,17 @@ def locate_cells(domain, marker, *, by="vertices"):
 def mark_cells(domain, cells, tag: int):
     """Create cell meshtags for a set of cells."""
 
-    tdim = domain.topology.dim
-    cells = np.asarray(cells, dtype=np.int32)
-    cells = np.sort(cells)
-    values = np.full(len(cells), tag, dtype=np.int32)
-    return mesh.meshtags(domain, tdim, cells, values)
+    return _mark_entities(domain, domain.topology.dim, cells, tag)
+
+
+def _mark_entities(domain, dim, entities, tag):
+    indices = np.asarray(entities)
+    if indices.ndim != 1 or (indices.size and indices.dtype.kind not in "iu"):
+        raise ValueError("AFM-FORM-REGION: expected one-dimensional integer entity indices.")
+    indices = np.sort(indices)
+    _tags.check_indices(indices, domain.topology._cpp_object, dim)
+    return mesh.meshtags(domain, dim, indices.astype(np.int32, copy=False),
+                         np.full(len(indices), tag, dtype=np.int32))
 
 
 def mark_cell_regions(domain, tag_to_marker: dict[int, object]):
@@ -1296,11 +1324,7 @@ def locate_boundary_facets(domain, marker):
 def mark_facets(domain, facets, tag: int):
     """Create a meshtags object for a set of facets."""
 
-    facet_dim = domain.topology.dim - 1
-    facets = np.asarray(facets, dtype=np.int32)
-    facets = np.sort(facets)
-    values = np.full(len(facets), tag, dtype=np.int32)
-    return mesh.meshtags(domain, facet_dim, facets, values)
+    return _mark_entities(domain, domain.topology.dim - 1, facets, tag)
 
 
 def mark_boundary_facets(domain, marker, tag: int):
@@ -1365,6 +1389,15 @@ def _coordinate_tolerance(domain, axis: int, value: float) -> float:
     return max(geometric, abs(float(np.spacing(value))))
 
 
+def _single_cell_partition(comm, parts, types, cells):
+    """A single cell has no dual edges to partition and no ghost neighbours."""
+    from dolfinx import graph
+
+    count = cells.num_nodes if hasattr(cells, "num_nodes") else int(any(a.size for a in cells))
+    owners = graph.adjacencylist(np.zeros((count, 1), dtype=np.int32))
+    return getattr(owners, "_cpp_object", owners)
+
+
 def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
                 geometry_degree=1, comm=None, partitioner=None, ghost_mode=None):
     """Create a DOLFINx mesh through explicit topology/geometry keywords.
@@ -1380,6 +1413,7 @@ def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
     neighbouring cells across process boundaries. Use it when integrating
     over the exterior of distributed line meshes. Omitting ghost_mode keeps
     the backend default; a custom partitioner controls its own ghosting.
+    With one global cell and no custom partitioner, rank zero owns the cell.
     """
     selected_comm = MPI.COMM_WORLD if comm is None else comm
     error = None
@@ -1435,13 +1469,20 @@ def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
     except (TypeError, ValueError) as exc:
         error = str(exc)
     # Fail collectively before entering collective DOLFINx mesh construction.
-    reports = _mpi_collectives.object_allgather(selected_comm, (error, str(ghost_mode)))
+    reports = _mpi_collectives.object_allgather(
+        selected_comm, (error, str(ghost_mode), 0 if error else len(topology))
+    )
     errors = [item[0] for item in reports]
     if any(message is not None for message in errors):
         detail = "; ".join(f"rank {rank}: {message}" for rank, message in enumerate(errors) if message is not None)
         raise ValueError(f"mesh.from_arrays: {detail}")
     if len({item[1] for item in reports}) != 1:
         raise ValueError("mesh.from_arrays: ghost_mode differs across MPI ranks.")
+    # Some graph partitioners fail on one rank and hang its peers for a
+    # graph with no adjacency. Keep any explicit partitioner authoritative.
+    if (selected_comm.size > 1 and (partitioner is None or ghost_mode is not None)
+            and sum(item[2] for item in reports) == 1):
+        partitioner = _single_cell_partition
     return mesh.create_mesh(comm=selected_comm,
                             cells=np.ascontiguousarray(topology, dtype=np.int64),
                             e=coordinate_element,
