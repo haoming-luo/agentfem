@@ -119,9 +119,11 @@ x, fields = results.sample_quadrature(
 Row `i` of each field belongs to `x[i]`. The tensor keeps its component
 axes. Omit `flat=True` to keep cell and point axes separate. This samples
 the chosen rule; it does not average, project or infer the assembly rule.
-Under MPI every rank supplies the same names, expressions and rule. Only
-owned cells are returned. Use `cells=...` for a local ordered selection or
-`sample_cell_points(..., reference_points=...)` for explicit reference sites.
+Under MPI use the same names, expressions and rule on every rank. The
+structure check cannot detect a swap of two same-space fields. Only
+owned cells are returned. Use `cells=...` for a local ordered selection
+(`[]` selects none) or `sample_cell_points(..., reference_points=...)`
+for explicit real reference coordinates.
 
 On a 3D mesh, use a physical section without extracting DOLFINx cell arrays:
 

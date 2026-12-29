@@ -389,6 +389,10 @@ class AmplitudeLoad:
     name: str = "amplitude_load"
 
     @property
+    def _time_binding(self):
+        return self.amplitude, self.scale
+
+    @property
     def time_effects(self) -> tuple[str, ...]:
         """Changing load amplitude only invalidates the assembled RHS."""
 

@@ -24,6 +24,10 @@ class ConvectionBoundary:
     ambient_amplitude: amplitudes.Amplitude | None = None
 
     @property
+    def _time_binding(self):
+        return self.ambient_amplitude, self.ambient_temperature
+
+    @property
     def time_effects(self) -> tuple[str, ...]:
         """The supported time variation changes ambient forcing, not ``h``."""
 

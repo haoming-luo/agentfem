@@ -352,7 +352,13 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_rigid_surface_contract.py",
         "tests/test_rigid_surface_search.py",
     ),
+    "src/agentfem/_operator_lifecycle.py": (
+        "tests/test_initial_motion_balance.py", "tests/test_operator_lifecycle_ledger.py",
+        "tests/test_transient_heat_operator_contract.py",
+    ),
     "src/agentfem/input_effects.py": (
+        "tests/test_initial_motion_balance.py",
+        "tests/test_transient_heat_operator_contract.py",
         "tests/test_implicit_dynamics_lifecycle.py",
         "tests/test_time_inputs.py",
         "tests/test_transient_restart.py",
@@ -752,7 +758,10 @@ _CORE_SOURCE_MPI_TEST_MAP = {
         "tests/test_parallel_rigid_surface_search.py",
         "tests/test_rigid_obstacle_contact.py",
     ),
-    "src/agentfem/input_effects.py": ("tests/test_parallel_transient.py",),
+    "src/agentfem/_operator_lifecycle.py": ("tests/test_initial_motion_balance.py",),
+    "src/agentfem/input_effects.py": (
+        "tests/test_initial_motion_balance.py", "tests/test_parallel_transient.py",
+    ),
     "src/agentfem/time/": ("tests/test_parallel_transient.py",),
     "src/agentfem/mechanics/_finite_hex_explicit.py": (
         "tests/test_parallel_finite_hex.py",

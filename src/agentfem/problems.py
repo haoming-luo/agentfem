@@ -1163,7 +1163,9 @@ def first_order_transient_run(
 
     from . import procedures
     from .diagnostics import ThermalBalanceMonitor
+    from ._operator_lifecycle import bind_operator_inputs
 
+    update_load = bind_operator_inputs(update_load, capacity, stiffness)
     if steps <= 0:
         raise ValueError("first_order_transient_run requires steps > 0.")
     problem = first_order_transient(
@@ -1496,6 +1498,9 @@ def implicit_dynamics(
     if damping is not None:
         terms.append((damping.expression, (1.0 - af) * gamma * dt, 1., v_alpha_predictor))
     terms.append((stiffness.expression, (1.0 - af) * beta * dt**2, 1., u_alpha_predictor))
+    from ._operator_lifecycle import bind_operator_inputs
+
+    update_load = bind_operator_inputs(update_load, mass, damping, stiffness)
     source_bcs = _collect_bcs(constraints=constraints, bcs=bcs)
     acceleration_bcs = _zero_kinematic_bcs(source_bcs)
     problem = _effective_problem(

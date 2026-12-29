@@ -167,3 +167,82 @@ def test_one_rank_rejects_initial_or_later_load_and_all_can_retry(failure_time):
             np.testing.assert_allclose(retry[name].values, expected.values, atol=1.e-14, rtol=0)
     finally:
         step.close()
+
+
+def _driven(law, *, policy="auto", shared=False, callback=None, separate_force=False):
+    d = mesh.rectangle((0., 0.), (1., 1.), (1, 4))
+    model = models.create(study=studies.dynamic_solid(
+        dimension=2, method="newmark", assumption="plane_stress"), mesh=d)
+    u = model.field(fields.vector_unknown(d, dim=2))
+    model.fix(u, location=mesh.everywhere(), component=1)
+    root = model.fix(u, on=mesh.face(d, axis=0, value=0.), component=0)
+    end = mesh.face(d, axis=0, value=1.)
+    load = model.traction((1., 0.), on=end, amplitude=law)
+    young = 1000.*load.scale if shared else 1000.
+    k = operators.from_ufl(young*u.trial[0].dx(0)*u.test[0].dx(0)*ufl.dx, name="EA")
+    m = operators.from_ufl(10.*ufl.dot(u.trial, u.test)*ufl.dx, name="mass")
+    force = operators.from_ufl(u.test[0]*end.measure, name="unit") if separate_force else None
+    step = model.step(target=u, K=k, M=m, F=force, dt=.1, steps=2,
+                      progress=False, operator_policy=policy, update_load=callback)
+    return step, load, root.dirichlet[0].value
+
+
+def test_shared_amplitude_enforces_operator_refresh_only_when_needed():
+    law = amplitudes.tabular([0., .1, .2], [1., 1., 2.])
+    with pytest.raises(ValueError, match="AFM-DYNAMICS-OPERATOR-002"):
+        _driven(law, policy="reuse", shared=True)
+    for shared in (False, True):
+        step, _, _ = _driven(law, shared=shared)
+        data = _tip(step)
+        # At t=0.2 the scalar multiplier has doubled. The last row balances
+        # either 1000 u or 2000 u, plus the consistent inertia, against 2 N.
+        k = 2000. if shared else 1000.
+        residual = k*data["tip.U1"].values[-1] + (10./3.)*data["tip.A1"].values[-1] - 2.
+        assert abs(residual) < 1.e-12
+        assert step.operator_lifecycle_summary()["time_inputs"]["changes_operator"] is shared
+
+
+def test_callable_load_is_runnable_but_not_a_checkpoint_identity(tmp_path):
+    step, _, _ = _driven(lambda t: 1.)
+    try:
+        step.run(until_step=1)
+        assert not step.operator_lifecycle_summary()["time_inputs"]["restart_identity_bound"]
+        comm = step.state.u.value.function_space.mesh.comm
+        path = comm.bcast(str(tmp_path / "anonymous"), root=0)
+        with pytest.raises((RuntimeError, ValueError), match="AFM-CHECKPOINT-TIME-001"):
+            step.save_checkpoint(path)
+    finally:
+        step.close()
+
+
+@pytest.mark.parametrize("target", ["displacement", "support", "load"])
+def test_rejected_callback_restores_accepted_motion_support_and_load(target):
+    law = amplitudes.tabular([0., .1, .2], [1., 1., 2.])
+    reject = True
+
+    def inject(t):
+        if t > .15 and reject and comm.rank == 0:
+            if target == "support":
+                support.value = .001
+                return
+            if target == "displacement":
+                step.state.u.value.x.array[:] += .01
+            raise RuntimeError("reject input")
+
+    step, load, support = _driven(law, callback=inject, separate_force=True)
+    comm = step.state.u.value.function_space.mesh.comm
+    step.run(until_step=1)
+    old = step.state.u.value.x.array.copy()
+    with pytest.raises((RuntimeError, ValueError), match="fixed supports|reject input"):
+        step.run()
+    np.testing.assert_array_equal(step.state.u.value.x.array, old)
+    assert step.completed_steps == 1
+    assert load.scale.value == 1. and support.value == 0.
+    reject = False
+    step.run()
+    reference, _, _ = _driven(law, separate_force=True)
+    reference.run()
+    for name in ("u", "v", "a"):
+        np.testing.assert_allclose(getattr(step.state, name).value.x.array,
+                                   getattr(reference.state, name).value.x.array,
+                                   rtol=0, atol=1.e-13)

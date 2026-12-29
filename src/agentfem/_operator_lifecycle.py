@@ -8,6 +8,21 @@ from dataclasses import dataclass, field
 import numpy as np
 
 
+def live_coefficients(*operators):
+    """Yield original UFL objects, before binding a backend or copying their data."""
+    for operator in operators:
+        if operator is not None:
+            yield from operator.expression.constants()
+            yield from operator.expression.coefficients()
+
+
+def bind_operator_inputs(callback, *operators):
+    """Resolve aliases on the actual forms before selecting a reuse policy."""
+    from .input_effects import _bind_operator_inputs
+
+    return _bind_operator_inputs(callback, live_coefficients(*operators))
+
+
 def boundary_dof_identity(bcs) -> tuple:
     """Snapshot live constrained indices without allocating one Python int per DOF.
 

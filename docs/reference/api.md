@@ -615,8 +615,8 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `extrapolate_element_nodes(source, *, name = None, degree = 1)` | Extrapolate a QuadratureField or live quadrature FieldResult to element nodes. |
 | class | `ElementNodeField` | Cell-local DG1 or DG2 field. Each node retains one value per incident cell. |
 | function | `sample_cell_vertices(expression, *, at, cells = None, reduction = 'unique', expected_cells = None, atol = 1e-10, extrapolate_degree = None)` | Sample incident cell traces at one physical mesh vertex (serial). |
-| function | `sample_cell_points(expression, *, reference_points, cells = None)` | Evaluate a live UFL quantity at reference coordinates on owned cells. |
-| function | `sample_quadrature(expression, *, degree, cells = None, flat = False)` | Physical positions and unsmoothed values at default Basix integration points. |
+| function | `sample_cell_points(expression, *, reference_points, cells = None)` | Evaluate one expression or a named mapping at reference cell coordinates. |
+| function | `sample_quadrature(expression, *, degree, cells = None, flat = False)` | Physical positions and raw cell values at default Basix integration points. |
 | function | `nodal_values(field)` | Copy owned coordinates and values as (nodes, dimension) and (nodes, components). |
 | function | `component(field, selector, *, study = None)` | Take a named component of a live field, UFL expression or quadrature state. |
 | function | `stress_components(stress, *labels, study = None)` | Extract ordered true tensor components from sampled symmetric stresses. |

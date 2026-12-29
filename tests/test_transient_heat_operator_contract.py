@@ -110,6 +110,23 @@ def test_conduction_override_controls_decay_of_insulated_q1_mode(entry):
     np.testing.assert_allclose(temperature.value.x.array, expected, rtol=0, atol=1.e-10)
 
 
+def test_same_amplitude_drives_conduction_and_heat_source():
+    from agentfem import amplitudes
+
+    model, temperature = _unit_square()
+    temperature.value.interpolate(lambda x: 300. + 6.*(x[0] - .5))
+    dt = 1. / 24.
+    source = model.heat_source(8., amplitude=amplitudes.tabular([0., dt, 2.*dt], [1., 1., 2.]))
+    stiffness = operators.conduction_operator(temperature, source.scale)
+    step = model.step(target=temperature, dt=dt, steps=2, K=stiffness, progress=False)
+    step.solve()
+    # Mean rises by dt*sum(q_i)/C_v. The linear mode uses k=1 then k=2.
+    x = temperature.space.tabulate_dof_coordinates()[:, 0]
+    expected = 300. + dt*24./2. + 6.*(x-.5)/((1.+6.*dt)*(1.+12.*dt))
+    np.testing.assert_allclose(temperature.value.x.array, expected, rtol=0, atol=1.e-10)
+    assert step.operator_lifecycle_summary()["time_inputs"]["changes_operator"]
+
+
 def _assert_rejected(model, temperature, options, message):
     options = dict(options, dt=0.25, steps=1)
     capability = models.step_capability(model, target=temperature, options=options)

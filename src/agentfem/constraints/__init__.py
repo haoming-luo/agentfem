@@ -593,6 +593,10 @@ class TimeDependentDirichlet:
     location: object | None = None
 
     @property
+    def _time_binding(self):
+        return self.amplitude, self.constant
+
+    @property
     def time_effects(self) -> tuple[str, ...]:
         """A fixed DOF set with changing values modifies lifting and the RHS."""
 
