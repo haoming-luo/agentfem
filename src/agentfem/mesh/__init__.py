@@ -26,7 +26,7 @@ from .mapped import (
 from .planar import PlanarPatch, PolygonPatch, QuadraticPatch, circular_arc
 from ._quadratic import quadratic_nodes
 from .honeycomb import reentrant_honeycomb
-from .grading import generate_graded_gmsh, geometric_axis, graded_axis
+from .grading import _structured_grid, generate_graded_gmsh, geometric_axis, graded_axis
 from . import formats
 from . import quality
 from . import abaqus
@@ -412,20 +412,20 @@ def rectangle(
     comm: MPI.Comm = MPI.COMM_WORLD,
     *,
     cell_type: str | mesh.CellType = "quadrilateral",
+    end_spacing=None,
 ):
     """Create a structured 2D rectangular mesh.
 
     ``cell_type`` controls the geometric cell shape, such as ``"quadrilateral"``
     or ``"triangle"``. The finite-element interpolation degree is selected later
-    when creating fields or spaces.
+    when creating fields or spaces. For geometric grading, pass nominal end
+    widths by axis, e.g. end_spacing={"x": (.1, 1.)}. See geometric_axis:
+    the count stays fixed and the widths control the bias, not absolute sizes.
     """
 
-    return mesh.create_rectangle(
-        comm,
-        [np.asarray(lower, dtype=float), np.asarray(upper, dtype=float)],
-        list(cells),
-        cell_type=_cell_type(cell_type),
-    )
+    bounds = [np.asarray(lower, dtype=float), np.asarray(upper, dtype=float)]
+    return _structured_grid(mesh.create_rectangle, comm, bounds, list(cells),
+                            _cell_type(cell_type), end_spacing)
 
 
 def cuboid(
@@ -435,12 +435,14 @@ def cuboid(
     comm: MPI.Comm = MPI.COMM_WORLD,
     *,
     cell_type: str | mesh.CellType = "hexahedron",
+    end_spacing=None,
 ):
     """Create a structured 3D cuboid mesh.
 
     The name remains distinct from :func:`box`, which is the long-standing
     axis-aligned region selector. Use ``cell_type="tetrahedron"`` when a
-    simplicial subdivision is preferred.
+    simplicial subdivision is preferred. Optional end_spacing sets geometric
+    grading per axis, as in rectangle, e.g. end_spacing={"z": (1., .1)}.
     """
 
     lower_point = np.asarray(lower, dtype=float)
@@ -452,12 +454,8 @@ def cuboid(
         raise ValueError("cuboid cells must contain three positive integers.")
     if np.any(upper_point <= lower_point):
         raise ValueError("cuboid upper coordinates must exceed lower coordinates.")
-    return mesh.create_box(
-        comm,
-        [lower_point, upper_point],
-        list(selected_cells),
-        cell_type=_cell_type(cell_type),
-    )
+    return _structured_grid(mesh.create_box, comm, [lower_point, upper_point],
+                            list(selected_cells), _cell_type(cell_type), end_spacing)
 
 
 def _cell_type(cell_type: str | mesh.CellType):

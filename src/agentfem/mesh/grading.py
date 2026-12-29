@@ -48,6 +48,52 @@ def geometric_axis(start, stop, divisions, *, spacing):
     return axis
 
 
+def _structured_grid(create, comm, bounds, cells, cell_type, end_spacing):
+    """Use native partitioning and topology; change only requested axes."""
+    import numpy as np
+    from collections.abc import Mapping
+
+    from agentfem import _mpi_collectives
+
+    # Keep the ordinary serial constructor allocation-free. In MPI compare
+    # only input data, never gather the per-axis coordinates or local points.
+    if comm.size == 1 and end_spacing is None:
+        return create(comm, bounds, cells, cell_type=cell_type)
+    axes = "xyz"[:len(cells)]
+    nodes, inputs = {}, {}
+    error = identity = None
+    try:
+        if end_spacing is not None:
+            if not isinstance(end_spacing, Mapping) or not set(end_spacing) <= set(axes):
+                raise ValueError(f"end_spacing needs a mapping with axis names from {axes}.")
+            for name, pair in end_spacing.items():
+                i = axes.index(name)
+                inputs[i] = tuple(pair)
+                nodes[i] = geometric_axis(bounds[0][i], bounds[1][i], cells[i], spacing=inputs[i])
+        identity = (tuple(map(tuple, bounds)), tuple(cells), str(cell_type),
+                    tuple(sorted(inputs.items())))
+    except (IndexError, ValueError, TypeError, OverflowError) as exc:
+        error = str(exc)
+    local = error, identity
+    reports = _mpi_collectives.object_allgather(comm, local) if comm.size > 1 else [local]
+    for reason, _ in reports:
+        if reason:
+            raise ValueError(f"Invalid structured grid or end_spacing: {reason}")
+    if any(params != identity for _, params in reports):
+        raise ValueError("Each rank must specify the same structured grid and end_spacing.")
+    if nodes:
+        bounds = [p.copy() for p in bounds]
+        for i in nodes:
+            bounds[0][i], bounds[1][i] = 0., cells[i]
+    domain = create(comm, bounds, cells, cell_type=cell_type)
+    # Build on 0..n so logical coordinates are exact. No ordering assumption
+    # about the distributed geometry array, and ghost vertices use the same map.
+    for i, axis in nodes.items():
+        x = domain.geometry.x[:, i]
+        x[:] = axis[np.rint(x).astype(np.intp)]
+    return domain
+
+
 def graded_axis(stations, divisions, *, bias, power=2.0):
     """Construct an increasing coordinate axis with explicit breaks and spacing.
 

@@ -51,8 +51,8 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `CellRegion` | Named cell/material region on a mesh. |
 | class | `NodeRegion` | Named source-node region, including high-order geometry nodes. |
 | function | `import_gmsh_model(model, comm: MPI.Comm = MPI.COMM_WORLD, *, model_rank: int = 0, gdim: int = 3) -> FEMMesh` | Convert an in-memory Gmsh model to a DOLFINx mesh. |
-| function | `rectangle(lower, upper, cells, comm: MPI.Comm = MPI.COMM_WORLD, *, cell_type: str \| mesh.CellType = 'quadrilateral')` | Create a structured 2D rectangular mesh. |
-| function | `cuboid(lower, upper, cells, comm: MPI.Comm = MPI.COMM_WORLD, *, cell_type: str \| mesh.CellType = 'hexahedron')` | Create a structured 3D cuboid mesh. |
+| function | `rectangle(lower, upper, cells, comm: MPI.Comm = MPI.COMM_WORLD, *, cell_type: str \| mesh.CellType = 'quadrilateral', end_spacing = None)` | Create a structured 2D rectangular mesh. |
+| function | `cuboid(lower, upper, cells, comm: MPI.Comm = MPI.COMM_WORLD, *, cell_type: str \| mesh.CellType = 'hexahedron', end_spacing = None)` | Create a structured 3D cuboid mesh. |
 | function | `read_gmsh_mesh(path: str \| Path, comm: MPI.Comm = MPI.COMM_WORLD, *, model_rank: int = 0, gdim: int = 3) -> FEMMesh` | Read a ``.msh`` file with Gmsh and convert it to a DOLFINx mesh. |
 | function | `require_gmsh()` | Return the optional Gmsh Python API used only for direct Gmsh import. |
 | function | `optional_mesh_capabilities() -> tuple[dependencies.DependencyStatus, ...]` | Return availability of optional mesh-format integrations. |

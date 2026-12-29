@@ -5,6 +5,36 @@ from mpi4py import MPI
 from agentfem import mesh, results
 
 
+@pytest.mark.parametrize("kind,dim", [
+    ("triangle", 2), ("quadrilateral", 2), ("tetrahedron", 3), ("hexahedron", 3),
+])
+def test_structured_bias_preserves_native_topology_and_volume(kind, dim):
+    grid = mesh.rectangle if dim == 2 else mesh.cuboid
+    lo, hi, count = (-2., 1., 0.)[:dim], (8., 4., 1.)[:dim], (8, 3, 2)[:dim]
+    spacing = {"x": (.1, 1.), "y": (.5, .25)}
+    logical = grid((0., 0., 0.)[:dim], (8., 3., 1.)[:dim], count, cell_type=kind)
+    real = grid(lo, hi, count, cell_type=kind, end_spacing=spacing)
+    for i, pair in enumerate(spacing.values()):
+        expected = mesh.geometric_axis(lo[i], hi[i], count[i], spacing=pair)
+        local = np.rint(logical.geometry.x[:, i]).astype(int)
+        np.testing.assert_array_equal(real.geometry.x[:, i], expected[local])
+    np.testing.assert_array_equal(logical.geometry.dofmaps[0], real.geometry.dofmaps[0])
+    assert results.integral(1., measure=mesh.cell_measure(real)) == pytest.approx(30.)
+
+
+@pytest.mark.parametrize("bad", [{"z": (1., 2.)}, (1., 2.), {"y": (-1., 2.)}, {"x": (.1,)}])
+def test_bad_spacing_raises_on_every_rank(bad):
+    with pytest.raises(ValueError, match="end_spacing"):
+        mesh.rectangle((0., 0.), (2., 1.), (8, 3), end_spacing=bad)
+
+
+@pytest.mark.skipif(MPI.COMM_WORLD.size < 2, reason="requires MPI")
+def test_axis_grading_must_agree_before_partitioning():
+    spacing = {"x": (.1, .5)} if MPI.COMM_WORLD.rank else None
+    with pytest.raises(ValueError, match="same structured grid"):
+        mesh.rectangle((0., 0.), (2., 1.), (8, 3), end_spacing=spacing)
+
+
 @pytest.mark.parametrize("first,last", [(1., 1.), (.1, 1.), (1., .1), (1., 1. + 1.e-10)])
 def test_geometric_axis_ratio_and_endpoints(first, last):
     x = mesh.geometric_axis(-2., 8., 26, spacing=(first, last))
