@@ -274,6 +274,9 @@ _CORE_SOURCE_TEST_MAP = {
     ),
     "src/agentfem/_hybrid_nonlinear.py": ("tests/test_hybrid_nonlinear.py",),
     "src/agentfem/_nonlinear_problems.py": (
+        "tests/test_nonlinear_trial_transactions.py",
+        "tests/test_affine_trial_exceptions.py",
+        "tests/test_dual_history_cost.py",
         "tests/test_common_workflows.py",
         "tests/test_p1_platform.py",
     ),
@@ -563,6 +566,7 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_xdmf_cell_ordering.py",
     ),
     "src/agentfem/results": ("tests/test_results.py",),
+    "src/agentfem/results/core.py": ("tests/test_engineering_observations.py",),
     "src/agentfem/results/_thin_structure.py": ("tests/test_thin_structure_results.py",),
     "src/agentfem/results/_analysis_step.py": ("tests/test_thin_structure_results.py",),
     "src/agentfem/results/_field_metadata.py": ("tests/test_thin_structure_results.py",),
@@ -657,7 +661,11 @@ _CORE_SOURCE_MPI_TEST_MAP = {
     ),
     "src/agentfem/_model_validation.py": ("tests/test_element_contracts.py",),
     "src/agentfem/_hybrid_nonlinear.py": ("tests/test_parallel_mixed.py",),
+    "tests/test_affine_rank_decisions.py": ("tests/test_affine_rank_decisions.py",),
+    "tests/test_nonlinear_trial_transactions.py": ("tests/test_nonlinear_trial_transactions.py",),
     "src/agentfem/_nonlinear_problems.py": (
+        "tests/test_nonlinear_trial_transactions.py",
+        "tests/test_affine_rank_decisions.py",
         "tests/test_parallel_affine.py",
         "tests/test_parallel_inelastic.py",
     ),
@@ -762,6 +770,7 @@ _CORE_SOURCE_MPI_TEST_MAP = {
         "tests/test_parallel_operator_identity.py",
     ),
     "src/agentfem/solvers.py": (
+        "tests/test_affine_rank_decisions.py",
         "tests/test_parallel_affine.py",
         "tests/test_parallel_results.py",
     ),

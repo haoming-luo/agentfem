@@ -700,6 +700,8 @@ jobs:
         run: >-
           agentfem mpi-run -n 2 --timeout 180 -- python -m pytest
           tests/test_parallel_affine.py
+          tests/test_affine_rank_decisions.py
+          tests/test_nonlinear_trial_transactions.py
           tests/test_parallel_cli.py
           tests/test_parallel_cohesive.py
           tests/test_matrix_free_mpi.py
