@@ -40,6 +40,14 @@ def _weighted_terms(model, target, *, include_loads):
     return boundaries, loads
 
 
+def _combine_thermal_sources(source, boundary_sources, *, name):
+    """An explicit source replaces model loads, not the ambient half of Robin exchange."""
+    from . import operators
+
+    terms = () if source is None else (source,)
+    return operators.combine(*terms, *boundary_sources, name=name, kind="thermal_source")
+
+
 def nonlinear_steady_heat(model, *, target, constraints, solver_options, name):
     """Use the existing nonlinear residual solver with a consistent d(k grad T)/dT."""
     import ufl
@@ -107,16 +115,12 @@ def linear_static(
                 name="K_thermal",
                 kind="conduction_and_exchange",
             )
-        if F is None:
-            sources = []
-            if loads:
-                sources.append(model.external_force(target, loads=loads))
-            sources.extend(boundary_source)
-            F = (
-                operators.combine(*sources, name="Q", kind="thermal_source")
-                if sources
-                else operators.heat_source_vector(0.0, target)
-            )
+        if F is None and loads:
+            F = model.external_force(target, loads=loads)
+        if loads or boundary_source:
+            F = _combine_thermal_sources(F, boundary_source, name="Q")
+        elif F is None:
+            F = operators.heat_source_vector(0.0, target)
     else:
         eigenstrain_sources = tuple(model.eigenstrains)
         constitutive_temperature = _eigenstrain_temperature(eigenstrain_sources)
@@ -379,11 +383,7 @@ def heat_transfer(
     if source is None and loads:
         source = model.external_force(target, loads=loads)
     if boundary_source:
-        source = operators.combine(
-            *((() if source is None else (source,)) + tuple(boundary_source)),
-            name="Q_thermal",
-            kind="thermal_source",
-        )
+        source = _combine_thermal_sources(source, boundary_source, name="Q_thermal")
     # Use the same C on both sides of implicit Euler. Keep the action symbolic:
     # the accepted temperature changes between solves even when C is reused.
     history = operators.from_ufl(
@@ -442,7 +442,7 @@ def _nonlinear_heat_transfer(
 
     import ufl
 
-    from . import operators, problems
+    from . import problems
     from .diagnostics import StateDependentThermalBalanceMonitor
 
     temperature = target.value
@@ -509,11 +509,7 @@ def _nonlinear_heat_transfer(
         residual -= getattr(source, "expression", source)
     monitor_source = source
     if boundary_sources:
-        monitor_source = operators.combine(
-            *((() if source is None else (source,)) + tuple(boundary_sources)),
-            name="Q_thermal_ledger",
-            kind="thermal_source",
-        )
+        monitor_source = _combine_thermal_sources(source, boundary_sources, name="Q_thermal_ledger")
     jacobian = ufl.derivative(residual, temperature, direction)
     return problems.nonlinear_first_order_transient_run(
         residual=residual,
