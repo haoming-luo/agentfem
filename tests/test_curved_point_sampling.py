@@ -10,6 +10,33 @@ from mpi4py import MPI
 from agentfem import fields, mesh, results
 
 
+@pytest.mark.parametrize("degree", [1, 2])
+@pytest.mark.parametrize("surface", [False, True])
+def test_warped_tensor_cell_is_not_the_hull_of_its_nodes(degree, surface):
+    # The top z=1+x*y (or the sheet z=x*y) passes below the diagonal
+    # between opposite corners. Convex membership alone accepts an exterior site.
+    axis = np.linspace(0., 1., degree + 1)
+
+    def warp(t):
+        x, y = t[:2]
+        return np.array([x, y, x*y if surface else t[2]*(1. + x*y)])
+
+    domain = mesh.mapped_grid(
+        axes=(axis,) * (2 if surface else 3), mapping=warp, geometry_degree=degree,
+        cell_type="quadrilateral" if surface else "hexahedron",
+    )
+    T = fields.temperature(domain, degree=degree)
+    T.value.interpolate(lambda x: x[2])
+    z = .25 if surface else 1.25
+    sites = [(.5, .5, z), (.5, .5, z + .125), (.5, .5, z - .125)]
+    info = results.sample_points(T, sites, missing="nan", return_info=True, padding=.5)
+    np.testing.assert_array_equal(info.located, [True, False, not surface])
+    np.testing.assert_allclose(np.ravel(info.values), [z, np.nan, np.nan if surface else z - .125],
+                               rtol=0., atol=1.e-13)
+    with pytest.raises(ValueError, match="AFM-POINT-OUTSIDE"):
+        results.probe(T, at=sites[1])
+
+
 def _strip(offset):
     # (x, eta) -> (x, eta + offset(x)). Two layers share eta = 1/2.
     domain = mesh.mapped_grid(

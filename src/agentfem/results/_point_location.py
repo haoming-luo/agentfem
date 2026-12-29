@@ -22,6 +22,12 @@ def locate_owned(domain, points, padding):
     tree = geometry.bb_tree(domain, dim, padding=padding, entities=owned)
     candidates = geometry.compute_collisions_points(tree, points)
     hits = geometry.compute_colliding_cells(domain, candidates, points)
+    # A trilinear hex face may be warped even at geometry degree one.
+    # A bilinear surface in 3D is not the volume inside its four corners.
+    kind = domain.topology.cell_type.name
+    if kind == "hexahedron" or (kind == "quadrilateral" and domain.geometry.dim == 3):
+        rows = np.repeat(np.arange(len(points)), np.diff(hits.offsets))
+        return _validated_candidates(domain, points, cells, rows, hits.array)
     # Empty points have no links: skip their repeated offsets.
     found = np.diff(hits.offsets) > 0
     if found.any():
@@ -181,12 +187,16 @@ def _locate_curved(domain, owned, points, cells, padding):
     rows = np.repeat(np.arange(len(points)), np.diff(candidates.offsets))
     near = ((points[rows] >= low[ids]) & (points[rows] <= high[ids])).all(axis=1)
 
-    # The nodal convex hull can both miss and over-admit curved cells.
-    # Only a validated inverse decides membership, never tree padding.
-    simplex = element.cell_type.name in ("triangle", "tetrahedron")
+    return _validated_candidates(domain, points, cells, rows[near], ids[near],
+                                 simplex=element.cell_type.name in ("triangle", "tetrahedron"))
+
+
+def _validated_candidates(domain, points, cells, rows, ids, *, simplex=False):
+    """Reject projections onto a face or an extension of the coordinate map."""
+    g = domain.geometry
     cmap, dofs = g.cmaps[0], g.dofmaps[0]
     reference = np.full((len(points), domain.topology.dim), np.nan, dtype=g.x.dtype)
-    for row, cell in zip(rows[near], ids[near]):
+    for row, cell in zip(rows, ids, strict=True):
         if cells[row] < 0 or cell < cells[row]:
             site = _reference_site(cmap, simplex, g.x[dofs[cell]], points[row])
             if site is not None:
