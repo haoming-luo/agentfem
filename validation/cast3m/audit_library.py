@@ -42,6 +42,7 @@ def _inspect(data, case, errors, hints, *, distribution=False):
     tree = ast.parse(data)
     imports, public, methods = set(), set(), set()
     aliases = {}
+    checked, published = set(), set()
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
@@ -73,6 +74,13 @@ def _inspect(data, case, errors, hints, *, distribution=False):
         if not isinstance(node, ast.Call):
             continue
         name = _name(node.func, aliases)
+        if isinstance(node.func, ast.Attribute):
+            if node.func.attr == "publish" and node.args:
+                published.add(ast.dump(node.args[0]))
+            if node.func.attr == "check_quantity":
+                keys = {item.arg for item in node.keywords}
+                if (node.args or "observable" in keys) and {"expected", "reference"} <= keys:
+                    checked.add(ast.dump(node.func.value))
         destroy = isinstance(node.func, ast.Attribute) and node.func.attr == "destroy"
         if distribution and (destroy or name.startswith("agentfem.benchmarks.") or
                              name == "agentfem.operators.assemble_vector"):
@@ -104,6 +112,8 @@ def _inspect(data, case, errors, hints, *, distribution=False):
         hints.append(f"{case}: no direct public AgentFEM call identified")
     if distribution:
         for requirement in ("agentfem.project.current_run", "agentfem.verification.VerificationClaim.compare"):
+            if requirement.endswith(".VerificationClaim.compare") and checked & published:
+                continue
             if requirement not in public:
                 errors.append(f"{case}: missing {requirement}")
         if "publish" not in methods:

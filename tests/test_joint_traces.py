@@ -50,6 +50,9 @@ def test_matching_trace_stiffness_and_force_balance(d, fixed):
     h = np.diag([1./120., 1./13., 1./7.][:d])
     expected = joint.frame @ h @ joint.frame.T @ force
     free_id = int(free == "positive")
+    assert joint.components(free) == tuple(range(d*free_id, d*(free_id+1)))
+    with pytest.raises(ValueError, match="side"):
+        joint.components("both")
     np.testing.assert_allclose(u[:, free_id], np.broadcast_to(expected, (len(u), d)), atol=1.e-12)
     np.testing.assert_allclose(u[:, 1-free_id], 0., atol=1.e-12)
     # A combined force balance alone cannot identify which trace was loaded.

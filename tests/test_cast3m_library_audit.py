@@ -154,6 +154,18 @@ assemble(load).destroy()
         assert key in errors
 
 
+def test_quantity_gate_belongs_to_the_published_result(tmp_path):
+    source = """from agentfem import project
+run = project.current_run()
+result.check_quantity("U", expected=12, reference="free end")
+run.publish(result)
+"""
+    for i, text in enumerate((source, source.replace("result.check", "other.check"),
+                              source.replace("expected=12, ", ""))):
+        errors = audit(_site(tmp_path / str(i), {"beam": text}), distribution=True)["errors"]
+        assert bool(errors) == bool(i)
+
+
 def test_source_audit_never_scans_old_runs_or_overwrites_duplicate_names(tmp_path, capsys):
     root = _site(tmp_path, {"beam": "from agentfem import models as m\nm.create()"})
     case = root / "assets" / "beam"

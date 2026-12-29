@@ -22,11 +22,13 @@ def _selection(expression, cells):
     return domain, ids.astype(np.int32, copy=False)
 
 
-def sample_quadrature(expression, *, degree, cells=None):
+def sample_quadrature(expression, *, degree, cells=None, flat=False):
     """Physical positions and unsmoothed values at default Basix integration points.
 
     Arrays share leading (owned cells, points) axes. This is an explicit
     sampling rule, not a claim about the assembly rule or an integration.
+    With flat=True combine just those two axes, in the same order for
+    positions and values. Vector and tensor components stay intact.
     """
     import ufl
     from ..elements import reference_quadrature
@@ -34,7 +36,10 @@ def sample_quadrature(expression, *, degree, cells=None):
     domain, ids = _selection(expression, cells)
     points, _ = reference_quadrature(domain.basix_cell().name, {"quadrature_degree": degree})
     coords = sample_cell_points(ufl.SpatialCoordinate(domain), reference_points=points, cells=ids)
-    return coords, sample_cell_points(expression, reference_points=points, cells=ids)
+    values = sample_cell_points(expression, reference_points=points, cells=ids)
+    if flat:
+        return coords.reshape(-1, coords.shape[-1]), values.reshape(-1, *expression.ufl_shape)
+    return coords, values
 
 
 def sample_cell_points(expression, *, reference_points, cells=None):

@@ -217,15 +217,32 @@ class Model:
     def prescribe(
         self,
         target,
-        value,
+        value=None,
         *,
+        profile=None,
         on=None,
         location=None,
         component=None,
         components=None,
         name: str | None = None,
     ):
-        """Register prescribed displacement, temperature, or scalar data."""
+        """Register prescribed displacement, temperature, or scalar data.
+
+        A callable value is a time history. Instead, profile= accepts a spatial
+        function of coordinates (dimension, nodes) for one nodal component.
+        Return one value per selected node at unit step amplitude.
+        """
+
+        if profile is not None:
+            if value is not None or components is not None or component is None:
+                raise ValueError("Supply profile= with one component= and no value or components.")
+            created = constraint_api._fixed(
+                target, on=on, location=location, value=None, components=component,
+                name=name, default_name="prescribed", existing=self.constraints, profile=profile,
+            )
+            return self.add_constraint(created)
+        if value is None:
+            raise ValueError("Supply value or profile= for prescribed data.")
 
         return self._fix(
             target, value, on=on, location=location, component=component,

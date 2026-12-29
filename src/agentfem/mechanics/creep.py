@@ -19,7 +19,7 @@ from mpi4py import MPI
 if has_petsc:
     from dolfinx.fem import petsc as fem_petsc
 
-from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
+from . import _prescribed_loading
 from .. import _axisymmetric
 from .._mpi_collectives import object_allgather
 from .. import amplitudes
@@ -1156,7 +1156,7 @@ class ImplicitCreepStep:
             self.temperature.apply(physical_time)
         value = self.amplitude(physical_time)
         self.load_factor.value = default_scalar_type(value)
-        _scale_prescribed_values(self.prescribed_values, value)
+        _prescribed_loading.scale_prescribed_values(self.prescribed_values, value)
         for constraint in self.time_dependent_constraints:
             constraint.update(physical_time)
 
@@ -1282,9 +1282,14 @@ class ImplicitCreepStep:
             current_amplitude=load_amplitude,
         )
         current_reaction_values = self.reaction_field().x.array.copy()
-        generalized = self._generalized_reaction(current_reaction_values)
+        comm = self.state.domain.comm
+        active = _prescribed_loading.active_targets(self.prescribed_values, comm)
+        generalized = None if active is None else _prescribed_loading.generalized_reaction(
+            active, current_reaction_values, comm
+        )
         prescribed_increment = self._prescribed_motion_work_increment(
             previous_displacement,
+            active=active,
             start_reaction_values=start_reaction_values,
             current_reaction_values=current_reaction_values,
         )
@@ -1367,22 +1372,18 @@ class ImplicitCreepStep:
         self,
         previous_displacement,
         *,
+        active,
         start_reaction_values,
         current_reaction_values,
     ) -> float | None:
-        active = [
-            bc
-            for _constant, target, bc in self.prescribed_values
-            if np.any(np.abs(target) > 0.0)
-        ]
-        if not active:
+        if active is None:
             return None
         previous = np.asarray(previous_displacement, dtype=float)
         start_reaction = np.asarray(start_reaction_values, dtype=float)
         current_reaction = np.asarray(current_reaction_values, dtype=float)
         local = 0.0
         visited: set[int] = set()
-        for bc in active:
+        for _, bc in active:
             dofs, owned = bc.dof_indices()
             for dof in np.asarray(dofs[:owned], dtype=np.int32):
                 index = int(dof)
@@ -1394,27 +1395,6 @@ class ImplicitCreepStep:
                     float(start_reaction[index]) + float(current_reaction[index])
                 ) * delta
         return float(self.state.domain.comm.allreduce(local))
-
-    def _generalized_reaction(self, reaction_values=None) -> float | None:
-        active = [
-            (target, bc)
-            for _constant, target, bc in self.prescribed_values
-            if np.any(np.abs(target) > 0.0)
-        ]
-        if not active:
-            return None
-        reaction = (
-            self.reaction_field().x.array
-            if reaction_values is None
-            else np.asarray(reaction_values, dtype=float)
-        )
-        generalized = 0.0
-        for target, bc in active:
-            dofs, owned = bc.dof_indices()
-            selected = np.asarray(dofs[:owned], dtype=np.int32)
-            scale = float(np.asarray(target).reshape(-1)[0])
-            generalized += float(np.sum(reaction[selected])) * scale
-        return float(self.state.domain.comm.allreduce(generalized))
 
     def reaction_field(self, *, name: str = "RF"):
         return compiled_reaction_field(self.residual_form, self.solution, name=name)

@@ -53,6 +53,31 @@ def test_embedded_surface_has_correct_area(cell_type, degree):
     assert results.integral(1., measure=mesh.cell_measure(domain), comm=MPI.COMM_WORLD) == pytest.approx(np.sqrt(14.))
 
 
+@pytest.mark.parametrize("stations,length", [
+    ([(2, 0), (0, 0), (0, 3), (2, 0)], 5 + np.sqrt(13)),
+    ([(1, 0, 4), (1, 3, 0), (-2, 3, 0)], 8),
+])
+def test_polyline_preserves_bends_and_distinct_endpoints(stations, length):
+    comm = MPI.COMM_WORLD
+    line = mesh.polyline(stations if comm.rank == 0 else None, comm=comm)
+    assert line.geometry.dim == len(stations[0])
+    assert line.topology.index_map(0).size_global == len(stations)
+    assert line.topology.index_map(1).size_global == len(stations) - 1
+    assert results.integral(1., measure=mesh.cell_measure(line)) == pytest.approx(length)
+    # Check adjacency in input IDs, independent of local mesh numbering.
+    geom = line.geometry
+    edges = geom.input_global_indices[geom.dofmaps[0]]
+    np.testing.assert_array_equal(abs(edges[:, 1] - edges[:, 0]), 1)
+
+
+@pytest.mark.parametrize("points", [
+    [(0, 0)], [(0, 0), (0, 0)], [(0, 1), (np.nan, 1)], [(0,), (1,)],
+])
+def test_polyline_rejects_invalid_stations_collectively(points):
+    with pytest.raises(ValueError, match="polyline"):
+        mesh.polyline(points if MPI.COMM_WORLD.rank == 0 else None)
+
+
 def test_from_arrays_checks_geometry_width():
     with pytest.raises(ValueError, match="width"):
         mesh.from_arrays(cells=np.array([[0,1,2]]), coordinates=np.array([[0.,0.],[1.,0.],[0.,1.]]),

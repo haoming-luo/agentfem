@@ -990,6 +990,7 @@ def fixed(
 
 def _fixed(
     target, *, location, on, value, components, name, default_name=None, existing=(), dynamic=False,
+    profile=None,
 ):
     """Resolve component aliases once for both the support DOFs and their reaction names."""
 
@@ -1000,6 +1001,10 @@ def _fixed(
         )
     if getattr(target, "kind", None) == "shell":
         raise ValueError("Clamp the shell or fix shell.displacement and shell.rotation separately.")
+    if profile is not None and (
+        not callable(profile) or not isinstance(components, (Integral, str)) or isinstance(components, bool)
+    ):
+        raise ValueError("A spatial profile requires a callable and one vector component.")
     ids = (
         _all_components_or_none(target) if components is None
         else _component_ids(components, target=target)
@@ -1014,7 +1019,11 @@ def _fixed(
             index += 1
             name = f"{base}_{index}"
 
-    if ids is None:
+    if profile is not None:
+        label = f"{name}_component_{ids[0]}"
+        data, bc = boundary.component_profile(_space(target), ids[0], selected_location, profile)
+        items = [DirichletConstraint(bc, data, label, selected_location)]
+    elif ids is None:
         build = time_dependent_scalar_dirichlet if dynamic else scalar_dirichlet
         items = [build(target, location=selected_location, value=value, name=name)]
     else:

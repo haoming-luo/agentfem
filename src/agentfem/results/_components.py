@@ -140,6 +140,45 @@ def declared_components(kind, count):
     return ()  # Tensor6 / arbitrary state arrays require explicit ordering.
 
 
+def stress_components(stress, *labels, study=None):
+    """Extract ordered true tensor components from sampled symmetric stresses.
+
+    Leading sample dimensions are preserved. Use e.g. "XX", "YY", "XY"
+    for Cartesian samples, or "RR", "ZZ", "RZ" for (R, theta, Z).
+    "Tresca" is the largest principal difference, not half that value.
+    It requires all three normal stresses: never infer the missing stress.
+    """
+    import numpy as np
+
+    s = np.asarray(stress)
+    if (s.shape[-2:] not in ((2, 2), (3, 3)) or s.dtype.kind not in "fiu"
+            or np.ma.is_masked(stress) or not np.isfinite(s).all()):
+        raise ValueError("Supply finite real symmetric 2x2 or 3x3 stress samples.")
+    s = s.astype(float, copy=False)
+    scale = np.max(np.abs(s), axis=(-2, -1))
+    if np.any(np.max(np.abs(s - s.swapaxes(-2, -1)), axis=(-2, -1)) > 1e-12 * scale):
+        raise ValueError("Expected symmetric stress at every sample.")
+    names = _component_labels(s.shape[-2:], study)
+    if not names:
+        assumption = study.get("assumption") if isinstance(study, Mapping) else getattr(study, "assumption", None)
+        if assumption == "axisymmetric":
+            raise ValueError("Axisymmetric stress requires a full (R, theta, Z) tensor.")
+        names = declared_components("tensor", s.shape[-1]**2)
+    if not labels:
+        raise ValueError("Select at least one stress component.")
+    components = []
+    for label in labels:
+        key = str(label).upper().replace("THETA", "θ").replace("Θ", "θ")
+        if key == "TRESCA" and s.shape[-1] == 3:
+            components.append(np.ptp(np.linalg.eigvalsh(s), axis=-1))
+        elif key in names:
+            i, k = divmod(names.index(key), s.shape[-1])
+            components.append(s[..., i, k])
+        else:
+            raise ValueError(f"Unknown stress component {label!r} for {names}.")
+    return np.stack(components, axis=-1)
+
+
 def saved_components(handle):
     payload = handle.attrs.get("agentfem_component_names")
     return component_declarations(json.loads(payload)) if payload is not None else {}

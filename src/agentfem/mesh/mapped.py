@@ -231,6 +231,28 @@ def _root_grid(comm, label, cell_type, geometry_degree, arrays):
                        cell_type=selected_type, geometry_degree=degree, comm=comm)
 
 
+def polyline(coordinates, *, comm=MPI.COMM_WORLD):
+    """Connect consecutive XY or XYZ stations with straight interval cells.
+
+    Rank zero supplies one row per station. Preserve the given path and all
+    bends, without sorting, resampling or welding coincident endpoints.
+    Use from_arrays for branches or a topologically closed path. Local mesh
+    numbering after distribution need not match the input station order.
+    """
+    def arrays():
+        points = np.asarray(coordinates)
+        if (points.ndim != 2 or points.shape[1] not in (2, 3) or len(points) < 2
+                or points.dtype.kind not in "iuf" or not np.isfinite(points).all()):
+            raise ValueError("Supply at least two finite XY or XYZ stations.")
+        points = np.asarray(points, dtype=float)
+        if np.any(np.all(points[1:] == points[:-1], axis=1)):
+            raise ValueError("Consecutive stations would make a zero-length cell.")
+        nodes = np.arange(len(points), dtype=np.int64)
+        return np.column_stack((nodes[:-1], nodes[1:])), points
+
+    return _root_grid(comm, "polyline", "interval", 1, arrays)
+
+
 def rectangular_surface(lower, upper, cells, *, diagonal="00-11", comm=MPI.COMM_WORLD):
     """Triangulate an XY rectangle at constant Z, normal +Z.
 

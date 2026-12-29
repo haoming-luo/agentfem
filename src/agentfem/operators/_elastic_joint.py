@@ -50,12 +50,16 @@ class _ElasticJoint:
     normal_expansion: float
     measure: object
 
-    def _side(self, vector, side):
+    def components(self, side):
+        """Indices of one trace for constraints, applied loads and nodal reactions."""
         d = len(self.frame)
         if side not in ("negative", "positive"):
             raise ValueError("Select side='negative' or 'positive'.")
         offset = 0 if side == "negative" else d
-        return ufl.as_vector([vector[i + offset] for i in range(d)])
+        return tuple(range(offset, offset + d))
+
+    def _side(self, vector, side):
+        return ufl.as_vector([vector[i] for i in self.components(side)])
 
     def trace(self, side):
         """UFL displacement on one side; coincident points have independent DOFs."""

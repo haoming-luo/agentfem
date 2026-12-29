@@ -383,6 +383,18 @@ class ModalBasis:
     def mode_count(self) -> int:
         return int(self.eigenvalues.size)
 
+    def nodal_values(self, field):
+        """Copy coordinates and mode shapes in (node, component, mode) order.
+
+        Use the original serial field of a full-space search or a nodal
+        subfield such as shell.displacement. A basis stores no mesh identity:
+        the caller must supply the matching DOF layout. No normalization,
+        sign alignment or sorting is applied.
+        """
+        from ._nodal_layout import nodal_arrays
+
+        return nodal_arrays(field, modes=self.modes)
+
     def clusters(
         self,
         *,

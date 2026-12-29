@@ -14,7 +14,7 @@ import ufl
 from dolfinx import fem
 from dolfinx import default_scalar_type, has_petsc
 
-from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
+from . import _prescribed_loading
 from .._compute_learning import observed
 from .. import _axisymmetric
 from .. import checkpointing
@@ -1610,13 +1610,13 @@ class J2PlasticityStep:
         """Scale nonzero engineering Dirichlet targets with the step factor.
 
         DOLFINx boundary-condition objects retain references to their backing
-        constants, so updating those constants changes the constrained value
+        constants or nodal fields, so an update changes the constrained value
         without rebuilding forms.  Homogeneous supports remain zero.  Raw
         backend BC objects are accepted but cannot be amplitude-controlled;
         model/constraint objects retain the required scientific intent.
         """
 
-        _scale_prescribed_values(self.prescribed_values, float(factor))
+        _prescribed_loading.scale_prescribed_values(self.prescribed_values, float(factor))
 
     def _apply_loading(self, step_coordinate: float) -> None:
         value = self.amplitude(step_coordinate)
@@ -1672,21 +1672,11 @@ class J2PlasticityStep:
         if self.thermal_source is not None:
             # Mechanical reactions alone do not account for eigenstrain work.
             return None
-        active = [
-            (target, bc)
-            for _constant, target, bc in self.prescribed_values
-            if np.any(np.abs(target) > 0.0)
-        ]
-        if not active:
+        comm = self.state.domain.comm
+        active = _prescribed_loading.active_targets(self.prescribed_values, comm)
+        if active is None:
             return None
-        reaction = self.reaction_field().x.array
-        generalized = 0.0
-        for target, bc in active:
-            dofs, owned = bc.dof_indices()
-            selected = np.asarray(dofs[:owned], dtype=np.int32)
-            scale = float(np.asarray(target).reshape(-1)[0])
-            generalized += float(np.sum(reaction[selected])) * scale
-        return float(self.state.domain.comm.allreduce(generalized))
+        return _prescribed_loading.generalized_reaction(active, self.reaction_field().x.array, comm)
 
     def _emit(self, reporter, event) -> None:
         failure = None

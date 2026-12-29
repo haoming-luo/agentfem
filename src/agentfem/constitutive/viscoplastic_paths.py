@@ -80,40 +80,40 @@ def norton_chaboche_uniaxial(
     recovery = np.asarray(h.dynamic_recovery)
     history = np.zeros((2 + len(c), len(t)))
     radial, rr, zz = np.zeros((3, len(t)))
+    def trial(end_ep, e0, e1, r0, dt, start):
+        r1 = modes @ [e1, end_ep]
+
+        def rate(time, state):
+            ep, p, *x = state
+            if balance == "increment_end":
+                diff = e0-r0 + time/dt*((e1-r1)-(e0-r0))
+                drive = 2*h.shear_modulus*(diff-1.5*ep) - sum(x)
+            else:
+                drive = h.young*(e0 + time/dt*(e1-e0) - ep) - sum(x)
+            strength = h.current_yield_stress(max(p, 0.))
+            dp = (max(abs(drive)-strength, 0.)/viscosity)**exponent
+            dep = np.sign(drive)*dp
+            return (dep, dp, *(c*dep-recovery*x*dp))
+
+        end = _integrate(rate, [0., dt], start, method="DOP853", max_step=dt/4,
+                         rtol=2.e-10, atol=[1.e-14]*2+[1.e-10]*len(c))[:, -1]
+        if balance == "continuous":
+            r1 = modes @ [e1, end[0]]
+        diff = 2*h.shear_modulus*(e1-r1-1.5*end[0])
+        lateral = h.bulk_modulus*(e1+2*r1)-diff/3.
+        return lateral, end, r1, lateral+diff
+
     for i, dt in enumerate(np.diff(t), 1):
         start = history[:, i-1]
         e0, e1 = e[i-1:i+1]
         r0 = radial[i-1]
 
-        def trial(end_ep):
-            r1 = modes @ [e1, end_ep]
-
-            def rate(time, state):
-                ep, p, *x = state
-                if balance == "increment_end":
-                    diff = e0-r0 + time/dt*((e1-r1)-(e0-r0))
-                    drive = 2*h.shear_modulus*(diff-1.5*ep) - sum(x)
-                else:
-                    drive = h.young*(e0 + time/dt*(e1-e0) - ep) - sum(x)
-                strength = h.current_yield_stress(max(p, 0.))
-                dp = (max(abs(drive)-strength, 0.)/viscosity)**exponent
-                dep = np.sign(drive)*dp
-                return (dep, dp, *(c*dep-recovery*x*dp))
-
-            end = _integrate(rate, [0., dt], start, method="DOP853", max_step=dt/4,
-                             rtol=2.e-10, atol=[1.e-14]*2+[1.e-10]*len(c))[:, -1]
-            if balance == "continuous":
-                r1 = modes @ [e1, end[0]]
-            diff = 2*h.shear_modulus*(e1-r1-1.5*end[0])
-            lateral = h.bulk_modulus*(e1+2*r1)-diff/3.
-            return lateral, end, r1, lateral+diff
-
         root = start[0]
         if balance == "increment_end":
             span = 2*max(abs(e1-e0), h.yield_stress/h.young)
-            root = brentq(lambda ep: trial(ep)[0], root-span, root+span,
-                          xtol=1.e-15, rtol=1.e-13)
-        rr[i], history[:, i], radial[i], zz[i] = trial(root)
+            root = brentq(lambda ep, *args: trial(ep, *args)[0], root-span, root+span,
+                          args=(e0, e1, r0, dt, start), xtol=1.e-15, rtol=1.e-13)
+        rr[i], history[:, i], radial[i], zz[i] = trial(root, e0, e1, r0, dt, start)
         if abs(rr[i]) > 1.e-11*h.young or history[1, i] < start[1]-1.e-12:
             raise RuntimeError("Failed transverse equilibrium or decreasing cumulative strain.")
     return AxialHistory(history[0], history[1], history[2:], radial, rr, zz)

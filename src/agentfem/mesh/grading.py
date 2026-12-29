@@ -2,11 +2,51 @@
 # SPDX-License-Identifier: Apache-2.0
 
 
-"""Local mesh-size control on an explicit, caller-owned Gmsh model."""
+"""Spacing for structured axes and local mesh-size control on Gmsh models."""
 
 from contextlib import ExitStack
 from math import isfinite
 from numbers import Integral, Real
+
+
+def graded_axis(stations, divisions, *, bias, power=2.0):
+    """Construct an increasing coordinate axis with explicit breaks and spacing.
+
+    Each span has its own positive division count and bias: 'start' clusters
+    at the lower station, 'end' at the upper one, 'uniform' does neither.
+    For example, bias=('end', 'start') grades both sides toward an interface.
+    These are geometry intervals, not interpolation orders.
+    """
+    import numpy as np
+
+    x = np.asarray(stations, dtype=float)
+    counts, sides = tuple(divisions), tuple(bias)
+    if (x.ndim != 1 or len(x) < 2 or not np.isfinite(x).all() or not np.all(np.diff(x) > 0)
+            or len(counts) != len(x) - 1 or len(sides) != len(counts)):
+        raise ValueError("Supply increasing finite stations with one count and bias per span.")
+    if not isinstance(power, Real) or isinstance(power, bool) or not isfinite(power) or power <= 1:
+        raise ValueError("Grading power must be finite and greater than one.")
+    parts = []
+    for a, b, n, side in zip(x[:-1], x[1:], counts, sides, strict=True):
+        if not isinstance(n, Integral) or isinstance(n, bool) or n <= 0:
+            raise ValueError("Each span requires a positive integer division count.")
+        if side == "end":
+            # Use the endpoint as origin to retain a small distance to the
+            # graded end; for a zero start, scale the normalized coordinates.
+            t = np.linspace(1., 0., n+1)**power
+            segment = b * (1.-t) if a == 0. else b - (b-a) * t
+        elif side == "start":
+            segment = a + (b-a) * np.linspace(0., 1., n+1)**power
+        elif side == "uniform":
+            segment = np.linspace(a, b, n+1)
+        else:
+            raise ValueError("Choose start, end or uniform for each bias.")
+        segment[0] = a
+        parts.append(segment[:-1])
+    axis = np.concatenate([*parts, x[-1:]])
+    if not np.isfinite(axis).all() or not np.all(np.diff(axis) > 0):
+        raise ValueError("Grading collapsed a span; check scale, power and division counts.")
+    return axis
 
 
 def generate_graded_gmsh(
