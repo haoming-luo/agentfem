@@ -20,6 +20,7 @@ from ._elastic_joint import elastic_joint
 from .line_shell import line_shell_operator, line_shell_load
 from ._plastic_shell import plastic_shell
 from . import elasticity
+from ._plane_projection import projected_dilatation
 from .core import (
     LumpedMassOperator,
     NonlinearOperatorContribution,
@@ -86,6 +87,7 @@ from .fiber_bending import (
 )
 from .elasticity import (
     elastic_stiffness,
+    mixed_elastic_stiffness,
     internal_force_vector,
     stiffness_operator,
     thermal_expansion_vector,
@@ -185,6 +187,8 @@ __all__ = [
     "diffusion_operator",
     "direct_harmonic_system",
     "elastic_stiffness",
+    "mixed_elastic_stiffness",
+    "projected_dilatation",
     "elasticity",
     "force_vector",
     "fiber_direction_bending",

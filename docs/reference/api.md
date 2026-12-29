@@ -610,8 +610,10 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `ElementNodeField` | Cell-local DG1 or DG2 field. Each node retains one value per incident cell. |
 | function | `sample_cell_vertices(expression, *, at, cells = None, reduction = 'unique', expected_cells = None, atol = 1e-10)` | Sample incident cell traces at one physical mesh vertex (serial). |
 | function | `sample_cell_points(expression, *, reference_points, cells = None)` | Evaluate a live UFL quantity at reference coordinates on owned cells. |
+| function | `sample_quadrature(expression, *, degree, cells = None)` | Physical positions and unsmoothed values at default Basix integration points. |
 | function | `component(field, selector, *, study = None)` | Take a named component of a live field, UFL expression or quadrature state. |
 | function | `export_deformed_paths(displacement, path, *, paths, count, reference_axes, current_axes)` | Write ordered material paths to CSV, one block per polyline. |
+| function | `contact_resultant(result, *, name)` | Read one named, complete contact dual in its reported sign convention. |
 | function | `record_contact(result, step, names, *, work_unit, key = 'contact_resultants')` | Record accepted tool forces, moments about the origin and accumulated work. |
 | class | `AcceptedFields(write_fields, *, section_fields = None)` | Callback for providers implementing write_accepted_fields and accepted_time. |
 | function | `profile_orientation(points)` | Signed and unsigned line angles in degrees to horizontal, weighted by profile arc length. |
@@ -850,7 +852,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `ElasticFoundation` | Distributed linear spring support on a solid boundary. |
 | class | `RigidObstaclePenaltyContact` | Frictionless one-sided contact with one analytical rigid plane. |
 | function | `elastic_foundation(*, on = None, location = None, stiffness, mode: str = 'isotropic', normal = None, name: str = 'elastic_foundation') -> ElasticFoundation` | Public AgentFEM object. |
-| function | `rigid_obstacle_contact(*, on = None, location = None, penalty, normal = None, initial_gap = 0.0, surface: RigidPlaneSurface \| None = None, motion: PrescribedRigidMotion \| None = None, name: str = 'rigid_obstacle_contact') -> RigidObstaclePenaltyContact` | Create conservative frictionless contact with one analytical plane. |
+| function | `rigid_obstacle_contact(*, on = None, location = None, penalty, normal = None, initial_gap = 0.0, surface: RigidPlaneSurface \| None = None, motion: PrescribedRigidMotion \| None = None, name: str = 'rigid_obstacle_contact', gap_sampling: str = 'pointwise') -> RigidObstaclePenaltyContact` | Create conservative frictionless contact with one analytical plane. |
 | class | `ContactProjectionRecord` | One canonically ordered closest-point record. |
 | class | `ContactProjectionState` | Atomic accepted/trial projection state for one contact pair. |
 | class | `ContactProjectionEvaluation` | One successful projection evaluation and optional search evidence. |
@@ -1091,6 +1093,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `reference_quadrature(cell: str, metadata)` | Resolve standard Basix degree or signed custom UFL cell quadrature. |
 | function | `simplex_cubic_quadrature(cell: str) -> dict[str, object]` | Hammer–Stroud degree-three rule as UFL measure metadata. |
 | function | `quad8_displacement_element()` | Two-component nodal serendipity Q8 on a planar quadrilateral mesh. |
+| function | `hex20_displacement_element()` | Three-component S2 displacement at eight corners and twelve edge midpoints. |
 | function | `tet15_mass_lumped(*, shape = (3,))` | Published enriched degree-two positive-mass tetrahedron; not C3D10M. |
 | function | `composite_tet10(coordinates)` | Affine composite Tet10 local operators; select its Step using composite_tet10_policy. |
 | class | `UniformStrainHex8` | Experimental uniform-gradient formulation with explicit kinematics. |
@@ -1403,10 +1406,12 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `dkt_pressure(test, *, pressure, normal = None, outward_from = None, name = 'F_pressure')` | Uniform dead pressure on affine DKT triangles, including nodal moments. |
 | function | `laminated_shell_operator(trial, test, *, section, direction, normal = None, outward_from = None, drilling_scale = 1e-06, name = 'K_laminate')` | Small-strain CST + DKT shell with an ordered classical laminate section. |
 | function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = None, name = 'K_shell')` | Small-rotation, isotropic shell on a 3D midsurface. |
+| function | `linear_shell_mass_operator(trial, test, *, density, thickness, name = 'M_shell')` | Consistent Q1 midsurface mass with isotropic rotational regularization. |
 | function | `elastic_joint(pair, law, *, normal, tangent = None, normal_expansion = 0.0, measure = ufl.dx)` | Constant-frame planar joint, with a pair of displacement traces. |
 | function | `line_shell_operator(trial, test, *, young, poisson, thickness, axisymmetric = False, name = 'K_line_shell')` | Elastic planar strip (unit width, free lateral contraction) or full revolution. |
 | function | `line_shell_load(test, *, traction = None, pressure = None, outward_from = None, on = None, axisymmetric = False, name = 'line_load')` | Global traction or dead pressure per midsurface area, including nodal moments. |
 | function | `plastic_shell(model, *, thickness, layers = 5, local_gradients = False, interpolation = None, thickness_rule = None)` | History-bearing section on a flat XY triangle or four-node quad midsurface. |
+| function | `projected_dilatation(displacement)` | Live div(u) projected to cell constants (T6) or linear functions (Q8). |
 | class | `LumpedMassOperator` | Diagonal mass operator owned by the mathematical operator layer. |
 | class | `NonlinearOperatorContribution` | Additive nonlinear contribution consumed by a numerical Procedure. |
 | class | `OperatorForm` | Named scientific operator with a current backend expression. |
@@ -1465,6 +1470,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `FiberDirectionBendingResponse` | Curvature energy and exact direction/surface-tangent duals. |
 | function | `fiber_direction_bending(gradient: CellGradientOperator, *, current_tangents, cell_weights, in_plane_stiffness = 0.0, normal_stiffness = 0.0, reference_in_plane_curvature = 0.0, reference_normal_curvature = 0.0) -> FiberDirectionBendingOperator` | Create an independent-direction fibre-bending energy operator. |
 | function | `elastic_stiffness(displacement, properties, *, study = None, temperature = None, measure = ufl.dx, mean_dilatation: bool \| str = False) -> OperatorForm` | Elastic stiffness, optionally with cell-mean volumetric strain. |
+| function | `mixed_elastic_stiffness(pair, material, *, study) -> OperatorForm` | Static isotropic displacement/pressure elasticity on straight triangles. |
 | function | `internal_force_vector(displacement, test_function = None, properties = None, *, study = None, measure = ufl.dx) -> OperatorForm` | Create an elastic internal-force vector contribution. |
 | function | `stiffness_operator(displacement, test_function = None, properties = None, *, study = None, temperature = None, measure = ufl.dx) -> OperatorForm` | Create an elastic stiffness/internal virtual-work operator ``K``. |
 | function | `thermal_expansion_vector(target, temperature, properties, *, study = None, measure = ufl.dx, name: str = 'F_thermal') -> OperatorForm` | Equivalent nodal load produced by isotropic thermal expansion. |
@@ -1975,7 +1981,7 @@ This package exposes its public objects through focused submodules.
 | function | `vector_space(domain, degree: int = 1, dim: int \| None = None)` | Create a vector Lagrange function space. |
 | function | `velocity_pressure_space(domain, *, velocity_degree: int = 2, pressure_degree: int = 1)` | Create a Taylor--Hood velocity/pressure mixed space. |
 | function | `independent_subspace(space, component: int)` | Build an independently numbered space for one mixed-field component. |
-| function | `displacement_pressure_space(domain, *, displacement_degree: int = 2, pressure_degree: int = 0, pressure_family: str = 'DG')` | Create the mixed ``H1`` displacement / discontinuous-pressure space. |
+| function | `displacement_pressure_space(domain, *, displacement_degree: int = 2, pressure_degree: int = 0, pressure_family: str = 'DG')` | Create a mixed H1 displacement and pressure space. |
 | function | `test_function(V)` | Create a UFL test function for a function space. |
 | function | `trial_function(V)` | Create a UFL trial function for a function space. |
 | function | `named_function(V, name: str, value = 0.0)` | Create a named finite-element function and optionally initialize it. |

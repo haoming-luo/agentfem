@@ -217,7 +217,8 @@ class DisplacementPressureUnknown:
             "name": self.name,
             "element": str(self.space.ufl_element()),
             **self.identity(),
-            "pressure_interpolation": "cellwise_discontinuous",
+            "pressure_interpolation": ("continuous" if self.pressure_family == "CG"
+                                       else "cellwise_discontinuous"),
             "pressure_unknowns_per_cell": int(
                 self.space.ufl_element().sub_elements[1].dim
             ),
@@ -256,6 +257,16 @@ class _NamedMixed:
         for i, component in enumerate(components):
             component.interpolate(self.value.sub(i))
             component.x.scatter_forward()
+
+
+@dataclass(frozen=True)
+class _ContinuousSolidPair(DisplacementPressureUnknown, _NamedMixed):
+    """Preserve mixed-solid displacement semantics in linear-system outputs."""
+
+    component_names = ("U", "P")
+
+    def snapshots(self):
+        return {"U": self.collapsed_displacement(), "P": self.collapsed_pressure()}
 
 
 @dataclass(frozen=True)
@@ -487,6 +498,9 @@ def displacement_pressure(
     pressure value per cell.  Apply constraints through
     ``unknown.displacement`` and request pressure output through
     ``unknown.collapsed_pressure()``.
+
+    For linear plane strain choose pressure_family="CG", pressure_degree=1
+    and displacement_degree=1 or 2 with operators.mixed_elastic_stiffness.
     """
 
     W = spaces.displacement_pressure_space(
@@ -518,7 +532,9 @@ def displacement_pressure(
         trial=trial[1],
         test=test[1],
     )
-    return DisplacementPressureUnknown(
+    cls = (_ContinuousSolidPair if pressure_family.strip().upper() == "CG"
+           else DisplacementPressureUnknown)
+    return cls(
         name=name,
         space=W,
         value=mixed_value,

@@ -129,6 +129,7 @@ def validate_model(model, *, target=None, step_options=None):
                         severity="warning",
                         hint="Compare displacement and integration-point pressure on refined "
                              "meshes or with a stable displacement-pressure formulation. "
+                             "For plane-strain triangles see operators.mixed_elastic_stiffness. "
                              "Force balance alone does not establish accuracy.",
                         poisson=nu, bulk_to_shear=ratio, degree=degree, assumption=study.assumption,
                     ))
