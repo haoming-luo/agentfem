@@ -17,8 +17,10 @@ Use the [writing guide](../../docs/guide/case_writing.md) and the
 measure what a reader can establish about the model, not agreement with
 a reference. Keep the source digest, excerpt, change and open limitation.
 The card reader never imports a case or assigns points by counting keywords.
-Use the [revision chain and installed results](evidence/2026-12-29-editability/README.md)
-to check edited sources, including deliberate wrong inputs.
+See the [installed recheck](evidence/2026-12-30-observations/README.md)
+for the current 136 projects, the three open discrepancies and the
+[earlier edits](evidence/2026-12-29-editability/README.md) for the
+individual changes and deliberate wrong inputs.
 
 ## Next 71 inputs
 

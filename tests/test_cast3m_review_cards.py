@@ -32,6 +32,40 @@ def test_current_review_covers_installed_sources_and_in_tree_projects():
     assert {key[0] for key in seen} == set(cards)
 
 
+def test_edits_replay_the_frozen_inputs_and_keep_the_negative_controls():
+    cards = current_reviews()
+    root = Path(__file__).resolve().parents[1] / "validation/cast3m/evidence"
+    with (root / "2026-12-29-editability/runs-followup.tsv").open(
+            encoding="utf-8", newline="") as stream:
+        prior = {(r["id"], r["variant"]): r for r in csv.DictReader(stream, delimiter="\t")}
+    seen = set()
+    with (root / "2026-12-30-observations/replayed.tsv").open(
+            encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream, delimiter="\t"):
+            label = row["set"], row["id"], row["variant"]
+            assert label not in seen
+            seen.add(label)
+            legacy = row["role"] == "legacy_false_positive"
+            if row["set"] == "edits":
+                before = prior.pop(label[1:])
+                assert before["role"] == row["role"]
+                assert before["exit"] == row["exit"]
+                assert set(before["failed"].split(";")) == set(row["failed"].split(";"))
+                assert int(row["checks"]) >= int(before["checks"])
+                if legacy or before["base_sha256"] == row["base_sha256"]:
+                    assert before["script_sha256"] == row["script_sha256"]
+            else:
+                assert row["set"] == "controls" and not legacy
+            if not legacy:
+                assert row["base_sha256"] == cards[row["id"]]["after_sha"]
+            if row["role"] == "baseline":
+                assert row["script_sha256"] == row["base_sha256"]
+            assert bool(row["result_sha256"]) == (row["exit"] != "1")
+            assert bool(row["failed"]) == (row["exit"] == "3")
+    assert not prior
+    assert len(seen) == 190
+
+
 def card(tmp_path, *, copies=1, **overrides):
     model = tmp_path / "bar" / "case.py"
     model.parent.mkdir()
