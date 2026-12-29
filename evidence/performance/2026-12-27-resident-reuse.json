@@ -1,0 +1,576 @@
+{
+  "gpu": "c117cb73103827df1ef872d90b703b45012bab5d",
+  "pde": "07c45dcf1ab62bfaf21d17c4a552cc964d6d0a90",
+  "combined_tree": "51199d798e797113af4e2942d712bacbb933c228",
+  "standalone_test_revision": "c8992b6606b580d7566f874712738f4efa47979b",
+  "hardware": "Mac arm64 and a local Linux arm64 container, CPU only. No hardware CUDA or native Windows qualification.",
+  "environment": {
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "python": "3.11.15",
+    "numpy": "2.4.6",
+    "scipy": "1.17.1",
+    "dolfinx": "0.11.0"
+  },
+  "solver_ready": true,
+  "physical_cuda": false,
+  "optional_probes": {
+    "j2_cuda": "unavailable",
+    "nvidia_cudss": "unavailable",
+    "resident_explicit_cuda": "unavailable",
+    "resident_finite_graph": "unavailable"
+  },
+  "installed_checks": {
+    "gpu_only_mac": {
+      "passed": 519,
+      "skipped": 12
+    },
+    "joint_mac": {
+      "passed": 738,
+      "skipped": 12
+    },
+    "joint_linux": {
+      "passed": 576,
+      "skipped": 96
+    },
+    "joint_linux_mpi": {
+      "passed": 70,
+      "skipped": 3
+    }
+  },
+  "project_return_max_abs": {
+    "elastic_hex8": 0.0,
+    "j2_tet4": 0.0,
+    "impact_hex8": 0.0
+  },
+  "biot_max_abs": {
+    "motion": 9.215718466126788e-18,
+    "pressure": 1.6479873021779667e-17,
+    "frames": 2.949029909160572e-17,
+    "restart": 2.6020852139652106e-18
+  },
+  "oscillator_max_abs": [
+    4.898859096158503e-14,
+    2.400267484770069e-13,
+    4.319389290685649e-11
+  ],
+  "cyclic": {
+    "increments": 1043,
+    "mesh": [
+      "tet4",
+      "hex8"
+    ],
+    "max_cross": 5.35682609381638e-15,
+    "max_vs_independent": 1.4876988529977098e-14
+  },
+  "variable_dt_decimal_reference": {
+    "numpy": {
+      "steps": 150,
+      "worst_sigma_abs": 1.1102230246251565e-16,
+      "worst_dissipation_abs": 6.938893903907228e-18,
+      "worst_action_abs": 1.4210854715202004e-14,
+      "worst_internal_abs": 3.469446951953614e-17,
+      "final_dissipation": 0.010696431424623927
+    },
+    "torch-cpu": {
+      "steps": 150,
+      "worst_sigma_abs": 1.1102230246251565e-16,
+      "worst_dissipation_abs": 6.938893903907228e-18,
+      "worst_action_abs": 1.4210854715202004e-14,
+      "worst_internal_abs": 3.469446951953614e-17,
+      "final_dissipation": 0.010696431424623927
+    }
+  },
+  "finite_strain": {
+    "windows_after_restart": 94,
+    "tensor_motion_allocations": 1,
+    "retry_exact": true,
+    "restart_exact": true,
+    "max_abs_vs_numpy": 0.0,
+    "friction_error": 6.245004513516506e-17
+  },
+  "replay_cpu_protocol": {
+    "physical_gpu": false,
+    "windows": 120,
+    "steps": 1140,
+    "fields": 20,
+    "history": {
+      "input_bytes": 1333064,
+      "output_bytes": 1052160,
+      "input_arrays": 157,
+      "output_arrays": 2280,
+      "committed_windows": 120,
+      "rejected_windows": 0,
+      "restored_windows": 0,
+      "graph_windows": 106,
+      "acceptance_checks": 120,
+      "deferred_windows": 0,
+      "deferred_bytes": 0,
+      "motion_allocations": 7,
+      "bank_arrays": 14,
+      "state_bank_bytes": 1600,
+      "graph_captures": 9,
+      "graph_hits": 97,
+      "graph_replays": 1008,
+      "graph_slots": 2
+    }
+  },
+  "timing": {
+    "baseline": "fa8d19e2",
+    "candidate": "c117cb73103827df1ef872d90b703b45012bab5d",
+    "method": "Six alternating process pairs, one CPU thread. Warm integration windows and field readback. Initial setup and first window excluded. All outputs at every window compared bytewise. Ratios are medians of paired wall times.",
+    "inputs": "Unit spacing, n cubed Hex8 cells, nodal velocity 0.03 sin(0.4 X), dt 0.002. Suffix is n. Windows: Maxwell 10 x 64, mixed-4 9 x 48, mixed-8 5 x 24, interleaved 6 x 32, wave 6 x 24. Mixed = contiguous Maxwell + elastic. Interleaved = alternating quadrature IDs. Wave = elastic.",
+    "runs": {
+      "cpu-maxwell-2": {
+        "increments": 640,
+        "warm_ms": [
+          [
+            52.1335,
+            44.4508
+          ],
+          [
+            52.3263,
+            44.1769
+          ],
+          [
+            53.3098,
+            44.5603
+          ],
+          [
+            53.1456,
+            44.9014
+          ],
+          [
+            53.5362,
+            46.0242
+          ],
+          [
+            54.4702,
+            45.5495
+          ]
+        ],
+        "median_ratio": 1.184,
+        "ratio_range": [
+          1.1632,
+          1.1963
+        ],
+        "hash_equal": true
+      },
+      "cpu-mixed-4": {
+        "increments": 432,
+        "warm_ms": [
+          [
+            76.6437,
+            69.3007
+          ],
+          [
+            77.193,
+            69.0206
+          ],
+          [
+            78.5957,
+            70.233
+          ],
+          [
+            78.391,
+            70.2138
+          ],
+          [
+            78.4423,
+            70.9443
+          ],
+          [
+            79.3647,
+            70.5166
+          ]
+        ],
+        "median_ratio": 1.1174,
+        "ratio_range": [
+          1.1057,
+          1.1255
+        ],
+        "hash_equal": true
+      },
+      "cpu-interleaved-4": {
+        "increments": 192,
+        "warm_ms": [
+          [
+            32.0655,
+            29.5721
+          ],
+          [
+            32.3397,
+            29.8318
+          ],
+          [
+            32.5836,
+            31.0175
+          ],
+          [
+            32.719,
+            30.3655
+          ],
+          [
+            32.6275,
+            30.6174
+          ],
+          [
+            33.1412,
+            30.3461
+          ]
+        ],
+        "median_ratio": 1.0808,
+        "ratio_range": [
+          1.0505,
+          1.0921
+        ],
+        "hash_equal": true
+      },
+      "cpu-wave-10": {
+        "increments": 144,
+        "warm_ms": [
+          [
+            79.0751,
+            79.8385
+          ],
+          [
+            80.1025,
+            80.7843
+          ],
+          [
+            81.9933,
+            82.2792
+          ],
+          [
+            81.6858,
+            80.955
+          ],
+          [
+            81.306,
+            81.5507
+          ],
+          [
+            83.3272,
+            80.4614
+          ]
+        ],
+        "median_ratio": 0.9968,
+        "ratio_range": [
+          0.9904,
+          1.0356
+        ],
+        "hash_equal": true
+      },
+      "cpu-mixed-8": {
+        "increments": 120,
+        "warm_ms": [
+          [
+            96.7668,
+            92.4592
+          ],
+          [
+            98.5633,
+            97.7178
+          ],
+          [
+            100.5527,
+            94.0781
+          ],
+          [
+            100.009,
+            94.1969
+          ],
+          [
+            99.5205,
+            95.7223
+          ],
+          [
+            101.3505,
+            94.2725
+          ]
+        ],
+        "median_ratio": 1.0541,
+        "ratio_range": [
+          1.0087,
+          1.0751
+        ],
+        "hash_equal": true
+      },
+      "torch-cpu-maxwell-2": {
+        "increments": 640,
+        "warm_ms": [
+          [
+            153.19,
+            120.9531
+          ],
+          [
+            152.3052,
+            126.1894
+          ],
+          [
+            153.8256,
+            124.4771
+          ],
+          [
+            155.3605,
+            123.8131
+          ],
+          [
+            153.9004,
+            127.2848
+          ],
+          [
+            154.1304,
+            128.2517
+          ]
+        ],
+        "median_ratio": 1.2224,
+        "ratio_range": [
+          1.2018,
+          1.2665
+        ],
+        "hash_equal": true
+      },
+      "torch-cpu-mixed-4": {
+        "increments": 432,
+        "warm_ms": [
+          [
+            198.9635,
+            172.189
+          ],
+          [
+            195.8266,
+            192.2
+          ],
+          [
+            196.6353,
+            176.0808
+          ],
+          [
+            202.4972,
+            175.8964
+          ],
+          [
+            195.6082,
+            180.4955
+          ],
+          [
+            195.9732,
+            177.649
+          ]
+        ],
+        "median_ratio": 1.1099,
+        "ratio_range": [
+          1.0189,
+          1.1555
+        ],
+        "hash_equal": true
+      },
+      "torch-cpu-interleaved-4": {
+        "increments": 192,
+        "warm_ms": [
+          [
+            83.6155,
+            72.524
+          ],
+          [
+            82.1684,
+            75.3632
+          ],
+          [
+            82.023,
+            73.7097
+          ],
+          [
+            85.2047,
+            73.2447
+          ],
+          [
+            82.143,
+            75.3198
+          ],
+          [
+            81.7885,
+            74.5495
+          ]
+        ],
+        "median_ratio": 1.1049,
+        "ratio_range": [
+          1.0903,
+          1.1633
+        ],
+        "hash_equal": true
+      },
+      "torch-cpu-wave-10": {
+        "increments": 144,
+        "warm_ms": [
+          [
+            286.8265,
+            267.908
+          ],
+          [
+            273.8437,
+            271.1826
+          ],
+          [
+            271.5995,
+            267.8098
+          ],
+          [
+            280.148,
+            267.2867
+          ],
+          [
+            275.2464,
+            275.7987
+          ],
+          [
+            273.5444,
+            271.8149
+          ]
+        ],
+        "median_ratio": 1.012,
+        "ratio_range": [
+          0.998,
+          1.0706
+        ],
+        "hash_equal": true
+      },
+      "torch-cpu-mixed-8": {
+        "increments": 120,
+        "warm_ms": [
+          [
+            237.5414,
+            223.1086
+          ],
+          [
+            234.4877,
+            225.5669
+          ],
+          [
+            231.2011,
+            225.6081
+          ],
+          [
+            237.2812,
+            227.242
+          ],
+          [
+            229.9184,
+            232.9343
+          ],
+          [
+            228.7349,
+            230.5716
+          ]
+        ],
+        "median_ratio": 1.0322,
+        "ratio_range": [
+          0.9871,
+          1.0647
+        ],
+        "hash_equal": true
+      }
+    }
+  },
+  "serial_joint": {
+    "passed": 10168,
+    "skipped": 619,
+    "total": 10787,
+    "detail": "Distinct collected outcomes in a snapshot without tag ancestry. Excludes optional collection skips. The version check was separately exercised against the real tag.",
+    "warnings": 1
+  },
+  "installed_supplement": {
+    "wheel_sha256": "34df833b0f6fd86a068c4cb81728e7c0975820613f2beb8e23836a5676dc63b4",
+    "sdist_sha256": "3e71975f1eab5299f5e32c6d4c06d942ef8d26536515d3a660c23392f15ada7f",
+    "checks": {
+      "native": {
+        "ranks": 1,
+        "unique_nodes": 420,
+        "passed_on_every_rank": 420,
+        "new_vs_prior": 308
+      },
+      "nativeextra": {
+        "ranks": 1,
+        "unique_nodes": 6,
+        "passed_on_every_rank": 6,
+        "new_vs_prior": 6
+      },
+      "mpi2": {
+        "ranks": 2,
+        "unique_nodes": 156,
+        "passed_on_every_rank": 156,
+        "new_vs_prior": 117
+      },
+      "mpi2extra": {
+        "ranks": 2,
+        "unique_nodes": 136,
+        "passed_on_every_rank": 136,
+        "new_vs_prior": 136
+      },
+      "mpi3": {
+        "ranks": 3,
+        "unique_nodes": 2,
+        "passed_on_every_rank": 2,
+        "new_vs_prior": 0
+      },
+      "mumps": {
+        "ranks": 1,
+        "unique_nodes": 5,
+        "passed_on_every_rank": 5,
+        "new_vs_prior": 3
+      },
+      "refine": {
+        "ranks": 1,
+        "unique_nodes": 5,
+        "passed_on_every_rank": 5,
+        "new_vs_prior": 5
+      }
+    },
+    "previously_skipped_now_passed": 575,
+    "still_skipped": 44,
+    "original_nodes_confirmed": 10743,
+    "additional_outside_collection": 33
+  },
+  "development_handoff": {
+    "isolated_only": true,
+    "tag": "v0.6.1",
+    "published_commit": "3a834ec9d3180e69ae0397ac41d56f94484a1b13",
+    "unmodified_joint_rejected": true,
+    "version": "0.6.2.dev0",
+    "changes": [
+      "docs/agentfem.json",
+      "pyproject.toml",
+      "src/agentfem/__init__.py",
+      "src/agentfem/release/0.6.2.dev0.json"
+    ],
+    "metadata_only_tree": "3dcfaf828d6a5adfcd54c0c8d51ff0f735684447",
+    "patch_sha256": "cddf87fa17a2d0a5fa3af7afc1db929e3b5026a3411d365bbc4c2351449f10c2",
+    "wheel_sha256": "7f850325de602cd64751d00f1b58c07123739ddaa3cceb824148ed494dcf0b5b",
+    "source_sha256": "25c9b4a1c92550a6015c551ff5baff29f8c3794521cead7668889dd52aee6c27",
+    "release_patch_checks": {
+      "passed": 57,
+      "skipped": 0
+    },
+    "joint_tagged_history_checks": {
+      "passed": 119,
+      "skipped": 1
+    },
+    "installed": {
+      "passed": 366,
+      "skipped": 12
+    },
+    "old_pack_files_unchanged": 71,
+    "offline_no_jit_equal": {
+      "motion": 4850,
+      "pressure": 637,
+      "frame_values": 36375
+    },
+    "round_trip_cases": [
+      "elastic_hex8",
+      "impact_hex8",
+      "j2_tet4"
+    ],
+    "original_read_back": true,
+    "cpu_controls_identical": true
+  }
+}

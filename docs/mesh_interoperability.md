@@ -40,6 +40,56 @@ Gmsh is a separate optional route. Direct in-memory Gmsh models and
 XDMF, and the meshio conversion described on this page do not. This keeps both
 the runtime and the separately licensed Gmsh package outside the AgentFEM core.
 
+## Refine around CAD vertices
+
+In a fresh Gmsh model, synchronize the geometry and declare the physical
+groups first. Select **CAD point tags**, not element, node or physical
+group numbers. The following serial example grades a unit square from a
+corner. Use the same units for all distances and sizes.
+
+```python
+import numpy as np
+from mpi4py import MPI
+from agentfem import mesh
+
+gmsh = mesh.require_gmsh()
+if gmsh.isInitialized():
+    raise RuntimeError("Use a separate meshing process.")
+gmsh.initialize(readConfigFiles=False)
+try:
+    model = gmsh.model
+    model.add("sheet")
+    tag = model.occ.addRectangle(0, 0, 0, 1, 1)
+    model.occ.synchronize()
+    model.addPhysicalGroup(2, [tag], 1)
+    corner = [
+        i for _, i in model.getEntities(0)
+        if np.allclose(model.getValue(0, i, []), 0)
+    ]
+    sizing = mesh.generate_graded_gmsh(
+        point_tags=corner, size_min=0.015, size_max=0.18,
+        distance_min=0.08, distance_max=0.4,
+    )
+    sheet = mesh.import_gmsh_model(model, comm=MPI.COMM_SELF, gdim=2)
+finally:
+    gmsh.finalize()
+print(sizing, mesh.audit_quality(sheet.domain, strict=True).summary())
+```
+
+The [Gmsh distance and threshold fields](https://gmsh.info/doc/texinfo/gmsh.html#t10)
+use the nearest selected vertex. Between the two radii, target size
+increases linearly. Pass `dimension=3` for a volume. This generates the
+mesh; do not generate it a second time. Preserve the requested sizing
+and actual quality and cell counts separately. Element lengths are not
+guaranteed, and a single mesh does not establish convergence.
+
+Use this on the meshing rank only. Do not run concurrent Gmsh sessions
+in one process. Existing mesh fields and elements are refused; don't mix
+in callbacks or transfinite constraints. Use Gmsh directly for combined
+fields. The helper restores global mesh sizing options and removes the
+two temporary fields. The caller owns the model and any partial elements
+after an error. Discard a failed model before retrying.
+
 ## Inspect Before Converting
 
 Start with the CLI when the file comes from another mesher or solver:

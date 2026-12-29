@@ -38,6 +38,38 @@ def test_non_wsl_no_false_windows_path_warning(monkeypatch):
     assert not any(item['code'] == 'AFM-PERF-WSL-STORAGE' for item in record['findings'])
 
 
+def test_windows_memory_inventory_uses_native_api(monkeypatch):
+    import ctypes
+    from types import SimpleNamespace
+
+    def query(pointer):
+        words = ctypes.cast(pointer, ctypes.POINTER(ctypes.c_uint64))
+        assert words[0] == 64
+        words[1], words[2] = 32 << 30, 18 << 30
+        return 1
+
+    api = SimpleNamespace(kernel32=SimpleNamespace(GlobalMemoryStatusEx=query))
+    monkeypatch.setattr(ctypes, "windll", api, raising=False)
+    monkeypatch.setattr(env, "platform", SimpleNamespace(system=lambda: "Windows"))
+    assert env._physical_memory() == {"MemTotal": 32 << 30, "MemAvailable": 18 << 30}
+    api.kernel32.GlobalMemoryStatusEx = lambda _: 0
+    assert env._physical_memory() == {}
+
+
+def test_cpu_inventory_never_imports_a_cuda_framework():
+    import subprocess
+    import sys
+    subprocess.run([sys.executable, "-c", """
+import sys, json
+from agentfem import platforms
+before = set(sys.modules)
+info = platforms.compute_report()
+assert info['default'] == 'auto' and info['gpu']['status'] == 'not_probed'
+assert not ({'torch', 'cuda', 'nvmath', 'mpi4py.MPI', 'dolfinx'} & (sys.modules.keys() - before))
+json.dumps(info, allow_nan=False)
+"""], check=True)
+
+
 def test_path_fallback_and_missing_proc(monkeypatch):
     monkeypatch.setattr(env.platform, 'system', lambda: 'Linux')
     monkeypatch.setenv('WSL_DISTRO_NAME', 'Ubuntu')

@@ -12,8 +12,6 @@ import uuid
 def supervise(args, argv):
     from .cli import _project
     from .project import RunContext
-    from ._atomic_text import atomic_write_text
-    from .mpi_runtime import _terminate_process_group
 
     if args.inside_mpi or any(key in os.environ for key in ('OMPI_COMM_WORLD_SIZE', 'PMI_SIZE', 'PMIX_SIZE')):
         raise ValueError('AFM-SUPERVISE-NESTED: start supervision outside an MPI job.')
@@ -54,7 +52,16 @@ def supervise(args, argv):
         index = command.index('--') if '--' in command else len(command)
         command.insert(index, '--inside-mpi')
         command = mpi_command(args.mpi, command, audit=audit)
+    return _observe(command, context, args.timeout)[0]
+
+
+def _observe(command, context, timeout, *, cancel=None, **popen_options):
+    """Own one process group. An SSH disconnection is not a cancellation."""
+    from ._atomic_text import atomic_write_text
+    from .mpi_runtime import _terminate_process_group
+
     path = context.output_directory / 'process.json'
+    run_id = context.run_id
     started = time.time()
     record = {'schema': 'agentfem.process-observation.v1', 'run_id': run_id,
               'status': 'starting', 'return_code': None, 'started_at': started,
@@ -66,11 +73,31 @@ def supervise(args, argv):
     write()
     process = None
     try:
-        process = subprocess.Popen(command, start_new_session=(os.name == 'posix'))
+        process = subprocess.Popen(command, start_new_session=(os.name == 'posix'), **popen_options)
         record.update(status='running', pid=process.pid)
         write()
-        code = process.wait(timeout=args.timeout)
-        record.update(status='exited' if code == 0 else 'failed', return_code=code)
+        if cancel is None:
+            code = process.wait(timeout=timeout)
+        else:
+            deadline = None if timeout is None else time.monotonic() + timeout
+            while process.poll() is None:
+                if cancel():
+                    record["cancel_requested"] = True
+                    _terminate_process_group(process, grace=2.0)
+                    break
+                remaining = 0.25 if deadline is None else deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                try:
+                    process.wait(timeout=min(remaining, 0.25))
+                except subprocess.TimeoutExpired:
+                    continue
+            code = process.wait()
+        state = 'exited' if code == 0 else 'failed'
+        if record.get("cancel_requested") and code in (-9, -15, 15):
+            # PETSc may handle SIGTERM itself and report +15 instead of -15.
+            state = 'cancelled'
+        record.update(status=state, return_code=code)
     except subprocess.TimeoutExpired:
         _terminate_process_group(process, grace=2.0)
         record.update(status='timed_out', return_code=process.returncode)
@@ -86,4 +113,4 @@ def supervise(args, argv):
                       process_exit_observed=process is not None and process.poll() is not None)
         write()
     print(f'AgentFEM process {record["status"]}; record: {path}', file=sys.stderr, flush=True)
-    return code
+    return code, record

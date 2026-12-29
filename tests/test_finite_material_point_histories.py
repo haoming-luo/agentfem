@@ -263,3 +263,26 @@ def test_observation_does_not_change_solution_or_material_path(assumption):
         np.testing.assert_array_equal(observed.state.snapshot()[name], values)
     assert observed.accepted_load_factor == plain.accepted_load_factor
     assert [r["time"] for r in observed.accepted_increments] == [r["time"] for r in plain.accepted_increments]
+
+
+def test_restart_tolerates_only_roundoff_in_derived_point_positions():
+    step, _ = build(material_points=POINTS)
+    recorder = step._point_history
+    original = recorder.payload()
+    position = recorder.identity["points"][0]["reference_position"]
+    position[0] = np.nextafter(position[0], np.inf)
+    assert recorder.validated_frames(original, accepted_times=[]) == []
+    position[0] += 1.e-8
+    with pytest.raises(ValueError, match="reference position"):
+        recorder.validated_frames(original, accepted_times=[])
+    recorder.identity["points"][0]["cell"] += 1
+    with pytest.raises(ValueError, match="point selection"):
+        recorder.validated_frames(original, accepted_times=[])
+    recorder.identity["quadrature_rule"] = "different"
+    with pytest.raises(ValueError, match="quadrature_rule"):
+        recorder.validated_frames(original, accepted_times=[])
+    # A changed serialized position fails the seal even at one ULP.
+    stored = original["identity"]["points"][0]["reference_position"]
+    stored[0] = np.nextafter(stored[0], np.inf)
+    with pytest.raises(ValueError, match="integrity"):
+        recorder.validated_frames(original, accepted_times=[])

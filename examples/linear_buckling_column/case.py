@@ -10,11 +10,11 @@ from agentfem import fields, mesh, models, project, studies
 from agentfem.constitutive import isotropic_elastic
 
 
-def main():
+def main(*, height=1.0):
     run = project.current_run(project_root=Path(__file__).resolve().parent)
-    length, height, young = 20.0, 1.0, 1000.0
+    length, young = 20.0, 1000.0
     domain = mesh.rectangle(
-        (0.0, -0.5), (length, 0.5), (60, 4), cell_type="quadrilateral"
+        (0.0, -height / 2), (length, height / 2), (60, 4), cell_type="quadrilateral"
     )
     left = mesh.boundary(domain, lambda x: np.isclose(x[0], 0.0), name="clamp", tag=1)
     right = mesh.boundary(
@@ -27,6 +27,7 @@ def main():
     u0 = reference.field(fields.displacement(domain, degree=2))
     reference.material(material)
     reference.clamp(u0, on=left)
+    # Fixed reference stress, not a fixed resultant as the section changes.
     reference.traction((-1.0, 0.0), on=right)
     reference.step(target=u0).solve_result()
     model = models.create(

@@ -290,24 +290,18 @@ class CampaignReport:
         if unexpected:
             issues.append("unexpected_case_records")
         corrupt_artifacts = []
+        unverified = []
         for record in self.records:
             if not record.successful or record.outcome is None:
                 continue
             declared = record.outcome.provenance.get("artifact_integrity", {})
-            for name, evidence in declared.items():
-                if evidence.get("kind") == "external_uri":
-                    continue
-                path = Path(str(evidence.get("path", "")))
-                if not path.is_absolute() and self.output_directory is not None:
-                    path = self.output_directory / path
-                if (
-                    evidence.get("status") != "hashed"
-                    or not path.is_file()
-                    or _file_sha256(path) != evidence.get("sha256")
-                ):
-                    corrupt_artifacts.append((record.case.case_id, name))
+            for name, reason in _artifact_issues(record.outcome.artifacts, declared, self.output_directory):
+                failed = unverified if reason == "unverified" else corrupt_artifacts
+                failed.append((record.case.case_id, name))
         if corrupt_artifacts:
             issues.append("missing_or_corrupt_artifacts")
+        if unverified:
+            issues.append("unverified_artifacts")
         dataset_ids = (
             ()
             if self.dataset is None
@@ -331,6 +325,7 @@ class CampaignReport:
             "missing_case_ids": missing,
             "unexpected_case_ids": unexpected,
             "corrupt_artifacts": tuple(corrupt_artifacts),
+            "unverified_artifacts": tuple(unverified),
         }
 
     def write_audit(self, path: str | Path | None = None) -> Path:
@@ -553,6 +548,19 @@ class Campaign:
         self.scientific_inputs = dict(scientific_inputs or {})
         self.execution = execution or ExecutionPolicy()
 
+    def input_manifest(self) -> dict[str, object]:
+        """Inspect the same scientific inputs as run(), without creating a plan or solving."""
+        return scientific_input_manifest(
+            {
+                "declared": self.scientific_inputs,
+                "build": self.build,
+                "evaluate": self.evaluate,
+                "parameter_space": self.parameter_space.summary(),
+                "outputs": [quantity.summary() for quantity in self.outputs],
+            },
+            label=f"campaign:{self.name}",
+        )
+
     def plan(self, sampling: SamplingPlan) -> CampaignPlan:
         """Bind one compatible sampling plan to deterministic case IDs."""
 
@@ -596,67 +604,57 @@ class Campaign:
             raise ValueError("CampaignPlan parameter space differs from the campaign.")
         selected_policy = policy or self.execution
         output = None if output_directory is None else Path(output_directory)
-        rank = getattr(comm, "rank", 0)
-        if output is not None and rank == 0:
-            (output / "cases").mkdir(parents=True, exist_ok=True)
-            _write_json(output / "plan.json", selected_plan.summary())
-        if comm is not None and hasattr(comm, "barrier"):
-            comm.barrier()
+        if selected_policy.mode == "local_process" and comm is not None:
+            raise ValueError(
+                "local_process executes independent cases and cannot be nested "
+                "inside one within-case MPI communicator. Use plan shards for "
+                "separate MPI jobs."
+            )
+
+        def prepare():
+            if output is not None:
+                (output / "cases").mkdir(parents=True, exist_ok=True)
+                _write_json(output / "plan.json", selected_plan.summary())
+            return runtime_manifest(), self.input_manifest()
 
         records_by_id: dict[str, CaseRunRecord] = {}
         pending_cases = []
-        runtime = runtime_manifest() if rank == 0 else None
-        campaign_inputs = (
-            scientific_input_manifest(
-                {
-                    "declared": self.scientific_inputs,
-                    "build": self.build,
-                    "evaluate": self.evaluate,
-                    "parameter_space": self.parameter_space.summary(),
-                    "outputs": [quantity.summary() for quantity in self.outputs],
-                },
-                label=f"campaign:{self.name}",
-            )
-            if rank == 0
-            else None
-        )
-        if comm is not None and hasattr(comm, "bcast"):
-            runtime = comm.bcast(runtime, root=0)
-            campaign_inputs = comm.bcast(campaign_inputs, root=0)
-        assert runtime is not None
-        assert campaign_inputs is not None
+        runtime, campaign_inputs = _on_coordinator(comm, prepare)
+        # The case ID identifies a parameter sample, not the model that evaluated it.
+        reuse_key = {
+            "scientific_inputs": campaign_inputs["fingerprint"],
+            "runtime": runtime["fingerprint"],
+        } if campaign_inputs["complete"] else None
+
+        def reuse(case):
+            if selected_policy.resume and output is not None:
+                return _load_completed_record(output / "cases" / f"{case.case_id}.json", case, reuse_key)
+            return None
+
+        def persist(record):
+            # Commit each finished sample before requesting more work.
+            if output is not None:
+                saved = to_json_safe({**record.summary(), "reuse_key": reuse_key})
+                _write_json(
+                    output / "cases" / f"{record.case.case_id}.json",
+                    {**saved, "record_digest": content_fingerprint(saved)},
+                )
+            return record
+
         for case in selected_plan.cases:
-            record_path = (
-                None if output is None else output / "cases" / f"{case.case_id}.json"
-            )
-            reused = (
-                _load_completed_record(record_path, case)
-                if selected_policy.resume and record_path is not None and rank == 0
-                else None
-            )
-            if comm is not None and hasattr(comm, "bcast"):
-                reused = comm.bcast(reused, root=0)
+            reused = _on_coordinator(comm, reuse, case)
             if reused is not None:
                 records_by_id[case.case_id] = reused
                 continue
             pending_cases.append(case)
 
         if selected_policy.mode == "local_process":
-            if comm is not None:
-                raise ValueError(
-                    "local_process executes independent cases and cannot be nested "
-                    "inside one within-case MPI communicator. Use plan shards for "
-                    "separate MPI jobs."
-                )
-            workers = selected_policy.workers or max(
-                1,
-                min(max(len(pending_cases), 1), os.cpu_count() or 1),
-            )
             batch = run_local_processes(
                 self._run_case,
                 pending_cases,
-                workers=workers,
+                workers=selected_policy.workers,
                 fail_fast=selected_policy.fail_fast,
+                on_record=persist if output is not None else None,
             )
             execution_evidence = batch.evidence
             for record in batch.records:
@@ -678,7 +676,7 @@ class Campaign:
                         "within_case_mpi" if comm is not None else "serial",
                     ),
                     comm=comm,
-                    rank=rank,
+                    persist=persist,
                 )
                 records_by_id[case.case_id] = record
                 execution_evidence["case_count"] += 1
@@ -691,15 +689,6 @@ class Campaign:
             for case in selected_plan.cases
             if case.case_id in records_by_id
         )
-        if output is not None and rank == 0:
-            for record in records:
-                if record.reused:
-                    continue
-                _write_json(
-                    output / "cases" / f"{record.case.case_id}.json",
-                    record.summary(),
-                )
-
         samples = tuple(
             Sample(
                 case_id=record.case.case_id,
@@ -746,13 +735,16 @@ class Campaign:
             execution=execution_evidence,
             scientific_inputs=campaign_inputs,
         )
-        if output is not None and rank == 0:
+
+        def finish():
+            if output is None:
+                return
             if dataset is not None:
                 dataset.write(output / "dataset")
             _write_json(output / "report.json", report.summary())
             _write_json(output / "audit.json", report.audit())
-        if comm is not None and hasattr(comm, "barrier"):
-            comm.barrier()
+
+        _on_coordinator(comm, finish)
         return report
 
     def _run_case(
@@ -1005,14 +997,33 @@ def _case_provenance(
     return provenance
 
 
+def _on_coordinator(comm, action, *args):
+    """Send a rank-zero result or error before any rank enters the next solve."""
+    if comm is None or not hasattr(comm, "bcast"):
+        return action(*args)
+    message = None
+    if comm.rank == 0:
+        try:
+            message = (None, action(*args))
+        except Exception as exc:
+            message = (f"{type(exc).__name__}: {exc}", None)
+    error, result = comm.bcast(message, root=0)
+    if error:
+        raise RuntimeError(f"Campaign coordinator failed: {error}")
+    return result
+
+
 def _synchronize_mpi_record(
     local_record: CaseRunRecord,
     *,
     comm,
-    rank: int,
+    persist,
 ) -> CaseRunRecord:
     if comm is None or not hasattr(comm, "bcast"):
-        return local_record
+        return persist(local_record)
+    from .._mpi_collectives import object_allgather
+
+    rank = comm.rank
     if hasattr(comm, "allgather"):
         local_status = {
             "rank": rank,
@@ -1020,7 +1031,7 @@ def _synchronize_mpi_record(
             "error_type": local_record.error_type,
             "error_message": local_record.error_message,
         }
-        statuses = comm.allgather(local_status)
+        statuses = object_allgather(comm, local_status)
         failures = [status for status in statuses if not status["successful"]]
     else:
         failures = []
@@ -1039,7 +1050,7 @@ def _synchronize_mpi_record(
             error_type="agentfem.campaigns.MPIRankFailure",
             error_message=f"One or more MPI ranks failed: {details}",
         )
-    return comm.bcast(root_record, root=0)
+    return _on_coordinator(comm, persist, root_record)
 
 
 def _validated_quantity_value(quantity: Quantity, value):
@@ -1066,48 +1077,47 @@ def _callable_identity(function) -> dict[str, object] | None:
 
 
 def _write_json(path: Path, record: Mapping[str, object]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps(
-            to_json_safe(record),
-            indent=2,
-            sort_keys=True,
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    temporary.replace(path)
+    from ..project import _write_json as publish
+
+    publish(path, to_json_safe(record))
 
 
-def _load_completed_record(path: Path, case: CampaignCase) -> CaseRunRecord | None:
-    if not path.exists():
+def _load_completed_record(
+    path: Path, case: CampaignCase, reuse_key, *, archive: bool = False
+) -> CaseRunRecord | None:
+    if reuse_key is None or not path.exists():
         return None
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(record, dict):
+            return None
+        # Only offline readers may consume the earlier experimental receipt.
+        # Never use it to skip work, and never accept a mixed envelope.
+        if "record_fingerprint" in record or "resume_key" in record:
+            if not archive or "record_digest" in record or "reuse_key" in record:
+                return None
+            if record.get("resume_key") != content_fingerprint(reuse_key):
+                return None
+            digest = record.pop("record_fingerprint", None)
+        else:
+            if record.get("reuse_key") != reuse_key:
+                return None
+            digest = record.pop("record_digest", None)
+        if digest != content_fingerprint(record):
+            return None
         case_record = record["case"]
         if (
             record["status"] != "completed"
             or case_record["case_id"] != case.case_id
-            or case_record["parameters"] != to_json_safe(case.parameters)
+            or content_fingerprint(case_record["parameters"]) != content_fingerprint(
+                to_json_safe(case.parameters)
+            )
         ):
             return None
         outcome = record["outcome"]
         integrity = outcome.get("provenance", {}).get("artifact_integrity", {})
-        for evidence in integrity.values():
-            if evidence.get("kind") == "external_uri":
-                continue
-            artifact = Path(str(evidence.get("path", "")))
-            if not artifact.is_absolute():
-                artifact = path.parent.parent / artifact
-            if (
-                evidence.get("status") != "hashed"
-                or not artifact.is_file()
-                or _file_sha256(artifact) != evidence.get("sha256")
-            ):
-                return None
+        if any(_artifact_issues(outcome.get("artifacts", {}), integrity, path.parent.parent)):
+            return None
         return CaseRunRecord(
             case=case,
             status="completed",
@@ -1122,8 +1132,30 @@ def _load_completed_record(path: Path, case: CampaignCase) -> CaseRunRecord | No
             reused=True,
             execution=record.get("execution", {}),
         )
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return None
+
+
+def _artifact_issues(artifacts, integrity, base):
+    """Use the same evidence for audit and resume. Never dereference a URI."""
+    for name in sorted(set(artifacts) | set(integrity)):
+        item = integrity.get(name)
+        if (name not in artifacts or not isinstance(item, Mapping)
+                or item.get("kind") != "file" or "://" in str(artifacts[name])):
+            yield name, "unverified"
+            continue
+        path = Path(str(item.get("path", "")))
+        if not path.is_absolute() and base is not None:
+            path = base / path
+        try:
+            matches = (item.get("status") == "hashed" and path.is_file()
+                       and _file_sha256(path) == item.get("sha256"))
+        except OSError:
+            # An inaccessible result is not proof of corruption or of reuse.
+            yield name, "unverified"
+            continue
+        if not matches:
+            yield name, "corrupt"
 
 
 def _artifact_integrity(artifacts: Mapping[str, str]) -> dict[str, object]:

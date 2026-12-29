@@ -21,8 +21,7 @@ class OwnedExplicitState:
                       *response.response_transaction.trial.values()):
             if type(field) is not QuadratureField:
                 raise TypeError("Owned explicit state needs standard quadrature fields")
-            field._array_indices()
-            if not field._identity_layout_cache:
+            if not field._in_cell_order():
                 raise NotImplementedError("Owned explicit state requires identity quadrature layout")
         self.capture()
 

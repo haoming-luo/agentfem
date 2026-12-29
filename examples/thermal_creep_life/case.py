@@ -16,7 +16,8 @@ def creep_coefficient(temperature):
 
 def main():
     run = project.current_run()
-    domain = mesh.cuboid((0., 0., 0.), (1., 1., 1.), (16, 1, 1),
+    cells = 16
+    domain = mesh.cuboid((0., 0., 0.), (1., 1., 1.), (cells, 1, 1),
                          cell_type="hexahedron", comm=MPI.COMM_SELF)
     left = mesh.face(domain, axis="x", value=0., tag=1)
     right = mesh.face(domain, axis="x", value=1., tag=2)
@@ -39,9 +40,14 @@ def main():
     solid.fix(displacement, on=lambda x: np.ones(x.shape[1], dtype=bool), components=(0, 2))
     solid.fix(displacement, on=left, component=1)
     solid.fix(displacement, on=right, component=1, value=50. / (200000. / 2.6))
+    # Cold and hot end cells, at the lower Gauss station along each axis.
+    # Retain published channel names; locate by geometry, not mesh numbering.
+    g = .5 - .5 / np.sqrt(3.)
+    sites = {"point_0": (g/cells, g, g), "point_15": (1. - (1.-g)/cells, g, g)}
     step = solid.step(
         target=displacement, temperature=temperature, duration=2.,
-        material_points=tuple(results.material_point(f"point_{i}", cell=i, point=0) for i in (0, 15)),
+        material_points=tuple(results.material_point(name, at=xyz, tolerance=1.e-10)
+                              for name, xyz in sites.items()),
         incrementation=steps.fixed(128), progress=False,
         solver_options=solvers.newton(relative_tolerance=1.e-10, absolute_tolerance=1.e-9))
     result = step.solve_result(output=run.artifact("results.xdmf"), strict_output=True)

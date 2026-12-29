@@ -394,6 +394,32 @@ class _PrescribedKinematics:
     values: np.ndarray
 
 
+def _prescribed_rates(amplitude, selected_time, dt):
+    """Sample one history, independently of how many DOFs follow it."""
+    h = 0.5 * float(dt)
+    if amplitude is None:
+        values = (0.0, 0.0, 0.0)
+    else:
+        def derivative(at):
+            return (amplitude(at + h) - amplitude(at - h)) / (2.0 * h)
+
+        midpoint_velocity = derivative(selected_time - 0.5 * dt)
+        whole_velocity = derivative(selected_time)
+        acceleration = (
+            amplitude(selected_time + h)
+            - 2.0 * amplitude(selected_time)
+            + amplitude(selected_time - h)
+        ) / h**2
+        values = (
+            float(midpoint_velocity),
+            float(acceleration),
+            float(whole_velocity),
+        )
+    if not np.isfinite(values).all():
+        raise ValueError("Prescribed kinematics must be finite.")
+    return values
+
+
 def _prescribed_kinematics(prescribed, *, time, dt: float, stationary_dofs=()):
     """Resolve midpoint velocity, acceleration, and whole-step velocity.
 
@@ -406,7 +432,6 @@ def _prescribed_kinematics(prescribed, *, time, dt: float, stationary_dofs=()):
 
     indices, components = [], []
     selected_time = 0.0 if time is None else float(time)
-    h = 0.5 * float(dt)
     for item in prescribed:
         bcs = []
         if hasattr(item, "bcs"):
@@ -414,28 +439,7 @@ def _prescribed_kinematics(prescribed, *, time, dt: float, stationary_dofs=()):
         elif hasattr(item, "bc"):
             bcs.append(item.bc)
         amplitude = getattr(item, "amplitude", None)
-        if amplitude is None:
-            values = (0.0, 0.0, 0.0)
-        else:
-            def derivative(at, selected_amplitude=amplitude):
-                return (
-                    selected_amplitude(at + h) - selected_amplitude(at - h)
-                ) / (2.0 * h)
-
-            midpoint_velocity = derivative(selected_time - 0.5 * dt)
-            whole_velocity = derivative(selected_time)
-            acceleration = (
-                amplitude(selected_time + h)
-                - 2.0 * amplitude(selected_time)
-                + amplitude(selected_time - h)
-            ) / h**2
-            values = (
-                float(midpoint_velocity),
-                float(acceleration),
-                float(whole_velocity),
-            )
-        if not np.isfinite(values).all():
-            raise ValueError("Prescribed kinematics must be finite.")
+        values = _prescribed_rates(amplitude, selected_time, dt)
         selected = _owned_dirichlet_dofs(bcs)
         indices.append(selected)
         components.append(np.broadcast_to(values, (len(selected), 3)))

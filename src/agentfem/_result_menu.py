@@ -104,6 +104,44 @@ def _key_quantities(record, maximum_quantities):
                    or q.get("kind") != "diagnostic"), key=rank)[:maximum_quantities]
 
 
+def field_run_brief(metadata):
+    """Display recorded facts only. A self-contained digest isn't authentication."""
+    if "field_run" not in metadata:
+        return None
+    try:
+        from .learning import field_run_summary
+
+        saved = metadata["field_run"]
+        return {"status": "recorded", **field_run_summary(saved, expected_run=saved["run_id"])}
+    except ImportError:
+        return {"status": "unavailable"}
+    except (KeyError, TypeError, ValueError, IndexError, RecursionError):
+        return {"status": "invalid"}
+
+
+def format_field_run(brief):
+    if brief is None:
+        return []
+    if brief["status"] != "recorded":
+        return [f"Field run: {brief['status']}"]
+    counts = brief["counts"]
+    checks = brief["direct_checks"]
+    test = brief["evaluation"]
+    limit = brief["call_limit"]
+    calls = "not authorized" if limit is None else f"{brief['reference_calls']}/{limit}"
+    reviewed = (f"{checks['misses']}/{checks['resolved']} missed"
+                if checks["resolved"] else "none resolved")
+    return [
+        f"Recorded run: {counts['direct']}/{brief['planned']} direct · {counts['reference']} reference · "
+        f"{counts['deferred']} deferred · {counts['failed']} failed · {brief['missing']} missing",
+        f"Reference calls: {calls}",
+        f"Direct checks: {reviewed} · {checks['inconclusive']} inconclusive · "
+        f"{checks['unreviewed']} unreviewed",
+        f"Holdout: {test['test_groups'] - test['outside_bound']}/{test['test_groups']} within calibration "
+        f"bound · {test['outside_limits']} over limits",
+    ]
+
+
 def result_menu(record, path):
     metadata = record.get("metadata") or {}
     output = metadata.get("field_output") or {}
@@ -120,7 +158,7 @@ def result_menu(record, path):
             "name", "unit", "abscissa_name", "abscissa_unit", "sample_count", "value_shape")}
             | {"abscissa_range": interval})
     claims = (record.get("verification") or {}).get("claims") or ()
-    return {"recommended_visualization": recommended,
+    menu = {"recommended_visualization": recommended,
         "geometry": output.get("geometry", (plan.get("field") or {}).get("configuration")),
         "frame_count": output.get("frame_count", plan.get("frame_count", series.get("frame_count"))),
         "frame_times": output.get("frame_times"),
@@ -131,6 +169,9 @@ def result_menu(record, path):
         "missing_files": [item["name"] for item in files if not item["exists"]],
         "failed_requirements": [item for item in claims if item.get("status") == "failed"],
         "source": "recorded_metadata; missing values are unknown; no field arrays loaded"}
+    if "field_run" in metadata:
+        menu["field_run"] = field_run_brief(metadata)
+    return menu
 
 
 def verification_decision(verification):
@@ -252,6 +293,8 @@ def result_summary(record, path, *, names=()):
         "missing_files": menu["missing_files"],
     }
     inertia = scaled_inertia(record)
+    if "field_run" in menu:
+        summary["field_run"] = menu["field_run"]
     fields = menu["fields"]
     if fields:
         summary["fields"] = fields[:12]
@@ -270,7 +313,7 @@ def result_summary(record, path, *, names=()):
 
 
 def format_menu(menu):
-    lines = []
+    lines = ["  " + line for line in format_field_run(menu.get("field_run"))]
     if menu["recommended_visualization"]:
         lines.append(f"  visualization: {menu['recommended_visualization']}; "
             f"geometry={menu['geometry'] or 'unknown'}")

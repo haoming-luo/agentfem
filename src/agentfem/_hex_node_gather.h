@@ -14,19 +14,10 @@ typedef struct {
 static void *gather_nodes(void *raw) {
     NodeGather *j=raw;
     for(Py_ssize_t i=j->first;i<j->stop;++i) {
-        int32_t first=j->starts[i], stop=j->starts[i+1];
-        if(first<0 || stop<first || stop>j->n) { j->failed=1; break; }
-        double f[3]={0};
-        for(int32_t k=first;k<stop;k++) {
-            Py_ssize_t p=j->entries[k];
-            if(p<0 || p>=j->n) { j->failed=1; return NULL; }
-            for(int d=0;d<3;d++) {
-                double a=j->force[3*p+d];
-                f[d]+=j->extra ? a+j->extra[3*p+d] : a;
-            }
+        if(!hex_node_force(j->entries,j->starts[i],j->starts[i+1],j->n,
+                           j->force,j->extra,j->out+3*i)) {
+            j->failed=1;break;
         }
-        if(!isfinite(f[0]) || !isfinite(f[1]) || !isfinite(f[2])) { j->failed=1; break; }
-        memcpy(j->out+3*i,f,sizeof(f));
     }
     return NULL;
 }

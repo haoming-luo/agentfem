@@ -6,137 +6,7 @@
  */
 #if (defined(__clang__) || defined(__GNUC__)) && (defined(__aarch64__) || defined(__SSE2__))
 #define AFM_PAIRED_HISTORY 1
-typedef double Lane __attribute__((vector_size(16)));
-typedef long long Mask __attribute__((vector_size(16)));
-typedef struct { Lane a[9]; } PairMatrix;
-#define PAIR_INLINE static inline __attribute__((always_inline))
-#define EACH_ENTRY for(int i=0;i<9;i++)
-#define TRANSPOSED(i) ((i)%3*3+(i)/3)
-
-PAIR_INLINE PairMatrix pair_mul(PairMatrix x, PairMatrix y) {
-    PairMatrix z;
-    EACH_ENTRY {
-        int r=i/3*3, c=i%3;
-        z.a[i]=(x.a[r]*y.a[c]+x.a[r+1]*y.a[c+3])+x.a[r+2]*y.a[c+6];
-    }
-    return z;
-}
-/* Both halves of R^T R have exactly the same products, in the same
- * order. Do not apply this shortcut to R^T F or to rounded powers. */
-PAIR_INLINE PairMatrix pair_gram(PairMatrix r) {
-    PairMatrix g;
-    for(int i=0;i<3;i++)for(int j=i;j<3;j++) {
-        g.a[3*i+j]=(r.a[i]*r.a[j]+r.a[i+3]*r.a[j+3])+r.a[i+6]*r.a[j+6];
-        if(i!=j)g.a[3*j+i]=g.a[3*i+j];
-    }
-    return g;
-}
-PAIR_INLINE PairMatrix pair_sub(PairMatrix x, PairMatrix y) {
-    EACH_ENTRY x.a[i]-=y.a[i];
-    return x;
-}
-PAIR_INLINE PairMatrix pair_transpose(PairMatrix x) {
-    PairMatrix y;
-    EACH_ENTRY y.a[i]=x.a[TRANSPOSED(i)];
-    return y;
-}
-PAIR_INLINE PairMatrix pair_sym(PairMatrix x) {
-    PairMatrix y;
-    EACH_ENTRY y.a[i]=(x.a[i]+x.a[TRANSPOSED(i)])*.5;
-    return y;
-}
-PAIR_INLINE Lane pair_norm(PairMatrix x) {
-    Lane s={0.,0.};
-    EACH_ENTRY s+=x.a[TRANSPOSED(i)]*x.a[TRANSPOSED(i)];
-    return (Lane){sqrt(s[0]),sqrt(s[1])};
-}
-PAIR_INLINE Mask pair_small(PairMatrix x) { return pair_norm(x)<=16.*DBL_EPSILON; }
-PAIR_INLINE int pair_both(Mask mask) { return (mask[0]&mask[1])!=0; }
-PAIR_INLINE PairMatrix pair_identity(void) {
-    PairMatrix eye={0};
-    eye.a[0]=eye.a[4]=eye.a[8]=(Lane){1.,1.};
-    return eye;
-}
-PAIR_INLINE PairMatrix pair_correct(PairMatrix e) {
-    PairMatrix eye=pair_identity();
-    EACH_ENTRY e.a[i]=eye.a[i]-e.a[i]*.5;
-    return e;
-}
-/* Freeze each lane at its own stopping iteration. */
-PAIR_INLINE PairMatrix pair_keep(Mask done, PairMatrix x, PairMatrix y) {
-    EACH_ENTRY x.a[i]=(Lane)((done&(Mask)x.a[i])|(~done&(Mask)y.a[i]));
-    return x;
-}
-
-PAIR_INLINE PairMatrix pair_polar(PairMatrix f, PairMatrix *frame, Mask *ok) {
-    PairMatrix r=f, eye=pair_identity();
-    PairMatrix e=pair_sub(pair_gram(r),eye);
-    Lane *a=f.a;
-    Lane det=a[0]*(a[4]*a[8]-a[5]*a[7])-a[1]*(a[3]*a[8]-a[5]*a[6])
-            +a[2]*(a[3]*a[7]-a[4]*a[6]);
-    *ok &= (pair_norm(e)<.75) & (det>0.);
-    /* An inadmissible lane must not grow without bound while its
-     * neighbour iterates. The scalar reference will decide that point. */
-    if(!pair_both(*ok)){
-        r=f=pair_keep(*ok,f,eye);
-        e=pair_sub(pair_gram(r),eye);
-    }
-    for(int j=0;j<7;j++) {
-        Mask done=pair_small(e);
-        if(pair_both(done))break;
-        r=pair_keep(done,r,pair_mul(r,pair_correct(e)));
-        e=pair_sub(pair_gram(r),eye);
-    }
-    PairMatrix u=pair_sym(pair_mul(pair_transpose(r),f));
-    *ok &= pair_small(e)&pair_small(pair_sub(pair_mul(r,u),f));
-    *frame=r;
-    return pair_both(*ok)?u:pair_keep(*ok,u,eye);
-}
-
-PAIR_INLINE void pair_roots(PairMatrix u, PairMatrix *root, PairMatrix *inverse, Mask *ok) {
-    PairMatrix eye=pair_identity(), y=u, z=eye;
-    PairMatrix e=pair_sub(y,eye);
-    for(int j=0;j<7;j++) {
-        Mask done=pair_small(e);
-        if(pair_both(done))break;
-        PairMatrix t=pair_correct(e);
-        y=pair_keep(done,y,pair_mul(y,t));
-        z=pair_keep(done,z,pair_mul(t,z));
-        e=pair_sub(pair_mul(z,y),eye);
-    }
-    *ok &= pair_small(e)&pair_small(pair_sub(pair_mul(y,y),u));
-    *root=y;
-    *inverse=z;
-}
-
-/* Use only the existing small-radius series; let the original Fortran
- * routine handle the spectral branch. Near a tail decision, different
- * groupings of integer powers can change the stopping iteration. */
-PAIR_INLINE PairMatrix pair_log(PairMatrix a, Mask *ok) {
-    PairMatrix b=pair_sym(a), sum=b, power=b;
-    Lane r=pair_norm(b), rp=r*r;
-    Lane tol=DBL_EPSILON*(Lane){fmax(DBL_MIN,r[0]),fmax(DBL_MIN,r[1])};
-    *ok &= r<.05;
-    if(!pair_both(*ok)){
-        PairMatrix zero={0};
-        sum=power=b=pair_keep(*ok,b,zero);
-        for(int i=0;i<2;i++)if(!(*ok)[i])r[i]=rp[i]=0.;
-    }
-    Mask done={0,0};
-    for(int j=2;j<=16;j++) {
-        power=pair_mul(power,b);
-        PairMatrix next;
-        EACH_ENTRY next.a[i]=sum.a[i]+power.a[i]/(j%2?(double)j:-(double)j);
-        sum=pair_keep(done,sum,next);
-        rp*=r;
-        Lane tail=rp/((j+1.)*(1.-r));
-        *ok &= done | (tail<tol*(1.-64.*DBL_EPSILON)) | (tail>tol*(1.+64.*DBL_EPSILON));
-        done |= tail<=tol;
-        if(pair_both(done))break;
-    }
-    *ok &= done;
-    return pair_sym(sum);
-}
+#include "_history_motion.h"
 
 typedef void (*polar_increment_fn)(int,const double*,const double*,double*,double*,double*,int*);
 typedef void (*history_update_fn)(int,const double*,const double*,const double*,double*,double*,
@@ -152,8 +22,8 @@ static const int history_symmetric[9]={0,3,5,3,1,4,5,4,2};
 static void history_increment_pair(polar_increment_fn reference,
         const double *old, const double *current, double *strain, double *frame,
         int *status, const double *prior, double *saved) {
-    PairMatrix a,b,u,v,unused,r,root,inverse;
-    EACH_ENTRY {
+    PairMatrix a,b,u,v,unused,r;
+    for(int i=0;i<9;i++) {
         a.a[i]=(Lane){old[i],old[9+i]};
         b.a[i]=(Lane){current[i],current[9+i]};
     }
@@ -161,16 +31,12 @@ static void history_increment_pair(polar_increment_fn reference,
     /* A zero row marks a rejected lane. A positive-definite stretch has
      * positive U11. The caller checks the complete immutable F owner. */
     if(prior && prior[0]>0. && prior[6]>0.) {
-        EACH_ENTRY {
+        for(int i=0;i<9;i++) {
             int k=history_symmetric[i];
             u.a[i]=(Lane){prior[k],prior[6+k]};
         }
     } else u=pair_polar(a,&unused,&ok);
-    v=pair_polar(b,&r,&ok);
-    pair_roots(u,&root,&inverse,&ok);
-    PairMatrix delta=pair_mul(pair_mul(inverse,pair_sub(v,u)),inverse);
-    PairMatrix logarithm=pair_log(delta,&ok);
-    PairMatrix result=pair_sym(pair_mul(pair_mul(root,logarithm),inverse));
+    PairMatrix result=history_stretch_increment(u,b,&v,&r,&ok);
     for(int lane=0;lane<2;lane++) {
         int offset=lane*9;
         if(!ok[lane]) {
@@ -179,17 +45,14 @@ static void history_increment_pair(polar_increment_fn reference,
             memset(saved+6*lane,0,6*sizeof(double));
         } else {
             status[lane]=0;
-            EACH_ENTRY {
-                strain[offset+i]=result.a[TRANSPOSED(i)][lane];
+            for(int i=0;i<9;i++) {
+                strain[offset+i]=result.a[i%3*3+i/3][lane];
                 frame[offset+i]=r.a[i][lane];
             }
             for(int j=0;j<6;j++)saved[6*lane+j]=v.a[history_slot[j]][lane];
         }
     }
 }
-#undef TRANSPOSED
-#undef PAIR_INLINE
-#undef EACH_ENTRY
 
 /* Fortran views the C row-major gradient as its transpose. Retain the
  * determinant expansion used by the material for midpoint density. */

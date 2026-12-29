@@ -147,6 +147,13 @@ jobs:
           path: /tmp/serial/schedule.json
           if-no-files-found: error
 
+  native-unix:
+    needs: build
+    uses: ./.github/workflows/unix-conda.yml
+    with:
+      revision: ${{ needs.build.outputs.revision }}
+      source_sha256: ${{ needs.build.outputs.source_sha256 }}
+
   native-windows:
     needs: build
     uses: ./.github/workflows/windows-conda.yml
@@ -303,6 +310,7 @@ jobs:
           tests/test_parallel_affine.py
           tests/test_parallel_cli.py
           tests/test_parallel_cohesive.py
+          tests/test_matrix_free_mpi.py
           tests/test_parallel_mesh_semantics.py
           tests/test_parallel_mixed.py
           tests/test_parallel_modal.py
@@ -395,6 +403,9 @@ jobs:
           python tests/external_elasticity_3d_benchmark_driver.py write /tmp/agentfem-nafems-le10.json
           mpirun -n 2 python tests/external_elasticity_3d_benchmark_driver.py compare /tmp/agentfem-nafems-le10.json
 
+      - name: Check installed PETSc operator patches
+        run: python -I validation/portability/verify_stiffness.py petsc /tmp/operators-linux.txt
+
       - name: Upload installed and distributed evidence for the coverage audit
         uses: actions/upload-artifact@v7
         with:
@@ -403,6 +414,7 @@ jobs:
             /tmp/agentfem-agent-acceptance.json
             /tmp/agentfem-platform-acceptance.json
             /tmp/agentfem-extension-acceptance.json
+            /tmp/operators-linux.txt
           if-no-files-found: error
 
   regression:
@@ -411,7 +423,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [first, second, refinement]
+        group: [first, second, third, fourth, refinement]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env: *linux-threads
@@ -498,6 +510,9 @@ jobs:
             --platform-report /tmp/agentfem-macos-platform-acceptance.json \
             --require-platform macos
 
+      - name: Check installed PETSc operator patches
+        run: python -I validation/portability/verify_stiffness.py petsc /tmp/operators-macos.txt
+
       - name: Retain macOS installed acceptance independently
         if: always()
         uses: actions/upload-artifact@v7
@@ -506,6 +521,7 @@ jobs:
           path: |
             /tmp/agentfem-macos-agent-acceptance.json
             /tmp/agentfem-macos-platform-acceptance.json
+            /tmp/operators-macos.txt
           if-no-files-found: error
 
       - name: Retain the separately tested macOS native distribution
@@ -517,7 +533,7 @@ jobs:
 
   foundation-audit:
     name: Audit both platforms against the immutable candidate
-    needs: [build, verify, regression, foundation-verify, native-linux, native-windows]
+    needs: [build, verify, regression, foundation-verify, native-linux, native-windows, native-unix]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -574,6 +590,18 @@ jobs:
         run: |
           python -m tools.ci_serial audit /tmp/serial
           python -m pip install --no-deps --force-reinstall dist/*.whl
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: conda-evidence-conda-forge
+          path: /tmp/agentfem-native-windows
+
+      - name: Compare installed Linux, macOS and native Windows operator responses
+        run: >-
+          python validation/portability/verify_stiffness.py --compare
+          /tmp/agentfem-foundation-linux/operators-linux.txt
+          /tmp/agentfem-foundation-macos/operators-macos.txt
+          /tmp/agentfem-native-windows/stiffness.json
 
       - name: Record the candidate-bound foundation acceptance
         run: |
@@ -677,6 +705,15 @@ jobs:
           python -c "import torch, agentfem; print(torch.__version__, agentfem.__version__)"
           python -c "import agentfem, torch; print(agentfem.__version__, torch.__version__)"
           python -m pytest -o pythonpath='' tests/test_datasets.py tests/test_surrogates.py
+
+      - name: Verify optional tensor execution on CPU from the installed wheel
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: |
+          python -m pytest -o pythonpath='' tests/test_resident_*.py tests/test_gpu_sparse.py tests/test_j2_factored.py tests/test_explicit_gpu_replay.py \
+            tests/test_gpu_material_performance.py tests/test_matrix_free.py tests/test_device_energy.py
 
   chaboche-release-verify:
     name: Verify the full Chaboche response from the candidate wheel

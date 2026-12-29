@@ -4,9 +4,22 @@
 """Sparse direct factors for assembled, one-rank, real systems."""
 
 import numpy as np
+from scipy.linalg import norm
 from scipy.sparse.linalg import splu
 
-from ._compiled_forms import UnsupportedForm
+from ._form_pack import UnsupportedForm
+from . import _cudss
+
+
+def direct_options():
+    from ..solvers import direct_solver
+    return (direct_solver(), direct_solver(package="mumps"), direct_solver(package=_cudss.PACKAGE))
+
+
+def close_factor(factor):
+    close = getattr(factor, "close", None)
+    if callable(close):
+        close()
 
 
 class SingularSystem(ValueError):
@@ -33,11 +46,20 @@ def _provider(package):
 def algebra(package):
     if package is None:
         return "scipy.sparse.linalg.splu"
+    if package == _cudss.PACKAGE:
+        _cudss.require_serial()
+        _cudss.driver()
+        return _cudss.ALGEBRA
     _provider(package)
     return "mumps.Context"
 
 
-def factorize(matrix, package=None):
+def residual_norm(vector):
+    """BLAS scaled Euclidean norm for a single FP64 load or defect."""
+    return float(norm(vector, check_finite=False)) if vector.size else 0.
+
+
+def factorize(matrix, package=None, *, rhs_columns=1):
     """Factor once, including for nonsymmetric tangents and multiple RHS."""
     if package is None:
         try:
@@ -49,6 +71,8 @@ def factorize(matrix, package=None):
                 or pivots.min() <= np.finfo(float).eps * pivots.size * pivots.max()):
             raise SingularSystem("Near singular matrix; check supports.")
         return factor
+    if package == _cudss.PACKAGE:
+        return _cudss.CudaFactor(matrix, rhs_columns=rhs_columns)
     Context, MUMPSError = _provider(package)
     # The sequential binding converts row and column numbers to MUMPS_INT.
     # Reject out-of-range inputs before conversion or native allocation.

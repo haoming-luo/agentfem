@@ -69,10 +69,23 @@ jobs:
             exit 0
           fi
 
+          python -m tools.release_cycle --base "$BASE_SHA" --output "$RUNNER_TEMP/next-development.patch"
+          if [[ -s "$RUNNER_TEMP/next-development.patch" ]]; then
+            echo "handoff=true" >> "$GITHUB_OUTPUT"
+          fi
+          python validation/portability/audit_dependencies.py --base "$BASE_SHA"
           python ci_validation_scope.py \
             --base "${BASE_SHA}" \
             --head "${GITHUB_SHA}" \
             --github-output "${GITHUB_OUTPUT}"
+
+      - name: Save the next development patch for review
+        if: steps.scope.outputs.handoff == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: next-development
+          path: ${{ runner.temp }}/next-development.patch
+          if-no-files-found: error
 
   release-candidate:
     name: Build and check one Linux candidate
@@ -144,7 +157,7 @@ jobs:
           key: serial-linux-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: serial-linux-v1-
 
-      - name: Schedule whole files once for all three Linux jobs
+      - name: Schedule whole files once for all Linux jobs
         run: python -m tools.ci_serial schedule /tmp/serial --timings /tmp/agentfem-serial-seconds.json
 
       - uses: actions/upload-artifact@v7
@@ -159,7 +172,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [first, second]
+        group: [first, second, third, fourth]
     concurrency:
       group: test-serial-${{ matrix.group }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
@@ -671,6 +684,17 @@ jobs:
             esac
           done
 
+      - name: Check distributed field transfer, solver starts and material rollback
+        if: needs.change-scope.outputs.level == 'release'
+        run: >-
+          agentfem mpi-run -n 2 --timeout 180 -- python -m pytest -q -o pythonpath=
+          tests/test_checked_linear_solve.py tests/test_nodal_transfer.py
+          tests/test_learning_collectives.py
+          tests/test_nodal_output.py::test_distributed_layout_not_claimed
+          tests/test_field_rollback_scope.py::test_distributed_default_rollback_and_borrowing_refusal
+          tests/test_small_strain_material_step.py::test_accepted_point_census_includes_early_warning_on_one_owner
+          tests/test_small_strain_material_step.py::test_rank_local_cutback_restores_all_accepted_state_then_retries
+
       - name: Run distributed constraint and result tests
         if: needs.change-scope.outputs.level == 'release'
         run: >-
@@ -678,11 +702,13 @@ jobs:
           tests/test_parallel_affine.py
           tests/test_parallel_cli.py
           tests/test_parallel_cohesive.py
+          tests/test_matrix_free_mpi.py
           tests/test_parallel_learning.py
           tests/test_parallel_mesh_semantics.py
           tests/test_parallel_mixed.py
           tests/test_parallel_modal.py
           tests/test_parallel_results.py
+          tests/test_campaigns.py::test_campaign_coordinator_write_failure_reaches_all_ranks
           tests/test_engineering_postprocessing.py
           tests/test_model_review_workflow.py
           tests/test_mesh_identity_batch.py
@@ -870,6 +896,10 @@ jobs:
             --source-commit "$(git rev-parse HEAD)" \
             --output /tmp/agentfem-fresh-agent-trial
 
+      - name: Check installed PETSc operator patches
+        if: needs.change-scope.outputs.level == 'release'
+        run: python -I validation/portability/verify_stiffness.py petsc /tmp/operators-linux.txt
+
       - name: Upload agent acceptance evidence
         if: >-
           always() &&
@@ -881,6 +911,7 @@ jobs:
             /tmp/agentfem-agent-acceptance.json
             /tmp/agentfem-platform-acceptance.json
             /tmp/agentfem-extension-acceptance.json
+            /tmp/operators-linux.txt
           if-no-files-found: error
 
       - name: Upload the fresh-agent candidate trial
@@ -949,6 +980,9 @@ jobs:
             tests/test_hill_surface_native.py tests/test_q1_affine_fast_path.py tests/test_q1_convex_recovery.py tests/test_hex_native.py tests/test_native_material_execution.py \
             tests/test_builtin_hex_execution.py tests/test_native_hex_auxiliary.py
 
+      - name: Check installed PETSc operator patches
+        run: python -I validation/portability/verify_stiffness.py petsc /tmp/operators-macos.txt
+
       - name: Run installed-use acceptance on macOS
         run: |
           DIST=/tmp/agentfem-foundation-fan-in/macos-dist
@@ -963,6 +997,7 @@ jobs:
           path: |
             /tmp/agentfem-macos-agent-acceptance.json
             /tmp/agentfem-macos-platform-acceptance.json
+            /tmp/operators-macos.txt
           if-no-files-found: error
 
       - name: Upload the platform-specific tested macOS distributions
@@ -1015,6 +1050,11 @@ jobs:
         with:
           name: tested-macos-package-distributions
           path: /tmp/macos-dist
+
+      - name: Compare installed Linux and macOS operator responses
+        run: >-
+          python validation/portability/verify_stiffness.py --compare
+          /tmp/agentfem-foundation-fan-in/linux/operators-linux.txt /tmp/operators-macos.txt
 
       - name: Bind reports to the same archive and the tested wheels
         run: |
@@ -1147,4 +1187,13 @@ jobs:
         run: |
           python -c "import torch, agentfem; print(torch.__version__, agentfem.__version__)"
           python -c "import agentfem, torch; print(agentfem.__version__, torch.__version__)"
-          python -m pytest tests/test_datasets.py tests/test_surrogates.py
+          python -m pytest -o pythonpath='' tests/test_datasets.py tests/test_surrogates.py
+
+      - name: Verify optional tensor execution on CPU from the installed wheel
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: |
+          python -m pytest -o pythonpath='' tests/test_resident_*.py tests/test_gpu_sparse.py tests/test_j2_factored.py tests/test_explicit_gpu_replay.py \
+            tests/test_gpu_material_performance.py tests/test_matrix_free.py tests/test_device_energy.py

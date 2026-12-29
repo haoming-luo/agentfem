@@ -519,16 +519,13 @@ class ResponseHexExplicitResidual:
             field = response.response_transaction.committed[name]
             if type(field) is not QuadratureField:
                 continue
-            field._array_indices()
-            if field._identity_layout_cache:
+            if field._in_cell_order():
                 records.remember(name, value.reshape(-1))
                 records.remember("committed_response_" + name, value.reshape(-1))
         if len(response.state.state_schema.variables) == 1:
             name = response.state.state_schema.variables[0].name
             field = response.state.committed[name]
-            if type(field) is QuadratureField:
-                field._array_indices()
-            if type(field) is QuadratureField and field._identity_layout_cache:
+            if type(field) is QuadratureField and field._in_cell_order():
                 value = trial.material_response.state_new.reshape(-1)
                 records.remember("state_" + name, value)
                 records.remember("committed_state_" + name, value)

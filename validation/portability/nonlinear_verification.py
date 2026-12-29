@@ -118,12 +118,13 @@ def challenge(project):
     np.savez(project.parent / (project.name + ".npz"), **clean, rejection=reason)
     return reason
 
-def validate(data):
+def validate(data, *, refinement=1):
     # Independent uniaxial return: epsilon = sigma/E + p; transverse plastic strain = -p/2.
     sigma = np.array([100., 200., 210., 0., 210., 220., 110., 0.]) * 1.e6
     p = np.array([0., 0., 1., 1., 1., 2., 2., 2.]) * .001
     xyz, ip = data["nodes"], data["points"]
-    assert xyz.shape == (36, 3) and ip.shape in ((96, 3), (288, 3))
+    assert xyz.shape == ((3*refinement + 1)*(2*refinement + 1)**2, 3)
+    assert ip.shape in ((96*refinement**3, 3), (288*refinement**3, 3))
     left = np.isclose(xyz[:, 0], 0.)
     for i, (s, e) in enumerate(zip(sigma, p, strict=True)):
         lateral = -.3*s/200.e9 - e/2

@@ -21,6 +21,7 @@ from agentfem import _mpi_collectives
 
 from .mapped import mapped_grid, rectangular_surface, triangle_grid_connectivity
 from .honeycomb import reentrant_honeycomb
+from .grading import generate_graded_gmsh
 from . import formats
 from . import quality
 from . import abaqus
@@ -190,6 +191,38 @@ class BoundaryRegion:
         if self.facet_tags is None:
             return np.empty(0, dtype=np.int32)
         return np.asarray(self.facet_tags.find(self.tag), dtype=np.int32)
+
+    def extreme_vertex(self, axis: str | int, *, side: str) -> tuple[float, ...]:
+        """Coordinates of the unique min or max vertex on this boundary.
+
+        Collective on the mesh communicator. Count a shared vertex once;
+        never break a tie by partition, local ordering or bounding box.
+        """
+        if side not in ("min", "max"):
+            raise ValueError("Vertex side must be 'min' or 'max'.")
+        domain = self.domain
+        dim = domain.geometry.dim
+        axis = _axis_id(axis, dim)
+        fdim = domain.topology.dim - 1
+        domain.topology.create_connectivity(fdim, 0)
+        facets = self.facets
+        vertices = mesh.compute_incident_entities(domain.topology, facets, fdim, 0)
+        nodes = mesh.entities_to_geometry(domain, 0, vertices).ravel()
+        xyz = domain.geometry.x[nodes, :dim]
+        values = xyz[:, axis] if side == "min" else -xyz[:, axis]
+        comm = domain.comm
+        bound = comm.allreduce(float(np.min(values, initial=np.inf)), op=MPI.MIN)
+        if not np.isfinite(bound):
+            raise ValueError(f"No vertices on boundary {self.name!r}.")
+        candidates = np.flatnonzero(values <= bound + _coordinate_tolerance(domain))
+        ids = domain.topology.index_map(0).local_to_global(vertices[candidates])
+        # Exchange at most one coordinate and two IDs per rank, even for
+        # a whole edge tied along the requested axis.
+        local = None if not ids.size else (int(ids.min()), int(ids.max()), tuple(xyz[candidates[0]]))
+        hits = [item for item in comm.allgather(local) if item is not None]
+        if min(i for i, _, _ in hits) != max(j for _, j, _ in hits):
+            raise ValueError(f"Ambiguous {side} vertex on {self.name!r}; narrow the boundary.")
+        return tuple(map(float, hits[0][2]))
 
     def audit(self, *, strict: bool = False) -> dict[str, object]:
         """Return geometric/tag evidence and optionally require consistency."""

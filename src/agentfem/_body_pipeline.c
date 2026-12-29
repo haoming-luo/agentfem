@@ -40,7 +40,8 @@ typedef struct {
     double *saved;
     StateScreen bounds;
     int *admitted;
-    int n, repair, has_rejected, checked, invalid; Py_ssize_t state_width; const double *in[9]; double *out[6]; int *status; double dt,rho;
+    const int64_t *repair_ids;
+    int n, checked, invalid; Py_ssize_t state_width; const double *in[9]; double *out[6]; int *status; double dt,rho;
     int damped, nodal; Py_ssize_t velocity_nodes;
     enum history_stage stage;
     const double *velocity, *increment, *viscosity[6]; const int32_t *cell_nodes;
@@ -53,13 +54,14 @@ typedef struct {
 } body_queue;
 typedef struct {
     body_queue *queue;
+    NativeWorker *lane;
     int invalid;
 } queued_body_job;
 static body_job body_slice(const body_job *base,int start,int count) {
     body_job part=*base;
     const Py_ssize_t iw[9]={9,9,base->state_width,0,base->nodal?0:24,24,32,1,1};
     const Py_ssize_t ow[6]={9,base->state_width,1,9,24,1};
-    part.n=count;part.has_rejected=0;part.invalid=0;
+    part.n=count;part.invalid=0;
     part.status=base->status+start;
     if(base->admitted)part.admitted=base->admitted+start;
     if(base->prior)part.prior=base->prior+6*(Py_ssize_t)start;
@@ -106,17 +108,11 @@ static inline int gather_hex(const int32_t *indices, Py_ssize_t count,
 
 /* Contract damping alone with the actual increment, not dt times the rate. */
 static inline int combine_damping(body_job *j,int k,const double *damping) {
-    double products[24],magnitudes[24];
+    double motion[24];
     double *force=j->out[4]+24*(Py_ssize_t)k;
     const int32_t *nodes=j->cell_nodes+8*(Py_ssize_t)k;
-    if(!gather_hex(nodes,j->velocity_nodes,j->increment,products,NULL,NULL))return 0;
-    for(int c=0;c<24;c++) {
-        products[c]*=damping[c];
-        magnitudes[c]=fabs(products[c]);
-        force[c]+=damping[c];
-    }
-    j->viscous_out[2][k]=sum_hex_components(products);
-    j->viscous_out[3][k]=sum_hex_components(magnitudes);
+    if(!gather_hex(nodes,j->velocity_nodes,j->increment,motion,NULL,NULL))return 0;
+    hex_add_damping(motion,damping,force,j->viscous_out[2]+k,j->viscous_out[3]+k);
     return finite_row(force,0,24) && isfinite(j->viscous_out[3][k]);
 }
 
@@ -167,14 +163,13 @@ static int finish_damping(body_job *j,int workers,NativePool *pool) {
 
 static void *execute_body(void *raw) {
     body_job *j=raw;
-    if(j->repair && !j->has_rejected)return NULL;
-    if(!j->repair && !j->saved) {
+    if(!j->repair_ids && !j->saved) {
         /* The private stretch adapter already fills its complete output with
          * sentinels before calling the law. Public providers still need them. */
         const Py_ssize_t widths[3]={9,j->state_width,1};
         for(int h=0;h<3;h++)for(Py_ssize_t k=0;k<j->n*widths[h];k++)j->out[h][k]=NAN;
     }
-    if(!j->repair) {
+    if(!j->repair_ids) {
 #ifdef AFM_PAIRED_HISTORY
         if(j->stage==PREPARE_MOTION) {
             /* Borrow 16 of 24 doubles per cell from unpublished force storage.
@@ -200,14 +195,11 @@ static void *execute_body(void *raw) {
     }
     /* A paired tile has just written contiguous history. Its rejected rows
      * are provisional; replace their decisions after the reference repair. */
-    if(j->bounds && !j->repair)j->bounds(j->n,j->out[1],j->admitted);
-    for(int k=0;k<j->n;k++) {
-        /* Keep successful points local to the material pass. After the exact
-         * repair callback, revisit only rejected points, never the whole
-         * batch. No buffer is published until both phases have joined. */
-        if(!j->repair && j->status[k]) { j->has_rejected=1; continue; }
-        if(j->repair && !j->status[k]) continue;
-        if(j->bounds && j->repair)
+    if(j->bounds && !j->repair_ids)j->bounds(j->n,j->out[1],j->admitted);
+    for(int row=0;row<j->n;row++) {
+        int k=j->repair_ids?(int)j->repair_ids[row]:row;
+        if(!j->repair_ids && j->status[k])continue;
+        if(j->bounds && j->repair_ids)
             j->bounds(1,j->out[1]+k*j->state_width,j->admitted+k);
         double velocity[24],local[24];
         if(j->damped && !gather_hex(j->cell_nodes+8*(Py_ssize_t)k,j->velocity_nodes,
@@ -263,7 +255,7 @@ static int execute_jobs(body_job *jobs,int workers,NativePool *pool) {
     }
     pthread_t threads[16]; int started=0,failed=0;
     for(int i=0;i<workers;i++) {
-        if(jobs[i].repair && !jobs[i].has_rejected) continue;
+        if(!jobs[i].n)continue;
         if(pthread_create(&threads[started],NULL,execute_body,&jobs[i])) {failed=1;break;}
         started++;
     }
@@ -277,8 +269,20 @@ static void *execute_queued_body(void *raw) {
     if(q->base.history.update && q->base.stage!=PREPARE_MOTION) {
         /* 6 strain + 12 stress + 9 frame + 4 scalars + old/new history. */
         size_t width=31+2*(q->base.state_width-6);
-        scratch=malloc(sizeof(double)*width*q->tile);
-        if(!scratch) {worker->invalid=2;return NULL;}
+        /* The paired ABI bounds width and tile to 159 and 1024.
+         * The pool lease lasts through joining all workers and repair. */
+        NativeWorker *lane=worker->lane;
+        size_t count=width*q->tile;
+        if(lane && lane->history_capacity>=count) scratch=lane->history_scratch;
+        else {
+            scratch=malloc(sizeof(double)*count);
+            if(!scratch) {worker->invalid=2;return NULL;}
+            if(lane) {
+                free(lane->history_scratch);
+                lane->history_scratch=scratch;
+                lane->history_capacity=count;
+            }
+        }
     }
 #endif
     for(;;) {
@@ -296,7 +300,7 @@ static void *execute_queued_body(void *raw) {
         worker->invalid|=part.invalid;
     }
 #ifdef AFM_PAIRED_HISTORY
-    free(scratch);
+    if(!worker->lane)free(scratch);
 #endif
     return NULL;
 }
@@ -308,7 +312,11 @@ static int execute_tiled(body_job *base,int workers,int tile,NativePool *pool,in
     body_queue queue;queue.base=*base;queue.next=0;queue.tile=tile;
     if(pthread_mutex_init(&queue.mutex,NULL))return 1;
     queued_body_job jobs[16];
-    for(int i=0;i<workers;i++){jobs[i].queue=&queue;jobs[i].invalid=0;}
+    for(int i=0;i<workers;i++){
+        jobs[i].queue=&queue;
+        jobs[i].lane=pool?pool->arguments+i:NULL;
+        jobs[i].invalid=0;
+    }
     int failed=0,started=0;pthread_t threads[16];
     if(callback) {
         native_pool_start(pool,jobs,sizeof(queued_body_job),workers,execute_queued_body);
@@ -436,7 +444,7 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
     body_job jobs[16]={{0}}; int failed=0,tiled_invalid=0;
     for(int i=0;i<workers;i++) {
         Py_ssize_t start=n*i/workers,end=n*(i+1)/workers;
-        jobs[i].repair=0; jobs[i].has_rejected=0; jobs[i].checked=checked; jobs[i].invalid=0;
+        jobs[i].checked=checked; jobs[i].invalid=0;
         jobs[i].state_width=state_width;
         if(saved) {
 #ifdef AFM_PAIRED_HISTORY
@@ -521,18 +529,23 @@ static PyObject *run_impl(PyObject *self,PyObject *args,int checked,enum body_mo
         if(valid) for(int j=0;j<3;j++) for(Py_ssize_t i=0;i<bad;i++)
             memcpy(PyBytes_AS_STRING(out[j])+ids[i]*ow[j]*8,(const char*)fixed[j].buf+i*ow[j]*8,ow[j]*8);
         for(int j=0;j<3;j++) if(fixed[j].obj) PyBuffer_Release(&fixed[j]);
-        Py_DECREF(replacement);Py_DECREF(indices);
-        if(!valid) goto cleanup;
+        Py_DECREF(replacement);
+        if(!valid) {Py_DECREF(indices);goto cleanup;}
+        /* Reuse the ordered global row IDs already checked by the callback.
+         * Split the rejected points, not the mesh. Preserve any error from
+         * the first pass, even in a worker that has no repairs to perform. */
         for(int j=0;j<workers;j++) {
-            jobs[j].repair=1;
-            /* Dynamic tiles have no persistent worker-to-slice assignment.
-             * Rebuild repair ownership from the joined per-point status. */
-            if(tile)for(int k=0;k<jobs[j].n;k++)
-                if(jobs[j].status[k]){jobs[j].has_rejected=1;break;}
+            Py_ssize_t start=bad*j/workers;
+            int invalid=jobs[j].invalid;
+            jobs[j]=base;
+            jobs[j].invalid=invalid;
+            jobs[j].repair_ids=ids+start;
+            jobs[j].n=(int)(bad*(j+1)/workers-start);
         }
         Py_BEGIN_ALLOW_THREADS
         failed=execute_jobs(jobs,workers,pool);
         Py_END_ALLOW_THREADS
+        Py_DECREF(indices);
         if(PyErr_CheckSignals()) goto cleanup;
         if(failed) {PyErr_SetString(PyExc_RuntimeError,"Native repair thread creation failed");goto cleanup;}
     } else if(staged) {

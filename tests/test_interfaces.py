@@ -868,3 +868,66 @@ def test_split_cell_interface_rejects_disconnected_cell_partitions():
             cells,
             positive_cells=[1],
         )
+
+
+@pytest.mark.parametrize("dimension", (2, 3))
+def test_sliding_damage_batches_keep_point_order_and_full_tangent(dimension):
+    law = interfaces.mixed_mode_bilinear_cohesive(
+        normal_strength=10., shear_strength=8., normal_fracture_energy=2.,
+        shear_fracture_energy=3., normal_stiffness=1000., tangential_stiffness=800.,
+        friction_coefficient=.25, friction_regularization=.002,
+    )
+    n = 17207
+    state = law.transaction(n)
+    initial = np.full((n, dimension), .012)
+    state.begin(initial)
+    state.commit()
+    history = state.committed_maximum
+    jump = np.random.default_rng(61).uniform(.0003, .002, (n, dimension))
+    jump[:, 0] *= -1.
+    jump[::101, 0] *= -1.
+    jump[1::97, 1:] = 0.
+    result = state.evaluate(jump)
+    for j in range(dimension):
+        h = 1.e-8 * np.eye(dimension)[j]
+        numerical = (state.evaluate(jump + h).traction - state.evaluate(jump - h).traction) / 2.e-8
+        # The existing zero-slip convention sets the friction derivative to zero.
+        moving = np.linalg.norm(jump[:, 1:], axis=1) > 0.
+        np.testing.assert_allclose(result.tangent[moving, :, j], numerical[moving],
+                                   atol=1.e-6, rtol=1.e-7)
+    np.testing.assert_array_equal(history, state.committed_maximum)
+    assert np.isfinite(result.tangent).all()
+
+
+def test_opening_batch_preserves_custom_secant_dispatch():
+    class CustomLaw(interfaces.BilinearCohesiveLaw):
+        def damage_from_maximum(self, maximum_opening):
+            return np.full_like(maximum_opening, .25)
+
+    law = CustomLaw(10., 2., 1000., compression_stiffness=2000.)
+    trial = law.update(np.array([.004, -.003]), committed_maximum=.02)
+    np.testing.assert_allclose(trial.traction, [3., -6.])
+    np.testing.assert_allclose(trial.tangent, [750., 2000.])
+    np.testing.assert_allclose(trial.maximum_opening, .02)
+
+
+def test_cohesive_device_batch_preserves_failure_closure_and_retry():
+    torch = pytest.importorskip("torch")
+    from agentfem._cohesive_arrays import opening_trial
+
+    law = interfaces.BilinearCohesiveLaw(10., 2., 1000., compression_stiffness=2500.)
+    committed = torch.tensor([0., .01, .08, .4, .5], dtype=torch.float64)
+    snapshot = committed.clone()
+    for values in ([.01, .3, -.05, .2, -.04], [.02, .05, .03, .45, 0.]):
+        opening = torch.tensor(values, dtype=torch.float64)
+        maximum, damage, _, traction = opening_trial(
+            torch, opening, committed, law.peak_opening, law.failure_opening,
+            law.initial_stiffness, law.closure_stiffness,
+        )
+        expected_max = np.maximum(snapshot.numpy(), values)
+        expected_stiffness = law.envelope_traction(expected_max) / expected_max
+        np.testing.assert_array_equal(maximum.numpy(), expected_max)
+        np.testing.assert_allclose(damage.numpy(), 1. - expected_stiffness / 1000., atol=1.e-15)
+        np.testing.assert_allclose(traction.numpy(), np.where(
+            np.array(values) < 0., 2500., expected_stiffness) * values)
+        assert torch.equal(committed, snapshot)

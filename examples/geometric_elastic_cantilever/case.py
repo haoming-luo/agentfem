@@ -16,10 +16,11 @@ from agentfem import (
 )
 
 
-def solve_cantilever(*, nx=80, ny=2, alpha=2.0, increment=0.05, output=None):
-    length, height, young = 100.0, 1.0, 1e6
+def solve_cantilever(*, nx=80, ny=2, height=1.0, alpha=2.0, increment=0.05, output=None):
+    # Hold dimensionless end load alpha fixed; the resultant scales with height³.
+    length, young = 100.0, 1e6
     force_per_thickness = alpha * young * height**3 / (12 * length**2)
-    d = mesh.rectangle((0.0, -0.5), (length, 0.5), (nx, ny), cell_type="quadrilateral")
+    d = mesh.rectangle((0.0, -height / 2), (length, height / 2), (nx, ny), cell_type="quadrilateral")
     m = models.create(
         mesh=d,
         study=studies.static_solid(
@@ -61,7 +62,7 @@ def solve_cantilever(*, nx=80, ny=2, alpha=2.0, increment=0.05, output=None):
         "tip_y_over_L",
         curve["alpha"],
         curve["tip_y_over_L"],
-        abscissa_name="dimensionless_load",
+        abscissa_name="dimensionless_load", abscissa_unit="1", unit="1",
     )
     return r, curve
 
@@ -70,7 +71,7 @@ def main():
     run = project.current_run()
     r, c = solve_cantilever(output=run.artifact("displacement.xdmf"))
     np.savetxt(
-        run.artifact("load_displacement.csv"),
+        r.add_artifact("load_displacement", run.artifact("load_displacement.csv")),
         np.column_stack(list(c.values())),
         delimiter=",",
         header=",".join(c),

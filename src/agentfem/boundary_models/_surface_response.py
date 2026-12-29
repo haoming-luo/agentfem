@@ -13,7 +13,7 @@ def outer(a, b):
     return a[..., :, None] * b[..., None, :]
 
 
-def face_response(projector, x, position, old=None):
+def face_response(projector, x, position, old=None, *, tangent=True):
     """Work per reference area. x and position are physical, in the same frame."""
     pair = projector.pair
     local = x - position
@@ -21,8 +21,10 @@ def face_response(projector, x, position, old=None):
     n, g = p.normals, p.signed_gaps
     response = pair.law.evaluate(replace(p, signed_gaps=np.where(outside, 0.0, g)))
     pressure = response.pressures
-    dp = -pair.law.penalty * n * response.active[:, None]
-    K = outer(n, dp) + pressure[:, None, None] * H
+    K = None
+    if tangent:
+        dp = -pair.law.penalty * n * response.active[:, None]
+        K = outer(n, dp) + pressure[:, None, None] * H
     normal = response.contact_tractions_on_structure
     data = dict(
         x=x.copy(),
@@ -42,8 +44,9 @@ def face_response(projector, x, position, old=None):
     ids = np.arange(len(x))
     accepted = None
     delta = np.zeros_like(x)
-    P = np.eye(3) - outer(n, n)
-    D = P.copy()
+    if tangent:
+        P = np.eye(3) - outer(n, n)
+        D = P.copy()
     if old is not None:
         delta = local - old["local"]
         # Do not count flight before first touch as sliding. Linear gap
@@ -55,34 +58,37 @@ def face_response(projector, x, position, old=None):
         # d(f P delta) = f P dx + (P delta) df + f (dP) delta.
         # Using the full delta in the second term spuriously adds normal
         # stiffness on first touch. The curvature term below uses f delta.
-        tangential = np.einsum("nij,nj->ni", P[i], delta[i])
-        D[i] = (
-            fraction[:, None, None] * P[i]
-            - outer(tangential, n[i]) * (old["gap"][i] / den**2)[:, None, None]
-        )
+        if tangent:
+            tangential = np.einsum("nij,nj->ni", P[i], delta[i])
+            D[i] = (
+                fraction[:, None, None] * P[i]
+                - outer(tangential, n[i]) * (old["gap"][i] / den**2)[:, None, None]
+            )
+            D[old["outside"]] = 0.0
         delta[i] *= fraction[:, None]
         delta[old["outside"]] = 0.0
-        D[old["outside"]] = 0.0
         a = old["elastic_slip"]
         m = np.where((old["pressure"] > 0)[:, None], old["normal"], n)
         accepted = TangentialContactRecord(ids, m, a, old["dissipation"], old["released"])
         # d[P delta]/dx, including curvature of the current tangent plane.
-        D -= np.sum(n * delta, axis=1)[:, None, None] * H + outer(n, delta) @ H
         # Minimal transport a' = a - (a.n)(m+n)/(1+m.n).
         c = 1.0 + np.sum(m * n, axis=1)
         if np.any(c < 1.0e-10):
             raise ValueError(f"{pair.name}: ambiguous friction transport after normal reversal.")
-        beta = np.sum(a * n, axis=1) / c
-        D -= beta[:, None, None] * H + outer((m + n) / c[:, None], a - beta[:, None] * m) @ H
+        if tangent:
+            D -= np.sum(n * delta, axis=1)[:, None, None] * H + outer(n, delta) @ H
+            beta = np.sum(a * n, axis=1) / c
+            D -= beta[:, None, None] * H + outer((m + n) / c[:, None], a - beta[:, None] * m) @ H
 
     shear = law.evaluate(
         point_ids=ids, normal_response=response, relative_displacement_increment=delta, accepted=accepted
     )
     rec = shear.record
     ft = shear.contact_tractions_on_structure
-    K[shear.sticking] -= law.tangential_penalty * D[shear.sticking]
+    if tangent:
+        K[shear.sticking] -= law.tangential_penalty * D[shear.sticking]
     slide = shear.sliding
-    if slide.any() and law.coefficient:
+    if tangent and slide.any() and law.coefficient:
         trial = (rec.elastic_slips + shear.plastic_slip_increments)[slide]
         magnitude = np.linalg.norm(trial, axis=1)
         unit = trial / magnitude[:, None]

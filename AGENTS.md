@@ -26,6 +26,9 @@ examples, tests, and public documentation at the repository root.
 - Run examples from the source parent or install the built wheel; do not rely
   on source-path insertion in new installed-use templates.
 - Preserve user changes in `README.md`, `CITATION.cff`, and unrelated files.
+- Follow the [README rules](CONTRIBUTING.md#product-principles-and-the-readme).
+  Keep the six principles and conviction intact. Link to details instead of
+  expanding the first-use path. Check with `python build_docs.py --check`.
 
 ## Architecture rules
 
@@ -56,6 +59,15 @@ examples, tests, and public documentation at the repository root.
   non-zero exit code on failure.
 - A completed solver call is not automatically a scientifically verified
   result. Preserve the `SimulationResult` trust distinction.
+
+## Native operator coverage
+
+- Share weak forms across backends. Keep coefficients live, reuse existing
+  integral kernels and follow [the operator checks](docs/development_testing.md#native-operator-coverage).
+  Add a new family only when existing signatures cannot represent the law.
+- Exercise each new public weak-form helper through a factory or an independent
+  control. Run `python -m pytest -q tests/test_native_operator_contract.py`.
+  Never add a case-specific kernel or a silent fallback to runtime compilation.
 
 ## Public workflow
 
@@ -92,3 +104,9 @@ Keep physical assumptions and the measured quantity visible in the project.
 Reuse existing public vocabulary before adding helpers. Do not move case
 policy into Step. Preserve independent reference implementations. Run
 `tests/test_benchmark_public_workflow.py` and the affected numerical checks.
+
+For an editable case, ask a second reader to reconstruct the load path and
+predict the effect of one input change from `case.py` alone. Run both inputs
+from an installed package. Check each run ID, observable, units and independent
+reference; include a deliberately wrong control. See the same review matrix
+for ownership, exceptions and the evidence to retain.

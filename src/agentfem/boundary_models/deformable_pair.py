@@ -17,9 +17,17 @@ class DeformableContactPair:
     geometry_policy: str = "oriented_open_patch"
     name: str = "deformable_contact"
     execution: object = None
+    friction: float = 0.
+    slip_speed: float | None = None
 
     def __post_init__(self):
         from .q1_execution import Q1ContactExecution
+        from ._resident_friction import parameters
+        coefficient, speed = parameters(dict(friction=self.friction, slip_speed=self.slip_speed))
+        object.__setattr__(self, "friction", coefficient)
+        object.__setattr__(self, "slip_speed", speed)
+        if coefficient and (self.geometry_policy != "oriented_open_patch" or self.execution is not None):
+            raise NotImplementedError("Regularized sliding requires an open resident pair.")
         if self.execution is not None and not isinstance(self.execution, Q1ContactExecution):
             raise TypeError("Expected Q1ContactExecution")
         from .._interface_quadrilateral import BilinearReferenceTrace
@@ -51,9 +59,15 @@ class DeformableContactPair:
                     "primary": self.primary_dofs.tolist(), "candidates": self.candidate_nodes.tolist()}),
                 "penalty": float(self.penalty), "search_radius": float(self.search_radius),
                 "geometry_policy": self.geometry_policy,
+                **({"friction": self.friction, "slip_speed": self.slip_speed} if self.friction else {}),
                 "execution": None if self.execution is None else self.execution.summary(),
                 "scope": "one_sided_reference_nodal_penalty_not_self_contact"}
 
 
 def deformable_contact_pair(secondary, primary, **options):
+    """Declare one-sided Q1 contact. Optional sliding uses μ tanh(speed / slip_speed).
+
+    The nonnegative coefficient and positive slip speed (length/time) apply
+    to open pairs with ResidentExecution. This law has no static stick branch.
+    """
     return DeformableContactPair(secondary, primary, **options)

@@ -15,6 +15,7 @@ from agentfem.results import (
     deform_visualization_frame, inspect_visualization, read_visualization_frame,
 )
 from agentfem._viewer_state import initialize_viewer_state as _initialize_viewer_state
+from agentfem._viewer_state import set_viewer_source as _set_viewer_source
 from agentfem._viewer_files import ResultDirectory, ViewerDownloads, result_browser_root
 from agentfem._viewer_visibility import visible_grid
 from agentfem._viewer_export import (PRESETS, palette_items,
@@ -101,7 +102,8 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
 
     requested = Path(path).expanduser().resolve(strict=True)
     directory = ResultDirectory(result_browser_root(requested))
-    path = None if requested.is_dir() else directory.result(requested)
+    path, notice = (None, "") if requested.is_dir() else directory.selection(requested)
+    notice_source = requested if notice else None
     if path is None and any(v is not None for v in (frame, field, association, component)):
         raise ValueError("A report selection requires a specific result.json or field file.")
     info = inspect_visualization(path, frame=-1 if frame is None else frame) if path else {
@@ -129,9 +131,10 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
     plotter.set_background("#f3f5f7")
     cache = {"frame": None, "grid": None, "choices": initial_choices, "actor": None, "bar": None}
     _initialize_viewer_state(
-        state, info, selection=selection, directory=directory, path=path,
+        state, info, selection=selection, directory=directory, path=path, selected=requested,
         reference_geometry=reference_geometry, displacement=displacement,
     )
+    state.field_run_notice = notice
     export_root = directory.root / "viewer-exports"
     # The HTTP server needs an existing directory. Opening a result must
     # work on a read-only volume and must not add files to a sealed run.
@@ -515,7 +518,7 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
             state.scale_busy = False
 
     def open_selection(**_):
-        nonlocal path
+        nonlocal path, notice_source
         stop_playback()
         try:
             selected = directory.resolve(state.file_selection or state.folder)
@@ -526,16 +529,17 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
                     state.file_selection = None
                     state.error = ""
                 return
-            candidate = directory.result(selected)
+            candidate, message = directory.selection(selected)
             # Read before replacing the current view: failed opens preserve it.
             latest = inspect_visualization(candidate)
             path = candidate
+            notice_source = selected if message else None
             info.clear()
             info.update(latest)
             cache.update(frame=None, grid=None, choices=[], next_index=None, next_grid=None)
             with state:
-                state.result_name = path.name
-                state.loaded_source = str(path.relative_to(directory.root))
+                _set_viewer_source(state, directory, path, selected)
+                state.field_run_notice = message
                 state.frame_count = latest["frame_count"]
                 state.frame = latest["frame"]
                 state.field = -1
@@ -714,7 +718,9 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
                 state.file_items = directory.entries(state.folder)
                 state.error = ""
                 return
-            directory.result(path)
+            target, message = directory.selection(notice_source or path)
+            if target != path:
+                raise ValueError("The recorded visualization changed. Reopen the result.")
             latest = inspect_visualization(path)
             current_time = (info["saved_times"][int(state.frame)]
                             if info["saved_times"] else None)
@@ -734,6 +740,7 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
                 state.frame_count = info["frame_count"]
                 state.frame = index
                 state.blend = 0.
+                state.field_run_notice = message
             update()
         except (ValueError, IndexError, TypeError, OSError, ET.ParseError) as exc:
             state.error = str(exc)
@@ -1283,6 +1290,8 @@ def build_viewer(path, *, displacement=None, reference_geometry=False, server=No
                         v3.VSpacer()
                         v3.VBtn("Result details", click="details = !details", variant="text", size="small")
                     v3.VLabel("{{ loaded_source }} · {{ mesh_summary }}", v_if="details", style="font-size:12px; white-space:normal; overflow-wrap:anywhere")
+                    html.Div("{{ field_run_notice }}", v_if="details && field_run_notice",
+                             style="font-size:12px; line-height:1.45; white-space:pre-line; font-variant-numeric:tabular-nums")
                     v3.VLabel("Coordinates have no declared physical unit. Playback seconds describe the video, not the simulation.",
                               v_if="details && !time_unit", style="font-size:12px; white-space:normal")
                     v3.VLabel("{{ source_status }}", v_if="source_status", style="font-size:12px; white-space:normal")

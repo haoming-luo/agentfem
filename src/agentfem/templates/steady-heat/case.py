@@ -13,7 +13,7 @@ from agentfem import constitutive, fields, mesh, models, project, studies, units
 
 
 def main():
-    run = project.current_run(project_root=Path(__file__).resolve().parent)
+    run = project.current_run(project_root=Path(__file__).resolve().parent, comm=MPI.COMM_WORLD)
     study = studies.steady_heat_transfer(dimension=2)
     domain = mesh.rectangle(
         (0.0, 0.0),

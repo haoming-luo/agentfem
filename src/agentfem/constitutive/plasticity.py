@@ -240,6 +240,29 @@ class TabulatedIsotropicHardening:
             (values[index + 1] - values[index]) / (points[index + 1] - points[index])
         )
 
+    def _segments(self):
+        """One slope per left endpoint, including the extrapolation interval."""
+        points = np.asarray(self.equivalent_plastic_strain)
+        values = np.asarray(self.yield_stress)
+        slopes = np.diff(values) / np.diff(points)
+        tail = slopes[-1] if self.extrapolation == "linear" else 0.
+        return points, values, np.append(slopes, tail)
+
+    def _storage_many(self, equivalent):
+        """Integrate the same piecewise linear law once up to each knot."""
+        p = np.asarray(equivalent, dtype=float)
+        if not np.isfinite(p).all() or np.any(p < 0.):
+            raise ValueError("equivalent_plastic_strain must be finite and nonnegative.")
+        if type(self) is not TabulatedIsotropicHardening:
+            return np.array([self.hardening_storage(x) for x in p.flat]).reshape(p.shape)
+        points, values, slopes = self._segments()
+        radius = values - values[0]
+        areas = .5 * (radius[1:] + radius[:-1]) * np.diff(points)
+        prefix = np.insert(np.cumsum(areas), 0, 0.)
+        segment = np.searchsorted(points[1:], p, side="right")
+        offset = p - points[segment]
+        return prefix[segment] + offset * (radius[segment] + .5 * slopes[segment] * offset)
+
     def hardening_storage(self, equivalent_plastic_strain: float) -> float:
         """Return the integral of yield-radius growth above its initial value."""
 
@@ -558,14 +581,7 @@ class ChabocheCombinedHardening:
                     + (np.exp(-self.isotropic_rate * selected) - 1.0)
                     / self.isotropic_rate
                 )
-            return np.fromiter(
-                (
-                    self.isotropic_hardening.hardening_storage(value)
-                    for value in selected
-                ),
-                dtype=float,
-                count=len(selected),
-            )
+            return self.isotropic_hardening._storage_many(selected)
 
         elastic_trial = strains - old_plastic
         trial_deviator = 2.0 * self.shear_modulus * deviatoric_many(elastic_trial)
@@ -1378,8 +1394,7 @@ class J2TabulatedIsotropicHardening(_J2IsotropicHardening):
         values = np.asarray(equivalent)
         if values.ndim == 0:
             return self.isotropic_hardening.hardening_storage(float(values))
-        return np.asarray([self.isotropic_hardening.hardening_storage(float(p))
-                           for p in values.flat]).reshape(values.shape)
+        return self.isotropic_hardening._storage_many(values)
 
     def as_dict(self):
         return dict(name=self.name, model="j2_tabulated_isotropic_hardening",

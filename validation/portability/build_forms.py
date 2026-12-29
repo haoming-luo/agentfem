@@ -3,10 +3,10 @@
 """Build a target-specific FFCx pack on a compiler host, never in a case."""
 
 import argparse
-import hashlib
+from functools import partial
 import json
 from pathlib import Path
-import shutil
+from time import perf_counter
 
 import dolfinx
 from dolfinx import fem, mesh
@@ -17,13 +17,26 @@ import ufl
 from agentfem import elements, forms, operators, studies
 from agentfem.constitutive import elasticity
 from agentfem.backends._compiled_forms import (
-    CATALOG, PLANE, expression_key, identity, signature,
+    CATALOG, EXTRA, PLANE, expression_key, identity, signature,
 )
+from agentfem.backends._form_pack import binding_digest, index_bindings
+from agentfem.backends._form_builder import compile_batches
+from agentfem.backends.precompiled import problem_integrals as problem_integrals, _integrals
 from agentfem.operators.elasticity import stiffness_operator
 from agentfem.results.projection import _projection_forms, _small_strain_expressions
 
 
-def heat_forms(domain, *, transient, degree=1):
+if __package__:
+    from . import structural_forms as _structure
+    from .finite_history_forms import finite_history_forms
+    from .finite_strain_forms import finite_strain_forms as _finite_strain
+else:
+    import structural_forms as _structure
+    from finite_history_forms import finite_history_forms
+    from finite_strain_forms import finite_strain_forms as _finite_strain
+
+
+def heat_forms(domain, degree, *, transient=False):
     space = fem.functionspace(domain, ("Lagrange", degree))
     u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
     k, h, ambient = (fem.Constant(domain, 1.) for _ in range(3))
@@ -40,7 +53,7 @@ def heat_forms(domain, *, transient, degree=1):
         yield inverse_dt * ufl.action(capacity, fem.Function(space))
 
 
-def elastic_forms(domain, degree):
+def elasticity_forms(domain, degree):
     dim = domain.geometry.dim
     space = fem.functionspace(domain, ("Lagrange", degree, (dim,)))
     u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
@@ -65,7 +78,7 @@ def elastic_forms(domain, degree):
             yield rhs
 
 
-def periodic_forms(domain, degree):
+def periodic_elasticity_forms(domain, degree):
     from agentfem.mechanics.homogenization import _cell_response
     dim = domain.geometry.dim
     w = fem.Function(fem.functionspace(domain, ("Lagrange", degree, (dim,))))
@@ -87,7 +100,7 @@ def periodic_forms(domain, degree):
         yield work
 
 
-def material_forms(domain, degree):
+def small_strain_j2_forms(domain, degree):
     from agentfem.constitutive.quadrature import J2QuadratureState
     space = fem.functionspace(domain, ("Lagrange", degree, (3,)))
     u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
@@ -97,6 +110,11 @@ def material_forms(domain, degree):
     stress = state.stress.function
     yield from forms._material_equilibrium(
         stress, state.tangent.function, elasticity.strain(v), elasticity.strain(u), state.measure)
+    # Keep the dense signature for history laws. K is live, never baked into the pack.
+    from agentfem.constitutive.quadrature import _FactoredJ2Tangent
+    tangent = _FactoredJ2Tangent(domain, degree=2, scheme="default")
+    yield forms._j2_tangent_form(tangent.factors.function, tangent.bulk,
+                                 elasticity.strain(v), elasticity.strain(u), state.measure)
     yield .5 * ufl.inner(stress, strain - state.plastic_strain.function) * state.measure
     yield state.equivalent_plastic_strain.function * state.measure
     for expr in (strain, ufl.SpatialCoordinate(domain), ufl.JacobianDeterminant(domain)):
@@ -108,11 +126,11 @@ def material_forms(domain, degree):
     return state
 
 
-def history_forms(domain, degree, physics):
+def _history_forms(domain, degree, physics):
     from agentfem import fields
     from agentfem.constitutive.quadrature import QuadratureField
 
-    state = yield from material_forms(domain, degree)
+    state = yield from small_strain_j2_forms(domain, degree)
     V = fem.functionspace(domain, ("Lagrange", degree, (3,)))
     test = ufl.TestFunction(V)
     load = fem.Constant(domain, np.ones(3))
@@ -147,7 +165,7 @@ def history_forms(domain, degree, physics):
                     yield expr
 
 
-def axisymmetric_forms(domain, degree):
+def axisymmetric_creep_forms(domain, degree):
     """Full-revolution weighting for the elastic predictor and history solve."""
     from agentfem import _axisymmetric, fields, mesh as geometry, models
     from agentfem.constitutive.quadrature import CreepQuadratureState, QuadratureField
@@ -178,7 +196,7 @@ def axisymmetric_forms(domain, degree):
     yield weight * energy.function * state.measure
 
 
-def reaction_forms(domain, degree):
+def reaction_diffusion_forms(domain, degree):
     from agentfem.backends._newton import automatic_tangent
 
     space = fem.functionspace(domain, ("Lagrange", degree))
@@ -191,95 +209,134 @@ def reaction_forms(domain, degree):
             yield ufl.Form([integral])
 
 
+def tet15_elasticity_forms(domain, degree):
+    space = fem.functionspace(domain, elements.tet15_mass_lumped())
+    yield from forms._tet15_templates(space).values()
+
+
+def curved_solid_forms(domain, degree):
+    yield from heat_forms(domain, degree)
+    yield from elasticity_forms(domain, degree)
+    yield from _structure.thermal_forms(domain, degree)
+
+
+transient_heat_forms = partial(heat_forms, transient=True)
+creep_forms = partial(_history_forms, physics="creep")
+maxwell_forms = partial(_history_forms, physics="maxwell")
+creep_heat_forms = partial(_history_forms, physics="creep_heat")
+neo_hookean_forms = partial(_finite_strain, physics="neo_hookean")
+stvk_forms = partial(_finite_strain, physics="stvk")
+linear_shell_forms = _structure.surface_forms
+shell_gradient_forms = partial(_structure.section_forms, equilibrium=False)
+shell_equilibrium_forms = partial(_structure.section_forms, equilibrium=True)
+
+
+def factories():
+    """Match each catalog family to one public <physics>_forms(domain, degree)."""
+    providers = {name.removesuffix("_forms"): value for name, value in globals().items()
+                 if name.endswith("_forms") and not name.startswith("_") and callable(value)}
+    declared = {spec[0] for spec in CATALOG.values()}
+    if providers.keys() != declared:
+        raise ValueError(f"AFM-FORM-CATALOG: missing factories {sorted(declared - providers.keys())}, "
+                         f"undeclared factories {sorted(providers.keys() - declared)}")
+    return providers
+
+
+def _domain(physics, cell):
+    if physics == "curved_solid":
+        return _structure.curved_domain()
+    if physics in {"linear_shell", "shell_gradient", "shell_equilibrium"}:
+        return _structure.surface_domain(cell)
+    factory = mesh.create_unit_square if cell in PLANE else mesh.create_unit_cube
+    shape = (1, 1) if cell in PLANE else (1, 1, 1)
+    return factory(MPI.COMM_SELF, *shape, cell_type=mesh.CellType[cell])
+
+
 def kernels(physics, cells, degree):
-    if physics in {"linear_shell", "shell_gradient", "shell_equilibrium", "curved_solid"}:
-        if __package__:
-            from .structural_forms import surface_forms, curved_domain, thermal_forms, section_forms
-        else:
-            from structural_forms import surface_forms, curved_domain, thermal_forms, section_forms
-        if physics == "linear_shell":
-            yield from surface_forms()
-        elif physics in {"shell_gradient", "shell_equilibrium"}:
-            yield from section_forms(equilibrium=physics == "shell_equilibrium")
-        else:
-            domain = curved_domain()
-            yield from heat_forms(domain, transient=False, degree=degree)
-            yield from elastic_forms(domain, degree)
-            yield from thermal_forms(domain, degree)
-        return
+    provider = factories().get(physics)
+    if provider is None or not cells or not any(
+        name == physics and order == degree and set(cells) <= set(available)
+        for name, available, order in CATALOG.values()
+    ):
+        raise ValueError(f"AFM-FORM-CATALOG: unsupported {physics=} {cells=} {degree=}")
     for cell in cells:
-        factory = mesh.create_unit_square if cell in PLANE else mesh.create_unit_cube
-        shape = (1, 1) if cell in PLANE else (1, 1, 1)
-        domain = factory(MPI.COMM_SELF, *shape, cell_type=mesh.CellType[cell])
-        if physics == "elasticity":
-            yield from elastic_forms(domain, degree)
-        elif physics == "tet15_elasticity":
-            space = fem.functionspace(domain, elements.tet15_mass_lumped())
-            yield from forms._tet15_templates(space).values()
-        elif physics == "small_strain_j2":
-            yield from material_forms(domain, degree)
-        elif physics in {"creep", "maxwell", "creep_heat"}:
-            yield from history_forms(domain, degree, physics)
-        elif physics == "periodic_elasticity":
-            yield from periodic_forms(domain, degree)
-        elif physics == "axisymmetric_creep":
-            yield from axisymmetric_forms(domain, degree)
-        elif physics == "finite_history":
-            if __package__:
-                from .finite_history_forms import finite_history_forms
-            else:
-                from finite_history_forms import finite_history_forms
-            yield from finite_history_forms(domain, degree)
-        elif physics in {"neo_hookean", "stvk"}:
-            if __package__:
-                from .finite_strain_forms import finite_strain_forms
-            else:
-                from finite_strain_forms import finite_strain_forms
-            yield from finite_strain_forms(domain, degree, physics)
-        elif physics == "reaction_diffusion":
-            yield from reaction_forms(domain, degree)
-        else:
-            yield from heat_forms(domain, transient=physics == "transient_heat")
+        found = False
+        for expr in provider(_domain(physics, cell), degree):
+            found = True
+            yield expr
+        if not found:
+            raise ValueError(f"AFM-FORM-CATALOG: empty {physics=} {cell=} {degree=}")
 
 
-def build(destination, cache):
-    destination.mkdir(parents=True, exist_ok=False)
-    entries = {}
-    groups = {}
+def plan():
+    """Enumerate exact runtime keys without compiling or loading binaries."""
     for scope, spec in CATALOG.items():
-        keys = set()
         for expr in kernels(*spec):
             if isinstance(expr, tuple):
-                normalized, key = expr, expression_key(*expr)
+                yield scope, expression_key(*expr), expr
             else:
                 normalized, _ = signature(expr)
-                key = forms._operator_signature(normalized)
-            keys.add(key)
-            if key in entries:
-                continue
-            _, module, _ = dolfinx.jit.ffcx_jit(
-                MPI.COMM_SELF, normalized, form_compiler_options={"scalar_type": np.float64},
-                jit_options={"cache_dir": cache})
-            symbol, = [s for s in dir(module.lib) if s.startswith(("form_", "expression_"))]
-            binary = Path(shutil.copy(module.__file__, destination))
-            entries[key] = {
-                "module": module.__name__, "symbol": symbol,
-                "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
-            }
-        groups[scope] = sorted(keys)
-    record = {"runtime": identity(), "forms": entries, "groups": groups}
+                yield scope, forms._operator_signature(normalized), normalized
+
+
+def _planned_integrals(extra):
+    """Append reviewed UFL integrals, never a solver or project-specific factory."""
+    yield from plan()
+    for key, normalized in _integrals(extra):
+        yield EXTRA, key, normalized
+
+
+def _batches(groups, size, extra=()):
+    """Keep each physical key once. Never mix UFCx forms and expressions."""
+    if size < 1:
+        raise ValueError("Expected a positive batch size.")
+    seen = set()
+    pending = {False: {}, True: {}}
+    for scope, key, expr in _planned_integrals(extra):
+        if scope == EXTRA and key in seen:
+            continue
+        groups.setdefault(scope, set()).add(key)
+        if key in seen:
+            continue
+        seen.add(key)
+        batch = pending[isinstance(expr, tuple)]
+        batch[key] = expr
+        if len(batch) == size:
+            pending[isinstance(expr, tuple)] = {}
+            yield batch
+    for batch in pending.values():
+        if batch:
+            yield batch
+
+
+def build(destination, cache, *, batch_size=8, extra=()):
+    started = perf_counter()
+    destination.mkdir(parents=True, exist_ok=False)
+    groups = {scope: set() for scope in CATALOG}
+    entries = compile_batches(_batches(groups, batch_size, extra), destination, cache)
+    groups = {scope: sorted(keys) for scope, keys in groups.items()}
+    record = {"runtime": identity(), "forms": entries, "groups": groups,
+              "bindings_sha256": binding_digest(entries, groups)}
+    index_bindings(record, scopes=(*CATALOG, EXTRA) if EXTRA in groups else CATALOG)
     (destination / "manifest.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+
+    print(json.dumps({"scopes": len(groups), "references": sum(map(len, groups.values())),
+                      "modules": len({e["module"] for e in entries.values()}),
+                      "unique_kernels": len(entries), "seconds": round(perf_counter() - started, 2),
+                      "bytes": sum(p.stat().st_size for p in destination.iterdir())}))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument("--batch-size", type=int, default=8, choices=(1, 2, 4, 8),
+                        help="Maximum exports per module. Use 1 for the original single-export layout.")
     args = parser.parse_args()
     if dolfinx.has_petsc:
         # Development control on a PETSc host. Windows builds use their real runtime.
         from unittest.mock import patch
         with patch.object(dolfinx, "has_petsc", False):
-            build(args.destination, args.cache)
+            build(args.destination, args.cache, batch_size=args.batch_size)
     else:
-        build(args.destination, args.cache)
+        build(args.destination, args.cache, batch_size=args.batch_size)

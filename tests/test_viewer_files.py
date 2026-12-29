@@ -73,6 +73,48 @@ def test_result_manifest_uses_the_same_local_file_as_show(tmp_path):
         directory.result(manifest)
 
 
+def test_named_run_checks_only_its_registered_display_files(tmp_path, monkeypatch):
+    from agentfem import provenance
+
+    run = tmp_path / "001-earlier"
+    run.mkdir()
+    manifest, index, data = (run / name for name in ("result.json", "mesh.xdmf", "mesh.h5"))
+    index.write_text('<Xdmf><DataItem Format="HDF">mesh.h5:/p</DataItem></Xdmf>')
+    data.write_bytes(b"first")
+    extra = run / "unrelated.csv"
+    extra.write_bytes(b"other")
+    record = {"schema": "agentfem.simulation-result", "status": "completed",
+              "metadata": {"visualization": {"primary_artifact": "index"}},
+              "artifacts": {"index": index.name, "heavy": data.name, "report": extra.name}}
+    record["provenance_seal"] = provenance.seal_manifest(record, base=run, producer_version="test")
+    manifest.write_text(json.dumps(record))
+    directory = ResultDirectory(tmp_path)
+    read = []
+    digest = provenance._file_digest
+
+    def observe(path):
+        read.append(path)
+        return digest(path)
+
+    monkeypatch.setattr(provenance, "_file_digest", observe)
+    assert directory.result(manifest) == index
+    assert sorted(read) == sorted([index, data])
+    data.write_bytes(b"other")  # same size
+    with pytest.raises(ValueError, match="AFM-SEAL-004.*mesh.h5"):
+        directory.result(manifest)
+    assert directory.result(index) == index
+    data.write_bytes(b"first")
+    assert directory.result(manifest) == index
+    record["metadata"]["title"] = "changed"
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match="AFM-SEAL-003"):
+        directory.result(manifest)
+    record["provenance_seal"]["seal_id"] = "changed"
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match="AFM-SEAL-002"):
+        directory.result(manifest)
+
+
 def test_reject_parent_and_symlink_escape(tmp_path):
     root = tmp_path / "project"
     root.mkdir()

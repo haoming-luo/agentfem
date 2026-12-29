@@ -3,6 +3,20 @@
 """Typed trial-domain failures; only an owning Procedure may choose to retry."""
 
 
+class MaterialReturnError(RuntimeError):
+    """A valid trial failed the local constitutive convergence test.
+
+    The caller may retry a smaller increment, never accept the failed row.
+    Batch adapters map point_id back to the input order as they unwind.
+    """
+
+    def __init__(self, message, replay, *, point_id=None):
+        import json
+        super().__init__(message + " Replay: " + json.dumps(replay, separators=(",", ":")))
+        self.replay = replay
+        self.point_id = point_id
+
+
 class RecoverableTrialError(ValueError):
     """A provisional evaluation is outside a supported provider's domain.
 

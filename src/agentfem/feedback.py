@@ -1013,6 +1013,12 @@ def _support_suggestions(error: Mapping[str, object] | None) -> tuple[str, ...]:
             "inspect models.step_capability(model, target=..., options=...). "
             "Do not substitute another physical model to bypass an unsupported combination."
         )
+    elif code == "AF-SHELL-MATERIAL-RETURN":
+        suggestions.append(
+            "Check error.details in the local execution.json for the last accepted time, "
+            "point and layer. The trial stress was not accepted. Check material units and "
+            "support at first contact; use a smaller increment or steps.automatic."
+        )
     elif stage == "model_preflight" or code.startswith("AFM-STEP") or code.startswith("AFM-CONSTRAINT"):
         suggestions.append("Review the recorded object and hint with model.validate()/model.check() on the original modeling path. "
             "`agentfem check --json` checks project structure, not the constructed model.")

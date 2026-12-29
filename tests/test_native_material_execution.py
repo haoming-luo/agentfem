@@ -16,7 +16,7 @@ def test_invalid_tile_size_rejected_before_binding(tile_size):
             identity={}, fallback=lambda _: None, tile_size=tile_size)
 
 
-@pytest.mark.parametrize('fault', ['stress', 'state', 'work', 'asymmetric', 'untouched', 'force_overflow'])
+@pytest.mark.parametrize('fault', ['stress', 'state', 'work', 'asymmetric', 'untouched', 'force_overflow', 'mixed_repair'])
 @pytest.mark.parametrize('workers', [1, 3])
 @pytest.mark.parametrize('tile_size', [None, 7])
 def test_checked_worker_rejects_invalid_output_before_publication(fault, workers, tile_size):
@@ -29,6 +29,8 @@ def test_checked_worker_rejects_invalid_output_before_publication(fault, workers
     schema = MaterialStateSchema('one', (MaterialStateVariable('q'),))
     n = 37
     f = np.tile(np.eye(3), (n, 1, 1))
+    if fault == 'mixed_repair':
+        f[-1, 0, 0] = 1.2
     request = MaterialPointArrayBatchInput(f, f, np.zeros((n, 1)), schema, 0., .001)
     def reference(r):
         return constitutive.ExplicitMaterialBatchOutput(np.zeros((r.point_count,3,3)),
@@ -41,6 +43,13 @@ def test_checked_worker_rejects_invalid_output_before_publication(fault, workers
         np.ctypeslib.as_array(stress, shape=(count*9,))[:] = 0.
         np.ctypeslib.as_array(state, shape=(count,))[:] = 0.
         np.ctypeslib.as_array(work, shape=(count,))[:] = 0.
+        if fault == 'mixed_repair':
+            # A single rejected point at the far end must not clear
+            # a first-pass failure on a worker with zero repair rows.
+            if f1[9*(count-1)] > 1.:
+                status[count-1] = 1
+            if f1[0] == 1.:
+                stress[0] = float('nan')
         if fault == 'stress': stress[0] = float('nan')
         if fault == 'state': state[0] = float('nan')
         if fault == 'work': work[0] = float('inf')

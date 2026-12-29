@@ -7,7 +7,6 @@ from agentfem import fields, loads, mesh, models, operators, project, studies, u
 
 
 def main():
-    run = project.current_run(project_root=Path(__file__).resolve().parent)
     length, width, thickness = 100., 20., 2.
     young, poisson = 200_000., 0.  # MPa; zero Poisson ratio gives pure cylindrical bending
     moment = 20.  # N mm per mm of free edge, about +Y
@@ -30,6 +29,7 @@ def main():
     model.load(couple)
 
     step = model.step(target=shell, K=stiffness)
+    run = project.current_run(project_root=Path(__file__).resolve().parent, comm=panel.comm)
     result = step.solve_result(output=run.artifact("results.xdmf"), strict_output=True,
                                field_variables=("SF", "SM", "SQ", "S_SP1", "S_SP2", "S_SP3"))
     # For nu=0 the section rigidity per unit width is E*t^3/12.

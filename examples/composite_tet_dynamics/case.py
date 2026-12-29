@@ -18,17 +18,19 @@ from agentfem import (
     elements,
     loads,
     results,
+    units,
     project,
+    provenance,
 )
 
 
 def main():
-    run = project.current_run(project_root=Path(__file__).parent)
+    run = project.current_run(project_root=Path(__file__).parent, comm=MPI.COMM_WORLD)
     domain = mesh.cuboid(
         (0, 0, 0), (1, 1, 1), (1, 1, 1), comm=MPI.COMM_WORLD, cell_type="tetrahedron"
     )
     model = models.create(
-        study=studies.dynamic_solid(dimension=3, method="explicit"), mesh=domain
+        study=studies.dynamic_solid(dimension=3, method="explicit"), mesh=domain, units=units.si()
     )
     u = model.field(
         fields.displacement(
@@ -48,9 +50,16 @@ def main():
             "station", at=(1, 0.5, 0.5), length_unit="m", time_unit="s"
         ),
     )
-    if domain.comm.rank == 0:
-        results.write_dynamic_history(result, run.output_directory / "history.csv")
-    run.publish(result)
+    # Composite fields are gathered on rank zero. Publish that one inventory.
+    def publish():
+        if domain.comm.rank != 0:
+            return
+        csv, metadata = results.write_dynamic_history(result, run.artifact("history.csv"))
+        result.add_artifact("history_csv", csv, required=True)
+        result.add_artifact("history_metadata", metadata, required=True)
+        run.publish(result)
+
+    provenance.collective_call(publish, comm=domain.comm, label="Composite output")
     return result
 
 

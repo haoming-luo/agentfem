@@ -514,3 +514,23 @@ def test_nodal_amplitude_change_rejected_on_restart(tmp_path):
     changed = build(2)
     with pytest.raises(ValueError):
         changed.load_checkpoint(tmp_path / "checkpoint")
+
+
+def test_explicit_duration_respects_stability_and_endpoint():
+    model, u = setup_model(2)
+    mass = model.lumped_mass(u, method="tet10_hrz")
+    def build(**options):
+        return model.step(target=u, mass=mass, progress=False, **options)
+
+    bound = build(dt="auto", steps=1).stability.selected
+    for ratio, count in ((.25, 1), (2., 2), (2.25, 3)):
+        step = build(dt="auto", duration=bound * ratio)
+        assert step.steps == count
+        assert 0 < step.dt <= bound
+        assert step.steps * step.dt == pytest.approx(bound * ratio, rel=1e-14)
+    for invalid in ({"duration": 0}, {"duration": np.inf}, {"duration": -1.},
+                    {"duration": True}, {"duration": 1., "steps": 1}, {}):
+        with pytest.raises((ValueError, TypeError), match="duration"):
+            build(dt="auto", **invalid)
+    with pytest.raises((ValueError, TypeError), match="duration"):
+        build(dt=bound, duration=2 * bound)

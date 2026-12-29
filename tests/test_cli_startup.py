@@ -2,24 +2,32 @@
 
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 
 import pytest
 
-from agentfem import __version__
+import agentfem
+
+
+def _cli_env(tmp_path):
+    # Pytest's source path isn't inherited by a fresh interpreter. Follow
+    # the actual package under test, including when testing an installed wheel.
+    return {**os.environ, "PYTHONPATH": str(Path(agentfem.__file__).resolve().parents[1]),
+            "AGENTFEM_STATE_HOME": str(tmp_path / "state"), "AGENTFEM_TELEMETRY": "off"}
 
 
 @pytest.mark.parametrize("arguments,expected_code,expected_text", [
     (["--help"], 0, "usage: agentfem"),
-    (["--version"], 0, __version__),
+    (["--version"], 0, agentfem.__version__),
     (["init", "--help"], 0, "--template"),
     (["run", "--help"], 0, "--name"),
     (["doctor", "--help"], 0, "--json"),
     (["unknown-command"], 2, "invalid choice"),
 ])
 def test_cli_help_version_and_usage_do_not_import_numerical_runtime(
-    arguments, expected_code, expected_text,
+    tmp_path, arguments, expected_code, expected_text,
 ):
     code = '''
 import importlib.abc
@@ -33,6 +41,7 @@ from agentfem.cli import main
 raise SystemExit(main())
 '''
     result = subprocess.run([sys.executable, "-c", code, *arguments],
+                            cwd=tmp_path, env=_cli_env(tmp_path),
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == expected_code, result.stdout + result.stderr
     assert expected_text in result.stdout + result.stderr
@@ -66,7 +75,7 @@ raise SystemExit(main(["doctor", "--json"]))
 '''
     result = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=30,
-        env={**os.environ, "AGENTFEM_STATE_HOME": str(tmp_path / "state")},
+        cwd=tmp_path, env=_cli_env(tmp_path),
     )
     assert result.returncode == 2, result.stdout + result.stderr
     report = json.loads(result.stdout)

@@ -20,6 +20,7 @@
 [Installation](getting_started.md) ·
 [Examples](examples/index.md) ·
 [Python API](reference/api.md) ·
+[0.6.0 · Remote projects](release_060.md) ·
 [0.5.6 · Native Windows installation](release_056.md) ·
 [Release notes](https://github.com/haoming-luo/agentfem/releases) ·
 [Apache-2.0 license](licensing.md)
@@ -31,11 +32,11 @@
 | I want to... | Go to... |
 | --- | --- |
 | See what I can build or try a browser demo | [Explore AgentFEM](examples/explore.md) |
-| Understand what an AI agent does and how to check its results | [AI in finite element analysis: a worked example](https://lab.haoming-luo.com/ai-finite-element/) |
 | Install AgentFEM | [Getting started](get_started/index.md) |
 | Build a solid, thermal, dynamic, or creep analysis | [User guide](guide/index.md) |
 | Reproduce an executable capability | [Examples](examples/index.md) |
 | Connect Codex or another compatible agent | [AgentFEM MCP](agents/mcp.md) |
+| Check an AI-assisted analysis | [Worked example: model assumptions and results](https://lab.haoming-luo.com/ai-finite-element/) |
 | Look up an equation, output variable, or function | [Theory and reference](reference/index.md) |
 
 The public workflow follows the concepts used in an engineering analysis:

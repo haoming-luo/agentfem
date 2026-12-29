@@ -30,7 +30,9 @@ def write_case(tmp_path, shape, center):
 
 @pytest.mark.parametrize('width', [1, 2, 3, 4, 6, 9, 12, 24])
 @pytest.mark.parametrize('center', ['Cell', 'Node'])
-def test_standard_writer_native_reader_and_surface(tmp_path, width, center):
+def test_standard_writer_native_reader_and_surface(tmp_path, width, center, monkeypatch):
+    from agentfem.results import inspection
+    monkeypatch.setattr(inspection, "_read", lambda *a: pytest.fail("Loaded an entire display frame"))
     path = write_case(tmp_path, (width,), center)
     reader = pv.get_reader(path)  # independent reader, no AgentFEM repair
     for frame in (0, 1):
@@ -38,6 +40,10 @@ def test_standard_writer_native_reader_and_surface(tmp_path, width, center):
         grid = reader.read()
         count = grid.n_cells if center == 'Cell' else grid.n_points
         values = (grid.cell_data if center == 'Cell' else grid.point_data)['History']
+        pick = results.probe_visualization(path, field="History", frame=frame - 2,
+                                           **{"cell" if center == "Cell" else "node": count-1})
+        assert pick["time"] == (.25, .5)[frame] and pick["frame"] == frame
+        np.testing.assert_array_equal(pick["value"], values[-1])
         assert values.shape == ((count,) if width == 1 else (count, 3 if width == 2 else width))
         root = ET.parse(path)
         item = root.findall('.//Grid[@GridType="Uniform"]')[frame].find('Attribute[@Name="History"]/DataItem')
@@ -63,13 +69,36 @@ def test_standard_writer_native_reader_and_surface(tmp_path, width, center):
         assert root.find('.//Attribute[@Name="History"]').get('AttributeType') == 'Matrix'
 
 
-@pytest.mark.parametrize('width', [4, 6, 9, 12, 24])
+@pytest.mark.parametrize("corrupt", ["time", "shape", "tuple", "geometry", "duplicate"])
+def test_direct_probe_rejects_inconsistent_saved_data(tmp_path, corrupt):
+    path = write_case(tmp_path, (4,), "Cell")
+    root = ET.parse(path)
+    grid = root.findall(".//Grid[@GridType='Uniform']")[-1]
+    field = grid.find('Attribute[@Name="History"]')
+    if corrupt == "duplicate":
+        grid.append(field)
+    elif corrupt == "shape":
+        field.find("DataItem").set("Dimensions", "3 1 4")
+    elif corrupt == "time":
+        grid.find("Time").set("Value", "9")
+    else:
+        with h5py.File(path.with_suffix(".h5"), "r+") as h5:
+            key = "Geometry" if corrupt == "geometry" else "Cell/History"
+            h5[f"Frames/0001/{key}"][0] = np.nan
+    root.write(path)
+    with pytest.raises(ValueError):
+        results.probe_visualization(path, field="History", cell=0)
+
+
+@pytest.mark.parametrize('width,kind', [(k, 'Matrix') for k in (4, 6, 9, 12, 24)] + [(4, 'Tensor')])
 @pytest.mark.parametrize('center', ['Cell', 'Node'])
-def test_legacy_matrix_is_read_without_editing_source(tmp_path, width, center):
+def test_legacy_matrix_is_read_without_editing_source(tmp_path, width, kind, center, monkeypatch):
+    from agentfem.results import inspection
     path = write_case(tmp_path, (width,), center)
     tree = ET.parse(path)
     files = {path}
     for attribute in tree.findall('.//Attribute[@Name="History"]'):
+        attribute.set('AttributeType', kind)
         item = attribute.find('DataItem')
         filename, key = item.text.strip().rsplit(':', 1)
         hdf = path.parent/filename
@@ -90,6 +119,11 @@ def test_legacy_matrix_is_read_without_editing_source(tmp_path, width, center):
         filename, key = item.text.strip().rsplit(':', 1)
         with h5py.File(path.parent/filename) as handle:
             np.testing.assert_array_equal(data['History'], handle[key][:])
+        with monkeypatch.context() as check:
+            check.setattr(inspection, "_read", lambda *a: pytest.fail("Unexpected VTK fallback"))
+            pick = results.probe_visualization(path, frame=frame, field="History",
+                                               **{"cell" if center == "Cell" else "node": 0})
+            np.testing.assert_array_equal(pick["value"], data["History"][0])
         assert grid.extract_surface(algorithm='dataset_surface').n_cells == 4
     assert before == {p: sha256(p.read_bytes()).hexdigest() for p in files}
 
@@ -112,7 +146,8 @@ def test_legacy_matrix_rejects_inconsistent_dimensions(tmp_path):
 
 
 @pytest.mark.parametrize('width', [2, 6, 9, 24])
-def test_composite_writer_preserves_arbitrary_state_shape(tmp_path, width):
+def test_composite_writer_preserves_arbitrary_state_shape(tmp_path, width, monkeypatch):
+    from agentfem.results import inspection
     from test_composite_tet_workflow import build
     from agentfem.results._composite_tet import CompositeTetTimeSeries
 
@@ -125,6 +160,11 @@ def test_composite_writer_preserves_arbitrary_state_shape(tmp_path, width):
         writer.write_fields(0., primary, field)
     grid = pv.read(path)
     assert grid.n_cells == 72
+    monkeypatch.setattr(inspection, "_read", lambda *a: pytest.fail("Loaded an entire frame"))
+    probe = results.probe_visualization(path, field="History", cell=71)
+    np.testing.assert_array_equal(probe["value"], grid.cell_data["History"][71])
+    node = results.probe_visualization(path, field="U", node=0)
+    np.testing.assert_array_equal(node["value"], grid.point_data["U"][0])
     assert grid.cell_data['History'].shape == (72, 3 if width == 2 else width)
     np.testing.assert_array_equal(grid.cell_data['History'][:, :width], np.tile(np.arange(width)+1., (72, 1)))
     assert grid.extract_surface(algorithm='dataset_surface').n_cells > 0

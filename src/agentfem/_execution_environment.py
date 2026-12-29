@@ -6,6 +6,9 @@ from pathlib import Path
 import platform
 import re
 
+THREAD_VARIABLES = ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS',
+                    'BLIS_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS', 'NUMEXPR_NUM_THREADS')
+
 
 def _read(path):
     try:
@@ -41,6 +44,32 @@ def _storage(path, mountinfo):
             "detection": "path_fallback" if selected is None else "mountinfo"}
 
 
+def visible_cpus():
+    """Keep the scheduler view consistent in planning and execution."""
+    try:
+        return len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        return getattr(os, "process_cpu_count", os.cpu_count)()
+
+
+def _physical_memory():
+    """Read physical bytes without adding a monitoring dependency."""
+    try:
+        if platform.system() == "Windows":
+            import ctypes
+
+            # MEMORYSTATUSEX starts with two DWORDs followed by seven DWORDLONGs.
+            values = (ctypes.c_uint64 * 8)()
+            values[0] = ctypes.sizeof(values)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(values)):
+                return {"MemTotal": values[1], "MemAvailable": values[2]}
+        elif platform.system() == "Darwin":
+            return {"MemTotal": os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")}
+    except (AttributeError, ImportError, OSError, ValueError):
+        pass
+    return {}
+
+
 def execution_environment(*, project, output):
     """Cheap snapshot at preflight/run boundaries; no subprocess or benchmark."""
     wsl = platform.system() == "Linux" and (
@@ -48,11 +77,8 @@ def execution_environment(*, project, output):
     mountinfo = _read('/proc/self/mountinfo') if wsl else ""
     storage = {name: _storage(path, mountinfo) for name, path in
                (("project", project), ("output", output))} if wsl else {}
-    try:
-        cpus = len(os.sched_getaffinity(0))
-    except (AttributeError, OSError):
-        cpus = os.cpu_count()
-    memory = {}
+    cpus = visible_cpus()
+    memory = _physical_memory()
     if platform.system() == "Linux":
         for line in _read('/proc/meminfo').splitlines():
             key, _, value = line.partition(':')
@@ -60,10 +86,7 @@ def execution_environment(*, project, output):
                 parts = value.split()
                 if len(parts) == 2 and parts[0].isdigit() and parts[1] == 'kB':
                     memory[key] = int(parts[0]) * 1024
-    threads = {name: os.environ[name] for name in
-               ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS',
-                'BLIS_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS', 'NUMEXPR_NUM_THREADS')
-               if name in os.environ}
+    threads = {name: os.environ[name] for name in THREAD_VARIABLES if name in os.environ}
     # Requested operational settings, not evidence that a provider was selected
     # or that an MPI progress thread is actually active. Keep a fixed allowlist:
     # environment snapshots must not capture unrelated credentials.

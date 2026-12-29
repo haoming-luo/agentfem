@@ -1,0 +1,123 @@
+{
+  "results": [
+    {
+      "device": "cuda",
+      "rods": 1025,
+      "cells": 8200,
+      "dt": 0.01,
+      "steps": 224,
+      "scalar_max_abs": {
+        "u": 8.500145032286355e-17,
+        "v": 3.608224830031759e-16,
+        "a": 4.427014310692812e-15,
+        "stress": 3.1086244689504383e-15,
+        "plastic": 2.7321894746634712e-17,
+        "peeq": 4.7271214720367993e-17,
+        "pressure": 6.494804694057166e-15,
+        "contact_energy": 1.0245710529988017e-17,
+        "bond": 4.911435841359335e-17,
+        "damage": 8.673617379884035e-16,
+        "maximum_opening": 2.7755575615628914e-17,
+        "impulse_balance": 4.440892098500626e-16
+      },
+      "numpy_max_abs": {
+        "u": 8.673617379884035e-17,
+        "v": 7.355227538141662e-16,
+        "a": 1.6726203755368374e-14,
+        "stress": 8.326672684688674e-15,
+        "plastic": 3.946495907847236e-17,
+        "peeq": 5.5077470362263625e-17,
+        "pressure": 6.522560269672795e-15,
+        "contact_energy": 1.2793585635328952e-17,
+        "bond": 9.269928574751063e-17,
+        "damage": 5.551115123125783e-16,
+        "maximum_opening": 4.163336342344337e-17,
+        "impulse_balance": 9.992007221626409e-16
+      },
+      "peak_pressure": 0.7987350648282351,
+      "peak_damage": 0.9948870250421712,
+      "peak_peeq": 0.006442624354305143,
+      "numpy_ms": [
+        1274.0973319999966,
+        615.7305379999798,
+        601.7886420000309
+      ],
+      "target_ms": [
+        332.0804919999887,
+        315.9045329999799,
+        336.4468830000078
+      ],
+      "timing": "full trajectories incl. setup, transfers and final readback, excluding checks",
+      "nvidia_verified": true,
+      "torch": "2.14.1+cu130",
+      "speedup": 1.8541605208173468,
+      "gpu": "Tesla T4",
+      "cuda": "13.0"
+    },
+    {
+      "device": "cuda",
+      "rods": 8192,
+      "cells": 65536,
+      "dt": 0.01,
+      "steps": 224,
+      "scalar_max_abs": {
+        "u": 8.500145032286355e-17,
+        "v": 3.608224830031759e-16,
+        "a": 4.427014310692812e-15,
+        "stress": 3.1086244689504383e-15,
+        "plastic": 2.7321894746634712e-17,
+        "peeq": 4.7271214720367993e-17,
+        "pressure": 6.494804694057166e-15,
+        "contact_energy": 1.0245710529988017e-17,
+        "bond": 4.911435841359335e-17,
+        "damage": 8.673617379884035e-16,
+        "maximum_opening": 2.7755575615628914e-17,
+        "impulse_balance": 4.440892098500626e-16
+      },
+      "numpy_max_abs": {
+        "u": 1.1796119636642288e-16,
+        "v": 8.534839501805891e-16,
+        "a": 1.9616253066345735e-14,
+        "stress": 9.783840404509192e-15,
+        "plastic": 4.9873299934333204e-17,
+        "peeq": 8.153200337090993e-17,
+        "pressure": 6.300515664747763e-15,
+        "contact_energy": 1.3227266504323154e-17,
+        "bond": 1.0232158002831948e-16,
+        "damage": 6.938893903907228e-16,
+        "maximum_opening": 6.245004513516506e-17,
+        "impulse_balance": 1.3322676295501878e-15
+      },
+      "peak_pressure": 0.7987350648282351,
+      "peak_damage": 0.9948870250421712,
+      "peak_peeq": 0.006442624354305143,
+      "numpy_ms": [
+        6530.3177370000185,
+        6571.50200999996,
+        6097.276504999968
+      ],
+      "target_ms": [
+        388.5929140000144,
+        373.8757869999745,
+        362.9788839999719
+      ],
+      "timing": "full trajectories incl. setup, transfers and final readback, excluding checks",
+      "nvidia_verified": true,
+      "torch": "2.14.1+cu130",
+      "speedup": 17.46654360636749,
+      "gpu": "Tesla T4",
+      "cuda": "13.0"
+    }
+  ],
+  "source_sha256": {
+    "_cohesive_arrays.py": "771ca614248a6d704946d3a0d061c34ee995d0c6b0cf5edd25263e42b85645c4",
+    "dependencies.py": "b8a645cb4892657bcb641d1fdabe947773c16217aa9663af86f4af43e3cab14a",
+    "_contact_path_guard.py": "0b4bfb206ce810909cf084d8e8d228521b0d8138c74322e4b853d674b34d2b35",
+    "time/_explicit_arrays.py": "f8677bd5459a418e244da7cc03094b9c8024d208d66598838d67c71a58e88b8d",
+    "boundary_models/contact_response.py": "df4419487c50cfb386a5aca82fff560af5bd1dec2336ab23d43878d8197d54ed",
+    "boundary_models/rigid.py": "e186d70f676e1e1950e08d54ba7b2aaab9f6e82e3abaf3393a0a2b82b08da4c4",
+    "constitutive/plasticity.py": "d20ee2690b291437a91ce08fca8008326e50a5044a81ec8cf10be66bf14f6fe9",
+    "constitutive/_j2_batch.py": "0a31790908071f26d35ff74b9766a1dd28a6762cc589c2e2b2f3ca1208b4df9a",
+    "verify_coupled_explicit.py": "4edc026b5420109c40ac2e2565a891c297be0f7064215f1d3f487ca065b0a7e3"
+  }
+}

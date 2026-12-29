@@ -233,10 +233,7 @@ class FiniteUniformHexResidual:
     def _exchange_gradient(self, owned):
         """Use the backend's quadrature ghost layout; do not own extra history."""
         exchange = self._gradient_exchange
-        # Quadrature dof order need not equal cell order on a partition.
-        indices = exchange._array_indices()[: owned.size]
-        exchange.function.x.array[indices] = owned.ravel()
-        exchange.function.x.scatter_forward()
+        exchange._write_cell_prefix(owned)
         return exchange.values
 
     @contextmanager
@@ -354,7 +351,8 @@ class FiniteUniformHexResidual:
                     if need_volume:
                         if jacobian is None:
                             jacobian = determinants_3x3(gradient)
-                        options = bulk_viscosity.options(jacobian)
+                        if not fused:
+                            options = bulk_viscosity.options(jacobian)
                 if fused:
                     from .explicit_execution import prepare_kernel_damped_response
                     plan = getattr(self, "_incidence", None)
@@ -365,7 +363,7 @@ class FiniteUniformHexResidual:
                         prepared, element, viscosity = prepare_kernel_damped_response(
                             self.execution_kernel, self._execution_geometry, self, material,
                             displacement, gradient,
-                            nodal_velocity=rates.reshape(-1, 3), options=options,
+                            nodal_velocity=rates.reshape(-1, 3), options=options, jacobian=jacobian,
                             _increment=velocity.increment.reshape(-1, 3) if compact else None,
                             deformation_gradient_old=deformation_gradient_old,
                             time=time, time_increment=time_increment)

@@ -402,7 +402,72 @@ PyObject *batch(PyObject *, PyObject *args) {
     Py_RETURN_NONE;
 }
 
+// S = [I, zI]. Compute w S^T p and (w S^T A) S in the original
+// layer order, without materializing 53 doubles per layer or dense GEMMs.
+static bool integrate(const double *g, const double *old, const double *z, const double *w,
+                      Py_ssize_t layers, const Law &law, double *f, double *state,
+                      double *force, double *tangent) {
+    std::fill_n(force,12,0.);
+    std::fill_n(tangent,144,0.);
+    for (Py_ssize_t j=0; j<layers; ++j, f+=9, old+=10, state+=10) {
+        double row[53], a[3], b[3];
+        for (int i=0;i<3;++i) {
+            a[i]=f[3*i]=g[2*i]+z[j]*g[6+2*i];
+            b[i]=f[3*i+1]=g[2*i+1]+z[j]*g[7+2*i];
+        }
+        if (!point<false>(f,old,law,row)) return false;
+        for (int i=0;i<3;++i) {
+            int k=(i+1)%3, l=(i+2)%3;
+            f[3*i+2]=(a[k]*b[l]-a[l]*b[k])*row[52];
+        }
+        std::copy_n(row+42,10,state);
+        for (int i=0;i<12;++i) {
+            const double factor=i<6 ? w[j] : w[j]*z[j];
+            force[i]+=factor*row[i%6];
+            for (int k=0;k<6;++k) {
+                const double v=factor*row[6+6*(i%6)+k];
+                tangent[12*i+k]+=v;
+                tangent[12*i+k+6]+=v*z[j];
+            }
+        }
+    }
+    return true;
+}
+
+// Only rows marked complete may be read. A rejected layer invalidates
+// its entire section, never the other independent sections in the block.
+PyObject *sections(PyObject *, PyObject *args) {
+    PyObject *obj[10];
+    Law l{};
+    if (!PyArg_ParseTuple(args,"OOOOOOOOOOdddddd",&obj[0],&obj[1],&obj[2],&obj[3],&obj[4],
+            &obj[5],&obj[6],&obj[7],&obj[8],&obj[9],&l.E,&l.nu,&l.A,&l.B,&l.H,&l.S))
+        return nullptr;
+    Buffer b[10];
+    for (int i=0;i<10;++i)
+        if (!b[i].load(obj[i],i>=6)) return nullptr;
+    l.ep=b[2].data(); l.sy=b[3].data(); l.n=b[2].size();
+    const Py_ssize_t n=b[0].size()/12, layers=b[4].size();
+    if (l.n<2 || b[3].size()!=l.n || layers<2 || b[5].size()!=layers ||
+        b[0].size()%12 || b[8].size()!=12*n || b[9].size()%144 || b[9].size()/144!=n ||
+        b[1].size()%10 || b[1].size()/10%layers || b[1].size()/10/layers!=n ||
+        b[6].size()/9!=b[1].size()/10 || b[6].size()%9 || b[7].size()!=b[1].size()) {
+        PyErr_SetString(PyExc_ValueError,"Invalid Hill section buffer lengths.");
+        return nullptr;
+    }
+    PyObject *mask=PyBytes_FromStringAndSize(nullptr,n);
+    if (!mask) return nullptr;
+    char *valid=PyBytes_AS_STRING(mask);
+    Py_BEGIN_ALLOW_THREADS
+    for (Py_ssize_t i=0;i<n;++i)
+        valid[i]=integrate(b[0].data()+12*i,b[1].data()+10*i*layers,b[4].data(),b[5].data(),
+                     layers,l,b[6].data()+9*i*layers,b[7].data()+10*i*layers,
+                     b[8].data()+12*i,b[9].data()+144*i);
+    Py_END_ALLOW_THREADS
+    return mask;
+}
+
 PyMethodDef methods[] = {{"batch", batch<false>, METH_VARARGS, nullptr},
+                         {"_section_mask", sections, METH_VARARGS, nullptr},
                          {"barlat", batch<true>, METH_VARARGS, nullptr},
                          {nullptr, nullptr, 0, nullptr}};
 PyModuleDef module = {PyModuleDef_HEAD_INIT, "_hill_surface", nullptr, -1, methods};

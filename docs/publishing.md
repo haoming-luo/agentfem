@@ -7,6 +7,32 @@ to the native candidate and must not be presented as the tested native build.
 Build identity matters: equal development version strings do not imply equal
 source, interfaces or accelerators.
 
+[Conda release checks](https://github.com/haoming-luo/agentfem/blob/main/packaging/conda/README.md) use the same sdist.
+The Unix jobs check native dispatch, rollback and numerical agreement.
+Public channel readiness is checked separately after the feedstock build.
+
+## Release materials
+
+Lead with one new capability a reader can use. Keep examples as evidence.
+Give one installed command, its expected observation and an independent check.
+Identify the revision, hardware, sample size, baseline, units and scope of
+each measurement. Separate operator timings from project timings.
+
+Keep claims as searchable text alongside accessible, downloadable figures.
+Use the AgentFEM name, release status and source. Link the original inputs
+and data. For comparisons cite the other product's own documentation and
+compare like operations; do not imply file compatibility or endorsement.
+
+Use one visual system for release art. Set the AgentFEM name and version
+in the image itself. Use Helvetica Neue (semibold headings), PingFang SC
+or Hiragino Sans GB for Chinese, with a sans-serif fallback. Use ink
+`#06090E` on paper `#F5F8FC`, or reverse them for the lead figure. On ink,
+use mist `#ABBACB` for supporting text, cyan `#61DAFF` for emphasis and
+amber `#FFAD73` sparingly. Scientific scales take precedence over brand
+colors. Pair a 2400 × 1260 figure with descriptive alt text, units, a
+machine-readable table and a reproducible plot command. Show pass and
+fail in words, not by color alone.
+
 ## First-Time PyPI Setup
 
 1. Create or log in to the PyPI account that will own `agentfem`.
@@ -22,13 +48,21 @@ without storing a long-lived PyPI API token in repository secrets.
 
 ## Release Checklist
 
+When the integration PR is the release candidate, include the version freeze
+as its final, separately reviewable commit **before merging**. Finish review
+and CI on that exact head. This keeps the PR, main and immutable tag checks
+while avoiding a second main regression solely for renumbering. Use a
+separate freeze PR when development has already merged or the scope is open.
+
 1. Update the version in `pyproject.toml`.
 2. Update `__version__` in `src/agentfem/__init__.py`.
 3. Update `CITATION.cff`, `CHANGELOG.md`, `docs/agentfem.json`, the versioned
    release contract and release notes together. Keep scientific maturity and
    open evidence gates explicit; a stable package does not promote every
    experimental workflow.
-4. Run the smoke examples in a FEniCSx environment.
+4. Run the smoke examples in a dedicated FEniCSx environment. Install
+   `meshio` there before `--smoke`, as CI does: the periodic-cell check
+   imports an Abaqus mesh. This dependency remains optional for users.
 5. Commit the candidate and build from a clean packaging workspace into fresh
    output directories. Preserve existing artifacts; do not clear a user's
    build/output tree. The release gate rejects runtime-file identity drift.
@@ -69,6 +103,31 @@ The macOS native wheel is separately built from the same source archive and
 tested on macOS. A local macOS check is not Windows/WSL host acceptance.
 Confirm the publication job and the uploaded artifact hashes before announcing
 availability. A merged PR or tag alone is not a completed PyPI release.
+
+## Reopen development after a stable release
+
+The first CI check compares the candidate with its base commit. Once main
+declares a final version, that version is frozen even before the tag appears.
+The freeze run saves a checked `next-development.patch` for review. The
+patch only updates the project version, Python version string, documentation
+manifest and a new development contract. The published contract stays intact.
+
+After confirming publication, start a clean branch at the exact release tag.
+Regenerate the same change from the trusted tag using Python 3.11 or newer.
+
+```bash
+git switch -c post-release-X.Y.Z vX.Y.Z
+python -m tools.release_cycle --apply
+python build_docs.py --check
+git status --short
+```
+
+Review and merge this change through the normal PR checks before resuming
+other merges. Refresh outstanding branches against main. For example,
+`1.2.9` becomes `1.2.10.dev0`. This development identifier leaves the next
+public version open. Prereleases and development builds produce no patch.
+CI needs only read access to the repository. The helper does not commit,
+push, tag, publish or change the user's installation.
 
 ## Install Command for Users
 

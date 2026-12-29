@@ -293,8 +293,22 @@ adds a misleading later run, checks case hashes and sender seals, probes a
 node or cell for each scalar and compares an unsmoothed viewer range against the stored field. It
 rejects case execution and solver imports during reading. It compares
 directory snapshots, then corrupts only the temporary HDF5 copy and requires
-verification to fail. The named-run check reads a selected frame. Use the full numerical comparison below for histories. It also accepts a named `result.json` with `--case-sha256`,
+both verification and the viewer to reject that copy. The named-run check reads a selected frame. Use the full numerical comparison below for histories. It also accepts a named `result.json` with `--case-sha256`,
 `--seal` and an optional `--field`.
+
+For a browser check on a receiving host, use Playwright and an installed Chrome
+or Edge browser. Run the following on a scratch copy of the two-project artifact.
+Logs and screenshots are written beside `checks.json`.
+
+```sh
+python -I tests/windows/desktop_review.py --server-control ./returned-runs-pwsh \
+  --viewer /path/to/env/bin/agentfem-view --browser-channel chrome
+```
+
+The test opens the earlier run in two tabs, keeps the second open beyond the
+idle timeout, then closes it and requires a clean exit and unchanged project
+files. Windows CI defaults to the staged launcher and Edge. This browser check
+is separate from first use on a clean Windows 11 desktop.
 
 ## Earlier heat-only evidence
 

@@ -32,6 +32,7 @@ _LAZY_EXPORTS = {
     "case_id": "core",
     "create": "core",
     "local_processes": "core",
+    "read_records": "reader",
     "CampaignSpecification": "config",
     "load_specification": "config",
     "specification_from_dict": "config",
@@ -68,5 +69,6 @@ __all__ = [
     "load_specification",
     "local_processes",
     "random",
+    "read_records",
     "specification_from_dict",
 ]

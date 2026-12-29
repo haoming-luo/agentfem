@@ -45,7 +45,15 @@ def _accept_shell_load(model, request):
     if getattr(getattr(model, "study", None), "assumption", None) != "shell":
         return False
     from .operators._plastic_shell import PlasticShellAssembly
-    return isinstance(request.target, PlasticShellAssembly) and _procedure_method(model, request) == "newton"
+    return (isinstance(request.target, PlasticShellAssembly)
+            and _procedure_method(model, request) == "newton" and not _shell_rule_rejection(model, request))
+
+
+def _shell_rule_rejection(model, request):
+    if getattr(getattr(model, "study", None), "assumption", None) == "shell":
+        from .boundary_models.shell_surface import _quadrature_rejection
+        return _quadrature_rejection(model.domain, model.boundary_models)
+    return None
 
 
 def _lower_shell_load(model, request):
@@ -284,13 +292,13 @@ def _transient_heat_rejection(model, request: StepRequest) -> str | None:
         return None
     if request.option("Q") is not None and request.option("F") is not None:
         return "Pass Q= or F= for the transient heat source, not both."
-    if request.option("C") is not None or request.option("K") is not None:
-        from ._step_builders_thermal import heat_operator_rejection
+    from ._step_builders_thermal import _uses_enthalpy, heat_operator_rejection
 
-        return heat_operator_rejection(
-            _registered_materials(model, request), C=request.option("C"), K=request.option("K")
-        )
-    return None
+    materials = _registered_materials(model, request)
+    if (request.procedure is not None and request.procedure.algorithm == "implicit_euler"
+            and request.procedure.nonlinear != _uses_enthalpy(materials)):
+        return "Implicit Euler nonlinear flag conflicts with the selected thermal material."
+    return heat_operator_rejection(materials, C=request.option("C"), K=request.option("K"))
 
 
 def _lower_transient_heat(model, request: StepRequest):
@@ -1339,6 +1347,27 @@ def _lower_mixed_neo_hookean(model, request: StepRequest):
     )
 
 
+def _explicit_shell_target(model, request):
+    if getattr(getattr(model, "study", None), "assumption", None) != "shell":
+        return False
+    from .operators._plastic_shell import PlasticShellAssembly
+    return (isinstance(request.target, PlasticShellAssembly)
+            and _procedure_method(model, request) == "central_difference")
+
+
+def _explicit_shell_rejection(model, request):
+    if not _explicit_shell_target(model, request):
+        return None
+    from ._step_explicit_shell import unsupported
+    reason = unsupported(model, request)
+    return "AFM-SHELL-EXPLICIT-SCOPE: " + reason if reason else None
+
+
+def _lower_explicit_shell(model, request):
+    from ._step_explicit_shell import ExplicitShellStep
+    return model.add_step(ExplicitShellStep(model, request))
+
+
 def _accept_explicit_dynamics(model, request: StepRequest) -> bool:
     from .constitutive import hyperelasticity
 
@@ -1532,11 +1561,11 @@ def _option_contract(
 class _ExplicitDynamicsOptions(StepOptionContract):
     """Central difference uses a force residual, not a global K/F solve."""
 
-    def __init__(self, *extra, required):
+    def __init__(self, *extra, required, exactly_one_of=()):
         common = tuple(
             key for key in _COMMON_STEP_OPTIONS if key not in {"K", "F", "solver_options"}
         )
-        super().__init__(accepted=(*common, *extra), required=required)
+        super().__init__(accepted=(*common, *extra), required=required, exactly_one_of=exactly_one_of)
 
     def issues(self, options, *, require_required=True):
         # Model.step forwards unset common arguments; keep those defaults
@@ -1547,6 +1576,18 @@ class _ExplicitDynamicsOptions(StepOptionContract):
             if key not in defaults or value is not None
         }
         issues = super().issues(supplied, require_required=require_required)
+        duration = supplied.get("duration")
+        if "duration" in self.accepted and duration is not None and (
+            supplied.get("dt") != "auto" or isinstance(duration, (bool, np.bool_))
+            or not isinstance(duration, (int, float, np.integer, np.floating))
+            or not np.isfinite(duration) or duration <= 0
+        ):
+            issues += ({
+                "code": "AFM-STEP-EXPLICIT-DURATION",
+                "option": "duration",
+                "message": "A finite positive duration requires dt='auto'. For numeric dt supply steps.",
+                "suggestions": (),
+            },)
         if "residual" in self.accepted and supplied.get("dt") == "auto" and (
             supplied.get("residual") is not None or isinstance(supplied.get("mass"), np.ndarray)
         ):
@@ -1563,9 +1604,23 @@ class _ExplicitDynamicsOptions(StepOptionContract):
 
 
 register_step_provider(StepProvider(
+    name="explicit_plastic_shell",
+    analyses=("explicit_dynamics", "second_order_dynamics"),
+    procedure="explicit/central_difference", priority=180,
+    accepts=lambda m, r: _explicit_shell_target(m, r) and not _explicit_shell_rejection(m, r),
+    rejection_reason=_explicit_shell_rejection, lower=_lower_explicit_shell,
+    description="Experimental serial flat Q1 plastic shell with spatial inertia, prescribed "
+                "translating tools and Coulomb friction on either face. Supports fixed or isochoric "
+                "offsets and per-tool contact quadrature. Requires JIT.",
+    option_contract=_ExplicitDynamicsOptions(
+        "density", "dt", "steps", "duration", "amplitude", "initial_velocity", "mass_scaling", "method",
+        required=("density", "dt"), exactly_one_of=(("steps", "duration"),)),
+))
+
+register_step_provider(StepProvider(
     name="plastic_shell_load",
     analyses=("nonlinear_static",), procedure="standard/newton",
-    accepts=_accept_shell_load, lower=_lower_shell_load, priority=180,
+    accepts=_accept_shell_load, rejection_reason=_shell_rule_rejection, lower=_lower_shell_load, priority=180,
     description="Finite-rotation plastic shell with reference loads on a flat reference surface. Serial shell_surface pairs support translating 3D analytical or oriented triangle tools with scalar penalty and optional Coulomb friction. Use a separate stage for planar profiles. Optional profile-tangent friction is serial; one force-controlled translation supports serial fixed increments.",
     option_contract=StepOptionContract(
         accepted=("K", "F", "constraints", "solver_options", "name", "amplitude", "incrementation", "duration", "output"),
@@ -1582,6 +1637,38 @@ register_step_provider(StepProvider(
     procedure="standard/linear_static",
     option_contract=_option_contract("cohesive_force", required=("cohesive_force",)),
 ))
+
+def _accept_resident(model, request):
+    from .time import ResidentExecution
+    return isinstance(request.option("execution_kernel"), ResidentExecution)
+
+
+def _inspect_resident(model, request):
+    from ._step_resident import inspect_execution
+    return inspect_execution(model, request)
+
+
+def _lower_resident(model, request):
+    from ._step_resident import lower
+    return lower(model, request)
+
+
+register_step_provider(_model_material_provider(
+    name="resident_solid_explicit",
+    compute_backend="resident",
+    methods=("central_difference", "explicit_dynamics"),
+    analyses=("explicit_dynamics", "second_order_dynamics"),
+    procedure="explicit/central_difference",
+    accepts=_accept_resident, lower=_lower_resident, priority=185,
+    inspect_execution=_inspect_resident,
+    option_contract=_ExplicitDynamicsOptions(
+        "execution_kernel", "method", "dt", "steps", "progress", "status_file",
+        "history", "history_every", "print_every", "save_every", "checkpoint",
+        "contact_pairs", "contact_motion_limit", "state",
+        required=("execution_kernel", "dt", "steps")),
+    description="Opt-in serial FP64 Tet4 or full-integration Hex8 central difference with a resident execution policy.",
+))
+
 
 for _hex_provider in _explicit_hex_providers(_option_contract):
     register_step_provider(_hex_provider)
@@ -1770,6 +1857,7 @@ register_step_provider(
 register_step_provider(
     StepProvider(
         name="implicit_power_law_creep",
+        compute_backend="newton",
         analyses=("nonlinear_transient",),
         accepts=_accept_implicit_creep,
         rejection_reason=_implicit_creep_boundary_rejection,
@@ -1915,6 +2003,7 @@ register_step_provider(
 register_step_provider(
     StepProvider(
         name="implicit_euler_heat_transfer",
+        compute_backend="direct",
         analyses=("first_order_transient",),
         accepts=_accept_transient_heat,
         rejection_reason=_transient_heat_rejection,
@@ -1945,6 +2034,7 @@ register_step_provider(
 register_step_provider(
     _model_material_provider(
         name="linear_static_operators",
+        compute_backend="direct",
         diagnose=_linear_static_rejection,
         analyses=("linear_static",),
         accepts=_accept_linear_static,
@@ -2040,6 +2130,7 @@ register_step_provider(
 register_step_provider(
     StepProvider(
         name="j2_small_strain_static",
+        compute_backend="newton",
         analyses=("nonlinear_static",),
         accepts=_accept_j2,
         rejection_reason=_j2_boundary_rejection,
@@ -2176,6 +2267,7 @@ register_step_provider(
 register_step_provider(
     _model_material_provider(
         name="implicit_structural_dynamics",
+        compute_backend="direct",
         methods=("newmark", "generalized_alpha"),
         analyses=("second_order_dynamics",),
         accepts=_accept_implicit_dynamics,
@@ -2213,12 +2305,13 @@ register_step_provider(
         priority=100,
         description=(
             "Central difference with registered elastic materials, or an expert "
-            "residual and mass (lumped operator or inverse diagonal) with numeric dt."
+            "residual and mass (lumped operator or inverse diagonal) with numeric dt. "
         ),
         procedure="explicit/central_difference",
         option_contract=_ExplicitDynamicsOptions(
             "dt",
             "steps",
+            "duration",
             "method",
             "residual",
             "state",
@@ -2232,7 +2325,8 @@ register_step_provider(
             "status_file",
             "checkpoint",
             "history",
-            required=("dt", "steps"),
+            required=("dt",),
+            exactly_one_of=(("steps", "duration"),),
         ),
     )
 )

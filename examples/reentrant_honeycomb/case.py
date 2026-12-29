@@ -21,7 +21,9 @@ from agentfem.constitutive import isotropic_elastic
 
 def main():
     run = project.current_run(project_root=Path(__file__).resolve().parent)
-    data = mesh.reentrant_honeycomb(mesh_size=0.06)
+    cell = dict(ligament=1., vertical=1.5, angle=-30., thickness=.12)
+    repeats = (3, 3)
+    data = mesh.reentrant_honeycomb(**cell, mesh_size=0.06)
     model = models.create(
         study=studies.static_solid(dimension=2, assumption="plane_stress"),
         mesh=data.domain,
@@ -32,11 +34,12 @@ def main():
     effective = mechanics.periodic_elasticity(model, w, anchor=(0.0, 0.0))
     # Same geometry generator, ordinary static solver; only boundary physics changes.
     data = mesh.reentrant_honeycomb(
-        repeats=(3, 3), mesh_size=0.08, connected_specimen=True
+        **cell, repeats=repeats, mesh_size=0.08, connected_specimen=True
     )
     domain = data.domain
-    width = 3 * np.sqrt(3.0)
-    height = 6.0
+    # Gauge spans are the actual cut dimensions, including after changing repeats.
+    width, height = [domain.comm.allreduce(float(np.max(domain.geometry.x[:, axis], initial=-np.inf)),
+                                           op=MPI.MAX) for axis in (0, 1)]
     finite = models.create(
         study=studies.static_solid(dimension=2, assumption="plane_stress"), mesh=domain
     )
@@ -60,12 +63,7 @@ def main():
     )
     # The connected cut has no solid node at the bounding-box origin.
     # Select the lowest actual node on the left edge; never snap an absent pin.
-    coordinates = domain.geometry.x
-    left_nodes = coordinates[np.isclose(coordinates[:, 0], 0.0)]
-    anchor_y = domain.comm.allreduce(
-        float(np.min(left_nodes[:, 1], initial=np.inf)), op=MPI.MIN,
-    )
-    support = constraints.pin(u, at=(0.0, anchor_y), components=(1,))
+    support = constraints.pin(u, at=left.extreme_vertex("y", side="min"), components=(1,))
     finite.constraint(support)
     step = finite.step(target=u)
     result = step.solve_result(
@@ -88,7 +86,8 @@ def main():
     result.metadata["gauge_measurement"] = apparent
     result.metadata["point_support"] = support.summary()
     if MPI.COMM_WORLD.rank == 0:
-        effective.write_manifest(run.artifact("periodic_properties.json"))
+        periodic = effective.write_manifest(run.artifact("periodic_properties.json"))
+        result.add_artifact("periodic_properties", periodic)
         run.publish(result)
         print("Periodic nu_xy:", effective.quantity("poisson_ratios")[0, 1])
         print("Finite-array apparent nu_xy:", apparent["apparent_poisson_ratio"])

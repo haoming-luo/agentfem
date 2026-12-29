@@ -40,9 +40,16 @@ def callable_record(name: str) -> dict:
     module_name = parts[0]
     if module_name not in public_api():
         raise ValueError(f"{module_name!r} is not a public AgentFEM module.")
-    is_method = len(parts) == 3
-    if is_method and (parts[:2] != ["models", "Model"] or parts[2] not in model_methods("all")):
-        raise ValueError("Only declared models.Model methods support nested API discovery.")
+    is_method = len(parts) == 3 and parts[:2] == ["models", "Model"]
+    if is_method and parts[2] not in model_methods("all"):
+        raise ValueError("Expected a declared models.Model method.")
+    if len(parts) == 3 and not is_method:
+        # Only exact paths advertised by the installed task catalog. Never
+        # import an arbitrary module or walk attributes from a CLI argument.
+        from ._task_discovery import declares_entrypoint
+        if not declares_entrypoint(f"agentfem.{selected}"):
+            raise ValueError("Expected a declared task entrypoint.")
+        module_name = ".".join(parts[:2])
     source = None
     if f"agentfem.{module_name}" not in sys.modules:
         from ._api_source import source_callable
@@ -61,7 +68,11 @@ def callable_record(name: str) -> dict:
             raise RuntimeError(f"Cannot inspect installed module agentfem.{module_name}: {exc}") from exc
         owner = module.Model if is_method else module
         try:
-            function = inspect.getattr_static(owner, parts[-1])
+            if (not is_method and parts[-1] in vars(module).get("_LAZY_EXPORTS", {})
+                    and parts[-1] in vars(module).get("__all__", ())):
+                function = getattr(module, parts[-1])
+            else:
+                function = inspect.getattr_static(owner, parts[-1])
         except AttributeError as exc:
             raise ValueError(f"No public callable {selected!r} in this installed version.") from exc
         is_constructor = (

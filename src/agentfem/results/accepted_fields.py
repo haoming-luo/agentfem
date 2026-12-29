@@ -19,6 +19,7 @@ class AcceptedFields:
         self.section_fields = section_fields
         self.processing = {}
         self.times = []
+        self.checkpoints = []
 
     @classmethod
     @contextmanager
@@ -37,6 +38,8 @@ class AcceptedFields:
         units.update({name: "1" for name, info in frames.processing.items()
                       if info.get("variable") == "equivalent_plastic_strain"})
         writer.attach_to(result, units=units, processing=frames.processing)
+        for checkpoint in frames.checkpoints:
+            result.add_checkpoint(checkpoint)
 
     def __call__(self, state, fraction=None):
         metadata = state.write_accepted_fields(self.write_fields, section_fields=self.section_fields)
@@ -49,7 +52,8 @@ class AcceptedFields:
         return tool_recorder(self, step, directory, result, prefix=prefix)
 
     def on_path(self, path, *, every, until=None, checkpoint=None, checkpoint_every=None):
-        """Select multiples of physical travel and the requested final station."""
+        """Capture typed checkpoint returns, independent of output cadence."""
+        from .core import CheckpointRecord
         end = path.index(path.extent if until is None else until)
         frames = path.index(every)
         saves = frames if checkpoint_every is None else path.index(checkpoint_every)
@@ -64,6 +68,8 @@ class AcceptedFields:
             if tick == end or tick % frames == 0:
                 self(state)
             if checkpoint is not None and (tick == end or tick % saves == 0):
-                checkpoint(state, travel)
+                saved = checkpoint(state, travel)
+                if isinstance(saved, CheckpointRecord):
+                    self.checkpoints.append(saved)
 
         return record

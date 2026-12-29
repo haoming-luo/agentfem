@@ -144,8 +144,9 @@ def test_pvd_reads_only_saved_frames_and_preserves_cell_fields(tmp_path):
     np.testing.assert_allclose(read_visualization_frame(index, frame=1).cell_data["damage"], [.4, 1.6])
 
 
-def test_reopen_published_index_finds_new_frames_before_writer_close(tmp_path):
+def test_reopen_published_index_finds_new_frames_before_writer_close(tmp_path, monkeypatch):
     from agentfem.io import ResultWriter
+    from agentfem.results import inspection
     from test_xdmf_layout import fields
     domain, u, damage = fields()
     path = tmp_path / "results.xdmf"
@@ -158,6 +159,11 @@ def test_reopen_published_index_finds_new_frames_before_writer_close(tmp_path):
         assert inspect_visualization(path)["saved_times"] == [0., 1.]
         grid = read_visualization_frame(path)
         assert "damage" in grid.cell_data
+        with monkeypatch.context() as patch:
+            patch.setattr(inspection, "_read", lambda *a: pytest.fail("Loaded an entire frame"))
+            sample = inspection.probe_visualization(path, field="damage", cell=1)
+            assert sample["value"] == grid.cell_data["damage"][1]
+            assert sample["frame"] == 1 and sample["time"] == 1.
         warped = deform_visualization_frame(grid, "displacement", reference_geometry=True)
         np.testing.assert_allclose(warped.points, 1.2 * grid.points)
 

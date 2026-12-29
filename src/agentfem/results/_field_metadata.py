@@ -6,6 +6,13 @@
 from __future__ import annotations
 
 
+def _motion_units(length, time):
+    units = {"U": length, "V": None, "A": None}
+    if length and time:
+        units.update(V=f"{length}/{time}", A=f"{length}/{time}^2")
+    return units
+
+
 def element_degree(space) -> int:
     """Return the highest polynomial degree, including tensor-product spaces."""
 

@@ -172,6 +172,8 @@ def _contact_pairs(model, domain, options):
         for pair in model.boundary_models
         if isinstance(pair, boundary_models.DeformableContactPair)
     )
+    if any(pair.friction for pair in deformable):
+        raise NotImplementedError("Regularized sliding requires ResidentExecution.")
     if len(deformable) > 1:
         raise NotImplementedError(
             "Response-only Hex8 currently admits one deformable contact pair"

@@ -200,6 +200,17 @@ class RuntimeReport:
             lines.append(f"  accelerator {name}: {item['status']}")
             if item.get("error"):
                 lines.append(f"    {item['error']['message']}")
+        compute = self.execution.get("compute")
+        if compute and "gpu_probes" in self.execution:
+            gpu = compute["gpu"]
+            lines.append(f"  compute default: {compute['default']} ({compute['visible_cpus']} visible CPUs)")
+            if gpu["status"] == "visible":
+                lines.append(f"  CUDA {gpu['device']}: {gpu['name']} "
+                             f"({gpu['free_bytes'] / 2**30:.2f} GiB free)")
+        for name, item in self.execution.get("gpu_probes", {}).items():
+            lines.append(f"  optional GPU {name}: {item['status']}")
+            if item.get("reason"):
+                lines.append(f"    {item['reason']}")
         return "\n".join(lines)
 
 
@@ -284,11 +295,30 @@ def current_support() -> PlatformSupport:
     )
 
 
-def runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = True) -> RuntimeReport:
+def compute_report(*, probe_gpu=False):
+    """Inspect local capacity. No project is executed."""
+    from ._compute_profile import hardware
+    return hardware(probe_gpu=probe_gpu)
+
+
+def calibrate_compute(build, *, observe, repeats=3):
+    """Time fresh CPU/GPU Steps. See docs/internal/gpu_execution.md.
+
+    build(device) returns a new model Step for the same workload. observe(result)
+    checks the physics and returns named numeric arrays for cross-device checks.
+    This explicit operation runs one warm-up and at least three timed pairs.
+    """
+    from ._compute_profile import calibrate
+    return calibrate(build, observe=observe, repeats=repeats)
+
+
+def runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = True,
+                   probe_gpu: bool = False) -> RuntimeReport:
     """Return versions and optional integrations useful in issue reports.
 
     Data publication can inspect already loaded modules without starting
     MPI, PETSc or FEniCSx. Explicit readiness checks retain the initializing default.
+    Only probe_gpu requests tiny numerical CUDA checks. They do not affect solver_ready.
     """
 
     # Report the code that is actually executing.  Development checkouts can
@@ -309,7 +339,9 @@ def runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = Tru
         "scipy",
         "packaging",
     )
-    return RuntimeReport(
+    if probe_gpu and not initialize_numerics:
+        raise ValueError("GPU probes require numerical initialization.")
+    report = RuntimeReport(
         platform=current_support(),
         python=_platform.python_version(),
         machine=_platform.machine(),
@@ -361,6 +393,11 @@ def runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = Tru
         workspace=workspace_report().summary(),
         required=_required_runtime(initialize=initialize_numerics, load_kernels=load_kernels),
     )
+    report.execution["compute"] = compute_report(probe_gpu=probe_gpu)
+    if probe_gpu:
+        from ._gpu_probe import probe
+        report.execution["gpu_probes"] = probe()
+    return report
 
 
 def _required_runtime(*, initialize: bool = True, load_kernels: bool = True) -> dict[str, dict[str, object]]:
@@ -379,6 +416,7 @@ def _required_runtime(*, initialize: bool = True, load_kernels: bool = True) -> 
         "packaging": ("packaging.version",),
     }
     records = {}
+    pack_counts = {}
     for package, imports in modules.items():
         if package == "petsc4py" and getattr(sys.modules.get("dolfinx"), "has_petsc", None) is False:
             package = "precompiled_forms"
@@ -397,10 +435,7 @@ def _required_runtime(*, initialize: bool = True, load_kernels: bool = True) -> 
             for module in imports:
                 imported = import_module(module)
                 if package == "precompiled_forms":
-                    if load_kernels:
-                        imported.probe()
-                    else:
-                        imported.probe(load=False)
+                    pack_counts = imported.probe(load=load_kernels)
         except Exception as exc:
             records[package] = {
                 "available": False,
@@ -417,7 +452,7 @@ def _required_runtime(*, initialize: bool = True, load_kernels: bool = True) -> 
             # The plural fields describe the complete, verified catalogue.
             spaces = list(space_records())
             records["precompiled_forms"].update(
-                inspection="loaded" if load_kernels else "abi_and_hashes",
+                **pack_counts, inspection="loaded" if load_kernels else "abi_and_hashes",
                 scopes=list(SCOPES), ranks=1, scalar="float64", geometry_degree=1,
                 geometry_degrees=sorted({item["geometry_degree"] for item in spaces}), spaces=spaces,
             )
@@ -528,6 +563,9 @@ def _native_accelerators() -> dict[str, object]:
             record.update(status="not_built" if missing else "load_failed",
                           error={"code": "native_extension_missing" if missing else "native_extension_load_failed",
                                  "type": type(error).__name__, "message": str(error)})
+        guard = getattr(sys.modules[__package__], "_native_guard", None)
+        if guard is not None:
+            record.update(guard.details.get(module_name, {}))
         records[name] = record
     return records
 

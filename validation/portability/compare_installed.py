@@ -20,7 +20,36 @@ def ordering(keys):
     return sorted(range(len(keys)), key=keys.__getitem__)
 
 
-def fields(path):
+def _comparison_limit(scale):
+    return 1.e-11 + 1.e-8 * scale
+
+
+def location_order(xyz, reference=None):
+    """Pair unique sites inside the existing coordinate bound, without rounding data."""
+    if xyz.ndim != 2 or not xyz.size or not np.isfinite(xyz).all():
+        raise ValueError("Invalid mesh locations")
+    if reference is None or reference.shape != xyz.shape:
+        return ordering(list(map(tuple, xyz)))
+    if np.array_equal(xyz, reference):
+        return np.arange(len(xyz))
+
+    # Independent decimal rounding can put equal coordinates on opposite
+    # sides of a bin and reorder entire columns of a curved mesh.
+    from scipy.spatial import cKDTree
+    # Translation can dwarf the mesh itself. Bound spatial error by the
+    # mesh extent plus coordinate roundoff, capped at the original limit.
+    offset = norm(reference)
+    extent = norm(np.ptp(reference, axis=0))
+    tol = min(_comparison_limit(offset), _comparison_limit(extent) + 8 * np.finfo(float).eps * offset)
+    distance, ids = cKDTree(xyz).query(reference, k=2, p=np.inf)
+    if np.any(distance[:, 0] > tol):
+        raise ValueError("Different mesh locations. Compare with identical input meshes.")
+    if np.any(distance[:, 1] <= tol) or len(np.unique(ids[:, 0])) != len(xyz):
+        raise ValueError("Ambiguous mesh locations")
+    return ids[:, 0]
+
+
+def fields(path, reference=None):
     grids = ElementTree.parse(path).findall(".//Grid[@GridType='Uniform']")
     if not grids:
         raise ValueError(f"No field frames in {path.name}")
@@ -49,13 +78,18 @@ def fields(path):
             cells = read(t)
             if cells.dtype.kind not in "iu" or cells.min() < 0 or cells.max() >= len(xyz):
                 raise ValueError("Invalid connectivity")
-            points = list(map(tuple, xyz.round(12)))
-            sites = [tuple(sorted(points[n] for n in row)) for row in cells]
-            order = {"Node": ordering(points), "Cell": ordering(sites)}
             frame = f"{path.name}/{index}"
+            anchor = None if reference is None else reference.get(
+                frame + "/points", reference.get(f"{path.name}/0/points"))
+            nodes = location_order(xyz, anchor)
+            # Connectivity and cell fields must use the very same bijection.
+            rank = np.empty(len(nodes), dtype=np.int64)
+            rank[nodes] = np.arange(len(nodes))
+            sites = np.sort(rank[cells], axis=1)
+            order = {"Node": nodes, "Cell": ordering(list(map(tuple, sites)))}
             yield frame + "/time", float(grid.find("Time").get("Value"))
             yield frame + "/points", xyz[order["Node"]]
-            yield frame + "/" + t.get("TopologyType"), np.asarray(sorted(sites))
+            yield frame + "/" + t.get("TopologyType"), sites[order["Cell"]]
             for field in grid.findall("Attribute"):
                 center = field.get("Center")
                 data = read(field)
@@ -64,14 +98,15 @@ def fields(path):
                 yield f"{frame}/{center}/{field.get('Name')}", data[order[center]]
 
 
-def material_points(path):
+def material_points(path, reference=None):
     """Match quadrature observations by physical site, independent of cell IDs."""
     with h5py.File(path) as archive:
         for rule, group in archive["rules"].items():
             coordinates = group["coordinates"][:]
             xyz = coordinates.reshape(-1, coordinates.shape[-1])
-            ids = ordering(list(map(tuple, xyz.round(12))))
-            yield f"points/{rule}/xyz", xyz[ids]
+            key = f"points/{rule}/xyz"
+            ids = location_order(xyz, reference.get(key) if reference is not None else None)
+            yield key, xyz[ids]
             for name, dataset in group["fields"].items():
                 values = dataset[:]
                 if values.shape[:2] != coordinates.shape[:2]:
@@ -133,7 +168,7 @@ def periodic_properties(path):
             yield f"periodic/{row['name']}/{row.get('unit')}", row["value"]
 
 
-def records(result, document, project_name):
+def records(result, document, project_name, reference=None):
     if document["status"] != "completed":
         raise ValueError("Incomplete run")
     periodic = result.parent / "periodic_properties.json"
@@ -143,10 +178,10 @@ def records(result, document, project_name):
     if document["field_records"] and not outputs:
         raise ValueError("Missing field output")
     for path in outputs:
-        yield from fields(path)
+        yield from fields(path, reference)
     if "integration_points_hdf5" in document["artifacts"]:
         points, = result.parent.glob("*.integration-points.h5")
-        yield from material_points(points)
+        yield from material_points(points, reference)
     if "dataset_arrays" in document["artifacts"]:
         with np.load(result.parent / "dataset/arrays.npz", allow_pickle=False) as arrays:
             for key in arrays.files:
@@ -176,13 +211,13 @@ def records(result, document, project_name):
         yield f"history/{name}/{row.get('unit')}", row["values"]
 
 
-def inventory(root, name):
+def inventory(root, name, *, reference=None):
     result, = (root / name).glob("outputs/**/result.json")
     document = json.loads(result.read_text(encoding="utf-8"))
     fields = sorted((row["name"], row.get("unit"), row.get("location"), row.get("value_shape"))
                     for row in document["field_records"])
     data = {}
-    for key, value in records(result, document, name):
+    for key, value in records(result, document, name, reference):
         if key in data:
             raise ValueError(f"{name}: duplicate result key {key}")
         data[key] = value
@@ -205,15 +240,24 @@ _RELATIVE_BALANCES = {
 
 
 def norm(values):
-    return float(np.max(np.abs(values)))
+    data = np.asarray(values)
+    if data.dtype.kind in "iu":
+        data = data.astype(float)
+    return float(np.max(np.abs(data)))
 
 
 def difference(left, right, key):
     x, y = np.asarray(left[key]), np.asarray(right[key])
     if x.shape != y.shape or not x.size or not np.isfinite(x).all() or not np.isfinite(y).all():
         raise ValueError(f"{key}: invalid numerical data")
-    error = norm(x - y)
-    limit = 1.e-11 + 1.e-8 * norm(x)
+    if x.dtype.kind in "iu" and y.dtype.kind in "iu":
+        if not np.array_equal(x, y):
+            raise ValueError(f"{key}: different integer data or connectivity")
+        # Identical integer residuals still need the independent physical gates.
+        error = 0.
+    else:
+        error = norm(x - y)
+    limit = _comparison_limit(norm(x))
     group, _, entry = key.partition("/")
     name, _, unit = entry.partition("/")
     metric = f"{group}/{name}"
@@ -298,7 +342,11 @@ def compare(reference, candidate, projects=None):
                                for root in (reference, candidate))
         if fingerprint != actual or hashes.get(name, fingerprint) != fingerprint:
             raise ValueError(f"{name}: different case.py bytes")
-        (units, left), (other_units, right) = (inventory(root, name) for root in (reference, candidate))
+        try:
+            units, left = inventory(reference, name)
+            other_units, right = inventory(candidate, name, reference=left)
+        except ValueError as exc:
+            raise ValueError(f"{name}: {exc}") from exc
         if units != other_units:
             raise ValueError(f"{name}: different field units, location or shape")
         if not left or left.keys() != right.keys():

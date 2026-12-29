@@ -15,8 +15,25 @@ def _probe(report, name):
         if group not in forms["scopes"]:
             return False, "Group absent from the installed pack.", "Check required.precompiled_forms.scopes."
         return True, "The named group loaded. Individual form signatures still require binding.", ""
-    if name not in {"petsc", "mumps", "jit", "dolfinx_mpc"}:
-        return None, "Unknown prerequisite.", "Use petsc, mumps, jit, dolfinx_mpc or forms:GROUP."
+    if name in {"gmsh", "dolfinx_mpc"}:
+        try:
+            module = import_module(name)
+        except ModuleNotFoundError as exc:
+            if exc.name == name:
+                return False, f"Optional {name} package is absent.", f"Select a runtime with matching {name}."
+            raise
+        if name == "gmsh":
+            # Query the loaded library, not just package metadata. A caller may
+            # already own a live model: never initialize, clear or finalize it.
+            try:
+                if module.isInitialized() not in (0, 1):
+                    raise ValueError("unexpected Gmsh state")
+            except Exception as exc:  # Gmsh Python bindings can raise plain Exception.
+                return None, f"Cannot query Gmsh: {exc}", "Check the Gmsh shared library on the target."
+            return True, "Gmsh responds. No mesh was generated or imported.", ""
+        return True, "The optional dolfinx_mpc module imports. Constraint compatibility remains unchecked.", ""
+    if name not in {"petsc", "mumps", "jit"}:
+        return None, "Unknown prerequisite.", "Use petsc, mumps, jit, gmsh, dolfinx_mpc or forms:GROUP."
     if forms is not None and name == "mumps":
         from .backends._serial_factor import algebra, UnsupportedForm
         try:
@@ -24,7 +41,7 @@ def _probe(report, name):
         except UnsupportedForm as exc:
             return False, str(exc), "Install a serial runtime with python-mumps or use PETSc with MUMPS."
         return True, "Serial python-mumps is available. PETSc is not required.", ""
-    if forms is not None and name != "dolfinx_mpc":
+    if forms is not None:
         return False, "The precompiled serial route does not use PETSc or JIT.", (
             "Select a runtime with the requested capability. Preserve the solver settings.")
     if name == "jit":
@@ -33,14 +50,6 @@ def _probe(report, name):
         if not report.solver_ready:
             return None, "The numerical runtime is not ready.", "Check agentfem doctor."
         return True, "JIT dependencies and compiler detected. No form was compiled.", ""
-    if name == "dolfinx_mpc":
-        try:
-            import_module("dolfinx_mpc")
-        except ModuleNotFoundError as exc:
-            if exc.name == "dolfinx_mpc":
-                return False, "Optional dolfinx_mpc package is absent.", "Select a runtime with matching dolfinx_mpc."
-            raise
-        return True, "The optional dolfinx_mpc module imports. Constraint compatibility remains unchecked.", ""
     petsc = report.required.get("petsc4py", {}).get("available")
     if petsc is not True:
         return petsc, "PETSc import has not been confirmed.", "Check the PETSc installation with agentfem doctor."

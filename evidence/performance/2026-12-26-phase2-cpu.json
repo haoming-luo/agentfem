@@ -1,0 +1,699 @@
+{
+  "scope": "Apple M5 macOS arm64 and local Linux arm64 container. Single CPU thread per process. No CUDA execution in this record.",
+  "revision": "55362b1510ee26e85c01729824f53ccf330692e4",
+  "nvidia_revision": "4188c2743728126c6e3a9392370410a8f0a55409",
+  "nvidia_receipt_sha256": "9db5b621499d6da23761dec55cf848e30f29e0c9852463f328c945048c92ad71",
+  "serial": {
+    "distinct": 10657,
+    "passed": 10043,
+    "skipped": 614,
+    "failed": 0,
+    "warning_count": 1
+  },
+  "mac_wheel": {
+    "package_hashes": {
+      "agentfem-0.6.1.dev0-cp311-cp311-macosx_11_0_arm64.whl": "fe64151ef24ed47773a1a5fb89209ffe64b884625ace369f97fcaafbaddb4221",
+      "agentfem-0.6.1.dev0.tar.gz": "6fd7f492d35b1f90119ae349f183dd31f778e16faa4c7ca873de2fb26b1045a0"
+    },
+    "installed_optional_tests": {
+      "passed": 356,
+      "skipped": 14
+    },
+    "source_module_matches": 624,
+    "source_install_passed": 166,
+    "mpi_test_count": 5
+  },
+  "paired_cpu_wave": {
+    "parameters": {
+      "cells": [
+        32,
+        16,
+        16
+      ],
+      "increments": 128,
+      "frames": 3,
+      "warmup_per_process": 1
+    },
+    "cpu": "Apple M5",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "loader": "isolated wheel, 1 thread",
+    "samples": {
+      "old": [
+        {
+          "wall_ms": 1706.1579170404002,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": true
+        },
+        {
+          "wall_ms": 1430.5227919248864,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1415.7397920498624,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1373.8816670374945,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1687.300750054419,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": true
+        },
+        {
+          "wall_ms": 1463.5848329635337,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1487.9486249992624,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1451.6986669041216,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1697.0948750386015,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": true
+        },
+        {
+          "wall_ms": 1424.7013749554753,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1427.0489589544013,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1391.3535410538316,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        }
+      ],
+      "new": [
+        {
+          "wall_ms": 1336.877042078413,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": true
+        },
+        {
+          "wall_ms": 1098.149084020406,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1069.1197090782225,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1070.1340839732438,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1372.4557079840451,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": true
+        },
+        {
+          "wall_ms": 1126.8785410793498,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1104.4654590077698,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1083.1267921021208,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1330.8713749283925,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": true
+        },
+        {
+          "wall_ms": 1092.092499951832,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1106.579458923079,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        },
+        {
+          "wall_ms": 1067.206499981694,
+          "discrete_error": 8.809142651444724e-20,
+          "frame_errors": {
+            "U": 0.0,
+            "UMAG": 0.0,
+            "Velocity": 0.0,
+            "Acceleration": 0.0
+          },
+          "warmup": false
+        }
+      ]
+    },
+    "order": [
+      "old",
+      "new",
+      "new",
+      "old",
+      "old",
+      "new"
+    ],
+    "revisions": {
+      "old": "e127b0c4",
+      "new": "55362b15"
+    },
+    "median_ms": {
+      "old": 1427.0489589544013,
+      "new": 1092.092499951832
+    },
+    "ratio": 1.3067107035506085
+  },
+  "finite": {
+    "cpu": {
+      "measurements": {
+        "input_bytes": 905416,
+        "output_bytes": 609856,
+        "input_arrays": 231,
+        "output_arrays": 1735,
+        "committed_windows": 96,
+        "rejected_windows": 0,
+        "restored_windows": 0,
+        "graph_windows": 0,
+        "acceptance_checks": 96,
+        "bank_arrays": 14,
+        "state_bank_bytes": 1600
+      },
+      "friction_abs": 6.245004513516506e-17,
+      "first_ms": [
+        21.434125024825335,
+        11.986041907221079
+      ],
+      "steady_ms": 11.86070847325027,
+      "active_bytes": [],
+      "restart_exact": true,
+      "retry_exact": true,
+      "free_impact": {
+        "max_damage": 0.7515079431101032,
+        "friction_work": 4.9164808121467134e-06,
+        "max_force": 3.209238430557093e-17,
+        "max_moment": 9.540979117872439e-18,
+        "restart_exact": true,
+        "measurements": {
+          "input_bytes": 21924,
+          "output_bytes": 72608,
+          "input_arrays": 46,
+          "output_arrays": 223,
+          "committed_windows": 12,
+          "rejected_windows": 0,
+          "restored_windows": 0,
+          "graph_windows": 0,
+          "acceptance_checks": 12,
+          "bank_arrays": 14,
+          "state_bank_bytes": 1568,
+          "contact_rebuilds": 2
+        }
+      }
+    },
+    "torch-cpu": {
+      "measurements": {
+        "input_bytes": 905416,
+        "output_bytes": 609856,
+        "input_arrays": 231,
+        "output_arrays": 1735,
+        "committed_windows": 96,
+        "rejected_windows": 0,
+        "restored_windows": 0,
+        "graph_windows": 0,
+        "acceptance_checks": 96,
+        "bank_arrays": 14,
+        "state_bank_bytes": 1600
+      },
+      "friction_abs": 6.245004513516506e-17,
+      "first_ms": [
+        24.37691600061953,
+        23.0402909219265
+      ],
+      "steady_ms": 24.36270797625184,
+      "active_bytes": [],
+      "restart_exact": true,
+      "retry_exact": true,
+      "max_abs": {
+        "u": 0.0,
+        "v": 0.0,
+        "a": 0.0,
+        "R1_peak_strain": 0.0,
+        "R1_damage": 0.0,
+        "R1_dissipated_energy": 0.0,
+        "friction_work": 0.0,
+        "stress": 0.0,
+        "gaps": 0.0,
+        "residual": 0.0,
+        "contact_energy": 0.0,
+        "contact_force": 0.0,
+        "deformation_gradient": 0.0,
+        "first_piola": 0.0,
+        "stored_energy": 0.0,
+        "tangential_force": 0.0,
+        "slip_increment": 0.0,
+        "friction_increment": 0.0
+      }
+    }
+  },
+  "linux_finite": {
+    "cpu": {
+      "measurements": {
+        "input_bytes": 315080,
+        "output_bytes": 204352,
+        "input_arrays": 103,
+        "output_arrays": 583,
+        "committed_windows": 32,
+        "rejected_windows": 0,
+        "restored_windows": 0,
+        "graph_windows": 0,
+        "acceptance_checks": 32,
+        "bank_arrays": 14,
+        "state_bank_bytes": 1600
+      },
+      "friction_abs": 1.0408340855860843e-17,
+      "first_ms": [
+        15.948374999993575,
+        15.56654200001617
+      ],
+      "steady_ms": 14.346666999998092,
+      "active_bytes": [],
+      "restart_exact": true,
+      "retry_exact": true,
+      "free_impact": {
+        "max_damage": 0.7515079431101032,
+        "friction_work": 4.9164808121467134e-06,
+        "max_force": 3.209238430557093e-17,
+        "max_moment": 9.540979117872439e-18,
+        "restart_exact": true,
+        "measurements": {
+          "input_bytes": 21924,
+          "output_bytes": 72608,
+          "input_arrays": 46,
+          "output_arrays": 223,
+          "committed_windows": 12,
+          "rejected_windows": 0,
+          "restored_windows": 0,
+          "graph_windows": 0,
+          "acceptance_checks": 12,
+          "bank_arrays": 14,
+          "state_bank_bytes": 1568,
+          "contact_rebuilds": 2
+        }
+      }
+    }
+  },
+  "cross_read": {
+    "steps": 24,
+    "interrupted_after": 13,
+    "cases": {
+      "elastic_hex8": {
+        "exact_restart": true,
+        "field_max_abs": {
+          "U": 0.0,
+          "UMAG": 0.0,
+          "Velocity": 0.0,
+          "Acceleration": 0.0
+        },
+        "observable_max_abs": {
+          "left_support_N": 0.0,
+          "right_support_N": 0.0,
+          "axial_stress_Pa": 0.0,
+          "extension_m": 0.0,
+          "inertia_N": 0.0,
+          "applied_N": 0.0,
+          "kinetic_J": 0.0,
+          "stored_J": 0.0,
+          "work_J": 0.0
+        }
+      },
+      "j2_tet4": {
+        "exact_restart": true,
+        "field_max_abs": {
+          "U": 0.0,
+          "UMAG": 0.0,
+          "Velocity": 0.0,
+          "Acceleration": 0.0
+        },
+        "observable_max_abs": {
+          "left_support_N": 0.0,
+          "right_support_N": 0.0,
+          "axial_stress_Pa": 0.0,
+          "extension_m": 0.0,
+          "split_left_N": 0.0,
+          "split_right_N": 0.0,
+          "split_inertia_N": 0.0,
+          "stored_J": 0.0,
+          "hardening_J": 0.0,
+          "dissipated_J": 0.0,
+          "work_J": 0.0
+        }
+      },
+      "impact_hex8": {
+        "exact_restart": true,
+        "field_max_abs": {
+          "U": 0.0,
+          "UMAG": 0.0,
+          "Velocity": 0.0,
+          "Acceleration": 0.0
+        },
+        "observable_max_abs": {
+          "base_support_N": 0.0,
+          "top_support_N": 0.0,
+          "contact_N": 0.0,
+          "inertia_N": 0.0,
+          "kinetic_J": 0.0,
+          "stored_J": 0.0,
+          "contact_energy_J": 0.0,
+          "initial_J": 0.0
+        }
+      }
+    }
+  },
+  "matrix_free": {
+    "mf-tet4": {
+      "cells": 96,
+      "loads": 3,
+      "max_abs": {
+        "action": 2.2737367544323206e-13,
+        "diagonal": 8.526512829121202e-14,
+        "displacement": 2.5211083221066133e-13,
+        "reaction": 2.7174928973749957e-12,
+        "energy": 6.036837696399289e-15,
+        "rescaled_displacement": 2.5069529785426425e-13,
+        "rescaled_reaction": 2.7154944959306704e-12
+      },
+      "element": "tet4",
+      "iterations": [
+        70,
+        70,
+        70
+      ],
+      "backend": "torch-cpu",
+      "residual_norm": [
+        2.7174393116356173e-11,
+        1.2553616310590501e-11,
+        2.841594374469131e-11
+      ]
+    },
+    "mf-hex8": {
+      "cells": 16,
+      "loads": 3,
+      "max_abs": {
+        "action": 1.7053025658242404e-13,
+        "diagonal": 5.684341886080802e-14,
+        "displacement": 3.269814974338203e-13,
+        "reaction": 1.965622109523224e-12,
+        "energy": 5.662137425588298e-15,
+        "rescaled_displacement": 3.312974894420506e-13,
+        "rescaled_reaction": 1.6786572132332367e-12
+      },
+      "element": "hex8",
+      "iterations": [
+        56,
+        56,
+        56
+      ],
+      "backend": "torch-cpu",
+      "residual_norm": [
+        1.582009585552691e-11,
+        9.720856984723368e-12,
+        2.7854511543388004e-11
+      ]
+    },
+    "arm/matrix-free": {
+      "cells": 16,
+      "loads": 3,
+      "max_abs": {
+        "action": 1.9895196601282805e-13,
+        "diagonal": 5.684341886080802e-14,
+        "displacement": 2.895184092466252e-13,
+        "reaction": 1.7145174169286292e-12,
+        "energy": 6.63358257213531e-15,
+        "rescaled_displacement": 3.2488595147484034e-13,
+        "rescaled_reaction": 1.4785395130445522e-12
+      },
+      "element": "hex8",
+      "iterations": [
+        56,
+        56,
+        56
+      ],
+      "backend": "cpu",
+      "residual_norm": [
+        1.609763748750601e-11,
+        9.759036222313184e-12,
+        2.735444823083113e-11
+      ]
+    }
+  },
+  "mpi": {
+    "mac": {
+      "status": "passed",
+      "scope": "research_matrix_free_mpi",
+      "ranks": [
+        {
+          "rank": 0,
+          "device": "torch-cpu",
+          "cells": 8,
+          "nodes": 30
+        },
+        {
+          "rank": 1,
+          "device": "torch-cpu",
+          "cells": 8,
+          "nodes": 30
+        }
+      ],
+      "cells": 16,
+      "nodes": 45,
+      "loads": 3,
+      "extra_interface_nodes": 15,
+      "iterations": [
+        56,
+        56,
+        56
+      ],
+      "residual_norm": [
+        1.607345479903556e-11,
+        9.792650547428668e-12,
+        2.767633577188709e-11
+      ],
+      "max_abs": {
+        "action": 2.842170943040401e-14,
+        "diagonal": 2.842170943040401e-14,
+        "displacement": 1.2631562462672719e-13,
+        "reaction": 1.3001544285629052e-12,
+        "energy": 6.800116025829084e-15
+      },
+      "element": "hex8",
+      "host_staging": false
+    },
+    "linux": {
+      "status": "passed",
+      "scope": "research_matrix_free_mpi",
+      "ranks": [
+        {
+          "rank": 0,
+          "device": "cpu",
+          "cells": 8,
+          "nodes": 30
+        },
+        {
+          "rank": 1,
+          "device": "cpu",
+          "cells": 8,
+          "nodes": 30
+        }
+      ],
+      "cells": 16,
+      "nodes": 45,
+      "loads": 3,
+      "extra_interface_nodes": 15,
+      "iterations": [
+        56,
+        56,
+        56
+      ],
+      "residual_norm": [
+        1.609763748750601e-11,
+        9.759036222313184e-12,
+        2.735444823083113e-11
+      ],
+      "max_abs": {
+        "action": 2.842170943040401e-14,
+        "diagonal": 1.4210854715202004e-14,
+        "displacement": 5.716260798038775e-14,
+        "reaction": 3.4555691641457997e-13,
+        "energy": 4.385380947269368e-15
+      },
+      "element": "hex8",
+      "host_staging": false
+    },
+    "intentional_worker_failure": {
+      "status": "failed",
+      "error": "_RankFailure",
+      "detail": "rank 1 RuntimeError: injected local action failure"
+    }
+  }
+}

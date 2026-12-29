@@ -36,12 +36,17 @@ class ShellSurfaceContact:
     translation: tuple | None = None
     force_control: ForceControlledTranslation | None = None
     thickness_mode: str = "fixed_nominal"
+    quadrature_degree: int = 4
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("Name the spatial contact pair.")
         if self.thickness_mode not in ("fixed_nominal", "isochoric"):
             raise ValueError(f"{self.name}: choose thickness_mode='fixed_nominal' or 'isochoric'.")
+        if (not isinstance(self.quadrature_degree, (int, np.integer))
+                or not 4 <= self.quadrature_degree <= 32):
+            raise ValueError(f"{self.name}: contact quadrature_degree must be an integer in [4, 32].")
+        object.__setattr__(self, "quadrature_degree", int(self.quadrature_degree))
         if self.side not in ("top", "bottom"):
             raise ValueError(f"{self.name}: specify shell side 'top' or 'bottom'.")
         if not isinstance(self.body, RigidBody) or self.body.dimension != 3:
@@ -126,11 +131,21 @@ class ShellSurfaceContact:
             initial_penetration_limit=self.initial_penetration_limit,
             area="reference_midsurface",
             thickness=self.thickness_mode,
+            # Preserve the identity of all existing default-rule checkpoints.
+            **({"quadrature_degree": self.quadrature_degree} if self.quadrature_degree != 4 else {}),
             motion="translation",
             gap="positive_separated",
             parallel="serial",
             **({"force_control": self.force_control.summary()} if self.force_control else {}),
         )
+
+
+def _quadrature_rejection(domain, pairs):
+    if any(isinstance(p, ShellSurfaceContact) and p.quadrature_degree != 4 for p in pairs):
+        from dolfinx import has_petsc
+        if not has_petsc or domain.topology.cell_name() != "quadrilateral":
+            return "Refined contact quadrature requires a JIT-enabled Q1 shell."
+    return None
 
 
 class AmbiguousProjection(ValueError):
@@ -140,7 +155,7 @@ class AmbiguousProjection(ValueError):
 class ToolProjector:
     """One immutable reference tree. Only translation changes during Newton."""
 
-    def __init__(self, pair):
+    def __init__(self, pair, *, motion_window=False):
         self.pair = pair
         self.surface = pair.body.surface
         self.tree = None
@@ -148,7 +163,7 @@ class ToolProjector:
             from ._batch_triangle import FeatureSearch
 
             self.tree = triangle_surface_bvh(self.surface)
-            self.search = FeatureSearch(self.tree)
+            self.search = FeatureSearch(self.tree, motion_window=motion_window)
             self.order = np.argsort(self.surface.facet_ids)
             self.ordered_ids = self.surface.facet_ids[self.order]
 
@@ -186,45 +201,60 @@ class ToolProjector:
         if self.pair.rim == "reject" and np.any(outside & (gap <= 0)):
             i = np.flatnonzero(outside & (gap <= 0))[0]
             raise ValueError(f"{self.pair.name}: active free rim at sample {i}.")
-        for i in np.flatnonzero(boundary.any(axis=1) & ~outside):
-            slot = slots[i]
-            opposite = np.flatnonzero(boundary[i])
-            adjacent = surface.edge_neighbors[slot, opposite]
-            triangle = surface.triangles[slot]
-            if len(opposite) > 1:
-                vertex = triangle[np.argmax(c.local_coordinates[i])]
-                if not hasattr(self, "_stars"):
-                    self._stars = {}
-                    for j, tri in enumerate(surface.triangles):
-                        for v in tri:
-                            self._stars.setdefault(v, []).append(j)
-                star = np.asarray(self._stars[vertex])
-                incident = surface.triangles[star] != vertex
-                adjacent = surface.edge_neighbors[star][incident]
-            if (adjacent < 0).any():
-                if self.pair.rim == "reject" and gap[i] <= 0:
-                    raise ValueError(f"{self.pair.name}: active free rim at sample {i}.")
-                outside[i] = True
-                continue
-            # On a smooth facet interior H=0. At a unique nearest physical
-            # edge or vertex, use the oriented distance to its affine span.
-            if np.allclose(surface.facet_normals[adjacent], normals[i], rtol=0.0, atol=1.0e-10):
-                continue
-            distance = np.linalg.norm(r[i])
-            if distance <= surface.tolerance:
+        # One neighbour at an edge; a variable-size star at a vertex.
+        # Expand only the incident faces, not a dense point x triangle table.
+        degree = boundary.sum(axis=1)
+        edge = np.flatnonzero((degree == 1) & ~outside)
+        vertex = np.flatnonzero((degree > 1) & ~outside)
+        incident = [edge]
+        neighbors = [surface.edge_neighbors[slots[edge], boundary[edge].argmax(axis=1)]]
+        if len(vertex):
+            ids = surface.triangles[slots[vertex], c.local_coordinates[vertex].argmax(axis=1)]
+            leaves = self.search.rim_vertices[ids]
+            rim = vertex[leaves]
+            if self.pair.rim == "reject" and np.any(gap[rim] <= 0):
+                i = rim[np.flatnonzero(gap[rim] <= 0)[0]]
+                raise ValueError(f"{self.pair.name}: active free rim at sample {i}.")
+            outside[rim] = True
+            if not hasattr(self, "_stars"):
+                flat = surface.triangles.ravel()
+                self._stars = (np.argsort(flat)//3, np.r_[0, np.cumsum(np.bincount(flat))])
+            order, offsets = self._stars
+            ids = ids[~leaves]
+            count = offsets[ids+1] - offsets[ids]
+            incident.append(np.repeat(vertex[~leaves], count))
+            starts = offsets[ids] - np.cumsum(count) + count
+            neighbors.append(order[np.repeat(starts, count) + np.arange(count.sum())])
+        rows = np.concatenate(incident)
+        adjacent = surface.facet_normals[np.concatenate(neighbors)]
+        changed = np.any(abs(adjacent-normals[rows]) > 1.e-10, axis=1)
+        # Coplanar neighbours keep the facet normal and a zero Hessian.
+        corners = np.zeros(len(local), bool)
+        corners[rows[changed]] = True
+        idx = np.flatnonzero(corners)
+        if len(idx):
+            distance = np.linalg.norm(r[idx], axis=1)
+            singular = distance <= surface.tolerance
+            if singular.any():
+                i = idx[np.flatnonzero(singular)[0]]
                 raise ValueError(f"{self.pair.name}: non-smooth zero gap at sample {i}.")
-            if abs(gap[i]) <= surface.tolerance or np.any(
-                (surface.facet_normals[adjacent] @ r[i]) * gap[i] <= 0
-            ):
+            ambiguous = ((np.abs(gap[rows]) <= surface.tolerance)
+                         | (np.einsum("ij,ij->i", adjacent, r[rows])*gap[rows] <= 0))
+            invalid = corners[rows] & ambiguous
+            if invalid.any():
+                i = rows[np.flatnonzero(invalid)[0]]
                 raise ValueError(f"{self.pair.name}: ambiguous oriented edge at sample {i}.")
-            gap[i] = np.copysign(distance, gap[i])
-            normals[i] = r[i] / gap[i]
-            Q = np.eye(3)
-            if len(opposite) == 1:
-                a, b = surface.vertices[triangle[~boundary[i]]]
-                unit = (a - b) / np.linalg.norm(a - b)
-                Q -= np.outer(unit, unit)
-            H[i] = (Q - np.outer(normals[i], normals[i])) / gap[i]
+            gap[idx] = np.copysign(distance, gap[idx])
+            normals[idx] = r[idx]/gap[idx, None]
+            Q = np.broadcast_to(np.eye(3), (len(idx), 3, 3)).copy()
+            edges = degree[idx] == 1
+            if edges.any():
+                subset = idx[edges]
+                nodes = surface.triangles[slots[subset]][~boundary[subset]].reshape(-1, 2)
+                direction = surface.vertices[nodes[:, 0]] - surface.vertices[nodes[:, 1]]
+                direction /= np.linalg.norm(direction, axis=1)[:, None]
+                Q[edges] -= direction[:, :, None]*direction[:, None, :]
+            H[idx] = (Q - normals[idx, :, None]*normals[idx, None, :])/gap[idx, None, None]
         # Rim samples are excluded from integration, including friction.
         projection = SurfaceProjection(
             surface_name=surface.name,

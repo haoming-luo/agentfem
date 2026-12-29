@@ -558,6 +558,40 @@ def test_play_pause_advances_only_saved_frames(tmp_path, monkeypatch):
         ctrl.on_server_exited()
 
 
+def test_named_view_keeps_run_identity_after_a_failed_switch(tmp_path):
+    import json
+    from agentfem.provenance import seal_manifest
+    from agentfem.viewer import build_viewer
+
+    pytest.importorskip("trame")
+    (tmp_path / "agentfem.toml").write_text("")
+    grid = pv.ImageData(dimensions=(2, 2, 2)).cast_to_unstructured_grid()
+    for number in (1, 2):
+        run = tmp_path / "outputs" / f"00{number}-run"
+        run.mkdir(parents=True)
+        grid.cell_data["temperature"] = [300. + number]
+        grid.save(run / "fields.vtu")
+        record = {"schema": "agentfem.simulation-result", "status": "completed",
+                  "metadata": {"visualization": {"primary_artifact": "grid"}},
+                  "artifacts": {"grid": "fields.vtu"}}
+        record["provenance_seal"] = seal_manifest(record, base=run, producer_version="test")
+        (run / "result.json").write_text(json.dumps(record))
+    server = build_viewer(tmp_path / "outputs/001-run/result.json")
+    state, ctrl = server.state, server.controller
+    state.ready()
+    try:
+        ctrl.on_server_ready()
+        assert not state.error and state.result_name == "001-run / fields.vtu"
+        (tmp_path / "outputs/002-run/fields.vtu").write_bytes(b"corrupt")
+        state.file_selection = "outputs/002-run/result.json"
+        ctrl.open_result()
+        assert "AFM-SEAL-004" in state.error
+        assert state.result_name == "001-run / fields.vtu"
+        assert state.loaded_source.endswith("fields.vtu") and "001-run" in state.loaded_source
+    finally:
+        ctrl.on_server_exited()
+
+
 def test_browser_open_switch_and_failed_open_preserves_current(tmp_path):
     pytest.importorskip("trame")
     from trame.app import get_server

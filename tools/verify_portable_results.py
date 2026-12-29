@@ -14,6 +14,7 @@ import sys
 
 import numpy as np
 
+from agentfem.backends._form_pack import checked_binary, index_bindings
 from agentfem.provenance import verify_manifest
 from agentfem.results import read_visualization_frame
 
@@ -23,6 +24,7 @@ import history_verification as history
 import nonlinear_verification as nonlinear
 import solid_verification as solid
 from verify_installed import measure
+from verify_stiffness import compare_operators
 
 
 def check_result(project, mode):
@@ -83,18 +85,16 @@ def compare_catalogs(reference, candidate):
         for key in ("platform", "machine"):
             runtime.pop(key)
         suffix = runtime.pop("extension")
-        forms, groups = manifest["forms"], manifest["groups"]
-        assert forms and groups and suffix.endswith((".so", ".pyd"))
-        assert all(keys and keys == sorted(set(keys)) for keys in groups.values())
-        assert set().union(*groups.values()) == forms.keys()
-        sizes = {}
-        for key, entry in forms.items():
-            binary = (root / (entry["module"] + suffix)).resolve()
-            assert binary.parent == root.resolve() and binary.is_file(), key
-            raw = binary.read_bytes()
-            assert hashlib.sha256(raw).hexdigest() == entry["sha256"], key
-            sizes[binary] = len(raw)
-        return runtime, groups, sum(sizes.values())
+        if not suffix.endswith((".so", ".pyd")):
+            raise AssertionError(f"Unexpected native extension {suffix}")
+        try:
+            _, modules = index_bindings(manifest)
+            root = root.resolve()
+            size = sum(checked_binary(root, name, suffix, digest).stat().st_size
+                       for name, (digest, _) in modules.items())
+        except RuntimeError as exc:
+            raise AssertionError(f"{root}: {exc}") from exc
+        return runtime, manifest["groups"], size
 
     baseline, a, ref_bytes = read(reference)
     runtime, b, run_bytes = read(candidate)
@@ -105,20 +105,6 @@ def compare_catalogs(reference, candidate):
     return {"groups": len(a), "references": sum(map(len, a.values())),
             "unique_keys": len(set().union(*a.values())),
             "reference_bytes": ref_bytes, "candidate_bytes": run_bytes}
-
-
-def compare_operators(reference, candidate):
-    """Compare installed stiffness and force readings, including the enriched basis."""
-    a, b = (json.loads(path.read_text(encoding="utf-8")) for path in (reference, candidate))
-    assert len(a) == 30 and a.keys() == b.keys()
-    assert {"tet15-stiffness", "tet15-force"} <= a.keys()
-    errors = {}
-    for name, value in a.items():
-        assert np.isfinite(value) and np.isfinite(b[name]), name
-        error = abs(value - b[name])
-        assert error <= 1.e-12 + 1.e-11 * abs(value), (name, error)
-        errors[name] = error
-    return errors
 
 
 def verify(reference, candidate, *, operators=None, catalogs=None):

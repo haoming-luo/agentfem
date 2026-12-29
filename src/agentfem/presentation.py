@@ -80,6 +80,8 @@ def capability_record(record: Mapping[str, object], topic: str | None = None) ->
         result["unavailable_sections"] = unavailable
     if selected in _CAPABILITY_SECTIONS:
         result.update({key: record[key] for key in _CAPABILITY_SECTIONS[selected]})
+        if selected == "workflow" and "remote_commands" in record:
+            result["remote_commands"] = record["remote_commands"]
     else:
         result["constitutive"] = tuple(
             item for item in record["constitutive"]

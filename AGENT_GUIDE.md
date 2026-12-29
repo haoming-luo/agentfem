@@ -9,7 +9,10 @@ an AI service; the agent assists with setup and modeling, not the calculation.
 | User task | Start with | Finish with |
 | --- | --- | --- |
 | Install | The platform route in `agentfem.json` or [INSTALL.md](INSTALL.md) | Version, path and readiness |
+| Add a [weak term](docs/guide/ufl_adoption.md) | `agentfem capabilities --task "custom PDE" --json` | Check each field against an independent reference. |
+| Request GPU execution | `agentfem capabilities --task GPU --json` | Use `doctor --gpu --json` on the target; check the requested probe and actual solver separately. |
 | Run an existing project | Its `AGENTS.md`, `case.py` and `agentfem.toml` | `agentfem run --json` includes preflight. Read status and `result_summary`. |
+| [Remote run or recovery](docs/reference/project_handoff.md#run-a-project-remotely) | Check `remote_commands` in `agentfem capabilities workflow --json` and use the user's configured target | Save the target and ID. After a disconnect use `remote status` and `remote fetch` with that ID. Verify the returned record. |
 | View a result | `agentfem show RUN --summary --json` | Use the run directory or `latest`; no new solve |
 | Modify a model | The nearest example and installed provider options | Targeted check, run and comparison |
 | Upgrade or diagnose | `doctor --json`; `upgrade --json` for migration findings | Readiness/failure explanation; offer a relevant regression |
@@ -71,6 +74,13 @@ connectivity or XDMF in the case. `agentfem verify` checks result provenance;
 numerical acceptance also needs the relevant convergence, balance or reference
 comparison. Match the depth of that check to the user's question.
 
+Before changing a case, identify one observable that should change and
+one that should not. Compare the two reported run directories with
+`agentfem show outputs/001-baseline --summary --json` (use the actual path
+from the run receipt, not just the directory name). Check the load path, location,
+coordinate units and reference assumptions. A successful script can finish
+without publishing a result. Never substitute an earlier run for a missing one.
+
 For a model review, use an existing review snapshot if available. Say what
 it covers and whether the model has changed since it was saved. For a result
 review, use the requested run, field, location and frame. Neither task
@@ -98,6 +108,26 @@ interpolating unsaved damage states.
 
 - Ordinary modeling: [workflow](WORKFLOW.md) and the nearest example.
 - Uncertain parameter: `agentfem capabilities --api MODULE.CALLABLE --json`.
+- No matching physical model: query `agentfem capabilities --task "custom PDE" --json`.
+  [Add only the missing weak form](WORKFLOW.md#custom-stationary-equations).
+  For coupled scalar fields use `--task "mixed fields"`; for implicit time
+  integration use `--task "nonlinear transient"`; for both use
+  `--task mixed-transient`. For vector and scalar blocks use `--task vector-scalar`,
+  for closed Stokes flow `--task mixed-flow`, for a Navier biharmonic split
+  `--task split-biharmonic`. For second-order systems use `--task newmark`.
+  If restart matters, bind each changing load with
+  `time.input_update(..., effects="rhs", identity=...)` before the first step.
+  Check the field and both time derivatives at restart and at the endpoint.
+  Use `--task verify` for independent field checks
+  and `--task xdmf` to reopen the saved frames. Test a known solution before
+  trusting a new equation. Use `result.verify("release", claims=...).require()`
+  to enforce numerical checks; `converged` only describes the solve.
+  For diffusion, distinguish the outward derivative `∇u·n` from outward flux
+  `−k∇u·n`. Reverse the boundary term once: the solve may still converge,
+  but an independent field check should reject the reversed sign.
+  For nonlinear coupling, start Newton from a boundary-compatible guess
+  without changing physical initial data. Check local material validity
+  as well as global balances.
 - Known task, uncertain route: `agentfem capabilities --task "载荷—位移曲线" --json`.
 - For mass scaling or damage onset: `agentfem capabilities --task "质量缩放" --json`.
   Task search is offline guidance, not proof that a particular combination is

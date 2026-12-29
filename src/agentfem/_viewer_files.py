@@ -97,8 +97,16 @@ class ResultDirectory:
                 for item in self.entries(config.output_directory) if item["directory"]]
 
     def result(self, name):
+        return self._selection(name, include_notice=False)[0]
+
+    def selection(self, name):
+        """Resolve fields plus an optional notice from this exact manifest."""
+        return self._selection(name, include_notice=True)
+
+    def _selection(self, name, *, include_notice):
         path = self.resolve(name)
         scope = self
+        record = None
         if path.name == "result.json" and path.is_file():
             from ._project_records import load_record
             from ._result_menu import visualization_path
@@ -160,7 +168,16 @@ class ResultDirectory:
                     if suffix in {".pvd", ".pvtu"} and companion.suffix.lower() != Path(reference).suffix.lower():
                         raise ValueError("VTK companion and target file types must match.")
                     pending.append(companion)
-        return path
+        if record is not None:
+            from .provenance import _check_registered_files
+
+            _check_registered_files(record, scope.root, seen)
+        notice = ""
+        if record is not None and include_notice:
+            from ._result_menu import field_run_brief, format_field_run
+
+            notice = "\n".join(format_field_run(field_run_brief(record.get("metadata") or {})))
+        return path, notice
 
 
 class ViewerDownloads:

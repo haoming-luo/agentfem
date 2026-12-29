@@ -28,8 +28,8 @@ def inside(root, name):
     return candidate
 
 
-def inspect_project(root, item):
-    folder = inside(root, item["project"])
+def inspect_project(root, item, key="project"):
+    folder = inside(root, item[key])
     if sha256(inside(folder, "case.py").read_bytes()).hexdigest() != item["case_sha256"]:
         raise ValueError("case.py differs from the tested input.")
     # Do not let a second run with a different seal satisfy the check.
@@ -51,22 +51,38 @@ def inspect_project(root, item):
     return None
 
 
+def _failures(root, items, key):
+    failures = {}
+    for item in items:
+        try:
+            error = inspect_project(root, item, key)
+        except (KeyError, ValueError, OSError, TypeError) as exc:
+            error = {"error": str(exc)}
+        if error:
+            failures[item[key]] = error
+    return failures
+
+
 def audit(directory):
     report = json.loads((directory / "projects.json").read_text(encoding="utf-8"))
     items = [item for item in report["projects"] if item["scope"] == "full" and item["verified"]]
     names = [item["project"] for item in items]
     if not items or len(set(names)) != len(names) or sorted(names) != sorted(report["coverage"]["full_verified"]):
         raise ValueError("Empty, duplicate or inconsistent verified inventory.")
-    failures = {}
-    for item in items:
-        try:
-            error = inspect_project(directory / "projects", item)
-        except (KeyError, ValueError, OSError, TypeError) as exc:
-            error = {"error": str(exc)}
-        if error:
-            failures[item["project"]] = error
-    return {"original_verified": len(items), "archive_verified": len(items)-len(failures),
-            "incomplete": failures}
+    failures = _failures(directory / "projects", items, "project")
+    result = {"original_verified": len(items), "archive_verified": len(items)-len(failures),
+              "incomplete": failures}
+    # Project-only archives predate the combined audit. Keep their counts stable.
+    inventory = directory / "inventory.json"
+    if inventory.exists() or (directory / "templates").exists():
+        templates = json.loads(inventory.read_text(encoding="utf-8-sig"))["templates"]
+        if (not templates or not all(row["verified"] for row in templates)
+                or len({row["template"] for row in templates}) != len(templates)):
+            raise ValueError("Empty, unverified or duplicate template inventory.")
+        missing = _failures(directory / "templates", templates, "template")
+        result.update(original_templates=len(templates), archive_templates=len(templates)-len(missing))
+        failures.update({f"templates/{name}": details for name, details in missing.items()})
+    return result
 
 
 if __name__ == "__main__":

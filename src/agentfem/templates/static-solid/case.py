@@ -14,7 +14,7 @@ from agentfem.constitutive import elasticity
 
 
 def main():
-    run = project.current_run(project_root=Path(__file__).resolve().parent)
+    run = project.current_run(project_root=Path(__file__).resolve().parent, comm=MPI.COMM_WORLD)
     study = studies.static_solid(
         dimension=2,
         assumption="plane_strain",

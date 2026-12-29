@@ -88,6 +88,14 @@ def test_release_gate_rejects_build_machine_bytecode_and_cache_members():
     ]
 
 
+def test_release_gate_rejects_mac_metadata_but_keeps_private_modules():
+    extra = {"agentfem/templates/heat/._case.py", "src/agentfem/.DS_Store",
+             "__MACOSX/agentfem/templates/heat/README.md"}
+    assert release_gate._forbidden_distribution_members(
+        extra | {"agentfem/_private.py", "agentfem/templates/heat/case.py"}
+    ) == sorted(extra)
+
+
 def test_release_gate_ignores_repaired_wheel_directory_records(tmp_path):
     wheel = tmp_path / "agentfem-0.4.3-py3-none-any.whl"
     with zipfile.ZipFile(wheel, "w") as archive:
@@ -126,6 +134,19 @@ def test_release_gate_ignores_source_archive_directory_records(tmp_path):
     "validation/dynamic_parity/composite_accuracy/checks.py",
     "validation/geometric_elasticity/run_elastica.py",
     "validation/spatial_shell/square_cup.py",
+    "validation/portability/second_order.py",
+    "validation/portability/mixed_equations.py",
+    "validation/portability/verify_catalog.py",
+    "validation/portability/verify_installed.py",
+    "validation/portability/heat_verification.py",
+    "validation/portability/tension.py",
+    "validation/portability/transient.py",
+    "validation/portability/reaction.py",
+    "validation/portability/_colab_worker.py",
+    "validation/portability/verify_gpu_transient.py",
+    "validation/spatial_shell/explicit.py",
+    "examples/explicit_shell_press/case.py",
+    "examples/explicit_shell_press/agentfem.toml",
 ])
 def test_checkout_cannot_mask_missing_source_distribution_inputs(missing):
     inputs = {
@@ -425,7 +446,7 @@ def test_pypi_publication_requires_exact_wheel_foundation_audit():
         encoding="utf-8"
     )
     assert "needs: [foundation-audit, ml-verify, chaboche-release-verify]" in workflow
-    assert "needs: [build, verify, regression, foundation-verify, native-linux, native-windows]" in workflow
+    assert "needs: [build, verify, regression, foundation-verify, native-linux, native-windows, native-unix]" in workflow
     assert "foundation_gate.py" in workflow
     assert "extension_gate.py" in workflow
     assert "--target 0.4-foundation --require-complete" in workflow
@@ -560,7 +581,7 @@ def test_publish_workflow_verifies_the_same_artifacts_it_builds_once():
     assert "--site-dir /tmp/agentfem-release-site" in workflow
     assert "python release_gate.py --dist dist --tag \"${RELEASE_TAG}\" --smoke" in workflow
     assert "needs: [foundation-audit, ml-verify, chaboche-release-verify]" in workflow
-    assert "needs: [build, verify, regression, foundation-verify, native-linux, native-windows]" in workflow
+    assert "needs: [build, verify, regression, foundation-verify, native-linux, native-windows, native-unix]" in workflow
     assert "Verify every published ratcheting cycle" in workflow
     assert "needs: attest" in workflow
 

@@ -155,7 +155,7 @@ def _source_identity() -> tuple[str | None, bool | None]:
     return commit, dirty
 
 
-FORBIDDEN_DISTRIBUTION_PARTS = ("__pycache__",)
+FORBIDDEN_DISTRIBUTION_PARTS = ("__pycache__", ".DS_Store", "__MACOSX")
 FORBIDDEN_DISTRIBUTION_SUFFIXES = (".pyc", ".pyo")
 SMOKE_COMMANDS = (
     ("examples/static_elasticity_2d.py", ()),
@@ -296,6 +296,22 @@ def _check_source_examples(members: set[str]) -> None:
     required = {workflow["example"] for workflow in contract["workflows"]}
     required.update(path for path, _ in SMOKE_COMMANDS)
     required.add("examples/numisheet93_draw_bend/steel.csv")
+    # Drivers also load sibling scripts as data (e.g. transient.py) and import
+    # verifier modules lazily. Match the whole source set before extraction.
+    required.update(
+        file.relative_to(ROOT).as_posix()
+        for file in (ROOT / "validation/portability").glob("*.py")
+    )
+    required.update(("validation/spatial_shell/explicit.py",
+                     "examples/explicit_shell_press/agentfem.toml",
+                     "examples/explicit_shell_press/case.py"))
+    # The mixed and transient tests share the installed PDE checks, including
+    # the no-JIT guard and the separate-process restart driver.
+    required.update(f"validation/portability/{name}.py" for name in (
+        "audit_dependencies", "build_forms", "verify_catalog", "verify_stiffness",
+        "build_coupled_check", "check_coupled", "check_wave_project",
+        "coupled_fields", "mixed_equations", "second_order", "verify_installed",
+    ))
     # These tests load independent readers by path, outside the package.
     # Check the archive, not whether the developer has a local copy.
     for test, reader in (
@@ -331,13 +347,11 @@ def check_distributions(directory: Path) -> Path:
     missing = [name for name in required_wheel_members if name not in wheel_members]
     if missing:
         raise RuntimeError(f"Wheel omits required runtime assets: {missing}.")
-    forbidden = _forbidden_distribution_members(wheel_members)
-    if forbidden:
-        raise RuntimeError(
-            "Wheel contains build-machine bytecode/cache artifacts: "
-            f"{forbidden[:8]}."
-        )
     sdist_members = _archive_members(sdists[0])
+    for label, members in (("Wheel", wheel_members), ("Source archive", sdist_members)):
+        forbidden = _forbidden_distribution_members(members)
+        if forbidden:
+            raise RuntimeError(f"{label} contains build-machine artifacts: {forbidden[:8]}.")
     _check_source_examples(sdist_members)
     for required in (
         "README.md",
@@ -365,6 +379,19 @@ def check_distributions(directory: Path) -> Path:
         "skills/agentfem/references/workflow.md",
         "skills/agentfem/references/scientific_workflows.md",
         "tools/check_installed_projects.py",
+        "validation/portability/verify_gpu.py",
+        "validation/portability/structural_checks.py",
+        "validation/portability/verify_gpu_operators.py",
+        "validation/portability/verify_coupled_explicit.py",
+        "validation/portability/verify_resident_project.py",
+        "validation/portability/verify_resident_wave.py",
+        "validation/portability/verify_resident_solid.py",
+        "validation/portability/verify_resident_finite.py",
+        "validation/portability/verify_matrix_free.py",
+        "validation/portability/verify_matrix_free_mpi.py",
+        "validation/portability/verify_device_energy.py",
+        "validation/portability/verify_material_throughput.py",
+        "validation/portability/export_impact_notebook.py",
         "examples/extensions/reference_material/pyproject.toml",
         "examples/extensions/reference_material/project/agentfem.toml",
         "examples/extensions/reference_material/project/case.py",
@@ -448,7 +475,8 @@ def _forbidden_distribution_members(members) -> list[str]:
     return sorted(
         name
         for name in members
-        if any(part in FORBIDDEN_DISTRIBUTION_PARTS for part in Path(name).parts)
+        if any(part in FORBIDDEN_DISTRIBUTION_PARTS or part.startswith("._")
+               for part in Path(name).parts)
         or str(name).endswith(FORBIDDEN_DISTRIBUTION_SUFFIXES)
     )
 

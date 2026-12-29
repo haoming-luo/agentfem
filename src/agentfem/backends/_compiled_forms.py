@@ -22,14 +22,7 @@ import ffcx
 import numpy as np
 import ufl
 
-
-class UnsupportedForm(ValueError):
-    """Preserve a machine-readable refusal without falling back to compilation."""
-
-    agentfem_code = "AFM-FORM-UNSUPPORTED"
-
-    def __init__(self, reason):
-        super().__init__(f"{self.agentfem_code}: {reason} Run this project on a JIT-enabled target.")
+from ._form_pack import UnsupportedForm, checked_binary, index_bindings
 
 
 def directory():
@@ -61,31 +54,73 @@ def signature(expr):
     return normalized, side
 
 
-def _manifest():
-    root = directory().resolve()
-    try:
-        record = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise RuntimeError("AFM-FORM-PACK: install the matching precompiled forms.") from exc
+@lru_cache(maxsize=1)
+def _inventory(payload):
+    """Index the exact manifest bytes. No filesystem or readiness result is cached here."""
+    record = json.loads(payload)
+    if not isinstance(record, dict):
+        raise RuntimeError("AFM-FORM-PACK: invalid installed forms.")
     if record.get("runtime") != identity():
         raise RuntimeError("AFM-FORM-ABI: install forms matching this Python and DOLFINx build.")
-    return record
+    # A trusted build can include additional integrals. They must never
+    # replace standard capabilities or be loaded from the project itself.
+    groups = record.get("groups")
+    if isinstance(groups, dict) and EXTRA in groups:
+        if "bindings_sha256" not in record:
+            raise RuntimeError("AFM-FORM-INTEGRITY: missing binding digest.")
+        forms, modules = index_bindings(record, scopes=(*SCOPES, EXTRA))
+        extra = set(groups[EXTRA])
+        if any(extra.intersection(groups[scope]) for scope in SCOPES):
+            raise RuntimeError("AFM-FORM-PACK: overlapping supplemental bindings.")
+        return forms, modules
+    return index_bindings(record, scopes=SCOPES)
+
+
+def _supplement(root, base):
+    # A new standard pack cannot silently inherit an earlier build's additions.
+    return root / f"supplement-{base}.json"
+
+
+def _supplement_index(payload):
+    record = json.loads(payload)
+    if not isinstance(record, dict) or record.get("runtime") != identity():
+        raise RuntimeError("AFM-FORM-ABI: incompatible supplemental forms.")
+    if "bindings_sha256" not in record:
+        raise RuntimeError("AFM-FORM-INTEGRITY: missing binding digest.")
+    forms, modules = index_bindings(record, scopes=(EXTRA,))
+    if not all(re.fullmatch(r"[0-9a-f]{128}", key) for key in forms):
+        raise RuntimeError("AFM-FORM-PACK: expected integral signatures.")
+    return forms, modules
+
+
+def _manifest(root):
+    try:
+        payload = (root / "manifest.json").read_bytes()
+        forms, modules = _inventory(payload)
+        path = _supplement(root, hashlib.sha256(payload).hexdigest())
+        try:
+            extra, binaries = _supplement_index(path.read_bytes())
+        except FileNotFoundError:
+            return forms, modules
+        if forms.keys() & extra.keys() or modules.keys() & binaries.keys():
+            raise RuntimeError("AFM-FORM-PACK: overlapping supplemental bindings.")
+        return forms | extra, modules | binaries
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("AFM-FORM-PACK: install the matching precompiled forms.") from exc
 
 
 def probe(*, load=True):
-    """Validate all bytes. Doctor also loads and checks every exported symbol."""
-    record = _manifest()
-    forms = record["forms"]
-    groups = record.get("groups", {})
-    if (not isinstance(groups, dict) or groups.keys() != set(SCOPES)
-            or not all(isinstance(keys, list) and keys for keys in groups.values())
-            or set().union(*groups.values()) != forms.keys()):
-        raise RuntimeError("AFM-FORM-PACK: incomplete installed forms.")
-    for key in forms:
+    """Recheck every binary once per inspection, including previously imported files."""
+    # A fresh inspection ends the previous lookup session. Failed checks must
+    # not leave warm keys usable. Verified native handles remain reusable.
+    _load.cache_clear()
+    root = directory().resolve()
+    forms, modules = _manifest(root)
+    for name, (digest, exports) in modules.items():
+        path = checked_binary(root, name, sysconfig.get_config_var("EXT_SUFFIX"), digest)
         if load:
-            _load(key)
-        else:
-            _checked_binary(record, key)
+            _import_module(path, name, digest, exports)
+    return {"kernels": len(forms), "modules": len(modules)}
 
 
 # The builder and both capability readers consume this same catalogue.
@@ -120,6 +155,7 @@ CATALOG = {
     "serial_p1_q1_reaction_diffusion_float64": ("reaction_diffusion", PLANE + SOLID, 1),
 }
 SCOPES = tuple(CATALOG)
+EXTRA = "supplemental_integrals_v1"
 
 
 def space_records():
@@ -147,35 +183,38 @@ def space_records():
                        geometry_degree=2 if physics == "curved_solid" else 1)
 
 
-def _checked_binary(record, key):
+@lru_cache(maxsize=None)
+def _load(key):
+    # Recheck the requested file on first use. Hot assembly reuses the binding.
     root = directory().resolve()
-    entry = record["forms"].get(key)
-    if entry is None:
-        raise UnsupportedForm("No installed kernel matches this element and weak form.")
+    forms, modules = _manifest(root)
+    if key not in forms:
+        raise UnsupportedForm(f"No installed kernel matches this element and weak form. Key: {key}")
+    entry = forms[key]
     name = entry["module"]
-    kind = "expression" if key.startswith("expression:") else "form"
-    if not re.fullmatch(rf"libffcx_{kind}s_[0-9a-f]+", name):
-        raise RuntimeError("AFM-FORM-PACK: invalid extension name.")
-    binary = (root / (name + record["runtime"]["extension"])).resolve()
-    if binary.parent != root or not binary.is_file() or (
-        hashlib.sha256(binary.read_bytes()).hexdigest() != entry["sha256"]
-    ):
-        raise RuntimeError("AFM-FORM-INTEGRITY: reinstall the precompiled forms.")
-    if not isinstance(entry.get("symbol"), str) or not entry["symbol"].startswith(kind + "_"):
-        raise RuntimeError("AFM-FORM-PACK: invalid kernel symbol.")
-    return binary, name, kind, entry["symbol"]
+    digest, exports = modules[name]
+    binary = checked_binary(root, name, sysconfig.get_config_var("EXT_SUFFIX"), digest)
+    module = _import_module(binary, name, digest, exports)
+    return module, getattr(module.lib, entry["symbol"])
 
 
 @lru_cache(maxsize=None)
-def _load(key):
-    binary, name, kind, symbol = _checked_binary(_manifest(), key)
+def _import_module(binary, name, digest, exports):
+    """Reuse one handle per verified binary and exact export mapping."""
     spec = importlib.util.spec_from_file_location(name, binary)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    symbols = [s for s in dir(module.lib) if s.startswith(kind + "_")]
-    if symbols != [symbol]:
+    symbols = {s for s in dir(module.lib) if s.startswith(("form_", "expression_"))}
+    if symbols != {symbol for symbol, key in exports}:
         raise RuntimeError("AFM-FORM-PACK: unexpected form symbol.")
-    return module, getattr(module.lib, symbol)
+    for symbol, key in exports:
+        # Standard form keys are UFL signatures. Enriched Tet15 uses a stable
+        # basis-specific key; expressions instead verify their points at binding.
+        if re.fullmatch(r"[0-9a-f]{128}", key):
+            kernel = getattr(module.lib, symbol)
+            if module.ffi.string(kernel.signature).decode() != key:
+                raise RuntimeError("AFM-FORM-PACK: mismatched form signature.")
+    return module
 
 
 def expression_key(expr, points):
@@ -205,6 +244,17 @@ def expression_key(expr, points):
     return "expression:" + compute_signature([(expr, np.empty((0, 0)))], tag)
 
 
+def _resolve(key, mesh, operation):
+    try:
+        return _load(key)
+    except UnsupportedForm as exc:
+        raise UnsupportedForm(
+            f"Missing {operation} on {mesh.topology.cell_name()} (key={key})."
+            + (" See agentfem capabilities --task missing-forms --json."
+               if operation.endswith("integral") else "")
+        ) from exc
+
+
 class InstalledExpression(fem.Expression):
     """DOLFINx 0.11 expression with an installed UFCx kernel, not a JIT call."""
 
@@ -216,7 +266,7 @@ class InstalledExpression(fem.Expression):
         if (mesh.comm.size != 1 or mesh.geometry.x.dtype != np.float64
                 or ufl.algorithms.extract_arguments(expr)):
             raise UnsupportedForm("Expected a serial float64 cell expression without arguments.")
-        mod, kernel = _load(expression_key(expr, points))
+        mod, kernel = _resolve(expression_key(expr, points), mesh, "cell expression")
         fields = ufl.algorithms.extract_coefficients(expr)
         constants = ufl.algorithms.analysis.extract_constants(expr)
         if (any(not isinstance(f, fem.Function) or f.function_space.mesh.ufl_domain() != domain
@@ -241,13 +291,21 @@ def compile_integral(expr, space):
     return fem.form(expr) if dolfinx.has_petsc else bind(expr, space)[0]
 
 
+def has_kernel(expr):
+    """Check an optional optimization against the same validated inventory as bind."""
+    from ..forms import _operator_signature
+    normalized, _ = signature(expr)
+    entries, _ = _manifest(directory().resolve())
+    return _operator_signature(normalized) in entries
+
+
 def bind(expr, space):
     if space.mesh.comm.size != 1 or space.mesh.geometry.x.dtype != np.float64:
         raise UnsupportedForm("Requires one rank and real float64 geometry.")
     normalized, side = signature(expr)
     from ..forms import _operator_signature
     key = _operator_signature(normalized)
-    mod, kernel = _load(key)
+    mod, kernel = _resolve(key, space.mesh, f"rank-{len(expr.arguments())} integral")
     if any(a.ufl_function_space() != space for a in expr.arguments()):
         raise UnsupportedForm("Expected one argument space.")
     coefficients = {c: c for c in normalized.coefficients()}

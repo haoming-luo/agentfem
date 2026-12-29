@@ -199,6 +199,25 @@ def test_compare_does_not_trust_stale_complete_flags():
     assert report['reference_coverage']['gaps']
 
 
+@pytest.mark.parametrize("parallel", [True, False])
+def test_output_plan_registers_data_not_only_indexes(tmp_path, parallel):
+    from agentfem.results import SimulationResult
+    from agentfem.results.plan import _register_field_artifacts
+    from agentfem.results.output import FieldOutputArtifacts
+
+    result = SimulationResult("history")
+    index = tmp_path / "field.xdmf"
+    pvd = tmp_path / "display.pvd"
+    frames = () if parallel else (tmp_path / "frame.vtu",)
+    artifacts = FieldOutputArtifacts(index if parallel else None, None if parallel else index,
+                                     pvd, frames, ())
+    _register_field_artifacts(result, artifacts)
+    assert result.artifacts["scientific_field_history"] == index
+    assert result.artifacts["fields_hdf5"] == tmp_path / "field.h5"
+    assert result.artifacts["field_history"] == pvd
+    assert set(frames) <= set(result.artifacts.values())
+
+
 def test_output_policy_is_retained_separately_from_physics():
     from agentfem import results
     m,u = build()

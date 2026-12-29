@@ -4,6 +4,14 @@ permissions:
   contents: read
 
 on:
+  workflow_call:
+    inputs:
+      handoff:
+        type: boolean
+        required: true
+      wsl2:
+        type: boolean
+        required: true
   workflow_dispatch:
     inputs:
       wsl2:
@@ -22,12 +30,20 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+      - uses: actions/download-artifact@v8
+        if: inputs.handoff
+        with:
+          name: platform-candidate-source
+          path: /tmp/source-dist
       - id: source
         run: |
-          python -m pip install build
-          python -m build --sdist --outdir /tmp/source-dist
+          if [[ "${{ inputs.handoff }}" != "true" ]]; then
+            python -m pip install build
+            python -m build --sdist --outdir /tmp/source-dist
+          fi
           echo "digest=$(sha256sum /tmp/source-dist/*.tar.gz | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
+        if: ${{ !inputs.handoff }}
         with:
           name: platform-candidate-source
           path: /tmp/source-dist/*.tar.gz
@@ -38,6 +54,7 @@ jobs:
     uses: ./.github/workflows/platform-wheel.yml
     with:
       platform: linux
+      handoff: ${{ inputs.handoff || false }}
       source_artifact: platform-candidate-source
       revision: ${{ github.sha }}
       source_sha256: ${{ needs.candidate-source.outputs.source_sha256 }}
@@ -47,6 +64,7 @@ jobs:
     uses: ./.github/workflows/platform-wheel.yml
     with:
       platform: macos
+      handoff: ${{ inputs.handoff || false }}
       source_artifact: platform-candidate-source
       revision: ${{ github.sha }}
       source_sha256: ${{ needs.candidate-source.outputs.source_sha256 }}
@@ -108,6 +126,44 @@ jobs:
         with:
           name: platform-acceptance-wsl2
           path: dist/*-acceptance.json
+          if-no-files-found: error
+
+      - uses: actions/download-artifact@v8
+        if: inputs.handoff
+        with:
+          pattern: '{handoff-origin,native-conda-channel}'
+          path: D:/exchange
+      - name: Native Windows to WSL2 and back with interrupted HDF5
+        if: inputs.handoff
+        shell: pwsh
+        run: ./tests/windows/receive.ps1 -WSLRoot (Get-Content dist/wsl-root.txt -Raw).Trim()
+      - uses: actions/upload-artifact@v7
+        if: inputs.handoff
+        with:
+          name: handoff-verified-wsl2
+          path: D:/review/*/report.json
+          if-no-files-found: error
+
+  receive:
+    if: inputs.handoff
+    needs: [linux, macos]
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '{handoff-origin,handoff-linux,handoff-macos,native-conda-channel}'
+          path: D:/exchange
+      - name: Reopen named runs and compare all returned fields on a fresh Windows client
+        shell: pwsh
+        run: ./tests/windows/receive.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: handoff-verified-servers
+          path: D:/review/*/report.json
           if-no-files-found: error
 
   evidence-audit:

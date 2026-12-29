@@ -81,6 +81,46 @@ def test_collective_manifest_failed_replacement_is_atomic(tmp_path, monkeypatch)
     assert all(comm.allgather(not list(directory.glob("*.tmp"))))
 
 
+def test_direct_run_must_agree_before_allocating_a_directory(tmp_path):
+    from agentfem import project
+
+    comm = MPI.COMM_WORLD
+    if comm.size < 2:
+        pytest.skip("requires two ranks")
+    directory = Path(comm.bcast(str(tmp_path) if comm.rank == 0 else None, root=0))
+    with pytest.raises(ValueError, match="AFM-RUN"):
+        project.current_run(project_root=directory, project_name=f"rank{comm.rank}", comm=comm)
+    assert not (directory / "outputs").exists()
+
+
+def test_collective_required_file_agreement_and_loss(tmp_path):
+    comm = MPI.COMM_WORLD
+    if comm.size < 2:
+        pytest.skip("collective publication requires at least two ranks")
+    directory = Path(comm.bcast(str(tmp_path) if comm.rank == 0 else None, root=0))
+    sensor = directory / "sensor.csv"
+    manifest = directory / "result.json"
+    if comm.rank == 0:
+        sensor.write_text("time,u\n0,0\n")
+    comm.barrier()
+    result = results.SimulationResult("sensor")
+    result.add_artifact("sensor", sensor, required=comm.rank != 0)
+    with pytest.raises(RuntimeError, match="publication contract differs"):
+        result.write_manifest(manifest, comm=comm)
+    assert not manifest.exists()
+    result.add_artifact("sensor", sensor, required=True)
+    result.write_manifest(manifest, comm=comm)
+    original = manifest.read_bytes()
+    comm.barrier()
+    if comm.rank == 0:
+        sensor.unlink()
+    comm.barrier()
+    with pytest.raises(RuntimeError, match="AFM-ARTIFACT.*sensor") as failure:
+        result.write_manifest(manifest, comm=comm)
+    assert len(set(comm.allgather(str(failure.value)))) == 1
+    assert manifest.read_bytes() == original
+
+
 def test_collective_manifest_self_reference_and_external_integrity(tmp_path):
     comm = MPI.COMM_WORLD
     if comm.size < 2:

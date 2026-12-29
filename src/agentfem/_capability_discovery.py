@@ -71,10 +71,13 @@ def build_capability_record(topic=None, *, templates):
     if "public_modules" in sections:
         record["public_modules"] = public_api()
     if "commands" in sections:
+        from ._api_contract import MACHINE_COMMANDS
         from ._architecture_contract import ownership_contract
 
         record.update({
             "commands": CLI_COMMANDS,
+            "remote_commands": {name.removeprefix("remote_"): cmd
+                                for name, cmd in MACHINE_COMMANDS.items() if name.startswith("remote_")},
             "templates": templates(),
             "public_api": {level: public_api(level) for level in ("core", "advanced", "expert")},
             "model_api": {level: model_methods(level) for level in ("core", "advanced", "compatibility")},
