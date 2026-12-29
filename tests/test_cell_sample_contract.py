@@ -88,6 +88,11 @@ def test_invalid_selection_stops_every_rank_before_compiling(monkeypatch):
         results.sample_cell_points(u, reference_points=np.ma.array([[.5, .5]], mask=[[bad, False]]))
     with pytest.raises((RuntimeError, ValueError), match="distinct owned"):
         results.sample_quadrature(u, cells=[0, 0] if bad else [0], degree=2)
+    with pytest.raises((RuntimeError, ValueError), match="integer cell indices"):
+        results.sample_quadrature(u, cells=[0, True] if bad else [0], degree=2)
+    with pytest.raises((RuntimeError, ValueError), match="real values"):
+        points = np.array([[.5, .5 + .2j]]) if bad else [[.5, .5]]
+        results.sample_cell_points(u, reference_points=points)
     with pytest.raises(ValueError, match="at least one"):
         results.sample_quadrature({}, degree=2)
 
@@ -101,7 +106,11 @@ def test_masked_probe_and_path_are_not_inferred_from_underlying_data():
         results.sample_path(u, start=(.1, .3), end=masked, count=3)
     with pytest.raises(ValueError, match="Masked"):
         results.sample_path(u, vertices=[(.1, .3), masked], count=3)
+    with pytest.raises(ValueError, match="real values"):
+        results.probe(u, at=np.array([1., .5j]) if domain.comm.rank == 0 else (1., .5))
     np.testing.assert_allclose(results.probe(u, at=(1., .5)), [2.5, -1.5])
+    xy, data = results.sample_quadrature(u, cells=[], degree=2)
+    assert len(xy) == len(data) == 0
 
 
 @pytest.mark.skipif(MPI.COMM_WORLD.size == 1, reason="requires distinct MPI ranks")

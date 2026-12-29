@@ -28,11 +28,11 @@ def _name(value: str, *, label: str = "name") -> str:
     return selected
 
 
-def _finite_array(value, *, label: str) -> np.ndarray:
+def _finite_array(value, *, label: str, dtype=float) -> np.ndarray:
     _require_unmasked(value, label=label)
     if np.iscomplexobj(value):
         raise ValueError(f"{label} requires real values; declare real/imaginary or amplitude/phase separately.")
-    array = np.asarray(value, dtype=float)
+    array = np.asarray(value, dtype=dtype)
     if not np.all(np.isfinite(array)):
         raise ValueError(f"{label} must contain only finite values.")
     return array

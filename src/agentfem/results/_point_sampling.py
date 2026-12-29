@@ -12,8 +12,8 @@ from dolfinx import geometry as geometry_api
 from mpi4py import MPI
 
 from .. import _mpi_collectives, fields as field_api
-from .._observations import _require_unmasked
 from ..provenance import collective_call
+from .core import _finite_array
 
 
 @dataclass(frozen=True)
@@ -36,22 +36,18 @@ class PointSample:
 
 
 def _single_point(point, domain) -> np.ndarray:
-    _require_unmasked(point, label="point coordinates")
-    selected = np.asarray(point, dtype=domain.geometry.x.dtype)
+    selected = _finite_array(point, label="point coordinates", dtype=domain.geometry.x.dtype)
     if selected.ndim != 1:
         raise ValueError("A probe point must be one coordinate vector.")
     return _point_array(selected.reshape(1, -1), domain)
 
 
 def _point_array(points, domain) -> np.ndarray:
-    _require_unmasked(points, label="point coordinates")
-    selected = np.asarray(points, dtype=domain.geometry.x.dtype)
+    selected = _finite_array(points, label="point coordinates", dtype=domain.geometry.x.dtype)
     if selected.ndim == 1 and domain.geometry.dim == 1:
         selected = selected.reshape(-1, 1)
     if selected.ndim != 2:
         raise ValueError("Point coordinates must have shape (number, dimension).")
-    if not np.all(np.isfinite(selected)):
-        raise ValueError("Point coordinates must be finite; NaN/Inf cannot be located in a mesh.")
     geometric_dimension = int(domain.geometry.dim)
     storage_dimension = int(domain.geometry.x.shape[1])
     if selected.shape[1] == storage_dimension:

@@ -7,6 +7,7 @@ import numpy as np
 import ufl
 
 from .._observations import _require_unmasked
+from .core import _finite_array
 
 
 def _domain(expression):
@@ -23,6 +24,11 @@ def _owned_cells(domain, cells):
     if cells is None:
         return np.arange(count, dtype=np.int32)
     _require_unmasked(cells, label="selected cell indices")
+    if isinstance(cells, (tuple, list)):
+        if not cells:
+            return np.empty(0, dtype=np.int32)
+        if any(isinstance(i, (bool, np.bool_)) for i in cells):
+            raise ValueError("Use integer cell indices, not booleans.")
     ids = np.asarray(cells)
     if (ids.ndim != 1 or ids.dtype.kind not in "iu" or np.any(ids < 0)
             or np.any(ids >= count) or len(np.unique(ids)) != ids.size):
@@ -55,10 +61,8 @@ def _sample(expression, cells, sites, *, physical=False, flat=False):
                 raise ValueError("Supply expressions on the same mesh without test or trial arguments.")
         ids = _owned_cells(domain, cells)
         raw = sites(domain)
-        _require_unmasked(raw, label="reference points")
-        points = np.asarray(raw, dtype=domain.geometry.x.dtype)
-        if (points.ndim != 2 or points.shape[1] != domain.topology.dim
-                or not len(points) or not np.isfinite(points).all()):
+        points = _finite_array(raw, label="reference points", dtype=domain.geometry.x.dtype)
+        if points.ndim != 2 or points.shape[1] != domain.topology.dim or not len(points):
             raise ValueError("Expected finite reference points of shape (n, topological dimension).")
         return ids, points
 
@@ -95,6 +99,9 @@ def sample_quadrature(expression, *, degree, cells=None, flat=False):
     (owned cells, points) axes. With flat=True combine just those axes,
     preserving vector and tensor components. This is a sampling rule,
     not a claim about assembly, weighting or continuous projection.
+
+    Use the same fields on all ranks. MPI checks the expression structure,
+    not which of two same-space coefficients a name denotes.
     """
     from ..elements import reference_quadrature
 
@@ -139,11 +146,9 @@ def sample_cell_vertices(expression, *, at, cells=None, reduction="unique",
         raise ValueError("Choose unique, mean or all for the vertex traces.")
     if expected_cells is not None and (type(expected_cells) is not int or expected_cells < 1):
         raise ValueError("expected_cells must be a positive integer.")
-    _require_unmasked(at, label="vertex coordinates")
-    x = np.asarray(at, dtype=float)
+    x = _finite_array(at, label="vertex coordinates")
     dim = domain.geometry.dim
-    if (x.shape != (dim,) or not np.isfinite(x).all()
-            or not np.isfinite(atol) or atol < 0):
+    if x.shape != (dim,) or not np.isfinite(atol) or atol < 0:
         raise ValueError("Use finite physical coordinates and nonnegative absolute tolerance.")
     top = domain.topology
     corners = basix.geometry(domain.basix_cell())
