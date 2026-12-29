@@ -136,13 +136,28 @@ for load in ("convection", "flux", "source"):
         reference="Net input vs support heat removal",
     )
 
-# Equal total power can be applied on the wrong half. Test the assembled
-# load against y; the uniform flux resultant acts at half the width.
-moment = float(flux_patch.assemble_vector() @ flux_patch.coordinates[:, 1])
-result.add_quantity("flux_y_moment", moment, unit="W*m")
+# Check the assembled flux, independently of the resulting temperature.
+# Equal power can act at the wrong point; equal moments can hide redistribution.
+watts = np.zeros(len(xyz))
+watts[flux_patch.nodes] = flux_patch.assemble_vector()
+for i, axis, span in ((0, "x", depth), (1, "y", width)):
+    key = f"flux_{axis}_moment"
+    result.add_quantity(key, float(watts @ xyz[:, i]), unit="W*m")
+    result.check_quantity(
+        key, expected=args.flux * top_area * span / 2,
+        absolute_tolerance=1e-9 * span / 2, relative_tolerance=1e-9,
+        reference="Uniform top flux: signed power times half the " + ("depth" if i == 0 else "width"),
+    )
+
+# Exact integrated Q8 shape functions on each of the two equal rectangles:
+# four corners carry -1/12 each, four edge midpoints carry +1/3 each.
+uniform = np.zeros(len(xyz))
+face_power = args.flux * top_area / len(top["quad8"])
+for face in top["quad8"]:
+    uniform[face] += face_power * np.repeat((-1 / 12, 1 / 3), 4)
+result.add_quantity("flux_nodal_error", float(np.max(abs(watts - uniform))), unit="W")
 result.check_quantity(
-    "flux_y_moment", expected=args.flux * top_area * width / 2,
-    absolute_tolerance=1e-9 * width / 2, relative_tolerance=1e-9,
-    reference="Uniform top flux: signed power times half the width",
+    "flux_nodal_error", expected=0., absolute_tolerance=1e-9,
+    reference="Uniform flux on two affine Q8 faces, including the shared edge",
 )
 run.publish(result)

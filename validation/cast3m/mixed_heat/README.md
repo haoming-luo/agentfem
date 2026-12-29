@@ -72,7 +72,15 @@ python check.py outputs/mixed-heat/base/result.json outputs/mixed-heat/doubled/r
     outputs/mixed-heat/omitted/result.json outputs/mixed-heat/cells/result.json
 ```
 
-Doubling the flux doubles every temperature rise and removes 160 W.
+Doubling the prescribed flux doubles the rise in the flux case and removes 160 W.
+The uniform-load check also tests both first moments and the signed nodal
+loads. On each rectangular Q8 face a corner carries −1/12 of its power and
+an edge midpoint +1/3. Shared nodes receive both contributions.
+For a negative control replace only the assembled flux by
+`args.flux * (1 + 0.5 * (6*t**2 - 6*t + 1))`, with `t = xyz[:, 0] / depth`.
+This preserves the 80 W total and the 40 and 160 W·m moments; the largest
+nodal mismatch is 8/3 W. Only `flux_nodal_error` should fail.
+
 Omitting the interface nodes gives 19.333994 °C and 696.666667 W;
 both source checks fail. Whole upper cells give 20.432199 °C and 800 W;
 only the power check fails. All 12 CSV fields are checked at all nodes,
