@@ -754,15 +754,17 @@ class PreparedLinearProblem:
         self._checked = None
         self._checked_record = None
         self._closed = False
+        from .assembly import make_form
+
         self.bilinear_form = (
             bilinear_form
             if hasattr(bilinear_form, "_cpp_object")
-            else fem.form(bilinear_form)
+            else make_form(bilinear_form)
         )
         self.linear_form = (
             linear_form
             if hasattr(linear_form, "_cpp_object")
-            else fem.form(linear_form)
+            else make_form(linear_form)
         )
         self.solution = solution
         self.bcs = [] if bcs is None else list(bcs)
@@ -1595,14 +1597,14 @@ def _build_snes(residual_form, solution, bcs, jacobian_form, options, petsc_opti
     from dolfinx.fem.petsc import NonlinearProblem
 
     import ufl
-    from .assembly import _shared_exterior_domains
+    from .forms import _shared_domains
 
     # NonlinearProblem compiles the UFL forms directly, bypassing make_form.
     # Distinct named boundaries can use identical local tag numbers.
     if isinstance(residual_form, ufl.Form):
-        residual_form = _shared_exterior_domains(residual_form)
+        residual_form = _shared_domains(residual_form)
     if isinstance(jacobian_form, ufl.Form):
-        jacobian_form = _shared_exterior_domains(jacobian_form)
+        jacobian_form = _shared_domains(jacobian_form)
     return NonlinearProblem(
         residual_form,
         solution,
@@ -1979,8 +1981,10 @@ def solve_affine_nonlinear_path(
                 f"{missing_path_factors}."
             )
 
-    residual = fem.form(residual_form)
-    jacobian = fem.form(jacobian_form)
+    from .assembly import make_form
+
+    residual = make_form(residual_form)
+    jacobian = make_form(jacobian_form)
     function = solution.value if hasattr(solution, "value") else solution
     space = function.function_space
     block_size = int(space.dofmap.index_map_bs)

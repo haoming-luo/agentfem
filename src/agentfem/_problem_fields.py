@@ -13,7 +13,8 @@ def reaction_field(residual_form, solution, *, name: str):
 
     from dolfinx import has_petsc
     if has_petsc:
-        form = fem.form(residual_form)
+        from .assembly import make_form
+        form = make_form(residual_form)
     else:
         from .backends._serial_linear import _terms
         form = _terms(residual_form, solution.function_space)

@@ -33,6 +33,40 @@ def _serial_only(monkeypatch, items=()):
     monkeypatch.setattr(dolfinx.jit, "ffcx_jit", lambda *a, **kw: pytest.fail("runtime JIT"))
 
 
+def test_marked_volume_integrals_bind_selected_cells_not_the_entire_mesh(monkeypatch):
+    from agentfem.backends._serial_linear import assembled_load, assembled_matrix
+
+    domain = mesh.create_unit_interval(MPI.COMM_SELF, 4)
+    space = fem.functionspace(domain, ("P", 1))
+    u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+    c = fem.Constant(domain, 2.)
+
+    def part(marker, predicate):
+        cells = np.sort(mesh.locate_entities(domain, 1, predicate))
+        tags = mesh.meshtags(domain, 1, cells, marker)
+        return ufl.Measure("dx", domain=domain, subdomain_data=tags)(marker)
+
+    left = part(9, lambda x: x[0] <= .75)
+    right = part(9, lambda x: x[0] >= .5)
+    active = part(23, lambda x: x[0] >= .5)
+    load = c*v*left + v*right
+    mass = c*u*v*active
+    total = c*left
+    # Independent nodal values from h/2 and h/6 [[2,1],[1,2]].
+    order = np.argsort(space.tabulate_dof_coordinates()[:, 0])
+    terms = [ufl.Form([i]) for expr in (load, mass, total) for i in expr.integrals()]
+    _serial_only(monkeypatch, [pack.signature(term)[0] for term in terms])
+    np.testing.assert_allclose(assembled_load(load)[order], np.array([2, 4, 5, 4, 1])/8)
+    matrix = assembled_matrix(mass).toarray()[np.ix_(order, order)]
+    reference = np.zeros((5, 5))
+    reference[2:, 2:] = np.array([[2, 1, 0], [1, 4, 1], [0, 1, 2]])/12
+    np.testing.assert_allclose(matrix, reference, atol=1.e-15, rtol=0)
+    bound = pack.compile_integral(total, space)
+    assert fem.assemble_scalar(bound) == pytest.approx(1.5)
+    c.value = 4.
+    assert fem.assemble_scalar(bound) == pytest.approx(3.)
+
+
 def test_dense_search_extracts_only_free_dofs_from_serial_csr(monkeypatch):
     domain = mesh.create_unit_interval(MPI.COMM_SELF, 2)
     model = models.create(study=studies.modal_solid(dimension=1), mesh=domain)

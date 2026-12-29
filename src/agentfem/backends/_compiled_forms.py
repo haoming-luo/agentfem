@@ -40,18 +40,20 @@ def identity():
 
 
 def signature(expr):
-    # One marked exterior region; the numeric marker is a runtime binding.
-    # Canonicalize only that marker, never coefficient order or quadrature.
-    sides = [i for i in expr.integrals() if i.integral_type() == "exterior_facet"]
-    if not sides:
+    # The numeric tag is runtime data. Keep dx(1) distinct from dx: the latter
+    # always traverses every owned cell, even if given a region at binding.
+    selected = [i for i in expr.integrals()
+                if i.integral_type() == "exterior_facet" or i.subdomain_id() != "everywhere"]
+    if not selected:
         return expr, None
-    if len(sides) != 1 or not isinstance(sides[0].subdomain_id(), int):
-        raise UnsupportedForm("Expected one marked exterior integral.")
-    side = sides[0]
+    if (len(selected) != 1 or selected[0].integral_type() not in ("cell", "exterior_facet")
+            or type(selected[0].subdomain_id()) is not int):
+        raise UnsupportedForm("Expected one marked cell or exterior facet integral per kernel.")
+    region, = selected
     normalized = ufl.Form([
-        i.reconstruct(subdomain_id=1) if i is side else i for i in expr.integrals()
+        i.reconstruct(subdomain_id=1) if i is region else i for i in expr.integrals()
     ])
-    return normalized, side
+    return normalized, region
 
 
 @lru_cache(maxsize=1)
@@ -298,7 +300,10 @@ class InstalledExpression(fem.Expression):
 
 def compile_integral(expr, space):
     """Bind a scalar or single-space diagnostic on the same mesh as the solution."""
-    return fem.form(expr) if dolfinx.has_petsc else bind(expr, space)[0]
+    if dolfinx.has_petsc:
+        from ..forms import _shared_domains
+        return fem.form(_shared_domains(expr))
+    return bind(expr, space)[0]
 
 
 def has_kernel(expr):
@@ -312,7 +317,7 @@ def has_kernel(expr):
 def bind(expr, space):
     if space.mesh.comm.size != 1 or space.mesh.geometry.x.dtype != np.float64:
         raise UnsupportedForm("Requires one rank and real float64 geometry.")
-    normalized, side = signature(expr)
+    normalized, region = signature(expr)
     from ..forms import _operator_signature
     key = _operator_signature(normalized)
     mod, kernel = _resolve(key, space.mesh, f"rank-{len(expr.arguments())} integral")
@@ -322,7 +327,7 @@ def bind(expr, space):
     if any(not isinstance(c, fem.Function) or c.function_space.mesh is not space.mesh
            for c in coefficients):
         raise UnsupportedForm("Expected fields on the integration mesh.")
-    regions = {} if side is None else _exterior_domains(side, space)
+    regions = {} if region is None else _integration_domains(region, space)
     constants = {c: c for c in normalized.constants()}
     if (any(c.x.array.dtype != np.float64 for c in coefficients)
             or any(c.value.dtype != np.float64 for c in constants)):
@@ -335,12 +340,15 @@ def bind(expr, space):
     return form, key
 
 
-def _exterior_domains(side, space):
-    kind = fem.IntegralType.exterior_facet
-    tags = side.subdomain_data()
-    if tags is None or tags.topology != space.mesh.topology._cpp_object:
-        raise ValueError("AFM-FORM-REGION: expected tags on the solution mesh.")
-    domains = get_integration_domains(kind, tags, [side.subdomain_id()])
+def _integration_domains(region, space):
+    kind = getattr(fem.IntegralType, region.integral_type())
+    tags = region.subdomain_data()
+    topology = space.mesh.topology
+    dim = topology.dim if kind == fem.IntegralType.cell else topology.dim - 1
+    if (getattr(tags, "topology", None) != topology._cpp_object
+            or getattr(tags, "dim", None) != dim):
+        raise ValueError("AFM-FORM-REGION: expected matching tags on the solution mesh.")
+    domains = get_integration_domains(kind, tags, [region.subdomain_id()])
     if not domains or not domains[0][1].size:
-        raise ValueError("AFM-FORM-REGION: no exterior facets selected.")
+        raise ValueError("AFM-FORM-REGION: no integration entities selected.")
     return {kind: [(1, domains[0][1])]}

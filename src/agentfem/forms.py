@@ -10,6 +10,43 @@ import ufl
 from . import fields as field_api
 
 
+def _shared_domains(form):
+    """Use one DOLFINx domain table per measure, not one marker namespace per model.
+
+    Independent regions can both use tag 1. Rebind each integral by its own
+    entities, keeping additive sources separate even when their supports overlap.
+    """
+    from dolfinx import fem
+    from dolfinx.fem.forms import get_integration_domains
+
+    if not isinstance(form, ufl.Form):
+        return form
+    integrals = form.integrals()
+    replacements = {}
+    for kind in ("cell", "exterior_facet"):
+        group = [i for i in integrals if i.integral_type() == kind]
+        if len({id(i.subdomain_data()) for i in group}) <= 1:
+            continue
+        domain, = form.ufl_domains()
+        table = []
+        for item in group:
+            tags, marker = item.subdomain_data(), item.subdomain_id()
+            if marker != "everywhere":
+                if (not isinstance(marker, int) or tags is None
+                        or getattr(tags, "topology", None) != domain.ufl_cargo().topology):
+                    raise ValueError(f"Expected individual {kind.replace('_', ' ')} tags on the solution mesh.")
+                (_, entities), = get_integration_domains(getattr(fem.IntegralType, kind), tags, [marker])
+                marker = len(table) + 1
+                table.append((marker, entities))
+            replacements[id(item)] = (marker, table)
+    if not replacements:
+        return form
+    return ufl.Form([
+        i.reconstruct(subdomain_id=replacements[id(i)][0], subdomain_data=replacements[id(i)][1])
+        if id(i) in replacements else i for i in integrals
+    ])
+
+
 def _tet15_templates(space):
     """Only these exact two operators use the certified Tet15 basis."""
     from dolfinx import fem

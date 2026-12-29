@@ -63,38 +63,8 @@ def make_form(ufl_form):
             domain = ufl.domain.extract_unique_domain(ufl_form)
             space = SimpleNamespace(mesh=Mesh(domain.ufl_cargo(), domain))
         return bind(ufl_form, space)[0]
-    if isinstance(ufl_form, ufl.Form):
-        ufl_form = _shared_exterior_domains(ufl_form)
-    return fem.form(ufl_form)
-
-
-def _shared_exterior_domains(form):
-    """Give DOLFINx one exterior domain table without merging overlapping loads."""
-    from dolfinx.fem.forms import get_integration_domains
-
-    sides = [i for i in form.integrals() if i.integral_type() == "exterior_facet"]
-    if len({id(i.subdomain_data()) for i in sides}) <= 1:
-        return form
-    domain, = form.ufl_domains()
-    table = []
-    replacements = {}
-    for side in sides:
-        tags, marker = side.subdomain_data(), side.subdomain_id()
-        if marker == "everywhere":
-            replacements[id(side)] = marker
-            continue
-        if (not isinstance(marker, int) or tags is None
-                or getattr(tags, "topology", None) != domain.ufl_cargo().topology):
-            raise ValueError("Expected individual exterior facet tags on the solution mesh.")
-        # Local marker numbers can coincide across independent mesh.boundary calls.
-        (_, entities), = get_integration_domains(fem.IntegralType.exterior_facet, tags, [marker])
-        local_id = len(table) + 1
-        table.append((local_id, entities))
-        replacements[id(side)] = local_id
-    return ufl.Form([
-        i.reconstruct(subdomain_id=replacements[id(i)], subdomain_data=table)
-        if id(i) in replacements else i for i in form.integrals()
-    ])
+    from .forms import _shared_domains
+    return fem.form(_shared_domains(ufl_form))
 
 
 def assemble_vector(form):
