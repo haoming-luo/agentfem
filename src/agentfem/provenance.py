@@ -162,6 +162,50 @@ def scientific_input_manifest(
     }
 
 
+def _input_gaps(value, path):
+    """Inspect saved declarations without reading files or executing user code."""
+    if isinstance(value, Mapping):
+        kind = value.get("kind")
+        if value.get("serializable") is False or str(kind).startswith("opaque"):
+            yield {"path": path, "reason": "opaque declaration"}
+        elif kind == "file" and (value.get("status") != "hashed" or not value.get("sha256")):
+            yield {"path": path, "reason": "file not fingerprinted"}
+        elif kind == "callable" and not (value.get("source_sha256") and value.get("source_file_sha256")):
+            yield {"path": path, "reason": "callable source not fingerprinted"}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                yield {"path": path, "reason": "non-string record key"}
+            yield from _input_gaps(item, f"{path}.{key}")
+    elif isinstance(value, (tuple, list)):
+        for index, item in enumerate(value):
+            yield from _input_gaps(item, f"{path}[{index}]")
+
+
+def _declared_input_identity(manifest) -> str | None:
+    """Validate the saved input manifest without reopening files or running case code."""
+    if not isinstance(manifest, Mapping):
+        return None
+    label, record = manifest.get("label"), manifest.get("record")
+    missing, fingerprint = manifest.get("missing"), manifest.get("fingerprint")
+    if (manifest.get("schema") != "agentfem.scientific-input-manifest"
+            or manifest.get("schema_version") != "0.1.0"
+            or manifest.get("complete") is not True
+            or not isinstance(missing, (tuple, list)) or missing
+            or not isinstance(label, str) or not label.strip()
+            or not isinstance(record, Mapping) or not record
+            or not isinstance(fingerprint, str)):
+        return None
+    try:
+        if any(_input_gaps(record, label)):
+            return None
+        if content_fingerprint({"label": label, "record": record}) != fingerprint:
+            return None
+        # The result name is part of the fingerprint, not a declared physical input.
+        return content_fingerprint(record)
+    except (TypeError, ValueError, OverflowError, RecursionError):
+        return None
+
+
 def model_settings(model, *, target=None, step_options=None, source_files=()):
     """Freeze registered model settings before Step construction, collectively.
 

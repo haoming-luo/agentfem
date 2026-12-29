@@ -6,12 +6,12 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from agentfem import cli, results
+from agentfem import cli, provenance, results
 from agentfem.results import compare_records
 
 
-def record(value=2., unit="m"):
-    result = results.SimulationResult("example")
+def record(value=2., unit="m", *, name="example", **inputs):
+    result = results.SimulationResult(name, scientific_inputs=inputs)
     result.add_quantity("displacement", value, unit=unit)
     result.add_history("reaction", [0., 1.], [0., 10.], unit="N")
     return result.manifest(include_histories=True)
@@ -25,6 +25,58 @@ def test_compare_nonmutating_with_absolute_zero_reference():
     assert comparison["checks"][0]["relative_l2_error"] is None
     assert (a, b) == original
     assert compare_records(a, b, quantities=["displacement"])["status"] == "outside_tolerance"
+
+
+def test_compare_undeclared_inputs_do_not_imply_equivalence():
+    a, b = record(), record(1.)
+    assert a["scientific_inputs"] == b["scientific_inputs"]
+    assert a["scientific_inputs"]["complete"] is False
+    comparison = compare_records(a, b, quantities=["displacement"])
+    assert comparison["scientific_inputs_equal"] is None
+    assert comparison["status"] == "outside_tolerance"
+    assert comparison["reference_trust"] == a["trust_level"]
+    assert comparison["candidate_trust"] == b["trust_level"]
+
+
+@pytest.mark.parametrize("force, equal", [(10., True), (5., False)])
+def test_compare_only_declared_inputs_across_result_names_and_json(force, equal):
+    a = record(name="reference", force_N=10.)
+    b = record(name="candidate", force_N=force)
+    comparison = compare_records(a, json.loads(json.dumps(b)), quantities=["displacement"])
+    assert comparison["scientific_inputs_equal"] is equal
+    assert comparison["scientific_inputs_scope"] == "declared_inputs_only"
+    assert comparison["status"] == "within_tolerance"
+
+
+@pytest.mark.parametrize("invalid", [
+    None, {}, "legacy", {"force_N": 10.}, provenance.scientific_input_manifest({}),
+    provenance.scientific_input_manifest({"load": object()}),
+    provenance.scientific_input_manifest([10.]),
+])
+def test_compare_missing_or_incomplete_input_identity_is_unknown(invalid):
+    a, b = record(force_N=10.), record()
+    b["scientific_inputs"] = invalid
+    for left, right in ((a, b), (b, a), (b, b)):
+        comparison = compare_records(left, right, quantities=["displacement"])
+        assert comparison["scientific_inputs_equal"] is None
+        assert comparison["status"] == "within_tolerance"
+
+
+@pytest.mark.parametrize("change", [
+    {"schema": "legacy"}, {"schema_version": "0.0.1"}, {"complete": 1}, {"complete": False},
+    {"missing": None}, {"missing": [{"path": "load"}]}, {"label": "changed"},
+    {"record": {"force_N": 5.}}, {"record": {"force_N": float("nan")}}, {"fingerprint": None},
+])
+def test_compare_identical_malformed_input_manifests_are_not_evidence(change):
+    a = record(force_N=10.)
+    a["scientific_inputs"].update(change)
+    assert compare_records(a, a, quantities=["displacement"])["scientific_inputs_equal"] is None
+
+
+def test_compare_stale_complete_flag_cannot_hide_an_opaque_input():
+    a = record(loads=[object()])
+    a["scientific_inputs"].update(complete=True, missing=[])
+    assert compare_records(a, a, quantities=["displacement"])["scientific_inputs_equal"] is None
 
 
 @pytest.mark.parametrize("unit", ["mm", None, ""])
@@ -76,7 +128,9 @@ def test_cli_compare_and_missing_files(tmp_path, capsys):
     right.write_text(json.dumps(b))
     args = ["compare", str(left), str(right), "--quantity", "displacement", "--atol", "0", "--json"]
     assert cli.main(args) == 2
-    assert json.loads(capsys.readouterr().out)["status"] == "outside_tolerance"
+    comparison = json.loads(capsys.readouterr().out)
+    assert comparison["status"] == "outside_tolerance"
+    assert comparison["scientific_inputs_equal"] is None
     assert cli.main(args[:-1]) == 2
     assert "max abs: 1 m" in capsys.readouterr().out
     a["artifacts"] = {"fields": "missing.xdmf"}
