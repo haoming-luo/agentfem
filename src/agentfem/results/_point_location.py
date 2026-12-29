@@ -26,13 +26,28 @@ def locate_owned(domain, points, padding):
     # A bilinear surface in 3D is not the volume inside its four corners.
     kind = domain.topology.cell_type.name
     if kind == "hexahedron" or (kind == "quadrilateral" and domain.geometry.dim == 3):
-        rows = np.repeat(np.arange(len(points)), np.diff(hits.offsets))
-        return _validated_candidates(domain, points, cells, rows, hits.array)
+        if len(hits.array) and not _affine_tensor_cells(domain.geometry, hits.array).all():
+            rows = np.repeat(np.arange(len(points)), np.diff(hits.offsets))
+            return _validated_candidates(domain, points, cells, rows, hits.array)
     # Empty points have no links: skip their repeated offsets.
     found = np.diff(hits.offsets) > 0
     if found.any():
         cells[found] = np.minimum.reduceat(hits.array, hits.offsets[:-1][found])
     return cells, None
+
+
+def _affine_tensor_cells(geometry, cells):
+    """An affine Q1 map reproduces every vertex from its incident edges at 0."""
+    x = geometry.x[geometry.dofmaps[0][cells]]
+    edges = x[:, 1:] - x[:, :1]
+    # Basix tensor vertices use binary order. Check mixed differences in
+    # cell-local coordinates, not against the size of the global translation.
+    tol = 32 * np.finfo(x.dtype).eps * np.max(np.abs(edges), axis=1)
+    flat = np.all(abs(edges[:, 2] - edges[:, 0] - edges[:, 1]) <= tol, axis=1)
+    if x.shape[1] == 8:
+        # The opposite face must be the same translation at all four nodes.
+        flat &= np.all(abs(edges[:, 4:] - edges[:, :3] - edges[:, 3:4]) <= tol[:, None], axis=(1, 2))
+    return flat
 
 
 def _reference_coordinates(domain, points, cells):
@@ -85,6 +100,18 @@ def evaluate_owned(function, points, cells, reference=None):
             interpolation_weights(V, int(c), point) @ values[V.dofmap.cell_dofs(c)]
             for point, c in zip(points, cells)
         ])
+    if reference is not None and V.mesh.geometry.cmaps[0].degree == 1:
+        # A request can mix warped and regular cells. Keep the regular
+        # field evaluation identical whether requested alone or in a batch.
+        regular = _affine_tensor_cells(V.mesh.geometry, cells)
+        if regular.all():
+            reference = None
+        elif regular.any():
+            values = np.empty((len(points), int(np.prod(function.ufl_shape, dtype=int))), dtype=function.x.array.dtype)
+            for mask, sites in ((regular, None), (~regular, reference[~regular])):
+                part = evaluate_owned(function, points[mask], cells[mask], sites)
+                values[mask] = part.reshape((-1, values.shape[1]))
+            return values
     oriented = V.element.needs_dof_transformations and width > 1
     if oriented or (reference is not None and V.element.interpolation_ident):
         blocked = V.dofmap.bs == width and np.prod(function.ufl_shape, dtype=int) == width

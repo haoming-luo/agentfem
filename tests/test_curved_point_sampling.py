@@ -37,6 +37,24 @@ def test_warped_tensor_cell_is_not_the_hull_of_its_nodes(degree, surface):
         results.probe(T, at=sites[1])
 
 
+def test_regular_and_warped_hex_sampling_is_independent_of_batch():
+    # An affine brick next to a brick with a bilinear top. Keep the
+    # backend's original affine readout, even for a combined point cloud.
+    def warp(t):
+        x, y, z = t
+        return np.array([x, y, z * (1. + np.maximum(x - 1., 0.) * y)])
+
+    domain = mesh.mapped_grid(axes=([0., 1., 2.], [0., 1.], [0., 1.]), mapping=warp,
+                              cell_type="hexahedron", comm=MPI.COMM_SELF)
+    T = fields.temperature(domain, degree=2)
+    T.value.interpolate(lambda x: 273.15 + 100. * x[2])
+    sites = [(0.15, .31, .95), (1.5, .5, 1.125), (1.5, .5, 1.375)]
+    values = results.sample_points(T, sites, missing="nan")
+    for x, val in zip(sites[:2], values[:2], strict=True):
+        assert val == results.sample_points(T, [x]).item()
+    np.testing.assert_allclose(values, [368.15, 385.65, np.nan], atol=2.e-12, rtol=0.)
+
+
 def _strip(offset):
     # (x, eta) -> (x, eta + offset(x)). Two layers share eta = 1/2.
     domain = mesh.mapped_grid(
