@@ -144,7 +144,7 @@ def test_motion_channels_share_only_station_geometry(monkeypatch, method):
                            history_requests=requests, history_records=[])
     for frame, scale in enumerate((1., -.25, 0., 2.)):
         for i, f in enumerate((u, v, a), start=1):
-            f.interpolate(lambda x: i * scale * np.array([2. * x[0], -x[1]]))
+            f.interpolate(lambda x, k=i*scale: k * np.array([2. * x[0], -x[1]]))
         _record_transient_history(step, frame)
         values = step.history_records[-1]
         for i, label in enumerate("UVA", start=1):
@@ -160,3 +160,30 @@ def test_motion_channels_share_only_station_geometry(monkeypatch, method):
     assert moved.evaluate_transient(step, 3.) == pytest.approx(2.)
     assert requests[0].evaluate_transient(step, 3.) == pytest.approx(1.6)
     assert moved._sampling != requests[0]._sampling
+
+
+@pytest.mark.parametrize("degree", [2, 3, 4])
+def test_rotated_serendipity_edge_moments_use_scalar_orientation(degree):
+    from dolfinx import fem
+
+    # The right cell is turned through 180 degrees. Its odd edge moments
+    # change sign. A repeated scalar solution provides independent block DOFs.
+    domain = mesh.from_arrays(
+        coordinates=np.array([[0., 0.], [1., 0.], [0., 1.], [1., 1.], [2., 1.], [2., 0.]]),
+        cells=np.array([[0, 1, 2, 3], [4, 3, 5, 1]]), cell_type="quadrilateral",
+        comm=MPI.COMM_SELF,
+    )
+    vector = fem.Function(fem.functionspace(domain, ("S", degree, (2,))))
+    step = SimpleNamespace(state=SimpleNamespace(u=vector))
+    # No earlier solve/interpolation to prepare topology for this reader.
+    uy = results.probe_history("uy", at=(1.25, .25), field="U", component=1)
+    assert uy.evaluate_transient(step, 0.) == 0.
+    scalar = fem.Function(fem.functionspace(domain, ("S", degree)))
+    scalar.interpolate(lambda x: x[0]**2 + x[1] * (1. + x[0]))
+    vector.x.array[::2] = scalar.x.array
+    vector.x.array[1::2] = -2. * scalar.x.array
+    sites = np.array([[.25, .75], [1.25, .25]])
+    expected = sites[:, 0]**2 + sites[:, 1] * (1. + sites[:, 0])
+    np.testing.assert_allclose(results.sample_points(vector, sites),
+                               np.column_stack((expected, -2.*expected)), atol=3.e-13, rtol=0.)
+    assert uy.evaluate_transient(step, 0.) == pytest.approx(-2.*expected[1], abs=3.e-13)

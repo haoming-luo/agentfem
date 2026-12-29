@@ -12,7 +12,7 @@ from mpi4py import MPI
 
 from .. import _mpi_collectives, fields as field_api
 from ..provenance import collective_call
-from ._point_location import evaluate_owned as evaluate_sites, locate_owned
+from ._point_location import evaluate_owned as evaluate_sites, locate_owned, prepare_orientation
 from .core import _finite_array
 
 
@@ -109,6 +109,7 @@ def _evaluate(function, coordinates, located, selection, return_info):
     )
     selected = np.flatnonzero(owner == comm.rank)
     if point_count:
+        prepare_orientation(function.function_space)
         function.x.scatter_forward()
 
     def evaluate_owned():

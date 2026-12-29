@@ -29,10 +29,43 @@ def locate_owned(domain, points, padding):
     return cells, None
 
 
+def _reference_coordinates(domain, points, cells):
+    """Evaluate one coordinate inverse per site when location used straight cells."""
+    g = domain.geometry
+    result = np.empty((len(cells), domain.topology.dim), dtype=g.x.dtype)
+    for row, cell in enumerate(cells):
+        x = g.x[g.dofmaps[0][cell]]
+        result[row] = g.cmaps[0].pull_back(points[row:row+1] - x[0], x - x[0])[0]
+    return result
+
+
+def prepare_orientation(V):
+    """Before selecting the point owner, prepare any edge/face data on all ranks."""
+    if V.element.needs_dof_transformations:
+        V.mesh.topology.create_entity_permutations()
+
+
+def _scalar_weights(V, cells, reference):
+    """Scalar basis per point, in the same orientation as the stored coefficients."""
+    import basix
+
+    element = V.element.basix_element
+    if element.value_size != 1 or element.map_type != basix.MapType.identity:
+        raise NotImplementedError("Point stencils require an identity-mapped scalar basis.")
+    weights = element.tabulate(0, np.ascontiguousarray(reference))[0, :, :, 0]
+    if V.element.needs_dof_transformations:
+        # Transform the scalar basis, not the interleaved field components.
+        permutations = V.mesh.topology.get_cell_permutation_info()
+        weights = weights.copy()
+        for row, cell in zip(weights, cells, strict=True):
+            element.T_apply(row, 1, int(permutations[cell]))
+    return weights
+
+
 def evaluate_owned(function, points, cells, reference=None):
     """Evaluate sites already located on this rank, sharing the validated inverse.
 
-    Use direct basis contraction only for scalar or blocked Lagrange fields.
+    Use scalar basis contraction for curved Lagrange and oriented block fields.
     Mapped vector elements and specialised spaces keep their own transforms.
     """
     import basix
@@ -46,13 +79,16 @@ def evaluate_owned(function, points, cells, reference=None):
             interpolation_weights(V, int(c), point) @ values[V.dofmap.cell_dofs(c)]
             for point, c in zip(points, cells)
         ])
-    if (reference is not None and V.element.interpolation_ident
-            and not V.element.needs_dof_transformations
-            and V.dofmap.bs == width and np.prod(function.ufl_shape, dtype=int) == width):
-        element = V.element.basix_element
-        if element.family == basix.ElementFamily.P and element.value_size == 1:
+    oriented = V.element.needs_dof_transformations and width > 1
+    if oriented or (reference is not None and V.element.interpolation_ident):
+        blocked = V.dofmap.bs == width and np.prod(function.ufl_shape, dtype=int) == width
+        if oriented and not blocked:
+            raise NotImplementedError("Oriented probes require a complete blocked field.")
+        if blocked and (oriented or V.element.basix_element.family == basix.ElementFamily.P):
+            if reference is None:
+                reference = _reference_coordinates(V.mesh, points, cells)
             data = function.x.array.reshape(-1, width)
-            weights = element.tabulate(0, np.ascontiguousarray(reference))[0, :, :, 0]
+            weights = _scalar_weights(V, cells, reference)
             return np.einsum("ij,ijk->ik", weights, data[V.dofmap.list[cells]])
     return np.asarray(function.eval(points, cells))
 

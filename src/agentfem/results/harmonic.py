@@ -14,7 +14,7 @@ import ufl
 from .. import _axisymmetric
 from .. import fields as field_api
 from ..provenance import collective_call
-from ._point_location import evaluate_owned, locate_owned
+from ._point_location import evaluate_owned, locate_owned, prepare_orientation
 
 
 _REDUCTIONS = {"identical", "sum", "mean", "weighted_mean"}
@@ -450,6 +450,7 @@ def _local_probe_site(domain, point, padding: float):
 
 
 def _local_probe_value(function, site):
+    prepare_orientation(function.function_space)
     points, cells, reference = site
     if cells[0] < 0:
         return None

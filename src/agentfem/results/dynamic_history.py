@@ -421,7 +421,7 @@ def write_dynamic_history(result, path, *, metadata=None, names=None):
 def _bind_spatial_point(V, at):
     """Freeze a deterministic scalar-Lagrange interpolation stencil."""
     from ..provenance import collective_call, collective_canonical_record
-    from ._point_location import locate_owned
+    from ._point_location import _reference_coordinates, _scalar_weights, locate_owned, prepare_orientation
 
     comm = V.mesh.comm
     point = np.pad(np.asarray(at, dtype=V.mesh.geometry.x.dtype), (0, 3 - len(at)))[None, :]
@@ -435,6 +435,7 @@ def _bind_spatial_point(V, at):
             raise NotImplementedError(
                 "AFM-HISTORY-SPACE: blocked nodal Lagrange interpolation required."
             )
+        prepare_orientation(V)
         cells, reference = locate_owned(V.mesh, point, 1.e-10)
         return int(cells[0]), reference
 
@@ -446,13 +447,10 @@ def _bind_spatial_point(V, at):
     def stencil():
         if comm.rank != owner:
             return None, None, None
-        geometry_nodes = V.mesh.geometry.dofmaps[0][cell]
-        reference = site if site is not None else V.mesh.geometry.cmaps[0].pull_back(
-            point, V.mesh.geometry.x[geometry_nodes]
-        )
+        reference = site if site is not None else _reference_coordinates(V.mesh, point, [cell])
         from ..elements._composite_tet_dolfinx import is_composite_space, interpolation_weights
         weights = (interpolation_weights(V, cell, point[0]) if is_composite_space(V)
-                   else V.element.basix_element.tabulate(0, reference)[0, 0, :, 0].copy())
+                   else _scalar_weights(V, [cell], reference)[0].copy())
         dofs = V.dofmap.cell_dofs(cell).copy()
         evidence = {
             "method": "composite_piecewise_linear" if is_composite_space(V) else "finite_element_interpolation",
