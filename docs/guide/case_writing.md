@@ -91,6 +91,18 @@ the project or required output is unusable (R). Correct the cause and rerun.
 Preserve out-of-tolerance results as evidence; never adjust the reference to
 improve a score.
 
+## Make edits testable
+
+Put each physical input in one place. Derive the mesh, selections, load
+history and measurement locations from it. Keep independent targets
+separate: changing the code under test must not also change its answer key.
+
+For example, double a strip's width at fixed traction. Check that the force
+doubles, then move the loaded edge without changing its length. The force
+alone cannot tell whether the right edge was loaded. Check its position
+or moment as well. For a time history, distinguish a load already present
+at release from one ramped up over the first increment.
+
 ## Handoff
 
 Record the exact version and input, run the installed project in a fresh
