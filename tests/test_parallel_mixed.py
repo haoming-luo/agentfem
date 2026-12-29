@@ -107,7 +107,8 @@ def test_mixed_hyperelastic_acceptance_is_mpi_safe():
     problem = model.step(target=unknown, material=material, increments=1, progress=False)
     problem.solve()
 
-    local = float(np.max(np.abs(unknown.value.x.array)))
+    # The coarse six-tetrahedron mesh may leave some partitions empty.
+    local = float(np.max(np.abs(unknown.value.x.array), initial=0.0))
     assert MPI.COMM_WORLD.allreduce(local, op=MPI.MAX) == pytest.approx(0.0)
     assert problem.last_solve_info.converged
 

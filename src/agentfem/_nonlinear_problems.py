@@ -21,6 +21,7 @@ from mpi4py import MPI
 from dolfinx import default_scalar_type
 
 from . import checkpointing
+from ._mpi_collectives import object_allgather
 from ._problem_fields import reaction_field as _reaction_field
 from .constraints.affine import AffineConstraintDualHistory
 from .constraints.history import ConstraintDualHistory
@@ -132,6 +133,154 @@ class NonlinearLoadPathInfo:
         }
 
 
+def _increment_call(comm, operation, *args, decision=False):
+    """Finish a Python callback on every rank before starting the next phase.
+
+    Preserve the exception on its originating rank, including interruptions.
+    A callback that uses collectives must still complete those collectives.
+    Decision phases return (increment info, local payload). Synchronize the
+    decision with the failure flag, never the field or solver payload.
+    """
+    if comm.size == 1:
+        return operation(*args)
+    failure = None
+    try:
+        value = operation(*args)
+        status = 1 if decision and not value[0].converged else 0
+    except BaseException as exc:
+        failure = exc
+        status = 2
+    # An exception outranks a numerical rejection, which outranks acceptance.
+    outcome = np.array(status, dtype=np.int32)
+    comm.Allreduce(MPI.IN_PLACE, outcome, op=MPI.MAX)
+    if outcome == 2:
+        message = None if failure is None else f"{type(failure).__name__}: {failure}"
+        errors = object_allgather(comm, message)
+        if failure is not None:
+            raise failure
+        rank = next(i for i, error in enumerate(errors) if error is not None)
+        raise RuntimeError(f"Rank {rank}: nonlinear increment failed: {errors[rank]}")
+    if outcome == 1 and status == 0:
+        info, _ = value
+        return replace(info, converged=False, message="increment rejected on another rank"), None
+    return value
+
+
+class _IncrementTrial:
+    """Rollback an ordinary increment until its accepted boundary is published."""
+
+    def __init__(self, step, recorder):
+        self.step = step
+        self.comm = step.solution.function_space.mesh.comm
+        self.factor = step.accepted_load_factor
+        # This array is replaced, never updated in place, at acceptance.
+        self.solution = step._accepted_solution_values
+        self.next_size = step.next_increment_size
+        self.accepted = len(step.accepted_increments)
+        self.attempts = len(step.attempted_increments)
+        self.snapshots = len(step.snapshots)
+        self.checkpoints = list(step.checkpoints)
+        self.events = len(step.execution_events)
+        # Started + converged can evict old events from the bounded recorder.
+        self.trace = list(step.execution_events) if self.events + 2 > recorder.max_events else None
+        self.observers = ()
+        self.duals = None
+        self.loaded = False
+        self.committed = False
+
+    def __enter__(self):
+        return self
+
+    def load(self, factor):
+        self.loaded = True
+        _increment_call(self.comm, self.step._update_factor, factor)
+
+    def capture(self, info, solve_info, until):
+        step = self.step
+        self.observers = _snapshot_accepted_observers(step.accepted_observers, comm=self.comm)
+        self.duals = step.constraint_dual_history.snapshot_runtime_state()
+        save = step.output_every is not None and (
+            info.increment % step.output_every == 0 or abs(info.load_factor - until) <= 1.e-12
+        )
+        try:
+            station = _accepted_station(
+                step, step.solution, info.increment, info.load_factor, solve_info, save,
+            )
+            for observer in step.accepted_observers:
+                _increment_call(self.comm, observer.accept, station)
+            if step.constraint_assets:
+                _increment_call(self.comm, step._capture_constraint_duals, info.load_factor)
+        except Exception as exc:
+            # Existing evidence rejection policy. Never cut back a failed
+            # savepoint, load setter, acceptance callback or checkpoint.
+            return replace(
+                info, converged=False,
+                message=f"accepted-boundary evidence capture failed: {type(exc).__name__}: {exc}",
+            ), None
+        return info, station if save else None
+
+    def publish(self, info, snapshot, control, emit):
+        step = self.step
+        step.accepted_increments.append(info)
+        step.accepted_load_factor = info.load_factor
+        if snapshot is not None:
+            step.snapshots.append(snapshot)
+        emit(
+            SolveEvent(
+                "increment_converged", step.name,
+                increment=info.increment, attempt=info.attempt,
+                start_factor=info.start_load_factor, target_factor=info.load_factor,
+                iteration=info.iterations, residual_norm=info.residual_norm,
+            )
+        )
+        step.next_increment_size = (
+            control.after_convergence(info.load_factor - info.start_load_factor, info.iterations)
+            if control.automatic else None
+        )
+        step._accepted_solution_values = step.solution.x.array.copy()
+        _increment_call(self.comm, step._save_scheduled_checkpoint)
+        self.committed = True
+
+    def __exit__(self, kind, failure, traceback):
+        if failure is None and self.committed:
+            return
+        step = self.step
+        if failure is not None:
+            # An interrupted trial is not a rejected numerical attempt.
+            del step.attempted_increments[self.attempts:]
+            if self.trace is None:
+                del step.execution_events[self.events:]
+            else:
+                step.execution_events[:] = self.trace
+        del step.accepted_increments[self.accepted:]
+        del step.snapshots[self.snapshots:]
+        step.checkpoints[:] = self.checkpoints
+        step.accepted_load_factor = self.factor
+        step.next_increment_size = self.next_size
+        step._accepted_solution_values = self.solution
+        step.solution.x.array[:] = self.solution
+        step.solution.x.scatter_forward()
+        # A failed cleanup must neither mask the original exception nor
+        # prevent another participant from restoring its accepted state.
+        cleanup = []
+        if self.duals is not None:
+            cleanup.append((step.constraint_dual_history.restore_runtime_state, self.duals))
+        cleanup.extend((observer.restore_runtime_state, state) for observer, state in self.observers)
+        if self.loaded:
+            cleanup.append((step._update_factor, self.factor))
+        error = failure
+        for restore, state in cleanup:
+            try:
+                _increment_call(self.comm, restore, state)
+            except BaseException as exc:
+                if error is None:
+                    error = exc
+                else:
+                    error.add_note(f"Nonlinear increment rollback failed: {exc}")
+        if failure is None and error is not None:
+            raise error
+
+
 @dataclass
 class IncrementalNonlinearVariationalProblem:
     """Ordinary nonlinear equilibrium with automatic load incrementation.
@@ -240,12 +389,61 @@ class IncrementalNonlinearVariationalProblem:
         with _variational_sequence(options) as (solver, discard):
             return self._advance(until, solver or solve_nonlinear_problem, discard)
 
-    def _advance(self, until, solve_attempt, discard):
+    def _solve_trial(self, solve_attempt, options, increment, attempt, factor):
+        """Classify only equilibrium failures and explicit physical rejections."""
         from dolfinx import has_petsc
+
         solve_errors = (RuntimeError, ValueError)
         if has_petsc:
             from petsc4py import PETSc
             solve_errors += (PETSc.Error,)
+        result = None
+        message = ""
+        try:
+            if self._attempt_solver is None:
+                _, result = solve_attempt(
+                    self.residual_form, self.solution,
+                    bcs=self.bcs, jacobian_form=self.jacobian_form, options=options,
+                    petsc_options_prefix=f"{self.petsc_options_prefix}{increment}_{attempt}_",
+                )
+            else:
+                _, result = self._attempt_solver()
+            converged = result.converged and bool(np.all(np.isfinite(self.solution.x.array)))
+        except solve_errors as exc:
+            if isinstance(exc, NotImplementedError) or getattr(exc, "agentfem_code", None) in {
+                "AFM-FORM-UNSUPPORTED", "AFM-CUDA-UNAVAILABLE",
+            }:
+                raise
+            converged = False
+            message = f"{type(exc).__name__}: {exc}"
+
+        info = NonlinearLoadIncrementInfo(
+            increment=increment, attempt=attempt,
+            start_load_factor=self.accepted_load_factor, load_factor=factor,
+            converged=converged, message=message,
+            iterations=0 if result is None else result.iterations,
+            residual_norm=float("nan") if result is None else result.function_norm,
+            converged_reason=0 if result is None else getattr(result, "converged_reason", 0),
+        )
+        return info, result
+
+    def _check_trial(self, info, result):
+        checks = dict(self.acceptance_check())
+        accepted = bool(checks.get("accepted", True))
+        message = "" if accepted else str(checks.get("message", "increment failed its physical acceptance check"))
+        return replace(
+            info, checks=checks, converged=accepted, message=message,
+        ), result
+
+    @staticmethod
+    def _retry_size(control, rejected):
+        """An exhausted attempt is terminal, not an interrupted pending retry."""
+        size = control.after_failure(rejected.load_factor - rejected.start_load_factor)
+        if rejected.attempt > control.max_cutbacks or size < control.minimum - 1.e-15:
+            return None
+        return max(control.minimum, size)
+
+    def _advance(self, until, solve_attempt, discard):
         from . import steps as step_controls
         from .diagnostics import (
             SolveEventRecorder,
@@ -279,7 +477,14 @@ class IncrementalNonlinearVariationalProblem:
             raise ValueError(
                 "A partial fixed-increment solve must stop at a prescribed load factor."
             )
-        fresh = self.accepted_load_factor <= 1.0e-12 and not self.accepted_increments
+        # An interruption between a cutback and its acceptance must not
+        # replay the rejected load or reset the configured retry budget.
+        cutbacks = 0
+        if control.automatic and self.attempted_increments and self.next_increment_size is not None:
+            last = self.attempted_increments[-1]
+            if not last.converged and self._retry_size(control, last) == self.next_increment_size:
+                cutbacks = last.attempt
+        fresh = self.accepted_load_factor <= 1.0e-12 and not self.accepted_increments and not cutbacks
         recorder = SolveEventRecorder(self.execution_events)
         if fresh:
             recorder.clear()
@@ -297,9 +502,10 @@ class IncrementalNonlinearVariationalProblem:
         else:
             reporter = compose_reporters(recorder, self.progress)
 
+        comm = self.solution.function_space.mesh.comm
+
         def emit(event) -> None:
-            if reporter is not None:
-                reporter.emit(event)
+            _increment_call(comm, reporter.emit, event)
 
         if fresh:
             self.snapshots.clear()
@@ -311,13 +517,8 @@ class IncrementalNonlinearVariationalProblem:
             self._accepted_solution_values = self.solution.x.array.copy()
         elif self._accepted_solution_values is None:
             self._accepted_solution_values = self.solution.x.array.copy()
-        elif not np.allclose(
-            self.solution.x.array,
-            self._accepted_solution_values,
-            rtol=0.0,
-            atol=1.0e-12,
-        ):
-            raise RuntimeError(
+        else:
+            self._require_accepted_field(
                 "Incremental nonlinear continuation requires the current field "
                 "to equal the last accepted state."
             )
@@ -345,24 +546,23 @@ class IncrementalNonlinearVariationalProblem:
         try:
             for observer in self.accepted_observers:
                 if not fresh and hasattr(observer, "prepare_resume"):
-                    observer.prepare_resume(initial_snapshot)
+                    _increment_call(comm, observer.prepare_resume, initial_snapshot)
                 else:
-                    observer.reset(initial_snapshot)
+                    _increment_call(comm, observer.reset, initial_snapshot)
         except BaseException:
             _restore_accepted_observers(initial_observer_state)
             self.snapshots[:] = snapshots_before_observer_initialization
             raise
-        history = list(self.accepted_increments)
-        attempts = list(self.attempted_increments)
+        history = self.accepted_increments
+        attempts = self.attempted_increments
         accepted_factor = float(self.accepted_load_factor)
         total_attempts = 0
-        cutbacks = 0
         proposed_size = (
             self.next_increment_size or control.initial
             if isinstance(control, step_controls.AutomaticIncrementation)
             else 0.0
         )
-        self._update_factor(accepted_factor)
+        _increment_call(comm, self._update_factor, accepted_factor)
         if fresh:
             self._capture_constraint_duals(0.0)
         emit(
@@ -396,178 +596,37 @@ class IncrementalNonlinearVariationalProblem:
                 factor = control.load_factors[len(history)]
             attempt_number = cutbacks + 1
             total_attempts += 1
-            attempt_event_count = len(self.execution_events)
-            emit(
-                SolveEvent(
-                    "increment_started",
-                    self.name,
-                    increment=increment_number,
-                    attempt=attempt_number,
-                    start_factor=accepted_factor,
-                    target_factor=factor,
-                )
-            )
-            rollback = self.solution.x.array.copy()
-            self._update_factor(factor)
-            solve_info = None
-            message = ""
-            try:
-                if self._attempt_solver is None:
-                    _, solve_info = solve_attempt(
-                        self.residual_form,
-                        self.solution,
-                        bcs=self.bcs,
-                        jacobian_form=self.jacobian_form,
-                        options=attempt_options,
-                        petsc_options_prefix=(
-                            f"{self.petsc_options_prefix}{increment_number}_"
-                            f"{attempt_number}_"
-                        ),
-                    )
-                else:
-                    _, solve_info = self._attempt_solver()
-                converged = solve_info.converged and bool(
-                    np.all(np.isfinite(self.solution.x.array))
-                )
-            except solve_errors as exc:
-                if getattr(exc, "agentfem_code", None) in {"AFM-FORM-UNSUPPORTED", "AFM-CUDA-UNAVAILABLE"}:
-                    self.solution.x.array[:] = rollback
-                    self._update_factor(accepted_factor)
-                    raise
-                converged = False
-                message = f"{type(exc).__name__}: {exc}"
-            checks = {}
-            if converged and self.acceptance_check is not None:
-                checks = dict(self.acceptance_check())
-                if not bool(checks.get("accepted", True)):
-                    converged = False
-                    message = str(
-                        checks.get(
-                            "message",
-                            "increment failed its physical acceptance check",
-                        )
-                    )
-            if converged:
-                dual_state_before = (
-                    self.constraint_dual_history.snapshot_runtime_state()
-                )
-                observer_state_before = _snapshot_accepted_observers(
-                    self.accepted_observers,
-                    comm=self.solution.function_space.mesh.comm,
-                )
-                previous_next_increment = self.next_increment_size
-                snapshots_before = list(self.snapshots)
-                checkpoints_before = list(self.checkpoints)
-                should_save_snapshot = self.output_every is not None and (
-                    increment_number % self.output_every == 0
-                    or abs(factor - selected_until) <= 1.0e-12
-                )
-                accepted_snapshot = None
-                try:
-                    if self.accepted_observers or should_save_snapshot:
-                        accepted_snapshot = _load_snapshot(
-                            increment_number,
-                            factor,
-                            self.solution,
-                            solve_info=solve_info,
-                            field_factory=self.snapshot_field_factory,
-                        )
-                    for observer in self.accepted_observers:
-                        observer.accept(accepted_snapshot)
-                    self._capture_constraint_duals(factor)
-                except Exception as exc:
-                    _restore_accepted_observers(observer_state_before)
-                    self.constraint_dual_history.restore_runtime_state(
-                        dual_state_before
-                    )
-                    converged = False
-                    message = (
-                        "accepted-boundary evidence capture failed: "
-                        f"{type(exc).__name__}: {exc}"
-                    )
-            info = NonlinearLoadIncrementInfo(
-                increment=increment_number,
-                attempt=attempt_number,
-                start_load_factor=accepted_factor,
-                load_factor=factor,
-                converged=converged,
-                iterations=0 if solve_info is None else solve_info.iterations,
-                residual_norm=(
-                    float("nan") if solve_info is None else solve_info.function_norm
-                ),
-                converged_reason=(
-                    0 if solve_info is None else getattr(solve_info, "converged_reason", 0)
-                ),
-                message=message,
-                checks=checks,
-            )
-            attempts.append(info)
-            self.attempted_increments[:] = attempts
-            if converged:
-                history.append(info)
-                accepted_size = factor - accepted_factor
-                accepted_factor = factor
-                self.accepted_load_factor = factor
-                self.accepted_increments[:] = history
-                cutbacks = 0
-                if should_save_snapshot:
-                    self.snapshots.append(accepted_snapshot)
+            with _IncrementTrial(self, recorder) as trial:
                 emit(
                     SolveEvent(
-                        "increment_converged",
-                        self.name,
-                        increment=increment_number,
-                        attempt=attempt_number,
-                        start_factor=info.start_load_factor,
-                        target_factor=factor,
-                        iteration=info.iterations,
-                        residual_norm=info.residual_norm,
+                        "increment_started", self.name,
+                        increment=increment_number, attempt=attempt_number,
+                        start_factor=accepted_factor, target_factor=factor,
                     )
                 )
-                if isinstance(control, step_controls.AutomaticIncrementation):
-                    proposed_size = control.after_convergence(
-                        accepted_size,
-                        info.iterations,
+                trial.load(factor)
+                info, solve_info = _increment_call(
+                    comm, self._solve_trial, solve_attempt, attempt_options,
+                    increment_number, attempt_number, factor, decision=True,
+                )
+                if info.converged and self.acceptance_check is not None:
+                    info, solve_info = _increment_call(
+                        comm, self._check_trial, info, solve_info, decision=True,
                     )
-                    self.next_increment_size = proposed_size
-                else:
-                    self.next_increment_size = None
-                self._accepted_solution_values = self.solution.x.array.copy()
-                try:
-                    self._save_scheduled_checkpoint()
-                except BaseException:
-                    history.pop()
-                    attempts.pop()
-                    self.accepted_increments[:] = history
-                    self.attempted_increments[:] = attempts
-                    self.accepted_load_factor = info.start_load_factor
-                    accepted_factor = info.start_load_factor
-                    self.next_increment_size = previous_next_increment
-                    self.snapshots[:] = snapshots_before
-                    self.checkpoints[:] = checkpoints_before
-                    self.solution.x.array[:] = rollback
-                    self.solution.x.scatter_forward()
-                    self._accepted_solution_values = rollback.copy()
-                    self._update_factor(accepted_factor)
-                    self.constraint_dual_history.restore_runtime_state(
-                        dual_state_before
+                if info.converged:
+                    info, snapshot = _increment_call(
+                        comm, trial.capture, info, solve_info, selected_until, decision=True,
                     )
-                    _restore_accepted_observers(observer_state_before)
-                    del self.execution_events[attempt_event_count:]
-                    raise
-                continue
+                attempts.append(info)
+                if info.converged:
+                    trial.publish(info, snapshot, control, emit)
+                    proposed_size = self.next_increment_size
+                    accepted_factor = factor
+                    cutbacks = 0
+                    continue
 
-            self.solution.x.array[:] = rollback
-            self.solution.x.scatter_forward()
-            self._update_factor(accepted_factor)
             if discard is not None:
                 discard()
-            if (
-                self.constraint_dual_history.records
-                and self.constraint_dual_history.records[-1]["load_factor"]
-                > accepted_factor + 1.0e-12
-            ):
-                self.constraint_dual_history.records.pop()
             if isinstance(control, step_controls.FixedIncrementation):
                 self._fail(
                     history,
@@ -581,9 +640,9 @@ class IncrementalNonlinearVariationalProblem:
                     info=info,
                     target_load_factor=selected_until,
                 )
-            cutbacks += 1
-            next_size = control.after_failure(factor - accepted_factor)
-            if cutbacks > control.max_cutbacks or next_size < control.minimum - 1.0e-15:
+            cutbacks = info.attempt
+            next_size = self._retry_size(control, info)
+            if next_size is None:
                 self._fail(
                     history,
                     attempts,
@@ -596,7 +655,7 @@ class IncrementalNonlinearVariationalProblem:
                     info=info,
                     target_load_factor=selected_until,
                 )
-            proposed_size = max(control.minimum, next_size)
+            proposed_size = next_size
             self.next_increment_size = proposed_size
             emit(
                 SolveEvent(
@@ -732,6 +791,19 @@ class IncrementalNonlinearVariationalProblem:
         )
         _prune_nonlinear_checkpoints(self)
 
+    def _require_accepted_field(self, message):
+        # No rank may enter observer/checkpoint collectives if a peer cannot resume.
+        comm = self.solution.function_space.mesh.comm
+        error = None
+        if self._accepted_solution_values is None:
+            error = "No accepted nonlinear state is available."
+        elif not np.allclose(self.solution.x.array, self._accepted_solution_values,
+                             rtol=0.0, atol=1.0e-12):
+            error = message
+        for rank, reason in enumerate(object_allgather(comm, error)):
+            if reason is not None:
+                raise RuntimeError(f"Rank {rank}: {reason}")
+
     def save_checkpoint(self, path, *, portable: bool | None = None) -> Path:
         """Save one fully accepted ordinary nonlinear boundary atomically."""
 
@@ -740,25 +812,9 @@ class IncrementalNonlinearVariationalProblem:
         from .results import CheckpointRecord
 
         comm = self.solution.function_space.mesh.comm
-        local_problem = None
-        if self._accepted_solution_values is None:
-            local_problem = "No accepted nonlinear state is available."
-        elif not np.allclose(
-            self.solution.x.array,
-            self._accepted_solution_values,
-            rtol=0.0,
-            atol=1.0e-12,
-        ):
-            local_problem = (
-                "Checkpointing is permitted only at a fully accepted nonlinear "
-                "boundary."
-            )
-        problems = comm.allgather(local_problem)
-        if any(problem is not None for problem in problems):
-            rank = next(
-                index for index, problem in enumerate(problems) if problem is not None
-            )
-            raise RuntimeError(f"Rank {rank}: {problems[rank]}")
+        self._require_accepted_field(
+            "Checkpointing is permitted only at a fully accepted nonlinear boundary."
+        )
         recorders = self._validated_checkpoint_recorders()
         identity = self._checkpoint_scientific_identity()
         manifest = self._checkpoint_manifest_path(path)
@@ -1588,20 +1644,7 @@ class AffineNonlinearVariationalProblem:
                     commit = getattr(operator, "commit_accepted", None)
                     if callable(commit):
                         commit()
-                accepted_snapshot = None
-                if should_save or any(
-                    getattr(observer, "requires_field_snapshot", True)
-                    for observer in self.accepted_observers
-                ):
-                    accepted_snapshot = _load_snapshot(
-                        index,
-                        factor,
-                        solution,
-                        solve_info=solve_info,
-                        field_factory=self.snapshot_field_factory,
-                    )
-                elif self.accepted_observers:
-                    accepted_snapshot = AcceptedLoadStation(index, factor, solve_info)
+                accepted_snapshot = _accepted_station(self, solution, index, factor, solve_info, should_save)
                 for observer in self.accepted_observers:
                     observer.accept(accepted_snapshot)
                 self._capture_constraint_dual(factor)
@@ -1859,7 +1902,7 @@ class AffineNonlinearVariationalProblem:
                 "Moving affine contact checkpoint requires the complete "
                 "accepted force--coordinate path."
             )
-        problems = comm.allgather(local_problem)
+        problems = object_allgather(comm, local_problem)
         if any(problem is not None for problem in problems):
             rank = next(
                 index for index, problem in enumerate(problems) if problem is not None
@@ -2473,12 +2516,12 @@ def _snapshot_accepted_observers(
                     f"got {type(observer).__name__}."
                 )
             snapshots.append((observer, capture()))
-    except Exception as exc:
+    except BaseException as exc:
         if comm is None or comm.size == 1:
             raise
         local_problem = f"{type(exc).__name__}: {exc}"
     if comm is not None and comm.size > 1:
-        problems = comm.allgather(local_problem)
+        problems = object_allgather(comm, local_problem)
         if any(problem is not None for problem in problems):
             rank = next(
                 index for index, problem in enumerate(problems) if problem is not None
@@ -2530,6 +2573,17 @@ class LoadIncrementSnapshot:
         }
 
 
+def _accepted_station(step, solution, index, factor, solve_info, save):
+    """Both procedures honor observers' explicit opt-out from field copies."""
+    if save or any(getattr(observer, "requires_field_snapshot", True)
+                   for observer in step.accepted_observers):
+        return _load_snapshot(index, factor, solution, solve_info=solve_info,
+                              field_factory=step.snapshot_field_factory)
+    if step.accepted_observers:
+        return AcceptedLoadStation(index, factor, solve_info)
+    return None
+
+
 def _load_snapshot(
     index: int,
     load_factor: float,
@@ -2541,10 +2595,10 @@ def _load_snapshot(
     field_factory=None,
 ) -> LoadIncrementSnapshot:
     auxiliary = {}
-    if field_factory is None:
-        selected = solution.value if hasattr(solution, "value") else solution
-    else:
-        selected, auxiliary = field_factory()
+    selected = solution.value if hasattr(solution, "value") else solution
+    if field_factory is not None:
+        # Do not enter a ghost update if field recovery failed on a peer.
+        selected, auxiliary = _increment_call(selected.function_space.mesh.comm, field_factory)
     copied = fem.Function(
         selected.function_space,
         name=getattr(selected, "name", "Solution"),
