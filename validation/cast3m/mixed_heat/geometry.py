@@ -1,19 +1,26 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Six 1 × 2 × 2 blocks, straight edges, quadratic VTK node order."""
+"""Two blocks across, three high, straight edges, quadratic VTK node order."""
 
 import numpy as np
 from agentfem import mesh
 
 
-def specimen():
+def specimen(*, depth=1.0, width=4.0, levels=(0.0, 2.0, 4.0, 6.0)):
+    """Default dimensions reproduce the independent moment check's mesh."""
+    if depth <= 0 or width <= 0 or len(levels) != 4 or not np.all(np.diff(levels) > 0):
+        raise ValueError("Use positive depth and width and four increasing levels.")
     xyz = [
         (x, y, z)
-        for z in (0.0, 2.0, 4.0, 6.0)
-        for y in (0.0, 2.0, 4.0)
-        for x in (0.0, 1.0)
+        for z in levels
+        for y in (0.0, width / 2, width)
+        for x in (0.0, depth)
     ]
-    xyz.extend([(0.5, 1.0, 1.0), (0.5, 3.0, 3.0), (0.5, 1.0, 5.0)])
+    # Place the pyramid apex in the centre of each subdivided block.
+    xyz.extend(
+        (depth / 2, fraction * width, (lo + hi) / 2)
+        for fraction, lo, hi in zip((0.25, 0.75, 0.25), levels[:-1], levels[1:], strict=True)
+    )
 
     # Corner indices of a block, counterclockwise in the horizontal plane.
     def brick(start):

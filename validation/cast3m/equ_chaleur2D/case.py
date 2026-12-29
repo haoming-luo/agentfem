@@ -15,6 +15,22 @@ import numpy as np
 from agentfem import constraints, fields, materials, mesh, models, project, results, solvers, studies
 from agentfem.verification import VerificationClaim
 
+# Geometry and boundary data in the *body* frame. No source or interior
+# constraint: the harmonic extension of the four edge traces is unique.
+SIDE = 1.0
+DIVISIONS = (4, 5, 6, 7)  # bottom, right, top, left
+DISTORTION = 0.1  # Gaussian standard deviation in shortest-edge intervals
+SEED = 19990209
+ANGLE_DEG = np.sqrt(360.)
+SHIFT = np.array([np.sqrt(2.), -np.sqrt(3.)])
+
+# Dimensionless T = a x + b y + γ x y + δ. LAPN takes alpha, not the
+# unused mu from the deck's introduction. Only QUAF has a mixed term.
+CONDUCTIVITY = np.sqrt(2.)
+SLOPES = np.sqrt([2., 3.])
+QUADRATIC_XY = np.sqrt(5.)
+OFFSET = np.sqrt(1.5)
+
 
 def square_patches():
     """One perturbed quadrilateral mesh and its four-way MACR subdivision."""
@@ -26,24 +42,24 @@ def square_patches():
         gmsh.option.setNumber("General.Terminal", 0)
         gmsh.model.add("square")
         geo, grid = gmsh.model.geo, gmsh.model.mesh
-        points = [geo.addPoint(x, y, 0.) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        corners = ((0., 0.), (SIDE, 0.), (SIDE, SIDE), (0., SIDE))
+        points = [geo.addPoint(x, y, 0.) for x, y in corners]
         edges = [geo.addLine(p, q) for p, q in zip(points, points[1:] + points[:1])]
         surface = geo.addPlaneSurface([geo.addCurveLoop(edges)])
         geo.synchronize()
         gmsh.model.addPhysicalGroup(2, [surface])
-        divisions = (4, 5, 6, 7)
-        for edge, count in zip(edges, divisions):
+        for edge, count in zip(edges, DIVISIONS, strict=True):
             grid.setTransfiniteCurve(edge, count + 1)
         grid.setRecombine(2, surface)
         grid.setAlgorithm(2, surface, 8)
         grid.generate(2)
         counts = tuple(len(grid.getElements(1, e)[1][0]) for e in edges)
-        if counts != divisions or list(grid.getElementTypes(2)) != [3]:
-            raise ValueError("Expected a QUA4 patch with 4/5/6/7 boundary intervals.")
+        if counts != DIVISIONS or list(grid.getElementTypes(2)) != [3]:
+            raise ValueError(f"Expected a QUA4 patch with edge intervals {DIVISIONS}.")
         nodes, xyz, _ = grid.getNodes(2, surface, includeBoundary=False)
         coords = xyz.reshape(-1, 3)
-        coords[:, :2] += np.random.default_rng(19990209).normal(
-            0., .1 / max(divisions), (len(nodes), 2)
+        coords[:, :2] += np.random.default_rng(SEED).normal(
+            0., DISTORTION * SIDE / max(DIVISIONS), (len(nodes), 2)
         )
         for node, point in zip(nodes, coords):
             grid.setNode(node, point, [])
@@ -70,26 +86,25 @@ def true_relative_residual(prepared, temperature):
         defect.destroy()
 
 
-def solve_patch(run, result, domain, label, degree, gamma, delta, omit_xy, rtol):
-    # LAPN takes alpha, not the unused mu in the introductory comments.
+def solve_patch(run, result, domain, label, *, degree, gamma, delta, omit_xy, rtol):
     model = models.create(study=studies.steady_heat_transfer(dimension=2), mesh=domain)
-    model.material(materials.ThermalConductivity(np.sqrt(2.)))
+    model.material(materials.ThermalConductivity(CONDUCTIVITY))
     temperature = model.field(fields.temperature(domain, degree=degree))
     # LINE and MACR reproduce an affine field; QUAF adds the harmonic xy term.
     # Freeze the reference in body coordinates before moving the mesh.
     body, _ = results.nodal_values(temperature)
     x, y = body.T
-    reference = np.sqrt(2.) * x + np.sqrt(3.) * y + gamma * x * y + delta
-    angle = np.deg2rad(np.sqrt(360.))
+    reference = SLOPES[0] * x + SLOPES[1] * y + gamma * x * y + delta
+    angle = np.deg2rad(ANGLE_DEG)
     c, s = np.cos(angle), np.sin(angle)
     rotation = np.array([[c, -s], [s, c]])
-    shift = np.array([np.sqrt(2.), -np.sqrt(3.)])
     vertices = domain.geometry.x[:, :2]
-    vertices[:] = vertices @ rotation.T + shift
+    vertices[:] = vertices @ rotation.T + SHIFT
 
     def prescribed(points):
-        local = (points[:2].T - shift) @ rotation
-        linear = local @ np.sqrt([2., 3.]) + delta
+        # Undo the rigid motion *only* to evaluate the prescribed trace.
+        local = (points[:2].T - SHIFT) @ rotation
+        linear = local @ SLOPES + delta
         return linear if omit_xy else linear + gamma * local[:, 0] * local[:, 1]
 
     trace = temperature.value.copy()
@@ -97,6 +112,11 @@ def solve_patch(run, result, domain, label, degree, gamma, delta, omit_xy, rtol)
     model.constraint(constraints.hold_current(trace, on=mesh.exterior_boundary(domain),
                                               name="edge_temperature"))
     result.add_quantity(f"{label}_nodes", len(body))
+    return compare_solvers(run, result, model, temperature, label, reference, rtol)
+
+
+def compare_solvers(run, result, model, temperature, label, reference, rtol):
+    """Compare the same boundary problem ten ways, without reusing the solution."""
     claims = []
     # Start every solve at zero. Save the final (LU) field on each mesh.
     for method, preconditioners in (("cg", ("none", "jacobi", "icc")),
@@ -152,7 +172,7 @@ def solve_patch(run, result, domain, label, degree, gamma, delta, omit_xy, rtol)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--delta", type=float, default=np.sqrt(1.5), help="Constant temperature offset")
+    parser.add_argument("--delta", type=float, default=OFFSET, help="Shift every nodal temperature equally")
     parser.add_argument("--omit-xy", action="store_true", help="Negative control: drop xy on the boundary")
     parser.add_argument("--rtol", type=float, default=1.e-14,
                         help="PETSc stopping tolerance; independent acceptance limits are fixed")
@@ -166,11 +186,15 @@ def main():
         raise ValueError("This PETSc solver comparison requires one serial mesh.")
     claims = []
     original = base.geometry.x.copy()
-    for domain, label, degree, gamma in ((base, "QUAF", 2, np.sqrt(5.)),
-                                          (macro, "MACR", 1, 0.), (base, "LINE", 1, 0.)):
+    for domain, label, degree, gamma in (
+        (base, "QUAF", 2, QUADRATIC_XY),
+        (macro, "MACR", 1, 0.),
+        (base, "LINE", 1, 0.),
+    ):
         if domain is base:
             domain.geometry.x[:] = original
-        claims.extend(solve_patch(run, result, domain, label, degree, gamma, **vars(args)))
+        claims.extend(solve_patch(run, result, domain, label, degree=degree, gamma=gamma,
+                                  **vars(args)))
     result.verify("release", claims=claims, required_artifacts=result.artifacts)
     run.publish(result)
     return result

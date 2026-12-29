@@ -13,8 +13,22 @@ import numpy as np
 from agentfem import operators, problems, project, results, verification
 from geometry import specimen
 
+# x is the thin direction, y spans two columns and z the three layers.
+depth, width = 1.0, 4.0  # m
+levels = (0.0, 2.0, 4.0, 6.0)  # m, base to top
+interface_z = levels[-2]  # source starts at the bottom of the upper layer
+top_area = depth * width
+C4, D4 = (depth, width, levels[-1]), (0.0, width, levels[-1])
+
+# Each load acts alone. Positive flux or generation adds heat.
+conductivity = 100.0  # W/(m K)
+base_temperature = 10.0  # °C
+film, ambient = 15.0, 200.0  # W/(m² K), °C
+inward_flux = 20.0  # W/m²
+density = 100.0  # W/m³, interpolated on the entire body by default
+
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--flux", type=float, default=20.0, help="Inward flux, W/m²")
+parser.add_argument("--flux", type=float, default=inward_flux, help="Inward flux, W/m²")
 control = parser.add_mutually_exclusive_group()
 control.add_argument(
     "--omit-interface", action="store_true", help="Omit the shared source nodes"
@@ -26,11 +40,9 @@ control.add_argument(
 )
 args = parser.parse_args()
 run = project.current_run()
-# 16 PY13, 2 CU20, 2 PR15 and 4 TE10 cells; two Q8 faces at z = 6 m.
-xyz, body, top = specimen()
-k, film, ambient = 100.0, 15.0, 200.0  # W/(m K), W/(m² K), °C
-interface_z, density = 4.0, 100.0  # m, W/m³
-base = {int(i): 10.0 for i in np.flatnonzero(xyz[:, 2] == 0.0)}
+# 16 PY13, 2 CU20, 2 PR15 and 4 TE10 cells; two equal Q8 top faces.
+xyz, body, top = specimen(depth=depth, width=width, levels=levels)
+base = {int(i): base_temperature for i in np.flatnonzero(xyz[:, 2] == levels[0])}
 # Six pyramids and one brick lie entirely above the cut. Only their
 # 41 nodes carry the source, including shared nodes. Not every node
 # at z = 4 belongs to one of those cells.
@@ -52,13 +64,13 @@ def solve(load):
                 if len(subset):
                     terms.append(
                         block(
-                            kind, subset, coordinates=xyz, conductivity=k, source=heat
+                            kind, subset, coordinates=xyz, conductivity=conductivity, source=heat
                         )
                     )
         else:
             heat = source if load == "source" else 0.0
             terms.append(
-                block(kind, cells, coordinates=xyz, conductivity=k, source=heat)
+                block(kind, cells, coordinates=xyz, conductivity=conductivity, source=heat)
             )
     if load == "convection":
         terms.append(
@@ -96,7 +108,7 @@ for load in ("convection", "flux", "source"):
     )
 
     # The original deck reports C4 for convection, D4 otherwise.
-    probe = (1.0, 4.0, 6.0) if load == "convection" else (0.0, 4.0, 6.0)
+    probe = C4 if load == "convection" else D4
     value = float(T[(xyz == probe).all(axis=1)].item())
     result.add_quantity(load + "_top", value, unit="degC")
     if load == "source":
@@ -115,9 +127,10 @@ for load in ("convection", "flux", "source"):
     skin = T[top["quad8"]]
     mean = np.mean(-skin[:, :4].sum(axis=1) / 12 + skin[:, 4:].sum(axis=1) / 3)
     expected = {
-        "convection": 4 * film * (ambient - mean),
-        "flux": 4 * args.flux,
-        # 800 W in the upper cells + 90 W from interpolation below z = 4 m.
+        "convection": top_area * film * (ambient - mean),
+        "flux": top_area * args.flux,
+        # Fixed to original mesh and source: 800 W above + 90 W from shared
+        # nodes below z=4 m. The cell-only control still passes D4, not power.
         "source": 890.0,
     }[load]
     power = -float(np.sum(reactions))
