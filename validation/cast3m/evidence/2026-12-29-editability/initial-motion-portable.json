@@ -1,0 +1,149 @@
+{
+  "scope": "macOS arm64 installed wheel; standard PETSc vs single-rank serial test fixture, not Windows.",
+  "fixture": "Offline compiler in separate process. verify_installed.guard(emulate), direct FFCx compile blocked. Redirect pack._manifest only to a separate supplement index, trace actual resolutions. Stock full pack absent.",
+  "controls": "One-element tip load, nonzero support, release, free translation. Distributed rod and original deck tested under PETSc only.",
+  "abs_tol": 1e-12,
+  "recorded_keys": {
+    "onebar": [
+      "454ae43e00ccf49e",
+      "6ba1aac5b7f48142",
+      "757407ca342c802d",
+      "e7a7a99cb6daca4a"
+    ],
+    "support": [
+      "454ae43e00ccf49e",
+      "6ba1aac5b7f48142",
+      "757407ca342c802d",
+      "e7a7a99cb6daca4a"
+    ],
+    "release": [
+      "454ae43e00ccf49e",
+      "757407ca342c802d",
+      "7a837cb857ab80e5",
+      "e7a7a99cb6daca4a"
+    ],
+    "rigid": [
+      "0429cbecdc66b1ad",
+      "20486aba7a00553f",
+      "390f9d57ea4aeefd",
+      "757407ca342c802d"
+    ]
+  },
+  "paired": {
+    "before": {
+      "commit": "2cee781968042cb423a783699cd24118be466ceb",
+      "wheel_sha256": "efb42239240cc458e97046d9c926a3c039440f44652d65b6fab3886dc31a1b64",
+      "petsc_record": "dc191575d367f66b7caf3e5132ea2811fc48284d03a191847d98039409581676",
+      "serial_record": "86f58c9583a74fc4ec15513ccbc06c282403335eb1a1466f431403993db3fb52",
+      "paired_checks": 16,
+      "serial_unmet": [
+        "constant_matched",
+        "model_constant",
+        "model_incompatible",
+        "model_release_omitted",
+        "model_release_zero",
+        "model_rigid"
+      ],
+      "max_absolute_difference": {
+        "onebar": 5.551115123125783e-17,
+        "support": 2.2768245622195594e-19,
+        "release": 5.551115123125783e-17,
+        "rigid": 1.1102230246251565e-16
+      },
+      "initial_accelerations_m_s2": {
+        "constant": 0.0,
+        "ramp": 0.0,
+        "release_zero": 0.0,
+        "release_omitted": null,
+        "rigid_left": 0.0
+      },
+      "compatible_root_u_m": [
+        9.999999999999999e-05,
+        9.999999999999999e-05,
+        9.999999999999999e-05
+      ],
+      "incompatible_support_rejected": false,
+      "petsc_full_checks": 27,
+      "petsc_full_unmet": [
+        "001-nominal_matched",
+        "002-wrong-direction_matched",
+        "003-refined_matched",
+        "constant_matched",
+        "model_constant",
+        "model_incompatible",
+        "model_release_omitted",
+        "model_release_zero",
+        "model_rigid",
+        "tie_joint_order",
+        "tie_nominal",
+        "tie_refined"
+      ],
+      "petsc_joint_order": {
+        "U2": 0.9854072851794169,
+        "V2": 0.999775915575512,
+        "A2": 0.0
+      },
+      "petsc_tip_error": {
+        "U2": 0.0022550464399265224,
+        "V2": 0.003067326288512051,
+        "A2": 0.6
+      },
+      "petsc_wrong_direction_failures": 7
+    },
+    "after": {
+      "commit": "745fc4f37bf7364bab1c334543f8ae648546eddf",
+      "wheel_sha256": "4c24db8dd3fc51aaf84db0876c0e8cd3e5f712fccb64a08e7ffd2f08f3d039f1",
+      "petsc_record": "c8781ee1739adbb0209d3a08cf3e2d8d99df1b6a9dfe086a41e77b728460b7ea",
+      "serial_record": "82ecacc13b17ceae45c96bf53a439f95435f058ffc4c7c1ad54f818b1f4c8b3c",
+      "paired_checks": 16,
+      "serial_unmet": [],
+      "max_absolute_difference": {
+        "onebar": 5.551115123125783e-17,
+        "support": 2.2768245622195594e-19,
+        "release": 5.551115123125783e-17,
+        "rigid": 1.1102230246251565e-16
+      },
+      "initial_accelerations_m_s2": {
+        "constant": 0.30000000000000004,
+        "ramp": 0.0,
+        "release_zero": -0.30000000000000004,
+        "release_omitted": -0.30000000000000004,
+        "rigid_left": 0.2999999999999999
+      },
+      "compatible_root_u_m": [
+        9.999999999999999e-05,
+        9.999999999999999e-05,
+        9.999999999999999e-05
+      ],
+      "incompatible_support_rejected": true,
+      "petsc_full_checks": 27,
+      "petsc_full_unmet": [],
+      "petsc_joint_order": {
+        "U2": 1.9999391325336353,
+        "V2": 2.0000325587193455,
+        "A2": 2.000036500361145
+      },
+      "petsc_tip_error": {
+        "U2": 0.00018405415767913658,
+        "V2": 0.0003679919284977007,
+        "A2": 0.0003640886595561277
+      },
+      "petsc_wrong_direction_failures": 7
+    }
+  },
+  "pin": "24205989ed52c20bacd14a6d58145570dd36ec24950abf179dd56d3e12a973db",
+  "reviewed_signatures": 12,
+  "offline_modules": 2,
+  "runtime": {
+    "schema": 1,
+    "platform": "darwin",
+    "machine": "arm64",
+    "extension": ".cpython-311-darwin.so",
+    "dolfinx": "0.11.0",
+    "ufl": "2026.1.0",
+    "ffcx": "0.11.0",
+    "basix": "0.11.0",
+    "scalar": "float64"
+  },
+  "unique_signatures_used": 8
+}

@@ -1,0 +1,266 @@
+[
+  {
+    "id": "Contact2Djeufaible",
+    "variant": "base",
+    "prior": {
+      "reaction": 0.09999899797108466,
+      "finite_penalty": 0.09999900000999991,
+      "relative_error": 2.038935631443195e-08,
+      "reported_stress": -0.009999900001021035,
+      "reference_stress": -0.00999990000099999,
+      "max_u_error": [
+        7.881472167611814e-17,
+        2.3828053245800174e-16
+      ],
+      "deck_error": 9.999899159771064e-06,
+      "field_and_force": 1.9999799865779767e-05,
+      "limit": 0.001,
+      "rejected": false
+    },
+    "current": {
+      "reaction": 0.09999900000938475,
+      "finite_penalty": 0.09999900000999991,
+      "relative_error": 6.15163475714553e-12,
+      "reported_stress": -0.009999900001001103,
+      "reference_stress": -0.00999990000099999,
+      "max_u_error": [
+        1.2647895968401213e-17,
+        2.7592945289756088e-17
+      ],
+      "deck_error": 9.999900647122972e-06,
+      "field_and_force": 1.999980284953396e-05,
+      "limit": 0.001,
+      "rejected": false
+    },
+    "max_abs_changes": {
+      "nodes": 2.1071469222255779e-16,
+      "gauss": 2.4672971998818127e-14,
+      "Topology": 0.0,
+      "Geometry": 0.0,
+      "U": 2.1071469222255779e-16,
+      "UMAG": 2.0963049005007228e-16,
+      "floor_reaction": 2.912825310813494e-10
+    }
+  },
+  {
+    "id": "Contact2Djeufaible",
+    "variant": "negative",
+    "prior": {
+      "reaction": 0.049999504536657455,
+      "finite_penalty": 0.049999500004999954,
+      "relative_error": 9.063405626008603e-08,
+      "reported_stress": -0.004999950000521614,
+      "reference_stress": -0.004999950000499995,
+      "max_u_error": [
+        8.007510670163254e-17,
+        2.4322720486996685e-16
+      ],
+      "deck_error": 0.5000049999490739,
+      "field_and_force": 0.7500074999254661,
+      "limit": 0.001,
+      "rejected": true
+    },
+    "current": {
+      "reaction": 0.049999500004692374,
+      "finite_penalty": 0.049999500004999954,
+      "relative_error": 6.15163475714553e-12,
+      "reported_stress": -0.004999950000501107,
+      "reference_stress": -0.004999950000499995,
+      "max_u_error": [
+        4.606165167168885e-18,
+        1.7970651008947236e-17
+      ],
+      "deck_error": 0.5000049999501901,
+      "field_and_force": 0.7500074999276926,
+      "limit": 0.001,
+      "rejected": true
+    },
+    "max_abs_changes": {
+      "nodes": 2.3909368408736587e-16,
+      "gauss": 3.511947677115046e-14,
+      "Topology": 0.0,
+      "Geometry": 0.0,
+      "U": 2.3909368408736587e-16,
+      "UMAG": 2.386057931097474e-16,
+      "floor_reaction": 6.477139935512355e-10
+    }
+  },
+  {
+    "id": "Contact2Djeufaible",
+    "variant": "variation",
+    "prior": {
+      "reaction": 0.19999799594216933,
+      "finite_penalty": 0.19999800001999982,
+      "relative_error": 2.038935631443195e-08,
+      "reported_stress": -0.009999900001020938,
+      "reference_stress": -0.00999990000099999,
+      "max_u_error": [
+        2.4751657971486263e-16,
+        3.967366799667582e-16
+      ],
+      "deck_error": 9.999903786105102e-06,
+      "field_and_force": 1.99998058493994e-05,
+      "limit": 0.001,
+      "rejected": false
+    },
+    "current": {
+      "reaction": 0.1999980000183823,
+      "finite_penalty": 0.19999800001999982,
+      "relative_error": 8.087641667486878e-12,
+      "reported_stress": -0.009999900001001108,
+      "reference_stress": -0.00999990000099999,
+      "max_u_error": [
+        1.3022623344266515e-16,
+        2.0040121905678943e-16
+      ],
+      "deck_error": 9.999905851119928e-06,
+      "field_and_force": 1.9999810027592022e-05,
+      "limit": 0.001,
+      "rejected": false
+    },
+    "max_abs_changes": {
+      "nodes": 2.0120081815899749e-16,
+      "gauss": 2.0650148258027912e-14,
+      "Topology": 0.0,
+      "Geometry": 0.0,
+      "U": 2.0120081815899749e-16,
+      "UMAG": 2.0050963927403798e-16,
+      "floor_reaction": 5.825650621626988e-10
+    }
+  },
+  {
+    "id": "Contact3Djeu",
+    "variant": "base",
+    "prior": {
+      "reaction": 9.99990000595815,
+      "finite_penalty": 9.999900000999991,
+      "relative_error": 4.958207178162866e-10,
+      "reported_stress": -0.09998300119993735,
+      "reference_stress": -0.09998300119993118,
+      "max_u_error": [
+        3.3881317890172014e-17,
+        4.1904413966564746e-17,
+        1.3877787807814457e-17
+      ],
+      "deck_error": 0.0,
+      "field_and_force": 1.108740719960477e-05,
+      "limit": 0.0001,
+      "rejected": false
+    },
+    "current": {
+      "reaction": 9.99990000041768,
+      "finite_penalty": 9.999900000999991,
+      "relative_error": 5.823164173079931e-11,
+      "reported_stress": -0.0999830011999378,
+      "reference_stress": -0.09998300119993118,
+      "max_u_error": [
+        3.393552799879629e-17,
+        4.3530717225293e-17,
+        2.7755575615628914e-17
+      ],
+      "deck_error": 0.0,
+      "field_and_force": 1.1087407225976785e-05,
+      "limit": 0.0001,
+      "rejected": false
+    },
+    "max_abs_changes": {
+      "nodes": 1.3877787807814457e-17,
+      "gauss": 2.6367796834847468e-14,
+      "Topology": 0.0,
+      "Geometry": 0.0,
+      "U": 1.3877787807814457e-17,
+      "UMAG": 2.7755575615628914e-17,
+      "floor_reaction": 2.5269536463312647e-10
+    }
+  },
+  {
+    "id": "Contact3Djeu",
+    "variant": "negative",
+    "prior": {
+      "reaction": 4.99994999840365,
+      "finite_penalty": 4.999950000499996,
+      "relative_error": 4.192732827590362e-10,
+      "reported_stress": -0.04999550019375101,
+      "reference_stress": -0.04999550019374314,
+      "max_u_error": [
+        3.426078865054194e-17,
+        4.187730891225261e-17,
+        1.3877787807814457e-17
+      ],
+      "deck_error": 0.5039164820584526,
+      "field_and_force": 0.5049165265629597,
+      "limit": 0.0001,
+      "rejected": true
+    },
+    "current": {
+      "reaction": 4.999949999588669,
+      "finite_penalty": 4.999950000499996,
+      "relative_error": 1.822672013318538e-10,
+      "reported_stress": -0.04999550019375206,
+      "reference_stress": -0.04999550019374314,
+      "max_u_error": [
+        3.485709984540897e-17,
+        4.3503612170980865e-17,
+        1.3877787807814457e-17
+      ],
+      "deck_error": 0.5039164820584147,
+      "field_and_force": 0.5049165265629216,
+      "limit": 0.0001,
+      "rejected": true
+    },
+    "max_abs_changes": {
+      "nodes": 1.3877787807814457e-17,
+      "gauss": 2.6041668821363828e-14,
+      "Topology": 0.0,
+      "Geometry": 0.0,
+      "U": 1.3877787807814457e-17,
+      "UMAG": 2.7755575615628914e-17,
+      "floor_reaction": 1.0256782922990482e-10
+    }
+  },
+  {
+    "id": "Contact3Djeu",
+    "variant": "variation",
+    "prior": {
+      "reaction": 14.999850007615343,
+      "finite_penalty": 14.999850001499986,
+      "relative_error": 4.076945447906155e-10,
+      "reported_stress": -0.09998300119993883,
+      "reference_stress": -0.09998300119993118,
+      "max_u_error": [
+        3.252606517456513e-17,
+        4.163336342344337e-17,
+        1.3877787807814457e-17
+      ],
+      "deck_error": 0.0,
+      "field_and_force": 1.108740718475316e-05,
+      "limit": 0.0001,
+      "rejected": false
+    },
+    "current": {
+      "reaction": 14.999849998391598,
+      "finite_penalty": 14.999850001499986,
+      "relative_error": 2.0722790150529136e-10,
+      "reported_stress": -0.09998300119993869,
+      "reference_stress": -0.09998300119993118,
+      "max_u_error": [
+        3.2634485391813683e-17,
+        4.4072818311535755e-17,
+        1.3877787807814457e-17
+      ],
+      "deck_error": 0.0,
+      "field_and_force": 1.1087407140475933e-05,
+      "limit": 0.0001,
+      "rejected": false
+    },
+    "max_abs_changes": {
+      "nodes": 1.3877787807814457e-17,
+      "gauss": 2.6353919047039653e-14,
+      "Topology": 0.0,
+      "Geometry": 0.0,
+      "U": 1.3877787807814457e-17,
+      "UMAG": 2.7755575615628914e-17,
+      "floor_reaction": 4.008380849462867e-10
+    }
+  }
+]

@@ -1,0 +1,357 @@
+{
+  "strict_replay": {
+    "projects": 75,
+    "unchanged": 71,
+    "different_channels": 122,
+    "exceedances": 12,
+    "passed": false,
+    "threshold": 1e-09
+  },
+  "balanced_to_plane_fit_different_agentfem_py": [
+    "boundary_models/mechanical.py",
+    "boundary_models/rigid.py"
+  ],
+  "five": {
+    "Contact2D": {
+      "plane_fit_vs_ordered": "identical",
+      "balanced": {
+        "reference": {
+          "pressure": 0.01999980000199998,
+          "force": 0.1999980000199998,
+          "moment": [
+            5.999880001799976e-06
+          ],
+          "contact_energy": 1.999960000599992e-10
+        },
+        "values": {
+          "force": 0.19999800597552853,
+          "moment": [
+            5.998482510954917e-06
+          ],
+          "newton_residual": 2.3053333073142686e-09
+        },
+        "errors": {
+          "force": 5.955528736834026e-09,
+          "moment": 1.3974908450590427e-09,
+          "node_force": 1.0034856869067799e-09,
+          "generalized_history": 5.955528736834026e-09,
+          "max_u": 1.8835302241504426e-16,
+          "max_stress": 4.546363285840016e-14,
+          "normal_equilibrium": 5.955440640637022e-09,
+          "from_nominal_clearance_nodal": 2.103674894005092e-09,
+          "from_nominal_clearance_total": 1.3665436449095125e-08,
+          "energy": 2.954112106844098e-17
+        }
+      },
+      "ordered": {
+        "reference": {
+          "pressure": 0.01999980000199998,
+          "force": 0.1999980000199998,
+          "moment": [
+            5.999880001799976e-06
+          ],
+          "contact_energy": 1.999960000599992e-10
+        },
+        "values": {
+          "force": 0.19999800002177043,
+          "moment": [
+            5.9998779321918105e-06
+          ],
+          "newton_residual": 1.5876192272542994e-12
+        },
+        "errors": {
+          "force": 1.770639190823431e-12,
+          "moment": 2.0696081651970727e-12,
+          "node_force": 1.1972402236271051e-12,
+          "generalized_history": 2.0696081651970727e-12,
+          "max_u": 1.1085967213664283e-17,
+          "max_stress": 1.1969591984239969e-15,
+          "normal_equilibrium": 1.7596757384552575e-12,
+          "from_nominal_clearance_nodal": 5.844977279956254e-14,
+          "from_nominal_clearance_total": 2.9043434324194095e-13,
+          "energy": 2.2260025853843013e-18
+        }
+      },
+      "old_gate_exceedances": {
+        "quantities/floor_reaction_resultant": 5.9537580976432025e-09,
+        "quantities/floor_contact_moment": 1.3954212368938457e-09,
+        "quantities/provider_reaction_force_resultant": 5.9537580976432025e-09,
+        "quantities/normal_reaction": 5.9537580976432025e-09,
+        "histories/floor_generalized_force": 5.9537580976432025e-09,
+        "arrays/compression.h5:/Frames/0000/Point/floor_reaction": 1.003948760930351e-09
+      }
+    },
+    "Contact2Djeu": {
+      "plane_fit_vs_ordered": "identical",
+      "balanced": {
+        "reference": {
+          "pressure": 0.00999990000099999,
+          "force": 0.0999990000099999,
+          "moment": [
+            1.499970000449994e-06
+          ],
+          "contact_energy": 4.99990000149998e-11
+        },
+        "values": {
+          "force": 0.09999900035013401,
+          "moment": [
+            1.4980474057867121e-06
+          ],
+          "newton_residual": 8.812867793262316e-10
+        },
+        "errors": {
+          "force": 3.4013411531752524e-10,
+          "moment": 1.922594663281795e-09,
+          "node_force": 5.686229594820125e-10,
+          "generalized_history": 1.922594663281795e-09,
+          "max_u": 1.9953385731880102e-16,
+          "max_stress": 4.653916141350578e-14,
+          "normal_equilibrium": 3.400347226012457e-10,
+          "from_nominal_clearance_nodal": 1.828095555142517e-09,
+          "from_nominal_clearance_total": 9.169252648821846e-09,
+          "energy": 1.0284674045561715e-17
+        }
+      },
+      "ordered": {
+        "reference": {
+          "pressure": 0.00999990000099999,
+          "force": 0.0999990000099999,
+          "moment": [
+            1.499970000449994e-06
+          ],
+          "contact_energy": 4.99990000149998e-11
+        },
+        "values": {
+          "force": 0.0999990000097804,
+          "moment": [
+            1.4999717026578652e-06
+          ],
+          "newton_residual": 8.148900807448056e-13
+        },
+        "errors": {
+          "force": 2.1949109196839345e-13,
+          "moment": 1.702207871235624e-12,
+          "node_force": 5.523428936449193e-13,
+          "generalized_history": 1.702207871235624e-12,
+          "max_u": 1.1085967213664283e-17,
+          "max_stress": 1.1501216645726231e-15,
+          "normal_equilibrium": 2.30593322214645e-13,
+          "from_nominal_clearance_nodal": 1.0952003193231974e-13,
+          "from_nominal_clearance_total": 5.724032359211151e-13,
+          "energy": 1.102836897325099e-18
+        }
+      },
+      "old_gate_exceedances": {
+        "quantities/floor_contact_moment": 1.9242968711530306e-09,
+        "histories/floor_generalized_force": 1.9242968711530306e-09
+      }
+    },
+    "Contact2Djeufaible": {
+      "plane_fit_vs_ordered": "identical",
+      "balanced": {
+        "reference": {
+          "pressure": 0.00999990000099999,
+          "force": 0.0999990000099999,
+          "moment": [
+            1.499970000449994e-06
+          ],
+          "contact_energy": 4.99990000149998e-11
+        },
+        "values": {
+          "force": 0.09999899797108466,
+          "moment": [
+            1.4999699698564628e-06
+          ],
+          "newton_residual": 7.426819895408631e-10
+        },
+        "errors": {
+          "force": 2.0389152310951175e-09,
+          "moment": 3.0593531129800714e-14,
+          "node_force": 2.9127360766378896e-10,
+          "generalized_history": 2.0389152310951175e-09,
+          "max_u": 2.3828053245800174e-16,
+          "max_stress": 3.290423489232808e-14,
+          "normal_equilibrium": 2.039125687747223e-09,
+          "from_nominal_clearance_nodal": 2.5597819610506667e-09,
+          "from_nominal_clearance_total": 1.7893885595476888e-08,
+          "energy": 1.9010807468175517e-17
+        }
+      },
+      "ordered": {
+        "reference": {
+          "pressure": 0.00999990000099999,
+          "force": 0.0999990000099999,
+          "moment": [
+            1.499970000449994e-06
+          ],
+          "contact_energy": 4.99990000149998e-11
+        },
+        "values": {
+          "force": 0.09999900000938476,
+          "moment": [
+            1.4999697238587961e-06
+          ],
+          "newton_residual": 3.2633142090867926e-13
+        },
+        "errors": {
+          "force": 6.151329445813758e-13,
+          "moment": 2.7659119781111977e-13,
+          "node_force": 1.8468386542291881e-13,
+          "generalized_history": 6.151329445813758e-13,
+          "max_u": 2.7592945289756088e-17,
+          "max_stress": 8.23126289350995e-15,
+          "normal_equilibrium": 6.26262930403243e-13,
+          "from_nominal_clearance_nodal": 4.840138706496688e-14,
+          "from_nominal_clearance_total": 2.903927098785175e-13,
+          "energy": 1.0926725019580474e-18
+        }
+      },
+      "old_gate_exceedances": {
+        "quantities/floor_reaction_resultant": 2.038300098150536e-09,
+        "quantities/provider_reaction_force_resultant": 2.038300098150536e-09,
+        "quantities/normal_reaction": 2.038300098150536e-09,
+        "histories/floor_generalized_force": 2.038300098150536e-09
+      }
+    },
+    "Contact3D": {
+      "plane_fit_vs_ordered": "identical",
+      "balanced": {
+        "reference": {
+          "pressure": 0.0999990000099999,
+          "force": 9.99990000099999,
+          "moment": [
+            50.0009999750004,
+            -0.001499970000449994,
+            0.0
+          ],
+          "contact_energy": 4.99990000149998e-08
+        },
+        "values": {
+          "force": 9.999899997591296,
+          "moment": [
+            50.00099995756345,
+            -0.0014999649223707001,
+            0.0
+          ],
+          "newton_residual": 6.256668428840792e-10
+        },
+        "errors": {
+          "force": 3.4086937716892862e-09,
+          "moment": 1.7436946109228302e-08,
+          "node_force": 1.5718820689514246e-10,
+          "generalized_history": 1.7436946109228302e-08,
+          "max_u": 4.3530717225293e-17,
+          "max_stress": 4.0342729157316626e-14,
+          "normal_equilibrium": 3.4094060907818857e-09,
+          "from_nominal_clearance_nodal": 9.58340629075849e-11,
+          "from_nominal_clearance_total": 3.007571081070637e-09,
+          "energy": 5.447031714567174e-16
+        }
+      },
+      "ordered": {
+        "reference": {
+          "pressure": 0.0999990000099999,
+          "force": 9.99990000099999,
+          "moment": [
+            50.0009999750004,
+            -0.001499970000449994,
+            0.0
+          ],
+          "contact_energy": 4.99990000149998e-08
+        },
+        "values": {
+          "force": 9.999899997591296,
+          "moment": [
+            50.00099995756345,
+            -0.0014999649223707001,
+            0.0
+          ],
+          "newton_residual": 6.256668428840792e-10
+        },
+        "errors": {
+          "force": 3.4086937716892862e-09,
+          "moment": 1.7436946109228302e-08,
+          "node_force": 1.5718820689514246e-10,
+          "generalized_history": 1.7436946109228302e-08,
+          "max_u": 4.3530717225293e-17,
+          "max_stress": 4.0342729157316626e-14,
+          "normal_equilibrium": 3.4094060907818857e-09,
+          "from_nominal_clearance_nodal": 9.58340629075849e-11,
+          "from_nominal_clearance_total": 3.007571081070637e-09,
+          "energy": 5.447031714567174e-16
+        }
+      },
+      "old_gate_exceedances": {}
+    },
+    "Contact3Djeu": {
+      "plane_fit_vs_ordered": "identical",
+      "balanced": {
+        "reference": {
+          "pressure": 0.0999990000099999,
+          "force": 9.99990000099999,
+          "moment": [
+            50.0009999750004,
+            -0.001499970000449994,
+            0.0
+          ],
+          "contact_energy": 4.99990000149998e-08
+        },
+        "values": {
+          "force": 9.999900005958146,
+          "moment": [
+            50.00099999972098,
+            -0.0014999710063980931,
+            0.0
+          ],
+          "newton_residual": 6.869427652877075e-10
+        },
+        "errors": {
+          "force": 4.958156551992943e-09,
+          "moment": 2.4720584690385294e-08,
+          "node_force": 1.1003742361737068e-10,
+          "generalized_history": 2.4720584690385294e-08,
+          "max_u": 4.195862407518902e-17,
+          "max_stress": 4.143907439413397e-14,
+          "normal_equilibrium": 4.95754193252651e-09,
+          "from_nominal_clearance_nodal": 2.4402757592412172e-11,
+          "from_nominal_clearance_total": 9.660805488920232e-10,
+          "energy": 5.282232984349378e-16
+        }
+      },
+      "ordered": {
+        "reference": {
+          "pressure": 0.0999990000099999,
+          "force": 9.99990000099999,
+          "moment": [
+            50.0009999750004,
+            -0.001499970000449994,
+            0.0
+          ],
+          "contact_energy": 4.99990000149998e-08
+        },
+        "values": {
+          "force": 9.99990000041768,
+          "moment": [
+            50.0009999716652,
+            -0.0014999716903127402,
+            0.0
+          ],
+          "newton_residual": 3.8720815842299673e-10
+        },
+        "errors": {
+          "force": 5.823093118806355e-10,
+          "moment": 3.3351952311022615e-09,
+          "node_force": 1.426579410157558e-10,
+          "generalized_history": 3.3351952311022615e-09,
+          "max_u": 4.358492733391728e-17,
+          "max_stress": 3.5610403514851896e-14,
+          "normal_equilibrium": 5.829701166248924e-10,
+          "from_nominal_clearance_nodal": 1.088087120404424e-10,
+          "from_nominal_clearance_total": 3.851413410416171e-09,
+          "energy": 5.767955557622884e-16
+        }
+      },
+      "old_gate_exceedances": {}
+    }
+  }
+}

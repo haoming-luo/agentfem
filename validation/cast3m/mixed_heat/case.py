@@ -10,7 +10,7 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-from agentfem import operators, problems, project, results, verification
+from agentfem import operators, problems, project, results
 from geometry import specimen
 
 # x is the thin direction, y spans two columns and z the three layers.
@@ -53,6 +53,8 @@ for kind, cells in body.items():
 if args.omit_interface:
     source[xyz[:, 2] == interface_z] = 0.0
 
+flux_patch = operators.scalar_nodal_block("quad8", top["quad8"], coordinates=xyz, source=args.flux)
+
 
 def solve(load):
     block = operators.scalar_nodal_block
@@ -83,7 +85,7 @@ def solve(load):
             )
         )
     elif load == "flux":
-        terms.append(block("quad8", top["quad8"], coordinates=xyz, source=args.flux))
+        terms.append(flux_patch)
     # Two quad faces meet pairs of triangles. Reproduce only shared nodal ties.
     return problems.solve_nodal_blocks(
         terms, coordinates=xyz, prescribed=base, interface="shared_nodes"
@@ -94,7 +96,6 @@ result = results.SimulationResult("ther4m", metadata={"interface": "shared_nodes
 result.add_scientific_inputs(
     model=Path(__file__), geometry=Path(__file__).with_name("geometry.py"), **vars(args)
 )
-claims = []
 for load in ("convection", "flux", "source"):
     T, reactions, residual = solve(load)
     result.metadata[load] = {
@@ -112,15 +113,9 @@ for load in ("convection", "flux", "source"):
     value = float(T[(xyz == probe).all(axis=1)].item())
     result.add_quantity(load + "_top", value, unit="degC")
     if load == "source":
-        claims.append(
-            verification.VerificationClaim.compare(
-                name="source_top",
-                observable="source_top",
-                actual=value,
-                expected=20.4,
-                relative_tolerance=0.05,
-                reference="ther4m.dgibi: D4 in Celsius",
-            )
+        result.check_quantity(
+            "source_top", expected=20.4, relative_tolerance=0.05,
+            reference="ther4m.dgibi: D4 in Celsius",
         )
 
     # Integrate top convection independently with the exact Q8 face averages.
@@ -136,16 +131,18 @@ for load in ("convection", "flux", "source"):
     power = -float(np.sum(reactions))
     key = load + "_power"
     result.add_quantity(key, power, unit="W")
-    claims.append(
-        verification.VerificationClaim.compare(
-            name=key,
-            observable=key,
-            actual=power,
-            expected=float(expected),
-            absolute_tolerance=1e-9,
-            relative_tolerance=1e-9,
-            reference="Net input vs support heat removal",
-        )
+    result.check_quantity(
+        key, expected=float(expected), absolute_tolerance=1e-9, relative_tolerance=1e-9,
+        reference="Net input vs support heat removal",
     )
-result.add_verification(verification.report(*claims))
+
+# Equal total power can be applied on the wrong half. Test the assembled
+# load against y; the uniform flux resultant acts at half the width.
+moment = float(flux_patch.assemble_vector() @ flux_patch.coordinates[:, 1])
+result.add_quantity("flux_y_moment", moment, unit="W*m")
+result.check_quantity(
+    "flux_y_moment", expected=args.flux * top_area * width / 2,
+    absolute_tolerance=1e-9 * width / 2, relative_tolerance=1e-9,
+    reference="Uniform top flux: signed power times half the width",
+)
 run.publish(result)
